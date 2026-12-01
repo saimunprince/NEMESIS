@@ -144,6 +144,11 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
      */
     async signInWithGoogle({ openBrowser, resultPage, waitMs = 5 * 60 * 1000 } = {}) {
       if (!config) return { ok: false, message: 'Accounts are not set up in this build.' };
+      // Ask first whether Google is switched on, so the browser does not open on an error page.
+      try {
+        const probe = await fetch(`${config.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent('http://127.0.0.1/callback')}`, { redirect: 'manual' });
+        if (probe.status === 400) return { ok: false, message: 'Google sign-in is not switched on for this server yet. Use email for now.' };
+      } catch { return { ok: false, message: 'Could not reach the account server. Check the internet connection.' }; }
       const verifier = crypto.randomBytes(48).toString('base64url');
       const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
       const page = (kind, extra = {}) => (resultPage ? resultPage({ kind, ...extra }) : `<!doctype html><meta charset="utf-8"><title>Jarvis</title><p style="font:16px system-ui;padding:40px">${kind === 'ok' ? 'You are signed in. You can close this tab.' : 'Sign-in did not work. You can close this tab.'}</p>`);
