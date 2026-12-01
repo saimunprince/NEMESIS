@@ -201,7 +201,12 @@ function createLocalData({ userDataDir, log = console }) {
             const [joinRef, ref, topic, event, payload] = Array.isArray(msg) ? msg : [msg.join_ref, msg.ref, msg.topic, msg.event, msg.payload];
             if (event !== 'phx_join' && event !== 'heartbeat' && event !== 'phx_leave' && event !== 'access_token') return;
             const changes = (payload?.config?.postgres_changes || []).map((c, i) => ({ ...c, id: i + 1 }));
-            const body = { status: 'ok', response: event === 'phx_join' ? { postgres_changes: changes } : {} };
+            // The phone channel needs the account's server: signed out there is no phone to reach,
+            // so the join is refused and Settings does not claim to be "ready for calls".
+            const refused = event === 'phx_join' && String(topic || '').startsWith('realtime:remote-');
+            const body = refused
+              ? { status: 'error', response: { reason: 'Sign in to connect your phone.' } }
+              : { status: 'ok', response: event === 'phx_join' ? { postgres_changes: changes } : {} };
             socket.send(JSON.stringify(Array.isArray(msg) ? [joinRef, ref, topic, 'phx_reply', body] : { join_ref: joinRef, ref, topic, event: 'phx_reply', payload: body }));
           } catch { /* ignore malformed frames */ }
         });

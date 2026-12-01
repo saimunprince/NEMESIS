@@ -523,6 +523,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
         }
         picture.replaceWith(box);
         if (address) address.textContent = info?.urls?.[0] || '';
+        if (!account?.signedIn) {
+            const banner = document.createElement('div');
+            banner.textContent = 'Your phone connects through your Jarvis account. Sign in first: profile menu (top right) → Jarvis account.';
+            banner.style.cssText = 'margin:0 0 14px;padding:11px 13px;border-radius:11px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.08);color:#fde68a;font:13px/1.5 Inter,"Segoe UI",sans-serif';
+            section.prepend(banner);
+        }
         // Signed out, nothing can call this PC: do not say it is ready.
         if (!account?.signedIn) for (const node of section.querySelectorAll('span,div')) if (node.children.length === 0 && /^\s*ready for calls\s*$/i.test(node.textContent || '')) node.textContent = 'Sign in to connect your phone';
         // "Use <email>": the account's email, not the local profile name.
