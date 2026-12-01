@@ -73,6 +73,12 @@ const CODE = [
     find: 'function Oce(x,t=new Date){const e=Bt,n=',
     replace: `function __jvBn(x){const M=${JSON.stringify(BANGLA_DATES)};let s=" "+String(x??"")+" ";for(const [w,r] of M)s=s.split(" "+w+" ").join(" "+r+" ");return s.slice(1,-1)}/*jv:bn-dates*/function Oce(x,t=new Date){x=__jvBn(x);const e=Bt,n=`,
     done: '/*jv:bn-dates*/' },
+  // Notes and to-dos live in the project's "public" tables (supabase/schema.sql), the same ones the
+  // phone page uses; the bundle asked for a separate "app" schema that this project does not have.
+  { name: 'notes and to-dos use the public tables',
+    find: 'async function dc(){const x=Ji;return(await tEe())[x(461)](x(454))}',
+    replace: 'async function dc(){const x=Ji;return(await tEe())[x(461)]("public")}/*jv:schema*/',
+    done: '/*jv:schema*/' },
   // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
   { name: 'Your world never loads forever',
     find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },
