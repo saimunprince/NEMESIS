@@ -343,7 +343,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const CSS = [
         '[data-tour="billing"]', '[data-tour="feedback"]', '[data-tour="support"]',
         '[data-tour="settings-tab-subscription"]', '[data-tour="settings-tab-support"]',
-        '[data-tour="settings-tab-demo_video"]', '[data-tour="settings-tab-whatsapp"]', '.ob-wa', '[data-jv-hidden]',
+        '[data-tour="settings-tab-demo_video"]', '.ob-wa', '[data-jv-hidden]',
     ].join(',') + '{display:none!important}';
     const hide = (el) => { if (el && !el.hasAttribute('data-jv-hidden')) el.setAttribute('data-jv-hidden', ''); };
     const sweep = (root) => {
@@ -484,6 +484,58 @@ contextBridge.exposeInMainWorld('electronAPI', {
             let queued = false;
             new MutationObserver(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; try { place(); } catch { /* never break the page */ } }, 120); })
                 .observe(document.documentElement, { childList: true, subtree: true });
+        } catch { /* ignore */ }
+    };
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+})();
+
+// ---- Settings → Jarvis Remote: this project's own phone link -----------------------------------
+// The panel's "Get the app" card was drawn for the previous hosted page (a fixed QR picture and
+// address). Its picture and address are replaced with the ones for this PC and this account, or
+// with a pointer to the account card when nobody is signed in.
+(() => {
+    const DONE = 'data-jv-phone';
+    async function fix(section) {
+        if (section.hasAttribute(DONE)) return;
+        const scan = [...section.querySelectorAll('div,span,p,h3,h4')].find((node) => node.children.length === 0 && /^\s*scan this code\s*$/i.test(node.textContent || ''));
+        if (!scan) return;
+        // The card: the nearest box around "Scan this code" that also holds the QR picture.
+        let card = scan.parentElement;
+        while (card && card !== section && !card.querySelector('svg path[d]')) card = card.parentElement;
+        const picture = card && card !== section ? [...card.querySelectorAll('svg')].sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width)[0] : null;
+        if (!picture) return;
+        section.setAttribute(DONE, '');
+        const [info, account] = await Promise.all([
+            ipcRenderer.invoke('phone-link:info').catch(() => null),
+            ipcRenderer.invoke('cloud-account:status').catch(() => null),
+        ]);
+        const holder = picture.parentElement;
+        const address = holder.parentElement ? [...holder.parentElement.querySelectorAll('div,span,p,a')].find((node) => node.children.length === 0 && /jarvis\.local|https?:\/\//i.test(node.textContent || '')) : null;
+        const box = document.createElement('div');
+        box.style.cssText = 'display:grid;place-items:center;width:100%;min-height:150px;text-align:center;font:13px/1.5 Inter,"Segoe UI",sans-serif;color:rgba(219,234,254,.75);padding:6px';
+        if (info?.qr) {
+            const img = document.createElement('img');
+            img.src = info.qr; img.alt = 'QR code'; img.style.cssText = 'width:168px;height:168px;border-radius:10px';
+            box.appendChild(img);
+        } else {
+            box.textContent = account?.signedIn ? 'Connect this PC to Wi-Fi to get the code.' : 'Sign in first: open the profile menu (top right) → Jarvis account.';
+        }
+        picture.replaceWith(box);
+        if (address) address.textContent = info?.urls?.[0] || '';
+        // Signed out, nothing can call this PC: do not say it is ready.
+        if (!account?.signedIn) for (const node of section.querySelectorAll('span,div')) if (node.children.length === 0 && /^\s*ready for calls\s*$/i.test(node.textContent || '')) node.textContent = 'Sign in to connect your phone';
+        // "Use <email>": the account's email, not the local profile name.
+        if (account?.signedIn) for (const node of section.querySelectorAll('span')) if (node.children.length === 0 && /@local$/i.test((node.textContent || '').trim())) node.textContent = account.email;
+    }
+    const start = () => {
+        try {
+            let queued = false;
+            new MutationObserver(() => {
+                if (queued) return;
+                queued = true;
+                setTimeout(() => { queued = false; const section = document.querySelector('[data-tour="remote-section"]'); if (section) fix(section).catch(() => {}); }, 150);
+            }).observe(document.documentElement, { childList: true, subtree: true });
         } catch { /* ignore */ }
     };
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

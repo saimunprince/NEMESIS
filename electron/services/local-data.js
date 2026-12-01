@@ -228,6 +228,8 @@ function createLocalData({ userDataDir, log = console }) {
       return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ sub: db.userId, role: 'authenticated', iat: now, exp: now + 86400 * 365 })}.local`;
     },
     userId: () => db.userId,
+    /** A copy of one table's rows (used once, to carry them into the account on first sign-in). */
+    rows: (name) => (db.tables[name] || []).map((row) => ({ ...row })),
   };
 }
 

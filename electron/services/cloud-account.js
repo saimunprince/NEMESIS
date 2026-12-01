@@ -142,6 +142,34 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       return { ok: true, ...view() };
     },
 
+    /**
+     * First sign-in on this PC: the notes and to-dos made before there was an account go up to it.
+     * Rows the account already has (same id) are left alone. Done once per account per PC.
+     */
+    async uploadLocal(tables) {
+      if (!config || !session) return { ok: false };
+      if ((session.uploaded || []).includes(session.userId)) return { ok: true, skipped: true };
+      const token = await this.token();
+      if (!token) return { ok: false };
+      const sent = {};
+      for (const [name, rows] of Object.entries(tables || {})) {
+        if (!rows.length) continue;
+        const body = rows.map((row) => ({ ...row, user_id: session.userId }));
+        try {
+          const res = await fetch(`${config.url}/rest/v1/${name}?on_conflict=id`, {
+            method: 'POST',
+            headers: { apikey: config.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) { log.warn(`[Account] could not upload local ${name}: HTTP ${res.status}`); return { ok: false, sent }; }
+          sent[name] = rows.length;
+        } catch (err) { log.warn(`[Account] could not upload local ${name}:`, err?.message || err); return { ok: false, sent }; }
+      }
+      session.uploaded = [...(session.uploaded || []), session.userId];
+      save();
+      return { ok: true, sent };
+    },
+
     /** A valid access token, refreshed when it is about to run out. Null when signed out. */
     async token() {
       if (!config || !session) return null;

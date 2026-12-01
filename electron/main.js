@@ -728,7 +728,14 @@ function registerMainHandlers() {
     if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
     return result;
   };
-  handle('cloud-account:sign-in', async (args) => afterAccountChange(await services.account.signIn(args || {})));
+  handle('cloud-account:sign-in', async (args) => {
+    const result = await services.account.signIn(args || {});
+    if (result?.ok && services.localData) {
+      const sent = await services.account.uploadLocal({ notes: services.localData.rows('notes'), tasks: services.localData.rows('tasks') });
+      if (sent?.sent) console.log('[Account] carried local notes and to-dos into the account:', JSON.stringify(sent.sent));
+    }
+    return afterAccountChange(result);
+  });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
   handle('cloud-account:sign-out', async () => afterAccountChange(await services.account.signOut()));
   handle('jarvis-cloud-device-key-get', () => ({ key: null, keyPrefix: null, deviceId: machineId, savedAt: null }));
