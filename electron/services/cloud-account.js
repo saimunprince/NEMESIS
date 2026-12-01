@@ -10,7 +10,9 @@
  * store. The password is sent to Supabase once, over HTTPS, and is never written anywhere.
  */
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
+const crypto = require('crypto');
 
 const REFRESH_EARLY_SECS = 90;
 const TIMEOUT_MS = 20000;
@@ -132,6 +134,52 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       if (!res.ok) return res;
       if (!adopt(res.data)) return { ok: false, message: 'The account server sent an incomplete answer.' };
       return { ok: true, ...view() };
+    },
+
+    /**
+     * Google sign-in in the user's browser. A one-time page on this PC (127.0.0.1) receives the
+     * answer; the code is exchanged with a secret that never left this PC (PKCE). Needs Google
+     * switched on under Supabase → Authentication → Providers, and "http://127.0.0.1" allowed
+     * under URL Configuration → Redirect URLs.
+     */
+    async signInWithGoogle({ openBrowser, resultPage, waitMs = 5 * 60 * 1000 } = {}) {
+      if (!config) return { ok: false, message: 'Accounts are not set up in this build.' };
+      const verifier = crypto.randomBytes(48).toString('base64url');
+      const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+      const page = (kind, extra = {}) => (resultPage ? resultPage({ kind, ...extra }) : `<!doctype html><meta charset="utf-8"><title>Jarvis</title><p style="font:16px system-ui;padding:40px">${kind === 'ok' ? 'You are signed in. You can close this tab.' : 'Sign-in did not work. You can close this tab.'}</p>`);
+      return new Promise((resolve) => {
+        let finished = false;
+        const server = http.createServer(async (req, res) => {
+          let url;
+          try { url = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400); return res.end(); }
+          if (url.pathname !== '/callback') { res.writeHead(404); return res.end(); }
+          const code = url.searchParams.get('code');
+          const problem = url.searchParams.get('error_description') || url.searchParams.get('error');
+          let result;
+          if (!code) result = { ok: false, message: problem || 'Google did not send a sign-in code.' };
+          else {
+            const exchanged = await call('token?grant_type=pkce', { auth_code: code, code_verifier: verifier });
+            result = exchanged.ok && adopt(exchanged.data) ? { ok: true, ...view() } : { ok: false, message: exchanged.message || 'The sign-in could not be finished.' };
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(page(result.ok ? 'ok' : 'fail', result.ok ? { email: view().email } : { message: result.message }));
+          done(result);
+        });
+        const timer = setTimeout(() => done({ ok: false, message: 'The sign-in window was left open too long. Try again.' }), waitMs);
+        function done(result) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          setTimeout(() => { try { server.close(); } catch { /* closed */ } }, 1500);
+          resolve(result);
+        }
+        server.on('error', () => done({ ok: false, message: 'Could not start the sign-in page on this PC.' }));
+        server.listen(0, '127.0.0.1', () => {
+          const redirect = `http://127.0.0.1:${server.address().port}/callback`;
+          const authorize = `${config.url}/auth/v1/authorize?${new URLSearchParams({ provider: 'google', redirect_to: redirect, code_challenge: challenge, code_challenge_method: 's256' })}`;
+          Promise.resolve(openBrowser(authorize)).catch(() => done({ ok: false, message: 'Could not open the browser.' }));
+        });
+      });
     },
 
     async signOut() {

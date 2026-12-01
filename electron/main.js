@@ -782,6 +782,15 @@ function registerMainHandlers() {
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
   handle('cloud-account:sign-out', async () => afterAccountChange(await services.account.signOut()));
+  handle('cloud-account:google', async () => {
+    const { loginResultPage } = require('./services/login-result-page');
+    const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
+    if (result?.ok) {
+      try { if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } } catch { /* gone */ }
+      if (services.localData) await services.account.uploadLocal({ notes: services.localData.rows('notes'), tasks: services.localData.rows('tasks') });
+    }
+    return afterAccountChange(result);
+  });
   handle('jarvis-cloud-device-key-get', () => ({ key: null, keyPrefix: null, deviceId: machineId, savedAt: null }));
   handle('jarvis-cloud-device-key-save', () => OK);
   handle('jarvis-cloud-device-key-clear', () => OK);

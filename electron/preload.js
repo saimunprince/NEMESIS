@@ -228,6 +228,7 @@ const INVOKE_CHANNELS = new Set([
     'startup:get-state',
     'startup:set-enabled',
     'startup:used',
+    'cloud-account:google',
     'cloud-account:sign-in',
     'cloud-account:sign-out',
     'cloud-account:sign-up',
@@ -465,7 +466,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
             for (const type of ['keydown', 'keyup', 'keypress']) field.addEventListener(type, (event) => event.stopPropagation());
             field.addEventListener('keydown', (event) => { if (event.key === 'Enter') go('cloud-account:sign-in'); });
         }
-        card.append(email, password, el('div', { className: 'jv-row' }, [signIn, signUp]), note);
+        const google = el('button', { textContent: 'Continue with Google' });
+        google.addEventListener('click', async () => {
+            google.disabled = signIn.disabled = signUp.disabled = true;
+            say('Finish signing in in your browser…', true);
+            const result = await call('cloud-account:google');
+            google.disabled = signIn.disabled = signUp.disabled = false;
+            if (!result?.ok) return say(result?.message || 'Google sign-in did not work.');
+            say('Done — reloading…', true);
+        });
+        card.append(el('div', { className: 'jv-row' }, [google]), el('p', { textContent: 'or with email', style: 'margin:8px 0 6px;text-align:center' }), email, password, el('div', { className: 'jv-row' }, [signIn, signUp]), note);
     }
 
     // The menu is the smallest box that holds both of these labels.
