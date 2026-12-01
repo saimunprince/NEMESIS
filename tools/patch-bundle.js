@@ -107,18 +107,22 @@ function removeObjectAt(s, start) {
   if (s[b] === ',') b++; else if (s[a - 1] === ',') a--;
   return s.slice(0, a) + s.slice(b);
 }
-// The guided tour: drop the "billing" and "support & feedback" stops.
+// The guided tour: the "billing" stop goes (billing has its own place once it exists). The
+// "Jarvis Remote" and "Support & feedback" stops stay; an earlier build removed them, so they are
+// put back where they were (taken from the rebranded bundle before that build).
+const TOUR_REMOTE = '{id:Ve(490),chapter:Ve(494),title:"Jarvis Remote",body:Ve(501),target:mt.settings,cursor:Ve(469),scene:Ve(543),then:mt[Ve(428)],mark:mt[Ve(541)]}';
+// The title's string was turned into the hide marker by a label rule, so the stop names itself.
+const TOUR_SUPPORT = '{id:Ve(475),chapter:"help",title:"Support & feedback",body:Ve(546),target:mt[Ve(475)],cursor:Ve(422),cues:[{at:.55,target:mt.feedback}],optional:!0}';
 function patchTour(s, log) {
   const i = s.indexOf('{id:"billing",chapter:');
   if (i >= 0) { s = removeObjectAt(s, i); log('tour: billing stop removed'); }
-  const rem = s.indexOf('title:"Jarvis Remote",body:Ve(');
-  if (rem >= 0) { s = removeObjectAt(s, s.lastIndexOf('{id:', rem)); log('tour: remote stop removed'); }
-  const cue = s.indexOf('cues:[{at:.55,target:mt.feedback}]');
-  if (cue >= 0) {
-    const start = s.lastIndexOf('{id:', cue);
-    const obj = s.slice(start, matchBrace(s, start) + 1);
-    if (!/target:mt\[/.test(obj) || obj.length > 600) throw new Error('tour: support stop not recognised');
-    s = removeObjectAt(s, start); log('tour: support stop removed');
+  const afterAwareness = '{id:Ve(517),chapter:Ve(494),title:"Awareness",body:Ve(478),target:mt.awareness,cursor:"point",optional:!0},';
+  if (!s.includes('title:"Jarvis Remote",body:Ve(') && s.split(afterAwareness).length === 2) {
+    s = s.replace(afterAwareness, afterAwareness + TOUR_REMOTE + ','); log('tour: remote stop back');
+  }
+  const beforeExplore = '{id:Ve(526),chapter:Ve(563),title:Ve(450),body:Ve(480),target:mt.explore';
+  if (!s.includes('cues:[{at:.55,target:mt.feedback}]') && s.split(beforeExplore).length === 2) {
+    s = s.replace(beforeExplore, TOUR_SUPPORT + ',' + beforeExplore); log('tour: support stop back');
   }
   return s;
 }
