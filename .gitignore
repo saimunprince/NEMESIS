@@ -1,0 +1,12 @@
+node_modules/
+release/
+python-runtime/
+voice-runtime/
+computer-runtime/
+wake-runtime/
+**/__pycache__/
+*.pyc
+*.log
+tools/setup-runtimes.log
+.env
+.env.*

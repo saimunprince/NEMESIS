@@ -1,0 +1,53 @@
+appId: com.jarvis.desktop
+productName: Jarvis
+copyright: Jarvis
+directories:
+  output: release
+  buildResources: build
+asar: true
+asarUnpack:
+  - "**/*.node"
+  - "node_modules/screenshot-desktop/**"
+npmRebuild: false
+publish: null
+files:
+  - electron/**
+  - dist/**
+  - package.json
+  - "!**/*.map"
+  - "!**/__pycache__/**"
+# Engines and their Python runtimes live beside the app (resources/), exactly where the services look.
+extraResources:
+  - from: jarvis-voice
+    to: jarvis-voice
+    filter: ["**/*", "!**/__pycache__/**"]
+  - from: jarvis-computer
+    to: jarvis-computer
+    filter: ["**/*", "!**/__pycache__/**"]
+  - from: wake_word_bg.py
+    to: wake_word_bg.py
+  - from: videos
+    to: videos
+  - from: voice-runtime
+    to: voice-runtime
+  - from: computer-runtime
+    to: computer-runtime
+  - from: wake-runtime
+    to: wake-runtime
+  - from: release/stage/python-runtime
+    to: python-runtime
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: Jarvis-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Jarvis
+  uninstallDisplayName: Jarvis
+  deleteAppDataOnUninstall: false

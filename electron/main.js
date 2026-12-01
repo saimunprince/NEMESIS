@@ -1,0 +1,975 @@
+'use strict';
+/**
+ * AXE — main process.
+ *
+ * The reference app shipped this file only as V8 bytecode. This is a rewrite of it against two
+ * fixed contracts: the preload allowlist (electron/preload.js) and the readable domain handlers
+ * and services (electron/main/ipc, electron/services), which are used unchanged.
+ *
+ * Differences from the reference, on purpose:
+ *   - no hosted backend: sign-in, licence, Cloud gateway, Supabase, payments and telemetry are
+ *     replaced by a local "lifetime / BYOK" envelope, so the renderer runs in its own-keys mode;
+ *   - no bytecode, no obfuscation;
+ *   - renderer is always served by the local static server from dist/ (there is no Vite source).
+ *
+ * See docs/PLAN.md (P1) and docs/DECISIONS.md (0004).
+ */
+
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const http = require('http');
+const { spawn } = require('child_process');
+const { pathToFileURL } = require('url');
+
+try { require('dotenv').config({ quiet: true }); } catch { /* optional */ }
+
+const {
+  app, BrowserWindow, ipcMain, session, shell, dialog, protocol, net, nativeTheme,
+  powerMonitor, clipboard, nativeImage,
+} = require('electron');
+
+// ─── identity, paths, flags ───────────────────────────────────────────────────
+
+const APP_NAME = 'Jarvis';
+const APP_ID = 'com.jarvis.desktop';
+/** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
+const USER_DATA_NAME = String(process.env.AXE_PROFILE || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
+const IS_DEV = process.env.NODE_ENV === 'development';
+const SMOKE = process.env.AXE_SMOKE === '1';
+const REPO_ROOT = path.join(__dirname, '..');
+const DIST_DIR = path.join(REPO_ROOT, 'dist');
+// Engines, runtimes and media sit beside the app when installed (resources/), at the repo root in dev.
+const RES_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
+const MEDIA_DIR = path.join(RES_ROOT, 'videos');
+
+try {
+  const target = path.join(app.getPath('appData'), USER_DATA_NAME);
+  // One-time move from the pre-rename profile ("axe") so keys and settings entered there survive.
+  const legacy = path.join(app.getPath('appData'), 'axe');
+  if (USER_DATA_NAME === 'jarvis' && !fs.existsSync(target) && fs.existsSync(legacy)) {
+    try { fs.cpSync(legacy, target, { recursive: true }); } catch (err) { console.warn('[Main] profile copy failed:', err?.message || err); }
+  }
+  app.setPath('userData', target);
+} catch (err) {
+  console.warn('[Main] Could not pin userData directory:', err?.message || err);
+}
+app.setAppUserModelId(APP_ID);
+app.setName(APP_NAME);
+
+// Must precede app.ready.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'jarvis-media', privileges: { secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+]);
+
+const USER_DATA = app.getPath('userData');
+const LOG_DIR = path.join(USER_DATA, 'logs');
+
+// ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
+
+function setupFileLogging() {
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  const file = path.join(LOG_DIR, 'axe-main.log');
+  const MAX = 3 * 1024 * 1024;
+  const rotate = () => {
+    try { if (fs.statSync(file).size > MAX) fs.renameSync(file, path.join(LOG_DIR, 'axe-main.old.log')); } catch { /* none yet */ }
+  };
+  const redact = (s) => String(s)
+    .replace(/AIza[\w-]{10,}/g, '<key>')
+    .replace(/sk-(?:ant-|or-v1-|proj-)?[\w-]{12,}/g, '<key>')
+    .replace(/Bearer\s+[\w.\-=]{12,}/g, 'Bearer <token>');
+  const fmt = (a) => a.map((v) => (typeof v === 'string' ? v : v instanceof Error ? (v.stack || v.message) : safeJson(v))).join(' ');
+  const wrap = (level, orig) => (...args) => {
+    const line = `${new Date().toISOString()} [${level}] ${redact(fmt(args))}\n`;
+    try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
+    try { orig.apply(console, args); } catch { /* EPIPE */ }
+  };
+  console.log = wrap('INFO', console.log);
+  console.info = wrap('INFO', console.info);
+  console.warn = wrap('WARN', console.warn);
+  console.error = wrap('ERROR', console.error);
+  fs.appendFileSync(file, `--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
+  return file;
+}
+function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
+const LOG_FILE = setupFileLogging();
+
+process.on('uncaughtException', (err) => console.error('[UNCAUGHT EXCEPTION]', err));
+process.on('unhandledRejection', (err) => console.error('[UNHANDLED REJECTION]', err));
+
+// ─── single instance ──────────────────────────────────────────────────────────
+
+if (!app.requestSingleInstanceLock()) {
+  console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+  app.exit(0);
+}
+
+// ─── ported modules (after the userData pin) ─────────────────────────────────
+
+const ipcIndex = require('./main/ipc');
+const { ensureJarvisDirectories, getJarvisBootstrapDir } = require('./main/bootstrap/jarvis-bootstrap');
+const { createPaths } = require('./main/shared/paths');
+const keyStore = require('./services/key-store');
+const { getMachineId } = require('./services/machine-id');
+const { createStaticHandler } = require('./services/static-server');
+const { createChatStore } = require('./services/chat-store');
+const { createLocalData } = require('./services/local-data');
+const { venvLaunch, pythonSpawnEnv } = require('./services/python-runtime');
+const { createMediaBrowser } = require('./services/media-browser');
+const { registerDesktopHandlers } = require('./services/desktop-manager');
+const { LaunchAtLogin, isQuietLaunch, waitForQuietMoment, RENDERER_QUIET_ARG } = require('./services/launch-at-login');
+const { ComputerManager } = require('./services/computer-manager');
+const { ComputerOverlay } = require('./services/computer-overlay');
+const { AwarenessManager } = require('./services/awareness-manager');
+const { MemoryService } = require('./services/memory/service');
+const { FileMemoryService, memoryRootFor } = require('./services/file-memory/service');
+const { VisualMemoryService } = require('./services/visual-memory/service');
+const { facesRootFor } = require('./services/visual-memory/faces');
+const { FaceLockManager } = require('./services/facelock-manager');
+const { VoiceBetaManager } = require('./services/voice-beta-manager');
+const { DesktopPresence } = require('./services/desktop-presence');
+const { GestureControl } = require('./services/gesture-control');
+const { PushToTalk } = require('./services/push-to-talk');
+const { getSkillsLibrary } = require('./main/ipc/skills-handlers');
+
+const paths = createPaths(app);
+const settingsFile = (name) => path.join(USER_DATA, name);
+
+// ─── small JSON store ─────────────────────────────────────────────────────────
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+  return true;
+}
+const OK = { success: true };
+
+// ─── state ────────────────────────────────────────────────────────────────────
+
+let mainWindow = null;
+let serverUrl = null;          // http://127.0.0.1:<port>
+let quitting = false;
+let currentVertexToken = null;
+const infoPanels = new Map();  // panelId → { win, data }
+let browserWindow = null;
+let machineId = null;
+const quiet = { launch: false, used: false };
+
+const services = {
+  chatStore: null, mediaBrowser: null, launchAtLogin: null,
+  computer: null, overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
+  faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
+};
+const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '' };
+
+// ─── keys (reference key-store envelope) ─────────────────────────────────────
+
+function readKeyValue(file, fields, envName) {
+  const { saved, value } = keyStore.readKey(file, fields);
+  if (value) return value;
+  if (saved) return '';                      // user cleared it on purpose
+  return envName ? String(process.env[envName] || '').trim() : '';
+}
+const keys = {
+  gemini: () => readKeyValue(paths.getSecretKeyPath(), ['geminiKey', 'apiKey', 'key'], 'GEMINI_API_KEY'),
+  geminiBackup: () => readKeyValue(paths.getSecretKeyPath(), ['geminiKeyBackup'], 'GEMINI_API_KEY_BACKUP'),
+  groq: () => readKeyValue(paths.getGroqKeyPath(), ['apiKey', 'key', 'groqKey'], 'GROQ_API_KEY'),
+  openai: () => readKeyValue(paths.getOpenAIKeyPath(), ['apiKey', 'key', 'openaiKey'], 'OPENAI_API_KEY'),
+  openrouter: () => readKeyValue(paths.getOpenRouterKeyPath(), ['apiKey', 'key', 'openRouterKey'], 'OPENROUTER_API_KEY'),
+};
+function saveKey(file, field, value) {
+  keyStore.writeKeys(file, { [field]: String(value ?? '') });
+  return OK;
+}
+
+// ─── local account + access envelope (replaces sign-in / licence server) ─────
+
+const authFile = () => settingsFile('auth.json');
+function readAuth() { return keyStore.readObject(authFile()); }
+function writeAuth(obj) { keyStore.writeObject(authFile(), obj); return obj; }
+function localAccount() {
+  const cur = readAuth();
+  if (cur && cur.email) return cur;
+  const email = String(process.env.AXE_LOCAL_EMAIL || `${os.userInfo().username}@local`).toLowerCase();
+  return writeAuth({ email, approved: true, authenticatedAt: Date.now(), local: true });
+}
+function authView() {
+  const a = localAccount();
+  // The renderer's gate discards a session without a refresh token; the local account has a placeholder one.
+  return { email: a.email, approved: true, authenticatedAt: a.authenticatedAt, token: 'local', hasRefreshToken: true, local: true };
+}
+function accessEnvelope() {
+  const a = localAccount();
+  return {
+    success: true,
+    approved: true,
+    authoritative: false,
+    source: 'local',
+    email: a.email,
+    license: { byok: true, lifetime: true, kind: 'lifetime' },
+    cloud: { active: false, includedWithLifetime: false, lastPlan: null },
+    plan: null,
+    plans: [],
+    limits: null,
+    models: null,
+    device: { id: machineId, name: os.hostname() },
+    caps: ['lifetime_byok'],
+    periodEnd: null,
+    reason: null,
+    update_required: false,
+    pcClockOffsetMs: 0,
+    checkedAt: Date.now(),
+  };
+}
+const CLOUD_OFF = (error = 'not_logged_in') => ({ success: false, error });
+
+// ─── windows ──────────────────────────────────────────────────────────────────
+
+function baseWebPreferences(extraArgs = []) {
+  return {
+    preload: path.join(__dirname, 'preload.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    webviewTag: false,
+    devTools: IS_DEV,
+    spellcheck: false,
+    additionalArguments: extraArgs,
+  };
+}
+function appUrl(query = '', hash = '') {
+  return `${serverUrl}/index.html${query}${hash}`;
+}
+function isLocalAppUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true;
+    return serverUrl ? url.startsWith(serverUrl) : (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+  } catch { return false; }
+}
+const isPlaceholderTarget = (u) => /(^|.)jarvis.local$/i.test(u.hostname) || /@jarvis.local/i.test(u.pathname);
+function openOutside(url) {
+  try {
+    const u = new URL(String(url));
+    if (isPlaceholderTarget(u)) return; // no site behind the placeholder domain
+    if (u.protocol === 'https:' || u.protocol === 'mailto:') shell.openExternal(u.toString()).catch(() => {});
+  } catch { /* ignore */ }
+}
+/** The services (presence, gesture) load their own pages through this. */
+function loadPage(win, query, label) {
+  const url = appUrl(query || '');
+  win.loadURL(url).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
+}
+
+function createMainWindow() {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 980,
+    minHeight: 640,
+    show: !quiet.launch,
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    title: APP_NAME,
+    titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
+    titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } : undefined,
+    webPreferences: baseWebPreferences(quiet.launch ? [RENDERER_QUIET_ARG] : []),
+  });
+  win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
+  if (SMOKE || IS_DEV) {
+    for (const ev of ['did-start-loading', 'did-start-navigation', 'did-navigate', 'did-stop-loading', 'did-frame-finish-load']) {
+      win.webContents.on(ev, (...a) => console.log(`[Main][wc] ${ev}`, typeof a[1] === 'string' ? a[1] : ''));
+    }
+    win.webContents.on('preload-error', (_e, p, err) => console.error('[Main][wc] preload-error', p, err?.message || err));
+    win.webContents.on('unresponsive', () => console.error('[Main][wc] unresponsive'));
+  }
+  win.webContents.on('dom-ready', () => console.log('[Main] Renderer dom-ready:', win.webContents.getURL()));
+  if (SMOKE && process.env.AXE_SMOKE_SKIP_ONBOARDING === '1') {
+    let seeded = false;
+    win.webContents.on('dom-ready', () => {
+      if (seeded) return;
+      seeded = true;
+      let extra = {};
+      try { extra = JSON.parse(process.env.AXE_SMOKE_SEED || '{}'); } catch { console.warn('[Smoke] AXE_SMOKE_SEED is not JSON'); }
+      const seed = JSON.stringify({ jarvis_onboarding_seen: 'true', ...extra });
+      win.webContents.executeJavaScript(
+        `(() => { const seed = ${seed}; let changed = false;
+          for (const [k, v] of Object.entries(seed)) { if (localStorage.getItem(k) !== String(v)) { localStorage.setItem(k, String(v)); changed = true; } }
+          if (changed) { location.reload(); return 'seeded ' + Object.keys(seed).join(','); } return 'already'; })()`,
+      ).then((r) => console.log('[Smoke] localStorage seed:', r)).catch((err) => console.warn('[Smoke] seed failed:', err?.message));
+    });
+  }
+  win.webContents.on('did-finish-load', () => console.log('[Main] Renderer loaded:', win.webContents.getURL()));
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (isMainFrame) console.error(`[Main] Renderer load failed: ${code} ${desc} ${url}`);
+  });
+  // Renderer console → main log (warnings and errors always; everything in dev/smoke).
+  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2 || IS_DEV || SMOKE) {
+      const src = sourceId ? ` (${path.basename(String(sourceId).split('?')[0])}:${line})` : '';
+      (level >= 3 ? console.error : level === 2 ? console.warn : console.log)(`[Renderer]${src} ${String(message).slice(0, 600)}`);
+    }
+  });
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.error('[Main] Renderer gone:', d?.reason);
+    if (d?.reason !== 'clean-exit' && !quitting) {
+      dialog.showMessageBox(win, { type: 'error', title: APP_NAME, message: `${APP_NAME} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
+        .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
+    }
+  });
+  win.on('close', () => { try { win.webContents.send('main-window-close'); } catch { /* gone */ } });
+  win.on('closed', () => { mainWindow = null; });
+  win.webContents.on('before-input-event', (event, input) => {
+    if (!IS_DEV && input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toUpperCase() === 'I'))) event.preventDefault();
+  });
+  return win;
+}
+
+async function loadMainWindow() {
+  if (!mainWindow) return;
+  if (quiet.launch) {
+    const r = await waitForQuietMoment({ log: console });
+    console.log('[Startup] Quiet start: loading now', r);
+  }
+  mainWindow.loadURL(appUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
+}
+
+function revealMain() {
+  if (!mainWindow || mainWindow.isDestroyed()) { mainWindow = createMainWindow(); ipcIndex.setMainWindow(mainWindow); attachWindowToServices(mainWindow); loadMainWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+  if (quiet.launch && !quiet.used) {
+    quiet.used = true;
+    try { mainWindow.webContents.send('startup:launch', { quiet: false, used: true }); } catch { /* ignore */ }
+  }
+}
+
+function infoPanelWindow(panelId) {
+  const existing = infoPanels.get(panelId);
+  if (existing && !existing.win.isDestroyed()) return existing;
+  const win = new BrowserWindow({
+    width: 560, height: 720, minWidth: 380, minHeight: 320,
+    backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, frame: false, alwaysOnTop: false, show: false,
+    webPreferences: baseWebPreferences(),
+  });
+  const entry = { win, data: null };
+  infoPanels.set(panelId, entry);
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => infoPanels.delete(panelId));
+  win.loadURL(appUrl(`?mode=info&panelId=${encodeURIComponent(panelId)}`)).catch(() => {});
+  return entry;
+}
+
+function openNeuralBrowser(url) {
+  if (!browserWindow || browserWindow.isDestroyed()) {
+    browserWindow = new BrowserWindow({
+      width: 1100, height: 760, backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, show: false,
+      webPreferences: baseWebPreferences(),
+    });
+    browserWindow.once('ready-to-show', () => browserWindow.show());
+    browserWindow.on('closed', () => { browserWindow = null; });
+  }
+  browserWindow.loadURL(appUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
+  return { success: true };
+}
+
+function destroyAuxWindows() {
+  for (const [id, { win }] of infoPanels) { try { win.destroy(); } catch { /* ignore */ } infoPanels.delete(id); }
+  if (browserWindow && !browserWindow.isDestroyed()) { try { browserWindow.destroy(); } catch { /* ignore */ } }
+  browserWindow = null;
+}
+
+// ─── static server + media scheme ─────────────────────────────────────────────
+
+function startStaticServer() {
+  return new Promise((resolve, reject) => {
+    const handler = createStaticHandler({ distPath: DIST_DIR, getMediaDir: () => MEDIA_DIR });
+    const server = http.createServer(handler);
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      serverUrl = `http://127.0.0.1:${port}`;
+      console.log('[Main] Static server on', serverUrl);
+      resolve(server);
+    });
+  });
+}
+function registerMediaProtocol() {
+  protocol.handle('jarvis-media', (request) => {
+    try {
+      const u = new URL(request.url);
+      const rel = decodeURIComponent((u.host === 'videos' ? '' : u.host) + u.pathname).replace(/^\/+/, '');
+      const file = path.join(MEDIA_DIR, rel);
+      if (!file.startsWith(MEDIA_DIR) || !fs.existsSync(file)) return new Response('not found', { status: 404 });
+      return net.fetch(pathToFileURL(file).toString());
+    } catch (err) {
+      return new Response(String(err?.message || err), { status: 500 });
+    }
+  });
+}
+
+// ─── session hardening (same shape as the reference; the renderer was built against it) ──
+
+function setupSession() {
+  const ses = session.defaultSession;
+  const csp = [
+    "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:",
+    "connect-src * ws: wss: data: blob:",
+    'media-src * data: blob:',
+    'frame-src *',
+    'img-src * data: blob:',
+    "script-src * 'unsafe-inline' 'unsafe-eval' blob:",
+    "style-src * 'unsafe-inline'",
+    'font-src * data:',
+    "worker-src * blob:",
+  ].join('; ');
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    try {
+      const headers = { ...(details.responseHeaders || {}) };
+      if (isLocalAppUrl(details.url)) headers['Content-Security-Policy'] = [csp];
+      callback({ responseHeaders: headers });
+    } catch (err) {
+      console.error('[Main] onHeadersReceived failed:', err?.message || err);
+      callback({});
+    }
+  });
+  // No site exists behind the placeholder domain: requests to it are dropped before DNS.
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    let host = '';
+    try { host = new URL(details.url).hostname; } catch { /* ignore */ }
+    if (host === 'jarvis.local' || host.endsWith('.jarvis.local')) return callback({ cancel: true });
+    if ((SMOKE || IS_DEV) && (details.resourceType === 'mainFrame' || details.url.startsWith(serverUrl || 'http://127.0.0.1'))) console.log('[Main][net]', details.method, details.resourceType, details.url.slice(0, 120));
+    callback({});
+  });
+  if (SMOKE || IS_DEV) {
+    ses.webRequest.onErrorOccurred((details) => console.warn('[Main][net] error', details.error, details.url.slice(0, 120)));
+  }
+  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*'] }, (details, callback) => {
+    const requestHeaders = { ...details.requestHeaders };
+    if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
+    callback({ requestHeaders });
+  });
+  const own = (wc) => { try { return isLocalAppUrl(wc?.getURL?.() || ''); } catch { return false; } };
+  ses.setPermissionRequestHandler((wc, permission, callback) => {
+    const allowed = own(wc) && ['media', 'camera', 'microphone', 'clipboard-sanitized-write', 'notifications', 'clipboard-read'].includes(permission);
+    callback(allowed);
+  });
+  ses.setPermissionCheckHandler((wc, permission) => own(wc) && ['media', 'camera', 'microphone', 'clipboard-sanitized-write', 'notifications', 'clipboard-read'].includes(permission));
+  ses.setDisplayMediaRequestHandler((_req, callback) => { console.log('[Permissions] getDisplayMedia blocked.'); callback({}); });
+}
+
+app.on('web-contents-created', (_e, contents) => {
+  contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+  contents.on('will-navigate', (event, url) => {
+    if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); openOutside(url); }
+  });
+  contents.on('will-attach-webview', (e) => e.preventDefault());
+  contents.on('context-menu', (_ev, params) => {
+    if (!params.isEditable) return;
+    const { Menu } = require('electron');
+    Menu.buildFromTemplate([{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]).popup();
+  });
+});
+
+// ─── wake word (wake-runtime venv → wake_word_bg.py) ─────────────────────────
+
+const WAKE_FILE = () => settingsFile('wake_word_settings.json');
+function wakeSettings() { return { enabled: false, name: '', ...readJson(WAKE_FILE(), {}) }; }
+function wakePython() {
+  // Same relocation as the other engines: the venv is re-pointed at the bundled interpreter on this PC.
+  const launch = venvLaunch(path.join(RES_ROOT, 'wake-runtime'), 'Wake Runtime');
+  if (!launch.python) { if (launch.problem) console.warn('[WakeWord]', launch.problem); return null; }
+  return launch;
+}
+function stopWakeWord() {
+  if (wake.timer) { clearTimeout(wake.timer); wake.timer = null; }
+  const child = wake.child;
+  wake.child = null;
+  if (child) { try { child.kill(); } catch { /* gone */ } }
+}
+function startWakeWord() {
+  stopWakeWord();
+  const s = wakeSettings();
+  if (!s.enabled) return;
+  const py = wakePython();
+  const script = path.join(RES_ROOT, 'wake_word_bg.py');
+  if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
+  const name = String(s.name || '').replace(/[^\p{L}\p{M} ]/gu, '').trim();
+  const args = [script, ...(name ? ['--name', name] : [])];
+  console.log('[WakeWord] starting', py.python, args.join(' '));
+  const child = spawn(py.python, args, { windowsHide: true, env: { ...pythonSpawnEnv(process.env, py), PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' } });
+  wake.child = child;
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d.toString();
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line) continue;
+      let msg; try { msg = JSON.parse(line); } catch { console.log('[WakeWord]', line); continue; }
+      if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected:', msg.text); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } revealMain(); }
+      else console.log('[WakeWord]', msg.type, msg.msg || '');
+    }
+  });
+  child.stderr.on('data', (d) => console.log('[WakeWord][stderr]', d.toString().trim().slice(0, 500)));
+  child.on('exit', (code) => {
+    if (wake.child !== child) return;
+    wake.child = null;
+    if (!wakeSettings().enabled || quitting) return;
+    const delay = Math.min(60000, 2000 * 2 ** Math.min(wake.restarts++, 5));
+    console.warn(`[WakeWord] exited (${code}); restart in ${delay}ms`);
+    wake.timer = setTimeout(startWakeWord, delay);
+  });
+}
+
+// ─── IPC: the channels that were inside main.jsc ─────────────────────────────
+
+/** Handlers are written as `fn(firstArg, event)`; the first argument is `undefined` when the renderer sent none. */
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try { return await fn(args[0], event, ...args.slice(1)); } catch (err) { console.warn(`[IPC] ${channel} failed:`, err?.message || err); throw err; }
+  });
+}
+function jsonPair(loadChannel, saveChannel, file, fallback) {
+  handle(loadChannel, () => readJson(file(), fallback));
+  handle(saveChannel, (data) => { writeJson(file(), data ?? fallback); return OK; });
+}
+
+function registerMainHandlers() {
+  // app / window / navigation
+  handle('get-app-version', () => app.getVersion());
+  handle('open-external-link', (arg) => {
+    const url = typeof arg === 'string' ? arg : arg?.url;
+    try {
+      const u = new URL(String(url));
+      if (u.protocol !== 'https:' && u.protocol !== 'mailto:') return { success: false, error: 'protocol_not_allowed' };
+      if (isPlaceholderTarget(u)) return { success: false, error: 'unavailable' };
+      shell.openExternal(u.toString());
+      return OK;
+    } catch { return { success: false, error: 'invalid_url' }; }
+  });
+  handle('close-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.close(); return OK; });
+  handle('minimize-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.minimize(); return OK; });
+  handle('license-passed', (arg) => {
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.setResizable(true); mainWindow.setMinimumSize(980, 640); }
+    console.log('[Main] license-passed', arg?.email ? '(email given)' : '');
+    return OK;
+  });
+  handle('open-neural-browser', (arg) => openNeuralBrowser(typeof arg === 'string' ? arg : arg?.url));
+  handle('open-info-panel', (arg) => {
+    const data = typeof arg === 'object' && arg ? arg : {};
+    const panelId = String(data.panelId || data.id || '').trim();
+    if (!panelId) throw new Error('panelId is required');
+    const entry = infoPanelWindow(panelId);
+    entry.data = { theme: 'cyan', ...data, panelId, updatedAt: Date.now() };
+    try { entry.win.webContents.send('info-panel-updated', entry.data); } catch { /* not loaded yet; it will ask */ }
+    return OK;
+  });
+  handle('get-info-panel-data', (arg) => {
+    const panelId = typeof arg === 'string' ? arg : arg?.panelId;
+    return infoPanels.get(String(panelId))?.data || null;
+  });
+  handle('close-info-panel', (arg) => {
+    const panelId = typeof arg === 'string' ? arg : arg?.panelId;
+    if (!panelId || panelId === 'all') { for (const [, e] of infoPanels) e.win.close(); }
+    else infoPanels.get(String(panelId))?.win.close();
+    return OK;
+  });
+  handle('play-youtube-video', (arg) => {
+    const id = String(typeof arg === 'string' ? arg : arg?.videoId || '').trim();
+    if (!/^[\w-]{11}$/.test(id)) return { success: false, error: 'invalid_video_id' };
+    return services.mediaBrowser?.playVideoId ? services.mediaBrowser.playVideoId(id) : (shell.openExternal(`https://www.youtube.com/watch?v=${id}`), OK);
+  });
+  handle('startup:get-launch', () => ({ quiet: quiet.launch, used: quiet.used }));
+  handle('startup:used', () => { quiet.used = true; return OK; });
+  ipcMain.on('startup:used', () => { quiet.used = true; });
+
+  // local JSON settings
+  jsonPair('load-memories', 'save-memories', paths.getMemoryPath, []);
+  jsonPair('load-user-profile', 'save-user-profile', paths.getUserProfilePath, null);
+  jsonPair('load-dashboard-settings', 'save-dashboard-settings', paths.getDashboardSettingsPath, { interests: ['Tech', 'Pakistan', 'Global Economy'], refreshInterval: 60 });
+  jsonPair('load-history', 'save-history', paths.getHistoryPath, []);
+  handle('clear-history', () => { try { fs.unlinkSync(paths.getHistoryPath()); } catch { /* none */ } return OK; });
+  jsonPair('load-history-settings', 'save-history-settings', paths.getHistorySettingsPath, { maxContextMessages: 20, storeHistory: true });
+  jsonPair('load-contacts', 'save-contacts', paths.getContactsPath, []);
+  jsonPair('load-notes', 'save-notes', paths.getNotesPath, []);
+  jsonPair('load-tasks', 'save-tasks', paths.getTasksPath, []);
+  jsonPair('load-imported-folders', 'save-imported-folders', paths.getFolderConfigPath, []);
+  jsonPair('get-custom-models', 'save-custom-models', paths.getCustomModelsPath, { openRouter: [], gemini: [], openai: [] });
+  jsonPair('get-sub-agent-config', 'save-sub-agent-config', () => settingsFile('sub_agent_config.json'), { enabled: false, modelId: null });
+  handle('load-chats', () => services.chatStore.load());
+  handle('save-chats', (chats) => { services.chatStore.save(Array.isArray(chats) ? chats : []); return OK; });
+  handle('get-prefer-direct-gemini', () => Boolean(readJson(paths.getGeminiPreferencePath(), {}).preferDirect));
+  handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
+  handle('get-voice-assistant-mode', () => readJson(paths.getVoiceAssistantModePath(), {}).mode || 'direct');
+  handle('save-voice-assistant-mode', (v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: String(typeof v === 'object' ? v?.mode : v) || 'direct' }); return OK; });
+  handle('get-voice-provider', () => readJson(paths.getVoiceProviderPath(), {}).provider || 'gemini');
+  handle('save-voice-provider', (v) => { writeJson(paths.getVoiceProviderPath(), { provider: String(typeof v === 'object' ? v?.provider : v) || 'gemini' }); return OK; });
+  handle('get-auto-update-enabled', () => readJson(settingsFile('auto_update_settings.json'), { enabled: true }).enabled !== false);
+  handle('save-auto-update-enabled', (v) => { writeJson(settingsFile('auto_update_settings.json'), { enabled: Boolean(typeof v === 'object' ? v?.enabled : v), updatedAt: Date.now() }); return OK; });
+  handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
+  handle('set-wake-word-enabled', (v) => {
+    const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);
+    writeJson(WAKE_FILE(), { ...wakeSettings(), enabled });
+    wake.restarts = 0;
+    if (enabled) startWakeWord(); else stopWakeWord();
+    return { success: true, enabled };
+  });
+  handle('set-wake-word-name', (v) => {
+    const name = String(typeof v === 'object' ? v?.name : v || '').trim();
+    writeJson(WAKE_FILE(), { ...wakeSettings(), name });
+    if (wakeSettings().enabled) startWakeWord();
+    return OK;
+  });
+
+  // paths, vault, bootstrap files
+  handle('get-documents-path', () => app.getPath('documents'));
+  handle('get-notes-path', () => getJarvisBootstrapDir(app));
+  handle('get-jarvis-data-path', () => getJarvisBootstrapDir(app));
+  handle('initialize-vault', () => ({ success: true, path: ensureJarvisDirectories(app) }));
+  handle('open-vault-folder', async () => { await shell.openPath(getJarvisBootstrapDir(app)); return OK; });
+  handle('pick-folder', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'], title: 'Select Folder to Import' });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  const BOOTSTRAP_FILES = new Set(['SOUL.md', 'MEMORY.md', 'USER.md']);
+  const readSafely = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
+  handle('read-bootstrap-files', () => {
+    const dir = getJarvisBootstrapDir(app);
+    return { soul: readSafely(path.join(dir, 'SOUL.md')), memory: readSafely(path.join(dir, 'MEMORY.md')), user: readSafely(path.join(dir, 'USER.md')) };
+  });
+  handle('write-bootstrap-file', (arg) => {
+    const filename = path.basename(String(arg?.filename || ''));
+    if (!BOOTSTRAP_FILES.has(filename)) { console.warn('[Bootstrap] Blocked write to unauthorized file:', filename); return { success: false, error: 'not_allowed' }; }
+    fs.writeFileSync(path.join(getJarvisBootstrapDir(app), filename), String(arg?.content ?? ''), 'utf8');
+    return OK;
+  });
+
+  // provider keys (BYOK always allowed in this build)
+  handle('get-gemini-token', () => keys.gemini());
+  handle('get-gemini-token-backup', () => keys.geminiBackup());
+  handle('save-gemini-token', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('save-gemini-token-backup', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKeyBackup', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('get-groq-token', () => keys.groq());
+  handle('save-groq-token', (k) => saveKey(paths.getGroqKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('get-openai-token', () => keys.openai());
+  handle('save-openai-token', (k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('get-openrouter-token', () => keys.openrouter());
+  handle('save-openrouter-token', (k) => saveKey(paths.getOpenRouterKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('register-vertex-token', (t) => { currentVertexToken = String(typeof t === 'object' ? t?.token : t || '') || null; return OK; });
+
+  // account / access (local envelope)
+  handle('auth-get-stored', () => authView());
+  handle('get-stored-user', () => ({ email: localAccount().email }));
+  handle('auth-save', (patch) => { writeAuth({ ...localAccount(), ...(patch && typeof patch === 'object' ? patch : {}), token: undefined, refreshToken: undefined }); return OK; });
+  handle('auth-delete', () => { try { fs.unlinkSync(authFile()); } catch { /* none */ } return OK; });
+  handle('auth-get-profile', () => ({ email: localAccount().email, name: os.userInfo().username, avatar: null }));
+  handle('auth-start-callback-server', () => ({ success: false, error: 'Sign-in is not available in this build; a local account is used.' }));
+  handle('auth-stop-callback-server', () => OK);
+  handle('auth-logout-device', () => OK);
+  handle('access-check', () => accessEnvelope());
+  handle('access-get-envelope', () => accessEnvelope());
+
+  // cloud (none)
+  // Notes and To-dos run on the local store (services/local-data.js); the token only carries the local user id.
+  handle('jarvis-cloud-token', () => (services.localData ? { success: true, token: services.localData.token(), local: true } : CLOUD_OFF('not_logged_in')));
+  handle('jarvis-cloud-supabase-config', () => (services.localData ? services.localData.config() : { url: null, anonKey: null }));
+  handle('jarvis-cloud-device-key-get', () => ({ key: null, keyPrefix: null, deviceId: machineId, savedAt: null }));
+  handle('jarvis-cloud-device-key-save', () => OK);
+  handle('jarvis-cloud-device-key-clear', () => OK);
+
+  // commerce / growth (none)
+  handle('plan-menu', () => ({ success: false, error: 'not_published' }));
+  handle('polar-checkout', () => ({ success: false, error: 'checkout_unavailable' }));
+  handle('subscription-portal', () => ({ success: false, error: 'not_configured' }));
+  handle('payment-claim-status', () => ({ success: false, error: 'sign_in_required' }));
+  handle('payment-claim-submit', () => ({ success: false, error: 'sign_in_required' }));
+  handle('save-lead', () => OK);
+  handle('onboarding:step', () => OK);
+  handle('found-us:config', () => ({ success: true, options: [] }));
+  handle('found-us:save', () => OK);
+  handle('report-character', () => OK);
+  handle('support-contact', () => ({ success: true, support: { email: null, whatsapp: null } }));
+
+  // MCP (not in this build) and the legacy dashboard call
+  const MCP = { success: false, error: 'MCP_UNAVAILABLE', message: 'MCP connectors are not available in this build.' };
+  handle('mcp-list', () => ({ ...MCP, servers: [] }));
+  handle('mcp-add', () => MCP);
+  handle('mcp-remove', () => MCP);
+  handle('mcp-test', () => MCP);
+  handle('fetch-dashboard-data', async (arg) => {
+    const key = keys.gemini();
+    if (!key) return { error: 'API Key missing' };
+    const { GoogleGenAI } = require('@google/genai');
+    const ai = new GoogleGenAI({ apiKey: key });
+    const topics = Array.isArray(arg?.interests) ? arg.interests.join(', ') : String(arg?.interests || 'Tech');
+    const res = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: `Search for top 5 news headlines for: ${topics}. Also get weather. Respond in ROMAN URDU and return JSON: {"headlines": [...], "weather": {"today": "", "tomorrow": "", "dayAfter": ""}}`,
+      config: { tools: [{ googleSearch: {} }] },
+    });
+    const text = res.text || '';
+    try { return JSON.parse(text.replace(/^```json\s*|```$/g, '')); } catch { return { raw: text }; }
+  });
+
+  // updates (P5): no feed configured yet
+  handle('check-for-updates', () => ({ success: false, status: 'not-available', reason: 'no_feed' }));
+  handle('download-update', () => ({ success: false, reason: 'no_feed' }));
+  handle('install-update', () => ({ success: false, reason: 'no_feed' }));
+}
+
+// ─── services ─────────────────────────────────────────────────────────────────
+
+function buildServices() {
+  const userDataDir = USER_DATA;
+  const log = (level, msg) => (console[level] || console.log)(msg);
+  const owner = () => localAccount().email || 'local';
+  const isLocked = () => Boolean(services.faceLock?.isLocked?.());
+
+  services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
+  services.localData = createLocalData({ userDataDir, log: console });
+  services.localData.start().catch((err) => console.warn('[LocalData] could not start:', err?.message || err));
+  services.mediaBrowser = createMediaBrowser({ isFaceLocked: isLocked, log: console });
+  services.launchAtLogin = new LaunchAtLogin({ app, userDataDir, isPackaged: app.isPackaged, log: console });
+  services.launchAtLogin.registerIpc(ipcMain);
+
+  services.computer = new ComputerManager({ prewarm: false });
+  services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } } });
+  services.computer.setOverlay(services.overlay);
+  ipcIndex.setComputerManager(services.computer);
+
+  services.awareness = new AwarenessManager({ userDataDir });
+  ipcIndex.setAwarenessManager(services.awareness);
+
+  services.memory = new MemoryService({
+    rootDir: path.join(userDataDir, 'memory'),
+    ownerProvider: owner,
+    enabled: process.env.JARVIS_MEMORY !== '0' && process.env.AXE_MEMORY !== '0',
+    log,
+  });
+  ipcIndex.setMemoryService(services.memory);
+
+  services.fileMemory = new FileMemoryService({
+    rootDir: memoryRootFor(app.getPath('appData')),
+    ownerProvider: owner,
+    enabled: process.env.JARVIS_FILE_MEMORY !== '0' && process.env.AXE_FILE_MEMORY !== '0',
+    legacy: { memory: services.memory },
+    log,
+  });
+  ipcIndex.setFileMemoryService(services.fileMemory);
+
+  services.visualMemory = new VisualMemoryService({
+    fileMemory: services.fileMemory, nativeImage, clipboard,
+    facesRoot: facesRootFor(app.getPath('appData')), ownerProvider: owner, log,
+  });
+  ipcIndex.setVisualMemoryService(services.visualMemory);
+
+  services.faceLock = new FaceLockManager({ userDataDir });
+  ipcIndex.setFaceLockManager(services.faceLock);
+  try { services.faceLock.attachPowerMonitor(powerMonitor); } catch (err) { console.warn('[FaceLock] powerMonitor:', err?.message); }
+
+  services.voiceBeta = new VoiceBetaManager({
+    userDataDir,
+    getAppGeminiKey: () => keys.gemini() || null,
+    getAppOpenRouterKey: () => keys.openrouter() || null,
+    isAllowed: () => true,
+    getCloudState: () => ({ signedIn: false, active: false }),
+    getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
+  });
+  services.voiceBeta.setOverlay(services.overlay);
+  services.voiceBeta.setFileMemory(services.fileMemory);
+  try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
+  ipcIndex.setVoiceBetaManager(services.voiceBeta);
+
+  services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
+  services.presence.registerIpc();
+  services.gesture = new GestureControl({ userDataDir, loadPage, isLocked, onSummon: revealMain });
+  services.gesture.registerIpc();
+  services.ptt = new PushToTalk({ userDataDir, isLocked });
+  services.ptt.registerIpc();
+  try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
+
+  // Face Lock changes: keep sub-windows and voice in step.
+  try {
+    services.faceLock.onChange((state) => {
+      if (state?.locked) { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } }
+    });
+  } catch { /* optional */ }
+  powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
+}
+
+function attachWindowToServices(win) {
+  ipcIndex.setMainWindow(win);
+  for (const s of [services.computer, services.awareness, services.faceLock, services.voiceBeta, services.gesture, services.ptt]) {
+    try { s?.setWindow?.(win); } catch (err) { console.warn('[Main] setWindow failed:', err?.message); }
+  }
+  try { services.presence?.attachMainWindow(win); } catch (err) { console.warn('[Main] presence attach failed:', err?.message); }
+}
+
+function afterFirstPaint() {
+  console.log('[Main] First paint — background work may start.');
+  try { services.memory.ensure(); } catch (err) { console.warn('[Memory] ensure:', err?.message); }
+  setInterval(() => { try { services.memory.tick(); } catch { /* */ } }, 10 * 60 * 1000).unref();
+  startWakeWord();
+}
+
+async function shutdownServices() {
+  const steps = [
+    ['wake', () => stopWakeWord()],
+    ['voiceBeta', () => services.voiceBeta?.shutdown()],
+    ['computer', () => services.computer?.shutdown()],
+    ['awareness', () => services.awareness?.stop()],
+    ['presence', () => services.presence?.shutdown()],
+    ['gesture', () => services.gesture?.shutdown()],
+    ['ptt', () => services.ptt?.shutdown()],
+    ['overlay', () => services.overlay?.destroy()],
+    ['memory', () => services.memory?.shutdown()],
+    ['fileMemory', () => services.fileMemory?.close()],
+    ['chats', () => services.chatStore?.flushSync?.()],
+  ];
+  for (const [name, fn] of steps) {
+    try { await Promise.race([Promise.resolve(fn()), new Promise((r) => setTimeout(r, 2500))]); } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); }
+  }
+}
+
+// ─── lifecycle ────────────────────────────────────────────────────────────────
+
+app.on('second-instance', () => revealMain());
+
+app.whenReady().then(async () => {
+  console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
+  nativeTheme.themeSource = 'dark';
+  quiet.launch = !SMOKE && isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' });
+
+  try { machineId = await getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }); } catch (err) { console.warn('[Main] machine id:', err?.message); }
+
+  setupSession();
+  registerMediaProtocol();
+  ensureJarvisDirectories(app);
+
+  registerMainHandlers();
+  registerDesktopHandlers();
+  ipcIndex.registerDomainHandlers({ getMediaDir: () => MEDIA_DIR });
+  buildServices();
+
+  await startStaticServer();
+  mainWindow = createMainWindow();
+  attachWindowToServices(mainWindow);
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(afterFirstPaint, 1500));
+  await loadMainWindow();
+
+  if (SMOKE) {
+    if (process.env.AXE_SMOKE_VOICE === '1') {
+      setTimeout(() => {
+        console.log('[Smoke] warming the voice engine (voice-beta workWarm)');
+        Promise.resolve().then(() => services.voiceBeta.workWarm()).then((r) => console.log('[Smoke] workWarm →', JSON.stringify(r)?.slice(0, 300))).catch((err) => console.error('[Smoke] workWarm failed:', err?.message || err));
+      }, 4000);
+    }
+    if (process.env.AXE_SMOKE_TASK) {
+      // PC work path: warm the engine, hand it one task, report its status at the end.
+      setTimeout(async () => {
+        try {
+          const warm = await services.voiceBeta.workWarm();
+          console.log('[Smoke] workWarm →', JSON.stringify(warm));
+          const r = await services.voiceBeta.workTask({ desk: 'smoke', task: 'smoke-1', text: String(process.env.AXE_SMOKE_TASK), userName: 'Prince', intent: 'task' });
+          console.log('[Smoke] workTask →', JSON.stringify(r)?.slice(0, 400));
+        } catch (err) { console.error('[Smoke] workTask failed:', err?.message || err); }
+      }, 6000);
+      setTimeout(async () => {
+        try { console.log('[Smoke] workStatus →', JSON.stringify(await services.voiceBeta.workStatus({ desk: 'smoke' }))?.slice(0, 1200)); } catch (err) { console.error('[Smoke] workStatus failed:', err?.message || err); }
+      }, (Number(process.env.AXE_SMOKE_MS) || 25000) - 3000);
+    }
+    if (process.env.AXE_SMOKE_STEPS) {
+      // Scripted UI walk: a JSON file of [{ at: ms, js: "...", shot: "name" }] — run JS in the page and/or save a screenshot.
+      let steps = [];
+      try { steps = JSON.parse(fs.readFileSync(process.env.AXE_SMOKE_STEPS, 'utf8')); } catch (err) { console.warn('[Smoke] steps file unreadable:', err?.message); }
+      for (const step of steps) {
+        setTimeout(async () => {
+          try {
+            if (step.js) console.log(`[Smoke] step ${step.shot || ''} js →`, JSON.stringify(await mainWindow.webContents.executeJavaScript(String(step.js), true))?.slice(0, 1500));
+            if (step.shot) {
+              mainWindow.webContents.setBackgroundThrottling(false);
+              if (!mainWindow.isVisible()) mainWindow.show();
+              await new Promise((r) => setTimeout(r, Number(step.settle) || 700));
+              const img = await mainWindow.webContents.capturePage();
+              const out = path.join(app.getPath('userData'), 'logs', `step-${String(step.shot).replace(/[^\w.-]/g, '')}.png`);
+              fs.mkdirSync(path.dirname(out), { recursive: true });
+              fs.writeFileSync(out, img.toPNG());
+            }
+          } catch (err) { console.warn('[Smoke] step failed:', step.shot || '', err?.message || err); }
+        }, Number(step.at) || 0);
+      }
+    }
+    if (process.env.AXE_SMOKE_CHAT) {
+      // Type into the Classic chat box and press Enter — drives Gemini Live connect + memory end to end.
+      setTimeout(() => {
+        const text = JSON.stringify(String(process.env.AXE_SMOKE_CHAT));
+        mainWindow?.webContents.executeJavaScript(`(() => {
+          const els = [...document.querySelectorAll('textarea, input[type="text"], input:not([type])')];
+          const el = els.find(e => /classic|jarvis|type/i.test(e.placeholder || '')) || els[0];
+          if (!el) return 'no input found (' + els.length + ')';
+          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${text});
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.focus();
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+          return 'typed into <' + el.tagName.toLowerCase() + '> placeholder=' + JSON.stringify(el.placeholder || '');
+        })()`).then((r) => console.log('[Smoke] chat:', r)).catch((err) => console.warn('[Smoke] chat failed:', err?.message));
+      }, Number(process.env.AXE_SMOKE_CHAT_AT) || 15000);
+    }
+    setTimeout(async () => {
+      const probe = (label, fn) => { try { const v = fn(); console.log(`[Smoke] ${label}:`, JSON.stringify(v)?.slice(0, 400)); } catch (err) { console.log(`[Smoke] ${label}: ERR ${err?.message || err}`); } };
+      probe('voice-beta', () => services.voiceBeta.getStatus());
+      probe('memory', () => services.memory.status());
+      probe('file-memory', () => services.fileMemory.status());
+      probe('visual-memory', () => services.visualMemory.status());
+      probe('awareness', () => services.awareness.status());
+      probe('facelock', () => services.faceLock.status());
+      probe('ptt', () => ({ mode: services.ptt.mode(), status: services.ptt.status }));
+      probe('gesture', () => services.gesture.getState());
+      probe('computer', () => services.computer.getStatus());
+      probe('keys', () => ({ gemini: Boolean(keys.gemini()), geminiBackup: Boolean(keys.geminiBackup()), openrouter: Boolean(keys.openrouter()), anthropic: false }));
+      probe('key-file-fields', () => {
+        const o = keyStore.readObject(paths.getSecretKeyPath());
+        return o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? `str(${v.length})` : typeof v])) : null;
+      });
+      const vb = (() => { try { return services.voiceBeta.getStatus(); } catch { return null; } })();
+      console.log('[Smoke] renderer url:', mainWindow?.webContents.getURL(), '| voice-beta:', JSON.stringify(vb)?.slice(0, 300));
+      try {
+        mainWindow.webContents.setBackgroundThrottling(false);
+        if (!mainWindow.isVisible()) mainWindow.show();
+        mainWindow.focus();
+        await new Promise((r) => setTimeout(r, 800));
+        const img = await mainWindow.webContents.capturePage();
+        const out = path.join(LOG_DIR, 'smoke.png');
+        fs.writeFileSync(out, img.toPNG());
+        console.log('[Smoke] screenshot', out, img.getSize());
+      } catch (err) { console.warn('[Smoke] screenshot failed:', err?.message || err); }
+      app.quit();
+    }, Number(process.env.AXE_SMOKE_MS) || 25000);
+  }
+
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) revealMain(); });
+});
+
+app.on('before-quit', (event) => {
+  try { services.localData?.stop(); } catch { /* ignore */ }
+  if (quitting) return;
+  quitting = true;
+  event.preventDefault();
+  console.log('[Shutdown] Started');
+  destroyAuxWindows();
+  shutdownServices().finally(() => app.quit());
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin' && !services.presence?.background) app.quit();
+});
+
+module.exports = { LOG_FILE };
