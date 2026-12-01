@@ -318,5 +318,108 @@ async function shrink(file) {
   }
 }
 
+// ── tabs ───────────────────────────────────────────────────────────────────────────────────────────
+let tab = 'call';
+for (const button of document.querySelectorAll('.tabs button')) {
+  button.addEventListener('click', () => {
+    tab = button.dataset.tab;
+    for (const other of document.querySelectorAll('.tabs button')) other.classList.toggle('on', other === button);
+    for (const name of ['call', 'tasks', 'notes']) $(`tab-${name}`).hidden = name !== tab;
+    if (tab === 'tasks') loadTasks();
+    if (tab === 'notes') loadNotes();
+  });
+}
+const node = (tag, props = {}, kids = []) => { const el = document.createElement(tag); Object.assign(el, props); el.append(...kids); return el; };
+
+// ── to-do: the same rows the PC shows (table "tasks") ───────────────────────────────────────────────
+let tasks = [];
+async function loadTasks() {
+  const { data, error } = await supabase.from('tasks').select('id, title, status, due_at, all_day, recurrence').is('archived_at', null).order('status', { ascending: false }).order('due_at', { ascending: true, nullsFirst: false }).order('position', { ascending: true }).limit(200);
+  if (error) return say($('task-note'), 'Could not load your to-dos.');
+  say($('task-note'), '');
+  tasks = data || [];
+  drawTasks();
+}
+function when(task) {
+  if (!task.due_at) return { text: task.recurrence ? 'Repeats' : '', late: false };
+  const due = new Date(task.due_at), now = new Date();
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(due) - day(now)) / 86400000);
+  const date = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : due.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const time = task.all_day ? '' : ' ' + due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return { text: date + time + (task.recurrence ? ' · repeats' : ''), late: task.status !== 'done' && (days < 0 || (!task.all_day && due.getTime() < now.getTime())) };
+}
+function drawTasks() {
+  const list = $('task-list');
+  if (!tasks.length) return list.replaceChildren(node('p', { className: 'empty', textContent: 'Nothing to do. Add one above, or just tell Jarvis.' }));
+  list.replaceChildren(...tasks.map((task) => {
+    const due = when(task);
+    const row = node('button', { className: 'row' + (task.status === 'done' ? ' done' : '') }, [
+      node('span', { className: 'check' }),
+      node('span', { className: 'text' }, [node('b', { textContent: task.title }), ...(due.text ? [node('small', { className: due.late ? 'late' : '', textContent: due.text })] : [])]),
+    ]);
+    row.addEventListener('click', () => toggleTask(task));
+    return row;
+  }));
+}
+async function toggleTask(task) {
+  const done = task.status !== 'done';
+  task.status = done ? 'done' : 'open';
+  drawTasks();
+  const { error } = await supabase.from('tasks').update({ status: task.status, completed_at: done ? new Date().toISOString() : null }).eq('id', task.id);
+  if (error) { say($('task-note'), 'That change was not saved.'); loadTasks(); }
+}
+$('task-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const title = $('task-title').value.trim();
+  if (!title) return;
+  $('task-title').value = '';
+  const { error } = await supabase.from('tasks').insert({ title, source: 'phone' });
+  if (error) say($('task-note'), 'Could not add it.');
+  loadTasks();
+});
+
+// ── notes: the same rows the PC shows (table "notes") ───────────────────────────────────────────────
+let notes = [];
+let editing = null;
+async function loadNotes() {
+  const { data, error } = await supabase.from('notes').select('id, title, body, pinned, updated_at').order('pinned', { ascending: false }).order('updated_at', { ascending: false }).limit(200);
+  if (error) return say($('note-note'), 'Could not load your notes.');
+  say($('note-note'), '');
+  notes = data || [];
+  const list = $('note-list');
+  if (!notes.length) return list.replaceChildren(node('p', { className: 'empty', textContent: 'No notes yet.' }));
+  list.replaceChildren(...notes.map((note) => {
+    const row = node('button', { className: 'row' }, [node('span', { className: 'text' }, [node('b', { textContent: note.title || 'Untitled' }), node('small', { textContent: note.body || '' })])]);
+    row.addEventListener('click', () => openNote(note));
+    return row;
+  }));
+}
+function openNote(note) {
+  editing = note;
+  $('note-title').value = note?.title || '';
+  $('note-body').value = note?.body || '';
+  $('note-delete').hidden = !note;
+  $('note-editor').hidden = false;
+}
+const closeNote = () => { $('note-editor').hidden = true; editing = null; };
+$('note-new').addEventListener('click', () => openNote(null));
+$('note-cancel').addEventListener('click', closeNote);
+$('note-save').addEventListener('click', async () => {
+  const row = { title: $('note-title').value.trim().slice(0, 200), body: $('note-body').value.slice(0, 20000) };
+  if (!row.title && !row.body.trim()) return closeNote();
+  const { error } = editing ? await supabase.from('notes').update(row).eq('id', editing.id) : await supabase.from('notes').insert(row);
+  closeNote();
+  if (error) say($('note-note'), 'The note was not saved.');
+  loadNotes();
+});
+$('note-delete').addEventListener('click', async () => {
+  if (!editing) return;
+  const { error } = await supabase.from('notes').delete().eq('id', editing.id);
+  closeNote();
+  if (error) say($('note-note'), 'The note was not deleted.');
+  loadNotes();
+});
+
 window.addEventListener('pagehide', () => endCall('hangup', true));
 boot();

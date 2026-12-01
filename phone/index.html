@@ -35,6 +35,7 @@
 
     <!-- 2. home: the PC, and the call -->
     <section id="view-home" class="view" hidden>
+      <div id="tab-call" class="tab">
       <header class="glass bar">
         <div class="pc">
           <span id="pc-dot" class="dot"></span>
@@ -77,6 +78,35 @@
       </div>
       <p id="home-note" class="note" role="status"></p>
       <audio id="voice" autoplay playsinline></audio>
+      </div>
+
+      <!-- to-do list: the same list as on the PC -->
+      <div id="tab-tasks" class="tab" hidden>
+        <h2>To-do</h2>
+        <form id="task-form" class="add glass"><input id="task-title" placeholder="Add a to-do" autocomplete="off" maxlength="300" /><button class="plus" aria-label="Add">+</button></form>
+        <div id="task-list" class="list"></div>
+        <p id="task-note" class="note" role="status"></p>
+      </div>
+
+      <!-- notes: the same notes as on the PC -->
+      <div id="tab-notes" class="tab" hidden>
+        <h2>Notes</h2>
+        <button id="note-new" class="primary slim">New note</button>
+        <div id="note-list" class="list"></div>
+        <p id="note-note" class="note" role="status"></p>
+      </div>
+
+      <div id="note-editor" class="sheet glass" hidden>
+        <input id="note-title" placeholder="Title" maxlength="200" />
+        <textarea id="note-body" placeholder="Write here…"></textarea>
+        <div class="sheet-row"><button id="note-delete" class="quiet">Delete</button><span></span><button id="note-cancel" class="quiet">Cancel</button><button id="note-save" class="primary slim">Save</button></div>
+      </div>
+
+      <nav class="tabs glass">
+        <button data-tab="call" class="on"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><em>Jarvis</em></button>
+        <button data-tab="tasks"><svg viewBox="0 0 24 24"><path d="M4 6l2 2 3-3M4 13l2 2 3-3M4 20l2 0M12 7h8M12 14h8M10 20h10"/></svg><em>To-do</em></button>
+        <button data-tab="notes"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg><em>Notes</em></button>
+      </nav>
     </section>
   </main>
   <script type="module" src="./app.js"></script>
