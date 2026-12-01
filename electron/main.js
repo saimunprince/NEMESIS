@@ -298,6 +298,33 @@ function createMainWindow() {
     win.webContents.on('unresponsive', () => console.error('[Main][wc] unresponsive'));
   }
   win.webContents.on('dom-ready', () => console.log('[Main] Renderer dom-ready:', win.webContents.getURL()));
+  // Hang guard: when the page stops answering for a while, ask what to do instead of leaving a
+  // frozen window. If it comes back by itself, the question just goes unanswered.
+  let asking = false;
+  win.on('unresponsive', async () => {
+    if (asking || SMOKE || win.isDestroyed()) return;
+    asking = true;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning', title: APP_NAME, noLink: true, defaultId: 0, cancelId: 0,
+        message: 'Jarvis is not responding',
+        detail: 'It may be busy with something large. You can wait, reload the window, or quit.',
+        buttons: ['Keep waiting', 'Reload', 'Quit'],
+      });
+      if (win.isDestroyed()) return;
+      if (response === 1) win.webContents.reloadIgnoringCache();
+      else if (response === 2) app.quit();
+    } catch { /* window gone */ } finally { asking = false; }
+  });
+  // A page that fails to load (the local server was slow to start) is tried again a few times.
+  let loadTries = 0;
+  win.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || loadTries >= 3) return;
+    loadTries += 1;
+    console.warn(`[Main] page failed to load (${description}); trying again (${loadTries}/3)`);
+    setTimeout(() => { if (!win.isDestroyed()) win.webContents.loadURL(url).catch(() => {}); }, 800 * loadTries);
+  });
+  win.webContents.on('did-finish-load', () => { loadTries = 0; });
   if (SMOKE && process.env.AXE_SMOKE_SKIP_ONBOARDING === '1') {
     let seeded = false;
     win.webContents.on('dom-ready', () => {
@@ -875,6 +902,13 @@ function buildServices() {
     isAllowed: () => true,
     getCloudState: () => ({ signedIn: false, active: false }),
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
+    // Each finished piece of work (counts and kind only, never what was said) goes to `events`.
+    recordRun: (run) => {
+      const keep = {};
+      for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];
+      if (Array.isArray(run?.tools)) keep.tools = run.tools.slice(0, 20).map((t) => (typeof t === 'string' ? t.slice(0, 40) : t?.name ? String(t.name).slice(0, 40) : null)).filter(Boolean);
+      services.record?.('agent_run', keep);
+    },
   });
   services.voiceBeta.setOverlay(services.overlay);
   services.voiceBeta.setFileMemory(services.fileMemory);
