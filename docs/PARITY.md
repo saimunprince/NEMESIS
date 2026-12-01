@@ -58,15 +58,17 @@ the swap helper shipped, real changelog / download addresses, and a signing cert
 ## 7. Support, feedback, growth
 | Feature | State | To finish |
 |---|---|---|
-| Support contact | STUB + HIDDEN | owner's contact details (config) |
-| In-app feedback (stars + text) | HIDDEN; endpoint cancelled | table + un-hide |
-| User interview (text / voice) | dead | table; voice mode needs the gateway |
-| Onboarding: contact step, "how did you find us", character statistics | STUB; steps removed | tables + restore the steps |
-| Channel card (community link) | HIDDEN | owner's own link |
-| Telemetry: app opens, agent runs, onboarding steps | removed | tables + wiring |
+| Support contact | DONE — read from the `app_config` table (key `support`); the Support tab shows once a contact is set | owner fills in `support` |
+| In-app feedback (stars + text) | DONE — `feedback` table, button back (`electron/services/api-bridge.js`) | — |
+| User interview (text / voice) | text answers go to `feedback` (category `interview`); voice mode needs the gateway | gateway |
+| Onboarding: "how did you find us", character statistics, contact form, onboarding steps | DONE — `events` table (`electron/services/events.js`); the found-us step is back. The contact step (email/WhatsApp) is still skipped | restore the contact step |
+| Channel card (community link) | HIDDEN; `app_config` key `channel_url` is read but not yet wired to the card | owner's link + un-hide |
+| Telemetry: app opens, onboarding steps | DONE (`events`); agent runs not yet | wire agent runs |
 
 ## 8. Not server-backed, still missing
-Tutorial video file (tab hidden) · frame-navigation guard for Visual Hub · hang guard ("not
+Visual Hub frame-navigation guard: DONE (`will-frame-navigate` → `electron/services/frame-guard.js`).
+
+Tutorial video file (tab hidden) · hang guard ("not
 responding": wait / reload / quit), load retry, closing overlay.
 
 ## Decisions only the owner can make

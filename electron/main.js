@@ -117,6 +117,7 @@ const { createPhoneServer } = require('./services/phone-server');
 const { createApiBridge } = require('./services/api-bridge');
 const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
+const { shouldBlockFrameNavigation } = require('./services/frame-guard');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -504,6 +505,10 @@ app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
   contents.on('will-navigate', (event, url) => {
     if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); openOutside(url); }
+  });
+  // A Visual Hub page (sandboxed) may not send itself, or a frame inside it, to another site.
+  contents.on('will-frame-navigate', (event) => {
+    try { if (shouldBlockFrameNavigation(event)) { event.preventDefault(); console.log('[Main][nav] blocked a Visual Hub page navigating to', String(event.url || '').split('?')[0].slice(0, 120)); } } catch { /* never break navigation */ }
   });
   contents.on('will-attach-webview', (e) => e.preventDefault());
   contents.on('context-menu', (_ev, params) => {
