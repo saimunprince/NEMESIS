@@ -8,8 +8,9 @@
 [ears]
 # Sunna: awaaz -> text. Google ki Live transcription service.
 model = "gemini-3.5-transcribe-live"
-# Khali = zubaan khud pehchane (mix zubaan ke liye yehi behtar).
-languages = []
+# Jarvis sirf Bangla aur English sunta hai. Khali = zubaan khud pehchane (phir Bangla
+# kabhi Hindi ban kar aa sakti hai).
+languages = ["bn-BD", "en-US"]
 # Wo lafz jo service ghalat sunti hai. Chalte kirdar ka naam khud jur jata hai.
 phrases = ["Jarvis"]
 # Google har bheje second ka paisa leta hai, khamoshi samet (28 Oct 2026 naapa).
@@ -40,7 +41,7 @@ smart_turn = true
 smart_turn_max_wait_secs = 3.0
 # Smart Turn "adhoori" kahe magar Google ka likha jumla full stop / sawal ke nishan
 # par khatam ho ("Baat suno.") to itni khamoshi kaafi. Smart Turn English par sikha
-# hai aur chhoti Urdu baat ko aksar adhoori samajhta hai (jarvis_voice/turns.py). 0 = band.
+# hai aur chhoti Bangla baat ko aksar adhoori samajhta hai (jarvis_voice/turns.py). 0 = band.
 finished_wait_secs = 1.2
 # Sirf tab jab smart_turn = false.
 speech_timeout_secs = 0.6
@@ -70,8 +71,9 @@ female_voice = "Aoede"
 # Aam awaaz ka andaaz. Khali = awaaz ka apna qudrati andaaz. Jazbaat dimagh khud
 # har line ke saath likhta hai; ye sirf un lines ke liye hai jin par us ne kuch nahi likha.
 style = ""
-# Hindi/Urdu kis likhai mein awaaz ko jaye: "roman" (kya haal hai) ya "devanagari".
-script = "roman"
+# Bangla kis likhai mein awaaz ko jaye: "bengali" (কেমন আছো — awaaz asli Bangla lehje
+# mein bolti hai) ya "roman" (kemon acho).
+script = "bengali"
 # Jawab ka pehla jumla akela jata hai (awaaz foran shuru ho). Baqi jumle tukron
 # mein: har tukra ek hi request — lab mein har jumla ek request tha, magar sirf
 # key par 10 fi minute ki hadd mein wo baat-cheet tor deta tha.

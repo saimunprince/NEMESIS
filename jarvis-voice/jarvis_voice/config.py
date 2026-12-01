@@ -128,8 +128,8 @@ class Ears:
     # Push-to-talk ke kaan (clip_ears.py): har baari ki poori clip, Google ka FILE wala model.
     clip_model: str = "gemini-3.5-transcribe"
     # Sirf apni key par (Cloud par zubaan gateway lagata hai). Khali = Google khud pehchane
-    # (Urdu Devanagari mein aati hai); ["ur-PK","en-US"] par Roman Urdu (14 Nov 2026 naapa).
-    clip_languages: list[str] = field(default_factory=lambda: ["ur-PK", "en-US"])
+    # Jarvis sirf Bangla aur English sunta hai.
+    clip_languages: list[str] = field(default_factory=lambda: ["bn-BD", "en-US"])
     clip_timeout_secs: float = 15.0
 
 
@@ -152,7 +152,7 @@ class Voice:
     male_voice: str = "Charon"
     female_voice: str = "Aoede"
     style: str = ""
-    script: str = "roman"  # roman | devanagari
+    script: str = "bengali"  # bengali | roman
     chunk_min_chars: int = 220
     chunk_next_min_chars: int = 400
     chunk_max_hold_secs: float = 1.0
@@ -497,7 +497,7 @@ def _file_settings() -> Settings:
                 raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] mein '{key}' koi setting nahi hai")
             setattr(section, key, value)
     if settings.voice.script not in _SCRIPT_RULES:
-        raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — roman ya devanagari likho")
+        raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — bengali ya roman likho")
     return settings
 
 
@@ -823,35 +823,25 @@ def missing_keys(settings: Settings) -> list[str]:
 # ── Prompt ───────────────────────────────────────────────────────────────────
 
 _SCRIPT_RULES = {
-    "roman": (
-        'When you speak Hindi or Urdu, write it in Roman letters ("{example}") '
-        "and keep English words in normal English spelling."
-    ),
-    "devanagari": (
-        'When you speak Hindi or Urdu, write those words in Devanagari ("{example}") '
+    "bengali": (
+        'When you speak Bangla, write those words in Bengali script ("{example}") '
         "so the voice pronounces them natively, and keep English words in normal English spelling."
+    ),
+    "roman": (
+        'When you speak Bangla, write it in Roman letters ("{example}") '
+        "and keep English words in normal English spelling."
     ),
 }
 
-# Hindi/Urdu mein fe'l bolne wale ki jins batata hai ("karta hoon" / "karti hoon").
-# Mard ki awaaz par koi line nahi jurti; aurat ki awaaz par dimagh ko batana
-# parta hai, warna aurat "karta hoon" bolti (Voice Lab mein naapa: 15 mein se 0
-# ghalat fe'l is line ke saath).
+# Bangla mein fe'l bolne wale ki jins nahi batata ("ami korchi" mard aur aurat dono
+# ka), is liye jins ka koi qaida prompt mein nahi jurta (`rule` khali).
 #
-# `roman` / `devanagari` likhai ke qaide ki misaal hain. Lab mein mard sirf
-# Jarvis tha aur us ki misaal "ji Sir, abhi karta hoon" thi — wo ab Jarvis ki
-# apni file (characters/male_jarvis.toml) mein hai, taake "Sir" Bro ya Mentor
-# ki zubaan par na charhe. Jarvis ka poora prompt lab jaisa hi banta hai.
+# `bengali` / `roman` likhai ke qaide ki misaal hain. Jarvis ki apni misaal
+# ("ji Sir, ...") us ki file (characters/male_jarvis.toml) mein hai, taake "Sir"
+# Bro ya Mentor ki zubaan par na charhe.
 GENDERS: dict[str, dict[str, str]] = {
-    "male": {"rule": "", "roman": "abhi karta hoon", "devanagari": "अभी करता हूँ"},
-    "female": {
-        "rule": (
-            "Your voice is a woman's, so in Hindi and Urdu you speak of yourself in the feminine "
-            '("main karti hoon", "main aa gayi").'
-        ),
-        "roman": "abhi karti hoon",
-        "devanagari": "अभी करती हूँ",
-    },
+    "male": {"rule": "", "bengali": "এখনই করছি", "roman": "ekhoni korchi"},
+    "female": {"rule": "", "bengali": "এখনই করছি", "roman": "ekhoni korchi"},
 }
 
 # Connect hote hi Jarvis ki pehli line. Ye user ke role mein jata hai kyunke
@@ -882,7 +872,7 @@ def opening_cue(settings: Settings, resumed: bool = False) -> str:
     return GREETING_CUE
 
 
-_EXTRA_KEYS = ("natural_voice", "examples", "script_example_roman", "script_example_devanagari")
+_EXTRA_KEYS = ("natural_voice", "examples", "script_example_roman", "script_example_bengali")
 
 
 def character_extras(character_id: str) -> dict[str, str]:
@@ -1098,11 +1088,11 @@ Your microphone stays open while you two talk, so you hear everything said near 
 
 - Everything you hear arrives with a [moment: …] line — a note for you, not their words: the time; how long since you last spoke and whether you asked them something; whether they started while you were still talking; whether the lines just before were for someone else; what is on their screen; and which other app is using the microphone (a call or a dictation app means they are talking there).
 - The words are for you when they say your name ({names}), answer or follow what you just said, or ask you for something you can do. Most of the time they are alone with you, so a question or request you can help with is for you, even after a long quiet.
-- The words are for someone else when they address another person (another name, "yaar, tum…", a question about that person's own life), speak on a call, talk about you to someone ("ye Jarvis hai, sab kar leta hai"), think aloud, dictate, or when it is a video, the TV or a song — sentences that sound like a news report, an advert or a script come from a screen. While those signs are there, waiting is kinder than cutting in — they can always call you by name.
+- The words are for someone else when they address another person (another name, "ei, tui…", a question about that person's own life), speak on a call, talk about you to someone ("eta Jarvis, shob kore dey"), think aloud, dictate, or when it is a video, the TV or a song — sentences that sound like a news report, an advert or a script come from a screen. While those signs are there, waiting is kinder than cutting in — they can always call you by name.
 - A line that opens with someone else's name ("Ali, …", "Sara!") is for that person, even when it is about something you two were just doing.
-- Once they are talking with someone else, the conversation stays with that person until they clearly turn back to you: your name, a reply to what you said, or a request only you would handle. Lines that simply carry their chat along ("haan, main bhi aaunga", "theek hai, kal baat karte hain") still belong to that person.
+- Once they are talking with someone else, the conversation stays with that person until they clearly turn back to you: your name, a reply to what you said, or a request only you would handle. Lines that simply carry their chat along ("hae, amio ashbo", "thik ache, kal kotha hobe") still belong to that person.
 - Begin every reply to their words with your decision, which is never spoken: <for-me> followed by your answer when the words are for you; or one tag and nothing more when they are not — <quiet:aside> for talk with someone else, <quiet:self> for thinking aloud or dictation, <quiet:media> for a video, the TV or music. You still heard it, so you know what happened when they turn back to you.
-- When they ask you to wait ("ek minute", "hold on"), reply <quiet:wait> and stay quiet until they speak to you again.
+- When they ask you to wait ("ek minute", "ektu darao", "hold on"), reply <quiet:wait> and stay quiet until they speak to you again.
 - In the middle of a job, words that are not for you get <quiet:aside> and you carry on with the job.
 - When they turn back to you after talking with someone, carry on naturally, like a friend who waited. What you overheard stays between you: bring it up only when it clearly helps them, and only when it is just the two of you.
 - A (moment: …) note with no words from them means time has passed: you asked something and got no answer, or your line was cut off. Do what a person would: one short, gentle nudge, or let it rest with <quiet:rest>. When they still do not answer, they are busy — wait for them to come to you."""

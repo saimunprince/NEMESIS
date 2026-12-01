@@ -560,8 +560,8 @@ LIVE_MOUTH_INSTRUCTION = (
     "DELIVERY says how the line is performed: the mood, pace and volume. LINE holds the words. "
     "Speak the LINE out loud exactly as written, word for word, in the language it is written in, "
     "performed the way DELIVERY describes. A word in angle brackets inside the LINE, such as <sigh> or "
-    "<laugh>, is a sound you make at that spot. Hindi and Urdu lines are written in Roman letters; "
-    "pronounce them the way a native Urdu and Hindi speaker does. Your whole reply is the spoken LINE."
+    "<laugh>, is a sound you make at that spot. Bangla lines may be written in Bengali script or in Roman letters; "
+    "pronounce them the way a native Bangla speaker does. Your whole reply is the spoken LINE."
 )
 
 

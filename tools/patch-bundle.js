@@ -9,6 +9,7 @@
  *   node tools/patch-bundle.js --apply  write (idempotent)
  *
  * CODE patches touch only the runnable bundle; STRING rules touch the bundle and its readable copy.
+ * Language: Jarvis speaks and shows English and Bangla only — the literal pairs live in tools/lang-rules.js.
  */
 const fs = require('fs');
 const path = require('path');
@@ -17,8 +18,40 @@ const ROOT = path.resolve(__dirname, '..');
 const APPLY = process.argv.includes('--apply');
 const BUNDLE = path.join(ROOT, 'dist/assets/index-jctDx1f9.js');
 const DEOB = path.join(ROOT, 'dist-src/index-jctDx1f9.deob.js');
+const LANG = require('./lang-rules.js');
+// Recorded voice lines (onboarding + tour): original text -> English caption. The audio is
+// recorded from the same English text by tools/gen-voice.py.
+const VOICE = (() => {
+  const src = require('./voice-lines.src.json');
+  const en = require('./voice-lines.en.json');
+  const pairs = new Map();
+  for (const part of ['onboarding', 'tour']) {
+    for (const [key, old] of Object.entries(src[part])) {
+      const now = en[part][key];
+      if (old && typeof now === 'string' && now && now !== old) pairs.set(old, now);
+    }
+  }
+  return [...pairs].sort((a, b) => b[0].length - a[0].length);
+})();
 
 const STEP_MAP = '{source:"character",contact:"about",link:"awaken",signed_in:"awaken",note:"awaken",threshold:"awaken",payment_opened:"awaken",pay_tab:"awaken",checkout:"awaken",skip_signin:"awaken"}';
+
+// Bangla (Bengali script and Roman) date words -> the English words the quick-add reader knows.
+// Longer phrases first. "কাল" alone means tomorrow here: a to-do looks ahead.
+const BANGLA_DATES = [
+  ['আজ রাতে', 'tonight'], ['আজ রাত', 'tonight'], ['aj rate', 'tonight'], ['aj raat', 'tonight'],
+  ['আগামী সপ্তাহে', 'next week'], ['আগামী সপ্তাহ', 'next week'], ['পরের সপ্তাহে', 'next week'], ['agami shoptahe', 'next week'], ['porer shoptahe', 'next week'],
+  ['আগামী মাসে', 'next month'], ['আগামী মাস', 'next month'], ['পরের মাসে', 'next month'], ['agami mashe', 'next month'], ['porer mashe', 'next month'],
+  ['প্রতি সপ্তাহে', 'weekly'], ['প্রতি সপ্তাহ', 'weekly'], ['proti shoptahe', 'weekly'],
+  ['প্রতি মাসে', 'monthly'], ['প্রতি মাস', 'monthly'], ['proti mashe', 'monthly'],
+  ['প্রতি বছর', 'yearly'], ['proti bochor', 'yearly'],
+  ['প্রতিদিন', 'daily'], ['রোজ', 'daily'], ['protidin', 'daily'],
+  ['আগামীকাল', 'tomorrow'], ['কালকে', 'tomorrow'], ['কাল', 'tomorrow'], ['agamikal', 'tomorrow'], ['kalke', 'tomorrow'],
+  ['পরশু', 'day after tomorrow'], ['porshu', 'day after tomorrow'],
+  ['আজকে', 'today'], ['আজ', 'today'], ['ajke', 'today'], ['aj', 'today'],
+  ['রবিবার', 'sunday'], ['সোমবার', 'monday'], ['মঙ্গলবার', 'tuesday'], ['বুধবার', 'wednesday'], ['বৃহস্পতিবার', 'thursday'], ['শুক্রবার', 'friday'], ['শনিবার', 'saturday'],
+  ['robibar', 'sunday'], ['shombar', 'monday'], ['sombar', 'monday'], ['mongolbar', 'tuesday'], ['budhbar', 'wednesday'], ['brihoshpotibar', 'thursday'], ['shukrobar', 'friday'], ['shonibar', 'saturday'],
+];
 
 // ---- code patches (bundle only) -------------------------------------------------------------
 const CODE = [
@@ -34,6 +67,15 @@ const CODE = [
     find: '}],rhe=x=>{', replace: '}],__oIf=(oI.splice(0,oI.length,...oI.filter(s=>!["source","contact","link","threshold"].includes(s.stage))),0)/*jv:steps*/,rhe=x=>{', done: '/*jv:steps*/' },
   { name: 'no auto-jump to the last step for a signed-in session',
     find: 'if(!(!e||xe==="awaken")){if(fe(!1)', replace: 'if(!1){if(fe(!1)', done: 'if(!1){if(fe(!1)' },
+  // Notes / to-dos: the quick-add date reader knows English; Bangla date words are turned into their
+  // English ones first ("আজ বাজার করা" -> due today, title "বাজার করা").
+  { name: 'Bangla date words in quick-add',
+    find: 'function Oce(x,t=new Date){const e=Bt,n=',
+    replace: `function __jvBn(x){const M=${JSON.stringify(BANGLA_DATES)};let s=" "+String(x??"")+" ";for(const [w,r] of M)s=s.split(" "+w+" ").join(" "+r+" ");return s.slice(1,-1)}/*jv:bn-dates*/function Oce(x,t=new Date){x=__jvBn(x);const e=Bt,n=`,
+    done: '/*jv:bn-dates*/' },
+  // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
+  { name: 'Your world never loads forever',
+    find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },
 ];
 
 function matchBrace(s, open) {
@@ -85,8 +127,8 @@ const S = [
   [/- You were \*\*made by the Jarvis team\*\*\./g, '- If asked who made you, say you are Jarvis, their personal assistant. Never name a company or a person as your maker.'],
   [/A question, a problem, or something that just feels off — talk to a real person on our team\./g, 'Help and troubleshooting.'],
   [/Reach a real person, or tell us what to build next\./g, 'Help and troubleshooting.'],
-  [/Kahin atak jao, to Support se seedha hamari team se baat karo\. Aur Feedback mein batao, aage kya banayein\./g, 'Kahin atak jao, to Settings dekh lo.'],
-  [/Kahin mushkil ho, to Support se seedha hamari team se baat kijiye\. Aur Feedback mein bataiye, aage kya banayein\./g, 'Kahin mushkil ho, to Settings dekh lijiye.'],
+  [/Kahin atak jao, to Support se seedha hamari team se baat karo\. Aur Feedback mein batao, aage kya banayein\./g, 'If you get stuck, look in Settings.'],
+  [/Kahin mushkil ho, to Support se seedha hamari team se baat kijiye\. Aur Feedback mein bataiye, aage kya banayein\./g, 'If anything is difficult, look in Settings.'],
   [/Your feedback has been sent to the Jarvis team\. It genuinely helps us make the app better\./g, 'Thank you.'],
   [/Say anything\. The Jarvis team listens to every note\./g, 'Say anything.'],
   [/A few questions from the Jarvis team/g, 'A few questions'],
@@ -120,11 +162,11 @@ const S = [
   [/its Google billing balance is zero/g, 'its Google balance is zero'],
   // plan wording that can surface
   [/Your plan has ended\. Renew at jarvis\.local to continue\./g, `Voice is unavailable right now. ${KEYS}`],
-  [/Aap ka plan khatam ho gaya hai\. jarvis\.local se renew karein\./g, 'AI service dastiyab nahi. Settings mein apni API key check karein.'],
+  [/Aap ka plan khatam ho gaya hai\. jarvis\.local se renew karein\./g, 'AI service unavailable. Check your API key in Settings.'],
   [/Renew your plan at jarvis\.local to keep using voice\./g, KEYS],
   [/"Plan ended"/g, '"Unavailable"'],
   [/Paused — your plan limit is reached/g, 'Paused — usage limit reached'],
-  [/Aapki voice AI requests ki monthly limit khatam ho chuki hai\. Please upgrade karein\./g, 'Voice AI requests ki limit khatam ho chuki hai. Apni API key check karein.'],
+  [/Aapki voice AI requests ki monthly limit khatam ho chuki hai\. Please upgrade karein\./g, 'The voice AI request limit is used up. Check your API key.'],
   [/Subscription Expired\. Please Renew\./g, 'Service unavailable. Check your API key.'],
   [/Jarvis Cloud needs an active plan/g, 'Add your API key in Settings'],
   [/Choose a plan to talk with the full emotional voice\./g, 'Add your API key in Settings to talk with the full emotional voice.'],
@@ -190,6 +232,20 @@ const S = [
 function applyStrings(s, counts) {
   S.forEach(([re, rep], i) => {
     s = s.replace(re, (...a) => { counts[i] = (counts[i] || 0) + 1; return typeof rep === 'function' ? rep(...a) : rep; });
+  });
+  LANG.forEach(([find, rep], i) => {
+    const parts = s.split(find);
+    if (parts.length > 1) { counts[S.length + i] = parts.length - 1; s = parts.join(rep); }
+  });
+  VOICE.forEach(([find, rep], i) => {
+    let at = s.indexOf(find);
+    while (at >= 0) {
+      // Inside a '...' string the apostrophes of the English line need escaping.
+      const text = s[at - 1] === "'" ? rep.replace(/'/g, "\\'") : rep;
+      s = s.slice(0, at) + text + s.slice(at + find.length);
+      counts[S.length + LANG.length + i] = (counts[S.length + LANG.length + i] || 0) + 1;
+      at = s.indexOf(find, at + text.length);
+    }
   });
   return s;
 }

@@ -88,11 +88,12 @@ MAX_RETRIES = 2
 # Poora jumla sirf "ruk jao" ho (aage peeche chand narm lafz chal sakte hain) to
 # kaam foran rukta hai. Lambi baat jis mein "stop" aa jaye ("stop sign ki
 # tasveer dhoondo") rokne ka hukm nahi — wo model ko jati hai aur wohi samajhta hai.
-_SOFT = r"(?:please|plz|bas|ok|okay|arey|are|yaar|abhi|now|jarvis|जरा|ज़रा|बस|अभी|प्लीज़|प्लीज)"
+_SOFT = r"(?:please|plz|bas|ok|okay|arey|are|ei|ektu|ekhon|ekhoni|now|jarvis|একটু|এখন|এখনই|এই|প্লিজ|জার্ভিস)"
 _STOP = (
-    r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that))?|ruk(?:o|iye|iyega)?(?:\s+ja(?:o|iye)?)?|ruk\s+ja"
-    r"|bas\s+kar(?:o|do)?|rehne\s+d(?:o|e|ijiye)|chhor(?:o|\s+do)|band\s+kar(?:o|do)?"
-    r"|रुको|रुकिए|रुक\s*जाओ|रुक\s*जा|बस\s*करो|रहने\s*दो|छोड़ो|छोड़\s*दो|बंद\s*करो|स्टॉप|कैंसल"
+    r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that))?"
+    r"|tham(?:o|un|\s+to)?|theme\s+ja(?:o|n)|bondho?\s+kor(?:o|un)?|bad\s+d(?:ao|in)|thak(?:\s+thak)?|chere\s+d(?:ao|in)|darao|daran"
+    r"|থামো|থামুন|থাম|থেমে\s*যাও|থেমে\s*যান|বন্ধ\s*করো|বন্ধ\s*করুন|বন্ধ\s*কর|বাদ\s*দাও|বাদ\s*দিন|থাক|ছেড়ে\s*দাও|ছেড়ে\s*দিন"
+    r"|দাঁড়াও|দাঁড়ান|স্টপ|ক্যানসেল|ক্যান্সেল"
 )
 _STOP_PHRASE = re.compile(rf"^\W*(?:{_SOFT}\W+)*(?:{_STOP})(?:\W+{_SOFT})*\W*$", re.IGNORECASE)
 
@@ -103,7 +104,10 @@ def is_stop_request(text: str) -> bool:
 
 # Kaam ke dauran chhoti si "haan / theek / achha": ye hukm nahi, sirf sunne ka
 # ishara hai. Is par screen ka kaam nahi rukta.
-_NOD = r"(?:ok(?:ay)?|hmm+|hm+|a+c+hh?a+|theek(?:\s+hai)?|thik(?:\s+hai)?|ha+n|ji|yes|yeah|yep|right|good|nice|great|wah|shabash|अच्छा|ठीक(?:\s+है)?|हाँ|हां|जी)"
+_NOD = (
+    r"(?:ok(?:ay)?|hmm+|hm+|a+c+hh?a+|thik(?:\s+ache)?|ha+e?|hya+|ji|yes|yeah|yep|right|good|nice|great|bah|besh|bhalo|shabash"
+    r"|আচ্ছা|ঠিক(?:\s+আছে)?|হ্যাঁ|হুম+|জি|বাহ|বেশ|ভালো|শাবাশ)"
+)
 _NOD_PHRASE = re.compile(rf"^\W*{_NOD}(?:\W+{_NOD}){{0,2}}\W*$", re.IGNORECASE)
 
 
@@ -121,6 +125,12 @@ def _user_text(message: Any) -> str:
     return ""
 
 
+_UNUSED_LLM_SETTINGS = (
+    "system_instruction", "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty", "presence_penalty",
+    "seed", "filter_incomplete_user_turns", "user_turn_completion_config",
+)
+
+
 class ClaudeAgentLLMService(LLMService):
     """Claude Agent SDK, Pipecat ke dimagh ki shakal mein."""
 
@@ -135,7 +145,11 @@ class ClaudeAgentLLMService(LLMService):
         parent_pid: int = 0,
         **kwargs: Any,
     ) -> None:
-        super().__init__(settings=LLMSettings(model=config.model), **kwargs)
+        # Pipecat wants every setting given a value (None = not used here); left out, it logs an
+        # ERROR on each session although nothing is wrong.
+        known = getattr(LLMSettings, "__dataclass_fields__", {})
+        unused = {name: None for name in _UNUSED_LLM_SETTINGS if name in known}
+        super().__init__(settings=LLMSettings(model=config.model, **unused), **kwargs)
         self._channel = channel
         self._bridge = bridge
         self._brain = AgentBrain(config, listener=self._on_brain, call_app=bridge.call if bridge else None, screen=screen)

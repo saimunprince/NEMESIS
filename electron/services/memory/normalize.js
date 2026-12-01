@@ -74,10 +74,11 @@ const LETTER_CANON = new Map([
 ].map(([from, to]) => [chr(from), chr(to)]));
 const LETTER_VARIANT = new RegExp(`[${cls([...LETTER_CANON.keys()].map((ch) => [ch.charCodeAt(0)]))}]`, 'g');
 
-// Arabic-Indic, Extended Arabic-Indic (Urdu / Farsi) aur Devanagari ke hindse.
-const FOREIGN_DIGIT = new RegExp(`[${cls([[0x0660, 0x0669], [0x06f0, 0x06f9], [0x0966, 0x096f]])}]`, 'g');
+// Arabic-Indic, Extended Arabic-Indic, Devanagari aur Bangla (০-৯) ke hindse.
+const FOREIGN_DIGIT = new RegExp(`[${cls([[0x0660, 0x0669], [0x06f0, 0x06f9], [0x0966, 0x096f], [0x09e6, 0x09ef]])}]`, 'g');
 const asciiDigit = (ch) => {
   const c = ch.charCodeAt(0);
+  if (c >= 0x09e6) return String(c - 0x09e6);
   return String(c < 0x0900 ? c & 0xf : c - 0x0966);
 };
 
@@ -161,6 +162,7 @@ const LATIN = 1;
 const URDU = 2;
 const DEVANAGARI = 3;
 const OTHER = 4;
+const BENGALI = 5;
 
 /** Lafz kis script ka hai — pehle non-digit harf se (canonWords ke baad lafz ek hi script ka hota hai). */
 function kindOf(word) {
@@ -170,6 +172,7 @@ function kindOf(word) {
     if (c >= 97 && c <= 122) return LATIN;
     if ((c >= 0x0600 && c <= 0x06ff) || (c >= 0x0750 && c <= 0x077f)) return URDU;
     if (c >= 0x0900 && c <= 0x097f) return DEVANAGARI;
+    if (c >= 0x0980 && c <= 0x09ff) return BENGALI;
     return OTHER;
   }
   return NUMBER;
@@ -491,6 +494,49 @@ function skelDevanagari(word) {
   return out.endsWith('h') ? out.slice(0, -1) : out;
 }
 
+// Bangla: the same skeleton rules, so "আমার বোনের নাম" meets "amar boner nam".
+//   - aspirated letters lose their h (খ -> k, ভ -> b), ফ -> f, য -> j (jodi), শ ষ স -> s
+//   - ং -> ng (বাংলা / bangla), ঁ and ঃ are dropped
+//   - ্য (ya-phala) is a vowel sound and ্ব (ba-phala) is silent except after ম: both dropped
+//     (ব্যবসা / bebsha, স্বামী / shami)
+//   - ক্ষ -> k (ক্ষতি / khoti), জ্ঞ -> g (জ্ঞান / gyan), a doubled letter counts once
+//   - ড় ঢ় -> r, য় is a vowel glide (dropped); NFKC writes these as letter + nukta
+const BN_SKEL = {
+  'ক': 'k', 'খ': 'k', 'গ': 'g', 'ঘ': 'g', 'ঙ': 'n', 'চ': 'c', 'ছ': 'c', 'জ': 'j', 'ঝ': 'j', 'ঞ': 'n',
+  'ট': 't', 'ঠ': 't', 'ড': 'd', 'ঢ': 'd', 'ণ': 'n', 'ত': 't', 'থ': 't', 'দ': 'd', 'ধ': 'd', 'ন': 'n',
+  'প': 'p', 'ফ': 'f', 'ব': 'b', 'ভ': 'b', 'ম': 'm', 'য': 'j', 'র': 'r', 'ল': 'l', 'শ': 's', 'ষ': 's',
+  'স': 's', 'হ': 'h', 'ৎ': 't', 'ং': 'ng', 'ঋ': 'r', 'ৃ': 'r',
+};
+const BN_VIRAMA = chr(0x09cd);
+const BN_NUKTA = chr(0x09bc);
+
+function skelBengali(word) {
+  let out = '';
+  let joined = false;
+  for (let i = 0; i < word.length; i++) {
+    const ch = word[i];
+    if (ch === BN_VIRAMA) { joined = true; continue; }
+    let mapped;
+    if (word[i + 1] === BN_NUKTA) {
+      mapped = ch === 'য' ? '' : (ch === 'ড' || ch === 'ঢ' ? 'r' : BN_SKEL[ch]);
+      i += 1;
+    } else if (ch === 'ক' && word[i + 1] === BN_VIRAMA && word[i + 2] === 'ষ') {
+      mapped = 'k';
+      i += 2;
+    } else if (ch === 'জ' && word[i + 1] === BN_VIRAMA && word[i + 2] === 'ঞ') {
+      mapped = 'g';
+      i += 2;
+    } else if (joined && (ch === 'য' || (ch === 'ব' && !out.endsWith('m')))) {
+      mapped = '';
+    } else {
+      mapped = BN_SKEL[ch];
+    }
+    if (mapped && !(joined && out.endsWith(mapped))) out += mapped;
+    joined = false;
+  }
+  return out.endsWith('h') ? out.slice(0, -1) : out;
+}
+
 /** Ek lafz ka dhancha. 2 se chhota = '' (ek harf ka dhancha har cheez se mil jata). */
 function skelWord(word, kind, folded) {
   if (kind === NUMBER) return word;
@@ -498,6 +544,7 @@ function skelWord(word, kind, folded) {
   if (kind === LATIN) s = skelLatin(folded);
   else if (kind === URDU) s = skelUrdu(word);
   else if (kind === DEVANAGARI) s = skelDevanagari(word);
+  else if (kind === BENGALI) s = skelBengali(word);
   return s.length >= 2 ? s : '';
 }
 
@@ -513,8 +560,8 @@ function skelWord(word, kind, folded) {
 //    - Jo lafz fold ho kar kisi naam ya cheez se takrate hain wo yahan nahi:
 //      but (Butt), aap (app), mat (Matt), pas (pass), sab (saab), har (haar),
 //      baad (bad), diya (Diya), abhi (Abhi), jahan (Jahan), wali (Wali), may, will,
-//      an (Ann), am (aam), been (bin), shall (shaal), do (do = 2), aur Urdu / Hindi
-//      ka "بس / बस" (bus).
+//      an (Ann), am (aam), been (bin), shall (shaal), do (do = 2).
+//    - Jarvis sirf English aur Bangla bolta hai: aam lafz inhi do zubanon ke hain.
 
 const STOPWORD_SOURCE = [
   // English
@@ -524,41 +571,24 @@ const STOPWORD_SOURCE = [
   'what which who whom when where why how can could would should',
   'about into over under again very just also too only',
   'im ive dont doesnt didnt cant wont isnt arent wasnt please ok yes hi hello hey',
-  // Roman Urdu
-  'hai hain hun ho hoga hogi honge hota hoti hote hona hua hui hue tha',
-  'ka ki ke ko se ne par pe mein tak ya aur lekin magar agar to bhi hi na nahi',
-  'kya kyun kyunki kaise kaisa kaisi kab kahan kaun kis kisi koi kuch kitna kitni kitne',
-  'jo jab jaise jis ye wo is us in un yahan wahan aisa aise aisi itna itni itne',
-  'mujhe mujh mujhko tujhe tum tu hum mera meri mere tera teri tere hamara hamari hamare',
-  // "ne" ke saath jure zameer (Urdu mein ye do lafz hain: میں نے) aur mustaqbil
-  // ka alag likha "ga / gi / ge" (karun ga) — Urdu / Hindi ki list mein pehle se hain.
-  'maine tumne usne isne humne unhone inhone kisne jisne ga gi ge',
-  'tumhara tumhari tumhare apka apki apke uska uski uske iska iski iske unka unki unke inka inki inke',
-  'apna apni apne usko isko unko inko usay isay unhe unhen inhe inhen',
-  'kar karna karne karni karo karta karti karte karke karen karun karunga karungi karenge kiya kiye',
-  'raha rahi rahe gaya gayi gaye liya liye sakta sakti sakte chahiye wala wale',
-  'phir bohat zyada sirf bas ab acha yaar ji han',
-  // Urdu
-  'کا کی کے کو سے نے پر پہ میں تک یا اور لیکن مگر اگر تو بھی ہی نہ نہیں کہ',
-  'ہے ہیں ہوں ہو ہوگا ہوگی ہوتا ہوتی ہوتے ہونا ہوا ہوئی ہوئے تھا تھی تھے تھیں گا گی گے',
-  'کیا کیوں کیونکہ کیسے کیسا کیسی کب کہاں کون کس کسی کوئی کچھ کتنا کتنی کتنے',
-  'جو جب جیسے جس یہ وہ اس ان یہاں وہاں ایسا ایسے ایسی اتنا اتنی اتنے',
-  'مجھے مجھ تجھے تم تو آپ ہم میرا میری میرے تیرا تیری تیرے ہمارا ہماری ہمارے',
-  'تمہارا تمہاری تمہارے اپنا اپنی اپنے اسے انہیں انہوں',
-  'کر کرنا کرنے کرنی کرو کرتا کرتی کرتے کرکے کریں کروں کیے',
-  'رہا رہی رہے گیا گئی گئے لیا لیے لئے سکتا سکتی سکتے چاہیے چاہئے والا والی والے',
-  'پھر بہت زیادہ صرف اب اچھا یار جی ہاں',
-  // Hindi
-  'का की के को से ने पर पे में तक या और लेकिन मगर अगर तो भी ही न नहीं कि',
-  // "नही" ghalat spelling hai magar rozmarra ki — "नहीं" jitni hi aam.
-  'है हैं हूँ हो होगा होगी होता होती होते होना हुआ हुई हुए था थी थे थीं गा गी गे मैं नही',
-  'क्या क्यों क्योंकि कैसे कैसा कैसी कब कहाँ कौन किस किसी कोई कुछ कितना कितनी कितने',
-  'जो जब जैसे जिस यह ये वह वो इस उस इन उन यहाँ वहाँ ऐसा ऐसे ऐसी इतना इतनी इतने',
-  'मुझे मुझ तुझे तुम तू आप हम मेरा मेरी मेरे तेरा तेरी तेरे हमारा हमारी हमारे',
-  'तुम्हारा तुम्हारी तुम्हारे अपना अपनी अपने उसे उन्हें इन्हें',
-  'कर करना करने करनी करो करता करती करते करके करें करूँ किया किए किये',
-  'रहा रही रहे गया गई गयी गए गये लिया लिए लिये सकता सकती सकते चाहिए वाला वाली वाले',
-  'फिर बहुत ज़्यादा सिर्फ़ अब अच्छा यार जी हाँ',
+  // Roman Bangla
+  'ami amar amake amra amader tumi tomar tomake tomra tomader apni apnar apnake tui tor toke',
+  'se tar take tara tader o or oke ora oder eta ota eita oita ei oi ekta ekti',
+  'ki keno kemon kothay kokhon kobe ke kake kar kon kono kichu koto koy',
+  'ache achi acho achen chilo chilam chile chilen hoy hoye hoyeche hobe holo hole hote',
+  'na nai nei ni noy ar ebong kintu tobe jodi tahole tai karon je ja jar jake jokhon tokhon',
+  'theke diye niye jonno jonne sathe shathe moto dike kache modhye upor niche age pore',
+  'kori koro kore koren korchi korcho korche korchen korbo korbe korben korlam korle korlo korte kora',
+  'khub onek ektu shudhu sudhu ekhon ekhono abar o to hae hya ji accha thik',
+  // Bangla
+  'আমি আমার আমাকে আমরা আমাদের তুমি তোমার তোমাকে তোমরা তোমাদের আপনি আপনার আপনাকে তুই তোর তোকে',
+  'সে তার তাকে তারা তাদের ও ওর ওকে ওরা ওদের এটা ওটা এই ওই একটা একটি এ',
+  'কি কী কেন কেমন কোথায় কখন কবে কে কাকে কার কোন কোনো কিছু কত কয়',
+  'আছে আছি আছো আছেন ছিল ছিলাম ছিলে ছিলেন হয় হয়ে হয়েছে হবে হলো হল হলে হতে',
+  'না নাই নেই নি নয় আর এবং কিন্তু তবে যদি তাহলে তাই কারণ যে যা যার যাকে যখন তখন',
+  'থেকে দিয়ে নিয়ে জন্য জন্যে সাথে সঙ্গে মতো মত দিকে কাছে মধ্যে উপর উপরে নিচে আগে পরে',
+  'করি করো কর করে করেন করছি করছো করছে করছেন করব করবো করবে করবেন করলাম করলে করল করতে করা',
+  'খুব অনেক একটু শুধু এখন এখনো আবার তো হ্যাঁ জি আচ্ছা ঠিক',
 ];
 
 const STOPWORDS = new Set();

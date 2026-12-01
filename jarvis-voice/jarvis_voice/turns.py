@@ -46,18 +46,17 @@ from pipecat.frames.frames import Frame, InterimTranscriptionFrame, VADUserStopp
 from pipecat.turns.types import ProcessFrameResult
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
 
-# Jumle ka aakhri nishan (English, Urdu, Hindi, aur full-width), peeche band hone wale quote / bracket chal sakte hain.
+# Jumle ka aakhri nishan (English, Bangla ka daari "।", aur full-width), peeche band hone wale quote / bracket chal sakte hain.
 _CLOSERS = "'\")]»”’"
 _FINISHED = re.compile(rf"[.!?؟۔।！？。][{re.escape(_CLOSERS)}]*\s*$")
 _TRAILING = re.compile(rf"(?:\.\.\.|…)[{re.escape(_CLOSERS)}]*\s*$")
-# Ek-lafzi jawab jo apne aap mein poora hai. Google Urdu likhai mein in par aksar
-# nishan nahi lagata ("ہاں", "نہیں") aur Smart Turn inhein adhoora samajhta hai
-# (naapa: "ہاں" par 3.2 s). "aur" / "lekin" jaise jorne wale lafz yahan NAHI.
+# Ek-lafzi jawab jo apne aap mein poora hai. Google in par aksar nishan nahi lagata
+# ("হ্যাঁ", "না") aur Smart Turn inhein adhoora samajhta hai. "ar" / "kintu" jaise
+# jorne wale lafz yahan NAHI.
 _ANSWER = re.compile(
-    r"(?:ha+n|ji|jee|nahi+n?|nai|theek(?:\s+hai)?|thik(?:\s+hai)?|achh?a+|ok(?:ay)?|yes|yeah|yep|no|nope"
-    r"|bilkul|shukriya|thanks|thank\s+you"
-    r"|हाँ|हां|जी|नहीं|ठीक(?:\s+है)?|अच्छा|बिल्कुल|शुक्रिया"
-    r"|ہاں|ہا|جی|نہیں|ٹھیک(?:\s+ہے)?|اچھا|بالکل|شکریہ)",
+    r"(?:ha+e?|hya+|ji|jee|na+h?|nai|thik(?:\s+ache)?|achh?a+|ok(?:ay)?|yes|yeah|yep|no|nope"
+    r"|obosshoi|oboshshoi|dhonnobad|thanks|thank\s+you"
+    r"|হ্যাঁ|হুম|জি|না|নাহ|ঠিক(?:\s+আছে)?|আচ্ছা|অবশ্যই|ধন্যবাদ)",
     re.IGNORECASE,
 )
 

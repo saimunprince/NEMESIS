@@ -618,34 +618,81 @@ def _gemini_url() -> str:
     return GEMINI_URL
 
 
+# A free key gives every model its own small allowance (Flash-Lite: 15 requests a minute, measured
+# 1 Dec 2026), and one spoken answer can take several requests. When the chosen model is limited
+# or busy, the same request goes to a sibling that takes the same request shape and has its own
+# allowance, so the conversation carries on instead of waiting a minute. Only for these models:
+# a brain the user picked outside this list is never swapped.
+SIBLINGS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview")
+REST_RATE_SECS = 20.0
+REST_BUSY_SECS = 15.0
+REST_DAILY_SECS = 30 * 60.0
+# (key, model) -> time.monotonic() until which that model is left alone.
+_resting: dict[tuple[str, str], float] = {}
+
+
+def candidates(route: Route, now: float | None = None) -> list[str]:
+    """The chosen model first, then its siblings; models that were just limited are skipped."""
+    if route.model not in SIBLINGS:
+        return [route.model]
+    now = time.monotonic() if now is None else now
+    names = [route.model, *(name for name in SIBLINGS if name != route.model)]
+    awake = [name for name in names if _resting.get((route.key, name), 0.0) <= now]
+    return awake or [route.model]
+
+
+def _rest(route: Route, model: str, error: GoogleError) -> None:
+    if error.status == 429:
+        secs = REST_DAILY_SECS if error.daily else max(error.retry_delay or 0.0, REST_RATE_SECS)
+    else:
+        secs = REST_BUSY_SECS
+    _resting[(route.key, model)] = time.monotonic() + secs
+
+
 async def _open(route: Route, payload: dict[str, Any]) -> httpx.Response:
-    """Google ka stream kholo. Minute ki hadd / 5xx par khud ruk kar dobara; baqi ghalti RelayError."""
-    url = f"{_gemini_url()}/models/{route.model}:streamGenerateContent?alt=sse"
+    """Google ka stream kholo. Minute ki hadd / 5xx par pehle saathi model, phir ruk kar dobara; baqi ghalti RelayError."""
     headers = {"x-goog-api-key": route.key, "content-type": "application/json"}
     waited = 0.0
     server_tries = 0
     while True:
-        request = _http().build_request("POST", url, headers=headers, json=payload)
-        try:
-            response = await _http().send(request, stream=True)
-        except httpx.TimeoutException as exc:
-            raise RelayError(529, "overloaded_error", "Google's Gemini service did not answer in time (timed out).") from exc
-        except httpx.HTTPError as exc:
-            raise RelayError(529, "overloaded_error", f"Could not reach Google's Gemini service (connection error: {type(exc).__name__}). Check the internet connection.") from exc
-        if response.status_code == 200:
-            return response
-        raw = await response.aread()
-        await response.aclose()
-        error = parse_google_error(response.status_code, raw)
-        logger.warning(f"Gemini relay: Google {response.status_code} {error.code} {error.quotas or error.reasons} — {error.message[:200]}")
-        if response.status_code == 429 and not error.daily:
+        error = None
+        status = 0
+        passing: tuple[int, GoogleError] | None = None  # a limit that lifts in seconds, on any of the models
+        for model in candidates(route):
+            url = f"{_gemini_url()}/models/{model}:streamGenerateContent?alt=sse"
+            request = _http().build_request("POST", url, headers=headers, json=payload)
+            try:
+                response = await _http().send(request, stream=True)
+            except httpx.TimeoutException as exc:
+                raise RelayError(529, "overloaded_error", "Google's Gemini service did not answer in time (timed out).") from exc
+            except httpx.HTTPError as exc:
+                raise RelayError(529, "overloaded_error", f"Could not reach Google's Gemini service (connection error: {type(exc).__name__}). Check the internet connection.") from exc
+            if response.status_code == 200:
+                if model != route.model:
+                    logger.info(f"Gemini relay: {route.model} ki hadd — is baar {model} ne jawab diya")
+                return response
+            raw = await response.aread()
+            await response.aclose()
+            status = response.status_code
+            error = parse_google_error(status, raw)
+            logger.warning(f"Gemini relay: Google {status} {error.code} {error.quotas or error.reasons} ({model}) — {error.message[:200]}")
+            if status != 429 and status < 500:
+                raise relay_error(error, model)
+            _rest(route, model, error)
+            if passing is None and not (status == 429 and error.daily):
+                passing = (status, error)
+        # One model out for the day does not end the conversation while a sibling is only busy for
+        # a moment: wait for that one instead of reporting the day's limit.
+        if passing is not None:
+            status, error = passing
+        if status == 429 and not error.daily:
             pause = min(max(error.retry_delay or 5.0, 1.0), WAIT_STEP_CAP_SECS)
             if waited + pause <= MAX_WAIT_SECS:
                 logger.info(f"Gemini relay: fi-minute hadd — {pause:.0f} s ruk kar dobara")
                 await asyncio.sleep(pause)
                 waited += pause
                 continue
-        if response.status_code >= 500 and server_tries < len(SERVER_RETRIES):
+        if status >= 500 and server_tries < len(SERVER_RETRIES):
             await asyncio.sleep(SERVER_RETRIES[server_tries])
             server_tries += 1
             continue

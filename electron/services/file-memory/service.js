@@ -114,6 +114,9 @@ class FileMemoryService extends EventEmitter {
         const name = String(filename || '');
         // Chhupi cheezein (temp files, muntaqli ka backup / nishan) khabar nahi.
         if (name && name.split(/[\\/]/).some((part) => part.startsWith('.'))) return;
+        // The conversation database and its backups live in this folder too: they change on
+        // every spoken turn and are not notes, so they are no news for the panels.
+        if (name && /^(memory\.db(-wal|-shm|-journal)?$|backups([\\/]|$))/i.test(name)) return;
         clearTimeout(this._watchTimer);
         this._watchTimer = setTimeout(() => this.emit('changed', { op: 'external' }), WATCH_DEBOUNCE_MS);
         if (this._watchTimer.unref) this._watchTimer.unref();

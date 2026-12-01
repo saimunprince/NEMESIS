@@ -19,7 +19,9 @@ const handled = new Set();
     else if (e.name.endsWith('.js') && e.name !== 'preload.js') {
       const src = fs.readFileSync(p, 'utf8');
       for (const m of src.matchAll(/ipcMain\.(?:handle|on)\(\s*['"`]([a-zA-Z0-9:_-]+)['"`]/g)) handled.add(m[1]);
-      for (const m of src.matchAll(/\bhandle\(\s*['"]([a-zA-Z0-9:_-]+)['"]/g)) handled.add(m[1]);
+      for (const m of src.matchAll(/(?<!protocol\.)\bhandle\(\s*['"]([a-zA-Z0-9:_-]+)['"]/g)) handled.add(m[1]);
+      // jsonPair('load-x', 'save-x', …) registers both channels (electron/main.js).
+      for (const m of src.matchAll(/\bjsonPair\(\s*['"]([a-zA-Z0-9:_-]+)['"]\s*,\s*['"]([a-zA-Z0-9:_-]+)['"]/g)) { handled.add(m[1]); handled.add(m[2]); }
     }
   }
 })(path.join(ROOT, 'electron'));

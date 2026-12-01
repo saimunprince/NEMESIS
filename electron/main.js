@@ -55,6 +55,8 @@ try {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
 app.setAppUserModelId(APP_ID);
+// The Jarvis logo on every window, the taskbar and Alt+Tab (written by tools/make-logo.py).
+const APP_ICON = path.join(__dirname, '..', 'dist', 'icon.ico');
 app.setName(APP_NAME);
 
 // Must precede app.ready.
@@ -273,6 +275,7 @@ function createMainWindow() {
     minWidth: 980,
     minHeight: 640,
     show: !quiet.launch,
+    icon: APP_ICON,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     title: APP_NAME,
@@ -355,7 +358,7 @@ function infoPanelWindow(panelId) {
   if (existing && !existing.win.isDestroyed()) return existing;
   const win = new BrowserWindow({
     width: 560, height: 720, minWidth: 380, minHeight: 320,
-    backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, frame: false, alwaysOnTop: false, show: false,
+    backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, frame: false, alwaysOnTop: false, show: false,
     webPreferences: baseWebPreferences(),
   });
   const entry = { win, data: null };
@@ -369,7 +372,7 @@ function infoPanelWindow(panelId) {
 function openNeuralBrowser(url) {
   if (!browserWindow || browserWindow.isDestroyed()) {
     browserWindow = new BrowserWindow({
-      width: 1100, height: 760, backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, show: false,
+      width: 1100, height: 760, backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, show: false,
       webPreferences: baseWebPreferences(),
     });
     browserWindow.once('ready-to-show', () => browserWindow.show());
@@ -387,12 +390,32 @@ function destroyAuxWindows() {
 
 // ─── static server + media scheme ─────────────────────────────────────────────
 
+// The page keeps what the user set (profile, chosen character, theme, tour progress) in the browser's
+// storage, and that storage belongs to the page's address. A new port on every launch was a new
+// address, so everything set was gone the next day. Each profile now has its own fixed port; only
+// if another program holds it do the next few get tried, and a free one as the last resort.
+const STATIC_PORT_BASE = 47821;
+function preferredStaticPorts() {
+  let offset = 0;
+  if (USER_DATA_NAME !== 'jarvis') {
+    let hash = 0;
+    for (const ch of USER_DATA_NAME) hash = (hash * 31 + ch.charCodeAt(0)) % 400;
+    offset = 10 + hash * 5;
+  }
+  const first = STATIC_PORT_BASE + offset;
+  return [first, first + 1, first + 2, first + 3, first + 4, 0];
+}
+
 function startStaticServer() {
   return new Promise((resolve, reject) => {
     const handler = createStaticHandler({ distPath: DIST_DIR, getMediaDir: () => MEDIA_DIR });
     const server = http.createServer(handler);
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    const ports = preferredStaticPorts();
+    server.on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE' && ports.length) { server.listen(ports.shift(), '127.0.0.1'); return; }
+      reject(err);
+    });
+    server.listen(ports.shift(), '127.0.0.1', () => {
       const { port } = server.address();
       serverUrl = `http://127.0.0.1:${port}`;
       console.log('[Main] Static server on', serverUrl);
@@ -536,9 +559,9 @@ function handle(channel, fn) {
     try { return await fn(args[0], event, ...args.slice(1)); } catch (err) { console.warn(`[IPC] ${channel} failed:`, err?.message || err); throw err; }
   });
 }
-function jsonPair(loadChannel, saveChannel, file, fallback) {
+function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
   handle(loadChannel, () => readJson(file(), fallback));
-  handle(saveChannel, (data) => { writeJson(file(), data ?? fallback); return OK; });
+  handle(saveChannel, (data) => { writeJson(file(), data ?? fallback); return saved; });
 }
 
 function registerMainHandlers() {
@@ -593,7 +616,7 @@ function registerMainHandlers() {
   // local JSON settings
   jsonPair('load-memories', 'save-memories', paths.getMemoryPath, []);
   jsonPair('load-user-profile', 'save-user-profile', paths.getUserProfilePath, null);
-  jsonPair('load-dashboard-settings', 'save-dashboard-settings', paths.getDashboardSettingsPath, { interests: ['Tech', 'Pakistan', 'Global Economy'], refreshInterval: 60 });
+  jsonPair('load-dashboard-settings', 'save-dashboard-settings', paths.getDashboardSettingsPath, { interests: ['Tech', 'Bangladesh', 'Global Economy'], refreshInterval: 60 });
   jsonPair('load-history', 'save-history', paths.getHistoryPath, []);
   handle('clear-history', () => { try { fs.unlinkSync(paths.getHistoryPath()); } catch { /* none */ } return OK; });
   jsonPair('load-history-settings', 'save-history-settings', paths.getHistorySettingsPath, { maxContextMessages: 20, storeHistory: true });
@@ -602,13 +625,14 @@ function registerMainHandlers() {
   jsonPair('load-tasks', 'save-tasks', paths.getTasksPath, []);
   jsonPair('load-imported-folders', 'save-imported-folders', paths.getFolderConfigPath, []);
   jsonPair('get-custom-models', 'save-custom-models', paths.getCustomModelsPath, { openRouter: [], gemini: [], openai: [] });
-  jsonPair('get-sub-agent-config', 'save-sub-agent-config', () => settingsFile('sub_agent_config.json'), { enabled: false, modelId: null });
+  jsonPair('get-sub-agent-config', 'save-sub-agent-config', () => settingsFile('sub_agent_config.json'), { enabled: false, modelId: null }, true);
   handle('load-chats', () => services.chatStore.load());
   handle('save-chats', (chats) => { services.chatStore.save(Array.isArray(chats) ? chats : []); return OK; });
   handle('get-prefer-direct-gemini', () => Boolean(readJson(paths.getGeminiPreferencePath(), {}).preferDirect));
   handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
   handle('get-voice-assistant-mode', () => readJson(paths.getVoiceAssistantModePath(), {}).mode || 'direct');
-  handle('save-voice-assistant-mode', (v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: String(typeof v === 'object' ? v?.mode : v) || 'direct' }); return OK; });
+  // Settings' "Save & Apply" counts a save as done only on a plain `true` (this one and save-sub-agent-config).
+  handle('save-voice-assistant-mode', (v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: String(typeof v === 'object' ? v?.mode : v) || 'direct' }); return true; });
   handle('get-voice-provider', () => readJson(paths.getVoiceProviderPath(), {}).provider || 'gemini');
   handle('save-voice-provider', (v) => { writeJson(paths.getVoiceProviderPath(), { provider: String(typeof v === 'object' ? v?.provider : v) || 'gemini' }); return OK; });
   handle('get-auto-update-enabled', () => readJson(settingsFile('auto_update_settings.json'), { enabled: true }).enabled !== false);
@@ -711,7 +735,7 @@ function registerMainHandlers() {
     const topics = Array.isArray(arg?.interests) ? arg.interests.join(', ') : String(arg?.interests || 'Tech');
     const res = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
-      contents: `Search for top 5 news headlines for: ${topics}. Also get weather. Respond in ROMAN URDU and return JSON: {"headlines": [...], "weather": {"today": "", "tomorrow": "", "dayAfter": ""}}`,
+      contents: `Search for top 5 news headlines for: ${topics}. Also get weather. Respond in English and return JSON: {"headlines": [...], "weather": {"today": "", "tomorrow": "", "dayAfter": ""}}`,
       config: { tools: [{ googleSearch: {} }] },
     });
     const text = res.text || '';
@@ -756,7 +780,8 @@ function buildServices() {
   ipcIndex.setMemoryService(services.memory);
 
   services.fileMemory = new FileMemoryService({
-    rootDir: memoryRootFor(app.getPath('appData')),
+    // A test profile keeps its notes inside its own folder; only the real app uses the shared memory folder.
+    rootDir: USER_DATA_NAME === 'jarvis' ? memoryRootFor(app.getPath('appData')) : path.join(app.getPath('userData'), 'Memory'),
     ownerProvider: owner,
     enabled: process.env.JARVIS_FILE_MEMORY !== '0' && process.env.AXE_FILE_MEMORY !== '0',
     legacy: { memory: services.memory },

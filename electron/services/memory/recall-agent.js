@@ -60,7 +60,7 @@ Jarvis is in a live conversation with its user and is asking you what it remembe
 
 HOW TO ANSWER
 - Use only what is written in MEMORY and in the request. Never add outside knowledge, never guess, never fill a gap.
-- Match by meaning, not by words. The question may use other words, another language or another spelling (English, Urdu, Roman Urdu) than the entry does. A relation ("my sister"), a nickname or a description ("the Japanese client") can point at a name.
+- Match by meaning, not by words. The question may use other words, another language or another spelling (English, Bangla, Roman Bangla) than the entry does. A relation ("my sister"), a nickname or a description ("the Japanese client") can point at a name.
 - Read the conversation that comes with the question to work out what Jarvis really needs and who "he", "she", "it" or "that" is.
 - Give every stored detail that answers the question: names, numbers, dates, exact words. Keep names and quoted words exactly as stored. No padding.
 - Say when something was said if it matters ("on 12 Sep 2026"). If two entries disagree, the later one is the truth; mention that it changed.

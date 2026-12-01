@@ -169,7 +169,7 @@ COMPACT_INSTRUCTIONS = (
     "- Important facts, names, numbers and dates from files, links, screenshots or tasks you handled for them, and what is still unfinished.\n"
     "- How the user has been feeling lately and anything emotionally important they shared.\n"
     "- The topic you were in the middle of, so you can carry on naturally.\n"
-    "Quote the user's own words where they matter, in the language they used (for example Roman Urdu). "
+    "Quote the user's own words where they matter, in the language they used (for example Bangla). "
     "Leave out greetings and small talk that carry no information."
 )
 
@@ -184,39 +184,28 @@ COMPACT_INSTRUCTIONS = (
 COMPACT_HOLD_MAX_SECS = 300.0
 
 # Compact ke waqt Jarvis ki apni ek line (dimagh us waqt summary likh raha hota hai,
-# bol nahi sakta). Zubaan wohi jo Jarvis abhi bol rahi thi; Hindustani mein jins
-# (karti / karta) aur likhai (Roman / Devanagari) awaaz ki settings se.
-COMPACT_LINES: dict[str, dict[str, Any]] = {
+# bol nahi sakta). Zubaan wohi jo Jarvis abhi bol rahi thi (English / Bangla); Bangla
+# ki likhai (Bengali / Roman) awaaz ki settings se. Bangla mein jins ka farq nahi.
+COMPACT_LINES: dict[str, dict[str, str]] = {
     "start": {
         "en": "One moment — I'm gathering up our long conversation so I keep remembering all of it. I'll answer right after.",
-        "roman": {
-            "female": "Ek minute — hamari lambi baat-cheet samet rahi hoon, taake sab yaad rahe. Phir foran jawab deti hoon.",
-            "male": "Ek minute — hamari lambi baat-cheet samet raha hoon, taake sab yaad rahe. Phir foran jawab deta hoon.",
-        },
-        "devanagari": {
-            "female": "एक मिनट — हमारी लंबी बात-चीत समेट रही हूँ, ताकि सब याद रहे। फिर फ़ौरन जवाब देती हूँ।",
-            "male": "एक मिनट — हमारी लंबी बात-चीत समेट रहा हूँ, ताकि सब याद रहे। फिर फ़ौरन जवाब देता हूँ।",
-        },
+        "bengali": "এক মিনিট — আমাদের লম্বা কথাগুলো গুছিয়ে নিচ্ছি, যাতে সব মনে থাকে। তারপরই উত্তর দিচ্ছি।",
+        "roman": "Ek minute — amader lomba kothagulo guchiye nicchi, jate shob mone thake. Tarporei uttor dicchi.",
     },
     "failed": {
         "en": "I couldn't gather up our conversation just now. Please say that again and I'll try once more.",
-        "roman": {
-            "female": "Abhi baatein samet nahi saki. Zara dobara boliye, main phir koshish karti hoon.",
-            "male": "Abhi baatein samet nahi saka. Zara dobara boliye, main phir koshish karta hoon.",
-        },
-        "devanagari": {
-            "female": "अभी बातें समेट नहीं सकी। ज़रा दोबारा बोलिए, मैं फिर कोशिश करती हूँ।",
-            "male": "अभी बातें समेट नहीं सका। ज़रा दोबारा बोलिए, मैं फिर कोशिश करता हूँ।",
-        },
+        "bengali": "এই মুহূর্তে কথাগুলো গুছিয়ে নিতে পারলাম না। আরেকবার বলুন, আমি আবার চেষ্টা করছি।",
+        "roman": "Ei muhurte kothagulo guchiye nite parlam na. Arekbar bolun, ami abar cheshta korchi.",
     },
 }
-_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
-# Roman Hindustani ke aam lafz (English mein na hone wale) — teen mil jayen to Hindustani.
-_HINDUSTANI_WORDS = frozenset({
-    "hai", "hain", "hoon", "hun", "aap", "ap", "tum", "kya", "nahi", "nahin", "mein", "yeh", "ye", "woh", "wo", "karo",
-    "kar", "raha", "rahi", "rahe", "acha", "accha", "achha", "theek", "thik", "bhi", "abhi", "matlab", "haan", "ji",
-    "aur", "lekin", "kyun", "kaise", "kab", "kahan", "mujhe", "aapko", "apko", "tumhe", "hum", "humein", "kuch", "sab",
-    "bohat", "bahut", "zara", "chalo", "bilkul", "hoga", "hogi", "tha", "thi", "ka", "ki", "ke", "ko", "se",
+_BENGALI = re.compile(r"[\u0980-\u09ff]")
+# Roman Bangla ke aam lafz (English mein na hone wale) — teen mil jayen to Bangla.
+_BANGLA_WORDS = frozenset({
+    "ami", "amar", "amake", "amra", "tumi", "tomar", "tomake", "apni", "apnar", "apnake", "tui", "tor", "eta", "ota",
+    "ei", "oi", "ki", "keno", "kemon", "kothay", "kokhon", "kobe", "ache", "achi", "acho", "achen", "nai", "nei", "na",
+    "hae", "hya", "ji", "thik", "bhalo", "valo", "kharap", "ekhon", "ekhoni", "ekta", "ektu", "onek", "shob", "sob",
+    "kichu", "ar", "kintu", "tai", "jodi", "tahole", "korchi", "korbo", "koro", "korun", "korte", "kore", "hobe",
+    "hoyeche", "holo", "bolo", "bolun", "dekho", "dekhun", "jani", "chai", "pari", "parbo", "kotha", "kaj", "aj", "kal",
 })
 
 
@@ -231,21 +220,20 @@ def summary_ok(text: str) -> bool:
     return "Summary:" in body and "<for-me>" not in body[:300]
 
 
-def speaks_hindustani(text: str) -> bool:
-    """Jarvis abhi Hindi / Urdu bol rahi thi? (Devanagari, ya Roman ke teen aam lafz.)"""
+def speaks_bangla(text: str) -> bool:
+    """Jarvis abhi Bangla bol rahi thi? (Bengali likhai, ya Roman ke teen aam lafz.)"""
     text = str(text or "")
-    if _DEVANAGARI.search(text):
+    if _BENGALI.search(text):
         return True
-    return len(set(re.findall(r"[a-z]+", text.lower())) & _HINDUSTANI_WORDS) >= 3
+    return len(set(re.findall(r"[a-z]+", text.lower())) & _BANGLA_WORDS) >= 3
 
 
 def compact_line(kind: str, recent: str, gender: str, script: str) -> str:
     """Compact ki line ("start" / "failed") — Jarvis ki abhi wali zubaan mein. Khali `recent` = English."""
     lines = COMPACT_LINES[kind]
-    if not speaks_hindustani(recent):
+    if not speaks_bangla(recent):
         return lines["en"]
-    by_gender = lines["devanagari" if script == "devanagari" else "roman"]
-    return by_gender["male" if gender == "male" else "female"]
+    return lines["roman" if script == "roman" else "bengali"]
 
 
 def compact_point(model: str) -> tuple[int, int]:
@@ -505,10 +493,10 @@ class AgentConfig:
     # (`plugins`) + sirf chalu skills (`skills`, "jarvis:weekly-report"). Khali = koi skill nahi.
     skills_plugin: str = ""
     skills: list[str] = field(default_factory=list)
-    # Awaaz ki jins aur Hindustani ki likhai — compact ke waqt Jarvis ki apni line
+    # Awaaz ki jins aur Bangla ki likhai — compact ke waqt Jarvis ki apni line
     # (COMPACT_LINES) inhi se: "samet rahi hoon" / "samet raha hoon", Roman / Devanagari.
     voice_gender: str = "female"
-    voice_script: str = "roman"
+    voice_script: str = "bengali"
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────

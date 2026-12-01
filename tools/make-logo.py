@@ -1,63 +1,75 @@
-"""Generate the Jarvis logo set with Pillow (run with computer-runtime/venv/Scripts/python.exe).
+"""Build the Jarvis logo set from the source artwork (run with computer-runtime/venv/Scripts/python.exe).
 
-Writes dist/logo.png (512, dark disc), dist/logo_withoutbackground.png (512, transparent),
-build/icon.png (256) and build/icon.ico (multi-size) for electron-builder.
-Design: a cyan ring with a gap at the top-right, a bright core dot, and a thin orbit — reads as
-"J" + orb at small sizes without depending on a font.
+Source: build/logo-source.webp — the glowing "J" emblem on black.
+
+Writes dist/logo.png (512, on black), dist/logo_withoutbackground.png (512, transparent),
+build/icon.png (256) and build/icon.ico (multi-size) for electron-builder, and dist/icon.ico for the
+app's own windows.
+
+The emblem is light on black, so the transparent version takes its alpha from the brightness
+(black = clear, glow = partly clear). Small icon sizes (48 px and under) use a tighter crop —
+the "J" and its inner ring — because the outer detail turns to noise at that size.
 """
 from __future__ import annotations
 
-import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+import numpy as np
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CYAN = (34, 211, 238, 255)
-CORE = (236, 254, 255, 255)
-BG = (7, 11, 16, 255)
+SOURCE = os.path.join(ROOT, "build", "logo-source.webp")
+
+# In source pixels (1254 x 1254): centre and half-width of each square crop.
+FULL = (624, 595, 590)   # the whole emblem
+TIGHT = (627, 585, 372)  # the "J" and the rings right around it
+SMALL_MAX = 48
+ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
-def render(size: int, background: bool) -> Image.Image:
-    s = size * 4  # supersample
-    img = Image.new("RGBA", (s, s), BG if background else (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    cx = cy = s / 2
-    r = s * 0.36
-    w = s * 0.075
-    # ring with a gap (the "J" hook opening) from -70° to +20°
-    d.arc([cx - r, cy - r, cx + r, cy + r], start=20, end=290, fill=CYAN, width=int(w))
-    # J stem: a short bar dropping from the ring's right end, curling inward
-    x0 = cx + r * math.cos(math.radians(20))
-    y0 = cy + r * math.sin(math.radians(20))
-    d.line([(x0, y0), (x0, cy + r * 0.55)], fill=CYAN, width=int(w))
-    d.arc([x0 - r * 0.42, cy + r * 0.13, x0, cy + r * 0.97], start=0, end=180, fill=CYAN, width=int(w))
-    # glow + core
-    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gr = s * 0.13
-    gd.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=(34, 211, 238, 160))
-    glow = glow.filter(ImageFilter.GaussianBlur(s * 0.05))
-    img.alpha_composite(glow)
-    cr = s * 0.055
-    d = ImageDraw.Draw(img)
-    d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=CORE)
-    # thin orbit
-    orr = s * 0.46
-    d.arc([cx - orr, cy - orr, cx + orr, cy + orr], start=110, end=250, fill=(34, 211, 238, 120), width=max(2, int(s * 0.012)))
-    return img.resize((size, size), Image.LANCZOS)
+def crop(src: Image.Image, box: tuple[int, int, int], size: int) -> Image.Image:
+    cx, cy, half = box
+    return src.crop((cx - half, cy - half, cx + half, cy + half)).resize((size, size), Image.LANCZOS)
+
+
+def clear_black(img: Image.Image) -> Image.Image:
+    """Black background -> transparent, keeping the glow (colour un-multiplied so it stays bright)."""
+    rgb = np.asarray(img.convert("RGB")).astype(np.float32) / 255.0
+    alpha = np.clip(rgb.max(axis=2) * 1.35, 0.0, 1.0)
+    colour = np.where(alpha[..., None] > 0, rgb / np.maximum(alpha[..., None], 1e-4), 0.0)
+    out = np.dstack([np.clip(colour, 0.0, 1.0), alpha])
+    return Image.fromarray((out * 255.0 + 0.5).astype(np.uint8), "RGBA")
+
+
+def rounded(img: Image.Image) -> Image.Image:
+    """Icon tile: the artwork on black with rounded corners."""
+    size = img.size[0]
+    scale = 4
+    from PIL import ImageDraw
+
+    mask = Image.new("L", (size * scale, size * scale), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, size * scale - 1, size * scale - 1], radius=int(size * scale * 0.2), fill=255)
+    tile = img.convert("RGBA")
+    tile.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return tile
+
+
+def icon(src: Image.Image, size: int) -> Image.Image:
+    return rounded(crop(src, TIGHT if size <= SMALL_MAX else FULL, size))
 
 
 def main() -> None:
+    src = Image.open(SOURCE).convert("RGB")
     dist = os.path.join(ROOT, "dist")
     build = os.path.join(ROOT, "build")
-    os.makedirs(build, exist_ok=True)
-    render(512, True).save(os.path.join(dist, "logo.png"))
-    render(512, False).save(os.path.join(dist, "logo_withoutbackground.png"))
-    render(256, True).save(os.path.join(build, "icon.png"))
-    icon = render(256, True)
-    icon.save(os.path.join(build, "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    crop(src, FULL, 512).save(os.path.join(dist, "logo.png"))
+    clear_black(crop(src, FULL, 512)).save(os.path.join(dist, "logo_withoutbackground.png"))
+    icon(src, 256).save(os.path.join(build, "icon.png"))
+    frames = [icon(src, size) for size in sorted(ICO_SIZES, reverse=True)]
+    # build/ is for the installer; dist/ travels inside the app, where the windows take their icon from.
+    for folder in (build, dist):
+        frames[0].save(os.path.join(folder, "icon.ico"), format="ICO", append_images=frames[1:], sizes=[(f.size[0], f.size[0]) for f in frames])
     print("logo set written:", dist, build)
 
 

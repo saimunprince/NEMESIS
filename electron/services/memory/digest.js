@@ -51,7 +51,7 @@ const isoLocal = (ts) => {
 
 const SYSTEM_PROMPT = `You maintain the long-term memory of a personal AI companion. You are given one finished conversation between the USER and the companion (ASSISTANT). Decide what, if anything, is worth remembering about the USER for months to come. You output one JSON object and nothing else.
 
-The USER may speak Urdu, Roman Urdu, Hindi or English, often mixed. Understand all of them.
+The USER speaks Bangla (in Bengali script or Roman letters) or English, often mixed. Understand both.
 
 # memories — lasting facts about the USER, taken ONLY from USER lines
 Types: identity (name, city, job, age, family facts) · preference (likes, dislikes, how they want to be treated) · relationship (a person in their life and who that person is) · project (ongoing work, goals, decisions made) · routine (habits, schedule) · event (a specific dated thing that happened or will happen) · opinion (a view they hold) · instruction (a standing "always / never do X" for the companion).
