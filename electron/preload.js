@@ -228,6 +228,10 @@ const INVOKE_CHANNELS = new Set([
     'startup:get-state',
     'startup:set-enabled',
     'startup:used',
+    'cloud-account:sign-in',
+    'cloud-account:sign-out',
+    'cloud-account:sign-up',
+    'cloud-account:status',
     'jarvis-cloud-device-key-clear',
     'jarvis-cloud-device-key-get',
     'jarvis-cloud-device-key-save',
@@ -369,6 +373,103 @@ contextBridge.exposeInMainWorld('electronAPI', {
                     r.addedNodes.forEach((node) => { if (node.nodeType === 1) sweep(node); else if (node.nodeType === 3 && node.parentElement) sweep(node.parentElement); });
                 }
             }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        } catch { /* ignore */ }
+    };
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+})();
+
+// ---- Jarvis account card ---------------------------------------------------------------------
+// The profile menu (top right) gets one extra block: sign in, create an account, or sign out.
+// Signed in, notes and to-dos sync and the phone can reach this PC; signed out, everything stays
+// on this PC as before. It is drawn here, outside the app's own bundle, so it needs no patching.
+(() => {
+    const CARD_ID = 'jv-account-card';
+    const css = `
+#${CARD_ID}{margin:10px 12px 12px;padding:12px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(8,20,28,.72);font:13px/1.45 Inter,"Segoe UI",system-ui,sans-serif;color:#dbeafe;white-space:normal;text-align:left;overflow-wrap:anywhere}
+#${CARD_ID} h4{margin:0 0 2px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc}
+#${CARD_ID} p{margin:0 0 9px;color:rgba(219,234,254,.62);font-size:12px}
+#${CARD_ID} input{display:block;width:100%;box-sizing:border-box;margin:0 0 7px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.45);color:#fff;font:inherit;outline:none}
+#${CARD_ID} input:focus{border-color:rgba(56,189,248,.7)}
+#${CARD_ID} .jv-row{display:flex;gap:7px}
+#${CARD_ID} button{flex:1;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:600 12.5px Inter,"Segoe UI",sans-serif;cursor:pointer}
+#${CARD_ID} button.jv-main{background:#22d3ee;border-color:#22d3ee;color:#04222b}
+#${CARD_ID} button:disabled{opacity:.5;cursor:default}
+#${CARD_ID} .jv-note{margin:8px 0 0;min-height:16px;font-size:12px;color:#fca5a5}
+#${CARD_ID} .jv-note.jv-good{color:#86efac}
+#${CARD_ID} b{color:#fff;font-weight:600;word-break:break-all}`;
+    const el = (tag, props = {}, kids = []) => {
+        const node = document.createElement(tag);
+        Object.assign(node, props);
+        for (const kid of kids) node.appendChild(typeof kid === 'string' ? document.createTextNode(kid) : kid);
+        return node;
+    };
+    const call = (channel, args) => ipcRenderer.invoke(channel, args).catch((err) => ({ ok: false, message: String(err?.message || err) }));
+
+    async function draw(card) {
+        const state = await call('cloud-account:status');
+        card.textContent = '';
+        card.appendChild(el('h4', { textContent: 'Jarvis account' }));
+        if (!state || !state.configured) { card.appendChild(el('p', { textContent: 'Accounts are not set up in this build.' })); return; }
+        const note = el('div', { className: 'jv-note' });
+        const say = (text, good) => { note.textContent = text || ''; note.className = 'jv-note' + (good ? ' jv-good' : ''); };
+        if (state.signedIn) {
+            card.appendChild(el('p', {}, ['Signed in as ', el('b', { textContent: state.email }), '. Notes and to-dos sync, and your phone can reach this PC.']));
+            const out = el('button', { textContent: 'Sign out' });
+            out.addEventListener('click', async () => { out.disabled = true; say('Signing out…', true); await call('cloud-account:sign-out'); });
+            card.appendChild(el('div', { className: 'jv-row' }, [out]));
+            card.appendChild(note);
+            return;
+        }
+        card.appendChild(el('p', { textContent: 'Sign in to sync notes and to-dos and to use Jarvis from your phone. Without an account everything stays on this PC.' }));
+        const email = el('input', { type: 'email', placeholder: 'Email', autocomplete: 'username', spellcheck: false });
+        const password = el('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
+        const signIn = el('button', { textContent: 'Sign in', className: 'jv-main' });
+        const signUp = el('button', { textContent: 'Create account' });
+        const go = async (channel) => {
+            signIn.disabled = signUp.disabled = true;
+            say(channel.endsWith('sign-up') ? 'Creating your account…' : 'Signing in…', true);
+            const result = await call(channel, { email: email.value, password: password.value });
+            signIn.disabled = signUp.disabled = false;
+            if (!result?.ok) return say(result?.message || 'That did not work. Try again.');
+            if (result.needsConfirmation) { password.value = ''; return say(result.message, true); }
+            say('Done — reloading…', true);
+        };
+        signIn.addEventListener('click', () => go('cloud-account:sign-in'));
+        signUp.addEventListener('click', () => go('cloud-account:sign-up'));
+        // Typing here must not trigger the app's own keyboard shortcuts.
+        for (const field of [email, password]) {
+            for (const type of ['keydown', 'keyup', 'keypress']) field.addEventListener(type, (event) => event.stopPropagation());
+            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') go('cloud-account:sign-in'); });
+        }
+        card.append(email, password, el('div', { className: 'jv-row' }, [signIn, signUp]), note);
+    }
+
+    // The menu is the smallest box that holds both of these labels.
+    function findMenu() {
+        const label = [...document.querySelectorAll('div,span,h3,h4,p')].find((node) => node.children.length <= 1 && /^\s*identity details\s*$/i.test(node.textContent || ''));
+        let box = label;
+        while (box && box !== document.body) {
+            if (/profession/i.test(box.textContent || '') && box.querySelector('input')) return box;
+            box = box.parentElement;
+        }
+        return null;
+    }
+    function place() {
+        const menu = findMenu();
+        if (!menu || menu.querySelector('#' + CARD_ID)) return;
+        const card = el('div', { id: CARD_ID });
+        card.addEventListener('mousedown', (event) => event.stopPropagation());
+        card.addEventListener('click', (event) => event.stopPropagation());
+        menu.appendChild(card);
+        draw(card);
+    }
+    const start = () => {
+        try {
+            (document.head || document.documentElement).appendChild(el('style', { textContent: css }));
+            let queued = false;
+            new MutationObserver(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; try { place(); } catch { /* never break the page */ } }, 120); })
+                .observe(document.documentElement, { childList: true, subtree: true });
         } catch { /* ignore */ }
     };
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

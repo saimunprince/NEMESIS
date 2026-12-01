@@ -1,0 +1,162 @@
+'use strict';
+/**
+ * The user's Jarvis account, on the project's own Supabase.
+ *
+ * Signed out, Jarvis works as before: notes and to-dos live in the local store on this PC.
+ * Signed in, the page talks to Supabase with this account's session, so notes and to-dos sync
+ * and the phone (signed in to the same account) can find this PC.
+ *
+ * The session (access + refresh token) is kept in the profile folder, encrypted with the OS key
+ * store. The password is sent to Supabase once, over HTTPS, and is never written anywhere.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const REFRESH_EARLY_SECS = 90;
+const TIMEOUT_MS = 20000;
+
+function readConfig(file) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const url = String(raw.supabaseUrl || '').trim().replace(/\/+$/, '');
+    const key = String(raw.publishableKey || '').trim();
+    if (/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) && key) return { url, key, phoneUrl: String(raw.phoneUrl || '').trim() };
+  } catch { /* no cloud configured */ }
+  return null;
+}
+
+function decodeJwt(token) {
+  try { return JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8')); } catch { return null; }
+}
+
+const MESSAGES = {
+  invalid_credentials: 'Wrong email or password.',
+  email_not_confirmed: 'Open the confirmation link we emailed you, then sign in.',
+  user_already_exists: 'An account with this email already exists. Sign in instead.',
+  weak_password: 'Choose a longer password (at least 6 characters).',
+  over_email_send_rate_limit: 'Too many emails were sent just now. Try again in a few minutes.',
+  email_address_invalid: 'That email address does not look right.',
+  signup_disabled: 'New accounts are switched off right now.',
+};
+
+function createCloudAccount({ configFile, sessionFile, keyStore, log = console }) {
+  const config = readConfig(configFile);
+  let session = null;
+  let refreshing = null;
+
+  try {
+    const saved = keyStore.readObject(sessionFile);
+    if (saved && saved.refreshToken) session = saved;
+  } catch { /* start signed out */ }
+
+  const save = () => {
+    try {
+      if (session) { fs.mkdirSync(path.dirname(sessionFile), { recursive: true }); keyStore.writeObject(sessionFile, session); }
+      else if (fs.existsSync(sessionFile)) fs.unlinkSync(sessionFile);
+    } catch (err) { log.warn('[Account] could not save the session:', err?.message || err); }
+  };
+
+  async function call(pathname, body, token) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(`${config.url}/auth/v1/${pathname}`, {
+        method: 'POST',
+        headers: { apikey: config.key, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : null) },
+        body: JSON.stringify(body || {}),
+        signal: controller.signal,
+      });
+      let data = null;
+      try { data = await res.json(); } catch { /* empty body */ }
+      if (res.ok) return { ok: true, data: data || {} };
+      const code = String(data?.error_code || data?.code || data?.error || res.status);
+      return { ok: false, code, message: MESSAGES[code] || String(data?.msg || data?.error_description || data?.message || 'The account server refused the request.') };
+    } catch (err) {
+      return { ok: false, code: 'network', message: err?.name === 'AbortError' ? 'The account server did not answer in time.' : 'Could not reach the account server. Check the internet connection.' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function adopt(data) {
+    if (!data?.access_token || !data?.refresh_token) return false;
+    const claims = decodeJwt(data.access_token) || {};
+    session = {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Number(claims.exp) || Math.floor(Date.now() / 1000) + (Number(data.expires_in) || 3600),
+      userId: String(data.user?.id || claims.sub || ''),
+      email: String(data.user?.email || claims.email || ''),
+    };
+    save();
+    return true;
+  }
+
+  const view = () => ({
+    configured: Boolean(config),
+    signedIn: Boolean(session),
+    email: session?.email || '',
+    userId: session?.userId || '',
+    phoneUrl: config?.phoneUrl || '',
+  });
+
+  const clean = (value) => String(value ?? '').trim();
+  const checkInput = (email, password) => {
+    if (!config) return 'Accounts are not set up in this build.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter your email address.';
+    if (password.length < 6) return 'The password needs at least 6 characters.';
+    return '';
+  };
+
+  return {
+    status: view,
+    config: () => (config && session ? { url: config.url, anonKey: config.key } : null),
+
+    async signUp({ email, password } = {}) {
+      email = clean(email).toLowerCase(); password = String(password ?? '');
+      const problem = checkInput(email, password);
+      if (problem) return { ok: false, message: problem };
+      const res = await call('signup', { email, password });
+      if (!res.ok) return res;
+      if (adopt(res.data)) return { ok: true, ...view() };
+      return { ok: true, needsConfirmation: true, message: 'Almost there: open the confirmation link we emailed you, then sign in.', ...view() };
+    },
+
+    async signIn({ email, password } = {}) {
+      email = clean(email).toLowerCase(); password = String(password ?? '');
+      const problem = checkInput(email, password);
+      if (problem) return { ok: false, message: problem };
+      const res = await call('token?grant_type=password', { email, password });
+      if (!res.ok) return res;
+      if (!adopt(res.data)) return { ok: false, message: 'The account server sent an incomplete answer.' };
+      return { ok: true, ...view() };
+    },
+
+    async signOut() {
+      const token = session?.accessToken;
+      session = null;
+      save();
+      if (config && token) await call('logout?scope=local', {}, token);
+      return { ok: true, ...view() };
+    },
+
+    /** A valid access token, refreshed when it is about to run out. Null when signed out. */
+    async token() {
+      if (!config || !session) return null;
+      const now = Math.floor(Date.now() / 1000);
+      if (session.expiresAt - now > REFRESH_EARLY_SECS) return session.accessToken;
+      if (!refreshing) {
+        refreshing = (async () => {
+          const res = await call('token?grant_type=refresh_token', { refresh_token: session.refreshToken });
+          if (res.ok && adopt(res.data)) return session.accessToken;
+          // A refresh the server refuses means the session is over; a network failure does not.
+          if (!res.ok && res.code !== 'network') { log.warn('[Account] session ended:', res.code); session = null; save(); return null; }
+          return session.expiresAt > now ? session.accessToken : null;
+        })().finally(() => { refreshing = null; });
+      }
+      return refreshing;
+    },
+  };
+}
+
+module.exports = { createCloudAccount };

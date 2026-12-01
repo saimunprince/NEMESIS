@@ -112,6 +112,7 @@ const ipcIndex = require('./main/ipc');
 const { ensureJarvisDirectories, getJarvisBootstrapDir } = require('./main/bootstrap/jarvis-bootstrap');
 const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
+const { createCloudAccount } = require('./services/cloud-account');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -700,10 +701,24 @@ function registerMainHandlers() {
   handle('access-check', () => accessEnvelope());
   handle('access-get-envelope', () => accessEnvelope());
 
-  // cloud (none)
-  // Notes and To-dos run on the local store (services/local-data.js); the token only carries the local user id.
-  handle('jarvis-cloud-token', () => (services.localData ? { success: true, token: services.localData.token(), local: true } : CLOUD_OFF('not_logged_in')));
-  handle('jarvis-cloud-supabase-config', () => (services.localData ? services.localData.config() : { url: null, anonKey: null }));
+  // Account (services/cloud-account.js). Signed in: the page talks to the project's Supabase with
+  // the account's session — notes and to-dos sync, and the phone can find this PC. Signed out:
+  // the local store (services/local-data.js) answers, and the token only carries the local user id.
+  handle('jarvis-cloud-token', async () => {
+    const token = await services.account?.token();
+    if (token) return { success: true, token };
+    return services.localData ? { success: true, token: services.localData.token(), local: true } : CLOUD_OFF('not_logged_in');
+  });
+  handle('jarvis-cloud-supabase-config', () => services.account?.config() || (services.localData ? services.localData.config() : { url: null, anonKey: null }));
+  handle('cloud-account:status', () => services.account.status());
+  // The page is loaded again after a change of account: its data client is built once, for one account.
+  const afterAccountChange = (result) => {
+    if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
+    return result;
+  };
+  handle('cloud-account:sign-in', async (args) => afterAccountChange(await services.account.signIn(args || {})));
+  handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
+  handle('cloud-account:sign-out', async () => afterAccountChange(await services.account.signOut()));
   handle('jarvis-cloud-device-key-get', () => ({ key: null, keyPrefix: null, deviceId: machineId, savedAt: null }));
   handle('jarvis-cloud-device-key-save', () => OK);
   handle('jarvis-cloud-device-key-clear', () => OK);
@@ -757,6 +772,7 @@ function buildServices() {
   const isLocked = () => Boolean(services.faceLock?.isLocked?.());
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
+  services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.localData = createLocalData({ userDataDir, log: console });
   services.localData.start().catch((err) => console.warn('[LocalData] could not start:', err?.message || err));
   services.mediaBrowser = createMediaBrowser({ isFaceLocked: isLocked, log: console });
