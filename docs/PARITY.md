@@ -1,0 +1,74 @@
+# Jarvis — what the original had on its servers, and where each piece stands
+
+The owner wants every server-backed feature of the original app back, on his own Supabase project
+(`electron/cloud.json`). This is the checklist. State as of 2026-12-01.
+
+Legend: **DONE** works on the owner's backend · **LOCAL** works without a server · **STUB** the
+handler answers a fixed value · **HIDDEN** the control exists but is hidden · **MISSING** not built.
+
+## 1. Account
+| Feature | State | To finish |
+|---|---|---|
+| Email + password account (new; the original had Google only) | DONE — `electron/services/cloud-account.js`, card in the profile menu | — |
+| Google sign-in (browser, returns to the app) | STUB `auth-start-callback-server` | localhost callback server (PKCE) + Google provider switched on in Supabase Auth |
+| Profile name / avatar from the account | STUB `auth-get-profile` | after Google sign-in |
+| Sign out of this device / free the device slot | STUB `auth-logout-device` | with the licence table (2) |
+| One identity in the app (the page still shows `<user>@local`) | LOCAL | make the page's account view follow the signed-in account |
+
+## 2. Licence, plans, billing, limits
+| Feature | State | To finish |
+|---|---|---|
+| Access check (approved, plan, device slots, "update required") | STUB `access-check` (always full access) | Edge Function returning the same envelope + `machine_registrations` table |
+| Plan catalogue (`plans.json`) | STUB `plan-menu` | a table or stored JSON |
+| Card checkout | STUB `polar-checkout`; buttons HIDDEN | payment provider + webhook (owner decides provider) |
+| Billing portal / history | STUB `subscription-portal`; HIDDEN | with the provider |
+| Manual payment (screenshot of a transfer, checked) | STUB `payment-claim-*` | functions + storage |
+| Account tab: balance, usage, period end, extra usage | HIDDEN (`settings-tab-subscription`) | gateway `/balance`, `/extra-usage` |
+| Usage limits (no balance, session limit, plan limit) | MISSING | gateway metering |
+
+## 3. Hosted AI ("Jarvis Cloud") — all MISSING
+The page needs `jarvis-cloud-token` to return a `gateway` address; without it every Cloud route
+fails by design. Routes the gateway must offer (all with the account's token):
+`POST /v1/voice-beta/session` · Gemini Live relay (WebSocket) · `/v1/voice-beta/listen` (WebSocket) ·
+`POST /v1/voice-beta/speech` · `POST /v1/voice-beta/transcribe` · `POST /v1/chat/completions` ·
+`POST /v1/messages` · `POST /v1/search` · `/v1/computer` · `POST /v1/device-keys` · `GET /balance` ·
+`POST /extra-usage` · `GET /health` · `GET /v1/push/status` · `POST /v1/push/notify`.
+Needs: where it runs (Supabase Edge Functions cover the HTTP routes; the WebSocket relays need a
+long-lived server), the provider keys that pay for usage, and metering. The "Choose what runs
+Jarvis" card is HIDDEN until then.
+
+## 4. Notes and to-dos
+DONE on the owner's Supabase (`public.notes`, `public.tasks`; the bundle is patched from its `app`
+schema to `public`). Signed out: LOCAL. Local rows go up on first sign-in.
+
+## 5. Phone
+| Feature | State | To finish |
+|---|---|---|
+| Linking PC and phone (same account) | DONE | — |
+| Call Jarvis, photo during a call, switch character, pick a conversation | DONE on the same Wi-Fi (`phone/`, served by `electron/services/phone-server.js`) | — |
+| To-do and notes on the phone | DONE | — |
+| From anywhere (mobile data) | MISSING | host `phone/` on HTTPS (`cloud.json` `phoneUrl`) + a TURN server (`iceServers`) |
+| "Hear from Jarvis" (the PC messages the phone when you are away) | MISSING | push subscriptions table + Web Push sender + service worker on the hosted page |
+| Tour stop "Jarvis Remote" | removed by `patchTour` | restore |
+
+## 6. Updates and downloads
+STUB (`check-for-updates` → `no_feed`). Needs a file host for the update feed, the updater wired,
+the swap helper shipped, real changelog / download addresses, and a signing certificate.
+
+## 7. Support, feedback, growth
+| Feature | State | To finish |
+|---|---|---|
+| Support contact | STUB + HIDDEN | owner's contact details (config) |
+| In-app feedback (stars + text) | HIDDEN; endpoint cancelled | table + un-hide |
+| User interview (text / voice) | dead | table; voice mode needs the gateway |
+| Onboarding: contact step, "how did you find us", character statistics | STUB; steps removed | tables + restore the steps |
+| Channel card (community link) | HIDDEN | owner's own link |
+| Telemetry: app opens, agent runs, onboarding steps | removed | tables + wiring |
+
+## 8. Not server-backed, still missing
+Tutorial video file (tab hidden) · frame-navigation guard for Visual Hub · hang guard ("not
+responding": wait / reload / quit), load retry, closing overlay.
+
+## Decisions only the owner can make
+Payment provider and prices · which keys pay for Jarvis Cloud · domain / hosting · whether email
+confirmation stays on · code-signing certificate.
