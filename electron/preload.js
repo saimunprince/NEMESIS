@@ -341,7 +341,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const MARK = '⁣⁣';
     const LIFT = '⁤';
     const CSS = [
-        '[data-tour="billing"]', '[data-tour="feedback"]', '[data-tour="support"]',
+        '[data-tour="billing"]', '[data-tour="support"]',
         '[data-tour="settings-tab-subscription"]', '[data-tour="settings-tab-support"]',
         '[data-tour="settings-tab-demo_video"]', '.ob-wa', '[data-jv-hidden]',
     ].join(',') + '{display:none!important}';

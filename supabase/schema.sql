@@ -96,6 +96,27 @@ end $$;
 grant execute on function public.complete_task(uuid, timestamptz) to authenticated;
 grant execute on function public.uncomplete_task(uuid) to authenticated;
 
+-- ── feedback: what users send from the app (ratings, messages, interview answers) ─────────────────
+-- Anyone using the app can add a row, signed in or not; rows can be read only from the dashboard.
+create table if not exists public.feedback (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid default auth.uid() references auth.users (id) on delete set null,
+  rating       smallint check (rating between 1 and 5),
+  category     text not null default 'general',
+  message      text not null default '',
+  email        text,
+  name         text,
+  source       text,
+  app_version  text,
+  platform     text,
+  created_at   timestamptz not null default now()
+);
+alter table public.feedback enable row level security;
+drop policy if exists "feedback: anyone can send" on public.feedback;
+create policy "feedback: anyone can send" on public.feedback for insert to anon, authenticated
+  with check (user_id is null or user_id = auth.uid());
+grant insert on public.feedback to anon, authenticated;
+
 -- ── phone remote: one private realtime channel per user ─────────────────────────────────────────
 -- The PC and the phone sign in to the same account and meet on "remote-<user id>". Nobody else
 -- can listen to or send on that channel.

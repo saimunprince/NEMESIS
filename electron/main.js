@@ -114,6 +114,7 @@ const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
 const { createPhoneServer } = require('./services/phone-server');
+const { createApiBridge } = require('./services/api-bridge');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -410,7 +411,9 @@ function preferredStaticPorts() {
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
-    const handler = createStaticHandler({ distPath: DIST_DIR, getMediaDir: () => MEDIA_DIR });
+    const pages = createStaticHandler({ distPath: DIST_DIR, getMediaDir: () => MEDIA_DIR });
+    // "/__api/<name>": the page's forms, answered from the project's own server (services/api-bridge.js).
+    const handler = (req, res) => { if (!(services.apiBridge && services.apiBridge(req, res))) pages(req, res); };
     const server = http.createServer(handler);
     const ports = preferredStaticPorts();
     server.on('error', (err) => {
@@ -468,7 +471,12 @@ function setupSession() {
   ses.webRequest.onBeforeRequest((details, callback) => {
     let host = '';
     try { host = new URL(details.url).hostname; } catch { /* ignore */ }
-    if (host === 'jarvis.local' || host.endsWith('.jarvis.local')) return callback({ cancel: true });
+    if (host === 'jarvis.local' || host.endsWith('.jarvis.local')) {
+      // The page's own forms go to the bridge on this PC; anything else to the placeholder is dropped.
+      const api = /^https:\/\/jarvis\.local\/api\/([a-z-]+)$/.exec(details.url.split('?')[0]);
+      if (api && serverUrl && ['submit-feedback', 'interview'].includes(api[1])) return callback({ redirectURL: `${serverUrl}/__api/${api[1]}` });
+      return callback({ cancel: true });
+    }
     if ((SMOKE || IS_DEV) && (details.resourceType === 'mainFrame' || details.url.startsWith(serverUrl || 'http://127.0.0.1'))) console.log('[Main][net]', details.method, details.resourceType, details.url.slice(0, 120));
     callback({});
   });
@@ -792,6 +800,7 @@ function buildServices() {
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
+  services.apiBridge = createApiBridge({ account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),
