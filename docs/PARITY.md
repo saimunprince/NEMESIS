@@ -10,7 +10,7 @@ handler answers a fixed value · **HIDDEN** the control exists but is hidden · 
 | Feature | State | To finish |
 |---|---|---|
 | Email + password account (new; the original had Google only) | DONE — `electron/services/cloud-account.js`, card in the profile menu | — |
-| Google sign-in (browser, returns to the app) | STUB `auth-start-callback-server` | localhost callback server (PKCE) + Google provider switched on in Supabase Auth |
+| Google sign-in (browser, returns to the app) | BUILT — "Continue with Google" in the account card (local callback + PKCE); says so when Google is off | owner: switch on Google under Authentication → Providers (Google Cloud client ID + secret) and allow `http://127.0.0.1` under Redirect URLs |
 | Profile name / avatar from the account | STUB `auth-get-profile` | after Google sign-in |
 | Sign out of this device / free the device slot | STUB `auth-logout-device` | with the licence table (2) |
 | One identity in the app (the page still shows `<user>@local`) | LOCAL | make the page's account view follow the signed-in account |
