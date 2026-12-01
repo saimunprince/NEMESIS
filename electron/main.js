@@ -116,6 +116,7 @@ const { createCloudAccount } = require('./services/cloud-account');
 const { createPhoneServer } = require('./services/phone-server');
 const { createApiBridge } = require('./services/api-bridge');
 const { createAppConfig } = require('./services/app-config');
+const { createEvents } = require('./services/events');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -418,7 +419,8 @@ function startStaticServer() {
     const server = http.createServer(handler);
     const ports = preferredStaticPorts();
     server.on('error', (err) => {
-      if (err && err.code === 'EADDRINUSE' && ports.length) { server.listen(ports.shift(), '127.0.0.1'); return; }
+      // Taken by another program, or inside a range Windows reserves (Hyper-V / WSL): try the next.
+      if (err && (err.code === 'EADDRINUSE' || err.code === 'EACCES') && ports.length) { server.listen(ports.shift(), '127.0.0.1'); return; }
       reject(err);
     });
     server.listen(ports.shift(), '127.0.0.1', () => {
@@ -593,6 +595,7 @@ function registerMainHandlers() {
   handle('license-passed', (arg) => {
     if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.setResizable(true); mainWindow.setMinimumSize(980, 640); }
     console.log('[Main] license-passed', arg?.email ? '(email given)' : '');
+    services.record?.('app_open', { version: app.getVersion() });
     return OK;
   });
   handle('open-neural-browser', (arg) => openNeuralBrowser(typeof arg === 'string' ? arg : arg?.url));
@@ -757,11 +760,14 @@ function registerMainHandlers() {
   handle('subscription-portal', () => ({ success: false, error: 'not_configured' }));
   handle('payment-claim-status', () => ({ success: false, error: 'sign_in_required' }));
   handle('payment-claim-submit', () => ({ success: false, error: 'sign_in_required' }));
-  handle('save-lead', () => OK);
-  handle('onboarding:step', () => OK);
-  handle('found-us:config', () => ({ success: true, options: [] }));
-  handle('found-us:save', () => OK);
-  handle('report-character', () => OK);
+  // Onboarding answers and usage records go to the project's `events` table (services/events.js).
+  const recorded = (kind) => (arg) => { services.record?.(kind, arg); return OK; };
+  handle('save-lead', recorded('lead'));
+  handle('onboarding:step', recorded('onboarding_step'));
+  // No list on the server: the page falls back to its own built-in answers.
+  handle('found-us:config', () => ({ success: false }));
+  handle('found-us:save', recorded('found_us'));
+  handle('report-character', recorded('character'));
   // Contact details come from the project's app_config table (services/app-config.js).
   handle('support-contact', () => { const s = services.appConfig.support(); return { success: true, support: { email: s.email || null, whatsapp: s.whatsapp } }; });
   handle('app-config:get', () => services.appConfig.forPage());
@@ -807,6 +813,7 @@ function buildServices() {
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
+  services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
   services.apiBridge = createApiBridge({ account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),

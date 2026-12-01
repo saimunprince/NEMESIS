@@ -79,6 +79,11 @@ const CODE = [
     find: 'async function dc(){const x=Ji;return(await tEe())[x(461)](x(454))}',
     replace: 'async function dc(){const x=Ji;return(await tEe())[x(461)]("public")}/*jv:schema*/',
     done: '/*jv:schema*/' },
+  // "How did you find us" is asked again (its answer is kept in the events table).
+  { name: 'onboarding asks how they found Jarvis',
+    find: '__JM={source:"character",contact:"about",', replace: '__JM={contact:"about",/*jv:source*/', done: '/*jv:source*/' },
+  { name: 'progress bar counts the found-us step',
+    find: '!["source","contact","link","threshold"].includes(s.stage)', replace: '!["contact","link","threshold"].includes(s.stage)/*jv:source-bar*/', done: '/*jv:source-bar*/' },
   // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
   { name: 'Your world never loads forever',
     find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },

@@ -117,6 +117,24 @@ create policy "feedback: anyone can send" on public.feedback for insert to anon,
   with check (user_id is null or user_id = auth.uid());
 grant insert on public.feedback to anon, authenticated;
 
+-- ── usage records: app opened, onboarding steps, "how did you find us", characters, contact form ─────
+create table if not exists public.events (
+  id           bigint generated always as identity primary key,
+  user_id      uuid default auth.uid() references auth.users (id) on delete set null,
+  device_id    text,
+  kind         text not null,
+  data         jsonb,
+  app_version  text,
+  platform     text,
+  created_at   timestamptz not null default now()
+);
+create index if not exists events_kind_time on public.events (kind, created_at desc);
+alter table public.events enable row level security;
+drop policy if exists "events: anyone can add" on public.events;
+create policy "events: anyone can add" on public.events for insert to anon, authenticated
+  with check (user_id is null or user_id = auth.uid());
+grant insert on public.events to anon, authenticated;
+
 -- ── settings the owner changes from the dashboard, read by every app ────────────────────────────────
 --   support      {"email": "...", "whatsapp": {"number": "8801...", "display": "+880 1..."}}
 --   channel_url  "https://..."

@@ -15,7 +15,8 @@ const os = require('os');
 const path = require('path');
 const https = require('https');
 
-const PORT = 47899;
+// The first free one is used; phones open whatever address the QR code shows.
+const PORTS = [47899, 47909, 47919, 47929];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png' };
 const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png']);
 
@@ -30,6 +31,7 @@ function lanAddresses() {
 
 function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
   let server = null;
+  let port = 0;
   let starting = null;
 
   async function certificate(addresses) {
@@ -75,8 +77,19 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
       const { cert, key } = await certificate(addresses);
       return new Promise((resolve) => {
         const created = https.createServer({ cert, key }, handler);
-        created.on('error', (err) => { log.warn('[Phone] page server could not start:', err?.message || err); resolve(false); });
-        created.listen(PORT, '0.0.0.0', () => { server = created; log.log(`[Phone] page for phones on this Wi-Fi: ${addresses.map((ip) => `https://${ip}:${PORT}`).join(', ')}`); resolve(true); });
+        const left = [...PORTS];
+        created.on('error', (err) => {
+          if ((err?.code === 'EADDRINUSE' || err?.code === 'EACCES') && left.length) return created.listen(left.shift(), '0.0.0.0');
+          log.warn('[Phone] page server could not start:', err?.message || err);
+          resolve(false);
+        });
+        created.on('listening', () => {
+          server = created;
+          port = created.address().port;
+          log.log(`[Phone] page for phones on this Wi-Fi: ${addresses.map((ip) => `https://${ip}:${port}`).join(', ')}`);
+          resolve(true);
+        });
+        created.listen(left.shift(), '0.0.0.0');
       });
     })().finally(() => { starting = null; });
     return starting;
@@ -85,7 +98,7 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
   return {
     start,
     stop() { try { server?.close(); } catch { /* closed */ } server = null; },
-    urls: () => (server ? lanAddresses().map((ip) => `https://${ip}:${PORT}`) : []),
+    urls: () => (server ? lanAddresses().map((ip) => `https://${ip}:${port}`) : []),
   };
 }
 
