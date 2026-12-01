@@ -13,7 +13,7 @@
 const MAX_BODY = 6 * 1024 * 1024;
 const text = (value, limit) => String(value ?? '').trim().slice(0, limit);
 
-function createApiBridge({ account, appVersion, log = console }) {
+function createApiBridge({ account, appVersion, billing, log = console }) {
   const headers = (extra = {}) => ({
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
@@ -44,6 +44,11 @@ function createApiBridge({ account, appVersion, log = console }) {
   }
 
   const routes = {
+    // The payment screen's methods and price (app_config "payment", see services/billing.js).
+    async 'get-payment-config'() {
+      const config = billing?.pageConfig();
+      return config ? { ok: true, body: { success: true, version: 1, config } } : { ok: false, error: 'Payment is not set up yet.' };
+    },
     async 'submit-feedback'(body) {
       const rating = Math.max(0, Math.min(5, Math.round(Number(body.rating) || 0)));
       const message = text(body.message, 6000) || text(body.transcript, 6000);
@@ -72,6 +77,10 @@ function createApiBridge({ account, appVersion, log = console }) {
     try { name = new URL(req.url, 'http://127.0.0.1').pathname.replace(/^\/__api\//, ''); } catch { /* bad url */ }
     if (!req.url.startsWith('/__api/')) return false;
     if (req.method === 'OPTIONS') { res.writeHead(204, headers()); res.end(); return true; }
+    if (req.method === 'GET' && name === 'get-payment-config') {
+      routes[name]().then((result) => reply(res, result.ok ? 200 : 404, result.ok ? result.body : { success: false, error: result.error }));
+      return true;
+    }
     const route = routes[name];
     if (!route) { reply(res, 404, { success: false, error: 'not_available' }); return true; }
     const chunks = [];
@@ -82,7 +91,7 @@ function createApiBridge({ account, appVersion, log = console }) {
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return reply(res, 400, { success: false, error: 'bad_request' }); }
       try {
         const result = await route(body && typeof body === 'object' ? body : {});
-        reply(res, result.ok ? 200 : 502, result.ok ? { success: true } : { success: false, error: result.error });
+        reply(res, result.ok ? 200 : 502, result.ok ? (result.body || { success: true }) : { success: false, error: result.error });
       } catch (err) {
         log.warn(`[Bridge] ${name} failed:`, err?.message || err);
         reply(res, 500, { success: false, error: 'Something went wrong. Please try again.' });

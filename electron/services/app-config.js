@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const TIMEOUT_MS = 12000;
-const KNOWN = new Set(['support', 'channel_url']);
+const KNOWN = new Set(['support', 'channel_url', 'payment', 'licence_required']);
 
 function clean(key, value) {
   if (key === 'support') {
@@ -24,6 +24,8 @@ function clean(key, value) {
       whatsapp: number.length >= 8 && number.length <= 15 ? { number, display: String(value?.whatsapp?.display || '').trim() || `+${number}` } : null,
     };
   }
+  if (key === 'payment') return value && typeof value === 'object' ? value : null;
+  if (key === 'licence_required') return value === true;
   if (key === 'channel_url') {
     const url = String(value || '').trim();
     return /^https:\/\//i.test(url) ? url : '';
@@ -34,8 +36,14 @@ function clean(key, value) {
 function createAppConfig({ cacheFile, getProject, log = console }) {
   let values = {};
   try { values = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch { /* first launch */ }
+  // Tests: AXE_SMOKE=1 with AXE_SMOKE_APP_CONFIG='{"payment":{...}}' uses these values instead of the server's.
+  let fixed = false;
+  if (process.env.AXE_SMOKE === '1' && process.env.AXE_SMOKE_APP_CONFIG) {
+    try { const given = JSON.parse(process.env.AXE_SMOKE_APP_CONFIG); values = {}; for (const key of Object.keys(given)) if (KNOWN.has(key)) values[key] = clean(key, given[key]); fixed = true; } catch { /* ignore */ }
+  }
 
   async function refresh() {
+    if (fixed) return true;
     const project = getProject();
     if (!project) return false;
     const controller = new AbortController();
@@ -60,8 +68,13 @@ function createAppConfig({ cacheFile, getProject, log = console }) {
   return {
     refresh,
     support,
+    get: (key) => values[key],
     /** What the page may know, handed over before its code starts. */
-    forPage: () => ({ supportEmail: support().email, hasSupport: Boolean(support().email || support().whatsapp), channelUrl: values.channel_url || '' }),
+    forPage: () => {
+      const { pageConfig } = require('./billing');
+      const payment = pageConfig(values.payment);
+      return { supportEmail: support().email, hasSupport: Boolean(support().email || support().whatsapp), channelUrl: values.channel_url || '', payment, hasPayment: Boolean(payment) };
+    },
   };
 }
 

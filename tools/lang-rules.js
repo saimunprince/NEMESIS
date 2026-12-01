@@ -202,6 +202,11 @@ module.exports = [
   // profile menu: local examples, and no account to sign out of (the marker hides the button)
   // the support address comes from the owner's server settings (electron/services/app-config.js)
   ['"support@jarvis.local"', '(globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||"")'],
+  // the lifetime licence page: no Jarvis Cloud month in the promise, no vendor generation names
+  [' Lifetime is the app, not unlimited Cloud: after my free month of Jarvis Cloud, I’ll use Jarvis for life with my own API keys (paid to my AI provider) or a Jarvis Cloud monthly plan.', ' Lifetime is the app: I use Jarvis for life with my own API keys (paid to my AI provider).'],
+  ['"Lifetime is the app, not unlimited Cloud."', '"Lifetime is the app."'],
+  ['All future Gen 3 updates included', 'All future updates included'],
+  ['"total","Gen 3","1 / 1"', '"total","Jarvis","1 / 1"'],
   ['e.g. Alex Khan', 'e.g. Rahim Ahmed'],
   ['e.g. Islamabad', 'e.g. Dhaka'],
   ['e.g. Zara, Captain, Sukoon', 'e.g. Zara, Captain, Shanti'],

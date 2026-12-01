@@ -349,10 +349,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const MARK = '⁣⁣';
     const LIFT = '⁤';
     const CSS = [
-        '[data-tour="billing"]',
+        // Billing shows once the owner has set up payment (app_config "payment").
+        ...(JARVIS_CONFIG.hasPayment ? [] : ['[data-tour="billing"]', '[data-tour="settings-tab-subscription"]']),
         // Support shows once the owner has set a contact (app_config "support").
         ...(JARVIS_CONFIG.hasSupport ? [] : ['[data-tour="support"]', '[data-tour="settings-tab-support"]']),
-        '[data-tour="settings-tab-subscription"]',
         '[data-tour="settings-tab-demo_video"]', '[data-jv-hidden]',
     ].join(',') + '{display:none!important}';
     const hide = (el) => { if (el && !el.hasAttribute('data-jv-hidden')) el.setAttribute('data-jv-hidden', ''); };
@@ -488,9 +488,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
         }
         return null;
     }
+    // The licence screen (shown when the owner requires a licence) covers the whole app, menu
+    // included: sending a payment needs the account, so the card floats on that screen too.
+    function findLockScreen() {
+        const ask = [...document.querySelectorAll('div,span,p,h3,h4')].find((node) => node.children.length === 0 && /^\s*how do you want to pay\?\s*$/i.test(node.textContent || ''));
+        return ask || null;
+    }
     function place() {
-        const menu = findMenu();
-        if (!menu || menu.querySelector('#' + CARD_ID)) return;
+        let menu = findMenu();
+        const floating = !menu && findLockScreen();
+        if (floating) menu = floating;
+        if (!menu) { const stray = document.getElementById(CARD_ID); if (stray && stray.dataset.floating) stray.remove(); return; }
+        if (menu.querySelector('#' + CARD_ID)) return;
+        if (floating) {
+            // On the payment screen: just above "How do you want to pay?", only while signed out.
+            if (document.getElementById(CARD_ID)) return;
+            const card = el('div', { id: CARD_ID });
+            card.dataset.floating = '1';
+            card.style.cssText = 'margin:0 0 16px';
+            card.addEventListener('mousedown', (event) => event.stopPropagation());
+            card.addEventListener('click', (event) => event.stopPropagation());
+            ipcRenderer.invoke('cloud-account:status').then((state) => {
+                if (state?.signedIn || !floating.isConnected) return;
+                floating.parentElement.insertBefore(card, floating);
+                draw(card).then(() => { const p = card.querySelector('p'); if (p) p.textContent = 'Sign in first — the payment is linked to your Jarvis account, so it unlocks Jarvis on your PCs.'; });
+            }).catch(() => {});
+            return;
+        }
         const card = el('div', { id: CARD_ID });
         card.addEventListener('mousedown', (event) => event.stopPropagation());
         card.addEventListener('click', (event) => event.stopPropagation());

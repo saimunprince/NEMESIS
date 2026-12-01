@@ -117,6 +117,7 @@ const { createPhoneServer } = require('./services/phone-server');
 const { createApiBridge } = require('./services/api-bridge');
 const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
+const { createBilling } = require('./services/billing');
 const { shouldBlockFrameNavigation } = require('./services/frame-guard');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
@@ -366,8 +367,25 @@ function createMainWindow() {
   return win;
 }
 
+// Earlier builds let the browser keep the page's files "forever", and the bundle keeps its name
+// when it changes. When the files on disk differ from the last launch, the browser's copy goes.
+async function dropStalePageCache() {
+  try {
+    const stat = (rel) => { try { const s = fs.statSync(path.join(DIST_DIR, rel)); return `${s.size}-${Math.floor(s.mtimeMs)}`; } catch { return '-'; } };
+    const stamp = [app.getVersion(), stat('index.html'), ...fs.readdirSync(path.join(DIST_DIR, 'assets')).sort().map((f) => `${f}:${stat(`assets/${f}`)}`)].join('|');
+    const file = path.join(USER_DATA, 'page-files.stamp');
+    let last = '';
+    try { last = fs.readFileSync(file, 'utf8'); } catch { /* first launch */ }
+    if (last === stamp) return;
+    await session.defaultSession.clearCache();
+    fs.writeFileSync(file, stamp);
+    console.log('[Main] page files changed since last launch: browser cache cleared');
+  } catch (err) { console.warn('[Main] cache check failed:', err?.message || err); }
+}
+
 async function loadMainWindow() {
   if (!mainWindow) return;
+  await dropStalePageCache();
   if (quiet.launch) {
     const r = await waitForQuietMoment({ log: console });
     console.log('[Startup] Quiet start: loading now', r);
@@ -505,7 +523,7 @@ function setupSession() {
     if (host === 'jarvis.local' || host.endsWith('.jarvis.local')) {
       // The page's own forms go to the bridge on this PC; anything else to the placeholder is dropped.
       const api = /^https:\/\/jarvis\.local\/api\/([a-z-]+)$/.exec(details.url.split('?')[0]);
-      if (api && serverUrl && ['submit-feedback', 'interview'].includes(api[1])) return callback({ redirectURL: `${serverUrl}/__api/${api[1]}` });
+      if (api && serverUrl && ['submit-feedback', 'interview', 'get-payment-config'].includes(api[1])) return callback({ redirectURL: `${serverUrl}/__api/${api[1]}` });
       return callback({ cancel: true });
     }
     if ((SMOKE || IS_DEV) && (details.resourceType === 'mainFrame' || details.url.startsWith(serverUrl || 'http://127.0.0.1'))) console.log('[Main][net]', details.method, details.resourceType, details.url.slice(0, 120));
@@ -743,8 +761,9 @@ function registerMainHandlers() {
   handle('auth-start-callback-server', () => ({ success: false, error: 'Sign-in is not available in this build; a local account is used.' }));
   handle('auth-stop-callback-server', () => OK);
   handle('auth-logout-device', () => OK);
-  handle('access-check', () => accessEnvelope());
-  handle('access-get-envelope', () => accessEnvelope());
+  // Licence (services/billing.js): free unless the owner requires one; a bought licence shows either way.
+  handle('access-check', () => services.billing.access());
+  handle('access-get-envelope', () => services.billing.access());
 
   // Account (services/cloud-account.js). Signed in: the page talks to the project's Supabase with
   // the account's session — notes and to-dos sync, and the phone can find this PC. Signed out:
@@ -799,8 +818,8 @@ function registerMainHandlers() {
   handle('plan-menu', () => ({ success: false, error: 'not_published' }));
   handle('polar-checkout', () => ({ success: false, error: 'checkout_unavailable' }));
   handle('subscription-portal', () => ({ success: false, error: 'not_configured' }));
-  handle('payment-claim-status', () => ({ success: false, error: 'sign_in_required' }));
-  handle('payment-claim-submit', () => ({ success: false, error: 'sign_in_required' }));
+  handle('payment-claim-status', () => services.billing.claimStatus());
+  handle('payment-claim-submit', (arg) => services.billing.submitClaim(arg || {}));
   // Onboarding answers and usage records go to the project's `events` table (services/events.js).
   const recorded = (kind) => (arg) => { services.record?.(kind, arg); return OK; };
   handle('save-lead', recorded('lead'));
@@ -855,7 +874,8 @@ function buildServices() {
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
-  services.apiBridge = createApiBridge({ account: services.account, appVersion: app.getVersion(), log: console });
+  services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, log: console });
+  services.apiBridge = createApiBridge({ billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),

@@ -148,14 +148,14 @@ function createStaticHandler({ distPath, getMediaDir }) {
       // (index.html above all) must revalidate, or an updated app would go
       // on serving the previous build's HTML — which points at asset names
       // that no longer exist, i.e. a blank window.
+      // Jarvis patches the bundle in place (tools/patch-bundle.js) without renaming it, and the page
+      // is served from the same address on every launch, so nothing may be cached "forever": every
+      // file revalidates, which costs one 304 when nothing changed.
       const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
-      const isHashedAsset = parsedUrl.startsWith('/assets/');
       const headers = {
         'Content-Type': contentType,
         'ETag': etag,
-        'Cache-Control': isHashedAsset
-          ? 'public, max-age=31536000, immutable'
-          : 'no-cache',
+        'Cache-Control': 'no-cache',
       };
 
       if (req.headers['if-none-match'] === etag) {

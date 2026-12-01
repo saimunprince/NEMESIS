@@ -18,11 +18,11 @@ handler answers a fixed value · **HIDDEN** the control exists but is hidden · 
 ## 2. Licence, plans, billing, limits
 | Feature | State | To finish |
 |---|---|---|
-| Access check (approved, plan, device slots, "update required") | STUB `access-check` (always full access) | Edge Function returning the same envelope + `machine_registrations` table |
+| Access check (approved, licence) | DONE — `electron/services/billing.js` reads `licences`; free for everyone unless `app_config.licence_required` is true. Device slots not counted yet | device slots |
 | Plan catalogue (`plans.json`) | STUB `plan-menu` | a table or stored JSON |
-| Card checkout | STUB `polar-checkout`; buttons HIDDEN | payment provider + webhook (owner decides provider) |
-| Billing portal / history | STUB `subscription-portal`; HIDDEN | with the provider |
-| Manual payment (screenshot of a transfer, checked) | STUB `payment-claim-*` | functions + storage |
+| Card checkout | not used (owner chose manual bKash/Nagad) | — |
+| Billing button, Subscription tab, "Billing history" labels | DONE — shown once payment is set up | — |
+| Manual payment (bKash / Nagad / Rocket / Upay screenshot, checked by the owner) | DONE — `supabase/billing.sql` (claims, licences, private bucket); the original payment screen, sign-in on it, approve in the dashboard → unlocks | owner: price + numbers in `app_config.payment` |
 | Account tab: balance, usage, period end, extra usage | HIDDEN (`settings-tab-subscription`) | gateway `/balance`, `/extra-usage` |
 | Usage limits (no balance, session limit, plan limit) | MISSING | gateway metering |
 
@@ -50,6 +50,9 @@ schema to `public`). Signed out: LOCAL. Local rows go up on first sign-in.
 | From anywhere (mobile data) | MISSING | host `phone/` on HTTPS (`cloud.json` `phoneUrl`) + a TURN server (`iceServers`) |
 | "Hear from Jarvis" (the PC messages the phone when you are away) | MISSING | push subscriptions table + Web Push sender + service worker on the hosted page |
 | Tour stop "Jarvis Remote" | DONE (back in the tour; "Support & feedback" too, shown once a support contact is set) | — |
+
+## 5b. Hosting
+Phone page: DONE — Cloudflare Pages `https://jarvis-phone-da0.pages.dev` (upload `release/phone-site.zip` from `node tools/pack-phone.js`). Calls over mobile data need a TURN server: Cloudflare's asks for a payment card (owner).
 
 ## 6. Updates and downloads
 STUB (`check-for-updates` → `no_feed`). Needs a file host for the update feed, the updater wired,
