@@ -71495,7 +71495,7 @@ const Ik = jhe;
   }
 })(IX, 186855);
 const f6 = "",
-  rc = "support@jarvis.local",
+  rc = (globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||""),
   Bje = (x, t) => "mailto:" + rc + "?subject=" + encodeURIComponent(x) + "&body=" + encodeURIComponent(t);
 
 function jhe(x, t) {
@@ -71514,7 +71514,7 @@ const Bhe = (x, t) => {
 };
 
 function IX() {
-  const x = ["1348ryzzhR", "648580pwxWrh", "17140ucEPTw", "254580qugbdF", "4023Tiutcv", "32HuDbCH", "1285752tODYSX", "307462NXCDYT", "", "toString", "415iThCBo", "support@jarvis.local", "382781yIygLG", "https://mail.google.com/mail/?", "&body="];
+  const x = ["1348ryzzhR", "648580pwxWrh", "17140ucEPTw", "254580qugbdF", "4023Tiutcv", "32HuDbCH", "1285752tODYSX", "307462NXCDYT", "", "toString", "415iThCBo", (globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||""), "382781yIygLG", "https://mail.google.com/mail/?", "&body="];
   return IX = function() {
     return x
   }, IX()
@@ -75978,7 +75978,7 @@ const pk = Qm;
   }
 })(AX, 157944);
 const Xze = "jarvis_sim_enabled",
-  Fze = "support@jarvis.local",
+  Fze = (globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||""),
   Eze = () => {
     const x = pk;
     try {
@@ -76106,7 +76106,7 @@ function Qm(x, t) {
 }
 
 function AX() {
-  const x = ["14185SdRKfM", "81yXEuYO", "Preview · nothing is saved", "preventDefault", "1517733LqzXuY", "key", "authValid", "keydown", "390050VanHzQ", "addEventListener", "227550zMPIYY", "263ZoTTjH", "needsPlan", "getItem", "div", "push", "checking", "ctrlKey", "", "removeEventListener", "button", "true", "209778ISGmzX", "Onboarding preview opened — nothing is saved.", "Exit", "jarvis_sim_enabled", "4APeCiX", "silent", "jarvisOnboarding", "email", "shiftKey", "support@jarvis.local", "clearTimeout", "593488PsmYEZ", "current", "setTimeout", "1732PTzkkm"];
+  const x = ["14185SdRKfM", "81yXEuYO", "Preview · nothing is saved", "preventDefault", "1517733LqzXuY", "key", "authValid", "keydown", "390050VanHzQ", "addEventListener", "227550zMPIYY", "263ZoTTjH", "needsPlan", "getItem", "div", "push", "checking", "ctrlKey", "", "removeEventListener", "button", "true", "209778ISGmzX", "Onboarding preview opened — nothing is saved.", "Exit", "jarvis_sim_enabled", "4APeCiX", "silent", "jarvisOnboarding", "email", "shiftKey", (globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||""), "clearTimeout", "593488PsmYEZ", "current", "setTimeout", "1732PTzkkm"];
   return AX = function() {
     return x
   }, AX()

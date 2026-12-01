@@ -1,0 +1,68 @@
+'use strict';
+/**
+ * Settings the owner changes without shipping a new build, kept in the project's Supabase table
+ * `app_config` (key → JSON value; anyone can read, only the dashboard can write).
+ *
+ *   support      { email, whatsapp: { number, display } }   Settings → Support, "Help" mail
+ *   channel_url  "https://…"                                  the community channel card
+ *
+ * The last copy is kept in the profile folder, so the values are there from the first moment of
+ * the next launch and when the PC is offline. A fresh copy is fetched in the background.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const TIMEOUT_MS = 12000;
+const KNOWN = new Set(['support', 'channel_url']);
+
+function clean(key, value) {
+  if (key === 'support') {
+    const email = String(value?.email || '').trim();
+    const number = String(value?.whatsapp?.number || '').replace(/\D/g, '');
+    return {
+      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '',
+      whatsapp: number.length >= 8 && number.length <= 15 ? { number, display: String(value?.whatsapp?.display || '').trim() || `+${number}` } : null,
+    };
+  }
+  if (key === 'channel_url') {
+    const url = String(value || '').trim();
+    return /^https:\/\//i.test(url) ? url : '';
+  }
+  return null;
+}
+
+function createAppConfig({ cacheFile, getProject, log = console }) {
+  let values = {};
+  try { values = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch { /* first launch */ }
+
+  async function refresh() {
+    const project = getProject();
+    if (!project) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(`${project.url}/rest/v1/app_config?select=key,value`, { headers: { apikey: project.key }, signal: controller.signal });
+      if (!res.ok) { log.warn('[Config] app_config: HTTP', res.status); return false; }
+      const fresh = {};
+      for (const row of await res.json()) if (KNOWN.has(row?.key)) fresh[row.key] = clean(row.key, row.value);
+      values = fresh;
+      try { fs.mkdirSync(path.dirname(cacheFile), { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify(values)); } catch { /* keep in memory */ }
+      return true;
+    } catch (err) {
+      if (err?.name !== 'AbortError') log.warn('[Config] app_config:', err?.message || err);
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const support = () => values.support || { email: '', whatsapp: null };
+  return {
+    refresh,
+    support,
+    /** What the page may know, handed over before its code starts. */
+    forPage: () => ({ supportEmail: support().email, hasSupport: Boolean(support().email || support().whatsapp), channelUrl: values.channel_url || '' }),
+  };
+}
+
+module.exports = { createAppConfig };

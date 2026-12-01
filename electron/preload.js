@@ -231,6 +231,8 @@ const INVOKE_CHANNELS = new Set([
     'cloud-account:sign-in',
     'cloud-account:sign-out',
     'cloud-account:sign-up',
+    'app-config:get',
+    'app-config:sync',
     'cloud-account:status',
     'phone-link:info',
     'jarvis-cloud-device-key-clear',
@@ -301,6 +303,11 @@ const blocked = (kind, channel) => {
     return err;
 };
 
+// Settings the owner keeps on the server (services/app-config.js), read once before the page's
+// code runs: the page uses some of them while it loads.
+const JARVIS_CONFIG = (() => { try { return ipcRenderer.sendSync('app-config:sync') || {}; } catch { return {}; } })();
+contextBridge.exposeInMainWorld('jarvisConfig', Object.freeze({ ...JARVIS_CONFIG }));
+
 contextBridge.exposeInMainWorld('electronAPI', {
     // ... existing apis ...
     onUpdateLog: (callback) => ipcRenderer.on('update-log', (_event, value) => callback(value)),
@@ -341,8 +348,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const MARK = '⁣⁣';
     const LIFT = '⁤';
     const CSS = [
-        '[data-tour="billing"]', '[data-tour="support"]',
-        '[data-tour="settings-tab-subscription"]', '[data-tour="settings-tab-support"]',
+        '[data-tour="billing"]',
+        // Support shows once the owner has set a contact (app_config "support").
+        ...(JARVIS_CONFIG.hasSupport ? [] : ['[data-tour="support"]', '[data-tour="settings-tab-support"]']),
+        '[data-tour="settings-tab-subscription"]',
         '[data-tour="settings-tab-demo_video"]', '.ob-wa', '[data-jv-hidden]',
     ].join(',') + '{display:none!important}';
     const hide = (el) => { if (el && !el.hasAttribute('data-jv-hidden')) el.setAttribute('data-jv-hidden', ''); };

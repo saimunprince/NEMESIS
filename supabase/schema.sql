@@ -117,6 +117,19 @@ create policy "feedback: anyone can send" on public.feedback for insert to anon,
   with check (user_id is null or user_id = auth.uid());
 grant insert on public.feedback to anon, authenticated;
 
+-- ── settings the owner changes from the dashboard, read by every app ────────────────────────────────
+--   support      {"email": "...", "whatsapp": {"number": "8801...", "display": "+880 1..."}}
+--   channel_url  "https://..."
+create table if not exists public.app_config (
+  key         text primary key,
+  value       jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+alter table public.app_config enable row level security;
+drop policy if exists "app_config: anyone can read" on public.app_config;
+create policy "app_config: anyone can read" on public.app_config for select to anon, authenticated using (true);
+grant select on public.app_config to anon, authenticated;
+
 -- ── phone remote: one private realtime channel per user ─────────────────────────────────────────
 -- The PC and the phone sign in to the same account and meet on "remote-<user id>". Nobody else
 -- can listen to or send on that channel.

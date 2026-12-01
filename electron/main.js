@@ -115,6 +115,7 @@ const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
 const { createPhoneServer } = require('./services/phone-server');
 const { createApiBridge } = require('./services/api-bridge');
+const { createAppConfig } = require('./services/app-config');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -761,7 +762,11 @@ function registerMainHandlers() {
   handle('found-us:config', () => ({ success: true, options: [] }));
   handle('found-us:save', () => OK);
   handle('report-character', () => OK);
-  handle('support-contact', () => ({ success: true, support: { email: null, whatsapp: null } }));
+  // Contact details come from the project's app_config table (services/app-config.js).
+  handle('support-contact', () => { const s = services.appConfig.support(); return { success: true, support: { email: s.email || null, whatsapp: s.whatsapp } }; });
+  handle('app-config:get', () => services.appConfig.forPage());
+  // The page's code reads a few of these values while it loads, before any invoke can answer.
+  ipcMain.on('app-config:sync', (event) => { try { event.returnValue = services.appConfig.forPage(); } catch { event.returnValue = {}; } });
 
   // MCP (not in this build) and the legacy dashboard call
   const MCP = { success: false, error: 'MCP_UNAVAILABLE', message: 'MCP connectors are not available in this build.' };
@@ -800,6 +805,8 @@ function buildServices() {
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
+  services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
+  services.appConfig.refresh().catch(() => {});
   services.apiBridge = createApiBridge({ account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),

@@ -200,6 +200,8 @@ module.exports = [
   ["You speak and behave like J.A.R.V.I.S. from Iron Man — a brilliant, composed AI butler who runs the user's world with quiet elegance.", "You are a brilliant, composed butler who runs the user's world with quiet elegance."],
   ['"Iron Man workshop HUD — steel blue and arc-reactor ice"', '"Workshop HUD — steel blue and ice"'],
   // profile menu: local examples, and no account to sign out of (the marker hides the button)
+  // the support address comes from the owner's server settings (electron/services/app-config.js)
+  ['"support@jarvis.local"', '(globalThis.jarvisConfig&&globalThis.jarvisConfig.supportEmail||"")'],
   ['e.g. Alex Khan', 'e.g. Rahim Ahmed'],
   ['e.g. Islamabad', 'e.g. Dhaka'],
   ['e.g. Zara, Captain, Sukoon', 'e.g. Zara, Captain, Shanti'],
