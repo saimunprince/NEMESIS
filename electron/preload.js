@@ -232,6 +232,7 @@ const INVOKE_CHANNELS = new Set([
     'cloud-account:sign-out',
     'cloud-account:sign-up',
     'cloud-account:status',
+    'phone-link:info',
     'jarvis-cloud-device-key-clear',
     'jarvis-cloud-device-key-get',
     'jarvis-cloud-device-key-save',
@@ -397,7 +398,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
 #${CARD_ID} button:disabled{opacity:.5;cursor:default}
 #${CARD_ID} .jv-note{margin:8px 0 0;min-height:16px;font-size:12px;color:#fca5a5}
 #${CARD_ID} .jv-note.jv-good{color:#86efac}
-#${CARD_ID} b{color:#fff;font-weight:600;word-break:break-all}`;
+#${CARD_ID} b{color:#fff;font-weight:600;word-break:break-all}
+#${CARD_ID} .jv-phone{margin-top:12px;padding-top:11px;border-top:1px solid rgba(255,255,255,.08)}
+#${CARD_ID} .jv-qr{display:block;width:150px;height:150px;margin:2px auto 8px;border-radius:10px}
+#${CARD_ID} .jv-url{font:500 11.5px/1.5 "JetBrains Mono",Consolas,monospace;color:#7dd3fc;text-align:center;user-select:text}`;
     const el = (tag, props = {}, kids = []) => {
         const node = document.createElement(tag);
         Object.assign(node, props);
@@ -419,6 +423,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
             out.addEventListener('click', async () => { out.disabled = true; say('Signing out…', true); await call('cloud-account:sign-out'); });
             card.appendChild(el('div', { className: 'jv-row' }, [out]));
             card.appendChild(note);
+            // Jarvis on the phone: the address to open, as a code to scan.
+            const phone = el('div', { className: 'jv-phone' });
+            card.appendChild(phone);
+            call('phone-link:info').then((info) => {
+                if (!info?.urls?.length) { phone.appendChild(el('p', { textContent: 'To use Jarvis from your phone, connect this PC to Wi-Fi.' })); return; }
+                phone.appendChild(el('h4', { textContent: 'Jarvis on your phone' }));
+                phone.appendChild(el('p', { textContent: info.hosted ? 'Scan with your phone and sign in with this account.' : 'On the same Wi-Fi: scan with your phone, accept the one-time security warning, and sign in with this account.' }));
+                if (info.qr) phone.appendChild(el('img', { src: info.qr, alt: 'QR code', className: 'jv-qr' }));
+                for (const url of info.urls) phone.appendChild(el('div', { className: 'jv-url', textContent: url }));
+            });
             return;
         }
         card.appendChild(el('p', { textContent: 'Sign in to sync notes and to-dos and to use Jarvis from your phone. Without an account everything stays on this PC.' }));

@@ -111,6 +111,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
   return {
     status: view,
     config: () => (config && session ? { url: config.url, anonKey: config.key } : null),
+    /** The address and public key of the project (safe to hand to the phone page). */
+    publicConfig: () => (config ? { url: config.url, key: config.key } : null),
 
     async signUp({ email, password } = {}) {
       email = clean(email).toLowerCase(); password = String(password ?? '');

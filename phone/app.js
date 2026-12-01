@@ -1,0 +1,280 @@
+// Jarvis on the phone.
+//
+// The phone and the PC sign in to the same account and meet on one private realtime channel,
+// "remote-<user id>". The PC announces itself there (presence key "desktop"); this page announces
+// the phone (presence key "phone"), offers a WebRTC call, and the PC answers. Audio then flows
+// directly between the two: the phone's microphone becomes Jarvis's ears on the PC and Jarvis's
+// voice comes back. A data channel carries photos. The words in EVENT below are the PC's protocol.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const EVENT = { offer: 'earbud-offer', answer: 'earbud-answer', ice: 'earbud-ice', hangup: 'earbud-hangup', state: 'earbud-state', settings: 'settings-set', session: 'session-set' };
+const PHOTO_CHANNEL = 'jarvis-photo';
+const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+const PHOTO_CHUNK = 16 * 1024;
+const PHASES = { connecting: 'Connecting…', ringing: 'Connecting…', listening: 'Listening', thinking: 'Thinking…', speaking: 'Speaking', working: 'Working on it…', idle: 'Connected' };
+const ENDED = { locked: 'Your PC is locked with Face Lock.', network: 'The connection dropped.', timeout: 'Your PC did not answer in time.', replaced: 'The call moved to another phone.', ended: 'Call ended.', no_beta: 'Jarvis Voice could not start on your PC.', hangup: 'Call ended.' };
+
+const $ = (id) => document.getElementById(id);
+const say = (el, text, good = false) => { el.textContent = text || ''; el.classList.toggle('good', Boolean(good)); };
+
+let config = null;
+let supabase = null;
+let channel = null;
+let user = null;
+let desktops = [];      // presence entries of the PCs on this account
+let target = '';        // deviceId of the chosen PC
+let call = null;        // { id, pc, stream, photo, outgoing: [] }
+
+// ── start ──────────────────────────────────────────────────────────────────────────────────────
+async function boot() {
+  try {
+    config = await (await fetch('./config.json', { cache: 'no-store' })).json();
+  } catch { /* handled below */ }
+  if (!config?.supabaseUrl || !config?.publishableKey) return say($('signin-note'), 'This page is not set up yet.');
+  supabase = createClient(config.supabaseUrl, config.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  supabase.auth.onAuthStateChange((_event, session) => { supabase.realtime.setAuth(session?.access_token || null); });
+  const { data } = await supabase.auth.getSession();
+  if (data?.session) enter(data.session); else show('signin');
+}
+
+function show(name) {
+  $('view-signin').hidden = name !== 'signin';
+  $('view-home').hidden = name !== 'home';
+}
+
+$('signin-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const note = $('signin-note');
+  say(note, 'Signing in…', true);
+  const { data, error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error || !data?.session) {
+    const code = error?.code || '';
+    return say(note, code === 'email_not_confirmed' ? 'Open the confirmation link in your email first.' : code === 'invalid_credentials' ? 'Wrong email or password.' : (error?.message || 'Could not sign in.'));
+  }
+  $('password').value = '';
+  say(note, '');
+  enter(data.session);
+});
+
+$('signout').addEventListener('click', async () => {
+  endCall('hangup', true);
+  if (channel) { try { await supabase.removeChannel(channel); } catch { /* gone */ } channel = null; }
+  await supabase.auth.signOut();
+  desktops = []; user = null;
+  show('signin');
+});
+
+// ── the shared channel ─────────────────────────────────────────────────────────────────────────────
+async function enter(session) {
+  user = session.user;
+  $('account-email').textContent = user.email || '';
+  show('home');
+  await supabase.realtime.setAuth(session.access_token);
+  channel = supabase.channel(`remote-${user.id}`, { config: { private: true, broadcast: { self: false }, presence: { key: 'phone' } } });
+  channel
+    .on('presence', { event: 'sync' }, readPresence)
+    .on('presence', { event: 'join' }, readPresence)
+    .on('presence', { event: 'leave' }, readPresence)
+    .on('broadcast', { event: EVENT.answer }, ({ payload }) => onAnswer(payload))
+    .on('broadcast', { event: EVENT.ice }, ({ payload }) => onIce(payload))
+    .on('broadcast', { event: EVENT.state }, ({ payload }) => onState(payload))
+    .on('broadcast', { event: EVENT.hangup }, ({ payload }) => onHangup(payload))
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        await channel.track({ role: 'phone', online_at: new Date().toISOString(), label: navigator.userAgentData?.platform || 'Phone' });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        say($('home-note'), 'Could not reach the Jarvis server. Check your internet connection.');
+      }
+    });
+}
+
+const send = (event, payload) => channel?.send({ type: 'broadcast', event, payload });
+
+function readPresence() {
+  const state = channel.presenceState();
+  desktops = (state.desktop || []).filter((entry) => entry && entry.deviceId);
+  if (!desktops.some((d) => d.deviceId === target)) target = desktops[0]?.deviceId || '';
+  drawHome();
+}
+
+const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
+
+function drawHome() {
+  const pc = currentPc();
+  $('pc-dot').classList.toggle('on', Boolean(pc));
+  $('pc-label').textContent = pc ? (pc.label || 'Your PC') : 'Looking for your PC…';
+  $('pc-hint').hidden = Boolean(pc);
+  const pick = $('pc-pick');
+  pick.hidden = desktops.length < 2;
+  pick.replaceChildren(...desktops.map((d) => new Option(d.label || d.deviceId, d.deviceId, false, d.deviceId === target)));
+  $('orb').disabled = !pc && !call;
+
+  const soul = pc?.soul;
+  $('call-name').textContent = soul?.active?.name || 'Jarvis';
+  const character = $('character');
+  const list = soul?.characters || [];
+  character.disabled = !list.length || Boolean(call);
+  character.replaceChildren(...list.map((c) => new Option(c.name, c.id, false, c.id === soul?.active?.id)));
+
+  const sessions = pc?.sessions;
+  const session = $('session');
+  session.disabled = !pc || Boolean(call);
+  session.replaceChildren(new Option('New conversation', '__new'), ...(sessions?.list || []).map((s) => new Option(s.title || 'Conversation', s.id, false, s.id === sessions.activeId)));
+}
+
+$('pc-pick').addEventListener('change', (event) => { target = event.target.value; drawHome(); });
+$('character').addEventListener('change', (event) => { if (target) send(EVENT.settings, { target, characterId: event.target.value }); });
+$('session').addEventListener('change', (event) => {
+  if (!target) return;
+  const value = event.target.value;
+  send(EVENT.session, value === '__new' ? { target, action: 'new' } : { target, action: 'open', sessionId: value });
+});
+
+// ── the call ─────────────────────────────────────────────────────────────────────────────────────
+$('orb').addEventListener('click', () => { if (!call) startCall(); });
+$('hangup').addEventListener('click', () => endCall('hangup', true));
+$('mute').addEventListener('click', () => {
+  if (!call) return;
+  const track = call.stream.getAudioTracks()[0];
+  track.enabled = !track.enabled;
+  $('mute').setAttribute('aria-pressed', String(!track.enabled));
+  $('mute').textContent = track.enabled ? 'Mute' : 'Muted';
+});
+
+async function startCall() {
+  const note = $('home-note');
+  if (!currentPc()) return;
+  say(note, '');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    return say(note, 'Allow the microphone for this page, then tap again.');
+  }
+  const iceServers = Array.isArray(config.iceServers) && config.iceServers.length ? config.iceServers : [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
+  call = { id: crypto.randomUUID(), pc, stream, photo: null, outgoing: [], flush: 0 };
+  stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+  call.photo = pc.createDataChannel(PHOTO_CHANNEL);
+  call.photo.binaryType = 'arraybuffer';
+  call.photo.onmessage = onPhotoReply;
+
+  pc.ontrack = (event) => { $('voice').srcObject = event.streams[0] || new MediaStream([event.track]); $('voice').play().catch(() => {}); };
+  pc.onicecandidate = (event) => {
+    if (!event.candidate || !call) return;
+    call.outgoing.push({ candidate: event.candidate.candidate, sdpMid: event.candidate.sdpMid, sdpMLineIndex: event.candidate.sdpMLineIndex });
+    clearTimeout(call.flush);
+    call.flush = setTimeout(() => { if (call?.outgoing.length) send(EVENT.ice, { callId: call.id, from: 'phone', candidates: call.outgoing.splice(0, 50) }); }, 150);
+  };
+  pc.onconnectionstatechange = () => { if (call && pc === call.pc && pc.connectionState === 'failed') endCall('network', true); };
+
+  setPhase('connecting');
+  $('call-bar').hidden = false;
+  $('orb').classList.add('live');
+  drawHome();
+  try {
+    const offer = await pc.createOffer({ offerToReceiveAudio: true });
+    await pc.setLocalDescription(offer);
+    await send(EVENT.offer, { callId: call.id, sdp: offer.sdp, target, iceServers });
+  } catch {
+    endCall('network', false);
+  }
+}
+
+async function onAnswer(payload) {
+  if (!call || payload?.callId !== call.id || call.pc.signalingState !== 'have-local-offer') return;
+  try { await call.pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp }); } catch { endCall('network', true); }
+}
+
+async function onIce(payload) {
+  if (!call || payload?.callId !== call.id || payload.from !== 'desktop') return;
+  for (const candidate of payload.candidates || []) {
+    try { await call.pc.addIceCandidate(candidate); } catch { /* a late or duplicate candidate */ }
+  }
+}
+
+function onState(payload) {
+  if (!call || payload?.callId !== call.id) return;
+  if (payload.name) $('call-name').textContent = payload.name;
+  setPhase(payload.phase, payload.activity || payload.notice);
+  $('call-heard').textContent = payload.asking || payload.heard || '';
+}
+
+function onHangup(payload) {
+  if (!call || payload?.callId !== call.id || payload.from !== 'desktop') return;
+  endCall(payload.reason || 'ended', false, payload.message);
+}
+
+function setPhase(phase, detail) {
+  $('call-phase').textContent = detail || PHASES[phase] || 'Connected';
+  $('orb').classList.toggle('talking', phase === 'speaking');
+}
+
+function endCall(reason, tellPc, message) {
+  if (!call) return;
+  const ended = call;
+  call = null;
+  clearTimeout(ended.flush);
+  if (tellPc) send(EVENT.hangup, { callId: ended.id, from: 'phone' });
+  try { ended.photo?.close(); } catch { /* closed */ }
+  try { ended.pc.close(); } catch { /* closed */ }
+  ended.stream.getTracks().forEach((track) => track.stop());
+  $('voice').srcObject = null;
+  $('call-bar').hidden = true;
+  $('orb').classList.remove('live', 'talking');
+  $('mute').setAttribute('aria-pressed', 'false');
+  $('mute').textContent = 'Mute';
+  $('call-phase').textContent = 'Tap to call';
+  $('call-heard').textContent = '';
+  say($('home-note'), reason === 'hangup' ? '' : (message || ENDED[reason] || ENDED.ended), reason === 'ended');
+  drawHome();
+}
+
+// ── photos: shown to Jarvis during a call ────────────────────────────────────────────────────────────
+$('photo').addEventListener('click', () => $('photo-file').click());
+$('photo-file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || !call) return;
+  const note = $('home-note');
+  if (call.photo?.readyState !== 'open') return say(note, 'The call is still connecting. Try again in a moment.');
+  say(note, 'Sending the photo…', true);
+  const blob = await shrink(file);
+  if (!blob || blob.size > PHOTO_MAX_BYTES) return say(note, 'That photo is too large.');
+  const id = crypto.randomUUID();
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  call.photo.send(JSON.stringify({ t: 'photo', id, size: bytes.length, caption: '' }));
+  for (let at = 0; at < bytes.length; at += PHOTO_CHUNK) {
+    while (call?.photo.bufferedAmount > 512 * 1024) await new Promise((resolve) => setTimeout(resolve, 40));
+    if (!call) return;
+    call.photo.send(bytes.subarray(at, at + PHOTO_CHUNK));
+  }
+  call.photo.send(JSON.stringify({ t: 'end', id }));
+});
+
+function onPhotoReply(event) {
+  if (typeof event.data !== 'string') return;
+  let reply;
+  try { reply = JSON.parse(event.data); } catch { return; }
+  if (reply.t !== 'ack') return;
+  const why = { busy: 'Jarvis is still looking at the last photo.', bad_image: 'That file is not a photo Jarvis can open.', too_large: 'That photo is too large.', timeout: 'The photo took too long to arrive.', no_voice: 'Start talking first, then send the photo.' };
+  say($('home-note'), reply.ok ? 'Jarvis has the photo.' : (why[reply.reason] || 'The photo could not be sent.'), reply.ok);
+}
+
+/** Phone cameras make very large files: scale to at most 1600 px and re-encode as JPEG. */
+async function shrink(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  } catch {
+    return null;
+  }
+}
+
+window.addEventListener('pagehide', () => endCall('hangup', true));
+boot();

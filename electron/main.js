@@ -113,6 +113,7 @@ const { ensureJarvisDirectories, getJarvisBootstrapDir } = require('./main/boots
 const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
+const { createPhoneServer } = require('./services/phone-server');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
 const { createChatStore } = require('./services/chat-store');
@@ -711,6 +712,17 @@ function registerMainHandlers() {
   });
   handle('jarvis-cloud-supabase-config', () => services.account?.config() || (services.localData ? services.localData.config() : { url: null, anonKey: null }));
   handle('cloud-account:status', () => services.account.status());
+  // Where the phone opens Jarvis: the hosted page when one is set, and this PC's own page for
+  // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
+  handle('phone-link:info', async () => {
+    const state = services.account.status();
+    if (!state.signedIn) return { signedIn: false, urls: [], qr: '' };
+    await services.phone.start();
+    const urls = [...(state.phoneUrl ? [state.phoneUrl] : []), ...services.phone.urls()];
+    let qr = '';
+    if (urls[0]) { try { qr = await require('qrcode').toDataURL(urls[0], { margin: 1, width: 220, color: { dark: '#04121a', light: '#e6f6ff' } }); } catch { /* no picture, the address is still shown */ } }
+    return { signedIn: true, urls, hosted: Boolean(state.phoneUrl), qr };
+  });
   // The page is loaded again after a change of account: its data client is built once, for one account.
   const afterAccountChange = (result) => {
     if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
@@ -773,6 +785,12 @@ function buildServices() {
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
+  services.phone = createPhoneServer({
+    phoneDir: path.join(__dirname, '..', 'phone'),
+    certFile: path.join(userDataDir, 'phone-cert.json'),
+    getConfig: () => { const c = services.account.publicConfig(); return c ? { supabaseUrl: c.url, publishableKey: c.key } : {}; },
+    log: console,
+  });
   services.localData = createLocalData({ userDataDir, log: console });
   services.localData.start().catch((err) => console.warn('[LocalData] could not start:', err?.message || err));
   services.mediaBrowser = createMediaBrowser({ isFaceLocked: isLocked, log: console });
@@ -1001,6 +1019,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', (event) => {
   try { services.localData?.stop(); } catch { /* ignore */ }
+  try { services.phone?.stop(); } catch { /* ignore */ }
   if (quitting) return;
   quitting = true;
   event.preventDefault();

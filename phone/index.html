@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#020b12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Jarvis</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="apple-touch-icon" href="./logo.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main id="app">
+    <!-- 1. sign in -->
+    <section id="view-signin" class="view">
+      <img class="logo" src="./logo.png" alt="" />
+      <h1>Jarvis</h1>
+      <p class="lead">Sign in with the same account as on your PC.</p>
+      <form id="signin-form" autocomplete="on">
+        <input id="email" type="email" inputmode="email" autocomplete="username" placeholder="Email" required />
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password" required />
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="signin-note" class="note" role="status"></p>
+    </section>
+
+    <!-- 2. home: the PC, and the call -->
+    <section id="view-home" class="view" hidden>
+      <header>
+        <div class="who"><img src="./logo.png" alt="" /><span id="account-email"></span></div>
+        <button id="signout" class="quiet">Sign out</button>
+      </header>
+
+      <div id="pc-card" class="card">
+        <div class="pc-line"><span id="pc-dot" class="dot"></span><span id="pc-label">Looking for your PC…</span></div>
+        <p id="pc-hint" class="hint">Open Jarvis on your PC and sign in to the same account.</p>
+        <select id="pc-pick" hidden aria-label="Which PC"></select>
+      </div>
+
+      <div id="orb-wrap">
+        <button id="orb" aria-label="Call Jarvis" disabled>
+          <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+          <img src="./logo.png" alt="" />
+        </button>
+        <div id="call-name">Jarvis</div>
+        <div id="call-phase">Tap to call</div>
+        <div id="call-heard" class="heard"></div>
+      </div>
+
+      <div id="call-bar" hidden>
+        <button id="mute" class="round" aria-pressed="false">Mute</button>
+        <button id="hangup" class="round danger">End</button>
+        <button id="photo" class="round">Photo</button>
+        <input id="photo-file" type="file" accept="image/*" capture="environment" hidden />
+      </div>
+
+      <div id="extras">
+        <label class="field"><span>Character</span><select id="character" disabled></select></label>
+        <label class="field"><span>Conversation</span><select id="session" disabled></select></label>
+      </div>
+      <p id="home-note" class="note" role="status"></p>
+      <audio id="voice" autoplay playsinline></audio>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

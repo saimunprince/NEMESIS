@@ -41,7 +41,9 @@
     "mime-types": "^3.0.2",
     "open": "^11.0.0",
     "pdf-parse": "^2.4.5",
+    "qrcode": "^1.5.4",
     "screenshot-desktop": "^1.15.3",
+    "selfsigned": "^5.5.0",
     "systeminformation": "^5.31.1",
     "ws": "^8.21.3"
   },
