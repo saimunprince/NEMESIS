@@ -49,7 +49,7 @@ schema to `public`). Signed out: LOCAL. Local rows go up on first sign-in.
 | To-do and notes on the phone | DONE | — |
 | From anywhere (mobile data) | MISSING | host `phone/` on HTTPS (`cloud.json` `phoneUrl`) + a TURN server (`iceServers`) |
 | "Hear from Jarvis" (the PC messages the phone when you are away) | MISSING | push subscriptions table + Web Push sender + service worker on the hosted page |
-| Tour stop "Jarvis Remote" | removed by `patchTour` | restore |
+| Tour stop "Jarvis Remote" | DONE (back in the tour; "Support & feedback" too, shown once a support contact is set) | — |
 
 ## 6. Updates and downloads
 STUB (`check-for-updates` → `no_feed`). Needs a file host for the update feed, the updater wired,
@@ -61,14 +61,14 @@ the swap helper shipped, real changelog / download addresses, and a signing cert
 | Support contact | DONE — read from the `app_config` table (key `support`); the Support tab shows once a contact is set | owner fills in `support` |
 | In-app feedback (stars + text) | DONE — `feedback` table, button back (`electron/services/api-bridge.js`) | — |
 | User interview (text / voice) | text answers go to `feedback` (category `interview`); voice mode needs the gateway | gateway |
-| Onboarding: "how did you find us", character statistics, contact form, onboarding steps | DONE — `events` table (`electron/services/events.js`); the found-us step is back. The contact step (email/WhatsApp) is still skipped | restore the contact step |
+| Onboarding: "how did you find us", character statistics, contact form, onboarding steps | DONE — `events` table (`electron/services/events.js`); the found-us step is back. The contact step (email/WhatsApp, starts on +880) is back too | — |
 | Channel card (community link) | HIDDEN; `app_config` key `channel_url` is read but not yet wired to the card | owner's link + un-hide |
-| Telemetry: app opens, onboarding steps | DONE (`events`); agent runs not yet | wire agent runs |
+| Telemetry: app opens, onboarding steps, finished agent work | DONE (`events`) | — |
 
 ## 8. Not server-backed, still missing
 Visual Hub frame-navigation guard: DONE (`will-frame-navigate` → `electron/services/frame-guard.js`).
 
-Tutorial video file (tab hidden) · hang guard ("not
+Tutorial video file (tab hidden) · closing overlay · single-instance lock retry. DONE: hang guard ("not
 responding": wait / reload / quit), load retry, closing overlay.
 
 ## Decisions only the owner can make
