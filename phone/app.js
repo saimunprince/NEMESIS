@@ -138,7 +138,7 @@ $('mute').addEventListener('click', () => {
   const track = call.stream.getAudioTracks()[0];
   track.enabled = !track.enabled;
   $('mute').setAttribute('aria-pressed', String(!track.enabled));
-  $('mute').textContent = track.enabled ? 'Mute' : 'Muted';
+  $('mute').querySelector('em').textContent = track.enabled ? 'Mute' : 'Muted';
 });
 
 async function startCall() {
@@ -159,7 +159,12 @@ async function startCall() {
   call.photo.binaryType = 'arraybuffer';
   call.photo.onmessage = onPhotoReply;
 
-  pc.ontrack = (event) => { $('voice').srcObject = event.streams[0] || new MediaStream([event.track]); $('voice').play().catch(() => {}); };
+  pc.ontrack = (event) => {
+    const voice = event.streams[0] || new MediaStream([event.track]);
+    $('voice').srcObject = voice;
+    $('voice').play().catch(() => {});
+    startMeter([voice, stream]);
+  };
   pc.onicecandidate = (event) => {
     if (!event.candidate || !call) return;
     call.outgoing.push({ candidate: event.candidate.candidate, sdpMid: event.candidate.sdpMid, sdpMLineIndex: event.candidate.sdpMLineIndex });
@@ -223,11 +228,48 @@ function endCall(reason, tellPc, message) {
   $('call-bar').hidden = true;
   $('orb').classList.remove('live', 'talking');
   $('mute').setAttribute('aria-pressed', 'false');
-  $('mute').textContent = 'Mute';
+  $('mute').querySelector('em').textContent = 'Mute';
+  stopMeter();
   $('call-phase').textContent = 'Tap to call';
   $('call-heard').textContent = '';
   say($('home-note'), reason === 'hangup' ? '' : (message || ENDED[reason] || ENDED.ended), reason === 'ended');
   drawHome();
+}
+
+// ── the emblem breathes with the call's sound (Jarvis's voice and yours) ────────────────────────────
+let meter = null;
+function startMeter(streams) {
+  stopMeter();
+  try {
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    const analysers = streams.map((stream) => {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      context.createMediaStreamSource(stream).connect(analyser);
+      return analyser;
+    });
+    const data = new Uint8Array(128);
+    let level = 0;
+    const tick = () => {
+      let peak = 0;
+      for (const analyser of analysers) {
+        analyser.getByteTimeDomainData(data);
+        for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
+      }
+      level += (Math.min(1, peak / 60) - level) * 0.3;
+      document.documentElement.style.setProperty('--level', level.toFixed(3));
+      meter.frame = requestAnimationFrame(tick);
+    };
+    meter = { context, frame: 0 };
+    tick();
+  } catch { /* no meter: the call itself is unaffected */ }
+}
+function stopMeter() {
+  if (!meter) return;
+  cancelAnimationFrame(meter.frame);
+  try { meter.context.close(); } catch { /* closed */ }
+  meter = null;
+  document.documentElement.style.setProperty('--level', '0');
 }
 
 // ── photos: shown to Jarvis during a call ────────────────────────────────────────────────────────────

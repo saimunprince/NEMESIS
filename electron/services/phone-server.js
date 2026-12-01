@@ -17,7 +17,7 @@ const https = require('https');
 
 const PORT = 47899;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png' };
-const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png']);
+const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png']);
 
 /** This PC's addresses on the local network (IPv4, not loopback). */
 function lanAddresses() {
