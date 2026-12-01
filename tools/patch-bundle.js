@@ -84,6 +84,15 @@ const CODE = [
     find: '__JM={source:"character",contact:"about",', replace: '__JM={contact:"about",/*jv:source*/', done: '/*jv:source*/' },
   { name: 'progress bar counts the found-us step',
     find: '!["source","contact","link","threshold"].includes(s.stage)', replace: '!["contact","link","threshold"].includes(s.stage)/*jv:source-bar*/', done: '/*jv:source-bar*/' },
+  // The onboarding contact step (email + optional WhatsApp) is asked again; its answers go to the
+  // events table. An earlier build blanked its words, so they are put back from the rebranded bundle.
+  { name: 'contact step text 1', find: "?\",\"addEventListener\",\"value\",\"primary\",\"press\",\"ob-after\",\"\",\"18UHWjvv\",\"6015152kCBoHn\",\"toLowerCase\",\"dial\",\"ob-input\"", replace: "?\",\"addEventListener\",\"value\",\"primary\",\"press\",\"ob-after\",\"Enter your full WhatsApp number, or leave it empty.\",\"18UHWjvv\",\"6015152kCBoHn\",\"toLowerCase\",\"dial\",\"ob-input\"", done: "?\",\"addEventListener\",\"value\",\"primary\",\"press\",\"ob-after\",\"Enter your full WhatsApp number, or leave it empty.\",\"18UHWjvv\",\"6015152kCBoHn\",\"toLowerCase\",\"dial\",\"ob-input\"" },
+  { name: 'contact step text 2', find: "bout Jarvis?\",rMe=\"Where did you first hear about me?\",dMe=\"\",uMe=\"fixed\",hMe=[{id:\"tiktok\",label:\"TikTok\",icon:\"tiktok\"", replace: "bout Jarvis?\",rMe=\"Where did you first hear about me?\",dMe=\"One tap. It helps a small team reach more people like you.\",uMe=\"fixed\",hMe=[{id:\"tiktok\",label:\"TikTok\",icon:\"tiktok\"", done: "bout Jarvis?\",rMe=\"Where did you first hear about me?\",dMe=\"One tap. It helps a small team reach more people like you.\",uMe=\"fixed\",hMe=[{id:\"tiktok\",label:\"TikTok\",icon:\"tiktok\"" },
+  { name: 'contact step text 3', find: "\"Press Enter to keep\",\"\",\"628Iboiez\",\"Country code: \",\"\",\"\",\"name\",\" is-wrong\"", replace: "\"Press Enter to keep\",\"WhatsApp number — \",\"628Iboiez\",\"Country code: \",\"WhatsApp number \",\"we'll reach you here\",\"name\",\" is-wrong\"", done: "\"Press Enter to keep\",\"WhatsApp number — \",\"628Iboiez\",\"Country code: \",\"WhatsApp number \",\"we'll reach you here\",\"name\",\" is-wrong\"" },
+  { name: 'onboarding asks for contact details', find: '__JM={contact:"about",/*jv:source*/', replace: '__JM={/*jv:source*//*jv:contact*/', done: '/*jv:contact*/' },
+  { name: 'progress bar counts the contact step', find: '!["contact","link","threshold"].includes(s.stage)', replace: '!["link","threshold"].includes(s.stage)/*jv:contact-bar*/', done: '/*jv:contact-bar*/' },
+  // The contact step's phone number starts on Bangladesh (+880).
+  { name: 'phone number starts on Bangladesh', find: 'mIe={iso:"PK",number:""}', replace: 'mIe={iso:"BD",number:""}/*jv:bd*/', done: '/*jv:bd*/' },
   // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
   { name: 'Your world never loads forever',
     find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },
@@ -233,13 +242,6 @@ const S = [
   [/Opens Jarvis Cloud plans in your browser/g, ''],
   [/Waiting for your plan — it turns on here by itself\./g, ''],
   [/Just got a plan\? Refresh to turn it on — no restart needed\./g, ''],
-  // onboarding: no contact capture, no marketing survey
-  [/One tap\. It helps a small team reach more people like you\./g, ''],
-  [/we'll reach you here/g, ''],
-  [/Enter your full WhatsApp number, or leave it empty\./g, ''],
-  [/"WhatsApp number — "/g, '""'],
-  [/"WhatsApp number "/g, '""'],
-  [/"WhatsApp number"/g, '""'],
   // version
   [/"3\.1\.25"/g, '"1.0.0"'],
 ];

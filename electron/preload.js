@@ -352,7 +352,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         // Support shows once the owner has set a contact (app_config "support").
         ...(JARVIS_CONFIG.hasSupport ? [] : ['[data-tour="support"]', '[data-tour="settings-tab-support"]']),
         '[data-tour="settings-tab-subscription"]',
-        '[data-tour="settings-tab-demo_video"]', '.ob-wa', '[data-jv-hidden]',
+        '[data-tour="settings-tab-demo_video"]', '[data-jv-hidden]',
     ].join(',') + '{display:none!important}';
     const hide = (el) => { if (el && !el.hasAttribute('data-jv-hidden')) el.setAttribute('data-jv-hidden', ''); };
     const sweep = (root) => {
