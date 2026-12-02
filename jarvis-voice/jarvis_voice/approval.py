@@ -55,10 +55,11 @@ class Approvals:
     def pending(self) -> int:
         return len(self._waiting)
 
-    async def ask(self, summary: str, cid: str = "") -> bool:
+    async def ask(self, summary: str, cid: str = "", taint: str = "") -> bool:
         """True only when the user pressed Approve in time. Anything else is a no.
 
-        Every outcome goes to the security log (audit.py); `cid` = the tool call id, when known.
+        Every outcome goes to the security log (audit.py); `cid` = the tool call id, when known;
+        `taint` = what untrusted content led to the question (taint.py), when that is why it was asked.
         The question's own id is never logged.
         """
         ask_id = secrets.token_hex(16)
@@ -86,7 +87,8 @@ class Approvals:
             return False
         finally:
             self._waiting.pop(ask_id, None)
-            audit("approval", outcome=outcome, approved=outcome == "approved", summary=str(summary or ""), cid=cid or None)
+            audit("approval", outcome=outcome, approved=outcome == "approved", summary=str(summary or ""), cid=cid or None,
+                  taint=taint or None)
 
     def resolve(self, ask_id: Any, approved: Any) -> bool:
         """The app's answer. False = no such question is waiting (unknown id, already answered or timed out)."""

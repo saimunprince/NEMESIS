@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import approval, brain_ladder, research, safety, schedules, skill_perms, undo, usage
+from jarvis_voice import approval, brain_ladder, browser, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -123,6 +123,9 @@ UNDO_PREFIX = f"mcp__{UNDO_SERVER}__"
 # Deep research with verified citations (research.py, W3).
 RESEARCH_SERVER = "research"
 RESEARCH_PREFIX = f"mcp__{RESEARCH_SERVER}__"
+# Controlled browser in the app (browser.py / electron/services/web-agent.js).
+BROWSER_SERVER = browser.SERVER
+BROWSER_PREFIX = browser.PREFIX
 # Background tasks (tasks/tools.py): start_task, task_status, stop_task, steer_task.
 TASKS_SERVER = "tasks"
 TASKS_PREFIX = f"mcp__{TASKS_SERVER}__"
@@ -804,6 +807,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return TASK_LABELS.get(name[len(TASKS_PREFIX):], "Background task")
     if name in _BUILTIN_LABELS:
         return _BUILTIN_LABELS[name]
+    if name.startswith(BROWSER_PREFIX):
+        return browser.label_for(name)
     if name.startswith(MCP_PREFIX):
         short = name[len(MCP_PREFIX):]
         if short == "memory":
@@ -1004,6 +1009,8 @@ class AgentBrain:
         self._cue_turn = False     # ye turn khamoshi ka moqa hai (floor.py `due`), user ka jumla nahi
         # Skills with declared permissions opened this turn (name -> permissions); cleared at turn end.
         self._active_skills: dict[str, list[str]] = {}
+        # Taint gate (taint.py, E-06): untrusted content read this turn, in plain words; cleared at turn end.
+        self._taint: list[str] = []
         self._held: str | None = None  # jumla jis ka faisla baqi: ijazat aur screen ka taala tab, jab baat Jarvis se nikle
         # Saanjha waqt (life.py): user waqai bola? (salaam ke ishare nahi gine jate)
         self._user_lines = 0
@@ -1152,6 +1159,8 @@ class AgentBrain:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
         if config.voice and research.available():
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
+        if browser.available():
+            servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
         if config.tasks:
             # Also hands this brain's route (model + credentials, memory only) to the task runner.
             from jarvis_voice.tasks import tools as task_tools
@@ -1731,6 +1740,7 @@ class AgentBrain:
         if allowed and name == SKILL_TOOL:
             self._skill_opened(args)
         if allowed:
+            self._note_taint(name, args)
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
         return allowed, message
@@ -1754,6 +1764,24 @@ class AgentBrain:
         except Exception as error:  # noqa: BLE001
             logger.warning(f"Agent: undo finish failed — {error}")
         return {}
+
+    def _note_taint(self, name: str, args: dict[str, Any]) -> None:
+        """Taint gate: this allowed call brings untrusted content into the turn (its result comes back anyway)."""
+        found = taint.source(name, args)
+        if found and found not in self._taint:
+            self._taint.append(found)
+            logger.info(f"Agent: turn tainted — {found} ({name})")
+
+    def _safe_dirs(self) -> list[str]:
+        """Jarvis's own data folders: file changes there skip the taint gate."""
+        dirs = [self._config.memory_dir] if self._config.memory_dir else []
+        try:
+            from jarvis_voice.tasks.store import data_root
+
+            dirs.append(str(data_root()))
+        except Exception as error:  # noqa: BLE001 — no data folder = nothing is exempt
+            logger.debug(f"Agent: no Jarvis Data folder for the taint gate: {error}")
+        return dirs
 
     def _skill_opened(self, args: dict[str, Any]) -> None:
         """The model opened a skill: if it declared permissions, enforce them for the rest of this turn."""
@@ -1814,9 +1842,17 @@ class AgentBrain:
             if self._config.approve_irreversible:
                 # Optional (off by default): the user approves on screen; no answer = no.
                 summary = safety.approval_summary(name, args, self._config.memory_dir)
-                if summary and not await approval.APPROVALS.ask(summary):
-                    logger.info(f"Agent: {name} refused — the user did not approve it")
-                    return False, approval.DECLINED
+                tainted = ""
+                if self._taint:
+                    # Taint gate (E-06): after untrusted content this turn, every shell command and
+                    # every file change outside Jarvis's own folders needs approval, saying why.
+                    action = taint.gated_action(name, args, self._safe_dirs())
+                    if action:
+                        tainted = taint.audit_label(self._taint)
+                        summary = taint.summary(self._taint, action, safety.irreversible(name, args, self._config.memory_dir))
+                if summary and not await approval.APPROVALS.ask(summary, taint=tainted):
+                    logger.info(f"Agent: {name} refused — the user did not approve it" + (f" (turn tainted: {tainted})" if tainted else ""))
+                    return False, taint.REFUSED if tainted else approval.DECLINED
             return True, ""
         if verdict.action == "redo":
             # User ko beech mein nahi laana: sirf shakl ghalat hai (safety.review_memory_delete).
@@ -2456,6 +2492,7 @@ class AgentBrain:
         self._quiet_turn = False
         self._cue_turn = False
         self._active_skills.clear()
+        self._taint.clear()
         self._hush_rest = False
         self._job_steps = 0
         self._held_words = None

@@ -1089,7 +1089,10 @@ function buildServices() {
   ipcIndex.setFaceLockManager(services.faceLock);
   try { services.faceLock.attachPowerMonitor(powerMonitor); } catch (err) { console.warn('[FaceLock] powerMonitor:', err?.message); }
 
+  // Controlled browser for the brain (browse_* tools): own session, public sites only.
+  services.webAgent = new (require('./services/web-agent').WebAgent)({ onSecurity: (kind, fields) => securityLog?.record(kind, fields) });
   services.voiceBeta = new VoiceBetaManager({
+    webAgent: services.webAgent,
     userDataDir,
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
     onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } },
@@ -1222,6 +1225,7 @@ async function shutdownServices() {
     ['phone', () => services.phone?.stop()],
     ['phoneTasks', () => services.phoneTasks?.stop()],
     ['reminderWatch', () => services.reminderWatch?.stop()],
+    ['webAgent', () => services.webAgent?.shutdown()],
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
     ['computer', () => services.computer?.shutdown()],
     ['awareness', () => services.awareness?.stop()],

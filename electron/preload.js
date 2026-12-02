@@ -1652,3 +1652,81 @@ contextBridge.exposeInMainWorld('electronAPI', {
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
 })();
+
+// ---- Offline voice (Wave E3) -------------------------------------------------------------------
+// A three-way choice in the profile menu, under the "Ask before irreversible actions" card:
+// Cloud (default) / Auto (offline when the internet or the Gemini key is missing, or the brain is
+// local) / Offline (always on this PC: Whisper ears, Piper English + Mimic3 Bangla voices).
+// Saved with the voice settings (`speech`); the engine applies it from the next conversation.
+(() => {
+    const CARD_ID = 'jv-speech-card';
+    const call = (channel, args) => ipcRenderer.invoke(channel, args).catch((err) => ({ ok: false, message: String(err?.message || err) }));
+    const HINTS = {
+        cloud: 'Cloud: best quality; needs internet and the Gemini key.',
+        auto: 'Auto: switches to the offline voice when the internet or the key is missing, or the brain is local.',
+        offline: 'Offline: listens and speaks on this PC, no internet. Slower; Bangla listening is weak.',
+    };
+    function card() {
+        const box = document.createElement('div');
+        box.id = CARD_ID;
+        box.style.cssText = 'margin:10px 12px 0;padding:11px 12px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(8,20,28,.72);font:13px/1.4 Inter,"Segoe UI",sans-serif;color:#dbeafe;white-space:normal;text-align:left';
+        for (const type of ['mousedown', 'click']) box.addEventListener(type, (event) => event.stopPropagation());
+        const title = document.createElement('h4');
+        title.textContent = 'Voice without internet';
+        title.style.cssText = 'margin:0 0 2px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc';
+        const hint = document.createElement('p');
+        hint.style.cssText = 'margin:0 0 8px;color:rgba(219,234,254,.62);font-size:12px';
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:6px';
+        row.setAttribute('role', 'radiogroup');
+        row.setAttribute('aria-label', 'Voice without internet');
+        const buttons = {};
+        const paint = (mode) => {
+            for (const [key, button] of Object.entries(buttons)) {
+                const active = key === mode;
+                button.setAttribute('aria-checked', String(active));
+                button.style.background = active ? '#22d3ee' : 'rgba(255,255,255,.06)';
+                button.style.color = active ? '#04222b' : '#e0f2fe';
+                button.style.borderColor = active ? '#22d3ee' : 'rgba(255,255,255,.14)';
+            }
+            hint.textContent = HINTS[mode] || HINTS.cloud;
+        };
+        for (const [key, label] of [['cloud', 'Cloud'], ['auto', 'Auto'], ['offline', 'Offline']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.setAttribute('role', 'radio');
+            button.style.cssText = 'flex:1;padding:7px 6px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:600 12.5px Inter,"Segoe UI",sans-serif;cursor:pointer';
+            button.addEventListener('click', async () => {
+                paint(key);
+                const result = await call('voice-beta:save-config', { speech: key });
+                if (!result?.ok) { hint.textContent = 'Could not save — try again.'; return; }
+                paint(result.speech || key);
+                if (key !== 'cloud') hint.textContent += ' Takes effect from the next conversation.';
+            });
+            buttons[key] = button;
+            row.appendChild(button);
+        }
+        box.append(title, hint, row);
+        call('voice-beta:get-config').then((config) => paint(config?.speech || 'cloud'));
+        return box;
+    }
+    const start = () => {
+        try {
+            let queued = false;
+            new MutationObserver(() => {
+                if (queued) return;
+                queued = true;
+                setTimeout(() => {
+                    queued = false;
+                    try {
+                        const anchor = document.getElementById('jv-approve-switch');
+                        if (anchor && !document.getElementById(CARD_ID)) anchor.after(card());
+                    } catch { /* never break the page */ }
+                }, 200);
+            }).observe(document.documentElement, { childList: true, subtree: true });
+        } catch { /* ignore */ }
+    };
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+})();

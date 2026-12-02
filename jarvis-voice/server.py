@@ -667,6 +667,21 @@ async def world_search_result(request: Request):
         return refuse(400, error.code, str(error))
 
 
+@app.post("/browser/result")
+async def browser_result(request: Request):
+    """The app's answer to a `browser` event (web-agent.js, Wave E2): wakes the waiting browse_* call."""
+    from jarvis_voice import browser
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": browser.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/world/stop")
 async def world_stop(request: Request):
     try:

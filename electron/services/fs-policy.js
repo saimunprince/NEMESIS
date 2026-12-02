@@ -17,6 +17,11 @@
  *      case-insensitively on Windows.
  *   4. Reads: user profile, the user folders, imported folders. Never the app's userData (keys,
  *      settings), AppData/Library, or secret files (.env, .ssh, browser Login Data/Cookies ...).
+ *      With localDrives on (owner decision, Visual Hub), plain reads may also come from any local
+ *      fixed or removable drive (C:, D:, USB ...; DriveType from Win32_LogicalDisk, cached and
+ *      refreshed at most every 60 s). Network / CD / unknown drives, system and program folders
+ *      (Windows, Program Files, ProgramData, $Recycle.Bin ...), any AppData folder, deny roots and
+ *      secret files stay refused. 'open', writes and deletes never use this rule.
  *      Writes and deletes: only the user folders (Documents, Desktop, Downloads, Pictures, Music,
  *      Videos; Jarvis Data and Jarvis_Vault live in Documents). A delete never removes a root,
  *      a protected folder (Jarvis Data, Jarvis_Vault) or anything that contains one.
@@ -145,6 +150,98 @@ function isExecutableExt(p) {
   return EXECUTABLE_EXTS.has(path.extname(base));
 }
 
+// ---- local drive reads ------------------------------------------------------------------
+// Win32_LogicalDisk DriveType: 2 removable, 3 local disk, 4 network, 5 CD/DVD, 6 RAM disk.
+const LOCAL_DRIVE_TYPES = new Set([2, 3]);
+// Top-level folders / files on any drive that hold the system, installed programs or
+// recovery data. Anything whose first segment starts with "$" ($Recycle.Bin, $WinREAgent ...)
+// is refused too.
+const DRIVE_SYSTEM_TOP = new Set([
+  'windows', 'windows.old', 'program files', 'program files (x86)', 'programdata', 'system volume information',
+  'recovery', 'config.msi', 'boot', 'msocache', 'perflogs', 'documents and settings', 'pagefile.sys',
+  'hiberfil.sys', 'swapfile.sys', 'dumpstack.log', 'dumpstack.log.tmp', 'bootmgr', 'bootnxt',
+]);
+// Segments refused anywhere below a drive root: every user's (and app's) AppData.
+const DRIVE_DENY_SEGMENTS = ['appdata'];
+
+/**
+ * Default drive lookup: PowerShell Get-CimInstance (no new dependency). Resolves to
+ * [{ letter: 'C', type: 3 }, ...]; rejects on failure.
+ */
+function defaultDriveLookup() {
+  const { execFile } = require('child_process');
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return new Promise((resolve, reject) => {
+    execFile(ps, ['-NoProfile', '-NonInteractive', '-Command',
+      "Get-CimInstance Win32_LogicalDisk | ForEach-Object { $_.DeviceID + '=' + $_.DriveType }"],
+    { windowsHide: true, timeout: 15000 }, (err, stdout) => {
+      if (err) return reject(err);
+      resolve(parseDriveList(stdout));
+    });
+  });
+}
+
+function parseDriveList(text) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = /^\s*([a-zA-Z]):\s*=\s*(\d+)\s*$/.exec(line);
+    if (m) out.push({ letter: m[1].toUpperCase(), type: Number(m[2]) });
+  }
+  return out;
+}
+
+/**
+ * Drive letter -> DriveType cache. Loaded when created, refreshed at most every `ttlMs`
+ * (a failed first load is retried after `retryMs`). `lookup` may return an array or a promise.
+ * typeOf() never blocks: an unknown drive returns null (the caller refuses it).
+ */
+function createDriveTypeCache({ lookup = defaultDriveLookup, ttlMs = 60000, retryMs = 5000, now = Date.now } = {}) {
+  let map = null;
+  let loadedAt = 0;
+  let attemptAt = -Infinity;
+  let inflight = null;
+
+  const apply = (list) => {
+    if (!Array.isArray(list)) return;
+    const next = new Map();
+    for (const d of list) {
+      if (d && typeof d.letter === 'string' && /^[a-zA-Z]:?$/.test(d.letter)) next.set(d.letter[0].toUpperCase(), Number(d.type));
+    }
+    map = next;
+    loadedAt = now();
+  };
+
+  function refresh() {
+    if (inflight) return inflight;
+    attemptAt = now();
+    let r;
+    try { r = lookup(); } catch { r = null; }
+    if (!r || typeof r.then !== 'function') {
+      apply(r);
+      return Promise.resolve();
+    }
+    inflight = r.then(apply, () => {}).finally(() => { inflight = null; });
+    return inflight;
+  }
+
+  function maybeRefresh() {
+    const t = now();
+    if (t - attemptAt < retryMs) return;
+    if (!map || t - loadedAt >= ttlMs) refresh();
+  }
+
+  refresh();
+  return {
+    typeOf(letter) {
+      maybeRefresh();
+      if (!map || typeof letter !== 'string' || !letter) return null;
+      const v = map.get(letter[0].toUpperCase());
+      return v === undefined ? null : v;
+    },
+    refresh,
+  };
+}
+
 function realRoot(p) {
   try {
     return resolveReal(p).real;
@@ -160,9 +257,43 @@ function realRoot(p) {
  * @param {string[]} [cfg.protectedRoots] folders that may never be deleted or contain a deleted path
  * @param {string[]} [cfg.denyRoots]   never readable or writable (userData, AppData ...)
  * @param {() => string[]} [cfg.extraReadRoots] read roots looked up per call (imported folders)
+ * @param {boolean|object} [cfg.localDrives] Windows only. When set, 'read' (not open / write /
+ *   delete) is also allowed anywhere on a local fixed or removable drive (DriveType 3 / 2),
+ *   except system folders, any AppData, deny roots and secret files. Object form:
+ *   { lookup, ttlMs, retryMs, now, env, denySegments, enabled } — lookup/env are for tests.
  */
 function createFsPolicy(cfg) {
   const rootsOf = (list) => (list || []).map((p) => (typeof p === 'string' && p ? realRoot(p) : null)).filter(Boolean);
+
+  const driveOpts = cfg.localDrives && typeof cfg.localDrives === 'object' ? cfg.localDrives : {};
+  const drivesOn = !!cfg.localDrives && (IS_WIN || driveOpts.enabled === true);
+  const drives = drivesOn ? createDriveTypeCache(driveOpts) : null;
+  const driveDenySegments = new Set((driveOpts.denySegments || DRIVE_DENY_SEGMENTS).map((s) => s.toLowerCase()));
+  const sysEnv = driveOpts.env || process.env;
+  const systemRoots = () => rootsOf([sysEnv.SystemRoot, sysEnv.windir, sysEnv.ProgramFiles, sysEnv['ProgramFiles(x86)'],
+    sysEnv.ProgramW6432, sysEnv.ProgramData, sysEnv.ALLUSERSPROFILE]);
+
+  /** Is this real path a system / program / recovery location (on any drive)? No disk access. */
+  function isSystemPath(real, sysRoots) {
+    const m = /^([a-zA-Z]):[\\/]?(.*)$/.exec(real);
+    if (!m) return true; // not a drive path: refuse
+    const parts = m[2].split(/[\\/]+/).filter(Boolean).map((s) => s.toLowerCase());
+    if (parts.length && (DRIVE_SYSTEM_TOP.has(parts[0]) || parts[0].startsWith('$'))) return true;
+    if (parts.some((s) => driveDenySegments.has(s))) return true;
+    return (sysRoots || systemRoots()).some((s) => isInside(s, real));
+  }
+
+  /** Read via the local-drive rule. Returns false when the rule is off; throws when refused. */
+  function localDriveRead(real) {
+    if (!drives) return false;
+    const m = /^([a-zA-Z]):[\\/]/.exec(real) || /^([a-zA-Z]):$/.exec(real);
+    if (!m) throw new PolicyError('drive_refused', 'Only files on this PC\'s own drives can be read.');
+    const type = drives.typeOf(m[1]);
+    if (type === null) throw new PolicyError('drive_unknown', 'That drive could not be checked yet. Try again in a moment.');
+    if (!LOCAL_DRIVE_TYPES.has(type)) throw new PolicyError('drive_refused', 'Network, CD and other non-local drives cannot be read.');
+    if (isSystemPath(real)) throw new PolicyError('system_refused', 'System and program folders (Windows, Program Files, ProgramData, AppData) cannot be read.');
+    return true;
+  }
 
   function roots() {
     const write = rootsOf(cfg.writeRoots);
@@ -191,7 +322,7 @@ function createFsPolicy(cfg) {
     const info = base(p);
     const { real, r } = info;
     if (mode === 'read' || mode === 'open') {
-      if (!r.read.some((root) => isInside(root, real))) {
+      if (!r.read.some((root) => isInside(root, real)) && !(mode === 'read' && localDriveRead(real))) {
         throw new PolicyError('outside_allowed', 'Only files in your user folders (Documents, Desktop, Downloads ...) or imported folders can be used.');
       }
       if (mode === 'open') {
@@ -217,7 +348,25 @@ function createFsPolicy(cfg) {
     return { path: real, exists: info.exists, isDir: info.isDir };
   }
 
-  return { check, roots };
+  /**
+   * Cheap per-file filter for recursive walks (search-files-content) that already started from
+   * a checked folder: no deny root, no secret, and (when the walk may be on a drive) no system
+   * folder. Roots are resolved once per filter, not per file.
+   */
+  function readFilter() {
+    const r = roots();
+    const sys = drives ? systemRoots() : [];
+    return (p) => {
+      if (typeof p !== 'string' || !p) return false;
+      const abs = path.resolve(p);
+      if (r.deny.some((d) => isInside(d, abs))) return false;
+      if (isDeniedSecret(abs)) return false;
+      if (r.read.some((root) => isInside(root, abs))) return true;
+      return !!drives && !isSystemPath(abs, sys);
+    };
+  }
+
+  return { check, roots, readFilter };
 }
 
 function safeList(fn) {
@@ -281,5 +430,7 @@ module.exports = {
   isDeniedSecret,
   isExecutableExt,
   filterImportedFolders,
+  createDriveTypeCache,
+  parseDriveList,
   EXECUTABLE_EXTS,
 };

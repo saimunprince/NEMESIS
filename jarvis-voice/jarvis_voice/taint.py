@@ -1,0 +1,186 @@
+"""Taint gate (security review E-06 part 2): prompt-injection defence for one turn.
+
+Once the brain has read untrusted content in the current turn (a web page, search
+results, the screen, the camera, the clipboard, a downloaded file, messages, research
+sources), a later shell command, background task start, scheduled prompt, or file
+change outside Jarvis's own data folders, in the SAME turn needs the user's approval on screen (approval.APPROVALS).
+
+Only active when the user turned on "Ask before irreversible actions"
+(`approve_irreversible`); agent.py checks that. The hard-deny list in safety.py is
+applied first and is never relaxed by an approval here.
+
+This module is pure (no I/O): which tools taint, which calls are gated, and the
+banner text. agent.py keeps the per-turn state and clears it at turn end.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
+WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+# Work that runs later or elsewhere: a background agent (tasks/tools.py) and scheduled prompts (schedules.py).
+START_TASK_TOOL = "mcp__tasks__start_task"
+SCHEDULE_TOOL = "CronCreate"
+# Tools that put file contents into the conversation.
+FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
+
+WEB_PAGE = "a web page"
+WEB_SEARCH = "web search results"
+SCREEN = "the screen"
+CAMERA = "the camera"
+CLIPBOARD = "the clipboard"
+DOWNLOADED_FILE = "a downloaded file"
+MESSAGES = "messages from other people"
+RESEARCH = "research sources"
+TASK_RESULTS = "a background task's results"
+
+# Claude Code's own tools.
+_BUILTIN = {"WebFetch": WEB_PAGE, "WebSearch": WEB_SEARCH}
+# The app's tools (mcp__jarvis__<name>).
+_APP = {
+    "web_search": WEB_SEARCH,
+    "clipboard_read": CLIPBOARD,
+    "take_screenshot": SCREEN,
+    "look_at_camera": CAMERA,
+    "agent_task_status": TASK_RESULTS,
+}
+# Engine MCP servers: exact tools, then whole servers.
+_MCP_TOOLS = {
+    "mcp__research__deep_research": RESEARCH,
+    "mcp__research__past_research": RESEARCH,
+    "mcp__tasks__task_status": TASK_RESULTS,
+}
+_MCP_SERVERS = {
+    # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).
+    "computer": SCREEN,
+    # The app's controlled browser (browser.py): every page it reads is someone else's text.
+    "browser": WEB_PAGE,
+}
+# Messaging servers / tools (email, WhatsApp, chat): whatever they return was written by someone else.
+_MESSAGING_SERVER = re.compile(r"mail|gmail|outlook|inbox|whatsapp|telegram|signal|sms|slack|discord", re.I)
+_MESSAGING_READ = re.compile(
+    r"^(?:read|get|list|search|fetch|check|open|find|query)_\w*(?:mail|inbox|whatsapp|telegram|sms|message|chat)", re.I
+)
+# Folders whose files came from outside (downloads, browser / mail caches, chat apps).
+_OUTSIDE_FOLDER = re.compile(
+    r"\\(?:downloads|inetcache|temporary internet files|content\.outlook|securetempfolder|"
+    r"telegram desktop|whatsapp)(?:\\|$)",
+    re.I,
+)
+
+SUMMARY_LIMIT = 240
+
+
+def _norm(path: Any) -> str:
+    text = str(path or "").strip().strip("\"'")
+    if not text:
+        return ""
+    text = os.path.expandvars(os.path.expanduser(text))
+    return text.replace("/", "\\")
+
+
+def from_outside(path: Any) -> bool:
+    """A file that came from the web, an email or a chat app (judged by its folder)."""
+    text = _norm(path)
+    return bool(text) and bool(_OUTSIDE_FOLDER.search(text))
+
+
+def source(name: str, args: Mapping[str, Any] | None = None) -> str:
+    """What untrusted content this tool call brings into the turn, in plain words — "" when none."""
+    name = str(name or "")
+    args = args or {}
+    if name in _BUILTIN:
+        return _BUILTIN[name]
+    if name in FILE_READ_TOOLS:
+        target = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
+        return DOWNLOADED_FILE if from_outside(target) else ""
+    if name in _MCP_TOOLS:
+        return _MCP_TOOLS[name]
+    if not name.startswith("mcp__"):
+        return ""
+    server, _, short = name[len("mcp__"):].partition("__")
+    if server == "jarvis":
+        if short in _APP:
+            return _APP[short]
+        return MESSAGES if _MESSAGING_READ.search(short) else ""
+    if server in _MCP_SERVERS:
+        return _MCP_SERVERS[server]
+    if _MESSAGING_SERVER.search(server) or _MESSAGING_READ.search(short):
+        return MESSAGES
+    return ""
+
+
+def _inside(path: str, folder: str) -> bool:
+    if not folder:
+        return False
+    try:
+        target = os.path.normcase(os.path.abspath(path))
+        root = os.path.normcase(os.path.abspath(folder))
+        return os.path.commonpath([target, root]) == root
+    except (ValueError, OSError):  # different drives, odd input
+        return False
+
+
+def _clip(text: Any, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def gated_action(name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = ()) -> str:
+    """What this call would do that needs approval after untrusted content — "" when it is not gated.
+
+    Every shell command, background task start and scheduled prompt is gated. A file change
+    is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder).
+    A file change with no path fails closed.
+    """
+    args = args or {}
+    if name in SHELL_TOOLS:
+        return f"run: {_clip(args.get('command'), SUMMARY_LIMIT)}"
+    if name == START_TASK_TOOL:
+        # A background agent with its own shell: the goal could carry the injected instruction.
+        return f"start a background task: {_clip(args.get('goal'), SUMMARY_LIMIT)}"
+    if name == SCHEDULE_TOOL:
+        when = _clip(args.get("cron"), 40)
+        repeat = ", repeating" if args.get("recurring") is True else ""
+        return f"schedule ({when}{repeat}): {_clip(args.get('prompt'), SUMMARY_LIMIT)}"
+    if name in WRITE_TOOLS:
+        target = _norm(args.get("file_path") or args.get("notebook_path") or args.get("path") or "")
+        if target and any(_inside(target, folder) for folder in safe_dirs if folder):
+            return ""
+        verb = "write" if name == "Write" else "change"
+        return f"{verb} the file {_clip(target or '(no path given)', SUMMARY_LIMIT)}"
+    return ""
+
+
+def describe_sources(sources: Iterable[str]) -> str:
+    names = list(dict.fromkeys(s for s in sources if s))
+    if not names:
+        return "untrusted content"
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def summary(sources: Iterable[str], action: str, kind: str = "") -> str:
+    """The approval banner: why Jarvis is asking, then what it wants to do."""
+    text = f"Jarvis read {describe_sources(sources)} this turn and now wants to {action}"
+    return f"{kind}. {text}" if kind else text
+
+
+def audit_label(sources: Iterable[str]) -> str:
+    """Short machine-ish label for the security log: "web_page,clipboard"."""
+    names = list(dict.fromkeys(s for s in sources if s))
+    return ",".join(re.sub(r"[^a-z]+", "_", s.lower()).strip("_") for s in names)
+
+
+REFUSED = (
+    "REFUSED: this turn you read untrusted content (web, screen, clipboard, files or messages), so this "
+    "action needed their approval on screen, and they declined it (or did not answer in time). It was not run. "
+    "Do not retry it or do the same thing another way; tell them briefly that it was not done."
+)

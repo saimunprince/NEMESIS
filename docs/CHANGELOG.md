@@ -33,6 +33,12 @@
 - Skills that declare permissions are held to them in the engine: while such a skill is active, tools outside its list are refused and logged.
 - The page can no longer ask for the Groq or OpenAI key.
 
+### New (evening)
+- **Voice without internet**: Cloud / Auto / Offline in the profile menu; offline listens with Whisper and speaks with Piper (English) or Mimic3 (Bangla) on this PC.
+- **Browsing for the brain**: a locked-down browser inside the app (public sites only, no passwords or payments, no downloads).
+- **Visual Hub** can read files on your own drives (D:, E:, USB); system folders and secrets stay off limits.
+- **Taint gate**: with "Ask before irreversible actions" on, Jarvis asks before running commands, writing files, starting background tasks or scheduling after it has read a web page, the screen, the clipboard, messages or a downloaded file in the same turn.
+
 ### Fixed
 - The first request to the engine right after start-up could fail ("fetch failed").
 - Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.

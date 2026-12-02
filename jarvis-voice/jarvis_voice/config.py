@@ -67,6 +67,12 @@ THINKING_LEVELS = ("low", "medium", "high")
 GENDER_NAMES = ("male", "female")
 MODES = ("cloud", "custom")
 VOICE_ENGINES = ("live", "tts")
+# Where listening and speaking run (offline_voice.py):
+#   cloud    the cloud speech above (default, unchanged)
+#   offline  sherpa-onnx on this PC: Whisper base ears, VITS (piper / mimic3) voice
+#   auto     offline when the cloud speech is unreachable at session start, when there is
+#            no Gemini key, or when the brain is the owner's own Ollama; cloud otherwise
+SPEECH_MODES = ("cloud", "offline", "auto")
 # Screen par nishana kaun lagaye. "off" = dimagh ko screen ke haath nahi milte.
 SCREEN_AIMS = ("off", "claude", "uitars")
 # Cloud par dimagh ka "provider" — sirf log aur ghalti ke code ke liye.
@@ -114,6 +120,54 @@ class ConfigError(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+# ── Offline speech models (offline_voice.py) ─────────────────────────────────
+
+OFFLINE_MODELS_ENV = "JARVIS_OFFLINE_MODELS"
+# Folder name -> the files that must be in it (tools/fetch-offline-models.js puts them there).
+OFFLINE_STT_DIR = "sherpa-onnx-whisper-base"
+OFFLINE_TTS_DIRS = {"en": "vits-piper-en_US-lessac-medium-int8", "bn": "vits-mimic3-bn-multi_low"}
+OFFLINE_FILES = {
+    OFFLINE_STT_DIR: ("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt"),
+    OFFLINE_TTS_DIRS["en"]: ("en_US-lessac-medium.onnx", "tokens.txt", "espeak-ng-data"),
+    OFFLINE_TTS_DIRS["bn"]: ("bn-multi_low.onnx", "tokens.txt", "espeak-ng-data"),
+}
+
+
+def offline_models_dir() -> Path:
+    """Where the offline speech models live.
+
+    JARVIS_OFFLINE_MODELS wins. Otherwise voice-runtime/models/offline: next to jarvis-voice/
+    (dev: the repo; packaged: resources/), or next to the venv this engine runs from.
+    """
+    override = os.environ.get(OFFLINE_MODELS_ENV, "").strip()
+    if override:
+        return Path(override)
+    import sys
+
+    candidates = [ROOT.parent / "voice-runtime" / "models" / "offline", Path(sys.prefix).parent / "models" / "offline"]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
+
+
+def offline_speech_problem(root: Path | None = None) -> str:
+    """Why offline speech cannot run here ('' = it can): the sherpa-onnx package or a model file is missing."""
+    import importlib.util
+
+    try:
+        package = importlib.util.find_spec("sherpa_onnx") is not None
+    except (ImportError, ValueError):
+        package = False
+    if not package:
+        return "the sherpa-onnx package is not installed in the voice runtime"
+    root = root or offline_models_dir()
+    missing = [f"{folder}/{name}" for folder, names in OFFLINE_FILES.items() for name in names if not (root / folder / name).exists()]
+    if missing:
+        return f"offline speech models missing in {root}: {', '.join(missing)} (run tools/fetch-offline-models.js)"
+    return ""
 
 
 # ── settings.toml ────────────────────────────────────────────────────────────
@@ -421,6 +475,8 @@ class AppConfig:
     # Cross-provider fallback ladder (agent brains only), tried in order when the main brain
     # fails before saying anything (quota, 5xx, unreachable). Empty = no ladder (as before).
     fallback: list["Brain"] = field(default_factory=list)
+    # Where listening and speaking run (SPEECH_MODES). Missing (older app) = cloud, as before.
+    speech: str = "cloud"
 
 
 @dataclass
@@ -459,6 +515,9 @@ class Settings:
     clip: bool = False
     # Cross-provider fallback ladder (AppConfig.fallback).
     fallback: list[Brain] = field(default_factory=list)
+    # Offline speech (AppConfig.speech): cloud | offline | auto. The per-session choice is
+    # offline_voice.choose_speech (auto probes the cloud at session start).
+    speech: str = "cloud"
 
     @property
     def push_to_talk(self) -> bool:
@@ -545,6 +604,7 @@ class Settings:
             "listen": self.listen,
             "life": self.life is not None,
             "skills": len(self.skills.names) if self.skills.on else 0,
+            "speech": self.speech,
         }
 
 
@@ -770,6 +830,13 @@ def parse_app_config(payload: Any) -> AppConfig:
     voice_engine = _text(payload.get("voice"), 20).lower() or ("live" if "mode" in payload else "tts")
     if voice_engine not in VOICE_ENGINES:
         raise ConfigError("bad_config", f"voice '{voice_engine}' — {', '.join(VOICE_ENGINES)} mein se ek")
+    speech = _text(payload.get("speech"), 20).lower() or "cloud"
+    if speech not in SPEECH_MODES:
+        raise ConfigError("bad_config", f"speech '{speech}' — one of {', '.join(SPEECH_MODES)}")
+    if speech == "offline":
+        problem = offline_speech_problem()
+        if problem:
+            raise ConfigError("offline_models_missing", f"Offline speech is not available: {problem}")
 
     keys = Keys(**{f.name: _text(raw_keys.get(f.name), MAX_KEY_CHARS) for f in fields(Keys)})
 
@@ -829,6 +896,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         # Only an explicit `true` turns it on — missing (older app) or anything else = off.
         approve_irreversible=payload.get("approve_irreversible") is True,
         fallback=_parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else [],
+        speech=speech,
     )
 
 
@@ -876,6 +944,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.phone = app.phone
     settings.approve_irreversible = app.approve_irreversible
     settings.fallback = app.fallback
+    settings.speech = app.speech
     return _with_life(settings)
 
 
@@ -929,13 +998,23 @@ def load_settings() -> Settings:
     return _with_app_config(_file_settings(), _app_config)
 
 
+def speech_needs_gemini(settings: Settings) -> bool:
+    """Do listening and speaking need the Gemini key? Not when they run offline: "offline"
+    always, "auto" when the offline models are here (no key = offline, offline_voice.choose_speech)."""
+    if settings.speech == "offline":
+        return False
+    if settings.speech == "auto":
+        return bool(offline_speech_problem())
+    return True
+
+
 def missing_keys(settings: Settings) -> list[str]:
     """Kaun si chabi ke baghair ye session nahi chal sakti. Apni keys par sunna
     aur bolna hamesha Gemini key par hain, dimagh apne provider ki key par.
     Jarvis Cloud par koi key nahi lagti (login parse_app_config dekh chuka)."""
     if settings.is_cloud:
         return []
-    missing = [] if settings.keys.gemini else ["gemini"]
+    missing = [] if settings.keys.gemini or not speech_needs_gemini(settings) else ["gemini"]
     if not brain_access(settings.brain, settings.keys) and settings.brain.provider not in missing:
         missing.append(settings.brain.provider)
     return missing

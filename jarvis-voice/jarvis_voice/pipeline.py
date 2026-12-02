@@ -509,6 +509,39 @@ def build_tts(settings: Settings, notify: Callable[[dict[str, Any]], Awaitable[A
     )
 
 
+def choose_speech(settings: Settings) -> str:
+    """'cloud' or 'offline' for this session (offline_voice.choose_speech). Blocking."""
+    if settings.speech == "cloud":
+        return "cloud"
+    from jarvis_voice import offline_voice
+
+    return offline_voice.choose_speech(settings)
+
+
+def preload_offline(language: str) -> None:
+    from jarvis_voice import offline_voice
+
+    offline_voice.preload(language)
+
+
+def build_offline_stt(settings: Settings) -> Any:
+    from jarvis_voice.offline_voice import OfflineSTTService
+
+    return OfflineSTTService(language=settings.language)
+
+
+def build_offline_tts(settings: Settings) -> Any:
+    from jarvis_voice.offline_voice import OfflineTTSService
+
+    voice = settings.voice
+    return OfflineTTSService(
+        chunk_min_chars=voice.chunk_min_chars,
+        chunk_next_min_chars=voice.chunk_next_min_chars,
+        chunk_max_hold_secs=voice.chunk_max_hold_secs,
+        stop_frame_timeout_s=FIRST_AUDIO_PATIENCE_SECS,
+    )
+
+
 def build_user_params(settings: Settings) -> LLMUserAggregatorParams:
     """"User chup ho gaya?" ka poora nizaam."""
     turn = settings.turn
@@ -824,16 +857,27 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         # pehle hi kar chuka hota hai; VAD / Smart Turn ke models har session naye (~0.5 s).
         await asyncio.to_thread(preload_agent)
         user_params = await asyncio.to_thread(build_user_params, settings)
+        # Offline speech (offline_voice.py): "auto" probes the cloud speech, then the
+        # models load — both blocking, so both in a thread.
+        speech = await asyncio.to_thread(choose_speech, settings)
+        if speech == "offline":
+            await asyncio.to_thread(preload_offline, settings.language)
         llm = build_llm(settings, channel, state.bridge)
         state.llm = llm
 
-        if settings.clip_ears:
+        if speech == "offline":
+            # No internet needed for ears and voice: Whisper per VAD segment, VITS voices.
+            logger.info(f"Voice session {state.id}: offline speech (sherpa-onnx)")
+            stt = build_offline_stt(settings)
+            tts = build_offline_tts(settings)
+        elif settings.clip_ears:
             # Push-to-talk: har baari ki clip ek dafa (clip_ears.py). Line nahi, is liye
             # baat-cheet tayyar khadi reh sakti hai (app ka standby) bina kharche ke.
             stt = build_clip_stt(settings, turn_listener=ptt_stop_strategy(user_params), notify=channel.send)
+            tts = build_tts(settings, notify=channel.send)
         else:
             stt = build_stt(settings)
-        tts = build_tts(settings, notify=channel.send)
+            tts = build_tts(settings, notify=channel.send)
 
         context = LLMContext()
         aggregators = LLMContextAggregatorPair(context, user_params=user_params)

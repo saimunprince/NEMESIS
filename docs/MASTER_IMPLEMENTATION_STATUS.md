@@ -94,6 +94,15 @@ Verification after round 3: Node 314/314 · Python 389/389 (1 skipped) · comput
 
 Checks: Node 319/319 · Python 405/405 (1 skipped) · computer 52/52 · IPC 286/286.
 
+## Round 5 (2 Dec 2026): the last open items
+
+- **Visual Hub reads local drives** (owner decision): local fixed + removable drives (D:, E:, USB) readable; network/CD refused; system folders, any AppData, secrets still refused; writes unchanged. TESTED (15) + checked on this PC (D:\ readable, not writable; C:\Windows refused).
+- **Taint gate** (owner decision, only when "Ask before irreversible actions" is ON): after the brain reads a web page, screen, clipboard, a downloaded file, messages or task results in a turn, a shell command, a write outside Jarvis Data, starting a background task or scheduling needs approval. TESTED (22).
+- **E2 browser automation** without new dependencies: `electron/services/web-agent.js` (hidden window, own session, public sites only, DNS/redirect/sub-request checks, no password/payment typing, no downloads) + `browse_*` tools in the engine (`browser.py`), page text wrapped as untrusted, counted as taint, "web" for skill permissions. VERIFIED in Electron 45 by a script: example.com opened, read, link clicked, screenshot; 127.0.0.1, LAN and file:// refused and logged. Brain-driven browsing NOT_VERIFIED.
+- **E3 offline voice** (owner approved the downloads): sherpa-onnx 1.13.8 (1.x keeps the espeak frontend), Whisper base int8 ears, Piper English + Mimic3 Bangla voices in `voice-runtime/models/offline` (282 MB, hashes in `tools/fetch-offline-models.js`). Setting "Voice without internet: Cloud / Auto / Offline" in the profile menu (default Cloud). TESTED incl. real synthesis → recognition round trips; a live voice session with the microphone NOT_VERIFIED. Bangla listening is weak (Whisper base writes Bangla in Latin letters).
+
+Checks: Node 354/354 · Python 470/470 (1 skipped) · computer 52/52 · IPC 286/286 · smoke clean · real Ollama work turn completed.
+
 ## Wave B — foundation and security (brief phases 0, 1, 13)
 
 | # | Task | Notes | Status |
@@ -133,4 +142,4 @@ The brief describes many months of work for a team. The order above delivers the
 
 ## Next task
 
-Owner decisions: commit; Electron upgrade (E-09/E-28); E2/E3 dependencies; taint gate; D:/E: for Visual Hub.
+All planned waves are done. Owner to try on real hardware: a voice session (cloud and offline), the browse tools in a conversation, the taint banner with the Approval setting on, Visual Hub reading a file from D:.

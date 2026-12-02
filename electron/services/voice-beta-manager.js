@@ -120,6 +120,8 @@ const MODES = ['cloud', 'custom'];
 // Custom API par awaaz: 'live' = Gemini Live (muft key par bhi, ada kam),
 // 'tts' = Gemini 3.8 TTS (poori ada, key par requests ki tang hadd).
 const VOICES = ['live', 'tts'];
+// Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
+const SPEECH = ['cloud', 'offline', 'auto'];
 const GATEWAY_TIMEOUT_MS = 15 * 1000;
 // Har provider ka pehla model. User Settings mein badal sakta hai; list engine
 // provider se khud laata hai (key ke saath), ye sirf shuruaat hai.
@@ -404,7 +406,7 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
     this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
@@ -417,6 +419,8 @@ class VoiceBetaManager {
     this._onSecurity = typeof onSecurity === 'function' ? onSecurity : null;
     this._tasks = new Map(); // latest summary of each background task (Task panel)
     this._onTaskHook = typeof onTask === 'function' ? onTask : null; // phone task card
+    // Wave E2: the controlled browser (web-agent.js) the brain drives through `browse_*` tools.
+    this._webAgent = webAgent && typeof webAgent.run === 'function' ? webAgent : null;
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -540,6 +544,7 @@ class VoiceBetaManager {
       stayQuiet: stored.stayQuiet === true,
       // "Ask before irreversible actions" (W9): OFF unless the user turned it on.
       askBeforeIrreversible: stored.askBeforeIrreversible === true,
+      speech: SPEECH.includes(stored.speech) ? stored.speech : 'cloud',
       characterId: CHARACTER_ID.test(String(stored.characterId || '')) ? stored.characterId : null,
       // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
       ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
@@ -637,7 +642,8 @@ class VoiceBetaManager {
     if (this._mode(config) === 'cloud') return [];
     const provider = this._provider(config);
     const missing = [];
-    if (!this._geminiKey(config).key) missing.push('gemini');
+    // Offline / auto speech does not need the Gemini key for ears and voice (engine decides).
+    if ((config.speech || 'cloud') === 'cloud' && !this._geminiKey(config).key) missing.push('gemini');
     if (!this._brainKey(config, provider) && !missing.includes(provider)) missing.push(provider);
     return missing;
   }
@@ -673,6 +679,7 @@ class VoiceBetaManager {
       captions: config.captions,
       stayQuiet: config.stayQuiet,
       askBeforeIrreversible: config.askBeforeIrreversible,
+      speech: config.speech,
       characterId: config.characterId,
       // Not secret (a LAN address); the key-like `set` mirrors the other providers.
       ollama: { url: config.ollamaUrl, set: Boolean(config.ollamaUrl) },
@@ -737,6 +744,10 @@ class VoiceBetaManager {
     if (patch.stayQuiet !== undefined) {
       if (typeof patch.stayQuiet !== 'boolean') return { ok: false, code: 'bad_stay_quiet' };
       config.stayQuiet = patch.stayQuiet;
+    }
+    if (patch.speech !== undefined) {
+      if (!SPEECH.includes(patch.speech)) return { ok: false, code: 'bad_speech' };
+      config.speech = patch.speech;
     }
     if (patch.askBeforeIrreversible !== undefined) {
       if (typeof patch.askBeforeIrreversible !== 'boolean') return { ok: false, code: 'bad_ask_before_irreversible' };
@@ -821,6 +832,7 @@ class VoiceBetaManager {
         phone: this._phoneOn(),
         // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
         approve_irreversible: config.askBeforeIrreversible === true,
+        speech: config.speech || 'cloud',
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
@@ -861,6 +873,7 @@ class VoiceBetaManager {
       language: this._language(),
       phone: this._phoneOn(),
       approve_irreversible: config.askBeforeIrreversible === true,
+      speech: config.speech || 'cloud',
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.
@@ -1084,6 +1097,8 @@ class VoiceBetaManager {
         logPath: this.logPath,
       });
       const { env } = launch;
+      // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
+      if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
 
       this._stderrTail = [];
       this.token = token;
@@ -1165,6 +1180,8 @@ class VoiceBetaManager {
           if (this.child === child) this._onApprove(message);
         } else if (message.event === 'task') {
           if (this.child === child) this._onTask(message);
+        } else if (message.event === 'browser') {
+          if (this.child === child) void this._onBrowser(message);
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
@@ -1193,6 +1210,7 @@ class VoiceBetaManager {
           this._failOpenVisuals();
           this._failOpenWorlds();
           this._failOpenSouls();
+          this._closeBrowser('engine_stopped');
           this._approvals.clear();
           this._sendApprovalClosed(null);
         }
@@ -1760,6 +1778,36 @@ class VoiceBetaManager {
     try {
       await this._request('POST', '/world/search-result', { run, id, ...body });
     } catch { /* engine ja chuka: brief "engine_stopped" ban kar khatam hota hai */ }
+  }
+
+  // ── Browser (Wave E2): the engine asks, web-agent.js acts, the result goes back ──
+
+  /**
+   * Engine event `{"event":"browser","id","action","args"}`: run it in the web agent and POST the
+   * result to `/browser/result`. Page content is passed through as data; the engine wraps it as
+   * untrusted before the brain sees it. Never throws.
+   */
+  async _onBrowser(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this._webAgent) {
+      result = { ok: false, code: 'unavailable', message: 'The browser is not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this._webAgent.run(String(message.action || ''), args);
+      } catch (err) {
+        result = { ok: false, code: 'browser_failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/browser/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  _closeBrowser(reason) {
+    try { this._webAgent?.close(reason); } catch { /* ignore */ }
   }
 
   _sendWorld(event) {
@@ -2441,6 +2489,7 @@ class VoiceBetaManager {
     this._failOpenVisuals();
     this._failOpenWorlds();
     this._failOpenSouls();
+    this._closeBrowser('engine_stopped');
     this._session = null;
     this._workCloud = null;
     const child = this.child;

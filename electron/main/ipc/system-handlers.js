@@ -33,7 +33,7 @@ const { createWindowsShellRun, toExecResult } = require('../../services/shell-ru
 // Least-privilege rules for the channels below (docs/SECURITY_REVIEW_ELECTRON.md E-04/05/07/13/14/15/24).
 // The renderer can be steered by a prompt-injected model, so every path / URL / PID it sends is checked here.
 const {
-  createFsPolicy, filterImportedFolders, isDeniedSecret, checkOpenTarget, checkSyntax,
+  createFsPolicy, filterImportedFolders, checkOpenTarget, checkSyntax,
 } = require('../../services/fs-policy');
 const { safeFetch } = require('../../services/safe-fetch');
 const { checkKill } = require('../../services/process-policy');
@@ -55,6 +55,10 @@ function buildFsPolicy(app, paths) {
     // Reads may also come from anywhere in the user profile (show_visual's source_file is any
     // file the user names) — minus the deny list below.
     readRoots: [home],
+    // Owner decision: Visual Hub may also READ from this PC's own local / removable drives
+    // (D:\, E:\ ...). Network and CD drives, system folders, any AppData and secrets stay refused;
+    // open / write / delete are unchanged.
+    localDrives: true,
     protectedRoots: documents ? [
       path.join(documents, 'Jarvis Data'),
       path.join(documents, 'Jarvis Data', 'skills'),
@@ -381,7 +385,7 @@ function registerSystemHandlers() {
         return { success: false, error: error.message };
       }
       if (!base.exists || !base.isDir) return { success: false, error: `Path does not exist: ${requested}` };
-      return searchFilesLiteral({ query, basePath: base.path, fileTypes, isReadable: (p) => !isDeniedSecret(p) });
+      return searchFilesLiteral({ query, basePath: base.path, fileTypes, isReadable: fsPolicy.readFilter() });
     } catch (error) {
       return { error: `File search failed: ${error.message}` };
     }
