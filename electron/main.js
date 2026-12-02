@@ -929,6 +929,8 @@ function buildServices() {
   services.localData = createLocalData({ userDataDir, log: console });
   services.localData.start().catch((err) => console.warn('[LocalData] could not start:', err?.message || err));
   services.mediaBrowser = createMediaBrowser({ isFaceLocked: isLocked, log: console });
+  // play_media / media controls (voice and chat) reach the PC through these two channels.
+  services.mediaBrowser.register();
   services.launchAtLogin = new LaunchAtLogin({ app, userDataDir, isPackaged: app.isPackaged, log: console });
   services.launchAtLogin.registerIpc(ipcMain);
 
