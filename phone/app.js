@@ -70,7 +70,8 @@ async function enter(session) {
   user = session.user;
   $('account-email').textContent = user.email || '';
   show('home');
-  setupPush().catch(() => {});
+  drawPush('Checking…', null);
+  setupPush().catch((err) => drawPush('Notifications could not start here: ' + (err?.message || err), null));
   await supabase.realtime.setAuth(session.access_token);
   channel = supabase.channel(`remote-${user.id}`, { config: { private: true, broadcast: { self: false }, presence: { key: 'phone' } } });
   channel
@@ -470,9 +471,10 @@ async function setupPush() {
     return drawPush(ios ? 'On iPhone: Share → Add to Home Screen, then open Jarvis from there to turn this on.' : 'This browser cannot show notifications.', null);
   }
   pushReg = await navigator.serviceWorker.register('./sw.js');
-  const { data } = await supabase.from('push_keys').select('public_key').maybeSingle();
-  pushKey = data?.public_key || '';
-  if (!pushKey) return drawPush('Open Jarvis on your PC (signed in) once, then come back here.', null);
+  const { data, error } = await supabase.from('push_keys').select('public_key').maybeSingle();
+  if (error) return drawPush('Could not reach the Jarvis server. Pull down to reload.', null);
+  pushKey = data?.public_key || await makePushKey();
+  if (!pushKey) return drawPush('Could not set up notifications. Pull down to reload.', null);
   const current = await pushReg.pushManager.getSubscription();
   const same = current && current.options?.applicationServerKey && bytesToB64(current.options.applicationServerKey) === pushKey;
   if (current && same && Notification.permission === 'granted') {
@@ -481,6 +483,17 @@ async function setupPush() {
   }
   if (Notification.permission === 'denied') return drawPush('Notifications are blocked for this page in your browser settings.', null);
   drawPush("When you're away from your PC, Jarvis can message this phone.", false);
+}
+
+/** No key yet on this account: make the VAPID pair here (P-256, the format the PC's web-push reads). */
+async function makePushKey() {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const publicKey = bytesToB64(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const privateKey = (await crypto.subtle.exportKey('jwk', pair.privateKey)).d;
+  await supabase.from('push_keys').upsert({ public_key: publicKey, private_key: privateKey }, { onConflict: 'user_id', ignoreDuplicates: true });
+  // Read back: another device may have made one first.
+  const { data } = await supabase.from('push_keys').select('public_key').maybeSingle();
+  return data?.public_key || '';
 }
 
 async function saveSubscription(sub) {
