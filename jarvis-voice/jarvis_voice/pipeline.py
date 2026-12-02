@@ -861,6 +861,9 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         # models load — both blocking, so both in a thread.
         speech = await asyncio.to_thread(choose_speech, settings)
         if speech == "offline":
+            from jarvis_voice import offline_voice
+
+            offline_voice.set_ears(getattr(settings, "offline_ears", "base"))
             await asyncio.to_thread(preload_offline, settings.language)
         llm = build_llm(settings, channel, state.bridge)
         state.llm = llm

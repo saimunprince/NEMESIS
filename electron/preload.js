@@ -149,6 +149,8 @@ const INVOKE_CHANNELS = new Set([
     'memory:llm-ready',
     'memory:llm-reply',
     'memory:pin',
+    'memory:embed-model',
+    'memory:embed-reindex',
     'memory:recall',
     'memory:recall-finish',
     'memory:recall-pack',
@@ -1707,8 +1709,40 @@ contextBridge.exposeInMainWorld('electronAPI', {
             buttons[key] = button;
             row.appendChild(button);
         }
-        box.append(title, hint, row);
-        call('voice-beta:get-config').then((config) => paint(config?.speech || 'cloud'));
+        // Offline ears: Whisper base (fast) or small (more accurate, about twice as slow).
+        const earsLabel = document.createElement('p');
+        earsLabel.textContent = 'Offline listening model';
+        earsLabel.style.cssText = 'margin:10px 0 6px;color:rgba(219,234,254,.62);font-size:12px';
+        const earsRow = document.createElement('div');
+        earsRow.style.cssText = 'display:flex;gap:6px';
+        earsRow.setAttribute('role', 'radiogroup');
+        earsRow.setAttribute('aria-label', 'Offline listening model');
+        const ears = {};
+        const paintEars = (mode) => {
+            for (const [key, button] of Object.entries(ears)) {
+                const active = key === mode;
+                button.setAttribute('aria-checked', String(active));
+                button.style.background = active ? 'rgba(34,211,238,.18)' : 'rgba(255,255,255,.06)';
+                button.style.borderColor = active ? '#22d3ee' : 'rgba(255,255,255,.14)';
+            }
+        };
+        for (const [key, label] of [['base', 'Base · fast'], ['small', 'Small · accurate']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.setAttribute('role', 'radio');
+            button.style.cssText = 'flex:1;padding:6px 6px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:600 12px Inter,"Segoe UI",sans-serif;cursor:pointer';
+            button.addEventListener('click', async () => {
+                paintEars(key);
+                const result = await call('voice-beta:save-config', { offlineEars: key });
+                if (!result?.ok) { hint.textContent = 'Could not save — try again.'; return; }
+                paintEars(result.offlineEars || key);
+            });
+            ears[key] = button;
+            earsRow.appendChild(button);
+        }
+        box.append(title, hint, row, earsLabel, earsRow);
+        call('voice-beta:get-config').then((config) => { paint(config?.speech || 'cloud'); paintEars(config?.offlineEars || 'base'); });
         return box;
     }
     const start = () => {

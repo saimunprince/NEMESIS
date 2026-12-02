@@ -127,9 +127,13 @@ class ConfigError(ValueError):
 OFFLINE_MODELS_ENV = "JARVIS_OFFLINE_MODELS"
 # Folder name -> the files that must be in it (tools/fetch-offline-models.js puts them there).
 OFFLINE_STT_DIR = "sherpa-onnx-whisper-base"
+# Optional, more accurate (and ~2x slower) ears; used only when the user picks "small" and it is installed.
+OFFLINE_STT_SMALL_DIR = "sherpa-onnx-whisper-small"
+OFFLINE_EARS = ("base", "small")
 OFFLINE_TTS_DIRS = {"en": "vits-piper-en_US-lessac-medium-int8", "bn": "vits-mimic3-bn-multi_low"}
 OFFLINE_FILES = {
     OFFLINE_STT_DIR: ("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt"),
+    OFFLINE_STT_SMALL_DIR: ("small-encoder.int8.onnx", "small-decoder.int8.onnx", "small-tokens.txt"),
     OFFLINE_TTS_DIRS["en"]: ("en_US-lessac-medium.onnx", "tokens.txt", "espeak-ng-data"),
     OFFLINE_TTS_DIRS["bn"]: ("bn-multi_low.onnx", "tokens.txt", "espeak-ng-data"),
 }
@@ -164,7 +168,8 @@ def offline_speech_problem(root: Path | None = None) -> str:
     if not package:
         return "the sherpa-onnx package is not installed in the voice runtime"
     root = root or offline_models_dir()
-    missing = [f"{folder}/{name}" for folder, names in OFFLINE_FILES.items() for name in names if not (root / folder / name).exists()]
+    # The small ears are optional (used only when picked and installed).
+    missing = [f"{folder}/{name}" for folder, names in OFFLINE_FILES.items() if folder != OFFLINE_STT_SMALL_DIR for name in names if not (root / folder / name).exists()]
     if missing:
         return f"offline speech models missing in {root}: {', '.join(missing)} (run tools/fetch-offline-models.js)"
     return ""
@@ -477,6 +482,8 @@ class AppConfig:
     fallback: list["Brain"] = field(default_factory=list)
     # Where listening and speaking run (SPEECH_MODES). Missing (older app) = cloud, as before.
     speech: str = "cloud"
+    # Offline ears model (OFFLINE_EARS): base (fast, default) or small (more accurate, slower).
+    offline_ears: str = "base"
 
 
 @dataclass
@@ -518,6 +525,7 @@ class Settings:
     # Offline speech (AppConfig.speech): cloud | offline | auto. The per-session choice is
     # offline_voice.choose_speech (auto probes the cloud at session start).
     speech: str = "cloud"
+    offline_ears: str = "base"
 
     @property
     def push_to_talk(self) -> bool:
@@ -897,6 +905,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         approve_irreversible=payload.get("approve_irreversible") is True,
         fallback=_parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else [],
         speech=speech,
+        offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
     )
 
 
@@ -945,6 +954,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.approve_irreversible = app.approve_irreversible
     settings.fallback = app.fallback
     settings.speech = app.speech
+    settings.offline_ears = app.offline_ears
     return _with_life(settings)
 
 

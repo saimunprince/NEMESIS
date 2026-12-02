@@ -122,6 +122,7 @@ const MODES = ['cloud', 'custom'];
 const VOICES = ['live', 'tts'];
 // Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
 const SPEECH = ['cloud', 'offline', 'auto'];
+const EARS = ['base', 'small']; // offline Whisper: base (fast) / small (more accurate, slower)
 const GATEWAY_TIMEOUT_MS = 15 * 1000;
 // Har provider ka pehla model. User Settings mein badal sakta hai; list engine
 // provider se khud laata hai (key ke saath), ye sirf shuruaat hai.
@@ -545,6 +546,7 @@ class VoiceBetaManager {
       // "Ask before irreversible actions" (W9): OFF unless the user turned it on.
       askBeforeIrreversible: stored.askBeforeIrreversible === true,
       speech: SPEECH.includes(stored.speech) ? stored.speech : 'cloud',
+      offlineEars: EARS.includes(stored.offlineEars) ? stored.offlineEars : 'base',
       characterId: CHARACTER_ID.test(String(stored.characterId || '')) ? stored.characterId : null,
       // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
       ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
@@ -680,6 +682,7 @@ class VoiceBetaManager {
       stayQuiet: config.stayQuiet,
       askBeforeIrreversible: config.askBeforeIrreversible,
       speech: config.speech,
+      offlineEars: config.offlineEars,
       characterId: config.characterId,
       // Not secret (a LAN address); the key-like `set` mirrors the other providers.
       ollama: { url: config.ollamaUrl, set: Boolean(config.ollamaUrl) },
@@ -744,6 +747,10 @@ class VoiceBetaManager {
     if (patch.stayQuiet !== undefined) {
       if (typeof patch.stayQuiet !== 'boolean') return { ok: false, code: 'bad_stay_quiet' };
       config.stayQuiet = patch.stayQuiet;
+    }
+    if (patch.offlineEars !== undefined) {
+      if (!EARS.includes(patch.offlineEars)) return { ok: false, code: 'bad_offline_ears' };
+      config.offlineEars = patch.offlineEars;
     }
     if (patch.speech !== undefined) {
       if (!SPEECH.includes(patch.speech)) return { ok: false, code: 'bad_speech' };
@@ -833,6 +840,7 @@ class VoiceBetaManager {
         // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
         approve_irreversible: config.askBeforeIrreversible === true,
         speech: config.speech || 'cloud',
+        offline_ears: config.offlineEars || 'base',
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
@@ -874,6 +882,7 @@ class VoiceBetaManager {
       phone: this._phoneOn(),
       approve_irreversible: config.askBeforeIrreversible === true,
       speech: config.speech || 'cloud',
+      offline_ears: config.offlineEars || 'base',
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.

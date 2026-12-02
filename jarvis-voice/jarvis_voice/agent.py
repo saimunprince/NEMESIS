@@ -1087,8 +1087,9 @@ class AgentBrain:
         # Pehra fail-closed: hook gire (exception / ghalat jawab) to tool NAHI chalta —
         # SDK 0.2.177+ / CLI 2.1.317+ ka official `on_failure="block"`.
         hooks: dict[str, Any] = {"PreToolUse": [HookMatcher(hooks=[self._pre_tool_use], on_failure="block")]}
-        if config.approve_irreversible:
+        if config.approve_irreversible or browser.available():
             # The hook may wait for the user's answer (up to the approval timeout); the SDK's default is 60 s.
+            # With the browser on, purchases / sign-ups ask even when "Ask before irreversible actions" is off.
             hooks["PreToolUse"] = [HookMatcher(
                 hooks=[self._pre_tool_use], on_failure="block", timeout=approval.APPROVALS.timeout_secs + 30,
             )]
@@ -1839,6 +1840,16 @@ class AgentBrain:
                 self._nudged_seq = self._message_seq
                 logger.info(f"Agent: {name} lautaya — pehle bolna hai")
                 return False, SPEAK_FIRST
+            if name.startswith(BROWSER_PREFIX):
+                # Product rule (browser.py): buying, paying, signing up, deleting an account or sending on
+                # a website always asks on screen, whatever the "Ask before irreversible actions" setting.
+                question = browser.confirm_needed(name, args)
+                if question:
+                    tainted = taint.audit_label(self._taint)
+                    if not await approval.APPROVALS.ask(question, taint=tainted):
+                        logger.info(f"Agent: {name} refused — the user did not confirm the purchase / sign-up / send")
+                        return False, browser.CONFIRM_DECLINED
+                    return True, ""
             if self._config.approve_irreversible:
                 # Optional (off by default): the user approves on screen; no answer = no.
                 summary = safety.approval_summary(name, args, self._config.memory_dir)

@@ -62,7 +62,10 @@ class ToolMap(unittest.TestCase):
         self.assertEqual(reason, "it did not declare shell")
 
     def test_unknown_tools_fail_closed(self):
-        for tool in ("mcp__tasks__start_task", "CronCreate", "mcp__jarvis__clipboard_read", "Agent", "SomethingNew", ""):
+        for tool in (
+            "CronCreate", "mcp__jarvis__clipboard_read", "mcp__jarvis__clipboard_write", "mcp__jarvis__brand_new",
+            "mcp__someserver__do", "Agent", "SomethingNew", "",
+        ):
             ok, reason = skill_perms.allowed(tool, list(skill_perms.PERMISSIONS))
             self.assertFalse(ok, tool)
             self.assertIn("not covered", reason)
@@ -70,6 +73,36 @@ class ToolMap(unittest.TestCase):
     def test_harmless_tools_always_allowed(self):
         for tool in ("Skill", "TodoWrite", "ToolSearch", "mcp__self__what_can_you_do"):
             self.assertEqual(skill_perms.allowed(tool, []), (True, ""), tool)
+
+    def test_app_ui_and_media_tools_always_allowed(self):
+        for bare in (
+            "play_media", "media_control", "open_info_panel", "close_panel", "send_notification",
+            "today_headline_print_tool", "ask_user", "end_session", "load_skill",
+        ):
+            self.assertEqual(skill_perms.allowed("mcp__jarvis__" + bare, []), (True, ""), bare)
+        # Only under the app's own server: the same bare name elsewhere is not exempt.
+        self.assertFalse(skill_perms.allowed("mcp__other__play_media", [])[0])
+        self.assertFalse(skill_perms.allowed("play_media", [])[0])
+
+    def test_every_app_tool_is_classified(self):
+        """Each tool the app declares (dist-src tool declarations) is harmless or needs a permission, except clipboard."""
+        app_tools = (
+            "web_search", "take_screenshot", "look_at_camera", "show_visual", "memory", "recall", "remember", "forget",
+            "follow_up", "remember_photo", "remember_face", "query_recent_chat", "manage_notes", "manage_tasks",
+            "play_media", "media_control", "open_info_panel", "close_panel", "send_notification",
+            "today_headline_print_tool", "ask_user", "end_session", "load_skill",
+            "agent_task", "agent_task_update", "agent_task_stop", "agent_task_resume", "agent_task_status",
+        )
+        for bare in app_tools:
+            name = "mcp__jarvis__" + bare
+            known = bare in skill_perms.APP_HARMLESS or skill_perms.permission_for(name) is not None
+            self.assertTrue(known, bare)
+        self.assertEqual(skill_perms.permission_for("mcp__jarvis__manage_tasks"), "memory")
+        self.assertEqual(skill_perms.permission_for("mcp__jarvis__agent_task"), "shell")
+        self.assertEqual(skill_perms.permission_for("mcp__jarvis__show_visual"), "screen")
+        self.assertEqual(skill_perms.permission_for("mcp__tasks__start_task"), "shell")
+        self.assertEqual(skill_perms.permission_for("mcp__tasks__steer_task"), "shell")
+        self.assertFalse(skill_perms.allowed("mcp__jarvis__agent_task", ["web"])[0])
 
     def test_clean_and_names(self):
         self.assertEqual(skill_perms.clean(["web", "shell", "web", "root", 3, None]), ["shell", "web"])
@@ -175,6 +208,14 @@ class ActiveSkillFlow(unittest.TestCase):
         self.decide(brain, "Skill", {"skill": "report"})
         self.assertEqual(self.decide(brain, "Skill", {"skill": "jarvis:free"}), (True, ""))
         self.assertFalse(self.decide(brain, "PowerShell", {"command": "Get-Date"})[0])
+
+    def test_media_and_panels_run_inside_a_web_only_skill(self):
+        brain = self.brain({"report": ["web"]})
+        self.decide(brain, "Skill", {"skill": "report"})
+        for bare in ("play_media", "media_control", "open_info_panel", "close_panel"):
+            self.assertEqual(self.decide(brain, "mcp__jarvis__" + bare, {}), (True, ""), bare)
+        self.assertFalse(self.decide(brain, "mcp__jarvis__clipboard_read", {})[0])
+        self.assertFalse(self.decide(brain, "mcp__jarvis__manage_tasks", {"action": "list"})[0])
 
     def test_memory_folder_needs_memory_permission(self):
         with tempfile.TemporaryDirectory() as memory_dir:

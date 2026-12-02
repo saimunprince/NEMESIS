@@ -55,6 +55,14 @@ const BANGLA_DATES = [
 
 // ---- code patches (bundle only) -------------------------------------------------------------
 const CODE = [
+  // Key proxy (security review E-10): the page holds placeholder Gemini keys and main swaps in the
+  // real one on the way out. A WebSocket URL cannot be rewritten in Electron and Google reads
+  // `?key=` first, so for a placeholder the Live socket URL carries no key, only the slot
+  // (prettyPrint=false primary, =true backup); main adds x-goog-api-key (electron/services/key-proxy.js).
+  { name: 'key proxy: Gemini Live socket URL without the placeholder key',
+    find: 'h=`${o}/ws/google.ai.generativelanguage.${d}.GenerativeService.${H}?${S}=${_}`',
+    replace: 'h=/*jv:keyproxy*/S==="key"&&/^AIzaJarvisKeyProxy(Primary|Backup)Slot0+$/.test(_||"")?`${o}/ws/google.ai.generativelanguage.${d}.GenerativeService.${H}?prettyPrint=${/Backup/.test(_)?"true":"false"}`:`${o}/ws/google.ai.generativelanguage.${d}.GenerativeService.${H}?${S}=${_}`',
+    done: '/*jv:keyproxy*/' },
   // Classic voice: Gemini Live often says the line it spoke before a tool call once more after the
   // tool answers. The repeat (same words, right after) is dropped when its turn ends.
   { name: 'classic voice: no repeated line after a tool call',

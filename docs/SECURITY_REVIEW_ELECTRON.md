@@ -143,8 +143,12 @@ Callers in the current renderer bundle: `system-open` (Your World "open folder" 
 
 - **E-03** CSP: scripts only from the app (`'self'`, `'wasm-unsafe-eval'`, `blob:`), no eval, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`. `'unsafe-inline'` remains because Visual Hub srcdoc pages inherit the policy.
 - **E-08** `system-exec-command` is checked in main by `electron/services/command-policy.js` (normaliser + deny list); everyday commands still run without a dialog.
-- **E-09** Electron 45.6.0. **E-28** fuses flipped in `tools/after-pack.js` (RunAsNode, NODE_OPTIONS, inspect off; OnlyLoadAppFromAsar and cookie encryption on). Embedded ASAR integrity is not enabled (electron-builder 25 does not write the Windows integrity resource).
+- **E-09** Electron 45.6.0. **E-28** fuses set by electron-builder 26 `electronFuses` (RunAsNode, NODE_OPTIONS, inspect off; OnlyLoadAppFromAsar, cookie encryption and embedded ASAR integrity on).
 - **E-18** native confirm dialog before `skills-save`, naming new permissions.
 - **E-25** phone page binds only the private LAN address and stops on sign-out and quit.
 - **E-10 reduced:** `get-groq-token` and `get-openai-token` removed (the renderer never used them). Gemini (Classic lane) and OpenRouter (Visual Hub) keys are still returned, but only to the top frame of the app's own origin (E-02 gate) under the tightened CSP. Moving those two calls into main would need renderer bundle patches.
 - **Async safeStorage (2026-12-02):** key files are decrypted once at start-up with `decryptStringAsync` into a memory cache; writes update the cache and are encrypted with `encryptStringAsync` in the background, one at a time per file, and flushed on quit. A file changed or deleted outside the app is noticed. No deprecation warnings at start-up on Electron 45.
+
+## Fixed: E-10 (2026-12-02, evening)
+
+The page never receives the real Gemini or OpenRouter key. `get-gemini-token`, `get-gemini-token-backup` and `get-openrouter-token` return placeholders with the right shape (`electron/services/key-proxy.js`); main swaps them for the real key in `x-goog-api-key` / `Authorization: Bearer` on the way out, only for requests whose Origin is the app page. Gemini Live (key in the socket URL) needed one bundle rule (`/*jv:keyproxy*/` in `tools/patch-bundle.js`). Verified in the running app: REST 200 with the placeholder, a Classic Live session set up and answered, a sandboxed frame with the placeholder got 400. Remaining: the page can still *use* the keys through the proxy, and DevTools would show the sent header.

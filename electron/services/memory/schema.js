@@ -347,11 +347,30 @@ function V2(db) {
 }
 
 /**
+ * V3 — optional meaning-search vectors (embeddings.js). Additive: a new table
+ * only. One row per memory per embedding model; `src_hash` is the memory's
+ * `content_hash` when it was embedded, so an edited memory is embedded again.
+ * Vectors are unit-length float32 blobs. Deleting a memory deletes its vectors.
+ */
+const V3 = `
+  create table if not exists memory_vectors (
+    memory_id integer not null references memories(id) on delete cascade,
+    model text not null,
+    dim integer not null,
+    vec blob not null,
+    src_hash text not null default '',
+    updated_at integer not null,
+    primary key (memory_id, model)
+  );
+  create index if not exists memory_vectors_model on memory_vectors(model);
+`;
+
+/**
  * Tarteeb-war migrations. index 0 = version 1. Har entry SQL string hai ya
  * `(db) => void` function (jab qadam ko pehle dekhna ho ke kaam ho chuka ya nahi).
  * ⚠ Upar ka usool: purani entry kabhi mat badlo, sirf aakhir mein nayi joro.
  */
-const MIGRATIONS = [V1, V2];
+const MIGRATIONS = [V1, V2, V3];
 
 const SCHEMA_VERSION = MIGRATIONS.length;
 

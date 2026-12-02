@@ -57,7 +57,10 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:remember', call((s, p) => s.remember(p)));
   ipcMain.handle('memory:forget-query', call((s, p) => s.forgetByQuery(p)));
   ipcMain.handle('memory:follow-up', call((s, p) => s.followUp(p)));
-  ipcMain.handle('memory:recall', call((s, p) => s.recall(p)));
+  // Hybrid: word search + meaning search through the local Ollama when an embedding model is there (D3).
+  ipcMain.handle('memory:recall', call((s, p) => s.recallHybrid(p)));
+  ipcMain.handle('memory:embed-model', call((s, p) => s.setEmbeddingModel(p?.model)));
+  ipcMain.handle('memory:embed-reindex', call((s) => s.indexEmbeddings({ force: true })));
   // Recall Agent: prompt yahan banta hai, model renderer bulata hai, jawab ki
   // jaanch phir yahan (services/memory/recall-agent.js).
   ipcMain.handle('memory:recall-pack', call((s, p) => s.recallPack(p)));

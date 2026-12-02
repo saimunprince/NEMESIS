@@ -43,6 +43,17 @@ const MODELS = [
     trim: ['sherpa-onnx-whisper-base/base-encoder.onnx', 'sherpa-onnx-whisper-base/base-decoder.onnx', 'sherpa-onnx-whisper-base/test_wavs'],
   },
   {
+    // Optional, more accurate ears (the "Small · accurate" choice in the app). ~640 MB download.
+    name: 'sherpa-onnx-whisper-small',
+    url: `${RELEASES}/asr-models/sherpa-onnx-whisper-small.tar.bz2`,
+    files: {
+      'sherpa-onnx-whisper-small/small-encoder.int8.onnx': '4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9',
+      'sherpa-onnx-whisper-small/small-decoder.int8.onnx': 'acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee',
+      'sherpa-onnx-whisper-small/small-tokens.txt': 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126',
+    },
+    trim: ['sherpa-onnx-whisper-small/small-encoder.onnx', 'sherpa-onnx-whisper-small/small-decoder.onnx', 'sherpa-onnx-whisper-small/test_wavs'],
+  },
+  {
     name: 'vits-piper-en_US-lessac-medium-int8',
     url: `${RELEASES}/tts-models/vits-piper-en_US-lessac-medium-int8.tar.bz2`,
     files: {

@@ -10,8 +10,8 @@ const fetcher = require('../../tools/fetch-offline-models.js');
 
 const INSTALLED = path.join(__dirname, '..', '..', 'voice-runtime', 'models', 'offline');
 
-test('manifest: four sherpa-onnx release assets with pinned sha256', () => {
-  assert.strictEqual(fetcher.MODELS.length, 4);
+test('manifest: five sherpa-onnx release assets (Whisper small optional) with pinned sha256', () => {
+  assert.strictEqual(fetcher.MODELS.length, 5);
   for (const model of fetcher.MODELS) {
     assert.match(model.url, /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/(asr|tts)-models\//);
     assert.ok(Object.keys(model.files).length > 0);

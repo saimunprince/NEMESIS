@@ -44,6 +44,7 @@ from pipecat.utils.time import time_now_iso8601
 from jarvis_voice.config import (
     OFFLINE_FILES,
     OFFLINE_STT_DIR,
+    OFFLINE_STT_SMALL_DIR,
     OFFLINE_TTS_DIRS,
     ConfigError,
     Settings,
@@ -89,11 +90,28 @@ def tts_language(text: str) -> str:
     return "bn" if _BENGALI.search(text) else "en"
 
 
+# Which Whisper the ears use: "base" (default) or "small" (set per session from the app setting).
+_ears = "base"
+
+
+def set_ears(name: str, root: Path | None = None) -> str:
+    """Pick the ears model; "small" only when its files are installed. Returns the one in use."""
+    global _ears
+    root = root or offline_models_dir()
+    want = "small" if name == "small" else "base"
+    if want == "small" and not all((root / OFFLINE_STT_SMALL_DIR / f).exists() for f in OFFLINE_FILES[OFFLINE_STT_SMALL_DIR]):
+        logger.warning("Offline ears: Whisper small is not installed, using base")
+        want = "base"
+    _ears = want
+    return _ears
+
+
 def model_paths(root: Path | None = None) -> dict[str, dict[str, str]]:
     """Every model file the offline speech uses, as absolute paths."""
     root = root or offline_models_dir()
-    stt = root / OFFLINE_STT_DIR
-    encoder, decoder, tokens = OFFLINE_FILES[OFFLINE_STT_DIR]
+    folder = OFFLINE_STT_SMALL_DIR if _ears == "small" else OFFLINE_STT_DIR
+    stt = root / folder
+    encoder, decoder, tokens = OFFLINE_FILES[folder]
     paths: dict[str, dict[str, str]] = {"stt": {"encoder": str(stt / encoder), "decoder": str(stt / decoder), "tokens": str(stt / tokens)}}
     for language, folder in OFFLINE_TTS_DIRS.items():
         model, tokens, data = OFFLINE_FILES[folder]
@@ -165,13 +183,13 @@ def _lock_for(key: tuple[str, str]) -> threading.Lock:
 
 def recognizer(language: str = "") -> Any:
     """The Whisper recognizer for a language ('' = detect). Loaded on first use. Blocking."""
-    key = ("stt", language)
+    key = ("stt", _ears, language)
     with _lock_for(key):
         if key not in _models:
             import sherpa_onnx
 
             paths = model_paths()["stt"]
-            logger.info(f"Offline ears: loading Whisper base (language '{language or 'auto'}')")
+            logger.info(f"Offline ears: loading Whisper {_ears} (language '{language or 'auto'}')")
             _models[key] = sherpa_onnx.OfflineRecognizer.from_whisper(
                 encoder=paths["encoder"], decoder=paths["decoder"], tokens=paths["tokens"],
                 language=language, task="transcribe", num_threads=_threads(),
@@ -263,7 +281,7 @@ class OfflineSTTService(SegmentedSTTService):
         self._language = stt_language(language)
         super().__init__(
             trailing_silence_secs=TRAILING_SILENCE_SECS,
-            settings=STTSettings(model="sherpa-whisper-base", language=self._language or None),
+            settings=STTSettings(model=f"sherpa-whisper-{_ears}", language=self._language or None),
             **kwargs,
         )
 

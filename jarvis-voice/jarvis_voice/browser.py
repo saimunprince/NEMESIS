@@ -192,6 +192,182 @@ def to_content(action: str, result: dict[str, Any]) -> dict[str, Any]:
     return {"content": content}
 
 
+# ── Purchases, sign-ups and sends always need the user's yes ─────────────────
+#
+# Product rule: buying, paying, subscribing, creating or deleting an account, sending
+# and transferring on a website always ask the user on screen (approval.APPROVALS),
+# whatever the "Ask before irreversible actions" setting says. agent.py asks before
+# browse_click / browse_press; this part only decides and words the question.
+#
+# The engine remembers what the last browse_read showed (index -> label) and where the
+# browser is, so it knows what a click would press. One app browser = one session here.
+
+# English words on buttons and links that commit the user. Bangla words are matched as
+# plain text (word boundaries do not work with Bangla vowel signs).
+_COMMIT_WORDS = re.compile(
+    r"\b(?:buy|buy\s+now|pay|pay\s+now|payment|purchase|place\s+(?:my\s+)?order|order\s+now|complete\s+(?:my\s+)?order|"
+    r"submit\s+order|check\s*out|proceed\s+to\s+(?:checkout|payment)|confirm\s+(?:and\s+pay|purchase|order|payment|subscription|transfer)|"
+    r"subscribe|subscription|start\s+(?:my\s+)?(?:free\s+)?trial|upgrade\s+now|sign\s*up|create\s+(?:an?\s+|my\s+)?account|"
+    r"open\s+(?:an?\s+)?account|register|join\s+now|delete\s+(?:my\s+)?account|close\s+(?:my\s+)?account|"
+    r"deactivate\s+(?:my\s+)?account|send|send\s+money|transfer|donate|book\s+now|reserve\s+now)\b",
+    re.I,
+)
+_COMMIT_WORDS_BN = (
+    "কিনুন", "কিনে", "কিনতে", "ক্রয়", "ক্রয়", "অর্ডার", "পেমেন্ট", "পরিশোধ", "মূল্য পরিশোধ", "চেকআউট", "সাবস্ক্রাইব",
+    "সাইন আপ", "সাইনআপ", "নিবন্ধন", "রেজিস্টার", "অ্যাকাউন্ট খুলুন", "অ্যাকাউন্ট তৈরি", "একাউন্ট খুলুন", "একাউন্ট তৈরি",
+    "অ্যাকাউন্ট মুছুন", "একাউন্ট মুছুন", "পাঠান", "পাঠাও", "ট্রান্সফার", "টাকা পাঠান", "দান করুন",
+)
+# Pages where any click or Enter may commit the user (judged by the address).
+_CHECKOUT_URL = re.compile(
+    r"(?:^|[/._?=&#-])(?:checkout|check-out|cart|basket|payments?|pay|billing|purchase|place-?order|"
+    r"subscribe|subscription|signup|sign-up|sign_up|register|registration|create-?account|transfer|send-?money|donate)"
+    r"(?:$|[/._?=&#-])",
+    re.I,
+)
+
+CONFIRM_DECLINED = (
+    "REFUSED: this would buy, pay, subscribe, create or delete an account, or send something on the website, so the "
+    "user was asked on screen, and they declined it (or did not answer in time). It was not done. Do not try it again "
+    "or another way; tell them briefly that you stopped before that step and they can do it themselves if they want."
+)
+
+
+def commits(label: Any) -> bool:
+    """A button or link text that buys, pays, signs up, deletes an account or sends."""
+    text = " ".join(str(label or "").split())
+    if not text:
+        return False
+    if _COMMIT_WORDS.search(text):
+        return True
+    return any(word in text for word in _COMMIT_WORDS_BN)
+
+
+def checkout_url(url: Any) -> bool:
+    """An address that looks like a cart, checkout, payment or sign-up page."""
+    text = str(url or "").strip()
+    if not text:
+        return False
+    # The scheme's "//" is not a separator worth matching; look at host + path + query.
+    text = re.sub(r"^[a-z][a-z0-9+.-]*://", "/", text, flags=re.I)
+    return bool(_CHECKOUT_URL.search(text))
+
+
+def _host(url: str) -> str:
+    match = re.match(r"^[a-z][a-z0-9+.-]*://([^/?#]+)", url or "", re.I)
+    return match.group(1).lower() if match else ""
+
+
+class PageMemory:
+    """What the app's browser showed last: the address, the last read's labels, the focused element."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.url = ""
+        self.labels: dict[int, str] = {}
+        self.focus: int | None = None
+
+    def _moved_to(self, url: Any) -> None:
+        url = _one_line(url, 500)
+        if url and url != self.url:
+            # A new document: the old read's numbers belong to the old page.
+            self.labels = {}
+            self.focus = None
+        if url:
+            self.url = url
+
+    def note(self, action: str, args: dict[str, Any], result: Any) -> None:
+        """Called after every browser action with its result."""
+        if action == "close":
+            self.reset()
+            return
+        if not isinstance(result, dict) or not result.get("ok"):
+            return
+        if action in ("open", "back"):
+            self.labels = {}
+            self.focus = None
+            self.url = _one_line(result.get("url"), 500)
+            return
+        if action == "read":
+            labels: dict[int, str] = {}
+            for item in result.get("links") or []:
+                if isinstance(item, dict) and isinstance(item.get("index"), int):
+                    labels[int(item["index"])] = _one_line(item.get("text"))
+            for item in result.get("controls") or []:
+                if isinstance(item, dict) and isinstance(item.get("index"), int):
+                    labels[int(item["index"])] = _one_line(item.get("label"))
+            self.labels = labels
+            self.focus = None
+            self.url = _one_line(result.get("url"), 500) or self.url
+            return
+        if action in ("click", "type"):
+            index = _index(args.get("index"))
+            self._moved_to(result.get("url"))
+            if action == "type" or index in self.labels:
+                self.focus = index
+            return
+        self._moved_to(result.get("url"))
+
+    def label(self, index: Any) -> str | None:
+        """The label the last read showed for this number; None when unknown."""
+        number = _index(index)
+        if number is None or number not in self.labels:
+            return None
+        return self.labels[number]
+
+    def confirm_needed(self, name: str, args: dict[str, Any] | None) -> str:
+        """The question for the user before this browser call, or "" when it may run.
+
+        browse_click: the clicked element's label commits the user, or (label unknown) the page
+        looks like a checkout. browse_press Enter: the focused element's label commits, or the page
+        looks like a checkout (Enter submits the form there).
+        """
+        args = args or {}
+        short = name[len(PREFIX):] if name.startswith(PREFIX) else name
+        where = _host(self.url) or "the website"
+        if short == "browse_click":
+            label = self.label(args.get("index"))
+            if label is not None:
+                if commits(label):
+                    return f'Jarvis wants to click "{_one_line(label, 80)}" on {where}. This may buy, pay, sign up or send something.'
+                return ""
+            if checkout_url(self.url):
+                return f"Jarvis wants to click on a checkout or sign-up page ({where}) without having read it first. This may buy, pay or sign up."
+            return ""
+        if short == "browse_press":
+            key = str(args.get("key") or "").strip().lower()
+            if key not in ("enter", "return"):
+                return ""
+            label = self.label(self.focus) if self.focus is not None else None
+            if label is not None and commits(label):
+                return f'Jarvis wants to press Enter on "{_one_line(label, 80)}" on {where}. This may buy, pay, sign up or send something.'
+            if checkout_url(self.url):
+                return f"Jarvis wants to press Enter on a checkout or sign-up page ({where}). This may submit an order, a payment or a sign-up."
+            return ""
+        return ""
+
+
+def _index(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value.strip())
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+# The app has one browser, so the engine keeps one page memory.
+PAGE = PageMemory()
+
+
+def confirm_needed(name: str, args: dict[str, Any] | None) -> str:
+    return PAGE.confirm_needed(name, args)
+
+
 # ── MCP tools ────────────────────────────────────────────────────────────────
 
 _PAGE_IS_DATA = (
@@ -254,6 +430,10 @@ def make_handler(action: str, timeout: float) -> Any:
         except Exception as error:  # noqa: BLE001 — a broken call must not break the brain
             logger.warning(f"Browser: {action} failed — {error}")
             result = {"ok": False, "code": "browser_failed", "message": "The browser action did not work."}
+        try:
+            PAGE.note(action, dict(args or {}), result)
+        except Exception as error:  # noqa: BLE001 — bookkeeping must never break the tool
+            logger.debug(f"Browser: page memory not updated — {error}")
         return to_content(action, result)
 
     return handler

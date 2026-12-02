@@ -9,8 +9,17 @@ asarUnpack:
   - "**/*.node"
   - "node_modules/screenshot-desktop/**"
 npmRebuild: false
-# Electron fuses (security review E-28), see tools/after-pack.js
-afterPack: tools/after-pack.js
+# Electron fuses (security review E-28). electron-builder 26 flips them and, with
+# enableEmbeddedAsarIntegrityValidation, writes the asar hash into the Windows exe so a
+# changed app.asar refuses to start.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 publish: null
 files:
   - electron/**

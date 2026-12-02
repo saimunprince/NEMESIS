@@ -103,6 +103,16 @@ Checks: Node 319/319 · Python 405/405 (1 skipped) · computer 52/52 · IPC 286/
 
 Checks: Node 354/354 · Python 470/470 (1 skipped) · computer 52/52 · IPC 286/286 · smoke clean · real Ollama work turn completed.
 
+## Round 6 (2 Dec 2026, evening)
+
+- **D3 memory meaning search**: schema v3 (`memory_vectors`), background indexer through the user's Ollama (`/api/embed`, default `nomic-embed-text`), hybrid ranking (meaning-only hits stay "weak"; proactive recall never fires on meaning alone), falls back to word search within ~700 ms when Ollama is down. TESTED (19). The owner's Ollama has no embedding model yet: `ollama pull nomic-embed-text` turns it on.
+- **Small gaps closed**: taint gate also covers `steer_task`, screen typing and key presses; browser clicks/Enter on buy / pay / order / sign-up / send / transfer (English + Bangla) always ask, whatever the setting; harmless app tools (media, panels, notifications) allowed while a declared skill runs. TESTED.
+- **E-10**: keys stay in main (placeholders + header swap; one bundle rule for Gemini Live). VERIFIED live with the real Gemini key.
+- **E-28**: electron-builder 26 `electronFuses` with embedded ASAR integrity on (replaces `tools/after-pack.js`).
+- **Whisper small** (owner approved, 640 MB on disk after trimming): "Offline listening model: Base · fast / Small · accurate" in the profile menu, default Base. On TTS-made Bangla test audio small returned nothing and base returned Latin letters, so the better choice for real Bangla speech is NOT_VERIFIED — owner to try with his own voice.
+
+Checks: Node 388/388 · Python 495/495 (1 skipped) · computer 52/52 · IPC 288/288 · dev smoke clean · real Ollama work turn completed.
+
 ## Wave B — foundation and security (brief phases 0, 1, 13)
 
 | # | Task | Notes | Status |

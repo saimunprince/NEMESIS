@@ -3,7 +3,8 @@
 Once the brain has read untrusted content in the current turn (a web page, search
 results, the screen, the camera, the clipboard, a downloaded file, messages, research
 sources), a later shell command, background task start, scheduled prompt, or file
-change outside Jarvis's own data folders, in the SAME turn needs the user's approval on screen (approval.APPROVALS).
+change outside Jarvis's own data folders, note to a running background task, or screen typing /
+key press, in the SAME turn needs the user's approval on screen (approval.APPROVALS).
 
 Only active when the user turned on "Ask before irreversible actions"
 (`approve_irreversible`); agent.py checks that. The hard-deny list in safety.py is
@@ -24,7 +25,13 @@ SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 # Work that runs later or elsewhere: a background agent (tasks/tools.py) and scheduled prompts (schedules.py).
 START_TASK_TOOL = "mcp__tasks__start_task"
+# A note to a background agent that is already running: it follows it from its next round.
+STEER_TASK_TOOL = "mcp__tasks__steer_task"
 SCHEDULE_TOOL = "CronCreate"
+# Screen control (screen.py, mcp__computer__*): typing text and pressing keys or shortcuts
+# act on whatever window has focus. Clicks are not gated (they are how the screen is read).
+SCREEN_TYPE_TOOL = "mcp__computer__type"
+SCREEN_KEY_TOOL = "mcp__computer__key"
 # Tools that put file contents into the conversation.
 FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
 
@@ -133,7 +140,8 @@ def _clip(text: Any, limit: int) -> str:
 def gated_action(name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = ()) -> str:
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
-    Every shell command, background task start and scheduled prompt is gated. A file change
+    Every shell command, background task start or note to a running task, scheduled prompt,
+    and screen typing / key press is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder).
     A file change with no path fails closed.
     """
@@ -143,6 +151,15 @@ def gated_action(name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[
     if name == START_TASK_TOOL:
         # A background agent with its own shell: the goal could carry the injected instruction.
         return f"start a background task: {_clip(args.get('goal'), SUMMARY_LIMIT)}"
+    if name == STEER_TASK_TOOL:
+        # The note is a new instruction for an agent with its own shell.
+        return f"give a running background task this instruction: {_clip(args.get('note'), SUMMARY_LIMIT)}"
+    if name == SCREEN_TYPE_TOOL:
+        return f"type on the screen: {_clip(args.get('text'), SUMMARY_LIMIT)}"
+    if name == SCREEN_KEY_TOOL:
+        times = args.get("repeat")
+        again = f" ({int(times)} times)" if isinstance(times, int) and not isinstance(times, bool) and times > 1 else ""
+        return f"press keys on the screen: {_clip(args.get('text'), 80)}{again}"
     if name == SCHEDULE_TOOL:
         when = _clip(args.get("cron"), 40)
         repeat = ", repeating" if args.get("recurring") is True else ""

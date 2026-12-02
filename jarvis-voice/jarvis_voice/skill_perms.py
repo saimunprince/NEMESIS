@@ -6,7 +6,8 @@ While a skill that declared permissions is running (agent.py: from the model's
 `Skill` call until the turn ends), every tool call must fit what it declared.
 
 Fail closed: a tool this map does not know is denied while such a skill is
-active, except the few in `HARMLESS` that read no user data and change nothing.
+active, except the few in `HARMLESS` / `APP_HARMLESS` that read no user data and change nothing.
+The app's clipboard tools (clipboard_read / clipboard_write) fit no permission word and stay denied.
 A skill with no declared permissions is "not declared" and stays unrestricted.
 """
 
@@ -24,6 +25,21 @@ HARMLESS = frozenset({
     "TodoWrite",  # the model's own to-do list
     "ToolSearch",  # finds tool definitions, runs nothing
     "mcp__self__what_can_you_do",  # this session's capability list (no user data)
+})
+
+# The app's own tools (bare names under `mcp__jarvis__`) that are pure UI or media: they read no
+# user data and change nothing but what is on screen or playing. Tool list: the app's tool
+# declarations (dist-src/index-jctDx1f9.deob.js), sent to the engine as agent.tools (config.agent_tools).
+APP_HARMLESS = frozenset({
+    "play_media",  # finds a song / video and plays it in the user's browser
+    "media_control",  # pause / resume / next / previous of that playback
+    "open_info_panel",  # shows Markdown the model wrote
+    "close_panel",  # closes such panels
+    "send_notification",  # a desktop notification to the user (not a message to anyone else)
+    "today_headline_print_tool",  # dashboard headlines / weather the model passes in
+    "ask_user",  # asks the user a question
+    "end_session",  # ends the voice session
+    "load_skill",  # reads one of the user's skills (like Skill; its permissions apply once opened)
 })
 
 # Built-in Claude Code / Agent SDK tools.
@@ -68,6 +84,8 @@ _MCP_SERVERS: dict[str, str] = {
     "computer": "screen",  # screen.py: screenshot, clicks, typing
     "memory": "memory",  # any memory MCP server
     "whatsapp": "messages",
+    # Background agents (tasks/tools.py) run with their own shell and file tools.
+    "tasks": "shell",
 }
 
 # The app's own tools (bridged under `mcp__jarvis__`), by bare name.
@@ -75,6 +93,7 @@ _APP: dict[str, str] = {
     "web_search": "web",
     "take_screenshot": "screen",
     "look_at_camera": "screen",
+    # The Visual Hub can show the user's local drives, so it is not pure UI.
     "show_visual": "screen",
     "memory": "memory",
     "recall": "memory",
@@ -85,7 +104,13 @@ _APP: dict[str, str] = {
     "remember_face": "memory",
     "query_recent_chat": "memory",
     "manage_notes": "memory",
-    "send_notification": "messages",
+    "manage_tasks": "memory",  # the user's to-do list
+    # The app's PC-hands tools (Gemini path): they run commands, files and the mouse.
+    "agent_task": "shell",
+    "agent_task_update": "shell",
+    "agent_task_stop": "shell",
+    "agent_task_resume": "shell",
+    "agent_task_status": "shell",
     "send_message": "messages",
     "send_whatsapp": "messages",
     "whatsapp_send": "messages",
@@ -133,7 +158,7 @@ def permission_for(tool_name: str, *, in_memory: bool = False) -> str | None:
 def allowed(tool_name: str, perms: Iterable[str], *, in_memory: bool = False) -> tuple[bool, str]:
     """May a skill with these declared permissions use this tool? (allowed, reason)."""
     name = str(tool_name or "")
-    if name in HARMLESS:
+    if name in HARMLESS or (name.startswith(APP_PREFIX) and name[len(APP_PREFIX):] in APP_HARMLESS):
         return True, ""
     declared = set(clean(perms))
     need = permission_for(name, in_memory=in_memory)

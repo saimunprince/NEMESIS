@@ -592,6 +592,16 @@ function setupSession() {
       callback({});
     }
   });
+  // E-10: the page holds placeholder provider keys (see the get-*-token handlers); the real key
+  // goes in here, on the way out, only for the provider's own host and only for the app's page.
+  const keyProxy = require('./services/key-proxy');
+  const realKeys = () => ({ gemini: keys.gemini(), geminiBackup: keys.geminiBackup(), openrouter: keys.openrouter() });
+  const appOrigin = () => { try { return serverUrl ? new URL(serverUrl).origin : ''; } catch { return ''; } };
+  // Headers only, never the URL: a redirect would show the real key to the page (Response.url).
+  const refusedKeyProxy = (details) => {
+    console.warn('[Main][keys] placeholder key left unswapped (not the app page):', String(details.url).split('?')[0].slice(0, 120));
+    securityLog?.record('key_proxy_refused', { url: String(details.url || '').split('?')[0] });
+  };
   // No site exists behind the placeholder domain: requests to it are dropped before DNS.
   ses.webRequest.onBeforeRequest((details, callback) => {
     let host = '';
@@ -612,13 +622,25 @@ function setupSession() {
   // page's own forms. The forms reach the bridge through the jarvis.local redirect, which makes the
   // browser drop Referer and send "Origin: null"; the token (added here, by main, only to requests
   // made inside the app) is how the bridge knows the call is ours (E-16).
-  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'http://127.0.0.1/__api/*'] }, (details, callback) => {
-    const requestHeaders = { ...details.requestHeaders };
+  // E-10: the same listener swaps the placeholder provider keys in x-goog-api-key and
+  // Authorization: Bearer for requests whose Origin is the app page (a sandboxed Visual Hub page
+  // sends "Origin: null" and keeps the placeholder, which the provider rejects).
+  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'https://generativelanguage.googleapis.com/*', 'https://openrouter.ai/*', 'http://127.0.0.1/__api/*'] }, (details, callback) => {
+    let requestHeaders = { ...details.requestHeaders };
     if (details.url.startsWith('wss:')) {
       if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
     } else if (serverUrl && details.url.startsWith(`${serverUrl}/__api/`)) {
       requestHeaders['X-Jarvis-Bridge'] = BRIDGE_TOKEN;
     }
+    try {
+      if (keyProxy.providerFor(details.url)) {
+        const origin = keyProxy.originHeader(requestHeaders);
+        const trusted = Boolean(origin) && origin === appOrigin();
+        const out = keyProxy.rewriteHeaders(details.url, requestHeaders, { trusted, realKeys: realKeys() });
+        requestHeaders = out.headers;
+        if (!trusted && keyProxy.carriesPlaceholder(details.url, requestHeaders)) refusedKeyProxy(details);
+      }
+    } catch (err) { console.error('[Main] key proxy (headers) failed:', err?.message || err); }
     callback({ requestHeaders });
   });
   const own = (wc) => { try { return isLocalAppUrl(wc?.getURL?.() || ''); } catch { return false; } };
@@ -866,14 +888,20 @@ function registerMainHandlers() {
   });
 
   // provider keys (BYOK always allowed in this build)
-  handle('get-gemini-token', () => keys.gemini());
-  handle('get-gemini-token-backup', () => keys.geminiBackup());
-  handle('save-gemini-token', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
-  handle('save-gemini-token-backup', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKeyBackup', typeof k === 'object' ? k?.key ?? k?.token : k));
+  // E-10: the page gets a placeholder (or '' when no key is saved, so "add your key" still shows);
+  // setupSession() swaps in the real key on the way to the provider. Saving a placeholder back
+  // (Settings echoing what it was shown) keeps the stored key.
+  const keyProxy = require('./services/key-proxy');
+  const keyArg = (k) => (typeof k === 'object' ? k?.key ?? k?.token : k);
+  const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : saveKey(file, field, keyArg(k)));
+  handle('get-gemini-token', () => keyProxy.placeholderFor('gemini', keys.gemini()));
+  handle('get-gemini-token-backup', () => keyProxy.placeholderFor('geminiBackup', keys.geminiBackup()));
+  handle('save-gemini-token', (k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k));
+  handle('save-gemini-token-backup', (k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKeyBackup', k));
   handle('save-groq-token', (k) => saveKey(paths.getGroqKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
   handle('save-openai-token', (k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
-  handle('get-openrouter-token', () => keys.openrouter());
-  handle('save-openrouter-token', (k) => saveKey(paths.getOpenRouterKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('get-openrouter-token', () => keyProxy.placeholderFor('openrouter', keys.openrouter()));
+  handle('save-openrouter-token', (k) => saveUnlessPlaceholder(paths.getOpenRouterKeyPath(), 'apiKey', k));
   handle('register-vertex-token', (t) => { currentVertexToken = String(typeof t === 'object' ? t?.token : t || '') || null; return OK; });
 
   // account / access (local envelope)
@@ -1112,6 +1140,10 @@ function buildServices() {
       services.record?.('agent_run', keep);
     },
   });
+  // Memory meaning search (D3): embeddings from the user's own Ollama, when one is set.
+  try {
+    services.memory?.setEmbeddings?.({ getBaseUrl: () => { try { return services.voiceBeta?.getConfig?.()?.ollama?.url || ''; } catch { return ''; } } });
+  } catch (err) { console.warn('[Main] memory embeddings:', err?.message || err); }
   services.voiceBeta.setOverlay(services.overlay);
   services.voiceBeta.setFileMemory(services.fileMemory);
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }

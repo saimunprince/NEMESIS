@@ -41,6 +41,20 @@ const { synonymsOf } = require('./lexicon');
 const { SEARCH, TURN_FLAGS } = require('./config');
 const { scopesFor, parseJson, isTentative } = require('./store');
 const { whenText, DAY } = require('./timefmt');
+const { EMBED } = require('./embeddings');
+
+/**
+ * Meaning match (embeddings.js) on the same 0..1 scale as word coverage:
+ * `EMBED.weakSim` maps to "weak", `EMBED.foundSim` to "found", capped so a
+ * meaning-only match never outranks a memory that has all the question's words.
+ */
+function semanticCoverage(sim) {
+  if (sim == null || sim < EMBED.weakSim) return 0;
+  const span = EMBED.foundSim - EMBED.weakSim;
+  const t = span > 0 ? (sim - EMBED.weakSim) / span : 1;
+  // Capped below `SEARCH.proactiveCoverage`: meaning alone never makes Jarvis speak unasked.
+  return Math.min(0.7, SEARCH.weakCoverage + t * (SEARCH.foundCoverage - SEARCH.weakCoverage));
+}
 
 /**
  * Sawal ke bharti ke lafz: "cigarette WALI BAAT", "Ali ke baare mein BATAO",
@@ -88,6 +102,8 @@ class MemorySearch {
   constructor(store) {
     this.store = store;
     this.db = store.db;
+    /** embeddings.js `MemoryVectors`, set by the service when semantic search is on. */
+    this.vectors = null;
   }
 
   _fts(table, match, limit) {
@@ -275,8 +291,11 @@ class MemorySearch {
    *   mind?: 'voice'|'hermes'|'awareness', characterId?: string|null,
    *   k?: number, purpose?: 'answer'|'proactive',
    *   since?: number, until?: number, includePast?: boolean,
-   *   kinds?: Array<'memory'|'turn'|'episode'>, now?: number
+   *   kinds?: Array<'memory'|'turn'|'episode'>, now?: number,
+   *   queryVec?: Float32Array|number[]|null, vecModel?: string
    * }} input
+   *   queryVec + vecModel: the question's embedding (service.recallHybrid). Adds a
+   *   meaning channel to the fusion; without it the result is word search only.
    * @returns {{ status: 'FOUND'|'WEAK'|'NONE', items: object[], tokens: string[], tookMs: number }}
    */
   recall(input) {
@@ -335,6 +354,17 @@ class MemorySearch {
 
     const scopes = mind === 'hermes' ? ['user'] : scopesFor(input.characterId);
 
+    // Meaning channel: memories whose embedding is close to the question's.
+    const vecSims = new Map();
+    if (kinds.has('memory') && input.queryVec && input.vecModel && this.vectors) {
+      let hits = [];
+      try {
+        hits = this.vectors.nearest(input.queryVec, { model: input.vecModel, scopes, limit: N });
+      } catch { hits = []; }
+      hits.forEach((h) => vecSims.set(h.id, h.sim));
+      add('memory', hits.map((h) => h.id), EMBED.rrfWeight, 'vec');
+    }
+
     if (kinds.has('memory')) {
       add('memory', this._fts('memories_uni', match.uni, N), W.memUni, 'uni');
       add('memory', this._fts('memories_tri', match.tri, N), W.memTri, 'tri');
@@ -361,20 +391,28 @@ class MemorySearch {
       if (!item) continue;
       const cov = coverageOf(item._fold, item._skel);
       const triggered = f.channels.has('trigger');
-      const coverage = triggered ? Math.max(cov.coverage, SEARCH.foundCoverage) : cov.coverage;
+      const sim = f.kind === 'memory' ? vecSims.get(f.id) : undefined;
+      const semantic = semanticCoverage(sim);
+      let coverage = triggered ? Math.max(cov.coverage, SEARCH.foundCoverage) : cov.coverage;
+      coverage = Math.max(coverage, semantic);
+      // Meaning alone is "found" only when it is very close AND at least one of
+      // the question's words is really there; otherwise it is at most "weak".
+      const vecFound = sim != null && sim >= EMBED.foundSim && cov.matched >= 1;
       const R = f.rrf / maxRrf;
       item.coverage = Number(coverage.toFixed(3));
       item.strong = cov.strong || triggered || f.channels.has('entity');
       item.channels = [...f.channels];
+      if (sim != null) item.semantic = Number(sim.toFixed(3));
       item._gate = {
         // PAKKA: zyada-tar wazan mila, koi lafz pakka mila, aur (ek se zyada lafzon
         // wale sawal mein) kam se kam do lafz mile — ek aam lafz ka ittefaq "mil gaya" nahi.
         // Aur sawal ka koi lafz aisa na ho jo record mein kahin hai hi nahi: "Ali ke
         // restaurant ki kitni BRANCHES hain" — Ali aur restaurant milte hain, magar
         // "branches" kabhi kaha hi nahi gaya, to ye "pakka mila" nahi ho sakta.
-        found: triggered || (coverage >= SEARCH.foundCoverage && item.strong && cov.absent === 0 && (cov.size === 1 || cov.matched >= 2)),
+        found: triggered || vecFound || (cov.coverage >= SEARCH.foundCoverage && item.strong && cov.absent === 0 && (cov.size === 1 || cov.matched >= 2)),
         // SHAYAD: koi kam-yaab lafz (naam, khaas cheez) mila, ya wazan ka kaafi hissa.
         weak: cov.rareMatched || coverage >= SEARCH.weakCoverage || f.channels.has('entity'),
+        // (semantic >= weakCoverage whenever sim >= EMBED.weakSim, so a meaning hit is "weak" via coverage.)
       };
       // Yaadash user ke baare mein hai: us ka apna jumla assistant ke jawab se zara upar.
       const speakerBoost = item.kind === 'turn' && item.speaker === 'user' ? SEARCH.userTurnBoost : 1;
@@ -524,4 +562,4 @@ class MemorySearch {
   }
 }
 
-module.exports = { MemorySearch, stemOf };
+module.exports = { MemorySearch, stemOf, semanticCoverage };

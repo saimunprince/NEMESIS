@@ -39,6 +39,13 @@
 - **Visual Hub** can read files on your own drives (D:, E:, USB); system folders and secrets stay off limits.
 - **Taint gate**: with "Ask before irreversible actions" on, Jarvis asks before running commands, writing files, starting background tasks or scheduling after it has read a web page, the screen, the clipboard, messages or a downloaded file in the same turn.
 
+### Later still
+- Memory can search by meaning through your own Ollama (needs an embedding model such as `nomic-embed-text`).
+- The page no longer holds your Gemini or OpenRouter key; the app adds it to requests itself.
+- Buying, paying, signing up or sending in the in-app browser always asks first.
+- Offline listening model choice: Whisper Base (fast) or Small (more accurate).
+- The installer checks that its app files were not changed (ASAR integrity).
+
 ### Fixed
 - The first request to the engine right after start-up could fail ("fetch failed").
 - Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.

@@ -30,6 +30,7 @@ const { MemorySearch } = require('./search');
 const { MemoryContext } = require('./context');
 const { MemoryDigest } = require('./digest');
 const { RecallAgent } = require('./recall-agent');
+const { EmbeddingIndex, EMBED, cleanModel } = require('./embeddings');
 const { JobQueue } = require('./jobs');
 const { runMaintenance } = require('./consolidate');
 const { queryTokens } = require('./normalize');
@@ -83,6 +84,11 @@ class MemoryService extends EventEmitter {
     this._askCount = new Map();
     this._ticking = false;
     this._lastMaintenance = 0;
+    // Optional meaning search (embeddings.js). Config survives an account switch;
+    // the index object belongs to one open database.
+    this._embedCfg = { getBaseUrl: null, embed: null, fetchImpl: null, model: null };
+    this.embeddings = null;
+    this._indexTimer = null;
   }
 
   // ── zindagi ───────────────────────────────────────────────────────────────
@@ -118,6 +124,7 @@ class MemoryService extends EventEmitter {
       this.jobs = new JobQueue(this.store);
       this.digest = new MemoryDigest(this.store, this.search, { llm: (req) => this._callLlm(req) });
       this.agent = new RecallAgent(this.store, this.search);
+      this._startEmbeddings();
       this.ready = true;
       this.reason = '';
       if (opened.migrated.applied) {
@@ -158,6 +165,7 @@ class MemoryService extends EventEmitter {
   setOwner(ownerKey) {
     const next = ownerKey || '';
     if (!this.rootDir || next === this.ownerKey) return false;
+    this._stopEmbeddings();
     if (this.db) { try { closeMemoryDb(this.db); } catch { /* band ho hi raha hai */ } }
     this.db = null;
     this.ready = false;
@@ -178,6 +186,7 @@ class MemoryService extends EventEmitter {
     this.reason = 'stopped';
     this._tried = true;
     this._stopped = true;
+    this._stopEmbeddings();
     try { if (this.db) closeMemoryDb(this.db); } catch { /* band ho hi raha hai */ }
     this.db = null;
   }
@@ -196,7 +205,104 @@ class MemoryService extends EventEmitter {
     return this.llm(req);
   }
 
-  _changed(kind) { this.emit('changed', { kind, at: this.now() }); }
+  _changed(kind) {
+    this.emit('changed', { kind, at: this.now() });
+    // New or edited memories get their vectors in the background, never inline.
+    if (kind === 'memories') this._kickIndex();
+  }
+
+  // ── meaning search (optional, local Ollama) ───────────────────────────────
+
+  /**
+   * Turns on semantic search. Main passes a getter for the Ollama URL the user
+   * set for the voice brain; tests pass `embed` instead.
+   * @param {{ getBaseUrl?: () => string, model?: string, embed?: Function, fetchImpl?: Function }} cfg
+   */
+  setEmbeddings(cfg = {}) {
+    this._embedCfg = {
+      getBaseUrl: typeof cfg.getBaseUrl === 'function' ? cfg.getBaseUrl : null,
+      embed: typeof cfg.embed === 'function' ? cfg.embed : null,
+      fetchImpl: typeof cfg.fetchImpl === 'function' ? cfg.fetchImpl : null,
+      model: cleanModel(cfg.model) || null,
+    };
+    if (this.ready) {
+      this._stopEmbeddings();
+      this._startEmbeddings();
+      this._kickIndex();
+    }
+    return { ok: true };
+  }
+
+  /** The embedding model on the Ollama server ('' = back to the default). Saved in the memory file. */
+  setEmbeddingModel(model) {
+    if (!this.ensure()) return OFF(this.reason);
+    const name = String(model || '').trim();
+    const clean = name ? cleanModel(name) : '';
+    if (name && !clean) return { ok: false, reason: 'bad_model' };
+    this.store.setMeta('embed_model', clean);
+    if (this.embeddings) {
+      // A new model starts with a clean slate: no back-off from the old one.
+      this.embeddings._ok();
+      this.embeddings.queryCache.clear();
+    }
+    this._kickIndex();
+    this._changed('settings');
+    return { ok: true, model: this._embedModel() };
+  }
+
+  _embedModel() {
+    const saved = this.store ? cleanModel(this.store.getMeta('embed_model', '')) : '';
+    return saved || this._embedCfg.model || EMBED.defaultModel;
+  }
+
+  _startEmbeddings() {
+    const cfg = this._embedCfg;
+    this.embeddings = new EmbeddingIndex({
+      db: this.db,
+      now: this.now,
+      log: this.log,
+      getBaseUrl: cfg.getBaseUrl || (() => ''),
+      getModel: () => this._embedModel(),
+      embed: cfg.embed,
+      fetchImpl: cfg.fetchImpl,
+      isBusy: () => this.busy,
+    });
+    this.search.vectors = this.embeddings.vectors;
+  }
+
+  _stopEmbeddings() {
+    if (this._indexTimer) { clearTimeout(this._indexTimer); this._indexTimer = null; }
+    if (this.embeddings) this.embeddings.close();
+    this.embeddings = null;
+    if (this.search) this.search.vectors = null;
+  }
+
+  /** Index soon, in the background (a burst of writes = one run). */
+  _kickIndex(delayMs = 1500) {
+    if (!this.embeddings || !this.embeddings.configured() || this._indexTimer) return;
+    this._indexTimer = setTimeout(() => {
+      this._indexTimer = null;
+      this.indexEmbeddings().catch(() => {});
+    }, delayMs);
+    if (this._indexTimer.unref) this._indexTimer.unref();
+  }
+
+  /**
+   * One indexing run now (background callers do not await it).
+   * @param {{ force?: boolean }} [opts] force: ignore the back-off window (a "retry now" button)
+   */
+  async indexEmbeddings(opts = {}) {
+    if (!this.ready || !this.embeddings) return { indexed: 0, reason: 'off' };
+    if (this.store.isPaused()) return { indexed: 0, reason: 'paused' };
+    const res = await this.embeddings.run({ force: !!opts.force });
+    if (res.indexed) this.emit('changed', { kind: 'embeddings', at: this.now() });
+    return res;
+  }
+
+  embeddingStatus() {
+    if (!this.embeddings) return { enabled: false, state: 'off', model: this._embedCfg.model || EMBED.defaultModel, indexed: 0, total: 0, lastError: '' };
+    return this.embeddings.status();
+  }
 
   status() {
     if (!this.ensure()) return { ok: true, enabled: false, ready: false, reason: this.reason };
@@ -223,6 +329,8 @@ class MemoryService extends EventEmitter {
         lastCheckOk: this.store.getMeta('last_backup_check_ok', ''),
         mirrorDir: this._mirrorDir(),
       },
+      // Meaning search: { enabled, state: off|ready|indexing|down|model_missing, model, indexed, total, lastError, ... }
+      embeddings: this.embeddingStatus(),
       folder: memoryDir(this.baseDir),
     };
   }
@@ -513,6 +621,29 @@ class MemoryService extends EventEmitter {
     };
   }
 
+  /**
+   * Same as `recall`, plus meaning search when the owner's Ollama can embed
+   * the question in time (`EMBED.queryTimeoutMs`). Server down, model missing,
+   * or too slow: the word-search answer, unchanged, without waiting again
+   * until the back-off ends.
+   */
+  async recallHybrid(raw = {}) {
+    const started = Date.now();
+    // Vectors only come from here, never from the caller.
+    const { queryVec: _qv, vecModel: _vm, ...input } = raw || {};
+    if (!this.ensure()) return this.recall(input);
+    const emb = this.embeddings;
+    let queryVec = null;
+    if (emb && emb.configured() && !this.store.isPaused()) {
+      const text = [input.query, input.queryEn].filter((x) => x && String(x).trim()).join('\n');
+      queryVec = await emb.queryVector(text);
+    }
+    // The file may have been switched or closed while we waited.
+    if (!this.ensure() || this.embeddings !== emb) queryVec = null;
+    const out = this.recall(queryVec ? { ...input, queryVec, vecModel: emb.model() } : input);
+    return { ...out, semantic: !!queryVec, tookMs: Date.now() - started };
+  }
+
   // ── Recall Agent (voice ka `recall`) ──────────────────────────────────────
   //
   // Do qadam, kyunke model tak ka raasta renderer ke paas hai (recall-agent.js):
@@ -761,6 +892,8 @@ class MemoryService extends EventEmitter {
    */
   async tick() {
     if (!this.ensure() || this._ticking) return { ran: null };
+    // Vectors catch up in the background (no-op when meaning search is off).
+    this._kickIndex(0);
     this._ticking = true;
     try {
       const now = this.now();
