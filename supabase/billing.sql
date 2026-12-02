@@ -89,3 +89,18 @@ create policy "proofs: see own" on storage.objects for select to authenticated
 -- Lock the app until a licence is bought (leave out to keep Jarvis free for everyone):
 -- insert into public.app_config (key, value) values ('licence_required', 'true')
 --   on conflict (key) do update set value = excluded.value, updated_at = now();
+
+-- ── device slots: a licence runs on up to `licences.devices` PCs ────────────────────────────────────
+-- Each PC registers itself when it checks the licence; signing out of a PC frees its slot.
+create table if not exists public.licence_devices (
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  device_id   text not null,
+  name        text,
+  first_seen  timestamptz not null default now(),
+  last_seen   timestamptz not null default now(),
+  primary key (user_id, device_id)
+);
+alter table public.licence_devices enable row level security;
+drop policy if exists "devices: own" on public.licence_devices;
+create policy "devices: own" on public.licence_devices for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());

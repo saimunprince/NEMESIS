@@ -42,7 +42,7 @@ function pageConfig(raw) {
   };
 }
 
-function createBilling({ account, appConfig, base, log = console }) {
+function createBilling({ account, appConfig, base, device = () => ({ id: '', name: '' }), log = console }) {
   async function rest(pathname, { method = 'GET', body, headers = {}, token } = {}) {
     const project = account.publicConfig();
     const controller = new AbortController();
@@ -79,6 +79,27 @@ function createBilling({ account, appConfig, base, log = console }) {
     return res.data?.[0] || null;
   }
 
+  /** This PC takes (or keeps) a slot; returns how many are in use and whether this PC is left out. */
+  async function deviceSlots(max) {
+    const token = await account.token();
+    const me = device();
+    if (!token || !me.id) return { used: 1, max, full: false };
+    try {
+      const list = await rest('/rest/v1/licence_devices?select=device_id,first_seen&order=first_seen.asc', { token });
+      const rows = list.ok && Array.isArray(list.data) ? list.data : [];
+      const known = rows.some((r) => r.device_id === me.id);
+      if (!known && rows.length >= max) return { used: rows.length, max, full: true };
+      await rest('/rest/v1/licence_devices?on_conflict=user_id,device_id', {
+        method: 'POST', token,
+        headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ device_id: me.id, name: me.name || null, last_seen: new Date().toISOString() }),
+      });
+      return { used: known ? rows.length : rows.length + 1, max, full: false };
+    } catch {
+      return { used: 1, max, full: false }; // offline: never lock a paying user out
+    }
+  }
+
   async function licence() {
     const token = await account.token();
     if (!token) return null;
@@ -96,12 +117,25 @@ function createBilling({ account, appConfig, base, log = console }) {
       const state = account.status();
       const owned = state.signedIn ? await licence() : null;
       if (owned) {
-        return { ...envelope, authoritative: true, source: 'server', email: state.email, license: { byok: true, lifetime: true, kind: owned.kind || 'lifetime' }, devices: { used: 1, max: owned.devices || 3 } };
+        const slots = await deviceSlots(owned.devices || 3);
+        const bought = { ...envelope, authoritative: true, source: 'server', email: state.email, license: { byok: true, lifetime: true, kind: owned.kind || 'lifetime' }, devices: { used: slots.used, max: slots.max } };
+        // Over the limit only matters when the owner requires a licence; otherwise the app is free anyway.
+        if (slots.full && required) return { ...bought, approved: false, reason: 'device_limit' };
+        return bought;
       }
       if (!required) return envelope;
       // Offline with a signed-in account: let them in rather than lock a paying user out.
       if (owned === undefined) return envelope;
       return { ...envelope, approved: false, authoritative: true, source: 'server', reason: 'no_subscription', email: state.email || envelope.email };
+    },
+
+    /** Sign-out of this PC: its device slot is freed for another PC. */
+    async releaseDevice() {
+      const token = await account.token();
+      const me = device();
+      if (!token || !me.id) return { success: true };
+      try { await rest(`/rest/v1/licence_devices?device_id=eq.${encodeURIComponent(me.id)}`, { method: 'DELETE', token }); } catch { /* offline */ }
+      return { success: true };
     },
 
     async claimStatus() {

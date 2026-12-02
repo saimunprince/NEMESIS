@@ -102,8 +102,13 @@ process.on('unhandledRejection', (err) => console.error('[UNHANDLED REJECTION]',
 // ─── single instance ──────────────────────────────────────────────────────────
 
 if (!app.requestSingleInstanceLock()) {
-  console.log('[Instance] Another instance owns the lock; asking it to come forward.');
-  app.exit(0);
+  // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
+  const until = Date.now() + 1500;
+  while (Date.now() < until) { /* brief wait, before anything else has started */ }
+  if (!app.requestSingleInstanceLock()) {
+    console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+    app.exit(0);
+  }
 }
 
 // ─── ported modules (after the userData pin) ─────────────────────────────────
@@ -774,7 +779,7 @@ function registerMainHandlers() {
   handle('auth-get-profile', () => ({ email: localAccount().email, name: os.userInfo().username, avatar: null }));
   handle('auth-start-callback-server', () => ({ success: false, error: 'Sign-in is not available in this build; a local account is used.' }));
   handle('auth-stop-callback-server', () => OK);
-  handle('auth-logout-device', () => OK);
+  handle('auth-logout-device', () => services.billing.releaseDevice());
   // Licence (services/billing.js): free unless the owner requires one; a bought licence shows either way.
   handle('access-check', () => services.billing.access());
   handle('access-get-envelope', () => services.billing.access());
@@ -814,7 +819,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => afterAccountChange(await services.account.signOut()));
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); return afterAccountChange(await services.account.signOut()); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -902,7 +907,7 @@ function buildServices() {
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
-  services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, log: console });
+  services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
   services.apiBridge = createApiBridge({ billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),

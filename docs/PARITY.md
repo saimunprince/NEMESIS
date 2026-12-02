@@ -12,13 +12,13 @@ handler answers a fixed value · **HIDDEN** the control exists but is hidden · 
 | Email + password account (new; the original had Google only) | DONE — `electron/services/cloud-account.js`, card in the profile menu | — |
 | Google sign-in (browser, returns to the app) | BUILT — "Continue with Google" in the account card (local callback + PKCE); says so when Google is off | owner: switch on Google under Authentication → Providers (Google Cloud client ID + secret) and allow `http://127.0.0.1` under Redirect URLs |
 | Profile name / avatar from the account | STUB `auth-get-profile` | after Google sign-in |
-| Sign out of this device / free the device slot | STUB `auth-logout-device` | with the licence table (2) |
+| Sign out of this device / free the device slot | DONE — `auth-logout-device` and sign-out delete this PC's row in `licence_devices` | — |
 | One identity in the app (the page still shows `<user>@local`) | LOCAL | make the page's account view follow the signed-in account |
 
 ## 2. Licence, plans, billing, limits
 | Feature | State | To finish |
 |---|---|---|
-| Access check (approved, licence) | DONE — `electron/services/billing.js` reads `licences`; free for everyone unless `app_config.licence_required` is true. Device slots not counted yet | device slots |
+| Access check (approved, licence) | DONE — `electron/services/billing.js` reads `licences`; free for everyone unless `app_config.licence_required` is true. Each PC takes a slot in `licence_devices` (up to `licences.devices`, default 3); a 4th PC is locked only when a licence is required | — |
 | Plan catalogue (`plans.json`) | STUB `plan-menu` | a table or stored JSON |
 | Card checkout | not used (owner chose manual bKash/Nagad) | — |
 | Billing button, Subscription tab, "Billing history" labels | DONE — shown once payment is set up | — |
@@ -71,7 +71,7 @@ the swap helper shipped, real changelog / download addresses, and a signing cert
 ## 8. Not server-backed, still missing
 Visual Hub frame-navigation guard: DONE (`will-frame-navigate` → `electron/services/frame-guard.js`).
 
-Tutorial video file (tab hidden) · closing overlay · single-instance lock retry. DONE: hang guard ("not
+Tutorial video file (tab hidden). DONE: single-instance lock retry, hang guard ("not
 responding": wait / reload / quit), load retry, closing overlay.
 
 ## Decisions only the owner can make
