@@ -62,6 +62,10 @@ Safety jo yahan hai:
     andar ke sleep ko bhi — task ek-do second mein rukta hai, process zinda.
     Sirf asli hang par Electron process maarta hai (aur supervisor dobara uthata hai).
   - Overlay agent ke screenshots mein nazar nahi aata (WDA_EXCLUDEFROMCAPTURE).
+  - E1 (action_safety.py): an input action runs only if a fresh grab still
+    matches the planning screenshot (else re-plan); 3 screen-changing actions
+    in a row with no visible effect stop the task ("no progress"); stop is
+    checked before every pyautogui call, also inside drags and typed text.
 """
 
 from __future__ import annotations
@@ -111,6 +115,12 @@ import pyautogui  # noqa: E402
 from PIL import Image  # noqa: E402
 
 pyautogui.FAILSAFE = True
+
+# E-05: planner ke code ka AST allow-list (eval ki jagah). Overlay ke ulat ye
+# LAZMI hai — na mile to sidecar uthta hi nahi.
+import action_guard  # noqa: E402
+# E1: stale-screenshot check, state verify, stop inside multi-step actions.
+import action_safety  # noqa: E402
 
 # Overlay — Jarvis ka apna hissa. Na mile to agent normal chalta hai.
 try:
@@ -168,6 +178,8 @@ TESSERACT = _env("JARVIS_COMPUTER_TESSERACT")
 SCREENSHOT_MAX_DIM = 1920
 # Step ke baad itni der intezaar (UI ko settle hone do) — lab mein bhi 1.0 tha.
 POST_ACTION_WAIT_S = 1.0
+# E-05: itni dafa lagataar na-manzoor action aaye to task rok do.
+MAX_CONSECUTIVE_REFUSALS = 3
 # User ka mouse itne pixel hil jaye to "interrupted".
 USER_MOUSE_MOVE_PX = 60
 # Ek cloud call zyada se zyada itni der. OpenAI SDK ka default 10 MINUTE hai —
@@ -586,6 +598,11 @@ class ComputerAgent:
         from gui_agents.s3.agents.agent_s import AgentS3
         from gui_agents.s3.agents.grounding import OSWorldACI
 
+        # E-05: planner ka code ab eval nahi hota — har raasta (worker ka
+        # create_pyautogui_code aur formatter ka check) AST allow-list se
+        # guzarta hai. Patch na lag sake to agent banta hi nahi (fail-closed).
+        action_guard.install()
+
         # Quota/auth wali ghaltiyon par 60 second ka bekaar retry band karo.
         _install_billing_fastfail()
         # Stop par chalti hui cloud call kaati ja sake — engines banne se PEHLE.
@@ -643,6 +660,9 @@ class ComputerAgent:
         # bacha leta hai, aur ye namespace saaf bhi rehta hai: yahan sirf wohi
         # hai jo agent ko chahiye, poora module nahi.
         self._exec_ns: Dict[str, Any] = {"__builtins__": __builtins__, "pyautogui": pyautogui, "time": time}
+        # E1: screen access goes through these two (tests swap in fakes).
+        self._gui: Any = pyautogui
+        self._grab = pyautogui.screenshot
         log.info(
             "Agent tayyar: screen %dx%d, planner=%s, grounding=%s",
             self.screen_w, self.screen_h, PLANNER_MODEL, GROUNDING_MODEL,
@@ -683,8 +703,7 @@ class ComputerAgent:
         # fast = reflection band (har step par ek LLM call kam, ~30% tez).
         self.agent.enable_reflection = not t.fast
         self.agent.reset()  # naya Worker, saaf yaadash — har task self-contained
-        # Actions ke andar ka `time.sleep` is task ke stop ko dekhe.
-        self._exec_ns["_jarvis_sleep"] = _interruptible_sleep(t.stop)
+        self._prepare_exec(t)
 
         overlay = None
         started = time.time()
@@ -739,20 +758,60 @@ class ComputerAgent:
             "error_kind": error_kind,
         }
 
+    def _prepare_exec(self, t: Task) -> None:
+        """Per-task exec namespace: stop-aware pyautogui and time (E1).
+
+        The action code does `import pyautogui; import time` itself, so the
+        names are swapped at import time too (action_safety.exec_builtins).
+        Every pyautogui call then checks this task's stop first.
+        """
+        sleep = _interruptible_sleep(t.stop)
+        gui = action_safety.GuardedGui(self._gui, t.stop, TaskStopped)
+        tmod = action_safety.stoppable_time(sleep)
+        self._guarded_gui = gui
+        self._exec_ns = {
+            "__builtins__": action_safety.exec_builtins({"pyautogui": gui, "time": tmod}),
+            "pyautogui": gui,
+            "time": tmod,
+            # Actions ke andar ka `time.sleep` is task ke stop ko dekhe.
+            "_jarvis_sleep": sleep,
+        }
+
     def _loop(self, t: Task) -> str:
         obs: Dict[str, Any] = {}
         agent_mouse: Optional[tuple[int, int]] = None
+        refusals = 0
+        # E1: freshness of the planning screenshot and progress of actions.
+        freshness = action_safety.FreshnessGuard(self._grab)
+        progress = action_safety.ProgressTracker()
+        stale_in_a_row = 0
+        # (action name, screen just before it) of the last executed action.
+        pending: Optional[tuple] = None
+        gui = getattr(self, "_guarded_gui", None) or self._gui
 
         for step in range(1, t.max_steps + 1):
             if t.stop.is_set():
                 raise TaskStopped()
             # User ne mouse hilaya? (pichle action ke baad se)
             if agent_mouse is not None:
-                x, y = pyautogui.position()
+                x, y = self._gui.position()
                 if math.hypot(x - agent_mouse[0], y - agent_mouse[1]) > USER_MOUSE_MOVE_PX:
                     raise UserInterrupted()
 
-            shot = pyautogui.screenshot().resize((self.scaled_w, self.scaled_h), Image.LANCZOS)
+            raw = self._grab()
+            fp = action_safety.fingerprint(raw)
+            # E1 state verify: this screenshot is the "after" picture of the
+            # previous action.
+            screen_changed: Optional[bool] = None
+            if pending is not None:
+                screen_changed, no_progress = progress.record(pending[0], pending[1], fp)
+                pending = None
+                if no_progress:
+                    log.warning("Stopping task %s: %s", t.id, no_progress)
+                    raise RuntimeError(f"Stopped: {no_progress}.")
+            freshness.set_basis(fp)
+
+            shot = raw.resize((self.scaled_w, self.scaled_h), Image.LANCZOS)
             buf = io.BytesIO()
             shot.save(buf, format="PNG")
             obs["screenshot"] = buf.getvalue()
@@ -761,16 +820,71 @@ class ComputerAgent:
             action = (code[0] if code else "") or ""
             sections = _plan_sections(info.get("plan", ""))
             t.steps = step
+            # E-05: planner ka code allow-list se bahar tha? Worker us soorat
+            # mein khud `wait` laga deta hai; yahan hum use saaf report karte
+            # hain aur kuch bhi exec NAHI karte — step mehfooz tareeqe se fail.
+            plan_code = info.get("plan_code", "") or ""
+            refused = action_guard.check(plan_code)
+            name = ""
+            if not refused:
+                try:
+                    name = action_guard.parse_action(plan_code)[0]
+                except action_guard.ActionRefused:
+                    name = ""
+            marker = action.strip().upper()
+
+            # E1 stale check: an input action runs only if the screen still
+            # looks like the screenshot it was planned on.
+            stale: Optional[str] = None
+            before = None
+            if not refused and marker not in ("DONE", "FAIL") and name in action_safety.INPUT_ACTIONS:
+                if t.stop.is_set():
+                    raise TaskStopped()
+                stale, before = freshness.verify()
+
+            extra: Dict[str, Any] = {}
+            if refused:
+                extra["refused"] = _clip(refused, 200)
+            if stale:
+                extra["skipped"] = _clip(stale, 200)
+            if screen_changed is not None:
+                extra["prev_screen_changed"] = screen_changed
             emit.send(
                 "step",
                 id=t.id,
                 step=step,
                 max_steps=t.max_steps,
                 thought=_clip(sections.get("next action", ""), 200),
-                action=_clip(info.get("plan_code", "") or action, 160),
+                action=_clip(
+                    f"blocked unsafe action: {refused}" if refused
+                    else f"re-checking the screen: {stale}" if stale
+                    else (plan_code or action),
+                    160,
+                ),
+                **extra,
             )
+            if stale:
+                stale_in_a_row += 1
+                log.info("Stale screenshot, re-planning (%d in a row): %s", stale_in_a_row, stale)
+                if stale_in_a_row >= action_safety.MAX_STALE_REPLANS:
+                    raise RuntimeError(
+                        "Stopped: the screen kept changing before each action, so no action "
+                        "could be done safely."
+                    )
+                # Do not act; next loop takes a new screenshot and plans again.
+                continue
+            if refused:
+                refusals += 1
+                log.warning("Planner action refused (%d in a row): %s", refusals, refused)
+                if refusals >= MAX_CONSECUTIVE_REFUSALS:
+                    raise RuntimeError(
+                        f"Stopped: the agent kept proposing actions that are not allowed ({refused})."
+                    )
+                if t.stop.wait(POST_ACTION_WAIT_S):
+                    raise TaskStopped()
+                continue
+            refusals = 0
 
-            marker = action.strip().upper()
             if marker == "DONE":
                 return "done"
             if marker == "FAIL":
@@ -789,10 +903,26 @@ class ComputerAgent:
             # pyperclip block — apne hi bandhe hue naam kabhi kabhi nahi dekh
             # pata. Ek hi dict de dene se ye theek wohi mahol ban jata hai jo
             # module ke darje par hota hai.
-            exec(_SLEEP_RE.sub("_jarvis_sleep(", action), self._exec_ns)  # noqa: S102 — sirf ACI ka banaya hua code
+            #
+            # E-05: `action` planner ka code NAHI — wo action_guard ne parse
+            # karke ACI method ko seedha bulaya, aur ye us method ka banaya
+            # pyautogui code hai (sirf literal, qisam-jaanche arguments se).
+            #
+            # E1: pyautogui in this namespace is GuardedGui — a stop is seen
+            # between ANY two input calls (also inside a drag or typed text),
+            # and keys/buttons the action held down are released on the way out.
+            try:
+                exec(_SLEEP_RE.sub("_jarvis_sleep(", action), self._exec_ns)  # noqa: S102 — sirf ACI ka banaya hua code
+            except BaseException:
+                if isinstance(gui, action_safety.GuardedGui):
+                    gui.release_all()
+                raise
+            stale_in_a_row = 0
+            if name:
+                pending = (name, before)
             if t.stop.wait(POST_ACTION_WAIT_S):
                 raise TaskStopped()
-            agent_mouse = tuple(pyautogui.position())
+            agent_mouse = tuple(self._gui.position())
 
         return "max_steps"
 
