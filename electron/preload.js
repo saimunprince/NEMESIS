@@ -233,6 +233,8 @@ const INVOKE_CHANNELS = new Set([
     'cloud-account:sign-out',
     'cloud-account:sign-up',
     'app-config:get',
+    'language:get',
+    'language:set',
     'app-config:sync',
     'cloud-account:status',
     'phone-link:info',
@@ -478,6 +480,43 @@ contextBridge.exposeInMainWorld('electronAPI', {
         card.append(el('div', { className: 'jv-row' }, [google]), el('p', { textContent: 'or with email', style: 'margin:8px 0 6px;text-align:center' }), email, password, el('div', { className: 'jv-row' }, [signIn, signUp]), note);
     }
 
+    // Language switch: which language Jarvis answers in. Changing it starts a new conversation.
+    function languageCard() {
+        const box = el('div', { id: 'jv-lang-card' });
+        box.style.cssText = 'margin:10px 12px 0;padding:11px 12px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(8,20,28,.72);font:13px/1.4 Inter,"Segoe UI",sans-serif;color:#dbeafe;white-space:normal;text-align:left';
+        box.addEventListener('mousedown', (event) => event.stopPropagation());
+        box.addEventListener('click', (event) => event.stopPropagation());
+        box.appendChild(el('h4', { textContent: 'Language', style: 'margin:0 0 2px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc' }));
+        const hint = el('p', { style: 'margin:0 0 8px;color:rgba(219,234,254,.62);font-size:12px' });
+        const row = el('div', { style: 'display:flex;gap:6px' });
+        const options = [['auto', 'Auto'], ['en', 'English'], ['bn', 'বাংলা']];
+        const hints = { auto: 'English first; Bangla when you speak Bangla.', en: 'Always English.', bn: 'Always Bangla.' };
+        const buttons = {};
+        const show = (mode) => {
+            for (const [key, button] of Object.entries(buttons)) {
+                const on = key === mode;
+                button.style.background = on ? '#22d3ee' : 'rgba(255,255,255,.06)';
+                button.style.color = on ? '#04222b' : '#e0f2fe';
+                button.style.borderColor = on ? '#22d3ee' : 'rgba(255,255,255,.14)';
+            }
+            hint.textContent = hints[mode] || '';
+        };
+        for (const [mode, label] of options) {
+            const button = el('button', { textContent: label, type: 'button' });
+            button.style.cssText = 'flex:1;padding:7px 6px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:600 12.5px Inter,"Segoe UI",sans-serif;cursor:pointer';
+            button.addEventListener('click', async () => {
+                show(mode);
+                const result = await call('language:set', { mode });
+                if (result?.changed) hint.textContent = 'Saved — starting a new conversation…';
+            });
+            buttons[mode] = button;
+            row.appendChild(button);
+        }
+        box.append(hint, row);
+        call('language:get').then((state) => show(state?.mode || 'auto'));
+        return box;
+    }
+
     // The menu is the smallest box that holds both of these labels.
     function findMenu() {
         const label = [...document.querySelectorAll('div,span,h3,h4,p')].find((node) => node.children.length <= 1 && /^\s*identity details\s*$/i.test(node.textContent || ''));
@@ -499,6 +538,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         const floating = !menu && findLockScreen();
         if (floating) menu = floating;
         if (!menu) { const stray = document.getElementById(CARD_ID); if (stray && stray.dataset.floating) stray.remove(); return; }
+        if (!floating && !menu.querySelector('#jv-lang-card')) menu.appendChild(languageCard());
         if (menu.querySelector('#' + CARD_ID)) return;
         if (floating) {
             // On the payment screen: just above "How do you want to pay?", only while signed out.

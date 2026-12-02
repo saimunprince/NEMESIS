@@ -332,10 +332,12 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
     this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
+    // The app's Language switch (main.js): auto | en | bn — the engine turns it into one prompt line.
+    this._language = typeof getLanguage === 'function' ? getLanguage : () => 'auto';
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -688,6 +690,7 @@ class VoiceBetaManager {
         character: this._characterPayload(character),
         screen: { aim: cloudAim },
         stay_quiet: config.stayQuiet,
+        language: this._language(),
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
@@ -714,6 +717,7 @@ class VoiceBetaManager {
       screen: { aim },
       // User ki "Stay quiet" setting — engine (config.py `uses_floor`) sirf `true` par chalu karta hai.
       stay_quiet: config.stayQuiet,
+      language: this._language(),
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.

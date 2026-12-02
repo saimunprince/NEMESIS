@@ -352,6 +352,9 @@ class AppConfig:
     # Push-to-talk ki baari clip ki shakl mein likhi jaye (clip_ears.py) — app tab bhejti
     # hai jab raasta mojood ho (Cloud: gateway ne bataya; apni key: Gemini key hai).
     clip: bool = False
+    # Which language Jarvis answers in (the app's Language switch): auto = English, and Bangla
+    # while the user speaks Bangla; en = always English; bn = always Bangla.
+    language: str = "auto"
 
 
 @dataclass
@@ -382,6 +385,7 @@ class Settings:
     skills: Skills = field(default_factory=Skills)
     # Push-to-talk (AppConfig.listen): baari app ke ishare par (pipeline.build_user_params).
     listen: str = "conversation"
+    language: str = "auto"
     # App ne clip kaan maange (AppConfig.clip) — asal faisla `clip_ears` mein.
     clip: bool = False
 
@@ -740,6 +744,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         listen="ptt" if payload.get("listen") == "ptt" else "conversation",
         # Sirf saaf `true` par — purani app (field nahi) Live kaan par.
         clip=payload.get("clip") is True,
+        language=payload.get("language") if payload.get("language") in LANGUAGE_RULES else "auto",
     )
 
 
@@ -755,6 +760,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.skills = app.skills
     settings.listen = app.listen
     settings.clip = app.clip
+    settings.language = app.language
     return _with_life(settings)
 
 
@@ -821,6 +827,16 @@ def missing_keys(settings: Settings) -> list[str]:
 
 
 # ── Prompt ───────────────────────────────────────────────────────────────────
+
+# The app's Language switch (AppConfig.language) → one line in the prompt.
+LANGUAGE_RULES = {
+    "auto": (
+        "Speak English by default, from your very first line. When they speak Bangla to you, answer in Bangla; "
+        "when they go back to English, so do you."
+    ),
+    "en": "Always answer in English, even when they speak Bangla to you.",
+    "bn": "Always answer in Bangla, even when they speak English to you; keep only names and technical words in English.",
+}
 
 _SCRIPT_RULES = {
     "bengali": (
@@ -903,6 +919,7 @@ def system_prompt(settings: Settings) -> str:
         .replace("{{NAME}}", settings.character.name or "Jarvis")
         .replace("{{CHARACTER}}", settings.character.prompt)
         .replace("{{SCRIPT_RULE}}", _SCRIPT_RULES[voice.script].format(example=script_example))
+        .replace("{{LANGUAGE_RULE}}", LANGUAGE_RULES.get(getattr(settings, "language", "auto"), LANGUAGE_RULES["auto"]))
         .replace("\n{{GENDER_RULE}}", f"\n- {gender['rule']}" if gender["rule"] else "")
         .replace("{{NATURAL_VOICE}}", f" — {extras['natural_voice']} —" if extras["natural_voice"] else "")
         .replace("\n\n{{PERFORM_EXAMPLES}}", f"\n\n{extras['examples']}" if extras["examples"] else "")

@@ -200,6 +200,20 @@ function saveKey(file, field, value) {
 
 const authFile = () => settingsFile('auth.json');
 function readAuth() { return keyStore.readObject(authFile()); }
+
+// ─── Language switch: which language Jarvis answers in ──────────────────────────────────────
+// auto = English, and Bangla while the user speaks Bangla · en = always English · bn = always Bangla.
+const LANGUAGES = ['auto', 'en', 'bn'];
+const LANGUAGE_RULES = {
+  auto: 'LANGUAGE: Speak English by default, from your very first line. When the user speaks Bangla to you, answer in Bangla; when they go back to English, so do you. Never Hindi or Urdu.',
+  en: 'LANGUAGE: Always answer in English, even when the user speaks Bangla to you. Never Hindi or Urdu.',
+  bn: 'LANGUAGE: Always answer in Bangla, even when the user speaks English to you; keep only names and technical words in English. Never Hindi or Urdu.',
+};
+const languageFile = () => path.join(USER_DATA, 'language.json');
+function readLanguage() {
+  try { const mode = JSON.parse(fs.readFileSync(languageFile(), 'utf8')).mode; if (LANGUAGES.includes(mode)) return mode; } catch { /* default */ }
+  return 'auto';
+}
 function writeAuth(obj) { keyStore.writeObject(authFile(), obj); return obj; }
 function localAccount() {
   const cur = readAuth();
@@ -832,7 +846,21 @@ function registerMainHandlers() {
   handle('support-contact', () => { const s = services.appConfig.support(); return { success: true, support: { email: s.email || null, whatsapp: s.whatsapp } }; });
   handle('app-config:get', () => services.appConfig.forPage());
   // The page's code reads a few of these values while it loads, before any invoke can answer.
-  ipcMain.on('app-config:sync', (event) => { try { event.returnValue = services.appConfig.forPage(); } catch { event.returnValue = {}; } });
+  ipcMain.on('app-config:sync', (event) => {
+    try { const language = readLanguage(); event.returnValue = { ...services.appConfig.forPage(), language, languageRule: LANGUAGE_RULES[language] }; } catch { event.returnValue = {}; }
+  });
+  handle('language:get', () => ({ mode: readLanguage() }));
+  // A new language starts a new conversation: the page reloads so the Classic voice and the
+  // engine both pick it up from the next session.
+  handle('language:set', (arg) => {
+    const mode = typeof arg === 'object' ? arg?.mode : arg;
+    if (!LANGUAGES.includes(mode)) return { success: false, error: 'unknown language' };
+    if (mode === readLanguage()) return { success: true, mode, changed: false };
+    try { fs.writeFileSync(languageFile(), JSON.stringify({ mode })); } catch (err) { return { success: false, error: err?.message || 'not saved' }; }
+    try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
+    setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* gone */ } }, 500);
+    return { success: true, mode, changed: true };
+  });
 
   // MCP (not in this build) and the legacy dashboard call
   const MCP = { success: false, error: 'MCP_UNAVAILABLE', message: 'MCP connectors are not available in this build.' };
@@ -932,6 +960,7 @@ function buildServices() {
     getCloudState: () => ({ signedIn: false, active: false }),
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
     // Each finished piece of work (counts and kind only, never what was said) goes to `events`.
+    getLanguage: readLanguage,
     recordRun: (run) => {
       const keep = {};
       for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];

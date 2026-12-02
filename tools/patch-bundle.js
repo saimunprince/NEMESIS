@@ -121,6 +121,9 @@ const CODE = [
   { name: 'billing label 15', find: "s\",\"exploreLabel\",\"flex-none\",\"flex items-baseline gap-2 pr-1\",\"awarenessLabel\",\"Usage\",\"clientWidth\",\"paddingLeft\",\"linear-gradient(90deg, rgb(var(--j-cyan-rgb)/0.035", replace: "s\",\"exploreLabel\",\"flex-none\",\"flex items-baseline gap-2 pr-1\",\"awarenessLabel\",\"Your plan, usage and billing\",\"clientWidth\",\"paddingLeft\",\"linear-gradient(90deg, rgb(var(--j-cyan-rgb)/0.035", done: "s\",\"exploreLabel\",\"flex-none\",\"flex items-baseline gap-2 pr-1\",\"awarenessLabel\",\"Your plan, usage and billing\",\"clientWidth\",\"paddingLeft\",\"linear-gradient(90deg, rgb(var(--j-cyan-rgb)/0.035" },
   { name: 'billing label 16', find: "\"Jarvis\",\"#ff6611\"", replace: "\"Jarvis App · Lifetime\",\"#ff6611\"", done: "\"Jarvis App · Lifetime\",\"#ff6611\"" },
   { name: 'billing label 17', find: "\"Usage\",\"no_subscription\"", replace: "\"Your plan, usage and billing.\",\"no_subscription\"", done: "\"Your plan, usage and billing.\",\"no_subscription\"" },
+  // The Language switch reaches the Classic voice: its rule leads the Live instruction.
+  { name: 'classic voice follows the Language switch',
+    find: 'systemInstruction:qse(Le,{', replace: 'systemInstruction:(globalThis.jarvisConfig&&globalThis.jarvisConfig.languageRule?globalThis.jarvisConfig.languageRule+" | ":"")+qse(Le,{/*jv:lang*/', done: '/*jv:lang*/' },
   // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
   { name: 'Your world never loads forever',
     find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },
