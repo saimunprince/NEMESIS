@@ -1,0 +1,24 @@
+/* Jarvis UI polish — loaded after the app's own stylesheet (see index.html).
+   Only colours, sizes and spacing; no layout is moved. Delete the <link> in index.html to switch it all off.
+   No !important on the text utilities: hover/active variants are more specific and must keep winning. */
+
+/* 1. Small grey text was too faint and too small to read */
+.text-white\/30 { color: rgba(255, 255, 255, .5); }
+.text-white\/35 { color: rgba(255, 255, 255, .56); }
+.text-white\/40 { color: rgba(255, 255, 255, .62); }
+.text-white\/45 { color: rgba(255, 255, 255, .66); }
+.text-white\/50 { color: rgba(255, 255, 255, .7); }
+.text-white\/55 { color: rgba(255, 255, 255, .74); }
+.text-\[11px\] { font-size: 12px; }
+.text-\[11\.5px\] { font-size: 12.5px; }
+.text-\[12px\] { font-size: 13px; }
+.text-\[12\.5px\] { font-size: 13.5px; }
+
+/* Visual Hub: status, ideas list */
+.vhub-title-status { color: rgba(255, 255, 255, .64); font-size: 13px; }
+.vhub-standby-idea { color: rgba(230, 242, 248, .9); }
+.vhub-standby-no { font-size: 12px; }
+.pmt-label { font-size: 13px; }
+
+/* 2. Headings: the mono font now has its real bold (index.html), so it needs a little less tracking */
+.font-mono.font-bold { font-weight: 700; -webkit-font-smoothing: antialiased; }

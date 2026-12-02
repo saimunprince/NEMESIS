@@ -104908,7 +104908,7 @@ const Xne = "`",
       i0 = h ? h["snapshot"]["micMuted"] : i,
       R0 = h ? h["toggleMic"] : o,
       s0 = h ? h["busy"] : Z,
-      Le = h ? fe(ce?.["text"] || "Waking " + ie) : x === W0["ERROR"] ? "Reconnecting…" : "Calibrating…",
+      Le = h ? fe(ce?.["text"] || "Waking " + ie) : x === W0["ERROR"] ? "Reconnecting…" : "Getting ready…",
       Ke = h ? () => h.press(() => b?.()) : a;
     let m0;
     return Xe && G ? m0 = l.jsxs("div", {

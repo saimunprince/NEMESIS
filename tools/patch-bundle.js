@@ -173,6 +173,9 @@ const HID = '"\u2063\u2063"';
 const LIFT = (n) => '"\u2063\u2063' + '\u2064'.repeat(n) + '"'; // hide the n-th ancestor (a whole card)
 const KEYS = 'Add your API key in Settings.';
 const S = [
+  // UI polish: the fourth main button, and the status while the voice lane is not known yet
+  [/"Setting","visible"/g, '"Settings","visible"'],
+  [/"Calibrating…"/g, '"Getting ready…"'],
   // people, accounts, numbers
   [/Pakistan(\\xa0| | )time/g, 'local time'],
   [/\/\.netlify\/functions\//g, '/api/'],
