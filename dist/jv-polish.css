@@ -31,7 +31,7 @@
 #jv-ideas button:active { transform: scale(.97); }
 
 /* 4. Your World: open to-dos in the empty part of the panel */
-#jv-todo { position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(0, 229, 255, .14); background: rgba(255, 255, 255, .025);
+#jv-todo { position: absolute; left: 16px; right: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(0, 229, 255, .14); background: rgba(255, 255, 255, .025);
   font: 13.5px/1.4 Inter, "Segoe UI", system-ui, sans-serif; color: rgba(230, 242, 248, .9); pointer-events: none; }
 #jv-todo h4 { margin: 0 0 8px; font: 700 11.5px "JetBrains Mono", Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: rgba(0, 229, 255, .85); }
 #jv-todo p { display: flex; align-items: baseline; gap: 9px; margin: 0; padding: 5px 0; }
@@ -42,3 +42,7 @@
 #jv-todo small.late { color: #fda4af; }
 #jv-todo p.none { color: rgba(255, 255, 255, .55); }
 
+
+/* The empty chat was dimmed as a whole (40%), which made the chips unreadable: dim its parts instead */
+[data-tour="right-panel"] .opacity-40:has(> #jv-ideas) { opacity: 1; }
+[data-tour="right-panel"] .opacity-40:has(> #jv-ideas) > :not(#jv-ideas) { opacity: .6; }

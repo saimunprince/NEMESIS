@@ -82,17 +82,20 @@
           : [el('p', { className: 'none', textContent: 'Nothing to do. Tell Jarvis to add one.' })]),
       );
     }
-    // Only where the panel is empty: hide when the panel's own content reaches down to the card.
+    // Right under the panel's own content, and only when it fits there.
     card.style.visibility = 'hidden';
     card.style.display = '';
-    const top = card.getBoundingClientRect().top;
+    const frame = panel.getBoundingClientRect();
     let lowest = 0;
     for (const node of panel.querySelectorAll('p, h2, h3, span, button, canvas, img, [class*="rounded"]')) {
       if (card.contains(node) || !visible(node)) continue;
       const box = node.getBoundingClientRect();
-      if (box.height > 0 && box.height < panel.clientHeight * 0.9 && box.bottom > lowest) lowest = box.bottom;
+      if (box.height > 0 && box.height < frame.height * 0.9 && box.bottom > lowest) lowest = box.bottom;
     }
-    if (lowest > top - 14) card.style.display = 'none';
+    const scale = frame.width / (panel.offsetWidth || frame.width) || 1; // the app may be zoomed by a transform
+    const top = (lowest - frame.top) / scale + 22;
+    if (top + card.offsetHeight > panel.clientHeight - 14) card.style.display = 'none';
+    else card.style.top = `${Math.round(top)}px`;
     card.style.visibility = '';
   }
 
