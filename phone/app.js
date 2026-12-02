@@ -141,6 +141,22 @@ $('mute').addEventListener('click', () => {
   $('mute').querySelector('em').textContent = track.enabled ? 'Mute' : 'Muted';
 });
 
+/** STUN, plus a TURN relay when config.json has "turnUrl" (a Metered credentials link), so calls work on mobile data. */
+async function relayServers() {
+  const stun = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  if (Array.isArray(config.iceServers) && config.iceServers.length) return config.iceServers;
+  if (!config.turnUrl) return stun;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const list = await (await fetch(config.turnUrl, { cache: 'no-store', signal: controller.signal })).json();
+    clearTimeout(timer);
+    return Array.isArray(list) && list.length ? [...stun, ...list] : stun;
+  } catch {
+    return stun; // no relay: same-WiFi calls still work
+  }
+}
+
 async function startCall() {
   const note = $('home-note');
   if (!currentPc()) return;
@@ -151,7 +167,7 @@ async function startCall() {
   } catch {
     return say(note, 'Allow the microphone for this page, then tap again.');
   }
-  const iceServers = Array.isArray(config.iceServers) && config.iceServers.length ? config.iceServers : [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const iceServers = await relayServers();
   const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
   call = { id: crypto.randomUUID(), pc, stream, photo: null, outgoing: [], flush: 0 };
   stream.getTracks().forEach((track) => pc.addTrack(track, stream));
