@@ -1,0 +1,31 @@
+# Changelog
+
+## Unreleased (work of 2 December 2026, not committed yet)
+
+### New
+- **Local AI brain (Ollama)** as the main brain or as a fallback; automatic switch to the next configured brain when one fails (rate limit, unreachable).
+- **Background tasks** with a plan, steps, evidence, priority, deadline, pause/resume, "needs your answer", safe recovery after a crash, and specialised agents (research, planning, memory, read-only coding, security review). **Task panel** in the app (pill at the bottom left) and a task card on the phone.
+- **Jarvis status panel** (profile menu): AI providers and usage, background processes, notifications and quiet hours, linked phones (with Remove), and the security log.
+- **Deep research**: your own links and local files (including PDFs, via pypdf) as sources, cited comparison tables, and a history the brain can search ("past research").
+- **Notification centre** with quiet hours, PC health alerts, reminders that fire without a voice session.
+- **Undo** for file changes made by the brain; optional **approval** before irreversible actions; **clipboard quick actions** (opt-in).
+- **Memory**: where each memory came from, guesses marked "(maybe)", duplicates merged, contradictions kept with the older one marked, export and import.
+- **Skills**: version, permissions and requirements in the skill file; saving asks first and says which new permissions a skill gets.
+- Premium start-up animation; UI polish (chips, to-do card, avatar glow).
+
+### Security
+- Fixed: navigation guard bypass, IPC accepted from any frame, `dist-src` served through `%2e%2e`, open CSP (no remote script, no eval now), commands from the page run without any check (now a deny list in main), skills saved silently, phone page on every network interface, open feedback bridge, plaintext key fallback, keys in logs, planner code `eval`, shell tricks that slipped past the brain's policy (93 cases), secrets readable through the shell, local-network fetches from tasks and research.
+- New `security.log` with refused calls, blocked pages, blocked commands and approvals.
+- The voice engine restarts itself after a crash (with limits); the computer sidecar stops after a crash loop.
+
+### Changed (stricter than before)
+- One-line download-and-run, `cp .env.example .env`, creating scheduled tasks or services from a command are refused.
+- Visual Hub reads files outside your user folder only if the folder is imported.
+- The phone page is served only on the PC's private LAN address (not Tailscale).
+- A memory file from a newer app version is not opened until the app is updated.
+- Undo history is cleared when the engine restarts.
+
+### Fixed
+- The first request to the engine right after start-up could fail ("fetch failed").
+- Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.
+- Python tests wrote usage lines into the real Documents folder.

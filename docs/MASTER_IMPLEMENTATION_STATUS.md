@@ -1,0 +1,127 @@
+# Master Implementation Status
+
+Resumable plan for the "Master autonomous engineering" brief (received 2 December 2026). At the start of any session: read this file, check `git status` and the worktrees under `.claude/worktrees/`, then continue from **Next task**.
+
+Status labels: NOT_STARTED · IN_PROGRESS · IMPLEMENTED · TESTED · VERIFIED · BLOCKED · NOT_VERIFIED.
+IMPLEMENTED ≠ TESTED ≠ VERIFIED.
+
+## Standing constraints (from the owner and the codebase)
+
+1. **No commit / push / publish without the owner's approval.** Work stays uncommitted until he says so.
+2. **The renderer has no source.** `dist/assets/index-*.js` is a prebuilt, obfuscated bundle. New screens cannot be written in React; they are drawn by the app itself (`electron/preload.js`, `dist/jv-polish.js/.css`) or by small patches in `tools/patch-bundle.js`. Every "UI" item below is planned that way.
+3. **No code from the four reference repositories** (CC BY-NC or no licence). Ideas only.
+4. **Confirmations:** the owner decided (3 Nov 2026) that clear commands run without asking; the hard-deny list stays. The brief asks for risk-based approval → built as a setting. **Open decision for the owner:** default ON or OFF for irreversible actions (currently planned OFF).
+5. Shelved by the owner, do not start: payment, community channel, auto-update, support contact, Jarvis Cloud.
+6. Hardware features (microphone, camera, Face Lock, gestures, real phones) are never marked VERIFIED without a real device test.
+
+## Wave A — in progress now (10 packages, one agent each, separate worktrees)
+
+| Pkg | What | Brief phase | Status |
+|---|---|---|---|
+| W1 | Ollama/local brain + cross-provider fallback | 5 | TESTED (19 + 6 tests, incl. real CLI against fake 429/unreachable servers); integrated; VERIFIED live against the owner's Ollama (model list in the running app; a full agent turn on hunter-fast answered in 2.9 s). No settings screen yet (selected through voice-beta:save-config) |
+| W2 | Notification centre, quiet hours, hardware monitor | 10 | TESTED (21 unit tests); integrated; app boots, IPC answers; alerts NOT_VERIFIED live |
+| W3 | Deep research with code-verified citations, guarded fetch | 8 | TESTED (27 tests incl. real page fetch); integrated; live model run NOT_VERIFIED |
+| W4 | Background tasks with checkpoint/resume, Markdown agents | 2, 3 | TESTED (29 tests); integrated; engine boots with it; live SDK task NOT_VERIFIED |
+| W5 | Undo for the brain's file changes | 1, 6 | TESTED (23 tests + hook run); integrated; live session NOT_VERIFIED |
+| W6 | Reminders fire without a voice session (cron watcher) | 10 | TESTED (17 tests); integrated; real reminder NOT_VERIFIED |
+| W7 | Capability self-awareness | 9 | TESTED (12 tests); integrated |
+| W8 | First automated test suites (Node + Python) | 13 | TESTED: `pnpm test` 128 pass · `pnpm run test:py` 205 pass. Fixed a real bug: secret-path rule missed forward-slash paths (`~/.ssh/id_rsa`) |
+| W9 | Optional approval for irreversible actions | 1 | TESTED (25 + 6 tests); integrated; switch visible in the profile menu (Off); banner NOT_VERIFIED live |
+| W10 | Clipboard quick actions (opt-in) | 6, 12 | TESTED (19 tests); integrated; switch visible (Off); panel NOT_VERIFIED live |
+
+Integration (2 Dec 2026): all nine merged into the main tree by patch, conflicts in `electron/main.js`, `electron/preload.js`, `agent.py`, `pipeline.py` resolved by hand (both sides kept; the two preload blocks verified byte-identical to their worktrees). Checks after merge (incl. W1): Node 134/134, Python 224/224, `check-ipc` 280/280 handled, smoke boot clean (engine ready, new IPC answers). One regression found in the smoke screenshot and fixed: the Your World to-do card overlapped visible loading boxes.
+
+Open decision for the owner: reading `.env` through a shell command (`Get-Content .env`) is still allowed; only the Read tool is blocked.
+
+**Integration steps when they report:** review each diff → copy into the main tree one package at a time (shared files `main.js`, `preload.js`, `agent.py`, `config.py` merged by hand) → `node --test tests/node/` + Python tests + `pnpm ipc:check` + smoke boot after each → update this table.
+
+## Wave B — progress log (2 Dec 2026)
+
+Audits written: `docs/ARCHITECTURE_MAP.md`, `docs/SECURITY_REVIEW_ELECTRON.md` (31 findings), `docs/SECURITY_REVIEW_ENGINE.md` (24 findings).
+
+Fixed by me, tested, verified in the running app:
+- **Electron E-01 (Critical)** navigation guard bypass `http://127.0.0.1:port@evil.com` → exact-origin check (`electron/services/url-guard.js`) + `will-redirect` guard. 4 tests; live: the navigation is blocked and the window stays on the app; microphone permission still works.
+- **Electron E-02 (Critical)** no sender check on IPC → every `ipcMain.handle`/`ipcMain.on` registration is wrapped once in `main.js`: served only to the top frame of the app's own origin. Live: all normal IPC works, nothing refused.
+- **Electron E-19/E-20** static server and `jarvis-media://` prefix check served the sibling `dist-src/` → `electron/services/path-guard.js`. 5 tests; live: `/%2e%2e/dist-src/...` → 403, normal page → 200.
+- **Engine E-12 / map issue 4** background-task WebFetch judged names without DNS → resolves and requires every address public. 5 tests.
+
+Done by 5 agents (disjoint files), all TESTED:
+- S1 safety.py: one command normaliser (escapes, concatenation, env/HOME expansion, \?\ and admin-share paths, 8.3 names, ADS); all 93 verified bypass strings from the review now denied; secrets (.env, app key files, browser logins, .ssh, credential stores, env dumps) blocked for file tools and shell alike; core/system/app folders protected by "inside" checks; E-14 additions on the hard-deny list; 50 everyday commands asserted still allowed.
+- S2 engine: engine token removed from the environment before any child starts; `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` verified against the real CLI (tool shells no longer see provider keys or the token); untrusted-content rule in all brain prompts + wrapped search/clipboard results; loguru diagnose off and key fields hidden from reprs; signed undo records (trade-off: undo history resets when the engine restarts); 2 MB body cap; fetch deadline + NAT64/6to4; research delimiter nonce; soul memory_dir pinned.
+- S3 computer sidecar: planner code is never eval'd; an AST allow-list dispatches only the 13 real agent actions with type-checked literal arguments.
+- S4 system IPC: path policy (UNC/device/ADS/8.3/traversal), write roots = user folders, secret files never readable, safe `system-open`, public-https-only `http-fetch` with redirect re-checks and caps, literal file search, process-kill policy. Note: Visual Hub can no longer read files outside the user profile unless the folder is imported.
+- S5: no cmd.exe string in "open app"; key store fail-closed (no plaintext writes, no overwrite on unreadable file); feedback bridge checks Host/Origin; one log redactor (`log-redact.js`, wired in main.js); WhatsApp text no longer logged; local-data matcher linear + prototype keys stripped.
+
+Verification after all of Wave B (2 Dec 2026): Node 193/193 · Python 271/271 · computer sidecar 17/17 · IPC 280/280 · smoke boot clean · a real work task through the engine on the owner's Ollama (`hunter-fast`) completed after the hardening (answer text not inspected).
+
+Second round (2 Dec 2026, 7 agents + lead):
+- **E-03 CSP** (lead): `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, no remote scripts, no eval. `'unsafe-inline'` stays because Visual Hub pages are model-written HTML in a sandboxed srcdoc iframe that inherits the policy. VERIFIED in the running app: eval and `new Function` blocked, remote script blocked, `<object>` blocked, WebAssembly compiles, a srcdoc page's inline script runs, no violations from the app's own content.
+- **Bridge regression found and fixed** (lead): the S5 Host/Origin check refused the page's own `interview`/feedback calls (the jarvis.local redirect drops Referer). Main now adds a per-launch `X-Jarvis-Bridge` token only to requests made inside the app. VERIFIED: the feedback POST reaches the bridge.
+- **E-08** `system-exec-command` checked in main by `electron/services/command-policy.js` (port of safety.py: normaliser + hard-deny + secret reads + core-folder deletes + persistence). Everyday commands run without a dialog. TESTED (186 cases).
+- **E-18** native confirm dialog before `skills-save` (skipped when nothing changed). TESTED; dialog NOT_VERIFIED live.
+- **E-25** phone page binds only the private LAN address and stops on sign-out and quit. TESTED incl. a real bind.
+- **B6** `electron/services/supervisor.js`: voice engine restarts with backoff after an unexpected exit (gives up after 5 crashes in 2 min, never after a user stop or a config error); computer sidecar gets a crash-loop limit. `sidecars:status` IPC. TESTED (fake engine); live crash NOT_VERIFIED.
+- **B7** `security.log` (`electron/services/security-log.js`, redacted, rotated): refused IPC, blocked navigation, engine tool denials (`jarvis_voice/audit.py`) and approvals. `security:recent` IPC. TESTED.
+- **B8/D1/D2/D4** memory: schema v2 with backup before migrating, refusal of a newer file, provenance (`source`, confidence; guesses shown as "(maybe)"), near-duplicate and contradiction handling (nothing deleted), versioned export/import (`memory:import`). TESTED (27, plus a real better-sqlite3 run under Electron's Node).
+- **D5** provider health (circuit breaker), usage log (`Jarvis Data/usage/usage-YYYY-MM.jsonl`, no prompt text) and `route()` by task type. Wired into agent.py for both lanes. VERIFIED: a real work turn on the owner's Ollama was recorded. `route()` itself has no caller yet.
+- **Wave C (C1–C6)**: task lifecycle with an enforced transition table, plan/steps/evidence, priority, deadline, pause/resume, needs-input + answer, no blind re-run of irreversible steps after a crash, 4 new specialised agents with enforced tool lists, round/tool/time/concurrency caps, no recursive delegation. `/tasks/command` in the engine, `voice-beta:tasks` IPC, app-drawn **Task panel** (pill bottom-left). VERIFIED in the running app with tasks on disk: list, panel, cancel round trip, bad command refused. A real SDK task run NOT_VERIFIED.
+- Fixed on the way: Python tests wrote usage lines into the real `Documents/Jarvis Data` (tests now use a temp data folder; the leaked lines were removed).
+
+Verification after round 2: Node 279/279 · Python 344/344 · computer 17/17 · IPC 284/284 · smoke boot clean · real work turn on Ollama completed and logged. One smoke run got `engine_unreachable` on the first work call right after the engine became ready; the next run did not. Not reproduced yet.
+
+Still open: E-10 tokens to renderer (Classic lane needs the Gemini key), E-09/E-28 Electron upgrade + fuses (needs a full regression pass), taint gate (owner decision), Wave E–G.
+
+## Round 3 (2 Dec 2026): Waves E, F, G
+
+- **E1 screen control** (`jarvis-computer/action_safety.py`, runner.py): an action is skipped if the screen changed since it was planned (re-plan; stop after 3); stop after 3 actions that changed nothing; stop is checked between every low-level input (typed text in chunks, drags in segments) and held keys/buttons are released. TESTED (35 new, real `_loop` with fakes); live NOT_VERIFIED.
+- **E2 browser automation, E3 offline voice**: BLOCKED (need new dependencies / model downloads; owner decision).
+- **E4 research**: links and local files (Documents/Desktop/Downloads, secret rules from safety.py) as sources, cited comparison tables with reference checks, history + `past_research` tool (wired in agent.py). PDF: pypdf 7.2.0 added to the engine runtime (owner approved); text extraction checked on a real PDF. TESTED; live NOT_VERIFIED.
+- **D5 routing**: background tasks pick their brain with `route()`, keep the user's brain first (Ollama as fallback), fail over on quota/unreachable, record usage and health. TESTED; live NOT_VERIFIED.
+- **F1 skill manifest**: version / permissions / requires parsed and validated; the save dialog names new permissions. Engine-side per-skill enforcement not built (SDK does not say which skill is active). TESTED.
+- **F2 phone**: device list + Remove (`phone:devices`, `phone:revoke`), phone signs itself out after 30 days or a rejected token, "Working on" task card fed by a Supabase broadcast. `supabase/push-devices.sql` written, NOT applied; phone page NOT redeployed. TESTED; live NOT_VERIFIED.
+- **F3 Jarvis status panel** (profile menu): AI providers, usage (engine `/usage`), background processes, quiet hours, phones, recent notifications, security log. VERIFIED in the running app (screenshots; a blocked navigation shows in the log).
+- **Engine start-up race fixed**: the engine socket now listens before "ready" (the first request could fail with "fetch failed").
+- **G**: `docs/TESTING_STRATEGY.md`, `docs/PRODUCTION_READINESS.md`, `docs/CHANGELOG.md`. Installer built and the packaged app smoke-tested.
+
+Verification after round 3: Node 314/314 · Python 389/389 (1 skipped) · computer 52/52 · IPC 288/288 · dev smoke clean · packaged smoke clean · real work turn on Ollama completed.
+
+## Wave B — foundation and security (brief phases 0, 1, 13)
+
+| # | Task | Notes | Status |
+|---|---|---|---|
+| B1 | `docs/MASTER_SYSTEM_AUDIT.md`, `ARCHITECTURE_MAP.md`, `SECURITY_REVIEW.md` | full audit of main/preload/IPC/Python runtimes/DB/key storage/packaging | NOT_STARTED |
+| B2 | IPC input validation sweep | every handler in `electron/main.js` + `electron/main/ipc/*`: type/length/path checks; tests per channel group | NOT_STARTED |
+| B3 | Path-traversal and command-injection tests | `system-fs-op`, `read-file-content`, `system-exec-command`, skills, file-memory | NOT_STARTED |
+| B4 | Key storage fail-closed check | confirm `key-store.js` refuses plain text when DPAPI is unavailable; test | NOT_STARTED |
+| B5 | Structured log + secret scrubbing | one logger, correlation id per task/turn, test that keys never reach logs | NOT_STARTED |
+| B6 | Sidecar supervision | voice / computer / wake runtimes: health, restart with backoff, status surfaced | NOT_STARTED |
+| B7 | Security audit trail | append-only `security.log` (denied tools, approvals, sign-ins) | NOT_STARTED |
+| B8 | DB migrations check | memory SQLite schema versions, backup/restore test | NOT_STARTED |
+
+## Wave C — task engine and agents (phases 2, 3) — TESTED, panel VERIFIED (see round 2 above)
+
+Builds on W4. C1 task lifecycle states + plan/steps/evidence in the store · C2 pause/resume/priority/deadline · C3 no-blind-repeat rule for irreversible steps on recovery (step marked "started" is verified, not re-run) · C4 specialised agent definitions (research, coding-read-only, planning, memory, security-review) with per-agent tool allowlists · C5 guards: round/tool/delegation caps, no recursive delegation · C6 app-drawn Task panel (list, status, stop, steer). Status: NOT_STARTED.
+
+## Wave D — memory and model router (phases 4, 5)
+
+D1 provenance + confidence on memories (guesses never stored as facts) · D2 duplicate / contradiction check on write · D3 optional embeddings through local Ollama (hybrid with FTS5) · D4 export/import + restore test · D5 provider health, latency and usage log; routing by task type; usage panel. Status: NOT_STARTED.
+
+## Wave E — automation, voice, research extras (phases 6, 7, 8)
+
+E1 stale-screenshot and state-verify checks in screen control; emergency stop test · E2 browser automation (needs a new dependency — decide then) · E3 offline STT/TTS fallback and offline wake word (large; needs model downloads) · E4 research: PDF/doc sources, comparison tables, history. Hardware items stay NOT_VERIFIED until tested on devices. Status: NOT_STARTED.
+
+## Wave F — skills, phone, desktop experience (phases 9, 11, 12)
+
+F1 skill manifest: version, permissions, compatibility · F2 phone: device list + revoke, session expiry, task status on the phone · F3 app-drawn panels: tasks, notifications/quiet hours, security & permissions, diagnostics. Status: NOT_STARTED.
+
+## Wave G — release gates (phase 19)
+
+Tests green · `pnpm dist` builds · installer smoke start · migrations/backup · permission tests · task recovery · model fallback · no secrets in logs → write `docs/TESTING_STRATEGY.md`, `PRODUCTION_READINESS.md`, `CHANGELOG.md` with real evidence; anything unproven is BLOCKED or NOT_VERIFIED.
+
+## Honest scope note
+
+The brief describes many months of work for a team. The order above delivers the most reliable value first; each wave is usable on its own. Feature count is never traded for reliability.
+
+## Next task
+
+Owner decisions: commit; Electron upgrade (E-09/E-28); E2/E3 dependencies; apply `supabase/push-devices.sql` + redeploy the phone page; taint gate; D:/E: for Visual Hub.
