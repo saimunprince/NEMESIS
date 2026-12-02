@@ -38,7 +38,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import host
+from jarvis_voice import host, logcid
 from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, agent_workspace, brain_access, work_missing, work_settings, work_system_prompt
 
 # Khali desk ka dimagh (Claude Code ka process) itni der baad band.
@@ -136,6 +136,7 @@ class Desk:
     def __init__(self, desk_id: str) -> None:
         self.id = desk_id
         self.brain: Any = None
+        self._cid = ""  # correlation id of the current task (B5)
         self._route: tuple[str, ...] | None = None
         self._task: str = ""          # chalta kaam (app ka id)
         self._origin = "task"         # "task" (Gemini ne diya) | "notice" (peeche ka command khatam) | "followup" (aakhir mein joda hukm) — dono mein CLI ne khud jawab shuru kiya
@@ -185,6 +186,9 @@ class Desk:
         }
 
     def _emit(self, kind: str, **fields: Any) -> None:
+        cid = getattr(self, "_cid", "")
+        if cid:
+            fields.setdefault("cid", cid)
         host.emit("work", desk=self.id, kind=kind, **fields)
 
     # ── Kaam ────────────────────────────────────────────────────────────────
@@ -236,7 +240,10 @@ class Desk:
             self._begin(task_id, "task")
             self._said = [text]
             self._emit("started", task=task_id, text=_clip(text, 300))
-            asyncio.create_task(self._send(brain, text, task_id), name=f"jarvis-work-say-{self.id}")
+            # The brain's turn adopts this task's correlation id (the new task copies the context).
+            with logcid.bind(self._cid):
+                logger.info(f"Work[{self.id}]: task {task_id} started")
+                asyncio.create_task(self._send(brain, text, task_id), name=f"jarvis-work-say-{self.id}")
             self._watch_idle()
             return {"ok": True, "task": task_id, "joined": False}
 
@@ -299,6 +306,8 @@ class Desk:
 
     def _begin(self, task_id: str, origin: str) -> None:
         self._task = task_id
+        # Correlation id (B5): the brain turn's own when it started the work (notice / follow-up), else new.
+        self._cid = logcid.current() or logcid.new_cid("w")
         self._origin = origin
         self._run_origin = origin
         self._steps = 0
@@ -426,7 +435,7 @@ class Desk:
             payload["error_kind"] = self._error_kind
         if isinstance(cost, (int, float)):
             payload["cost_usd"] = cost
-        logger.info(f"Work[{self.id}]: kaam {status} — {self._steps} qadam")
+        logger.bind(cid=getattr(self, "_cid", "") or "-").info(f"Work[{self.id}]: kaam {status} — {self._steps} qadam")
         self._emit("done", **payload)
         # Aakhri qadam ke baad jode hukm: shayad Claude Code un par alag jawab shuru kare.
         late = [text for text, at_step in self._added if at_step >= self._steps]

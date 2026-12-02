@@ -23,9 +23,12 @@ function tutorialVideoPath(id, mediaDir) {
 }
 
 function registerTutorialHandlers({ getMediaDir } = {}) {
+  // The id must be a short plain string (an object with a toString, a number or a long blob
+  // is refused before the lookup).
   const resolve = (id) => {
+    if (typeof id !== 'string' || !id || id.length > 64) return null;
     try {
-      return tutorialVideoPath(String(id || ''), typeof getMediaDir === 'function' ? getMediaDir() : null);
+      return tutorialVideoPath(id, typeof getMediaDir === 'function' ? getMediaDir() : null);
     } catch {
       return null;
     }

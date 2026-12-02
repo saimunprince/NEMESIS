@@ -1,5 +1,15 @@
 const { ipcMain, net } = require('electron');
 const { createWeather } = require('../../services/weather');
+const { objectArg, numberArg, guard } = require('./validate');
+
+/** { lat, lon } → numbers in range (numeric strings allowed, as services/weather.js does). */
+function cleanCoordsArgs(raw) {
+  const args = objectArg(raw, { depth: 1 });
+  return {
+    lat: numberArg(args.lat, { field: 'lat', min: -90, max: 90, allowString: true }),
+    lon: numberArg(args.lon, { field: 'lon', min: -180, max: 180, allowString: true }),
+  };
+}
 
 // "Around you" (Classic ka baayan panel) ka mausam. Renderer sirf shehar ke
 // coordinates bhejta hai; main process MET Norway se laata hai aur cache karta
@@ -26,15 +36,12 @@ function getWeather() {
 }
 
 function registerWeatherHandlers() {
-  ipcMain.handle('weather:get', async (_event, args) => {
-    try {
-      const lat = args && typeof args === 'object' ? args.lat : undefined;
-      const lon = args && typeof args === 'object' ? args.lon : undefined;
-      return await getWeather().get(lat, lon);
-    } catch (err) {
-      return { ok: false, error: String((err && err.message) || err).slice(0, 160) };
-    }
-  });
+  // Bad coordinates get the same reply services/weather.js gives for them.
+  ipcMain.handle('weather:get', guard(async (_event, args) => {
+    const { lat, lon } = cleanCoordsArgs(args);
+    return getWeather().get(lat, lon);
+  }, () => ({ ok: false, error: 'bad_coords' }),
+  (err) => ({ ok: false, error: String((err && err.message) || err).slice(0, 160) })));
 }
 
-module.exports = { registerWeatherHandlers };
+module.exports = { registerWeatherHandlers, cleanCoordsArgs };

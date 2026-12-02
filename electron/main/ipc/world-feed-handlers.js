@@ -1,6 +1,10 @@
 const { app, ipcMain, nativeImage, net, shell } = require('electron');
 const path = require('path');
 const { createWorldFeed } = require('../../services/world-feed');
+const { ValidationError, objectArg, urlArg } = require('./validate');
+
+// A feed link is an https article URL; the feed itself only keeps ones under this length.
+const OPEN_URL_MAX = 2048;
 
 // World Feed ("Today's Headlines" card) — apni khabrein, GDELT se.
 //
@@ -101,10 +105,11 @@ function subscribe(sender) {
 function registerWorldFeedHandlers() {
   ipcMain.handle('world-feed:get', async (event, args) => {
     try {
+      const force = Boolean(objectArg(args, { depth: 1 }).force);
       subscribe(event.sender);
-      const force = Boolean(args && typeof args === 'object' && args.force);
       return await getFeed().get({ force });
     } catch (err) {
+      if (err instanceof ValidationError) return { ok: false, error: 'Invalid request' };
       console.warn('[WorldFeed] get failed:', errorText(err));
       return { ok: false, error: errorText(err) };
     }
@@ -112,12 +117,15 @@ function registerWorldFeedHandlers() {
 
   ipcMain.handle('world-feed:open', async (_event, url) => {
     try {
-      if (typeof url !== 'string' || !getFeed().open(url)) {
+      // https only, no credentials, length capped — then it must be a link in the current feed.
+      urlArg(url, { field: 'url', max: OPEN_URL_MAX, httpsOnly: true });
+      if (!getFeed().open(url)) {
         return { ok: false, error: 'Link is not in the current feed' };
       }
       await shell.openExternal(url);
       return { ok: true };
     } catch (err) {
+      if (err instanceof ValidationError) return { ok: false, error: 'Link is not in the current feed' };
       console.warn('[WorldFeed] open failed:', errorText(err));
       return { ok: false, error: errorText(err) };
     }

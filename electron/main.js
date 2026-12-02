@@ -116,11 +116,12 @@ function setupFileLogging() {
   const rotate = () => {
     try { if (fs.statSync(file).size > MAX) fs.renameSync(file, path.join(LOG_DIR, 'axe-main.old.log')); } catch { /* none yet */ }
   };
-  // Keys and tokens never reach the log file (log-redact.js: Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
-  const { redact } = require('./services/log-redact');
-  const fmt = (a) => a.map((v) => (typeof v === 'string' ? v : v instanceof Error ? (v.stack || v.message) : safeJson(v))).join(' ');
+  // One line format (services/log.js, B5): ISO time, level, [component], message, key=value…, cid=….
+  // Keys and tokens never reach the log file: consoleLine runs log-redact.js on every line
+  // (Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
+  const { consoleLine } = require('./services/log');
   const wrap = (level, orig) => (...args) => {
-    const line = `${new Date().toISOString()} [${level}] ${redact(fmt(args))}\n`;
+    const line = `${consoleLine(level, args)}\n`;
     try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
     try { orig.apply(console, args); } catch { /* EPIPE */ }
   };

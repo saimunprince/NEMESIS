@@ -1,4 +1,5 @@
 const { BrowserWindow, shell } = require('electron');
+const { ValidationError, objectArg, clip, looksCatastrophic } = require('./validate');
 
 // Nayi yaadash (ek folder, Claude Code wala tareeqa) ke IPC handlers.
 //
@@ -16,7 +17,22 @@ function broadcast(channel, payload) {
   }
 }
 
-const str = (value, max = 4096) => (typeof value === 'string' ? value.slice(0, max) : '');
+const str = clip;
+
+/** `insert_line`: a number or numeric text (the store gives the model the exact error otherwise). */
+const lineArg = (value) => (typeof value === 'number' || (typeof value === 'string' && value.length <= 32) ? value : undefined);
+
+/** `view_range`: at most two numbers (or numeric strings). */
+const rangeArg = (value) => (Array.isArray(value)
+  ? value.slice(0, 2).map((n) => (typeof n === 'number' || (typeof n === 'string' && n.length <= 32) ? n : NaN))
+  : undefined);
+
+/** grep `pattern`: capped, and a nested quantifier like (a+)+ is refused (it can hang the main process). */
+function grepPattern(value) {
+  const pattern = str(value, 1000);
+  if (looksCatastrophic(pattern)) throw new ValidationError('too_complex', 'pattern');
+  return pattern;
+}
 
 function registerFileMemoryHandlers({ getFileMemoryService }) {
   const { ipcMain } = require('electron');
@@ -35,8 +51,14 @@ function registerFileMemoryHandlers({ getFileMemoryService }) {
     const svc = service();
     if (!svc) return { ok: false, enabled: false, reason: 'not_initialised' };
     try {
-      return await fn(svc, payload && typeof payload === 'object' ? payload : {});
+      return await fn(svc, objectArg(payload, { depth: 2 }));
     } catch (err) {
+      if (err instanceof ValidationError) {
+        const text = err.field === 'pattern'
+          ? 'Error: that search pattern is too complex. Use a simpler one (no nested repeats like (a+)+).'
+          : `Error: invalid input (${err.field}: ${err.code}).`;
+        return { ok: false, reason: 'bad_input', text };
+      }
       return { ok: false, reason: 'error', text: String(err && err.message ? err.message : err).slice(0, 200) };
     }
   };
@@ -59,16 +81,16 @@ function registerFileMemoryHandlers({ getFileMemoryService }) {
     file_text: str(p.file_text, 64 * 1024),
     old_str: str(p.old_str, 64 * 1024),
     new_str: typeof p.new_str === 'string' ? p.new_str.slice(0, 64 * 1024) : undefined,
-    insert_line: p.insert_line,
+    insert_line: lineArg(p.insert_line),
     insert_text: str(p.insert_text, 64 * 1024),
     old_path: str(p.old_path, 512),
     new_path: str(p.new_path, 512),
-    view_range: Array.isArray(p.view_range) ? p.view_range.slice(0, 2) : undefined,
+    view_range: rangeArg(p.view_range),
   }, { sessionId: str(p.session_id, 80) })));
 
   // Classic ka Grep — Claude Code ke Grep jaisa, sirf yaadash ke folder mein.
   ipcMain.handle('file-memory:grep', call((svc, p) => svc.grep({
-    pattern: str(p.pattern, 1000),
+    pattern: grepPattern(p.pattern),
     path: str(p.path, 512) || undefined,
     glob: str(p.glob, 200) || undefined,
     output_mode: str(p.output_mode, 32) || undefined,

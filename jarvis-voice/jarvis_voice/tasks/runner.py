@@ -842,6 +842,13 @@ class TaskRunner:
         return "\n\n".join(parts), notes if fresh else []
 
     async def _run(self, task_id: str) -> None:
+        # Every engine log line of this task carries the task id as its correlation id (B5).
+        from jarvis_voice import logcid
+
+        with logcid.bind(task_id):
+            await self._run_task(task_id)
+
+    async def _run_task(self, task_id: str) -> None:
         session: Session | None = None
         token = _IN_TASK.set(task_id)
         try:

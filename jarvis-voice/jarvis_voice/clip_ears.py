@@ -57,6 +57,7 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection
+from pipecat.services.settings import STTSettings
 from pipecat.services.stt_service import STTService
 from pipecat.utils.time import time_now_iso8601
 
@@ -319,6 +320,8 @@ class ClipSTTService(STTService):
         timeout_secs: float = TIMEOUT_SECS,
         **kwargs: Any,
     ) -> None:
+        # Pipecat wants every settings field set (else an ERROR line at each session start).
+        kwargs.setdefault("settings", STTSettings(model="clip-ears", language=None))
         super().__init__(**kwargs)
         self._transcriber = transcriber
         self._vocabulary = [str(word) for word in (vocabulary or []) if str(word).strip()][:24]

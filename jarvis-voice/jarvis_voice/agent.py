@@ -62,6 +62,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import approval, brain_ladder, browser, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -1031,6 +1032,8 @@ class AgentBrain:
         self._pending_block: tuple[int, str, list[str]] | None = None
         # Chalte turn ka hisaab ("run" paigham — sirf ginti, koi matn nahi). None = koi turn nahi.
         self._run: _Run | None = None
+        # Correlation id of the current turn (B5): every log line and security/work event of it carries it.
+        self._cid = ""
         # Fallback ladder: rungs already tried for the current line (brain_ladder.next_rung).
         self._tried: set[int] = {config.rung}
 
@@ -1579,7 +1582,9 @@ class AgentBrain:
         # Kaam ke beech jumla: wohi turn (hisaab chalta rehta hai), naya nahi.
         self._run_begin("user")
         try:
-            await self._query(client, query)
+            with logcid.bind(self._cid):
+                logger.debug(f"Agent: turn {self._cid} ({'mid job' if mid_job else 'user'})")
+                await self._query(client, query)
         except Exception as error:  # noqa: BLE001
             self._working = False
             self._user_pending = False
@@ -1622,7 +1627,8 @@ class AgentBrain:
         self._working = True
         self._run_begin("cue")
         try:
-            await self._query(client, text)
+            with logcid.bind(self._cid):
+                await self._query(client, text)
         except Exception as error:  # noqa: BLE001
             self._working = False
             await self._run_end("failed", "agent_send_failed")
@@ -1947,7 +1953,9 @@ class AgentBrain:
 
     async def _emit(self, event: str, data: dict[str, Any] | None = None) -> None:
         try:
-            await self._listener(event, data or {})
+            # The listener (pipeline / work desk) logs and emits under this turn's id (B5).
+            with logcid.bind(self._cid):
+                await self._listener(event, data or {})
         except Exception as error:  # noqa: BLE001 — sunne wale ki ghalti dimagh ko na roke
             logger.warning(f"Agent ka paigham '{event}' pohncha nahi: {error}")
 
@@ -1969,7 +1977,9 @@ class AgentBrain:
             async for message in client.receive_messages():
                 if client is not self._client:
                     return  # notebook badal chuki (_start_fresh): is process ki baat ab nahi suni jati
-                await self._handle(message)
+                # The reader task outlives turns: bind the current turn's id per message (B5).
+                with logcid.bind(self._cid):
+                    await self._handle(message)
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001
@@ -2545,6 +2555,9 @@ class AgentBrain:
         """Turn shuru — hisaab ek hi dafa khulta hai (kaam ke beech ka jumla wohi turn hai)."""
         if self._run is None:
             self._run = _Run(trigger=trigger, started=time.monotonic())
+            # New turn, new correlation id — or the caller's (a work task binds its own before `say`).
+            inherited = logcid.current()
+            self._cid = inherited if inherited and inherited != self._cid else logcid.new_cid("v")
 
     def _run_tool(self, key: str, name: str) -> None:
         """Pehre se guzra tool chala."""

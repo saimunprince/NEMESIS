@@ -117,30 +117,30 @@ Checks: Node 388/388 · Python 495/495 (1 skipped) · computer 52/52 · IPC 288/
 
 | # | Task | Notes | Status |
 |---|---|---|---|
-| B1 | `docs/MASTER_SYSTEM_AUDIT.md`, `ARCHITECTURE_MAP.md`, `SECURITY_REVIEW.md` | full audit of main/preload/IPC/Python runtimes/DB/key storage/packaging | NOT_STARTED |
-| B2 | IPC input validation sweep | every handler in `electron/main.js` + `electron/main/ipc/*`: type/length/path checks; tests per channel group | NOT_STARTED |
-| B3 | Path-traversal and command-injection tests | `system-fs-op`, `read-file-content`, `system-exec-command`, skills, file-memory | NOT_STARTED |
-| B4 | Key storage fail-closed check | confirm `key-store.js` refuses plain text when DPAPI is unavailable; test | NOT_STARTED |
-| B5 | Structured log + secret scrubbing | one logger, correlation id per task/turn, test that keys never reach logs | NOT_STARTED |
-| B6 | Sidecar supervision | voice / computer / wake runtimes: health, restart with backoff, status surfaced | NOT_STARTED |
-| B7 | Security audit trail | append-only `security.log` (denied tools, approvals, sign-ins) | NOT_STARTED |
-| B8 | DB migrations check | memory SQLite schema versions, backup/restore test | NOT_STARTED |
+| B1 | `docs/MASTER_SYSTEM_AUDIT.md`, `ARCHITECTURE_MAP.md`, `SECURITY_REVIEW.md` | full audit of main/preload/IPC/Python runtimes/DB/key storage/packaging | DONE: `ARCHITECTURE_MAP.md`, `SECURITY_REVIEW_ELECTRON.md` (31 findings), `SECURITY_REVIEW_ENGINE.md` (24) | TESTED |
+| B2 | IPC input validation sweep | every handler in `electron/main.js` + `electron/main/ipc/*`: type/length/path checks; tests per channel group | DONE: hardened handlers + 10 remaining files via `electron/main/ipc/validate.js` (types, caps, enums, paths, URLs, proto keys) | TESTED |
+| B3 | Path-traversal and command-injection tests | `system-fs-op`, `read-file-content`, `system-exec-command`, skills, file-memory | DONE: path/command tests in command-policy, fs-policy, path-guard, safety.py (93 bypass strings) | TESTED |
+| B4 | Key storage fail-closed check | confirm `key-store.js` refuses plain text when DPAPI is unavailable; test | DONE: fail-closed + no-clobber + async safeStorage (key-store tests) | VERIFIED |
+| B5 | Structured log + secret scrubbing | one logger, correlation id per task/turn, test that keys never reach logs | DONE: one line format (`electron/services/log.js`), cid per voice turn / work task / background task (`jarvis_voice/logcid.py`), redaction tests in both runtimes | TESTED |
+| B6 | Sidecar supervision | voice / computer / wake runtimes: health, restart with backoff, status surfaced | DONE: `supervisor.js` (voice engine restart with backoff, computer crash-loop limit) | TESTED |
+| B7 | Security audit trail | append-only `security.log` (denied tools, approvals, sign-ins) | DONE: `security.log` + status panel Security tab | VERIFIED |
+| B8 | DB migrations check | memory SQLite schema versions, backup/restore test | DONE: memory schema v1→v3 with backup, newer-file refusal | VERIFIED (dev + packaged) |
 
 ## Wave C — task engine and agents (phases 2, 3) — TESTED, panel VERIFIED (see round 2 above)
 
-Builds on W4. C1 task lifecycle states + plan/steps/evidence in the store · C2 pause/resume/priority/deadline · C3 no-blind-repeat rule for irreversible steps on recovery (step marked "started" is verified, not re-run) · C4 specialised agent definitions (research, coding-read-only, planning, memory, security-review) with per-agent tool allowlists · C5 guards: round/tool/delegation caps, no recursive delegation · C6 app-drawn Task panel (list, status, stop, steer). Status: NOT_STARTED.
+Builds on W4. C1 task lifecycle states + plan/steps/evidence in the store · C2 pause/resume/priority/deadline · C3 no-blind-repeat rule for irreversible steps on recovery (step marked "started" is verified, not re-run) · C4 specialised agent definitions (research, coding-read-only, planning, memory, security-review) with per-agent tool allowlists · C5 guards: round/tool/delegation caps, no recursive delegation · C6 app-drawn Task panel (list, status, stop, steer). Status: DONE (see rounds 2–3).
 
 ## Wave D — memory and model router (phases 4, 5)
 
-D1 provenance + confidence on memories (guesses never stored as facts) · D2 duplicate / contradiction check on write · D3 optional embeddings through local Ollama (hybrid with FTS5) · D4 export/import + restore test · D5 provider health, latency and usage log; routing by task type; usage panel. Status: NOT_STARTED.
+D1 provenance + confidence on memories (guesses never stored as facts) · D2 duplicate / contradiction check on write · D3 optional embeddings through local Ollama (hybrid with FTS5) · D4 export/import + restore test · D5 provider health, latency and usage log; routing by task type; usage panel. Status: DONE (D1, D2, D4, D5 round 2; D3 round 6).
 
 ## Wave E — automation, voice, research extras (phases 6, 7, 8)
 
-E1 stale-screenshot and state-verify checks in screen control; emergency stop test · E2 browser automation (needs a new dependency — decide then) · E3 offline STT/TTS fallback and offline wake word (large; needs model downloads) · E4 research: PDF/doc sources, comparison tables, history. Hardware items stay NOT_VERIFIED until tested on devices. Status: NOT_STARTED.
+E1 stale-screenshot and state-verify checks in screen control; emergency stop test · E2 browser automation (needs a new dependency — decide then) · E3 offline STT/TTS fallback and offline wake word (large; needs model downloads) · E4 research: PDF/doc sources, comparison tables, history. Hardware items stay NOT_VERIFIED until tested on devices. Status: DONE (E1/E4 round 3, E2/E3 round 5); hardware NOT_VERIFIED.
 
 ## Wave F — skills, phone, desktop experience (phases 9, 11, 12)
 
-F1 skill manifest: version, permissions, compatibility · F2 phone: device list + revoke, session expiry, task status on the phone · F3 app-drawn panels: tasks, notifications/quiet hours, security & permissions, diagnostics. Status: NOT_STARTED.
+F1 skill manifest: version, permissions, compatibility · F2 phone: device list + revoke, session expiry, task status on the phone · F3 app-drawn panels: tasks, notifications/quiet hours, security & permissions, diagnostics. Status: DONE (rounds 3–5).
 
 ## Wave G — release gates (phase 19)
 

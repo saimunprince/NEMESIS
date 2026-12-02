@@ -195,6 +195,9 @@ const WORK_EVENT_KINDS = new Set(['started', 'step', 'step_failed', 'job', 'done
 const WORK_ORIGINS = new Set(['task', 'notice', 'followup']);
 const TASK_ACTIONS = new Set(['list', 'get', 'pause', 'resume', 'cancel', 'stop', 'wrap_up', 'steer', 'priority']);
 const TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
+// Correlation id of an engine turn / work task / background task (B5, engine logcid.py).
+const CID = /^[A-Za-z0-9_.-]{1,40}$/;
+const cidOf = (message) => (CID.test(String(message?.cid || '')) ? String(message.cid) : '');
 const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
 /** Only known fields, plain types and capped text reach the page. */
 function taskSummary(raw) {
@@ -1197,6 +1200,10 @@ class VoiceBetaManager {
           // Only the kinds the engine may report; it cannot write sign_in and the like.
           if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval'].includes(message.kind)) {
             const { event: _event, kind, ...fields } = message;
+            const cid = cidOf(message);
+            if (fields.cid !== undefined) delete fields.cid;
+            if (cid) fields.cid = cid;
+            console.warn(`[VoiceBeta] security ${kind}${fields.tool ? ` tool=${clean(fields.tool, 60)}` : ''}${cid ? ` cid=${cid}` : ''}`);
             try { this._onSecurity(kind, { source: 'engine', ...fields }); } catch { /* never break the reader */ }
           }
         }
@@ -1982,6 +1989,11 @@ class VoiceBetaManager {
     const task = String(message.task || '');
     if (!WORK_ID.test(desk) || !WORK_ID.test(task)) return;
     const event = { desk, task, kind };
+    const cid = cidOf(message);
+    if (cid) event.cid = cid;
+    if (kind === 'started' || kind === 'done') {
+      console.log(`[VoiceBeta] work ${kind} desk=${desk} task=${task}${kind === 'done' ? ` status=${clean(message.status, 20)}` : ''}${cid ? ` cid=${cid}` : ''}`);
+    }
     if (kind === 'started') {
       this._workTasks.set(task, desk);
       event.origin = WORK_ORIGINS.has(message.origin) ? message.origin : 'task';
@@ -2055,6 +2067,11 @@ class VoiceBetaManager {
   _onTask(message) {
     const task = taskSummary(message.task);
     if (!task) return;
+    const before = this._tasks.get(task.id);
+    if (!before || before.status !== task.status) {
+      const cid = cidOf(message);
+      console.log(`[VoiceBeta] task ${task.id} ${task.status}${cid ? ` cid=${cid}` : ''}`);
+    }
     this._tasks.set(task.id, task);
     if (this._tasks.size > 60) this._tasks.delete(this._tasks.keys().next().value);
     this._sendToWindow('voice-beta:task', task);

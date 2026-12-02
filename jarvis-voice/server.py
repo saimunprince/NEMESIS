@@ -63,12 +63,17 @@ MAX_CUE_CHARS = 4000
 # aur Jarvis ke jawab sirf DEBUG par chhapte hain — wo developer ke liye hai.
 # backtrace/diagnose OFF: loguru's default `diagnose=True` prints every local variable
 # of a traceback (keys, tickets, settings) into the log file (security review E-10).
+# Every line also carries `cid=` (one id per voice turn / work task / background task,
+# '-' outside one) and passes the same key/token redaction as the app log (B5, logcid.py).
+from jarvis_voice import logcid  # noqa: E402
+
 logger.remove()
-logger.add(sys.stderr, level=LOG_LEVEL, backtrace=False, diagnose=False)
+logcid.install()
+logger.add(sys.stderr, level=LOG_LEVEL, format=logcid.FORMAT, backtrace=False, diagnose=False)
 if os.environ.get("JARVIS_VOICE_LOG"):
     logger.add(
         os.environ["JARVIS_VOICE_LOG"], level=LOG_LEVEL, rotation="5 MB", retention=3, encoding="utf-8",
-        backtrace=False, diagnose=False,
+        format=logcid.FORMAT, backtrace=False, diagnose=False,
     )
 
 emit("starting")

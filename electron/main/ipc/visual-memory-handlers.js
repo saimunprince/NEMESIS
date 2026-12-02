@@ -1,4 +1,5 @@
 const { BrowserWindow } = require('electron');
+const { ValidationError, objectArg, clip, localPathArg } = require('./validate');
 
 // Tasveer wali yaadash + "Jarvis aap ka chehra jaanta hai" — IPC darwaza
 // (services/visual-memory/service.js).
@@ -18,17 +19,29 @@ function broadcast(channel, payload) {
   }
 }
 
-const str = (value, max = 4096) => (typeof value === 'string' ? value.slice(0, max) : '');
+const str = clip;
 /** 40 MB ki tasveer base64 mein ~54 MB. */
 const MAX_IMAGE_CHARS = 56 * 1024 * 1024;
 
+/**
+ * The picture for `save`: clipboard, a local file, or base64 bytes. A file path must be an
+ * absolute local path with safe syntax (no UNC / device path, no alternate data stream, no
+ * "..", no reserved device name) — a UNC path would make Windows contact a remote server.
+ * Too-large base64 is refused instead of silently dropped.
+ */
 function imageArg(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   if (src.clipboard === true) return { clipboard: true };
-  if (typeof src.path === 'string' && src.path) return { path: src.path.slice(0, 1024) };
-  if (typeof src.data === 'string' && src.data.length <= MAX_IMAGE_CHARS) return { data: src.data };
+  if (typeof src.path === 'string' && src.path) return { path: localPathArg(src.path, { field: 'image.path', max: 1024 }) };
+  if (typeof src.data === 'string') {
+    if (src.data.length > MAX_IMAGE_CHARS) throw new ValidationError('too_large', 'image.data');
+    return { data: src.data };
+  }
   return {};
 }
+
+/** Thumbnail / photo side in pixels: 1..800, otherwise the service default. */
+const sideArg = (value) => (Number(value) > 0 ? Math.min(800, Number(value)) : undefined);
 
 /** Chehre ke numbers: [[128]] — shakal yahin pakki, baqi jaanch faces.js mein. */
 function vectors(raw, max) {
@@ -54,8 +67,14 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
       if (!win || win.isDestroyed() || event.sender !== win.webContents) return { ok: false, reason: 'forbidden' };
     }
     try {
-      return await fn(svc, payload && typeof payload === 'object' ? payload : {});
+      return await fn(svc, objectArg(payload, { depth: 4 }));
     } catch (err) {
+      if (err instanceof ValidationError) {
+        const text = err.field === 'image.path'
+          ? 'That picture path is not usable. Use a picture file on this PC (not a network path).'
+          : err.code === 'too_large' ? 'That picture is too large to keep (over 40 MB).' : 'That request was not valid.';
+        return { ok: false, reason: 'bad_input', text };
+      }
       // Matn mein kabhi numbers nahi — sirf ghalti ka naam.
       return { ok: false, reason: 'error', text: String(err && err.code ? err.code : 'error').slice(0, 60) };
     }
@@ -71,7 +90,7 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
 
   // ── Tasveer wali yaadein ──────────────────────────────────────────────────
   ipcMain.handle('visual-memory:photos', call((svc) => svc.listPhotos()));
-  ipcMain.handle('visual-memory:thumb', call((svc, p) => svc.thumbnail(str(p.path, 512), Number(p.side) > 0 ? Math.min(800, Number(p.side)) : undefined)));
+  ipcMain.handle('visual-memory:thumb', call((svc, p) => svc.thumbnail(str(p.path, 512), sideArg(p.side))));
   ipcMain.handle('visual-memory:open', call((svc, p) => svc.openPhoto(str(p.path, 512))));
   ipcMain.handle('visual-memory:save', call((svc, p) => svc.savePhoto({
     image: imageArg(p.image),
@@ -90,7 +109,7 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
   // ── Chehra ────────────────────────────────────────────────────────────────
   ipcMain.handle('visual-memory:face-status', call((svc) => svc.faceStatus()));
   ipcMain.handle('visual-memory:face-identify', call((svc, p) => svc.identify(frames(p.frames))));
-  ipcMain.handle('visual-memory:face-photo', call((svc, p) => svc.facePhoto(Number(p.side) > 0 ? Math.min(800, Number(p.side)) : undefined)));
+  ipcMain.handle('visual-memory:face-photo', call((svc, p) => svc.facePhoto(sideArg(p.side))));
   ipcMain.handle('visual-memory:face-enroll', call((svc, p) => faceChanged(svc.enrollFace({
     templates: vectors(p.templates, 12),
     name: str(p.name, 80),
@@ -104,4 +123,4 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
   ipcMain.handle('visual-memory:face-forget', call((svc) => faceChanged(svc.forgetFace()), { mainOnly: true }));
 }
 
-module.exports = { registerVisualMemoryHandlers };
+module.exports = { registerVisualMemoryHandlers, imageArg, MAX_IMAGE_CHARS };
