@@ -22,3 +22,23 @@
 
 /* 2. Headings: the mono font now has its real bold (index.html), so it needs a little less tracking */
 .font-mono.font-bold { font-weight: 700; -webkit-font-smoothing: antialiased; }
+
+/* 3. Chat, when empty: things to say (jv-polish.js) */
+#jv-ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 420px; margin: 26px auto 0; }
+#jv-ideas button { padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(0, 229, 255, .22); background: rgba(0, 229, 255, .06);
+  color: #e6f2f8; font: 500 13.5px Inter, "Segoe UI", system-ui, sans-serif; cursor: pointer; transition: background .15s, border-color .15s, transform .1s; }
+#jv-ideas button:hover { background: rgba(0, 229, 255, .14); border-color: rgba(0, 229, 255, .5); color: #fff; }
+#jv-ideas button:active { transform: scale(.97); }
+
+/* 4. Your World: open to-dos in the empty part of the panel */
+#jv-todo { position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(0, 229, 255, .14); background: rgba(255, 255, 255, .025);
+  font: 13.5px/1.4 Inter, "Segoe UI", system-ui, sans-serif; color: rgba(230, 242, 248, .9); pointer-events: none; }
+#jv-todo h4 { margin: 0 0 8px; font: 700 11.5px "JetBrains Mono", Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: rgba(0, 229, 255, .85); }
+#jv-todo p { display: flex; align-items: baseline; gap: 9px; margin: 0; padding: 5px 0; }
+#jv-todo p + p { border-top: 1px solid rgba(255, 255, 255, .06); }
+#jv-todo i { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid rgba(0, 229, 255, .7); transform: translateY(-1px); }
+#jv-todo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#jv-todo small { flex: none; font-size: 11.5px; color: rgba(255, 255, 255, .55); }
+#jv-todo small.late { color: #fda4af; }
+#jv-todo p.none { color: rgba(255, 255, 255, .55); }
+
