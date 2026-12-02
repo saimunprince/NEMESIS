@@ -10,3 +10,4 @@ wake-runtime/
 tools/setup-runtimes.log
 .env
 .env.*
+phone.local.json

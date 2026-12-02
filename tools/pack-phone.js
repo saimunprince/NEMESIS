@@ -11,12 +11,14 @@ const zlib = require('zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 const cloud = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'cloud.json'), 'utf8'));
+// Private extras (TURN link with its key) live in phone.local.json, kept out of git.
+const extras = fs.existsSync(path.join(ROOT, 'phone.local.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'phone.local.json'), 'utf8')) : {};
 const files = {};
 for (const name of ['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', '_worker.js']) {
   const file = path.join(ROOT, 'phone', name);
   if (fs.existsSync(file)) files[name] = fs.readFileSync(file);
 }
-files['config.json'] = Buffer.from(JSON.stringify({ supabaseUrl: cloud.supabaseUrl, publishableKey: cloud.publishableKey }, null, 2));
+files['config.json'] = Buffer.from(JSON.stringify({ supabaseUrl: cloud.supabaseUrl, publishableKey: cloud.publishableKey, turnUrl: extras.turnUrl || undefined }, null, 2));
 files['_headers'] = Buffer.from('/*\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: microphone=(self), camera=(self)\n');
 
 // A plain zip (stored + deflated entries), enough for an upload.
