@@ -102,11 +102,16 @@ from claude_agent_sdk import (  # noqa: E402
     tool,
 )
 
+from jarvis_voice import host  # noqa: E402
+
 MCP_SERVER = "jarvis"
 MCP_PREFIX = f"mcp__{MCP_SERVER}__"
 # Naam khud chunne wale kirdar (life.py, Soulmate) ka apna tool: chuna hua naam mehfooz karna.
 LIFE_SERVER = "life"
 LIFE_PREFIX = f"mcp__{LIFE_SERVER}__"
+# "Hear from Jarvis": a notification to the user's phone. The app (phone-push.js) sends it.
+PHONE_SERVER = "phone"
+PHONE_PREFIX = f"mcp__{PHONE_SERVER}__"
 # Itna bol kar (poora jawab) yaadash mein note likha → us ke baad ka text nahi bola jata
 # (`_hush_after`). Chhoti line ("Noted, Sir…", ~40 huroof) ke baad asal jawab bola jata hai.
 MEMORY_HUSH_CHARS = 80
@@ -482,6 +487,8 @@ class AgentConfig:
     # khud chunne wale kirdar ka tool. Yaadash ki likhai yahan nahi — wo dimagh
     # baat ke dauran khud karta hai (chat mein nazar aati hai). None = yaadash band.
     life: Any = None
+    # Signed-in account: the `message_phone` tool (engine event "phone" → the app sends a Web Push).
+    phone: bool = False
     # Dimagh ka text seedha awaaz banta hai (New). False = Classic ka kaam (work.py):
     # text ek report hai jo Gemini Live user ko sunata hai — "pehle bolo" aur "lamba
     # kaam chup" ke awaaz wale pehre yahan nahi lagte.
@@ -700,6 +707,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return label_for(name, args)
     if name.startswith(LIFE_PREFIX):
         return "Choosing a name"
+    if name.startswith(PHONE_PREFIX):
+        return "Messaging your phone"
     if name in _BUILTIN_LABELS:
         return _BUILTIN_LABELS[name]
     if name.startswith(MCP_PREFIX):
@@ -1026,6 +1035,8 @@ class AgentBrain:
         if config.life is not None and config.life.needs_name:
             # Naam abhi nahi: pehli baat mein wo khud chunegi aur yahan se mehfooz karegi.
             servers[LIFE_SERVER] = create_sdk_mcp_server(name=LIFE_SERVER, version="1.0.0", tools=[self._name_tool()])
+        if config.phone:
+            servers[PHONE_SERVER] = create_sdk_mcp_server(name=PHONE_SERVER, version="1.0.0", tools=[self._phone_tool()])
         if servers:
             kwargs["mcp_servers"] = servers
         return ClaudeAgentOptions(**kwargs)
@@ -1206,6 +1217,26 @@ class AgentBrain:
             {"type": "object", "properties": {"name": {"type": "string", "description": 'Only the name, e.g. "Zoya".'}}, "required": ["name"]},
         )(handler)
 
+
+    def _phone_tool(self) -> Any:
+        """`message_phone`: a short notification on the user's phone (the app sends it)."""
+
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            text = " ".join(str((args or {}).get("text") or "").split())[:300]
+            if not text:
+                return {"content": [{"type": "text", "text": "Nothing was sent: write the message in `text`."}], "is_error": True}
+            host.emit("phone", text=text)
+            return {"content": [{"type": "text", "text": (
+                "Sent to their phone. It arrives as a notification if they turned on notifications in the Jarvis phone app."
+            )}]}
+
+        return tool(
+            "message_phone",
+            "Send a short notification to their phone (the Jarvis phone app). Use it when they ask you to send something to their "
+            "phone, and when a reminder or something important comes up while they are away from this computer (no answer from "
+            "them, or the moment note says they stepped away). One or two plain sentences, in the language you are speaking.",
+            {"type": "object", "properties": {"text": {"type": "string", "description": "The message, at most 300 characters."}}, "required": ["text"]},
+        )(handler)
 
     @staticmethod
     async def _disconnect(client: ClaudeSDKClient) -> None:

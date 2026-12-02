@@ -19,7 +19,7 @@ handler answers a fixed value · **HIDDEN** the control exists but is hidden · 
 | Feature | State | To finish |
 |---|---|---|
 | Access check (approved, licence) | DONE — `electron/services/billing.js` reads `licences`; free for everyone unless `app_config.licence_required` is true. Each PC takes a slot in `licence_devices` (up to `licences.devices`, default 3); a 4th PC is locked only when a licence is required | — |
-| Plan catalogue (`plans.json`) | STUB `plan-menu` | a table or stored JSON |
+| Plan catalogue (`plans.json`) | DONE — `plan-menu` returns `app_config` key `plans` (original plans.json shape); none set → built-in wording | owner adds `plans` if wanted |
 | Card checkout | not used (owner chose manual bKash/Nagad) | — |
 | Billing button, Subscription tab, "Billing history" labels | DONE — shown once payment is set up | — |
 | Manual payment (bKash / Nagad / Rocket / Upay screenshot, checked by the owner) | DONE — `supabase/billing.sql` (claims, licences, private bucket); the original payment screen, sign-in on it, approve in the dashboard → unlocks | owner: price + numbers in `app_config.payment` |
@@ -48,7 +48,7 @@ schema to `public`). Signed out: LOCAL. Local rows go up on first sign-in.
 | Call Jarvis, photo during a call, switch character, pick a conversation | DONE on the same Wi-Fi (`phone/`, served by `electron/services/phone-server.js`) | — |
 | To-do and notes on the phone | DONE | — |
 | From anywhere (mobile data) | DONE (needs a real-phone test) — Metered TURN (trial, 500MB/month) via `turnUrl` in the page's config.json, from `phone.local.json` (not in git) | — |
-| "Hear from Jarvis" (the PC messages the phone when you are away) | MISSING | push subscriptions table + Web Push sender + service worker on the hosted page |
+| "Hear from Jarvis" (the PC messages the phone when you are away) | DONE (needs a real-phone test) — the brain's `message_phone` tool (signed in) → engine event "phone" → `electron/services/phone-push.js` (Web Push, VAPID pair per account in `push_keys`) → phones in `push_subscriptions`; the phone page has "Hear from Jarvis · Turn on" and `sw.js`. SQL: `supabase/push.sql` (applied). iPhone: only from the Home Screen app | — |
 | Tour stop "Jarvis Remote" | DONE (back in the tour; "Support & feedback" too, shown once a support contact is set) | — |
 
 ## 5b. Hosting

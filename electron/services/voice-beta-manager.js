@@ -332,12 +332,15 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
     this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
     // The app's Language switch (main.js): auto | en | bn — the engine turns it into one prompt line.
     this._language = typeof getLanguage === 'function' ? getLanguage : () => 'auto';
+    // "Hear from Jarvis": signed in → the brain gets `message_phone`; its engine event "phone" goes to phone-push.js.
+    this._phoneReady = typeof phoneReady === 'function' ? phoneReady : () => false;
+    this._sendToPhone = typeof sendToPhone === 'function' ? sendToPhone : null;
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -691,6 +694,7 @@ class VoiceBetaManager {
         screen: { aim: cloudAim },
         stay_quiet: config.stayQuiet,
         language: this._language(),
+        phone: this._phoneOn(),
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
@@ -718,6 +722,7 @@ class VoiceBetaManager {
       // User ki "Stay quiet" setting — engine (config.py `uses_floor`) sirf `true` par chalu karta hai.
       stay_quiet: config.stayQuiet,
       language: this._language(),
+      phone: this._phoneOn(),
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.
@@ -986,6 +991,8 @@ class VoiceBetaManager {
           if (this.child === child) this._onSoul(message);
         } else if (message.event === 'run') {
           if (this.child === child) this._onRun(message);
+        } else if (message.event === 'phone') {
+          if (this.child === child) this._onPhone(message);
         }
       });
       readline.createInterface({ input: child.stderr }).on('line', (line) => {
@@ -1780,6 +1787,18 @@ class VoiceBetaManager {
    * isi waqt ki settings se. Kuch bhi ghalat ho to chup chaap gira do — ye kabhi
    * throw nahi karta, na engine ke stdout ko rokta hai.
    */
+  _phoneOn() {
+    try { return Boolean(this._sendToPhone && this._phoneReady()); } catch { return false; }
+  }
+
+  _onPhone(message) {
+    const text = typeof message.text === 'string' ? message.text.slice(0, 300) : '';
+    if (!text || !this._sendToPhone) return;
+    Promise.resolve(this._sendToPhone(text))
+      .then((result) => console.log('[VoiceBeta] phone:', result?.ok ? `sent (${result.sent})` : result?.code || 'not sent'))
+      .catch((err) => console.warn('[VoiceBeta] phone:', err?.message || err));
+  }
+
   _onRun(message) {
     try {
       if (!RUN_MODES.has(message?.mode) || !RUN_STATUSES.has(message?.status)) return;

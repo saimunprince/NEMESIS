@@ -58,6 +58,7 @@ $('signin-form').addEventListener('submit', async (event) => {
 
 $('signout').addEventListener('click', async () => {
   endCall('hangup', true);
+  await pushOff().catch(() => {});
   if (channel) { try { await supabase.removeChannel(channel); } catch { /* gone */ } channel = null; }
   await supabase.auth.signOut();
   desktops = []; user = null;
@@ -69,6 +70,7 @@ async function enter(session) {
   user = session.user;
   $('account-email').textContent = user.email || '';
   show('home');
+  setupPush().catch(() => {});
   await supabase.realtime.setAuth(session.access_token);
   channel = supabase.channel(`remote-${user.id}`, { config: { private: true, broadcast: { self: false }, presence: { key: 'phone' } } });
   channel
@@ -439,3 +441,81 @@ $('note-delete').addEventListener('click', async () => {
 
 window.addEventListener('pagehide', () => endCall('hangup', true));
 boot();
+
+// ── Hear from Jarvis (notifications from the PC) ─────────────────────────────────────────────────
+// The PC keeps one push key per account (table push_keys); this phone subscribes with it and saves
+// the subscription (push_subscriptions). The PC's `message_phone` then reaches this phone.
+let pushReg = null;
+let pushKey = '';
+
+const b64ToBytes = (text) => {
+  const pad = '='.repeat((4 - (text.length % 4)) % 4);
+  const raw = atob((text + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+const bytesToB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+function drawPush(state, on) {
+  $('push-row').hidden = false;
+  $('push-state').textContent = state;
+  const button = $('push-toggle');
+  button.hidden = on === null;
+  button.textContent = on ? 'Turn off' : 'Turn on';
+  button.classList.toggle('off', Boolean(on));
+}
+
+async function setupPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    return drawPush(ios ? 'On iPhone: Share → Add to Home Screen, then open Jarvis from there to turn this on.' : 'This browser cannot show notifications.', null);
+  }
+  pushReg = await navigator.serviceWorker.register('./sw.js');
+  const { data } = await supabase.from('push_keys').select('public_key').maybeSingle();
+  pushKey = data?.public_key || '';
+  if (!pushKey) return drawPush('Open Jarvis on your PC (signed in) once, then come back here.', null);
+  const current = await pushReg.pushManager.getSubscription();
+  const same = current && current.options?.applicationServerKey && bytesToB64(current.options.applicationServerKey) === pushKey;
+  if (current && same && Notification.permission === 'granted') {
+    await saveSubscription(current);
+    return drawPush('On — Jarvis can message this phone.', true);
+  }
+  if (Notification.permission === 'denied') return drawPush('Notifications are blocked for this page in your browser settings.', null);
+  drawPush("When you're away from your PC, Jarvis can message this phone.", false);
+}
+
+async function saveSubscription(sub) {
+  const json = sub.toJSON();
+  await supabase.from('push_subscriptions').upsert({
+    endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth,
+    label: navigator.userAgentData?.platform || (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Phone'),
+  }, { onConflict: 'user_id,endpoint' });
+}
+
+async function pushOn() {
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') return drawPush('Allow notifications for this page to turn this on.', permission === 'denied' ? null : false);
+  const old = await pushReg.pushManager.getSubscription();
+  if (old) await old.unsubscribe().catch(() => {});
+  const sub = await pushReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(pushKey) });
+  await saveSubscription(sub);
+  drawPush('On — Jarvis can message this phone.', true);
+}
+
+async function pushOff() {
+  const sub = pushReg ? await pushReg.pushManager.getSubscription() : null;
+  if (!sub) return;
+  await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe().catch(() => {});
+}
+
+$('push-toggle').addEventListener('click', async () => {
+  const button = $('push-toggle');
+  button.disabled = true;
+  try {
+    if (button.textContent === 'Turn off') { await pushOff(); drawPush('Off.', false); } else { await pushOn(); }
+  } catch (err) {
+    drawPush('Could not turn it on: ' + (err?.message || err), false);
+  } finally {
+    button.disabled = false;
+  }
+});

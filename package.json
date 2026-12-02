@@ -45,6 +45,7 @@
     "screenshot-desktop": "^1.15.3",
     "selfsigned": "^5.5.0",
     "systeminformation": "^5.31.1",
+    "web-push": "3.6.7",
     "ws": "^8.21.3"
   },
   "devDependencies": {

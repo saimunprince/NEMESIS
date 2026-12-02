@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const TIMEOUT_MS = 12000;
-const KNOWN = new Set(['support', 'channel_url', 'payment', 'licence_required']);
+const KNOWN = new Set(['support', 'channel_url', 'payment', 'licence_required', 'plans']);
 
 function clean(key, value) {
   if (key === 'support') {
@@ -26,6 +26,12 @@ function clean(key, value) {
   }
   if (key === 'payment') return value && typeof value === 'object' ? value : null;
   if (key === 'licence_required') return value === true;
+  if (key === 'plans') {
+    // The original plans.json shape: { version, plans: [{ id, … }], voice?: { defaultLane } }.
+    if (!value || typeof value !== 'object' || !Array.isArray(value.plans)) return null;
+    const plans = value.plans.filter((plan) => plan && typeof plan === 'object' && /^[a-z0-9_-]{1,40}$/.test(String(plan.id || '')));
+    return plans.length ? { ...value, plans } : null;
+  }
   if (key === 'channel_url') {
     const url = String(value || '').trim();
     return /^https:\/\//i.test(url) ? url : '';

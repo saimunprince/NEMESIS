@@ -355,6 +355,8 @@ class AppConfig:
     # Which language Jarvis answers in (the app's Language switch): auto = English, and Bangla
     # while the user speaks Bangla; en = always English; bn = always Bangla.
     language: str = "auto"
+    # The user is signed in to a Jarvis account: the `message_phone` tool can reach their phone.
+    phone: bool = False
 
 
 @dataclass
@@ -386,6 +388,7 @@ class Settings:
     # Push-to-talk (AppConfig.listen): baari app ke ishare par (pipeline.build_user_params).
     listen: str = "conversation"
     language: str = "auto"
+    phone: bool = False
     # App ne clip kaan maange (AppConfig.clip) — asal faisla `clip_ears` mein.
     clip: bool = False
 
@@ -745,6 +748,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         # Sirf saaf `true` par — purani app (field nahi) Live kaan par.
         clip=payload.get("clip") is True,
         language=payload.get("language") if payload.get("language") in LANGUAGE_RULES else "auto",
+        phone=payload.get("phone") is True,
     )
 
 
@@ -761,6 +765,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.listen = app.listen
     settings.clip = app.clip
     settings.language = app.language
+    settings.phone = app.phone
     return _with_life(settings)
 
 

@@ -123,6 +123,7 @@ const { createApiBridge } = require('./services/api-bridge');
 const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
 const { createBilling } = require('./services/billing');
+const { createPhonePush } = require('./services/phone-push');
 const { shouldBlockFrameNavigation } = require('./services/frame-guard');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
@@ -807,6 +808,7 @@ function registerMainHandlers() {
   });
   // The page is loaded again after a change of account: its data client is built once, for one account.
   const afterAccountChange = (result) => {
+    if (result?.ok && !result.needsConfirmation) services.phonePush.prepare().catch(() => {});
     if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
     return result;
   };
@@ -834,7 +836,8 @@ function registerMainHandlers() {
   handle('jarvis-cloud-device-key-clear', () => OK);
 
   // commerce / growth (none)
-  handle('plan-menu', () => ({ success: false, error: 'not_published' }));
+  // Plan list: the owner's app_config "plans" (same shape as the original plans.json); none → the built-in wording.
+  handle('plan-menu', () => { const menu = services.appConfig.get('plans'); return menu ? { success: true, menu } : { success: false, error: 'not_published' }; });
   handle('polar-checkout', () => ({ success: false, error: 'checkout_unavailable' }));
   handle('subscription-portal', () => ({ success: false, error: 'not_configured' }));
   handle('payment-claim-status', () => services.billing.claimStatus());
@@ -908,6 +911,9 @@ function buildServices() {
   services.appConfig.refresh().catch(() => {});
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
+  services.phonePush = createPhonePush({ account: services.account, log: console });
+  // The phone page needs the account's push key to turn notifications on: make it early.
+  setTimeout(() => { services.phonePush.prepare().catch(() => {}); }, 8000);
   services.apiBridge = createApiBridge({ billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
@@ -966,6 +972,8 @@ function buildServices() {
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
     // Each finished piece of work (counts and kind only, never what was said) goes to `events`.
     getLanguage: readLanguage,
+    phoneReady: () => Boolean(services.account && services.account.status().signedIn),
+    sendToPhone: (text) => services.phonePush.send(text),
     recordRun: (run) => {
       const keep = {};
       for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];

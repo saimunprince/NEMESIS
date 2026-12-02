@@ -230,6 +230,8 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         memory_dir=settings.agent.memory_dir,
         # Saanjha waqt (life.py): baat-cheet ka hisaab (har kirdar) + naam ka tool (Soulmate).
         life=settings.life,
+        # "Hear from Jarvis": the `message_phone` tool (signed-in account only).
+        phone=getattr(settings, "phone", False),
         # User ki skills (app ka Skills card): Claude Code ka plugin + Skill tool.
         skills_plugin=settings.skills.plugin if settings.skills.on else "",
         skills=settings.skills.qualified,
