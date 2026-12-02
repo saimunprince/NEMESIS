@@ -46,3 +46,10 @@
 /* The empty chat was dimmed as a whole (40%), which made the chips unreadable: dim its parts instead */
 [data-tour="right-panel"] .opacity-40:has(> #jv-ideas) { opacity: 1; }
 [data-tour="right-panel"] .opacity-40:has(> #jv-ideas) > :not(#jv-ideas) { opacity: .6; }
+
+/* 5. The avatar's frame by state (jv-polish.js sets data-jv-state) — colour only, no layout */
+[data-tour="voice-card"] { transition: filter .45s ease; }
+[data-tour="voice-card"][data-jv-state="listening"] { filter: drop-shadow(0 0 14px rgba(0, 229, 255, .45)); }
+[data-tour="voice-card"][data-jv-state="thinking"] { filter: drop-shadow(0 0 14px rgba(251, 191, 36, .42)); }
+[data-tour="voice-card"][data-jv-state="speaking"] { filter: drop-shadow(0 0 18px rgba(186, 230, 253, .55)); }
+@media (prefers-reduced-motion: reduce) { [data-tour="voice-card"] { transition: none; } }

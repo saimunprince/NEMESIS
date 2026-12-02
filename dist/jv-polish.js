@@ -1,6 +1,7 @@
 // Jarvis UI polish (2): small additions drawn next to the app's own screen, outside its bundle.
 //   A. Chat, when empty: a few things to say, one tap sends them.
 //   B. Your World: open to-dos at the bottom of the panel, when the panel has room.
+//   C. The avatar's frame glows by state: listening (cyan), thinking (amber), speaking (white).
 // Everything here is optional: any failure leaves the app exactly as it was. Remove the <script> in
 // index.html to switch it off.
 (() => {
@@ -99,11 +100,26 @@
     card.style.visibility = '';
   }
 
+  // ── C. the avatar's frame shows what Jarvis is doing ────────────────────────────────────────────
+  // Read from the card's own status line ("… is listening / is thinking / is speaking").
+  function drawState() {
+    const card = [...document.querySelectorAll('[data-tour="voice-card"]')].find(visible);
+    if (!card) return;
+    const text = (card.innerText || '').toLowerCase();
+    const state = /is speaking|speaking/.test(text) ? 'speaking'
+      : /is thinking|thinking|working on|searching/.test(text) ? 'thinking'
+      : /is listening|listening/.test(text) ? 'listening'
+      : '';
+    if ((card.getAttribute('data-jv-state') || '') !== state) {
+      if (state) card.setAttribute('data-jv-state', state); else card.removeAttribute('data-jv-state');
+    }
+  }
+
   // ── keep it all in place while the app redraws itself ─────────────────────────────────────────
   let queued = 0;
   const refresh = () => {
     queued = 0;
-    try { drawIdeas(); drawTasks(); } catch { /* never break the page */ }
+    try { drawIdeas(); drawTasks(); drawState(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -111,9 +127,9 @@
     if (!api()?.invoke) return;
     new MutationObserver((records) => {
       // Our own nodes changing must not start another round.
-      if (records.every((r) => r.target.closest && r.target.closest('#jv-ideas, #jv-todo'))) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo'); })) return;
       queue();
-    }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
     const tick = () => { loadTasks(); };
     setTimeout(tick, 2500);
