@@ -47,12 +47,12 @@ schema to `public`). Signed out: LOCAL. Local rows go up on first sign-in.
 | Linking PC and phone (same account) | DONE | — |
 | Call Jarvis, photo during a call, switch character, pick a conversation | DONE on the same Wi-Fi (`phone/`, served by `electron/services/phone-server.js`) | — |
 | To-do and notes on the phone | DONE | — |
-| From anywhere (mobile data) | MISSING | host `phone/` on HTTPS (`cloud.json` `phoneUrl`) + a TURN server (`iceServers`) |
+| From anywhere (mobile data) | DONE (needs a real-phone test) — Metered TURN (trial, 500MB/month) via `turnUrl` in the page's config.json, from `phone.local.json` (not in git) | — |
 | "Hear from Jarvis" (the PC messages the phone when you are away) | MISSING | push subscriptions table + Web Push sender + service worker on the hosted page |
 | Tour stop "Jarvis Remote" | DONE (back in the tour; "Support & feedback" too, shown once a support contact is set) | — |
 
 ## 5b. Hosting
-Phone page: DONE — Cloudflare Pages `https://jarvis-phone-da0.pages.dev` (upload `release/phone-site.zip` from `node tools/pack-phone.js`). Calls over mobile data need a TURN server: Cloudflare's asks for a payment card (owner).
+Phone page: DONE — Cloudflare Pages `https://jarvis-phone-da0.pages.dev` (upload `release/phone-site.zip` from `node tools/pack-phone.js`). Calls over mobile data go through Metered TURN (`phone.local.json` → config.json `turnUrl`).
 
 ## 6. Updates and downloads
 STUB (`check-for-updates` → `no_feed`). Needs a file host for the update feed, the updater wired,
