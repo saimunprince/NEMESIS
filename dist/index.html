@@ -35,104 +35,164 @@
   <!-- jv-boot:start -->
   <!-- Start-up screen. Plain HTML and CSS in this file, on screen from the first paint while the
        app's code loads. Every moving part animates only transform and opacity, so the GPU runs it
-       and it stays smooth while the app's code is busy starting. -->
+       and it stays smooth while the app's code is busy starting.
+       Sequence: a line of light opens the dark → HUD corners draw in → light particles gather into
+       the emblem → reactor rings lock on → a shine passes over the emblem → the name → the app, by
+       flying through the emblem. -->
   <style>
-    #jv-boot{position:fixed;inset:0;z-index:2147483000;background:#000;overflow:hidden;color:#dff6ff;contain:strict;
-      font-family:Inter,"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;transition:opacity .6s ease .35s,visibility 0s linear .95s}
+    #jv-boot{position:fixed;inset:0;z-index:2147483000;background:#000;overflow:hidden;color:#e6f7ff;contain:strict;
+      font-family:Inter,"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;transition:opacity .7s ease .45s,visibility 0s linear 1.2s}
     #jv-boot.jv-out{opacity:0;visibility:hidden;pointer-events:none}
-    #jv-boot *{will-change:transform,opacity}
-    .jv-bg{position:absolute;inset:0;opacity:0;animation:jvFade 1.1s ease .5s forwards;
-      background:radial-gradient(ellipse 60% 55% at 50% 44%,#0a4766 0%,#03141f 50%,#000 100%)}
-    .jv-gridwrap{position:absolute;left:-20%;right:-20%;top:44%;height:90%;perspective:700px;opacity:0;animation:jvFade 1.4s ease .9s forwards;
-      -webkit-mask-image:linear-gradient(transparent,#000 35%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 35%,#000 70%,transparent)}
-    .jv-grid{position:absolute;left:0;right:0;top:-56px;bottom:0;transform-origin:50% 0;transform:rotateX(62deg);
-      background-image:linear-gradient(rgba(56,189,248,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.12) 1px,transparent 1px);background-size:56px 56px;
-      animation:jvSlide 2.4s linear infinite}
-    .jv-line{position:absolute;left:50%;top:44%;width:72vw;height:2px;margin:-1px 0 0 -36vw;border-radius:2px;transform:scaleX(0);opacity:0;
-      background:linear-gradient(90deg,transparent,#7dd3fc 22%,#fff 50%,#7dd3fc 78%,transparent);box-shadow:0 0 16px 2px #38bdf8;
-      animation:jvLine .7s cubic-bezier(.65,0,.25,1) .05s forwards}
-    .jv-wave{position:absolute;left:50%;top:44%;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;opacity:0;transform:scale(.02);
-      border:1.5px solid rgba(186,230,253,.9);box-shadow:0 0 30px 4px rgba(56,189,248,.55),inset 0 0 30px 4px rgba(56,189,248,.35)}
-    .jv-wave.w1{animation:jvWave 1.2s cubic-bezier(.12,.7,.3,1) .62s forwards}
-    .jv-wave.w2{animation:jvWave 1.6s cubic-bezier(.12,.7,.3,1) .8s forwards}
-    .jv-stage{position:absolute;left:50%;top:44%;width:min(56vh,420px);height:min(56vh,420px);margin:calc(min(56vh,420px) / -2) 0 0 calc(min(56vh,420px) / -2);
-      transition:transform 1s cubic-bezier(.55,0,.85,.35),opacity .75s ease .25s}
-    #jv-boot.jv-out .jv-stage{transform:scale(6);opacity:0}
-    .jv-ring{position:absolute;border-radius:50%;border:1px solid transparent;opacity:0;transform:scale(.6) rotate(-120deg)}
-    .jv-ring.r1{inset:9%;border-top-color:#bae6fd;border-right-color:rgba(56,189,248,.55);box-shadow:0 -2px 10px -4px #38bdf8;
-      animation:jvRingIn 1s cubic-bezier(.16,1,.3,1) .8s forwards,jvSpin 6s linear 1.8s infinite}
-    .jv-ring.r2{inset:4%;border:1px dashed rgba(56,189,248,.4);animation:jvRingIn 1s cubic-bezier(.16,1,.3,1) .95s forwards,jvSpinBack 40s linear 1.95s infinite}
-    .jv-ring.r3{inset:13%;border-width:3px;border-bottom-color:#38bdf8;border-left-color:rgba(56,189,248,.25);
-      animation:jvRingIn 1s cubic-bezier(.16,1,.3,1) 1.05s forwards,jvSpinBack 3.8s linear 2.05s infinite}
-    .jv-ring.r4{inset:-1%;border:6px dotted rgba(125,211,252,.18);animation:jvRingIn 1.1s cubic-bezier(.16,1,.3,1) 1.2s forwards,jvSpin 70s linear 2.3s infinite}
-    .jv-ring.r5{inset:-6%;border-color:rgba(56,189,248,.14);animation:jvRingIn 1.1s cubic-bezier(.16,1,.3,1) 1.3s forwards}
-    .jv-halo{position:absolute;inset:16%;border-radius:50%;opacity:0;background:radial-gradient(circle,rgba(56,189,248,.55) 0%,rgba(14,116,144,.18) 46%,transparent 70%);
-      animation:jvFade .5s ease .62s forwards,jvBreath 2.8s ease-in-out 1.2s infinite}
-    .jv-logo-wrap{position:absolute;inset:17%;opacity:0;transform:scale(.15) rotate(-90deg);animation:jvArrive 1.1s cubic-bezier(.16,1,.3,1) .62s forwards}
+    #jv-boot *{will-change:transform,opacity;box-sizing:border-box}
+    :root{--jv-s:min(54vh,440px)}
+    /* the room */
+    .jv-bg{position:absolute;inset:0;opacity:0;animation:jvFade 1.6s ease .55s forwards;
+      background:radial-gradient(ellipse 55% 50% at 50% 45%,#0b4f70 0%,#04202f 38%,#010a10 70%,#000 100%)}
+    .jv-vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 40%,rgba(0,0,0,.85) 100%)}
+    .jv-gridwrap{position:absolute;left:-30%;right:-30%;top:52%;height:80%;perspective:620px;opacity:0;animation:jvFade 1.8s ease 1.1s forwards;
+      -webkit-mask-image:linear-gradient(transparent,#000 30%,#000 60%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 60%,transparent)}
+    .jv-grid{position:absolute;left:0;right:0;top:-64px;bottom:0;transform-origin:50% 0;transform:rotateX(68deg);
+      background-image:linear-gradient(rgba(56,189,248,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.13) 1px,transparent 1px);background-size:64px 64px;
+      animation:jvSlide 3s linear infinite}
+    /* 1. the dark opens along a line of light */
+    .jv-slit{position:absolute;z-index:4;left:0;right:0;top:45%;height:2px;margin-top:-1px;transform:scaleX(0);opacity:0;
+      background:linear-gradient(90deg,transparent,rgba(125,211,252,.0) 8%,#7dd3fc 30%,#fff 50%,#7dd3fc 70%,transparent 92%);box-shadow:0 0 26px 5px rgba(56,189,248,.95),0 0 70px 10px rgba(56,189,248,.35);
+      animation:jvSlit 1.05s cubic-bezier(.7,0,.2,1) .1s forwards}
+    .jv-lid{position:absolute;left:0;right:0;background:#000;z-index:3}
+    .jv-lid.top{top:0;height:45%;transform-origin:50% 0;animation:jvLidTop 1s cubic-bezier(.7,0,.2,1) .55s forwards}
+    .jv-lid.bot{bottom:0;height:55%;transform-origin:50% 100%;animation:jvLidBot 1s cubic-bezier(.7,0,.2,1) .55s forwards}
+    /* 2. HUD corners */
+    .jv-hud{position:absolute;inset:26px;pointer-events:none}
+    .jv-hud i{position:absolute;width:46px;height:46px;border:1.5px solid rgba(125,211,252,.55);opacity:0;animation:jvCorner .8s cubic-bezier(.16,1,.3,1) forwards}
+    .jv-hud i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0;transform-origin:0 0;animation-delay:1.25s}
+    .jv-hud i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0;transform-origin:100% 0;animation-delay:1.32s}
+    .jv-hud i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0;transform-origin:0 100%;animation-delay:1.39s}
+    .jv-hud i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0;transform-origin:100% 100%;animation-delay:1.46s}
+    .jv-tag{position:absolute;font:600 10px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.3em;color:rgba(125,211,252,.5);opacity:0;animation:jvFade .6s ease 1.7s forwards}
+    .jv-tag.tl{left:82px;top:44px}.jv-tag.tr{right:82px;top:44px;text-align:right}
+    /* 3. the emblem */
+    .jv-stage{position:absolute;left:50%;top:45%;width:var(--jv-s);height:var(--jv-s);margin:calc(var(--jv-s) / -2) 0 0 calc(var(--jv-s) / -2);
+      transition:transform 1.1s cubic-bezier(.6,0,.85,.3),opacity .8s ease .3s}
+    #jv-boot.jv-out .jv-stage{transform:scale(7);opacity:0}
+    .jv-dust{position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:#bae6fd;box-shadow:0 0 6px 1px #38bdf8;opacity:0;
+      transform:translate(var(--x),var(--y)) scale(.6);animation:jvGather 1.25s cubic-bezier(.55,0,.2,1) var(--d) forwards}
+    .jv-halo{position:absolute;inset:14%;border-radius:50%;opacity:0;background:radial-gradient(circle,rgba(56,189,248,.6) 0%,rgba(14,116,144,.2) 45%,transparent 70%);
+      animation:jvFade .6s ease 2.05s forwards,jvBreath 3.2s ease-in-out 2.6s infinite}
+    .jv-ring{position:absolute;border-radius:50%;opacity:0;transform:scale(.55) rotate(-160deg)}
+    /* reactor: segmented arcs */
+    .jv-ring.seg{inset:6%;background:repeating-conic-gradient(from 0deg,rgba(125,211,252,.9) 0 9deg,transparent 9deg 15deg);
+      -webkit-mask:radial-gradient(circle,transparent 63%,#000 64%,#000 67%,transparent 68%);mask:radial-gradient(circle,transparent 63%,#000 64%,#000 67%,transparent 68%);
+      animation:jvRingIn 1.1s cubic-bezier(.16,1,.3,1) 2.05s forwards,jvSpin 22s linear 3.1s infinite}
+    .jv-ring.ticks{inset:0;background:repeating-conic-gradient(from 0deg,rgba(186,230,253,.55) 0 .6deg,transparent .6deg 6deg);
+      -webkit-mask:radial-gradient(circle,transparent 68.5%,#000 69%,#000 71%,transparent 71.5%);mask:radial-gradient(circle,transparent 68.5%,#000 69%,#000 71%,transparent 71.5%);
+      animation:jvRingIn 1.2s cubic-bezier(.16,1,.3,1) 2.2s forwards,jvSpinBack 60s linear 3.4s infinite}
+    .jv-ring.arc1{inset:11%;border:2px solid transparent;border-top-color:#e0f7ff;border-right-color:rgba(56,189,248,.6);filter:drop-shadow(0 0 6px #38bdf8);
+      animation:jvRingIn 1s cubic-bezier(.16,1,.3,1) 2.15s forwards,jvSpin 4.2s linear 3.15s infinite}
+    .jv-ring.arc2{inset:15.5%;border:3px solid transparent;border-bottom-color:#38bdf8;border-left-color:rgba(56,189,248,.2);
+      animation:jvRingIn 1s cubic-bezier(.16,1,.3,1) 2.25s forwards,jvSpinBack 3.1s linear 3.25s infinite}
+    .jv-ring.dash{inset:-3%;border:1px dashed rgba(56,189,248,.28);animation:jvRingIn 1.2s cubic-bezier(.16,1,.3,1) 2.35s forwards,jvSpin 90s linear 3.5s infinite}
+    .jv-logo-wrap{position:absolute;inset:20%;opacity:0;transform:scale(.4);animation:jvArrive 1.2s cubic-bezier(.16,1,.3,1) 1.95s forwards}
     .jv-logo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-    .jv-logo.glow{filter:blur(14px) brightness(1.6);opacity:0;animation:jvGlow 2.8s ease-in-out 1.7s infinite}
-    .jv-flare{position:absolute;inset:30%;border-radius:50%;background:radial-gradient(circle,#fff 0%,rgba(186,230,253,.8) 25%,transparent 70%);opacity:0;transform:scale(.3);
-      animation:jvFlare .9s ease-out .62s forwards}
-    .jv-foot{position:absolute;left:0;right:0;top:calc(44% + min(30vh,232px));display:flex;flex-direction:column;align-items:center;transition:opacity .3s ease}
-    #jv-boot.jv-out .jv-foot,#jv-boot.jv-out .jv-log{opacity:0}
-    .jv-name{display:flex;gap:.55em;font-size:clamp(22px,3.6vh,34px);font-weight:200;text-transform:uppercase;text-shadow:0 0 22px rgba(56,189,248,.8)}
-    .jv-name span{display:inline-block;opacity:0;transform:translateY(14px) scale(.9);animation:jvLetter .8s cubic-bezier(.16,1,.3,1) forwards}
-    .jv-name span:nth-child(1){animation-delay:1.15s}.jv-name span:nth-child(2){animation-delay:1.22s}.jv-name span:nth-child(3){animation-delay:1.29s}
-    .jv-name span:nth-child(4){animation-delay:1.36s}.jv-name span:nth-child(5){animation-delay:1.43s}.jv-name span:nth-child(6){animation-delay:1.5s}
-    .jv-bar{position:relative;margin-top:22px;width:min(52vw,280px);height:3px;border-radius:3px;background:rgba(56,189,248,.14);overflow:hidden;opacity:0;animation:jvFade .5s ease 1.55s forwards}
-    .jv-bar i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#0ea5e9,#7dd3fc,#e0f7ff);transition:transform .35s ease-out}
-    .jv-bar b{position:absolute;top:0;bottom:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:jvSheen 1.6s ease-in-out 1.6s infinite}
-    .jv-status{margin-top:13px;font:500 10.5px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.34em;text-transform:uppercase;color:rgba(186,230,253,.72);opacity:0;animation:jvFade .5s ease 1.6s forwards}
-    .jv-log{position:absolute;left:34px;bottom:30px;font:500 10.5px/1.9 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:rgba(125,211,252,.5);transition:opacity .3s ease}
-    .jv-log div{opacity:0;transform:translateX(-8px);transition:opacity .4s ease,transform .4s ease}
+    .jv-logo.glow{filter:blur(16px) brightness(1.7);opacity:0;animation:jvGlow 3.2s ease-in-out 3s infinite}
+    /* a shine that passes over the emblem only (the emblem is its mask) */
+    .jv-shine{position:absolute;inset:0;overflow:hidden;-webkit-mask:url(./logo_withoutbackground.png) center/contain no-repeat;mask:url(./logo_withoutbackground.png) center/contain no-repeat}
+    .jv-shine b{position:absolute;top:-20%;bottom:-20%;width:38%;left:0;transform:translateX(-140%) skewX(-18deg);
+      background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);animation:jvShine 1.1s cubic-bezier(.45,0,.2,1) 2.95s forwards,jvShine 1.1s cubic-bezier(.45,0,.2,1) 6.4s forwards}
+    .jv-burst{position:absolute;inset:26%;border-radius:50%;background:radial-gradient(circle,#fff 0%,rgba(186,230,253,.85) 22%,transparent 68%);opacity:0;transform:scale(.2);
+      animation:jvFlare 1s ease-out 1.95s forwards}
+    .jv-wave{position:absolute;inset:20%;border-radius:50%;opacity:0;transform:scale(.3);border:1.5px solid rgba(186,230,253,.9);box-shadow:0 0 30px 4px rgba(56,189,248,.5)}
+    .jv-wave.w1{animation:jvWave 1.4s cubic-bezier(.12,.7,.3,1) 2s forwards}
+    .jv-wave.w2{animation:jvWave 1.8s cubic-bezier(.12,.7,.3,1) 2.2s forwards}
+    /* 4. the name and the progress */
+    .jv-foot{position:absolute;left:0;right:0;top:calc(45% + var(--jv-s) * .56);display:flex;flex-direction:column;align-items:center;transition:opacity .35s ease}
+    #jv-boot.jv-out .jv-foot,#jv-boot.jv-out .jv-hud,#jv-boot.jv-out .jv-tag{opacity:0;transition:opacity .35s ease}
+    .jv-name{display:flex;gap:.7em;padding-left:.7em;font-size:clamp(22px,3.8vh,36px);font-weight:200;text-transform:uppercase;text-shadow:0 0 24px rgba(56,189,248,.85)}
+    .jv-name span{display:inline-block;opacity:0;transform:translateY(18px);animation:jvLetter .9s cubic-bezier(.16,1,.3,1) forwards}
+    .jv-name span:nth-child(1){animation-delay:2.55s}.jv-name span:nth-child(2){animation-delay:2.63s}.jv-name span:nth-child(3){animation-delay:2.71s}
+    .jv-name span:nth-child(4){animation-delay:2.79s}.jv-name span:nth-child(5){animation-delay:2.87s}.jv-name span:nth-child(6){animation-delay:2.95s}
+    .jv-sub{margin-top:10px;font:500 10.5px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.45em;padding-left:.45em;text-transform:uppercase;color:rgba(186,230,253,.55);opacity:0;animation:jvFade .8s ease 3.2s forwards}
+    .jv-meter{display:flex;align-items:center;gap:14px;margin-top:26px;opacity:0;animation:jvFade .6s ease 3.3s forwards}
+    .jv-bar{position:relative;width:min(46vw,260px);height:2px;background:rgba(56,189,248,.16);overflow:hidden}
+    .jv-bar i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#0ea5e9,#7dd3fc,#fff);transition:transform .35s ease-out}
+    .jv-bar b{position:absolute;top:0;bottom:0;width:26%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);animation:jvSheen 1.7s ease-in-out 3.4s infinite}
+    .jv-pct{min-width:3.2em;font:500 11px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.1em;color:#7dd3fc;text-align:right}
+    .jv-status{margin-top:12px;font:500 10px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.32em;text-transform:uppercase;color:rgba(186,230,253,.6);opacity:0;animation:jvFade .6s ease 3.35s forwards}
+    .jv-log{position:absolute;left:44px;bottom:44px;font:500 10px/2 "JetBrains Mono",Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:rgba(125,211,252,.45);transition:opacity .3s ease}
+    #jv-boot.jv-out .jv-log{opacity:0}
+    .jv-log div{opacity:0;transform:translateX(-10px);transition:opacity .45s ease,transform .45s ease}
     .jv-log div.on{opacity:1;transform:none}
-    .jv-log b{font-weight:600;color:#7dd3fc;margin-left:.8em}
-    .jv-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 44%,#e0f7ff 0%,rgba(56,189,248,.8) 22%,transparent 60%);opacity:0;pointer-events:none}
-    #jv-boot.jv-out .jv-flash{animation:jvFlash .8s ease-out forwards}
+    .jv-log b{font-weight:600;color:#7dd3fc;margin-left:.9em}
+    /* 5. the way in */
+    .jv-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,#f0fbff 0%,rgba(56,189,248,.85) 20%,transparent 58%);opacity:0;pointer-events:none}
+    #jv-boot.jv-out .jv-flash{animation:jvFlash .9s ease-out forwards}
     @keyframes jvFade{to{opacity:1}}
-    @keyframes jvLine{0%{opacity:1;transform:scaleX(0)}55%{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(.01)}}
-    @keyframes jvWave{0%{opacity:1;transform:scale(.02)}70%{opacity:.3}100%{opacity:0;transform:scale(9)}}
-    @keyframes jvArrive{0%{opacity:0;transform:scale(.15) rotate(-90deg)}60%{opacity:1;transform:scale(1.06) rotate(4deg)}100%{opacity:1;transform:none}}
-    @keyframes jvFlare{0%{opacity:0;transform:scale(.3)}25%{opacity:.9}100%{opacity:0;transform:scale(1.8)}}
-    @keyframes jvGlow{0%,100%{opacity:.15}50%{opacity:.7}}
-    @keyframes jvBreath{0%,100%{opacity:.6;transform:scale(.94)}50%{opacity:1;transform:scale(1.08)}}
+    @keyframes jvSlit{0%{opacity:1;transform:scaleX(0)}55%{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1.05)}}
+    @keyframes jvLidTop{to{transform:translateY(-100%)}}
+    @keyframes jvLidBot{to{transform:translateY(100%)}}
+    @keyframes jvCorner{0%{opacity:0;transform:scale(.2)}100%{opacity:1;transform:none}}
+    @keyframes jvGather{0%{opacity:0;transform:translate(var(--x),var(--y)) scale(.6)}20%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(0,0) scale(1.4)}}
+    @keyframes jvArrive{0%{opacity:0;transform:scale(.4)}55%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:none}}
+    @keyframes jvFlare{0%{opacity:0;transform:scale(.2)}22%{opacity:1}100%{opacity:0;transform:scale(2.1)}}
+    @keyframes jvWave{0%{opacity:1;transform:scale(.3)}70%{opacity:.25}100%{opacity:0;transform:scale(4.2)}}
+    @keyframes jvGlow{0%,100%{opacity:.12}50%{opacity:.65}}
+    @keyframes jvBreath{0%,100%{opacity:.55;transform:scale(.93)}50%{opacity:1;transform:scale(1.07)}}
     @keyframes jvRingIn{to{opacity:1;transform:none}}
     @keyframes jvSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
     @keyframes jvSpinBack{from{transform:rotate(0)}to{transform:rotate(-360deg)}}
+    @keyframes jvShine{from{transform:translateX(-140%) skewX(-18deg)}to{transform:translateX(330%) skewX(-18deg)}}
     @keyframes jvLetter{to{opacity:1;transform:none}}
-    @keyframes jvSlide{from{transform:rotateX(62deg) translateY(0)}to{transform:rotateX(62deg) translateY(56px)}}
-    @keyframes jvSheen{from{transform:translateX(-120%)}to{transform:translateX(360%)}}
-    @keyframes jvFlash{0%{opacity:0}35%{opacity:.85}100%{opacity:0}}
-    @media (prefers-reduced-motion:reduce){.jv-line,.jv-wave,.jv-flare{display:none}#jv-boot *{animation-duration:.01s!important;animation-iteration-count:1!important}}
+    @keyframes jvSlide{from{transform:rotateX(68deg) translateY(0)}to{transform:rotateX(68deg) translateY(64px)}}
+    @keyframes jvSheen{from{transform:translateX(-120%)}to{transform:translateX(420%)}}
+    @keyframes jvFlash{0%{opacity:0}35%{opacity:.9}100%{opacity:0}}
+    @media (prefers-reduced-motion:reduce){.jv-slit,.jv-lid,.jv-dust,.jv-wave,.jv-burst,.jv-shine{display:none}#jv-boot *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
   </style>
   <div id="jv-boot" role="status" aria-label="Jarvis is starting">
-    <div class="jv-bg"></div><div class="jv-gridwrap"><div class="jv-grid"></div></div>
-    <div class="jv-line"></div><div class="jv-wave w1"></div><div class="jv-wave w2"></div>
-    <div class="jv-stage">
+    <div class="jv-bg"></div><div class="jv-gridwrap"><div class="jv-grid"></div></div><div class="jv-vig"></div>
+    <div class="jv-hud"><i></i><i></i><i></i><i></i></div>
+    <div class="jv-tag tl">SYS · BOOT</div><div class="jv-tag tr">JARVIS · v1</div>
+    <div class="jv-stage" id="jv-boot-stage">
       <div class="jv-halo"></div>
-      <div class="jv-ring r5"></div><div class="jv-ring r4"></div><div class="jv-ring r2"></div><div class="jv-ring r1"></div><div class="jv-ring r3"></div>
+      <div class="jv-ring dash"></div><div class="jv-ring ticks"></div><div class="jv-ring seg"></div><div class="jv-ring arc1"></div><div class="jv-ring arc2"></div>
+      <div class="jv-wave w1"></div><div class="jv-wave w2"></div>
       <div class="jv-logo-wrap">
         <img class="jv-logo glow" src="./logo_withoutbackground.png" alt="" draggable="false" />
         <img class="jv-logo" src="./logo_withoutbackground.png" alt="" draggable="false" />
+        <div class="jv-shine"><b></b></div>
       </div>
-      <div class="jv-flare"></div>
+      <div class="jv-burst"></div>
     </div>
     <div class="jv-foot">
       <div class="jv-name"><span>J</span><span>a</span><span>r</span><span>v</span><span>i</span><span>s</span></div>
-      <div class="jv-bar"><i id="jv-boot-bar"></i><b></b></div>
+      <div class="jv-sub">Personal AI</div>
+      <div class="jv-meter"><div class="jv-bar"><i id="jv-boot-bar"></i><b></b></div><span class="jv-pct" id="jv-boot-pct">0%</span></div>
       <div class="jv-status" id="jv-boot-text">Powering on</div>
     </div>
     <div class="jv-log" id="jv-boot-log">
       <div>Core systems<b>online</b></div><div>Memory<b>loaded</b></div><div>Voice engine<b>standing by</b></div><div>Awareness<b>linked</b></div>
     </div>
+    <div class="jv-lid top"></div><div class="jv-lid bot"></div>
+    <div class="jv-slit"></div>
     <div class="jv-flash"></div>
   </div>
   <script>
     (function () {
-      var boot = document.getElementById('jv-boot'), bar = document.getElementById('jv-boot-bar');
+      var boot = document.getElementById('jv-boot'), bar = document.getElementById('jv-boot-bar'), pct = document.getElementById('jv-boot-pct');
       var text = document.getElementById('jv-boot-text'), lines = document.getElementById('jv-boot-log').children;
       if (!boot) return;
-      var MIN_MS = 4000, MAX_MS = 15000, started = Date.now(), done = false, shown = 0, lastText = '';
+      // Light particles that gather into the emblem: random start points around it, staggered.
+      try {
+        var stage = document.getElementById('jv-boot-stage'), frag = document.createDocumentFragment();
+        for (var p = 0; p < 64; p++) {
+          var a = Math.random() * Math.PI * 2, r = 0.9 + Math.random() * 1.6, dot = document.createElement('i');
+          dot.className = 'jv-dust';
+          dot.style.setProperty('--d', (0.75 + Math.random() * 0.6).toFixed(2) + 's');
+          dot.style.setProperty('--x', (Math.cos(a) * r * 220).toFixed(0) + 'px');
+          dot.style.setProperty('--y', (Math.sin(a) * r * 220).toFixed(0) + 'px');
+          frag.appendChild(dot);
+        }
+        stage.insertBefore(frag, stage.firstChild);
+      } catch (e) { /* decoration only */ }
+      var MIN_MS = 4600, MAX_MS = 15000, started = Date.now(), done = false, shown = 0, lastText = '', lastPct = '';
       var STEPS = [[0, 'Powering on'], [18, 'Loading memory'], [42, 'Starting voice engine'], [68, 'Linking systems'], [100, 'Welcome back']];
       // The app's own short loader says one of these; once it has come and gone, the app is up.
       var LOADER = /INITIALIZING CORE|VERIFYING ACCESS|SYSTEM_READY/, sawLoader = false, appUp = false;
@@ -147,6 +207,8 @@
         if (value <= shown + 0.5 && value < 100) return;
         shown = value;
         bar.style.transform = 'scaleX(' + (shown / 100).toFixed(3) + ')';
+        var n = Math.round(shown) + '%';
+        if (n !== lastPct) { pct.textContent = n; lastPct = n; }
         var label = '';
         for (var s = STEPS.length - 1; s >= 0; s--) if (shown >= STEPS[s][0]) { label = STEPS[s][1]; break; }
         if (label !== lastText) { text.textContent = label; lastText = label; }
@@ -156,14 +218,14 @@
         if (done) return;
         done = true;
         paint(100);
-        setTimeout(function () { boot.classList.add('jv-out'); }, 550);
-        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 1900);
+        setTimeout(function () { boot.classList.add('jv-out'); }, 650);
+        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 2200);
       }
       var timer = setInterval(function () {
         look();
         var age = Date.now() - started;
         // Eases toward 92% while waiting: never still, never done before the app is.
-        paint(age < 1600 ? 0 : 92 * (1 - Math.exp(-(age - 1600) / 1200)));
+        paint(age < 3300 ? 0 : 92 * (1 - Math.exp(-(age - 3300) / 1100)));
         if ((appUp && age >= MIN_MS) || age >= MAX_MS) { clearInterval(timer); finish(); }
       }, 120);
     })();
