@@ -1,0 +1,115 @@
+"""Optional on-screen approval for irreversible actions (W9).
+
+OFF by default. When the user turns on "Ask before irreversible actions", the
+PreToolUse path (agent.py) asks here before a command that safety.irreversible
+flags:
+
+    engine ──stdout {"event": "approve", "id", "summary", "timeout"}──> app (banner)
+    app    ──POST /beta/approve {id, approved} (engine token)────────> engine
+
+The id is a fresh random value per question. It goes only to the app's main
+process (stdout), never into the model's context or the log, so the brain
+cannot approve its own command. No answer within the timeout = declined.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from collections.abc import Callable
+from typing import Any
+
+from loguru import logger
+
+from jarvis_voice.audit import audit
+
+APPROVAL_TIMEOUT_SECS = 90.0
+
+DECLINED = (
+    "REFUSED: they declined this on screen (or did not approve it in time), so it was not run. "
+    "Do not try it again or another way to do the same thing; tell them briefly that it was not done."
+)
+
+Send = Callable[[dict[str, Any]], Any]
+
+
+def _emit_to_app(message: dict[str, Any]) -> bool:
+    from jarvis_voice.host import emit
+
+    emit("approve", **message)
+    return True
+
+
+class Approvals:
+    """Pending questions to the user. `ask` waits; `resolve` is the app's answer."""
+
+    def __init__(self, send: Send | None = None, timeout_secs: float = APPROVAL_TIMEOUT_SECS) -> None:
+        self._send = send or _emit_to_app
+        self._timeout = timeout_secs
+        self._waiting: dict[str, asyncio.Future[bool]] = {}
+
+    @property
+    def timeout_secs(self) -> float:
+        return self._timeout
+
+    def pending(self) -> int:
+        return len(self._waiting)
+
+    async def ask(self, summary: str, cid: str = "") -> bool:
+        """True only when the user pressed Approve in time. Anything else is a no.
+
+        Every outcome goes to the security log (audit.py); `cid` = the tool call id, when known.
+        The question's own id is never logged.
+        """
+        ask_id = secrets.token_hex(16)
+        future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._waiting[ask_id] = future
+        outcome = "error"
+        try:
+            sent = self._send({"id": ask_id, "summary": str(summary or "")[:400], "timeout": int(self._timeout)})
+            if asyncio.iscoroutine(sent):
+                sent = await sent
+            if sent is False:
+                outcome = "unreachable"
+                logger.warning("Approval: the app could not be asked — declined")
+                return False
+            approved = await asyncio.wait_for(future, self._timeout)
+            outcome = "approved" if approved else "declined"
+            logger.info(f"Approval: {'approved' if approved else 'declined'} by the user")
+            return approved
+        except asyncio.TimeoutError:
+            outcome = "timeout"
+            logger.info(f"Approval: no answer in {self._timeout:.0f} s — declined")
+            return False
+        except Exception as error:  # noqa: BLE001 — a broken channel must never mean "yes"
+            logger.warning(f"Approval: asking failed ({type(error).__name__}) — declined")
+            return False
+        finally:
+            self._waiting.pop(ask_id, None)
+            audit("approval", outcome=outcome, approved=outcome == "approved", summary=str(summary or ""), cid=cid or None)
+
+    def resolve(self, ask_id: Any, approved: Any) -> bool:
+        """The app's answer. False = no such question is waiting (unknown id, already answered or timed out)."""
+        future = self._waiting.get(str(ask_id or ""))
+        if future is None or future.done():
+            return False
+        value = approved is True
+        loop = future.get_loop()
+
+        def settle() -> None:
+            if not future.done():
+                future.set_result(value)
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            settle()
+        else:
+            loop.call_soon_threadsafe(settle)
+        return True
+
+
+# The engine's one channel to the app (server.py answers /beta/approve with it).
+APPROVALS = Approvals()

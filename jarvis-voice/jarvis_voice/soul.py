@@ -42,7 +42,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, work_settings
+from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
 from jarvis_voice.visual import classify, route_missing
 from jarvis_voice.world import inside
 
@@ -119,11 +119,13 @@ def _run_id(raw: Any) -> str:
 
 
 def _memory_dir(raw: Any) -> str:
-    """App ka bheja yaadash ka folder: poora raasta aur asli folder ho, warna '' (ruh nahi chalti)."""
-    value = str(raw or "").strip()
-    if not value or len(value) > MAX_MEMORY_DIR_CHARS or "\x00" in value or not os.path.isabs(value):
-        return ""
-    return value if os.path.isdir(value) else ""
+    """App ka bheja yaadash ka folder — sirf tab jab wo engine ke apne memory root ka ek account folder ho.
+
+    Security review E-21: the request body cannot point the soul's Write tool at any
+    folder. The root comes from the engine's start-up environment (config.memory_root);
+    anything outside it = '' (ruh nahi chalti, app purane halke dimagh par soch leti hai).
+    """
+    return confined_memory_dir(raw)
 
 
 def backup_root(memory_dir: str) -> str:

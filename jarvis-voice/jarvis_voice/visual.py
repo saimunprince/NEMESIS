@@ -32,7 +32,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, openrouter_claude, work_settings
+from jarvis_voice.config import ConfigError, Settings, agent_capable, agent_home, agent_thinking, brain_access, work_settings
 
 KINDS = frozenset({"page"})
 # Hisaab mein ye kharcha "visual" ke naam (gateway ka `x-jarvis-purpose`).
@@ -102,9 +102,9 @@ def route_missing(settings: Settings) -> str:
     if settings.is_cloud:
         return "" if settings.cloud.brain_provider == "anthropic" else "cloud_no_agent"
     provider = settings.brain.provider
-    if provider not in ("anthropic", "openrouter", "gemini") or (provider == "openrouter" and not openrouter_claude(settings.brain.model)):
+    if not agent_capable(settings.brain):
         return "brain_not_claude"
-    return "" if settings.keys.for_brain(provider) else f"{provider}_key_missing"
+    return "" if brain_access(settings.brain, settings.keys) else f"{provider}_key_missing"
 
 
 def visual_workspace() -> str:
@@ -119,7 +119,7 @@ def _route_key(settings: Settings, kind: str, system: str) -> tuple[str, ...]:
     digest = hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
     return (
         kind, digest, settings.mode, settings.brain.provider, settings.brain.model,
-        settings.keys.for_brain(settings.brain.provider), cloud.url, cloud.token, cloud.brain_model,
+        brain_access(settings.brain, settings.keys), cloud.url, cloud.token, cloud.brain_model,
     )
 
 

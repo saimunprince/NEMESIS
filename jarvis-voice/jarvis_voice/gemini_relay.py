@@ -105,7 +105,7 @@ _CLI_IDENTITY = ("you are claude code", "you are a claude agent", "x-anthropic-b
 
 @dataclass(frozen=True)
 class Route:
-    key: str
+    key: str = field(repr=False)  # the user's Gemini key: never in a repr, a traceback or a log (E-10)
     model: str
     thinking: str = "low"
 

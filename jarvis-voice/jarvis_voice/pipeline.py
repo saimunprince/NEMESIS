@@ -69,12 +69,13 @@ from pipecat.turns.user_start import ExternalUserTurnStartStrategy, Transcriptio
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from jarvis_voice import errors, schedules
+from jarvis_voice import capabilities, errors, schedules
 from jarvis_voice.bridge import AppChannel, ToolBridge
 from jarvis_voice.cloud import CloudSpeech, allow_plain_gateway, listen_http_options
 from jarvis_voice.config import (
     AUDIO_IN_SAMPLE_RATE,
     AUDIO_OUT_SAMPLE_RATE,
+    Brain,
     ConfigError,
     Settings,
     agent_home,
@@ -171,24 +172,65 @@ def agent_env(settings: Settings, home: str) -> dict[str, str]:
 
     New ki baat-cheet aur Classic ka kaam (work.py) — dono isi se: ek hi raasta, ek hi qaida.
     """
-    from jarvis_voice.agent import base_env, cloud_env, gemini_env, key_env, openrouter_env
+    from jarvis_voice.agent import base_env, cloud_env
 
-    brain = settings.brain
     if settings.is_cloud:
         cloud = settings.cloud
         auth = cloud_env(cloud.url, cloud.token, cloud.purpose)
-    elif brain.provider == "openrouter":
-        auth = openrouter_env(settings.keys.openrouter, brain.model)
-    elif brain.provider == "gemini":
+    else:
+        auth = brain_env(settings, settings.brain)
+    return {**base_env(home), **auth}
+
+
+def brain_env(settings: Settings, brain: Brain) -> dict[str, str]:
+    """The auth / route part of the SDK's environment for one Custom API brain (main or a fallback rung)."""
+    from jarvis_voice.agent import gemini_env, key_env, ollama_env, openrouter_env
+
+    if brain.provider == "openrouter":
+        return openrouter_env(settings.keys.openrouter, brain.model)
+    if brain.provider == "gemini":
         # Muft Gemini key: wohi Claude Code dimagh, model Gemini — engine ke pul (gemini_relay.py)
         # se. Key engine mein rehti hai; CLI ko sirf pul ka ticket.
         from jarvis_voice import gemini_relay
 
         ticket = gemini_relay.ticket_for(settings.keys.gemini, brain.model, brain.thinking)
-        auth = gemini_env(gemini_relay.base_url(), ticket, brain.model)
-    else:
-        auth = key_env(settings.keys.anthropic)
-    return {**base_env(home), **auth}
+        return gemini_env(gemini_relay.base_url(), ticket, brain.model)
+    if brain.provider == "ollama":
+        # The owner's own Ollama: the CLI talks to it directly (Anthropic Messages API), no key.
+        return ollama_env(brain.url, brain.model)
+    return key_env(settings.keys.anthropic)
+
+
+# Small local models choke on a long tool list: on Ollama the SDK's own hands are trimmed
+# to these (the app's tools and reminders stay). Only names that settings.toml [agent] allows.
+LOCAL_BUILTIN_TOOLS = ("PowerShell", "Read", "Write", "Edit", "TaskStop")
+
+
+def agent_ladder(settings: Settings, home: str) -> list[Any]:
+    """The cross-provider fallback ladder (brain_ladder.py): main brain first, then the
+    configured spares. [] on Jarvis Cloud or when no spare is set (no fallback, as before).
+
+    Every rung but the last tells the CLI to give up fast (CLAUDE_CODE_MAX_RETRIES), so a
+    dead brain hands over in seconds instead of after its own long retry loop.
+    """
+    from jarvis_voice import brain_ladder
+    from jarvis_voice.agent import base_env
+
+    if settings.is_cloud or not settings.fallback:
+        return []
+    rungs = []
+    brains = [settings.brain, *settings.fallback]
+    for index, brain in enumerate(brains):
+        env = {**base_env(home), **brain_env(settings, brain)}
+        if index < len(brains) - 1:
+            env["CLAUDE_CODE_MAX_RETRIES"] = brain_ladder.FAST_FAIL_RETRIES
+        rungs.append(brain_ladder.Rung(
+            label=brain_ladder.rung_label(brain.provider, brain.model),
+            model=brain.model,
+            env=env,
+            thinking=agent_thinking(brain.model, brain.thinking),
+        ))
+    return rungs
 
 
 def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge | None) -> LLMService:
@@ -209,17 +251,32 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     home = agent_home()
     session = settings.agent.session
     resume = bool(session) and saved_session(home, session)
+    # Fallback ladder: a new session starts on the first brain that is not resting
+    # (brain_ladder cooldowns from earlier failures in this engine).
+    from jarvis_voice import brain_ladder
+
+    ladder = agent_ladder(settings, home)
+    rung = brain_ladder.first_ready(ladder) if ladder else 0
+    if rung:
+        logger.warning(f"Agent: main brain '{ladder[0].label}' is resting after a failure — starting on '{ladder[rung].label}'")
+    own_tools = list(settings.agent_limits.tools)
+    if brain.provider == "ollama":
+        own_tools = [name for name in own_tools if name in LOCAL_BUILTIN_TOOLS]
+    builtin_tools = [*own_tools, *(name for name in schedules.SCHEDULE_TOOLS if name not in own_tools)]
     config = AgentConfig(
-        model=brain.model,
+        model=ladder[rung].model if ladder else brain.model,
         system_prompt=agent_system_prompt(settings, with_history=not resume),
-        env=agent_env(settings, home),
+        env=ladder[rung].env if ladder else agent_env(settings, home),
         cwd=agent_workspace(),
         effort=brain.thinking,
-        thinking=agent_thinking(brain.model, brain.thinking),
+        thinking=ladder[rung].thinking if ladder else agent_thinking(brain.model, brain.thinking),
+        ladder=ladder,
+        rung=rung,
+        brain_label=brain_ladder.rung_label(brain.provider, brain.model),
         # Reminders / waqt par kaam: Claude Code ke apne CronCreate / CronList / CronDelete
         # (schedules.py). Sirf yahan — Classic ki desk chand minute baad band ho jati hai,
         # wahan reminder bajne tak dimagh zinda hi nahi rehta.
-        builtin_tools=[*settings.agent_limits.tools, *(name for name in schedules.SCHEDULE_TOOLS if name not in settings.agent_limits.tools)],
+        builtin_tools=builtin_tools,
         app_tools=[AppTool(name=tool.name, description=tool.description, schema=tool.schema) for tool in agent_tools(settings)],
         max_turns=settings.agent_limits.max_steps,
         floor=settings.uses_floor,
@@ -232,13 +289,23 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         life=settings.life,
         # "Hear from Jarvis": the `message_phone` tool (signed-in account only).
         phone=getattr(settings, "phone", False),
+        # W7: the `what_can_you_do` tool (capabilities.py), from the same settings as the prompt block.
+        capabilities=capabilities.describe(settings, {"builtin_tools": builtin_tools}),
+        # Background tasks (jarvis_voice/tasks): start_task / task_status / stop_task / steer_task.
+        tasks=True,
         # User ki skills (app ka Skills card): Claude Code ka plugin + Skill tool.
         skills_plugin=settings.skills.plugin if settings.skills.on else "",
         skills=settings.skills.qualified,
         # Compact ke waqt Jarvis ki apni line ("samet rahi hoon" / "samet raha hoon").
         voice_gender=settings.character.gender,
         voice_script=settings.voice.script,
+        # Optional on-screen approval before irreversible actions (off by default).
+        approve_irreversible=getattr(settings, "approve_irreversible", False),
     )
+    # Background tasks route between the same brains (brain_ladder.route("background_task")).
+    from jarvis_voice.tasks.runner import get_runner
+
+    get_runner().set_settings(settings)
     # Baat-cheet ka ehsaas (floor.py): "ye baat mujh se hai?" + khamoshi mein apna moqa.
     floor = Floor(settings.floor_limits) if settings.uses_floor else None
     return ClaudeAgentLLMService(
@@ -344,6 +411,9 @@ def build_llm(settings: Settings, channel: AppChannel | None = None, bridge: Too
             settings=OpenAILLMService.Settings(model=cloud.brain_model, system_instruction=prompt, extra=extra),
         )
 
+    if brain.provider == "ollama":
+        # Ollama runs only through the agent (settings.toml [agent] enabled = false turns that off).
+        raise ConfigError("agent_off", "Ollama ka dimagh sirf agent ke saath chalta hai ([agent] enabled)")
     key = settings.keys.for_brain(brain.provider)
     if brain.provider == "anthropic":
         from pipecat.services.anthropic.llm import AnthropicLLMService

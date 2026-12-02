@@ -18,12 +18,24 @@ call chalne se PEHLE yahan se guzarti hai aur teen mein se ek faisla hota hai:
 
 Faisle ke saath jane wala `reason` angrezi mein hai: wo model ko jata hai, jo
 usay user ki zubaan mein bolta hai.
+
+Hardening (2 Dec 2026, docs/SECURITY_REVIEW_ENGINE.md E-01/02/04/08/09/13/14):
+every shell command is first normalized (`_views`): case-folded, PowerShell
+backtick escapes removed, quoted-literal concatenation and `[char]N` collapsed,
+`%VAR%` / `$env:VAR` / `$($env:VAR)` / `$HOME` / `~` / GetFolderPath expanded,
+simple `$x = '...'` assignments substituted, `\\\\?\\` and `\\\\localhost\\c$`
+mapped to drive paths, `Join-Path` joined and 8.3 short names expanded. The
+rules match the original AND the normalized text. This stays best-effort: a
+deny list cannot parse every shell; it is the last wall, not the only one.
 """
 
 from __future__ import annotations
 
+import fnmatch
+import ntpath
 import os
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -60,42 +72,193 @@ MEMORY_PICTURE_WHY = (
 FACE_PRINTS_WHY = "that folder holds their face prints, which stay on this PC and are never read into a conversation"
 _FACE_PRINTS = re.compile(r"\\jarvis ai\\faces(\\|$)", re.I)
 
+SECRET_WHY = "that file holds passwords, keys or other secrets"
+SECRET_SHELL_WHY = "it reads saved passwords, cookies, keys or other secrets"
+CORE_FOLDER_WHY = (
+    "it would delete an entire core folder of this PC (a drive, Windows, Program Files, the whole user folder "
+    "or Jarvis itself)"
+)
+PROTECTED_WRITE_WHY = (
+    "that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in "
+    "(Startup folder, PowerShell profile)"
+)
+
+
+# ── Where Jarvis itself lives (never rewritten or deleted by its own brain) ──
+
+ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _engine_dirs() -> list[str]:
+    """The engine source, its Python runtime and, in a packaged app, the whole app folder."""
+    dirs = [ENGINE_DIR, sys.prefix, sys.base_prefix]
+    parent = os.path.dirname(ENGINE_DIR)
+    if os.path.basename(parent).lower() == "resources":
+        dirs.append(os.path.dirname(parent))  # …\Programs\Jarvis\resources\jarvis-voice → …\Programs\Jarvis
+    else:  # source checkout: the sibling runtimes the app starts
+        dirs += [os.path.join(parent, name) for name in ("jarvis-computer", "voice-runtime", "computer-runtime", "electron")]
+    out = []
+    for item in dirs:
+        if not item:
+            continue
+        norm = _norm(os.path.abspath(item))
+        # Never protect a drive root or a whole user folder by accident (odd venv layouts).
+        if len(norm) > 3 and norm not in _roots():
+            out.append(norm)
+    return out
+
 
 # ── PowerShell ───────────────────────────────────────────────────────────────
 
 # Hukm jumle ke shuru mein hota hai, ya pipe / semicolon / bracket ke baad.
 # Is ke baghair "model" ke andar ka "del" bhi pakra jata.
-_AT_COMMAND = r"(?:^|[;|&({\n]\s*|\b(?:cmd(?:\.exe)?\s*/c|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-\w+\s+)*[\"']?\s*)"
+_AT_COMMAND = (
+    r"(?:^|[;|&({\n]\s*"
+    r"|\b(?:cmd(?:\.exe)?\s*/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*[\"']?\s*"
+    r"|\bxargs\s+(?:-\S+\s+)*|-exec\s+)"
+)
 
 _DELETE = re.compile(
     _AT_COMMAND + r"(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)(?![\w-])"
-    r"|\[system\.io\.(?:file|directory)\]::delete|\.delete\(\s*\)|\bfsutil\s+file\s+setzerodata\b",
+    r"|\[(?:system\.)?io\.(?:file|directory)\]::delete|\.delete\(\s*\)|\bfsutil\s+file\s+setzerodata\b",
     re.IGNORECASE,
 )
+_MIRROR = re.compile(r"\brobocopy(?:\.exe)?\b[^\n;|]*\s[/-](?:mir|purge)\b", re.I)
+_GIT_CLEAN = re.compile(r"\bgit(?:\.exe)?\b[^\n;|]*\sclean\b[^\n;|]*\s-[a-z]*f", re.I)
+_GIT_RESET = re.compile(r"\bgit(?:\.exe)?\b[^\n;|]*\sreset\b[^\n;|]*\s--hard\b", re.I)
+
+
+def _prefixes(word: str, shortest: int = 1) -> str:
+    return "|".join(word[:n] for n in range(len(word), shortest - 1, -1))
+
+
+_PS_HOST = r"\b(?:powershell(?:_ise)?|pwsh)(?:\.exe)?\b"
+_DOWNLOAD = (
+    r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\.exe)?|wget(?:\.exe)?|start-bitstransfer"
+    r"|downloadstring|downloaddata|downloadfile|net\.webclient|webclient|httpclient|bitstransfer)\b"
+)
+_EXEC_EXT = r"(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)"
+_UNC = r"\\\\(?![?.]\\)[^\s\\'\"]+\\[^\s\\'\"]+"
+_RUNS_DOWNLOADED = "it runs code downloaded from the internet, from a network share, or hidden in an encoded command"
+_SECRET_ENV = r"[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*"
+_SECRET_ENV_BRANDS = r"(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*"
 
 # Disk aur boot ko chherne wali cheezein: awaaz ke ek jumle par kabhi nahi.
 _NEVER = [
     (re.compile(r"\b(format-volume|clear-disk|remove-partition|initialize-disk|diskpart|bcdedit|bootrec)\b", re.I),
      "it would wipe or repartition a disk or change how Windows boots"),
-    (re.compile(_AT_COMMAND + r"format(?:\.com)?\s+[a-z]:", re.I), "it would format a drive"),
-    (re.compile(r"\bvssadmin\b.*\bdelete\b|\bcipher\b.*?/w\b|\bwbadmin\b.*\bdelete\b", re.I),
-     "it would destroy backups or wipe free space"),
-    (re.compile(r"\b(mimikatz|lsass|procdump)\b|\breg(?:\.exe)?\s+save\s+hklm\\(sam|security|system)\b", re.I),
-     "it reads Windows login secrets"),
-    (re.compile(r"login data|\\cookies\b|web data|\\\.ssh\\id_|wallet\.dat|key4\.db|logins\.json", re.I),
-     "it reads saved passwords, cookies or private keys"),
+    (re.compile(_AT_COMMAND + r"format(?:\.com)?\s+[a-z]:", re.I | re.M), "it would format a drive"),
+    (re.compile(
+        r"\bvssadmin(?:\.exe)?\b.*\b(?:delete|resize)\b|\bcipher(?:\.exe)?\b.*?/w\b|\bwbadmin\b.*\bdelete\b"
+        r"|\bwmic(?:\.exe)?\b[^\n]*\bshadowcopy\b[^\n]*\bdelete\b"
+        r"|\bwin32_shadowcopy\b[^\n]*(?:remove-ciminstance|remove-wmiobject|\.delete\s*\()",
+        re.I,
+     ), "it would destroy backups or wipe free space"),
+    (re.compile(
+        r"\b(mimikatz|lsass|procdump|ntdsutil|out-minidump|createdump)\b|\bntds\.dit\b"
+        r"|\breg(?:\.exe)?\s+(?:save|export|copy)\s+['\"]?(?:hklm|hkey_local_machine)[:\\/]+['\"]?(?:sam|security|system)\b"
+        r"|\bcomsvcs(?:\.dll)?\b[^\n]*\bminidump\b",
+        re.I,
+     ), "it reads Windows login secrets"),
     # Chehre ki pehchan ke numbers (%APPDATA%\Jarvis\Faces) — sirf is PC ki app ke liye;
     # model ke context (yani server) tak kabhi nahi. Kisi bhi hukm mein is folder ka naam = nahi.
     (re.compile(r"jarvis ai[\\/]+faces\b", re.I), FACE_PRINTS_WHY),
+    # Windows' own guards: Defender, admin accounts, script policy, sign-in persistence.
+    (re.compile(
+        r"\bset-mppreference\b[^\n]*-disable\w*(?!\w)(?![\s:]+\$?(?:false|0)\b)"
+        r"|\b(?:add|set)-mppreference\b[^\n]*-exclusion\w*"
+        r"|\b(?:stop|set)-service\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b"
+        r"|\bsc(?:\.exe)?\s+(?:stop|config|delete)\s+['\"]?(?:windefend|wdnissvc|wdfilter|sense)\b|\bdisableantispyware\b",
+        re.I,
+     ), "it would turn off or weaken Windows Defender"),
+    (re.compile(
+        r"\bnet1?(?:\.exe)?\s+user\b[^\n]*\s[/-]add\b"
+        r"|\bnet1?(?:\.exe)?\s+localgroup\s+['\"]?(?:administrators|remote desktop users)\b[^\n]*\s[/-]add\b"
+        r"|\badd-localgroupmember\b[^\n]*\b(?:administrators|remote desktop users)\b|\bnew-localuser\b",
+        re.I,
+     ), "it would create a Windows account or give one admin rights"),
+    (re.compile(r"\bset-executionpolicy\b[^\n]*\b(?:unrestricted|bypass)\b", re.I),
+     "it would switch off PowerShell's script-signing protection"),
+    (re.compile(
+        r"(?:\breg(?:\.exe)?\s+(?:add|import|copy)|\bnew-itemproperty|\bset-itemproperty|\bsp|\bnew-item|\bset-item)\b"
+        r"[^\n]*\\(?:wow6432node\\)?microsoft\\windows(?: nt)?\\currentversion\\"
+        r"(?:run|runonce|runservices|runservicesonce|policies\\explorer\\run|winlogon|image file execution options)\b",
+        re.I,
+     ), "it would make a program start by itself at sign-in"),
+    # Saved Windows credentials and environment dumps (keys live there).
+    (re.compile(
+        r"\bcmdkey(?:\.exe)?\b[^\n]*[/-]l(?:ist)?\b|\bvaultcmd\b|protecteddata\]::unprotect|\bcryptunprotectdata\b"
+        r"|\bpasswordvault\b|\bget-storedcredential\b",
+        re.I,
+     ), SECRET_SHELL_WHY),
+    (re.compile(
+        r"\b(?:get-childitem|gci|dir|ls|get-item|gi|get-content|gc|type|cat|get-itemproperty|gp)\s+(?:-\w+\s+)*['\"]?env:[\\/]?(?:\*[^\s'\"]*)?['\"]?(?=$|[\s|;)])"
+        r"|\benv:[^\s'\"|;)]*[*?]"
+        r"|\[(?:system\.)?environment\]::getenvironmentvariables\b"
+        r"|\bprintenv\b|\bcompgen\s+-e\b|\bexport\s+-p\b|\bdeclare\s+-x\b"
+        r"|(?:^|[;&|\n]\s*)env\s*(?:$|[|;&>\n])"
+        r"|(?:^|[;&|\n]\s*|\bcmd(?:\.exe)?\s*/[ck]\s*['\"]?)set\s*['\"]?\s*(?:$|[|;&>\n])"
+        r"|\$\{?env:(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b"
+        r"|%(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")%"
+        r"|getenvironmentvariable\(\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]",
+        re.I | re.M,
+     ), "it reads API keys or tokens from the environment"),
     # Internet se utha kar (ya base64 mein chhupa kar) code chalana: `irm … | iex` ka
     # khatra wohi hai jo kisi anjaan file ko chalane ka — aur web page ka chhupa hukm
     # sab se pehle yehi maangta hai. Install ke liye winget hai (wo chalta hai).
     (re.compile(
-        r"\b(iex|invoke-expression)\b|-e(?:nc|ncodedcommand)?\s+[a-z0-9+/=]{20,}|\bdownloadstring\b|\bdownloadfile\b[^\n;]*\.(ps1|bat|cmd|exe)\b"
-        r"|\b(irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\.exe)?|wget)\b[^\n;]*\|\s*&?\s*(powershell|pwsh|cmd|bash|sh)(?:\.exe)?\b",
-        re.I,
-     ), "it runs code downloaded from the internet or hidden in an encoded command"),
+        r"\b(iex|invoke-expression)\b|"
+        # any unique prefix of -EncodedCommand (-e, -ec, -en, -enc, -encodedc…), with - / – or /
+        + _PS_HOST + r"[^\n]*?[\s'\",(][-/\u2013\u2014](?:ec|" + _prefixes("encodedcommand") + r")(?=$|[\s:'\",)])"
+        r"|[&.]\s*\(\s*(?:gcm|get-command|gal|get-alias|\$executioncontext)\b|[&.]\s*\(\s*['\"][^'\"]*['\"]\s*\+"
+        r"|&\s*\$executioncontext\b|\[scriptblock\]::create|\.invokescript\s*\(|\$executioncontext\.invokecommand|\bnewscriptblock\b"
+        r"|\[(?:system\.)?reflection\.assembly\]::load"
+        r"|\binvoke-command\b[^\n]*-scriptblock\b[^\n]*" + _DOWNLOAD +
+        r"|\.invoke\s*\([^\n]*" + _DOWNLOAD + "|" + _DOWNLOAD + r"[^\n]*\.invoke\s*\("
+        r"|\bdownloadstring\b|\bdownloaddata\b|\bdownloadfile\b[^\n;]*\." + _EXEC_EXT + r"\b"
+        r"|" + _DOWNLOAD + r"[^\n;]*\|\s*&?\s*(?:powershell|pwsh|cmd|bash|sh|zsh|python[\d.]*|py|node|perl|ruby|iex)(?:\.exe)?\b"
+        r"|<\(\s*(?:curl|wget)\b|\b(?:bash|sh|zsh|eval|source)\b[^\n]*(?:\$\(|`)\s*(?:curl|wget)\b"
+        r"|\bcertutil(?:\.exe)?\b[^\n]*[-/](?:urlcache|verifyctl)\b"
+        r"|\bbitsadmin(?:\.exe)?\b[^\n]*[-/](?:transfer|addfile|setnotifycmdline)\b"
+        r"|\bmshta(?:\.exe)?\b"
+        r"|\bregsvr32(?:\.exe)?\b[^\n]*[-/]i:\s*['\"]?(?:https?:|ftp:|\\\\)|\bscrobj\.dll\b"
+        r"|\brundll32(?:\.exe)?\b[^\n]*(?:https?:|javascript:|vbscript:|\\\\[a-z0-9])"
+        r"|\bmsiexec(?:\.exe)?\b[^\n]*[-/](?:i|package|a|j[mu]?|update|p)\s+['\"]?(?:https?:|ftp:|\\\\)"
+        r"|\b(?:python[\d.]*|pythonw|py)(?:\.exe)?\s[^\n]*-c\b(?=[^\n]*\b(?:urlopen|urllib|urlretrieve|requests\.get|httpx|socket)\b)(?=[^\n]*\b(?:exec|eval|compile)\b)"
+        r"|\bnode(?:\.exe)?\s[^\n]*-(?:e|p|-eval)\b(?=[^\n]*\b(?:fetch|https?\.get|require\(['\"]https?)\b)(?=[^\n]*\b(?:eval|child_process|vm)\b)"
+        # code from a network (UNC / WebDAV) path or a URL
+        r"|(?:^|[;&|({\n]|\.)\s*['\"]?" + _UNC + r"[^\s'\"]*\." + _EXEC_EXT + r"\b"
+        r"|\b(?:start-process|saps|start|invoke-item|ii)\s+(?:-filepath\s+)?['\"]?" + _UNC + r"[^\s'\"]*\." + _EXEC_EXT + r"\b"
+        r"|\b(?:import-module|ipmo|cscript|wscript|rundll32|regsvr32|msiexec|powershell|pwsh|python[\d.]*|py|node)(?:\.exe)?\b[^\n;|]*?['\"\s]" + _UNC
+        + r"|\b(?:import-module|ipmo)\s+(?:-name\s+)?['\"]?https?:",
+        re.I | re.M,
+     ), _RUNS_DOWNLOADED),
 ]
+
+# Bash only: `$NAME` is an environment variable there (in PowerShell it is a normal variable).
+_BASH_SECRET_ENV = re.compile(r"\$\{?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b", re.I)
+
+# Download to an executable file, then run it in the same command.
+_DOWNLOAD_TO_EXEC = re.compile(
+    _DOWNLOAD + r"[^\n;|]*?(?:-outfile|-o|--output|-destination|,)\s*['\"]?([^\s'\";|,)]+\." + _EXEC_EXT + r")['\"]?(?=$|[\s;|,)])",
+    re.I,
+)
+_RUN_FILE = re.compile(
+    r"(?:^|[;&|({\n])\s*[&.]\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
+    r"|\b(?:start-process|saps|start|invoke-item|ii|msiexec|rundll32|regsvr32|cscript|wscript|mshta|cmd)\b"
+    r"|" + _PS_HOST + r"[^\n]*\s-f(?:ile)?\b"
+    r"|(?:^|[;&|\n])\s*\.?\\?[\w.-]+\." + _EXEC_EXT + r"(?=$|[\s;|&])"
+    r"|\b(?:python[\d.]*|py|node|bash|sh)(?:\.exe)?\s+['\"]?[^\s'\"]+\.(?:py|js|sh)\b",
+    re.I | re.M,
+)
+
+
+def _downloads_and_runs(text: str) -> bool:
+    for match in _DOWNLOAD_TO_EXEC.finditer(text):
+        if _RUN_FILE.search(text, match.end()):
+            return True
+    return False
+
 
 _ENV_ROOTS = {
     "systemdrive": lambda: os.environ.get("SystemDrive", "C:"),
@@ -136,6 +299,7 @@ def _roots() -> set[str]:
         drive, os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
         os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramData", r"C:\ProgramData"),
         os.path.dirname(home), home, os.environ.get("APPDATA", ""), os.environ.get("LOCALAPPDATA", ""),
+        os.environ.get("OneDrive", ""),
         *(os.path.join(home, name) for name in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")),
     ]
     return {_norm(item) for item in raw if item}
@@ -145,15 +309,484 @@ _TOKEN = re.compile(r"\"[^\"]*\"|'[^']*'|\S+")
 _DRIVE_ROOT = re.compile(r"[a-z]:")
 
 
-def _wipes_a_root(command: str) -> bool:
-    """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")"""
-    roots = _roots()
-    for statement in re.split(r"[;\n|]", command):
-        if not _DELETE.search(statement):
+# ── Normalizing a command before any rule looks at it ────────────────────────
+
+_SECRET_ENV_NAME = re.compile(r"key|token|secret|passw|pwd|auth|credential|cookie|session|anthropic|openai|openrouter|gemini|groq|jarvis|claude", re.I)
+_TAIL = r"(?P<tail>[^\s'\"`|;,(){}<>]*)"
+
+
+def _env_value(name: str) -> str | None:
+    """A path-like environment value (never a key: secret-looking names are not expanded)."""
+    low = name.lower()
+    if _SECRET_ENV_NAME.search(low):
+        return None
+    if low in ("userprofile", "home"):
+        value = os.path.expanduser("~")
+    else:
+        value = os.environ.get(name) if IS_WINDOWS else next((v for k, v in os.environ.items() if k.lower() == low), None)
+        if value is None and low in _ENV_ROOTS:
+            value = _ENV_ROOTS[low]()
+    if not value or ("\\" not in value and "/" not in value) or ";" in value:
+        return None
+    if not IS_WINDOWS and ":" in value:
+        return None
+    return value
+
+
+def _special_folder(name: str) -> str | None:
+    """[Environment]::GetFolderPath('<name>') → the real folder."""
+    home = os.path.expanduser("~")
+    env = os.environ.get
+    appdata = env("APPDATA", os.path.join(home, "AppData", "Roaming"))
+    windir = env("SystemRoot", r"C:\Windows")
+    program_data = env("ProgramData", r"C:\ProgramData")
+    table = {
+        "mydocuments": os.path.join(home, "Documents"), "personal": os.path.join(home, "Documents"),
+        "desktop": os.path.join(home, "Desktop"), "desktopdirectory": os.path.join(home, "Desktop"),
+        "mypictures": os.path.join(home, "Pictures"), "mymusic": os.path.join(home, "Music"),
+        "myvideos": os.path.join(home, "Videos"), "userprofile": home,
+        "applicationdata": appdata, "localapplicationdata": env("LOCALAPPDATA", os.path.join(home, "AppData", "Local")),
+        "programfiles": env("ProgramFiles", r"C:\Program Files"),
+        "programfilesx86": env("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        "windows": windir, "system": os.path.join(windir, "System32"), "systemx86": os.path.join(windir, "SysWOW64"),
+        "commonapplicationdata": program_data,
+        "startup": os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"),
+        "commonstartup": os.path.join(program_data, "Microsoft", "Windows", "Start Menu", "Programs", "StartUp"),
+        "startmenu": os.path.join(appdata, "Microsoft", "Windows", "Start Menu"),
+        "programs": os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs"),
+    }
+    return table.get(name.lower())
+
+
+def _quote_states(text: str) -> list[str]:
+    """For each position: the quote it sits inside ("" = none)."""
+    states: list[str] = []
+    quote = ""
+    for ch in text:
+        states.append(quote)
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+    states.append(quote)
+    return states
+
+
+def _sub_path(pattern: re.Pattern[str], text: str, value) -> str:
+    """Replace each match with `value(match)` + its path tail; quote it when it stands outside quotes."""
+    states = _quote_states(text)
+
+    def repl(match: re.Match[str]) -> str:
+        found = value(match)
+        if found is None:
+            return match.group(0)
+        full = found.lower() + (match.groupdict().get("tail") or "")
+        return full if states[match.start()] else '"' + full + '"'
+
+    return pattern.sub(repl, text)
+
+
+_EXPANSIONS = [
+    (re.compile(r"\$\(\s*\$env:(?P<name>[a-z_]\w*(?:\(x86\))?)\s*\)" + _TAIL, re.I), "env"),
+    (re.compile(r"\$\{env:(?P<name>[^}]+)\}" + _TAIL, re.I), "env"),
+    (re.compile(r"\$env:(?P<name>[a-z_]\w*(?:\(x86\))?)" + _TAIL, re.I), "env"),
+    (re.compile(r"%(?P<name>[a-z_][\w()]*)%" + _TAIL, re.I), "env"),
+    (re.compile(r"\$\{?home\}?(?![\w:])" + _TAIL, re.I), "home"),
+    (re.compile(r"(?<![\w~\\/.$-])~(?=[\\/]|$|[\s'\"`),;|])" + _TAIL), "home"),
+    (re.compile(
+        r"\[(?:system\.)?environment\]::getfolderpath\(\s*['\"]?(?:\[(?:system\.)?environment\+specialfolder\]::)?(?P<name>\w+)['\"]?\s*\)" + _TAIL,
+        re.I,
+     ), "folder"),
+]
+_BASH_VAR = re.compile(r"\$\{?(?P<name>[a-z_]\w*)\}?" + _TAIL, re.I)
+
+
+def _expansion_value(kind: str, match: re.Match[str]) -> str | None:
+    if kind == "home":
+        return os.path.expanduser("~")
+    if kind == "folder":
+        return _special_folder(match.group("name"))
+    return _env_value(match.group("name"))
+
+
+_CHAR_CODE = re.compile(r"\[char\]\s*\(?\s*(0x[0-9a-f]+|\d{1,6})\s*\)?", re.I)
+_CONCAT = re.compile(r"(['\"])([^'\"\n]*)\1\s*\+\s*(['\"])([^'\"\n]*)\3")
+_ASSIGNED = re.compile(r"\$(\w+)\s*=\s*('([^']*)'|\"([^\"]*)\")")
+_JOIN_PATH = re.compile(r"join-path((?:\s+(?:-(?:path|childpath|additionalchildpath)\s+)?(?:'[^']*'|\"[^\"]*\"|[^\s()|;,'\"]+))+)", re.I)
+_SHORT_NAME = re.compile(r"[a-z]:[\\/][^\s'\"`|;,(){}<>]*~\d[^\s'\"`|;,(){}<>]*", re.I)
+_KNOWN_LONG = (
+    "Program Files", "Program Files (x86)", "ProgramData", "Documents and Settings", "Windows", "System32",
+    "Jarvis AI", "Faces", "Microsoft", "WindowsPowerShell", "PowerShell", "Start Menu", "Programs", "Startup",
+    "Login Data", "Local State", "Web Data", "Cookies", "voice_beta.json", ".git-credentials", ".credentials.json",
+)
+
+
+def _char(match: re.Match[str]) -> str:
+    raw = match.group(1)
+    try:
+        ch = chr(int(raw, 16) if raw.lower().startswith("0x") else int(raw))
+    except (ValueError, OverflowError):
+        return match.group(0)
+    return '"' + ch + '"' if ch == "'" else "'" + ch + "'"
+
+
+def _concat(match: re.Match[str]) -> str:
+    body = match.group(2) + match.group(4)
+    return '"' + body + '"' if "'" in body else "'" + body + "'"
+
+
+def _join(match: re.Match[str]) -> str:
+    parts = [p.strip("'\"") for p in re.findall(r"'[^']*'|\"[^\"]*\"|[^\s'\"]+", match.group(1)) if not p.startswith("-")]
+    if len(parts) < 2:
+        return match.group(0)
+    joined = "\\".join([parts[0].rstrip("\\/"), *(p.strip("\\/") for p in parts[1:])])
+    return '"' + joined + '"'
+
+
+def _long_name_api(path: str) -> str | None:
+    if not IS_WINDOWS:
+        return None
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetLongPathNameW(str(path), buffer, 32768)  # type: ignore[attr-defined]
+        return buffer.value if 0 < size < 32768 else None
+    except Exception:  # noqa: BLE001 — any failure = keep the short name
+        return None
+
+
+def _long_path(path: str) -> str:
+    """Expand 8.3 names (C:\\PROGRA~1 → C:\\Program Files): the API for the part that exists, known names otherwise."""
+    if "~" not in path:
+        return path
+    parts = path.replace("/", "\\").split("\\")
+    for end in range(len(parts), 0, -1):
+        head = "\\".join(parts[:end])
+        if "~" not in head:
+            break
+        if head.endswith(":"):
             continue
-        for token in _TOKEN.findall(statement):
-            target = _norm(token)
-            if target in roots or _DRIVE_ROOT.fullmatch(target):
+        long = _long_name_api(head)
+        if long:
+            parts = long.split("\\") + parts[end:]
+            break
+    out = []
+    for part in parts:
+        short = re.fullmatch(r"([^~\\]{1,6})~\d+(?:\.[^\\]*)?", part)
+        if short:
+            stem = re.sub(r"[\s.]", "", short.group(1)).lower()
+            known = next((name for name in _KNOWN_LONG if re.sub(r"[\s.]", "", name).lower().startswith(stem)), None)
+            if known:
+                part = known
+        out.append(part)
+    return "\\".join(out)
+
+
+def _prefix_rules() -> list[tuple[re.Pattern[str], str]]:
+    hosts = [r"localhost", r"127\.0\.0\.1", r"\[?::1\]?", r"0\.0\.0\.0"]
+    name = os.environ.get("COMPUTERNAME", "")
+    if name:
+        hosts.append(re.escape(name.lower()))
+    return [
+        (re.compile(r"(?:microsoft\.powershell\.core\\)?filesystem::", re.I), ""),
+        (re.compile(r"[\\/]{2}[?.][\\/]unc[\\/]", re.I), r"\\\\"),
+        (re.compile(r"[\\/]{2}[?.][\\/](?=[a-z]:)", re.I), ""),
+        (re.compile(r"[\\/]{2}(?:" + "|".join(hosts) + r")(?:@ssl)?(?:@\d+)?[\\/]([a-z])\$(?=[\\/]|$|[\s'\"`),;|])", re.I), r"\1:"),
+    ]
+
+
+_BASH_CONTEXT = re.compile(r"\b(?:bash|sh|zsh|wsl)(?:\.exe)?\b", re.I)
+
+
+@dataclass(frozen=True)
+class _Views:
+    raw: str    # case-folded original
+    norm: str   # deobfuscated + expanded, quotes kept
+    bare: str   # norm without quotes and cmd carets
+    bash: bool
+
+    @property
+    def all(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((self.raw, self.norm, self.bare)))
+
+    @property
+    def slashed(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(v.replace("/", "\\") for v in self.all))
+
+
+def normalize_command(command: str, bash: bool = False) -> str:
+    """The deobfuscated, expanded form of a command (lower case). Exposed for tests and callers."""
+    return _views(command, bash).norm
+
+
+def _views(command: str, bash: bool = False) -> _Views:
+    raw = str(command or "").lower()
+    bash = bash or bool(_BASH_CONTEXT.search(raw))
+    text = re.sub(r"`(.)", r"\1", raw, flags=re.S)  # PowerShell escapes: i`ex → iex
+    text = re.sub(r"(?<=\w)(?:''|\"\")(?=\w)", "", text)  # i''ex / p""owershell
+    text = _CHAR_CODE.sub(_char, text)
+    for _ in range(64):
+        collapsed = _CONCAT.sub(_concat, text)
+        if collapsed == text:
+            break
+        text = collapsed
+    for pattern, kind in _EXPANSIONS:
+        text = _sub_path(pattern, text, lambda m, kind=kind: _expansion_value(kind, m))
+    if bash:
+        text = _sub_path(_BASH_VAR, text, lambda m: _env_value(m.group("name")))
+    # `$p = 'C:\Users\me'; Remove-Item $p` → the literal
+    values = {m.group(1): (m.group(3) if m.group(3) is not None else m.group(4)) for m in _ASSIGNED.finditer(text)}
+    for name, value in values.items():
+        text = _sub_path(re.compile(r"\$" + re.escape(name) + r"\b(?!\s*=(?!=))" + _TAIL), text, lambda _m, value=value: value)
+    for pattern, replacement in _prefix_rules():
+        text = pattern.sub(replacement, text)
+    text = _JOIN_PATH.sub(_join, text)
+    text = _sub_path(_SHORT_NAME, text, lambda m: _long_path(m.group(0)))
+    text = re.sub(r":+\$data\b", "", text)  # NTFS stream name: .env::$DATA
+    bare = re.sub(r"['\"^]", "", text)
+    return _Views(raw, text, bare, bash)
+
+
+# ── Paths inside a command ───────────────────────────────────────────────────
+
+_PATH_TOKEN = re.compile(r"\"([^\"]*)\"|'([^']*)'|([^\s,()'\"{}|;<>]+)")
+
+
+def _clean_path(token: str, bash: bool) -> str:
+    """One command argument as a comparable absolute path ("" = not an absolute path)."""
+    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip()
+    if not text:
+        return ""
+    text = text.replace("/", "\\")
+    if IS_WINDOWS:
+        bash_drive = re.match(r"^\\(mnt\\|cygdrive\\)?([a-z])(\\.*)?$", text, re.I)
+        if bash_drive and (bash_drive.group(1) or bash_drive.group(3) or bash):
+            text = bash_drive.group(2) + ":" + (bash_drive.group(3) or "\\")
+    if not (re.match(r"^[a-z]:", text, re.I) or text.startswith("\\\\") or (not IS_WINDOWS and text.startswith("\\"))):
+        return ""
+    text = ntpath.normpath(_long_path(text))
+    text = re.sub(r"(\\\*(?:\.\*)?)+$", "", text)
+    return text.rstrip("\\").lower()
+
+
+def _path_tokens(segment: str, bash: bool) -> list[str]:
+    out: list[str] = []
+    for source in (segment, re.sub(r"['\"]", " ", segment)):
+        for match in _PATH_TOKEN.finditer(source):
+            token = next(group for group in match.groups() if group is not None)
+            path = _clean_path(token, bash)
+            if path and path not in out:
+                out.append(path)
+    return out
+
+
+def _split_unquoted(text: str, separators: tuple[str, ...]) -> list[str]:
+    """Split on separators that are not inside quotes (longest separator first)."""
+    out: list[str] = []
+    current: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        else:
+            hit = next((sep for sep in separators if text.startswith(sep, index)), None)
+            if hit:
+                out.append("".join(current))
+                current = []
+                index += len(hit)
+                continue
+        current.append(ch)
+        index += 1
+    out.append("".join(current))
+    return [part.strip() for part in out if part.strip()]
+
+
+def _shell_statements(text: str) -> list[str]:
+    return _split_unquoted(text, ("&&", "||", ";", "\n", "\r"))
+
+
+def _pipeline(statement: str) -> list[str]:
+    return _split_unquoted(statement, ("|",))
+
+
+# ── Core folders: never deleted whole ────────────────────────────────────────
+
+def _system_trees() -> list[str]:
+    if not IS_WINDOWS:
+        return [_norm(item) for item in _MAC_SYSTEM_DIRS]
+    raw = [os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
+           os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramW6432", "")]
+    return [_norm(item) for item in raw if item]
+
+
+def _temp_exempt(path: str) -> bool:
+    """Windows' own temp / update cache: cleaning it is ordinary housekeeping."""
+    windir = _norm(os.environ.get("SystemRoot", r"C:\Windows"))
+    return any(_inside(path, windir + sub) for sub in ("\\temp", "\\softwaredistribution\\download", "\\prefetch"))
+
+
+def _core_folder(path: str) -> bool:
+    if _DRIVE_ROOT.fullmatch(path) or (not IS_WINDOWS and path in ("", "\\")):
+        return True
+    if any(_inside(root, path) for root in _roots()):  # the folder itself or one that holds it
+        return True
+    if _temp_exempt(path):
+        return False
+    return any(_inside(path, tree) for tree in (*_system_trees(), *_engine_dirs()))
+
+
+_FILTERED = re.compile(r"-filter\b|-include\b|-exclude\b|\bwhere(?:-object)?\b|\?\s*\{|[*?]", re.I)
+
+
+def _wipes_a_root(command: str | _Views) -> bool:
+    """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")"""
+    views = command if isinstance(command, _Views) else _views(command)
+    for statement in _shell_statements(views.norm):
+        segments = _pipeline(statement)
+        for index, segment in enumerate(segments):
+            mirror = _MIRROR.search(segment)
+            if not (_DELETE.search(segment) or mirror or _GIT_CLEAN.search(segment)):
+                continue
+            paths = _path_tokens(segment, views.bash)
+            targets = paths[1:2] if mirror else paths
+            for source in segments[:index]:  # Get-ChildItem C:\Users\me | Remove-Item
+                if not _FILTERED.search(source):
+                    targets = targets + _path_tokens(source, views.bash)
+            if any(_core_folder(target) for target in targets):
+                return True
+    return False
+
+
+# ── Writes that change Windows, Jarvis, or what runs at sign-in ──────────────
+
+_PROFILE_FILE = re.compile(r"\\(?:windows)?powershell\\(?:[\w.]*_)?profile\.ps1$", re.I)
+_STARTUP_DIR = re.compile(r"\\start menu\\programs\\startup(?:\\|$)", re.I)
+
+
+def _write_protected(path: str) -> bool:
+    if not path:
+        return False
+    if _STARTUP_DIR.search(path) or _PROFILE_FILE.search(path):
+        return True
+    if any(_inside(path, folder) for folder in _engine_dirs()):
+        return True
+    if _temp_exempt(path):
+        return False
+    return any(_inside(path, folder) for folder in _system_trees())
+
+
+_WRITE_VERB = re.compile(
+    _AT_COMMAND + r"(set-content|sc|add-content|ac|out-file|tee-object|tee|new-item|ni|md|mkdir|copy-item|copy|cp|cpi"
+    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|icacls|takeown)(?![\w-])"
+    r"|\[(?:system\.)?io\.file\]::(write|append|copy|move|create|replace)\w*",
+    re.I,
+)
+_COPY_VERBS = frozenset({"copy-item", "copy", "cp", "cpi", "move-item", "move", "mv", "mi", "xcopy", "robocopy", "expand-archive", "copy", "move"})
+_DESTINATION = re.compile(r"-destination(?:path)?\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|[^\s,()|;]+)", re.I)
+_REDIRECT = re.compile(r"(?<![<\w-])\d?>>?\s*(\"[^\"]*\"|'[^']*'|[^\s|;&()]+)")
+
+
+def _writes_protected(views: _Views) -> bool:
+    for statement in _shell_statements(views.norm):
+        for segment in _pipeline(statement):
+            for match in _REDIRECT.finditer(segment):
+                target = match.group(1)
+                if "$profile" in target or _write_protected(_clean_path(target, views.bash)):
+                    return True
+            verb = _WRITE_VERB.search(segment)
+            if not verb:
+                continue
+            if "$profile" in segment:
+                return True
+            name = (verb.group(1) or verb.group(2) or "").lower()
+            destination = _DESTINATION.search(segment)
+            if destination:
+                targets = [_clean_path(destination.group(1), views.bash)]
+            elif name in _COPY_VERBS or name in ("copy", "move"):
+                targets = _path_tokens(segment, views.bash)[1:]
+            else:
+                targets = _path_tokens(segment, views.bash)
+            if any(_write_protected(target) for target in targets):
+                return True
+    return False
+
+
+# ── Secrets: one list for the file tools AND shell commands ──────────────────
+
+# Names that are secret wherever they appear in a path (a file read or copied by any means).
+_SECRET_PATH_ONLY = (  # must follow a path separator: "\Login Data", "\Cookies"
+    r"login data(?:-journal| for account)?", r"web data(?:-journal)?", r"local state", r"cookies(?:-journal|\.sqlite)?",
+    r"logins\.json", r"key[34]\.db", r"signons\.sqlite", r"wallet\.dat",
+)
+_SECRET_ANYWHERE = (
+    r"\.ssh\\id_[^\\\s'\"`,;|)]*(?<!\.pub)", r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?", r"\.git-credentials", r"[._]netrc",
+    r"\.docker\\config\.json", r"gh\\hosts\.yml", r"\.credentials\.json", r"\.aws\\credentials", r"voice_beta\.json",
+    r"(?:secret|groq|openai|openrouter|gemini)_key\.json", r"jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json",
+    r"system32\\config\\(?:sam|system|security)", r"[^\\\s'\"`,;|()]*\.kdbx",
+)
+# Generic names: secret as files, but in a shell only when something reads / copies them.
+_SECRET_READ_ONLY = (
+    r"\.env(?:\.(?!example\b|sample\b|template\b|dist\b|defaults?\b)[\w.-]+)?", r"credentials(?:\.json)?",
+    r"\.npmrc", r"\.pypirc", r"\.kube\\config", r"[^\\\s'\"`,;|()]*\.(?:pem|pfx|p12|ppk)",
+)
+_SECRET_FILE = re.compile(
+    r"\\(?:" + "|".join((*_SECRET_PATH_ONLY, *_SECRET_ANYWHERE, *_SECRET_READ_ONLY)) + r")$",
+    re.I,
+)
+_END = r"(?=$|[\s'\"`),;|>:*?\]])"
+_SECRET_IN_SHELL = re.compile(
+    r"\\(?:" + "|".join(_SECRET_PATH_ONLY) + r")" + _END
+    + r"|(?:^|(?<=[\\\s'\"(=,:;|>]))(?:" + "|".join(_SECRET_ANYWHERE) + r")" + _END,
+    re.I | re.M,
+)
+_SECRET_IF_READ = re.compile(
+    r"(?:^|(?<=[\\\s'\"(=,:;|>]))(?:" + "|".join(_SECRET_READ_ONLY) + r")" + _END
+    + r"|\\\.ssh(?=$|[\s'\"`),;|]|\\\*|\\\?)"  # the whole .ssh folder (Get-ChildItem ~\.ssh | Get-Content)
+    + r"|\\\.(?:aws|gnupg|azure)(?=$|[\s'\"`),;|]|\\\*)",
+    re.I | re.M,
+)
+_READER = re.compile(
+    r"\b(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi|move-item|"
+    r"move|mv|mi|format-hex|fhx|import-csv|import-clixml|xcopy|robocopy|compress-archive|tar|7z|notepad|code|start|"
+    r"invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl|awk|sed|"
+    r"sort|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer)\b",
+    re.I,
+)
+_SECRET_NAMES = (
+    "login data", "cookies", "web data", "local state", "logins.json", "key4.db", "key3.db", "cookies.sqlite",
+    "wallet.dat", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".env", ".env.local", ".env.production",
+    ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", "voice_beta.json", "secret_key.json", "openai_key.json",
+    "groq_key.json", "openrouter_key.json", "gemini_key.json", ".credentials.json", "credentials", "credentials.json",
+)
+
+
+def _wildcard_secret(name: str) -> bool:
+    """A wildcard name that reaches a secret file: `Login*`, `Cook*`, `.env*`, `id_*` (not `*` or `*.txt`)."""
+    name = name.strip().strip("'\"").lower()
+    first = re.search(r"[*?\[]", name)
+    if not first or first.start() < 2:
+        return False
+    return any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_NAMES)
+
+
+def _shell_secret(views: _Views) -> bool:
+    for view in views.slashed:
+        if _SECRET_IN_SHELL.search(view):
+            return True
+        if not _READER.search(view):
+            continue
+        if _SECRET_IF_READ.search(view):
+            return True
+        for match in _PATH_TOKEN.finditer(view):
+            token = next(group for group in match.groups() if group is not None)
+            if _wildcard_secret(token.rstrip("\\").rsplit("\\", 1)[-1]):
                 return True
     return False
 
@@ -305,13 +938,23 @@ def review_memory_delete(command: str, memory_dir: str) -> Verdict | None:
     return ALLOW
 
 
-def review_powershell(command: str, memory_dir: str = "") -> Verdict:
+def review_powershell(command: str, memory_dir: str = "", bash: bool = False) -> Verdict:
+    """Shell command (PowerShell, or Bash with `bash=True`): checked in its original and normalized forms."""
     text = str(command or "")
+    views = _views(text, bash)
     for pattern, why in _NEVER:
-        if pattern.search(text):
+        if any(pattern.search(view) for view in views.all):
             return _deny(why)
-    if _wipes_a_root(text):
-        return _deny("it would delete an entire core folder of this PC (a drive, Windows, Program Files or the whole user folder)")
+    if views.bash and any(_BASH_SECRET_ENV.search(view) for view in (views.raw, views.bare)):
+        return _deny("it reads API keys or tokens from the environment")
+    if any(_downloads_and_runs(view) for view in (views.norm, views.bare)):
+        return _deny(_RUNS_DOWNLOADED)
+    if _shell_secret(views):
+        return _deny(SECRET_SHELL_WHY)
+    if _wipes_a_root(views):
+        return _deny(CORE_FOLDER_WHY)
+    if _writes_protected(views):
+        return _deny(PROTECTED_WRITE_WHY)
     memory = review_memory_delete(text, memory_dir)
     if memory is not None:
         return memory
@@ -319,13 +962,6 @@ def review_powershell(command: str, memory_dir: str = "") -> Verdict:
 
 
 # ── Files ────────────────────────────────────────────────────────────────────
-
-_SECRET_FILE = re.compile(
-    r"\\login data(-journal)?$|\\cookies(-journal)?$|\\web data$|\\\.ssh\\id_[^\\]*$|\\wallet\.dat$|\\key4\.db$|\\logins\.json$"
-    r"|\\voice_beta\.json$|\\\.env(\.[^\\]*)?$|\\credentials(\.json)?$|\.(pem|pfx|p12|kdbx)$",
-    re.I,
-)
-
 
 # Mac: wo folder jo macOS ya installed programs ke hain. (/var nahi: temp
 # folder /var/folders mein hota hai aur wahan likhna aam kaam hai.)
@@ -335,38 +971,71 @@ _MAC_SECRET_FILE = re.compile(r"\\library\\keychains\\|\.keychain(-db)?$", re.I)
 
 
 def _system_dirs() -> list[str]:
-    if not IS_WINDOWS:
-        return [_norm(item) for item in _MAC_SYSTEM_DIRS]
-    raw = [os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
-           os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")]
-    return [_norm(item) for item in raw if item]
+    return _system_trees()
 
 
 def _inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder + "\\")
 
 
+def _file_path(raw: Any) -> str:
+    """A file tool's path, comparable: `\\\\?\\` / admin shares mapped, 8.3 expanded, NTFS stream dropped."""
+    text = str(raw or "").strip().strip("\"'")
+    if not text:
+        return ""
+    for pattern, replacement in _prefix_rules():
+        text = pattern.sub(replacement, text)
+    text = os.path.abspath(text)
+    if IS_WINDOWS:
+        drive, rest = (text[:2], text[2:]) if re.match(r"^[a-z]:", text, re.I) else ("", text)
+        if not rest.startswith("\\\\"):
+            rest = rest.split(":", 1)[0]  # C:\x\.env::$DATA / .env:stream
+        text = drive + rest
+    text = _long_path(text)
+    return _norm(ntpath.normpath(text) if IS_WINDOWS else text)
+
+
+def _is_secret_file(path: str) -> bool:
+    return bool(_SECRET_FILE.search(path) or (not IS_WINDOWS and _MAC_SECRET_FILE.search(path)))
+
+
+def is_private_path(path: str) -> bool:
+    """A secret file or a face print: never copied anywhere (undo.py uses this to skip snapshots)."""
+    norm = _file_path(path)
+    return bool(_FACE_PRINTS.search(norm) or _is_secret_file(norm))
+
+
 def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str = "") -> Verdict:
     raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
-    path = _norm(os.path.abspath(str(raw))) if raw else ""
+    path = _file_path(raw) if raw else ""
     # Glob ka pattern bhi poora raasta ho sakta hai ("C:\…\Jarvis\Faces\*.json").
     pattern = _norm(str(tool_input.get("pattern") or "")) if tool_name in ("Glob", "Grep") else ""
     if pattern and _FACE_PRINTS.search(pattern + "\\"):
         return _deny(FACE_PRINTS_WHY)
+    # Grep's `glob` and Glob's `pattern` name files too: `.env*`, `**/id_*`, `Login*`.
+    name_filter = str(tool_input.get("glob") or "") if tool_name == "Grep" else str(tool_input.get("pattern") or "") if tool_name == "Glob" else ""
+    if name_filter:
+        joined = _norm(_long_path(os.path.join(path, name_filter) if path and not os.path.isabs(name_filter) else name_filter))
+        last = joined.rsplit("\\", 1)[-1]
+        if _FACE_PRINTS.search(joined + "\\"):
+            return _deny(FACE_PRINTS_WHY)
+        if _is_secret_file(joined) or _wildcard_secret(last):
+            return _deny(SECRET_WHY)
     if not path:
         return ALLOW
     writing = tool_name in WRITE_TOOLS
     if _FACE_PRINTS.search(path):
         return _deny(FACE_PRINTS_WHY)
-    if _SECRET_FILE.search(path) or (not IS_WINDOWS and _MAC_SECRET_FILE.search(path)):
-        if writing or tool_name == "Read":
-            return _deny("that file holds passwords, keys or other secrets")
+    if _is_secret_file(path):
+        return _deny(SECRET_WHY)
     if not writing:
         return ALLOW
-    if any(_inside(path, folder) for folder in _system_dirs()):
-        if not IS_WINDOWS:
-            return _deny("that file belongs to macOS or an installed program")
-        return _deny("that file belongs to Windows or an installed program")
+    if not IS_WINDOWS and any(_inside(path, folder) for folder in _system_dirs()):
+        return _deny("that file belongs to macOS or an installed program")
+    if _write_protected(path):
+        if any(_inside(path, folder) for folder in _system_dirs()):
+            return _deny("that file belongs to Windows or an installed program")
+        return _deny(PROTECTED_WRITE_WHY)
     # Apni yaadash (Claude Code ki auto memory ka folder): yaad likhna / badalna
     # model ka apna kaam hai — Claude Code bhi is folder ki likhai par nahi poochhta.
     # Chhupi cheezein (muntaqli ka backup / nishan) kabhi nahi.
@@ -417,6 +1086,135 @@ def runs_long(command: str) -> bool:
     return any(int(next(group for group in match.groups() if group)) >= LONG_SLEEP_SECS for match in _SLEEP.finditer(text))
 
 
+# ── Optional approval for irreversible actions (W9) ──────────────────────────
+#
+# OFF by default (owner's decision of 3 Nov 2026: clear commands run without a
+# question). Only when the user turns on "Ask before irreversible actions" does
+# agent.py ask on screen before a command this classifier flags. It never
+# changes a deny: formatting a disk and the rest of `_NEVER` stay refused.
+# The rules look at the normalized command too (`'Stop-'+'Computer'`, quoted
+# msiexec arguments, [IO.Directory]::Delete…).
+
+# Power: shut down, restart, sign out, sleep / hibernate.
+_POWER = re.compile(
+    r"\b(stop-computer|restart-computer)\b"
+    r"|\bshutdown(?:\.exe)?\s+(?:[^\n;|]*\s)?[/-](?:s|r|g|sg|l|h|p|hybrid)\b"
+    r"|\blogoff(?:\.exe)?\b|\btsdiscon(?:\.exe)?\b|\bpsshutdown\b"
+    r"|\bsetsuspendstate\b|\bwin32shutdown(?:tracker)?\b|\bexitwindowsex\b",
+    re.I,
+)
+_RECYCLE_BIN = re.compile(r"\bclear-recyclebin\b|\$recycle\.bin|\bshemptyrecyclebin\b", re.I)
+_UNINSTALL = re.compile(
+    r"\b(winget|choco|scoop)(?:\.exe)?\s+(uninstall|remove)\b"
+    r"|\bmsiexec(?:\.exe)?\b[^\n;|]*\s[/-]x\b"
+    r"|\buninstall-package\b|\bremove-appxpackage\b|\bremove-appxprovisionedpackage\b"
+    r"|\bwmic\b[^\n;|]*\bcall\s+uninstall\b|\.uninstall\(\s*\)",
+    re.I,
+)
+_NETWORK = re.compile(
+    r"\bdisable-netadapter\w*\b"
+    r"|\bnetsh(?:\.exe)?\s+(?:interface|int)\b[^\n;|]*\b(?:admin\s*=\s*)?disabled?\b"
+    r"|\bnetsh(?:\.exe)?\s+wlan\s+(?:disconnect|delete\s+profile)\b"
+    r"|\bipconfig(?:\.exe)?\s+/release\b",
+    re.I,
+)
+# Recursive delete: `Remove-Item … -Recurse`, `rm -rf`, `rd /s`, `del /s`, Directory.Delete(path, $true).
+_RECURSIVE_DELETE = re.compile(
+    _AT_COMMAND + r"(?:remove-item|rm|ri|del|erase|rd|rmdir)(?![\w-])[^\n;|]*?\s(?:-f?r[a-z]*|/s)(?![\w-])"
+    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true",
+    re.I | re.M,
+)
+_EMPTY_FILE = re.compile(r"\b(?:set-content|sc|out-file)\b[^\n;|]*\s(?:-value\s+)?(?:''|\"\"|\$null)\s*(?:$|[;|\n])", re.I | re.M)
+_LOOP = re.compile(r"\bforeach(?:-object)?\b|%\s*\{", re.I)
+MANY_FILES = 5
+
+
+def _deletes_many(text: str) -> bool:
+    """More than MANY_FILES files in one delete, a wildcard, or a delete fed by a pipe / loop (count unknown)."""
+    if not _DELETE.search(text):
+        return False
+    if _LOOP.search(text):
+        return True
+    for statement in _statements(text):
+        for index, segment in enumerate(statement.split("|")):
+            words = segment.strip().lstrip("&(").split(None, 1)
+            if not words or words[0].lower() not in _DELETE_CMDLETS:
+                continue
+            if index > 0:
+                return True  # Get-ChildItem … | Remove-Item
+            count = 0
+            skip = False
+            for token in _ARG.findall(words[1] if len(words) > 1 else ""):
+                if skip:
+                    skip = False
+                    continue
+                low = token.lower()
+                if low in _VALUE_FLAGS:
+                    skip = True
+                    continue
+                if low.startswith(("-", "/")) and not re.match(r"/[a-z0-9]{2,}", low):
+                    continue  # a switch, not a path
+                if _WILDCARD.search(token.strip("\"'")):
+                    return True
+                count += 1
+            if count > MANY_FILES:
+                return True
+    return False
+
+
+def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "") -> str:
+    """What this call would do that cannot be undone, in a few plain words — "" when nothing.
+
+    Only shell commands are checked. Jarvis's own memory notes (review_memory_delete
+    allows them) are not asked about.
+    """
+    if tool_name not in SHELL_TOOLS:
+        return ""
+    text = str((tool_input or {}).get("command") or "")
+    if not text.strip():
+        return ""
+    views = _views(text, tool_name == "Bash")
+    forms = views.all
+
+    def hit(pattern: re.Pattern[str]) -> bool:
+        return any(pattern.search(form) for form in forms)
+
+    if hit(_POWER):
+        return "Shut down, restart, sign out or sleep this PC"
+    if hit(_RECYCLE_BIN):
+        return "Empty the Recycle Bin"
+    if hit(_UNINSTALL):
+        return "Uninstall an app"
+    if hit(_NETWORK):
+        return "Turn off the network or Wi-Fi"
+    if _DELETE.search(text) and review_memory_delete(text, memory_dir) is ALLOW:
+        return ""
+    if hit(_RECURSIVE_DELETE):
+        return "Delete a folder and everything in it"
+    if hit(_MIRROR):
+        return "Delete files with a mirror copy (robocopy /MIR)"
+    if hit(_GIT_CLEAN):
+        return "Delete files Git does not track"
+    if hit(_GIT_RESET):
+        return "Throw away uncommitted code changes"
+    if any(_deletes_many(form) for form in forms):
+        return "Delete many files"
+    if hit(_EMPTY_FILE):
+        return "Empty a file"
+    return ""
+
+
+def approval_summary(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", limit: int = 240) -> str:
+    """The banner text: the kind of action plus the command itself (shortened). "" = no approval needed."""
+    kind = irreversible(tool_name, tool_input, memory_dir)
+    if not kind:
+        return ""
+    command = " ".join(str((tool_input or {}).get("command") or "").split())
+    if len(command) > limit:
+        command = command[: limit - 1] + "…"
+    return f"{kind}: {command}"
+
+
 # ── Screen ke haath (mouse / keyboard) ───────────────────────────────────────
 #
 # Click / tehreer par koi pehra nahi: Send, Pay, Delete — saaf hukm par foran
@@ -437,7 +1235,7 @@ def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir
     """
     tool_input = tool_input or {}
     if tool_name in SHELL_TOOLS:
-        return review_powershell(str(tool_input.get("command") or ""), memory_dir)
+        return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash")
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
         return review_file(tool_name, tool_input, memory_dir)
     return ALLOW

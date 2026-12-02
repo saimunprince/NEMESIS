@@ -39,7 +39,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, agent_workspace, work_missing, work_settings, work_system_prompt
+from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, agent_workspace, brain_access, work_missing, work_settings, work_system_prompt
 
 # Khali desk ka dimagh (Claude Code ka process) itni der baad band.
 IDLE_CLOSE_SECS = 15 * 60
@@ -121,10 +121,12 @@ def _route_key(settings: Settings) -> tuple[str, ...]:
     cloud = settings.cloud
     return (
         settings.mode, settings.brain.provider, settings.brain.model, settings.brain.thinking,
-        settings.keys.for_brain(settings.brain.provider), cloud.url, cloud.token, cloud.brain_model, settings.screen_aim,
+        brain_access(settings.brain, settings.keys), cloud.url, cloud.token, cloud.brain_model, settings.screen_aim,
         # User ne skill banayi / badli / band ki: Claude Code skills session ke shuru mein
         # parhta hai — agla kaam naye dimagh par, taaki wohi skills chalein jo Skills card mein hain.
         ",".join(settings.skills.qualified), settings.skills.version,
+        # The approval setting is fixed per brain (agent.py hook timeout): toggling it = new brain.
+        str(getattr(settings, "approve_irreversible", False)),
     )
 
 
@@ -266,6 +268,7 @@ class Desk:
             await self._on_event("error", {"detail": f"{type(error).__name__}: {error}", "fatal": True})
 
     def _new_brain(self, settings: Settings) -> Any:
+        from jarvis_voice import brain_ladder
         from jarvis_voice.agent import AgentBrain, AgentConfig
         from jarvis_voice.pipeline import agent_env, build_screen
 
@@ -279,12 +282,15 @@ class Desk:
             thinking=agent_thinking(brain_settings.model, brain_settings.thinking),
             builtin_tools=list(settings.agent_limits.tools),
             max_turns=settings.agent_limits.max_steps,
+            brain_label=brain_ladder.rung_label(brain_settings.provider, brain_settings.model),
             # Classic: Gemini bolta hai, yaadash bhi wohi rakhta hai (`memory` tool).
             voice=False,
             persist=False,
             # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
             skills_plugin=settings.skills.plugin if settings.skills.on else "",
             skills=settings.skills.qualified,
+            # Optional on-screen approval before irreversible actions (off by default).
+            approve_irreversible=getattr(settings, "approve_irreversible", False),
         )
         self._free = not settings.is_cloud and brain_settings.provider == "gemini"
         logger.info(f"Work[{self.id}]: naya dimagh — {brain_settings.model} ({settings.mode}{', Gemini pul' if self._free else ''})")

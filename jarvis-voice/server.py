@@ -49,7 +49,11 @@ from loguru import logger  # noqa: E402
 from jarvis_voice.host import emit  # noqa: E402
 
 
-TOKEN = os.environ.get("JARVIS_VOICE_TOKEN", "").strip()
+# Read once, kept only in this process's memory, and removed from os.environ right
+# away: every child process (the Claude Code CLI and the PowerShell commands it runs)
+# inherits os.environ, and with this token a brain command could call every engine
+# route (security review E-03).
+TOKEN = os.environ.pop("JARVIS_VOICE_TOKEN", "").strip()
 LOG_LEVEL = os.environ.get("JARVIS_VOICE_LOG_LEVEL", "INFO").upper()
 PORT = 0  # asli port neeche, socket khulne par
 # Awareness ka ishara (/beta/cue) — app ka banaya, chand jumle.
@@ -57,10 +61,15 @@ MAX_CUE_CHARS = 4000
 
 # Log: INFO par sirf session ka haal (shuru, band, der, ghalti). User ki baatein
 # aur Jarvis ke jawab sirf DEBUG par chhapte hain — wo developer ke liye hai.
+# backtrace/diagnose OFF: loguru's default `diagnose=True` prints every local variable
+# of a traceback (keys, tickets, settings) into the log file (security review E-10).
 logger.remove()
-logger.add(sys.stderr, level=LOG_LEVEL)
+logger.add(sys.stderr, level=LOG_LEVEL, backtrace=False, diagnose=False)
 if os.environ.get("JARVIS_VOICE_LOG"):
-    logger.add(os.environ["JARVIS_VOICE_LOG"], level=LOG_LEVEL, rotation="5 MB", retention=3, encoding="utf-8")
+    logger.add(
+        os.environ["JARVIS_VOICE_LOG"], level=LOG_LEVEL, rotation="5 MB", retention=3, encoding="utf-8",
+        backtrace=False, diagnose=False,
+    )
 
 emit("starting")
 
@@ -87,7 +96,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequestHandler,
 )
 
-from jarvis_voice import __version__, gemini_relay, hands, pipeline, providers, soul, visual, work, world  # noqa: E402
+from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, soul, visual, work, world  # noqa: E402
 from jarvis_voice.config import (  # noqa: E402
     ConfigError,
     Settings,
@@ -173,6 +182,13 @@ def _since_spawn() -> str:
 async def lifespan(_app: FastAPI):
     watcher = asyncio.create_task(_watch_parent())
     warm = asyncio.create_task(asyncio.to_thread(_warm))
+    # Background tasks: tasks left "running" by the last run go back to the queue.
+    from jarvis_voice.tasks import runner as task_runner
+
+    try:
+        await asyncio.to_thread(task_runner.get_runner)
+    except Exception as error:  # noqa: BLE001 — tasks must never block the engine
+        logger.warning(f"Tasks: start-up check failed — {error}")
     emit("ready", port=PORT, version=__version__, pipecat=pipecat_version)
     logger.info(f"Engine tayyar (ready) — app ke chalane ke {_since_spawn()} baad")
     try:
@@ -182,6 +198,7 @@ async def lifespan(_app: FastAPI):
         warm.cancel()
         await pipeline.end_all_sessions("engine band ho raha hai")
         await work.close_all()
+        await task_runner.close_all()
         await visual.close_all()
         await world.close_all()
         await soul.close_all()
@@ -209,6 +226,88 @@ async def require_token(request: Request, call_next):
     return await call_next(request)
 
 
+# ── Request body size cap (security review E-16) ──────────────────────────
+#
+# `await request.json()` reads any size. Pure ASGI middleware: a declared
+# content-length over the cap is refused before the body is read, and a streamed
+# (chunked) body is counted as it arrives. A few routes carry more by design.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+# /beta/tool-result may carry one screenshot (bridge.MAX_IMAGE_BASE64_CHARS = 6 MB).
+# The Gemini relay gets the CLI's whole conversation, images included.
+BODY_CAPS = ((gemini_relay.PATH + "/", 64 * 1024 * 1024), ("/beta/tool-result", 8 * 1024 * 1024))
+
+
+def body_cap(path: str) -> int:
+    for prefix, cap in BODY_CAPS:
+        if path == prefix or path.startswith(prefix):
+            return cap
+    return MAX_BODY_BYTES
+
+
+class _BodyTooLarge(Exception):
+    pass
+
+
+class BodySizeLimit:
+    """ASGI middleware: 413 for HTTP bodies over `body_cap(path)`."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        cap = body_cap(str(scope.get("path") or ""))
+        for name, value in scope.get("headers") or []:
+            if name == b"content-length":
+                try:
+                    declared = int(value)
+                except ValueError:
+                    declared = -1
+                if declared < 0 or declared > cap:
+                    await _too_large(send)
+                    return
+        seen = 0
+        started = False
+
+        async def counted_receive() -> dict[str, Any]:
+            nonlocal seen
+            message = await receive()
+            if message.get("type") == "http.request":
+                seen += len(message.get("body") or b"")
+                if seen > cap:
+                    raise _BodyTooLarge()
+            return message
+
+        async def tracked_send(message: dict[str, Any]) -> None:
+            nonlocal started
+            if message.get("type") == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted_receive, tracked_send)
+        except _BodyTooLarge:
+            if not started:
+                await _too_large(send)
+        except BaseExceptionGroup as group:
+            # Starlette's @app.middleware("http") reads the body in a task group, so the
+            # refusal arrives wrapped in an ExceptionGroup.
+            if group.subgroup(_BodyTooLarge) is None:
+                raise
+            if not started:
+                await _too_large(send)
+
+
+async def _too_large(send: Any) -> None:
+    body = b'{"ok":false,"code":"body_too_large","message":""}'
+    await send({"type": "http.response.start", "status": 413, "headers": [
+        (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+    ]})
+    await send({"type": "http.response.body", "body": body})
+
+
 # App ka page http://127.0.0.1:<port> (ya dev mein http://localhost:5173) se aata
 # hai aur engine doosre port par hai, is liye browser CORS ki ijazat maangta hai.
 # Asal pehra token hai; origin ki shart sirf ek aur taala hai.
@@ -219,6 +318,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Outermost: the size cap runs before the token check and CORS read anything.
+app.add_middleware(BodySizeLimit)
 
 # Gemini ka pul: Classic / New ka Claude Code dimagh muft Gemini key par (gemini_relay.py).
 gemini_relay.install(app)
@@ -288,7 +390,8 @@ async def models(request: Request):
         return refuse(400, "bad_request", "JSON parha nahi gaya")
     provider = str(body.get("provider") or "") if isinstance(body, dict) else ""
     key = str(body.get("key") or "").strip() if isinstance(body, dict) else ""
-    return await providers.list_models(provider, key)
+    url = str(body.get("url") or "").strip() if isinstance(body, dict) else ""
+    return await providers.list_models(provider, key, url)
 
 
 @app.post("/beta/forget")
@@ -316,6 +419,22 @@ async def tool_result(request: Request):
         return refuse(400, "bad_request", "id chahiye")
     # False = us call ka intezar khatam ho chuka (waqt guzar gaya ya session band).
     return {"ok": True, "delivered": pipeline.resolve_tool(body["id"], body)}
+
+
+@app.post("/beta/approve")
+async def approve(request: Request):
+    """The user's answer to an "Ask before irreversible actions" banner (approval.py).
+
+    Needs the engine token (middleware) and the one-time id the engine sent only to the app.
+    """
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON parha nahi gaya")
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+        return refuse(400, "bad_request", "id chahiye")
+    # False = that question is no longer waiting (timed out or already answered).
+    return {"ok": True, "delivered": approval.APPROVALS.resolve(body["id"], body.get("approved") is True)}
 
 
 @app.post("/beta/mouse")
@@ -444,6 +563,26 @@ async def work_status(request: Request):
         return {"ok": True, **work.status(await _desk_of(request))}
     except ConfigError as error:
         return refuse(400, error.code, str(error))
+
+
+# ── Background tasks (tasks/): the app's Task panel lists and steers them ──
+
+
+@app.get("/usage")
+async def usage_totals(days: float = 30):
+    from jarvis_voice import provider_health, usage
+
+    return {"ok": True, "usage": usage.totals(max(1.0, min(float(days), 366.0))), "health": provider_health.HEALTH.summary()}
+
+
+@app.post("/tasks/command")
+async def tasks_command(request: Request):
+    from jarvis_voice.tasks import runner as task_runner, tools as task_tools
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    return task_tools.app_command(task_runner.get_runner(), body)
 
 
 # ── Visual Hub ka drawer (visual.py): wohi dimagh, bina tools ke, sirf likhai ──
@@ -627,6 +766,10 @@ if __name__ == "__main__":
     except OSError as error:
         emit("fatal", code="port_busy", message=str(error))
         raise SystemExit(3) from error
+    # Listen now: "ready" is sent during start-up, before uvicorn serves. A bound socket that is
+    # not listening refuses connections, so the app's first request could fail ("fetch failed").
+    # A listening socket queues them until uvicorn accepts.
+    listener.listen(128)
     PORT = listener.getsockname()[1]
     gemini_relay.set_port(PORT)
 

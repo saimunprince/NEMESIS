@@ -22,7 +22,7 @@ from typing import Any
 from google import genai
 from google.genai import errors as genai_errors
 
-from jarvis_voice.config import Ears, Voice, openrouter_claude
+from jarvis_voice.config import _MODEL_ID, ConfigError, Ears, Voice, ollama_url, openrouter_claude
 from jarvis_voice.tts_gemini import classify_google_error
 
 TIMEOUT_SECS = 15.0
@@ -189,8 +189,50 @@ async def _openrouter_models(key: str) -> dict[str, Any]:
     return {"ok": True, "models": _ordered("openrouter", models)}
 
 
-async def list_models(provider: str, key: str) -> dict[str, Any]:
-    """{ok: True, models: [{id, label, note}]} ya {ok: False, code, message}."""
+async def _ollama_models(url: str) -> dict[str, Any]:
+    """The owner's Ollama server: `GET /api/tags` (free, local). Only models that can use
+    tools are listed (the agent needs them); a server too old to report capabilities
+    lists everything. Embedding-only models never are."""
+    import httpx
+
+    try:
+        base = ollama_url(url)
+    except ConfigError as error:
+        return {"ok": False, "code": error.code, "message": str(error)}
+    if not base:
+        return {"ok": False, "code": "ollama_url_missing", "message": ""}
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECS, trust_env=False) as client:
+            response = await client.get(f"{base}/api/tags")
+    except httpx.HTTPError as error:
+        return _refused("ollama", "network", error)
+    if response.status_code != 200:
+        return {"ok": False, "code": "ollama_failed", "message": f"HTTP {response.status_code}"}
+    try:
+        data = response.json()
+    except ValueError as error:
+        return _refused("ollama", "failed", error)
+    models = []
+    for item in data.get("models") or [] if isinstance(data, dict) else []:
+        name = str((item or {}).get("model") or (item or {}).get("name") or "") if isinstance(item, dict) else ""
+        if not name or not _MODEL_ID.fullmatch(name):
+            continue
+        capabilities = item.get("capabilities")
+        if isinstance(capabilities, list) and ("tools" not in capabilities or "embedding" in capabilities):
+            continue
+        details = item.get("details") if isinstance(item.get("details"), dict) else {}
+        size = str(details.get("parameter_size") or "")
+        models.append({"id": name, "label": name, "note": f"{size} local" if size else "Local"})
+    models.sort(key=lambda model: model["id"])
+    return {"ok": True, "models": models}
+
+
+async def list_models(provider: str, key: str, url: str = "") -> dict[str, Any]:
+    """{ok: True, models: [{id, label, note}]} ya {ok: False, code, message}.
+
+    Ollama takes no key: `url` is its server (the key field also works, for an older app)."""
+    if provider == "ollama":
+        return await _ollama_models(url or key)
     if not key:
         return {"ok": False, "code": f"{provider}_key_missing", "message": ""}
     if provider == "anthropic":
