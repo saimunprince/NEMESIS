@@ -251,7 +251,7 @@ function endCall(reason, tellPc, message) {
   stopMeter();
   $('call-phase').textContent = 'Tap to call';
   $('call-heard').textContent = '';
-  say($('home-note'), reason === 'hangup' ? '' : (message || ENDED[reason] || ENDED.ended), reason === 'ended');
+  say($('home-note'), reason === 'hangup' ? '' : (message || ENDED[reason] || ENDED.ended), reason === 'ended' && !message);
   drawHome();
 }
 
@@ -461,8 +461,7 @@ function drawPush(state, on) {
   $('push-state').textContent = state;
   const button = $('push-toggle');
   button.hidden = on === null;
-  button.textContent = on ? 'Turn off' : 'Turn on';
-  button.classList.toggle('off', Boolean(on));
+  button.setAttribute('aria-checked', String(Boolean(on)));
 }
 
 async function setupPush() {
@@ -525,7 +524,7 @@ $('push-toggle').addEventListener('click', async () => {
   const button = $('push-toggle');
   button.disabled = true;
   try {
-    if (button.textContent === 'Turn off') { await pushOff(); drawPush('Off.', false); } else { await pushOn(); }
+    if (button.getAttribute('aria-checked') === 'true') { await pushOff(); drawPush("Off. Jarvis won't message this phone.", false); } else { await pushOn(); }
   } catch (err) {
     drawPush('Could not turn it on: ' + (err?.message || err), false);
   } finally {

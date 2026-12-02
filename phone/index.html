@@ -57,6 +57,7 @@
         <div id="call-name">Jarvis</div>
         <div id="call-phase" class="chip">Tap to call</div>
         <div id="call-heard" class="heard"></div>
+        <p id="home-note" class="note" role="status"></p>
       </div>
 
       <div id="call-bar" class="dock glass" hidden>
@@ -72,15 +73,14 @@
         <input id="photo-file" type="file" accept="image/*" capture="environment" hidden />
       </div>
 
-      <div id="extras">
-        <label class="field glass"><span>Character</span><select id="character" disabled></select></label>
-        <label class="field glass"><span>Conversation</span><select id="session" disabled></select></label>
-      </div>
-      <div id="push-row" class="push glass" hidden>
-        <div class="push-text"><b>Hear from Jarvis</b><small id="push-state">When you're away from your PC, Jarvis can message this phone.</small></div>
-        <button id="push-toggle" class="primary slim">Turn on</button>
-      </div>
-      <p id="home-note" class="note" role="status"></p>
+      <section id="opts" class="opts glass">
+        <label class="opt"><span class="opt-k">Character</span><select id="character" disabled></select></label>
+        <label class="opt"><span class="opt-k">Conversation</span><select id="session" disabled></select></label>
+        <div id="push-row" class="opt" hidden>
+          <span class="opt-k">Hear from Jarvis<small id="push-state">When you're away from your PC, Jarvis can message this phone.</small></span>
+          <button id="push-toggle" class="switch" role="switch" aria-checked="false" aria-label="Hear from Jarvis"><i></i></button>
+        </div>
+      </section>
       <audio id="voice" autoplay playsinline></audio>
       </div>
 
