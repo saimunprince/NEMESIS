@@ -87,9 +87,21 @@
     card.style.visibility = 'hidden';
     card.style.display = '';
     const frame = panel.getBoundingClientRect();
+    // The lowest thing a person can actually see: words, the globe, buttons. Hidden or see-through
+    // parts (a loading skeleton, a faded layer) do not count.
+    const seen = (node) => (node.checkVisibility ? node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : visible(node));
     let lowest = 0;
-    for (const node of panel.querySelectorAll('p, h2, h3, span, button, canvas, img, [class*="rounded"]')) {
-      if (card.contains(node) || !visible(node)) continue;
+    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const host = n.parentElement;
+      if (!host || card.contains(host) || !n.nodeValue.trim() || !seen(host)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const box = range.getBoundingClientRect();
+      if (box.height > 0 && box.bottom > lowest) lowest = box.bottom;
+    }
+    for (const node of panel.querySelectorAll('canvas, img, svg, button')) {
+      if (card.contains(node) || !seen(node)) continue;
       const box = node.getBoundingClientRect();
       if (box.height > 0 && box.height < frame.height * 0.9 && box.bottom > lowest) lowest = box.bottom;
     }
