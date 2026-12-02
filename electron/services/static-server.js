@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { isInside } = require('./path-guard');
 
 /**
  * Static file handler for the packaged app's local HTTP server.
@@ -37,7 +38,7 @@ function createStaticHandler({ distPath, getMediaDir }) {
   let filePath = path.join(rootDir, relativePath);
 
   // Security: prevent directory traversal (each root guards its own tree)
-  if (!filePath.startsWith(rootDir)) {
+  if (!isInside(rootDir, filePath)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;

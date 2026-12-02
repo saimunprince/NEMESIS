@@ -127,7 +127,8 @@ function registerWhatsAppHandlers() {
 
       if (text && text.length > 0) {
         robot.typeString(text);
-        console.log(`[Keyboard] Typed: "${text.substring(0, 50)}${text.length > 50 ? '...' : ''}" (${text.length} chars)`);
+        // Only the length: typed text can be a password or an OTP (security review E-23).
+        console.log(`[Keyboard] Typed ${text.length} chars`);
       }
 
       if (pressEnter) {

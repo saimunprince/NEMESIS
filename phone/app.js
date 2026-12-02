@@ -7,7 +7,7 @@
 // voice comes back. A data channel carries photos. The words in EVENT below are the PC's protocol.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const EVENT = { offer: 'earbud-offer', answer: 'earbud-answer', ice: 'earbud-ice', hangup: 'earbud-hangup', state: 'earbud-state', settings: 'settings-set', session: 'session-set' };
+const EVENT = { offer: 'earbud-offer', answer: 'earbud-answer', ice: 'earbud-ice', hangup: 'earbud-hangup', state: 'earbud-state', settings: 'settings-set', session: 'session-set', jobs: 'agent-tasks' };
 const PHOTO_CHANNEL = 'jarvis-photo';
 const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const PHOTO_CHUNK = 16 * 1024;
@@ -24,6 +24,17 @@ let user = null;
 let desktops = [];      // presence entries of the PCs on this account
 let target = '';        // deviceId of the chosen PC
 let call = null;        // { id, pc, stream, photo, outgoing: [] }
+let leaving = false;    // the user tapped Sign out (not an expired / rejected sign-in)
+
+// A sign-in on this phone lasts this long; after that the page signs out and says so.
+const SESSION_MAX_DAYS = 30;
+const SIGNED_IN_AT = 'jarvis-signed-in-at';
+const REJECTED_CODES = new Set(['session_not_found', 'refresh_token_not_found', 'bad_jwt', 'user_not_found', 'session_expired', 'invalid_jwt']);
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
+  drop(key) { try { localStorage.removeItem(key); } catch { /* private mode */ } },
+};
 
 // ── start ──────────────────────────────────────────────────────────────────────────────────────
 async function boot() {
@@ -32,10 +43,59 @@ async function boot() {
   } catch { /* handled below */ }
   if (!config?.supabaseUrl || !config?.publishableKey) return say($('signin-note'), 'This page is not set up yet.');
   supabase = createClient(config.supabaseUrl, config.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-  supabase.auth.onAuthStateChange((_event, session) => { supabase.realtime.setAuth(session?.access_token || null); });
+  supabase.auth.onAuthStateChange((event, session) => {
+    supabase.realtime.setAuth(session?.access_token || null);
+    // The server refused to refresh the sign-in (revoked, password changed, too old).
+    if (event === 'SIGNED_OUT' && user && !leaving) setTimeout(() => expire('rejected'), 0);
+  });
   const { data } = await supabase.auth.getSession();
-  if (data?.session) enter(data.session); else show('signin');
+  if (!data?.session) return show('signin');
+  if (!store.get(SIGNED_IN_AT)) store.set(SIGNED_IN_AT, String(Date.now())); // signed in before this check existed
+  if (tooOld()) return expire('expired');
+  enter(data.session);
+  checkSignIn();
 }
+
+/** True when this phone's sign-in is older than SESSION_MAX_DAYS. */
+function tooOld() {
+  const at = Number(store.get(SIGNED_IN_AT));
+  return Number.isFinite(at) && at > 0 && Date.now() - at > SESSION_MAX_DAYS * 86400000;
+}
+
+/** Asks the server whether the saved sign-in still counts. No answer (offline) is not a "no". */
+async function checkSignIn() {
+  try {
+    const { error } = await supabase.auth.getUser();
+    if (error && (error.status === 401 || error.status === 403 || REJECTED_CODES.has(error.code))) expire('rejected');
+  } catch { /* offline: try again next time */ }
+}
+
+/** Signed out without the user asking: leave the account and say so clearly on the sign-in screen. */
+async function expire(reason) {
+  if (!supabase || leaving) return;
+  leaving = true;
+  try {
+    endCall('hangup', true);
+    if (reason === 'expired') await pushOff().catch(() => {}); // the sign-in still works: stop notifications too
+    if (channel) { try { await supabase.removeChannel(channel); } catch { /* gone */ } channel = null; }
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+  } finally {
+    store.drop(SIGNED_IN_AT);
+    desktops = []; user = null; jobs = { list: [], at: 0 };
+    leaving = false;
+  }
+  $('signed-out-why').textContent = reason === 'expired'
+    ? `This phone was signed in more than ${SESSION_MAX_DAYS} days ago.`
+    : 'Your account no longer accepts this phone\'s sign-in.';
+  $('signed-out').hidden = false;
+  show('signin');
+}
+
+// A phone page can stay open for days: check again whenever it comes back to the front.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !user) return;
+  if (tooOld()) expire('expired'); else checkSignIn();
+});
 
 function show(name) {
   $('view-signin').hidden = name !== 'signin';
@@ -53,15 +113,24 @@ $('signin-form').addEventListener('submit', async (event) => {
   }
   $('password').value = '';
   say(note, '');
+  store.set(SIGNED_IN_AT, String(Date.now()));
+  $('signed-out').hidden = true;
   enter(data.session);
 });
 
 $('signout').addEventListener('click', async () => {
-  endCall('hangup', true);
-  await pushOff().catch(() => {});
-  if (channel) { try { await supabase.removeChannel(channel); } catch { /* gone */ } channel = null; }
-  await supabase.auth.signOut();
-  desktops = []; user = null;
+  leaving = true;
+  try {
+    endCall('hangup', true);
+    await pushOff().catch(() => {});
+    if (channel) { try { await supabase.removeChannel(channel); } catch { /* gone */ } channel = null; }
+    await supabase.auth.signOut();
+  } finally {
+    store.drop(SIGNED_IN_AT);
+    desktops = []; user = null; jobs = { list: [], at: 0 };
+    leaving = false;
+  }
+  drawJobs();
   show('signin');
 });
 
@@ -82,6 +151,7 @@ async function enter(session) {
     .on('broadcast', { event: EVENT.ice }, ({ payload }) => onIce(payload))
     .on('broadcast', { event: EVENT.state }, ({ payload }) => onState(payload))
     .on('broadcast', { event: EVENT.hangup }, ({ payload }) => onHangup(payload))
+    .on('broadcast', { event: EVENT.jobs }, ({ payload }) => onJobs(payload))
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         await channel.track({ role: 'phone', online_at: new Date().toISOString(), label: navigator.userAgentData?.platform || 'Phone' });
@@ -97,8 +167,50 @@ function readPresence() {
   const state = channel.presenceState();
   desktops = (state.desktop || []).filter((entry) => entry && entry.deviceId);
   if (!desktops.some((d) => d.deviceId === target)) target = desktops[0]?.deviceId || '';
+  if (!desktops.length) jobs = { list: [], at: 0 }; // no PC: nothing is working
   drawHome();
+  drawJobs();
 }
+
+// ── background tasks on the PC ("Working on"): the PC broadcasts the running / waiting ones ────────
+// Event "agent-tasks", payload { tasks: [{ id, status, agent, goal, detail, done, total }], at }.
+// The PC repeats the list every 30 s while something runs, so an old list is hidden after 90 s.
+const JOBS_FRESH_MS = 90000;
+let jobs = { list: [], at: 0 };
+
+function onJobs(payload) {
+  const list = Array.isArray(payload?.tasks) ? payload.tasks : [];
+  const clip = (v, n) => String(v ?? '').slice(0, n);
+  jobs = {
+    at: Date.now(),
+    list: list.slice(0, 6).filter((t) => t && (t.status === 'running' || t.status === 'needs_input')).map((t) => ({
+      status: t.status, goal: clip(t.goal, 160) || clip(t.agent, 40) || 'A task', detail: clip(t.detail, 200),
+      done: Number(t.done) || 0, total: Number(t.total) || 0,
+    })),
+  };
+  drawJobs();
+}
+
+function drawJobs() {
+  const box = $('jobs');
+  const fresh = user && Date.now() - jobs.at < JOBS_FRESH_MS;
+  const list = fresh ? jobs.list : [];
+  box.hidden = !list.length;
+  if (!list.length) return $('jobs-list').replaceChildren();
+  const asking = list.filter((t) => t.status === 'needs_input').length;
+  $('jobs-count').textContent = asking ? `${asking} need${asking === 1 ? 's' : ''} your answer` : `${list.length} running`;
+  $('jobs-list').replaceChildren(...list.map((t) => {
+    const ask = t.status === 'needs_input';
+    const steps = t.total ? `Step ${Math.min(t.done + 1, t.total)} of ${t.total}` : 'Working…';
+    const line = ask ? (t.detail ? `Needs your answer: ${t.detail}` : 'Needs your answer') : (t.detail || steps);
+    return node('div', { className: 'job' + (ask ? ' ask' : '') }, [
+      node('i', { className: 'job-dot' }),
+      node('span', { className: 'text' }, [node('b', { textContent: t.goal }), node('small', { textContent: line })]),
+    ]);
+  }));
+  $('jobs-hint').hidden = !asking;
+}
+setInterval(drawJobs, 30000);
 
 const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
 
@@ -497,10 +609,13 @@ async function makePushKey() {
 
 async function saveSubscription(sub) {
   const json = sub.toJSON();
-  await supabase.from('push_subscriptions').upsert({
+  const row = {
     endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth,
     label: navigator.userAgentData?.platform || (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Phone'),
-  }, { onConflict: 'user_id,endpoint' });
+  };
+  // user_agent + last_seen (supabase/push-devices.sql) let the PC list this phone by name.
+  const { error } = await supabase.from('push_subscriptions').upsert({ ...row, user_agent: navigator.userAgent.slice(0, 400), last_seen: new Date().toISOString() }, { onConflict: 'user_id,endpoint' });
+  if (error) await supabase.from('push_subscriptions').upsert(row, { onConflict: 'user_id,endpoint' }); // table without those columns yet
 }
 
 async function pushOn() {

@@ -13,16 +13,20 @@
 const MAX_BODY = 6 * 1024 * 1024;
 const text = (value, limit) => String(value ?? '').trim().slice(0, limit);
 
-function createApiBridge({ account, appVersion, billing, log = console }) {
-  const headers = (extra = {}) => ({
+function createApiBridge({ account, appVersion, billing, bridgeToken = '', log = console }) {
+  // No "Access-Control-Allow-Origin: *" (security review E-16): only the app's own page may call
+  // these routes. The CORS headers echo the caller's origin only after `checkCaller` accepted it.
+  const headers = (allowOrigin, extra = {}) => ({
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, content-type',
-    'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+    ...(allowOrigin ? {
+      'Access-Control-Allow-Origin': allowOrigin,
+      'Access-Control-Allow-Headers': 'authorization, content-type, x-jarvis-bridge',
+      'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+      Vary: 'Origin',
+    } : null),
     'Cache-Control': 'no-store',
     ...extra,
   });
-  const reply = (res, status, body) => { res.writeHead(status, headers()); res.end(JSON.stringify(body)); };
 
   async function insert(table, row) {
     const project = account.publicConfig();
@@ -76,7 +80,15 @@ function createApiBridge({ account, appVersion, billing, log = console }) {
     let name = '';
     try { name = new URL(req.url, 'http://127.0.0.1').pathname.replace(/^\/__api\//, ''); } catch { /* bad url */ }
     if (!req.url.startsWith('/__api/')) return false;
-    if (req.method === 'OPTIONS') { res.writeHead(204, headers()); res.end(); return true; }
+    const caller = checkCaller(req, undefined, bridgeToken);
+    if (!caller.ok) {
+      log.warn(`[Bridge] refused ${name || '?'}: ${caller.reason}`);
+      res.writeHead(403, headers(null));
+      res.end(JSON.stringify({ success: false, error: 'forbidden' }));
+      return true;
+    }
+    const reply = (r, status, body) => { r.writeHead(status, headers(caller.allowOrigin)); r.end(JSON.stringify(body)); };
+    if (req.method === 'OPTIONS') { res.writeHead(204, headers(caller.allowOrigin)); res.end(); return true; }
     if (req.method === 'GET' && name === 'get-payment-config') {
       routes[name]().then((result) => reply(res, result.ok ? 200 : 404, result.ok ? result.body : { success: false, error: result.error }));
       return true;
@@ -101,4 +113,36 @@ function createApiBridge({ account, appVersion, billing, log = console }) {
   };
 }
 
-module.exports = { createApiBridge };
+/**
+ * Who may call the bridge (E-16). The static server listens on 127.0.0.1:<port>; the port is the
+ * socket's own local port, so nothing has to be passed in.
+ *   - Host must be exactly "127.0.0.1:<port>" or "localhost:<port>" (stops DNS rebinding).
+ *   - Origin, when sent, must be the page server's own origin (http://127.0.0.1:<port> or
+ *     http://localhost:<port>). The page's forms reach us through the "https://jarvis.local/api/…"
+ *     redirect, which makes the browser send "Origin: null"; that is accepted only when the
+ *     Referer is our own page (a foreign site's sandboxed frame cannot claim that).
+ * Returns { ok, allowOrigin?, reason? }.
+ */
+function checkCaller(req, port = req?.socket?.localPort, bridgeToken = '') {
+  const p = Number(port);
+  if (!Number.isInteger(p) || p <= 0) return { ok: false, reason: 'no port' };
+  const own = new Set([`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+  const host = String(req.headers?.host || '').toLowerCase();
+  if (host !== `127.0.0.1:${p}` && host !== `localhost:${p}`) return { ok: false, reason: 'bad host' };
+  const origin = req.headers?.origin;
+  if (origin === undefined) return { ok: true, allowOrigin: null };
+  const o = String(origin).toLowerCase();
+  if (own.has(o)) return { ok: true, allowOrigin: o };
+  if (o === 'null') {
+    // Main adds this header only to requests made inside the app (see setupSession in main.js).
+    const sent = String(req.headers?.['x-jarvis-bridge'] || '');
+    if (bridgeToken && sent.length === bridgeToken.length && require('crypto').timingSafeEqual(Buffer.from(sent), Buffer.from(bridgeToken))) return { ok: true, allowOrigin: 'null' };
+    let refOrigin = '';
+    try { refOrigin = new URL(String(req.headers?.referer || '')).origin.toLowerCase(); } catch { /* none */ }
+    if (own.has(refOrigin)) return { ok: true, allowOrigin: 'null' };
+    return { ok: false, reason: 'null origin' };
+  }
+  return { ok: false, reason: 'bad origin' };
+}
+
+module.exports = { createApiBridge, checkCaller };

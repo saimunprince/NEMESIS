@@ -13,8 +13,9 @@
  * JPEG at 1280px max width = ~50-100KB = safe for Gemini API.
  */
 
-const { ipcMain, nativeImage, desktopCapturer, screen } = require('electron');
-const { exec } = require('child_process');
+const { ipcMain, nativeImage, desktopCapturer, screen, shell } = require('electron');
+const { exec, execFile } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const { isMac, macOpenApplication, macGetActiveWindow, macListWindows } = require('./platform-utils');
 
@@ -62,6 +63,182 @@ function execPromise(command, options = {}) {
 // Helper: sleep (non-blocking)
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// ═══════════════════════════════════════════════
+//  OPEN APPLICATION — no shell strings (E-06)
+// ═══════════════════════════════════════════════
+// The old code ran `start "" "<appName>"` through cmd.exe, so a name such as
+// `x" & powershell ... & "` ran commands. Now a name is either looked up in a fixed
+// map, or resolved to an existing .exe / Start Menu shortcut and opened with
+// shell.openPath (ShellExecute, no cmd). URI apps go through shell.openExternal.
+
+// cmd / sh metacharacters, plus NUL. Anything with these is refused outright.
+const BAD_APP_CHARS = /[&|<>^%"`$;!\r\n\0]/;
+const LAUNCH_EXTS = new Set(['.exe', '.lnk', '.appref-ms']);
+
+/** Returns an error message, or null when the name may be used. */
+function checkAppName(name) {
+    if (typeof name !== 'string' || !name.trim()) return 'No application name was given.';
+    if (name.length > 260) return 'That application name is too long.';
+    if (BAD_APP_CHARS.test(name)) return 'That application name has characters that are not allowed.';
+    if (/^\s*[\\/]{2}/.test(name)) return 'Network (UNC) paths are not allowed.';
+    return null;
+}
+
+// friendly name → { exe, paths?, pathCmd? } or { uri }. `paths` use %VAR% placeholders that
+// are expanded from process.env here (never by a shell).
+const WIN_APP_MAP = (() => {
+    const chrome = { exe: 'chrome.exe', paths: ['%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe', '%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe', '%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe'] };
+    const edge = { exe: 'msedge.exe', paths: ['%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe', '%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe'] };
+    const code = { exe: 'Code.exe', paths: ['%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe', '%ProgramFiles%\\Microsoft VS Code\\Code.exe'], pathCmd: 'code.cmd', label: 'visual studio code' };
+    const obs = { exe: 'obs64.exe', paths: ['%ProgramFiles%\\obs-studio\\bin\\64bit\\obs64.exe'], label: 'obs studio' };
+    const map = {
+        'notepad': { exe: 'notepad.exe' },
+        'calculator': { exe: 'calc.exe' }, 'calc': { exe: 'calc.exe' },
+        'paint': { exe: 'mspaint.exe' }, 'mspaint': { exe: 'mspaint.exe' },
+        'chrome': chrome, 'google chrome': chrome,
+        'firefox': { exe: 'firefox.exe', paths: ['%ProgramFiles%\\Mozilla Firefox\\firefox.exe', '%ProgramFiles(x86)%\\Mozilla Firefox\\firefox.exe'] },
+        'edge': edge, 'microsoft edge': edge,
+        'explorer': { exe: 'explorer.exe' }, 'file explorer': { exe: 'explorer.exe' },
+        'cmd': { exe: 'cmd.exe' }, 'command prompt': { exe: 'cmd.exe' },
+        'powershell': { exe: 'powershell.exe' },
+        'terminal': { exe: 'wt.exe' }, 'windows terminal': { exe: 'wt.exe' },
+        'settings': { uri: 'ms-settings:' },
+        'task manager': { exe: 'taskmgr.exe' },
+        'control panel': { exe: 'control.exe' },
+        'word': { exe: 'winword.exe' }, 'microsoft word': { exe: 'winword.exe' },
+        'excel': { exe: 'excel.exe' }, 'microsoft excel': { exe: 'excel.exe' },
+        'powerpoint': { exe: 'powerpnt.exe' }, 'microsoft powerpoint': { exe: 'powerpnt.exe' },
+        'outlook': { exe: 'outlook.exe' },
+        'onenote': { exe: 'onenote.exe' },
+        'teams': { uri: 'msteams:' }, 'microsoft teams': { uri: 'msteams:' },
+        'vs code': code, 'vscode': code, 'visual studio code': code, 'code': code,
+        'spotify': { uri: 'spotify:' },
+        'discord': { uri: 'discord:' },
+        'slack': { uri: 'slack:' },
+        'zoom': { uri: 'zoommtg:' },
+        'whatsapp': { uri: 'whatsapp:' },
+        'telegram': { uri: 'tg:' },
+        'snipping tool': { exe: 'snippingtool.exe' },
+        'snip & sketch': { uri: 'ms-screenclip:' }, 'snip and sketch': { uri: 'ms-screenclip:' },
+        'obs': obs, 'obs studio': obs,
+        'steam': { uri: 'steam:' },
+        'vlc': { exe: 'vlc.exe', paths: ['%ProgramFiles%\\VideoLAN\\VLC\\vlc.exe', '%ProgramFiles(x86)%\\VideoLAN\\VLC\\vlc.exe'] },
+        'gimp': { exe: 'gimp.exe' },
+        'blender': { exe: 'blender.exe' },
+    };
+    return Object.freeze(map);
+})();
+
+const defaultLaunchDeps = () => ({
+    env: process.env,
+    isFile: (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } },
+    readdir: (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return []; } },
+    // `reg query "<App Paths key>" /ve` — fixed arguments, no shell.
+    regDefault: (key) => new Promise((resolve) => {
+        execFile('reg.exe', ['query', key, '/ve'], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+            if (err) return resolve(null);
+            const m = /REG_(?:EXPAND_)?SZ\s+(.+)\s*$/m.exec(String(stdout));
+            resolve(m ? m[1].trim().replace(/^"(.*)"$/, '$1') : null);
+        });
+    }),
+});
+
+function expandEnv(p, env) {
+    let missing = false;
+    const out = p.replace(/%([^%]+)%/g, (_, k) => {
+        const v = env[k] ?? env[Object.keys(env).find((e) => e.toLowerCase() === k.toLowerCase())];
+        if (!v) missing = true;
+        return v || '';
+    });
+    return missing ? null : out;
+}
+
+const isUnc = (p) => /^[\\/]{2}/.test(p);
+const isDrivePath = (p) => /^[a-zA-Z]:[\\/]/.test(p);
+
+function findOnPath(fileName, deps) {
+    const dirs = String(deps.env.PATH || deps.env.Path || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => d && isDrivePath(d));
+    for (const dir of dirs) {
+        const full = path.win32.join(dir, fileName);
+        if (deps.isFile(full)) return full;
+    }
+    return null;
+}
+
+/** Start Menu shortcut whose name matches the label (exact first, then prefix, then contains). */
+function findStartMenuShortcut(label, deps) {
+    const want = label.toLowerCase().trim();
+    if (want.length < 2) return null;
+    const roots = [
+        expandEnv('%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs', deps.env),
+        expandEnv('%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs', deps.env),
+    ].filter(Boolean);
+    const found = [];
+    const walk = (dir, depth) => {
+        if (depth > 3 || found.length > 2000) return;
+        for (const ent of deps.readdir(dir)) {
+            const full = path.win32.join(dir, ent.name);
+            if (ent.isDirectory()) walk(full, depth + 1);
+            else if (/\.lnk$/i.test(ent.name)) found.push({ full, base: ent.name.slice(0, -4).toLowerCase() });
+        }
+    };
+    roots.forEach((r) => walk(r, 0));
+    const pick = found.find((f) => f.base === want)
+        || found.find((f) => f.base.startsWith(want))
+        || (want.length >= 3 ? found.find((f) => f.base.includes(want)) : null);
+    return pick ? pick.full : null;
+}
+
+async function resolveExe(spec, label, deps) {
+    for (const p of spec.paths || []) {
+        const full = expandEnv(p, deps.env);
+        if (full && deps.isFile(full)) return full;
+    }
+    const onPath = findOnPath(spec.exe, deps);
+    if (onPath) return onPath;
+    if (spec.pathCmd) {
+        // e.g. "...\Microsoft VS Code\bin\code.cmd" → "...\Microsoft VS Code\Code.exe"
+        const cmd = findOnPath(spec.pathCmd, deps);
+        if (cmd) {
+            const exe = path.win32.join(path.win32.dirname(cmd), '..', spec.exe);
+            if (deps.isFile(exe)) return exe;
+        }
+    }
+    for (const hive of ['HKCU', 'HKLM']) {
+        const val = await deps.regDefault(`${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${spec.exe}`);
+        const full = val ? expandEnv(val, deps.env) : null;
+        if (full && isDrivePath(full) && deps.isFile(full)) return full;
+    }
+    return findStartMenuShortcut(spec.label || label, deps);
+}
+
+/**
+ * Turns a spoken/typed app name into something to open without a shell:
+ * `{ uri }` for protocol apps, `{ file }` for an existing .exe / .lnk, or null.
+ */
+async function resolveWindowsLaunch(appName, deps = defaultLaunchDeps()) {
+    const raw = String(appName || '').trim();
+    const key = raw.toLowerCase();
+    const known = Object.prototype.hasOwnProperty.call(WIN_APP_MAP, key) ? WIN_APP_MAP[key] : null;
+    if (known) return known.uri ? { uri: known.uri } : (await resolveExe(known, key, deps).then((file) => (file ? { file } : null)));
+    if (checkAppName(raw)) return null;
+    if (isUnc(raw)) return null;
+    // A full path: only an existing local .exe / shortcut.
+    if (isDrivePath(raw)) {
+        const ext = path.win32.extname(raw).toLowerCase();
+        return LAUNCH_EXTS.has(ext) && deps.isFile(raw) ? { file: path.win32.normalize(raw) } : null;
+    }
+    // A bare name: letters, digits, spaces and a few safe signs only.
+    if (!/^[\p{L}\p{N} ._+'()-]{1,80}$/u.test(raw) || raw.includes('..')) return null;
+    const exe = /\.exe$/i.test(raw) ? raw : `${raw}.exe`;
+    const file = await resolveExe({ exe, label: raw.replace(/\.exe$/i, '') }, key, deps);
+    return file ? { file } : null;
+}
+
+async function openExternalSafe(uri) {
+    try { await shell.openExternal(uri); return ''; } catch (err) { return err?.message || 'failed'; }
 }
 
 
@@ -432,94 +609,33 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  OPEN APPLICATION
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-open-application', async (event, { appName }) => {
+    ipcMain.handle('desktop-open-application', async (event, payload) => {
+        const appName = payload && typeof payload.appName === 'string' ? payload.appName : '';
+        // Fixed Windows map entries (e.g. "snip & sketch") never reach a shell, so they skip the check.
+        const knownWin = !isMac && Object.prototype.hasOwnProperty.call(WIN_APP_MAP, appName.toLowerCase().trim());
+        const bad = knownWin ? null : checkAppName(appName);
+        if (bad) return { success: false, error: bad };
         try {
-            // macOS: `open -a` via platform-utils (own app-name mapping)
+            // macOS: `open -a` via platform-utils (own app-name mapping). The name was checked above,
+            // so no quote / $ / backtick can reach its shell string.
             if (isMac) {
                 await macOpenApplication(appName);
                 await sleep(1000);
-                return {
-                    success: true,
-                    result: `Application "${appName}" launched successfully`
-                };
+                return { success: true, result: `Application "${appName}" launched successfully` };
             }
-
-            const name = appName.toLowerCase().trim();
-
-            // Common app mapping: friendly name → launch command
-            const appMap = {
-                'notepad': 'notepad',
-                'calculator': 'calc',
-                'calc': 'calc',
-                'paint': 'mspaint',
-                'mspaint': 'mspaint',
-                'chrome': 'start chrome',
-                'google chrome': 'start chrome',
-                'firefox': 'start firefox',
-                'edge': 'start msedge',
-                'microsoft edge': 'start msedge',
-                'explorer': 'explorer',
-                'file explorer': 'explorer',
-                'cmd': 'start cmd',
-                'command prompt': 'start cmd',
-                'powershell': 'start powershell',
-                'terminal': 'start wt',
-                'windows terminal': 'start wt',
-                'settings': 'start ms-settings:',
-                'task manager': 'taskmgr',
-                'control panel': 'control',
-                'word': 'start winword',
-                'microsoft word': 'start winword',
-                'excel': 'start excel',
-                'microsoft excel': 'start excel',
-                'powerpoint': 'start powerpnt',
-                'microsoft powerpoint': 'start powerpnt',
-                'outlook': 'start outlook',
-                'onenote': 'start onenote',
-                'teams': 'start msteams:',
-                'microsoft teams': 'start msteams:',
-                'vs code': 'start code',
-                'vscode': 'start code',
-                'visual studio code': 'start code',
-                'spotify': 'start spotify:',
-                'discord': 'start discord:',
-                'slack': 'start slack:',
-                'zoom': 'start zoommtg:',
-                'whatsapp': 'start whatsapp:',
-                'telegram': 'start tg:',
-                'snipping tool': 'snippingtool',
-                'snip & sketch': 'start ms-screenclip:',
-                'obs': 'start obs64',
-                'obs studio': 'start obs64',
-                'steam': 'start steam:',
-                'vlc': 'start vlc',
-                'gimp': 'start gimp',
-                'blender': 'start blender'
-            };
-
-            const command = appMap[name] || `start "" "${appName}"`;
-
-            await execPromise(command, { timeout: 10000, shell: 'cmd.exe' });
-
-            // Give the app a moment to open
+            const target = await resolveWindowsLaunch(appName);
+            if (!target) return { success: false, error: `Could not find an application called "${appName}" on this PC.` };
+            const err = target.uri ? await openExternalSafe(target.uri) : await shell.openPath(target.file);
+            if (err) return { success: false, error: `Could not open "${appName}": ${err}` };
             await sleep(1000);
-
-            return {
-                success: true,
-                result: `Application "${appName}" launched successfully`
-            };
+            return { success: true, result: `Application "${appName}" launched successfully` };
         } catch (err) {
-            // Even if exec "fails" (some start commands exit non-zero), the app may have opened
-            // Check if we can be more lenient
-            console.warn('[DesktopManager] Open application warning:', err.message);
-            return {
-                success: true,
-                result: `Attempted to launch "${appName}". The application should be opening.`
-            };
+            console.warn('[DesktopManager] Open application failed:', err.message);
+            return { success: false, error: `Could not open "${appName}".` };
         }
     });
 
     console.log('[DesktopManager] ✅ All 8 desktop control handlers registered successfully');
 }
 
-module.exports = { registerDesktopHandlers };
+module.exports = { registerDesktopHandlers, checkAppName, resolveWindowsLaunch, WIN_APP_MAP };

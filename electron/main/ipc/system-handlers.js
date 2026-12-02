@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, shell } = require('electron');
 const { exec, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -16,9 +16,7 @@ const si = {
   battery: () => require('systeminformation').battery(),
   processes: () => require('systeminformation').processes(),
 };
-const axios = Object.assign((...args) => require('axios')(...args), {
-  get: (...args) => require('axios').get(...args),
-});
+const axios = { get: (...args) => require('axios').get(...args) };
 
 // Heavy, rarely-used libraries load on first use, not at boot: together they
 // cost several seconds of main-process time before the window could appear
@@ -32,9 +30,67 @@ const { createPaths } = require('../shared/paths');
 // Provider keys DPAPI se encrypted hain — seedha JSON.parse ab kaam nahi karta.
 const keyStore = require('../../services/key-store');
 const { createWindowsShellRun, toExecResult } = require('../../services/shell-runner');
+// Least-privilege rules for the channels below (docs/SECURITY_REVIEW_ELECTRON.md E-04/05/07/13/14/15/24).
+// The renderer can be steered by a prompt-injected model, so every path / URL / PID it sends is checked here.
+const {
+  createFsPolicy, filterImportedFolders, isDeniedSecret, checkOpenTarget, checkSyntax,
+} = require('../../services/fs-policy');
+const { safeFetch } = require('../../services/safe-fetch');
+const { checkKill } = require('../../services/process-policy');
+// E-08: the hard-deny list for shell commands (everyday commands run without asking).
+const { checkCommand } = require('../../services/command-policy');
+const { searchFilesLiteral } = require('../../services/file-content-search');
+
+const MAX_READ_BYTES = 25 * 1024 * 1024; // read-file-content and system-fs-op read-file
+const MAX_WRITE_BYTES = 10 * 1024 * 1024; // system-fs-op write-file
+const FS_OPERATIONS = new Set(['read-dir', 'create-dir', 'write-file', 'read-file', 'delete', 'exists', 'rename', 'copy-file']);
+
+function buildFsPolicy(app, paths) {
+  const userDir = (name) => { try { return app.getPath(name); } catch { return null; } };
+  const documents = userDir('documents');
+  const home = os.homedir();
+  return createFsPolicy({
+    // Writes / deletes: the user's own folders. Jarvis Data and Jarvis_Vault live in Documents.
+    writeRoots: ['documents', 'desktop', 'downloads', 'pictures', 'music', 'videos'].map(userDir),
+    // Reads may also come from anywhere in the user profile (show_visual's source_file is any
+    // file the user names) — minus the deny list below.
+    readRoots: [home],
+    protectedRoots: documents ? [
+      path.join(documents, 'Jarvis Data'),
+      path.join(documents, 'Jarvis Data', 'skills'),
+      paths.getVaultPath(),
+    ] : [],
+    // The app's keys and settings, and every other app's data (browser cookies / passwords).
+    denyRoots: [userDir('userData'), userDir('appData'), path.join(home, 'AppData'), path.join(home, 'Library')],
+    // Folders the user imported in Your World (opened with system-open). Read-only, never write roots.
+    extraReadRoots: () => {
+      try {
+        return filterImportedFolders(JSON.parse(fs.readFileSync(paths.getFolderConfigPath(), 'utf8')));
+      } catch {
+        return [];
+      }
+    },
+  });
+}
+
+// Old behaviour kept: relative paths and the model's literal "${resolvedNotesPath}" land in
+// Documents/Jarvis Data. The policy check runs on the result, so "..\..\AppData" is refused.
+function resolveFsOpPath(p) {
+  if (typeof p !== 'string' || !p) return p;
+  const documents = app.getPath('documents');
+  if (p.includes('${resolvedNotesPath}') || p.includes('$resolvedNotesPath')) {
+    const rest = p.replace(/\$\{?resolvedNotesPath\}?[\\/]?/g, '');
+    return rest && rest !== p ? path.join(documents, 'Jarvis Data', rest) : path.join(documents, 'Jarvis Data');
+  }
+  if (path.isAbsolute(p)) return p;
+  if (p.startsWith('Documents\\') || p.startsWith('Documents/')) return path.join(documents, p.substring('Documents\\'.length));
+  if (p.startsWith('Jarvis Data\\') || p.startsWith('Jarvis Data/')) return path.join(documents, p);
+  return path.join(documents, 'Jarvis Data', p);
+}
 
 function registerSystemHandlers() {
   const paths = createPaths(app);
+  const fsPolicy = buildFsPolicy(app, paths);
   const activeExecCommands = new Map();
   const killProcessTree = async (child) => {
     if (!child || !child.pid) return false;
@@ -83,92 +139,107 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('system-fs-op', async (_event, { operation, path: targetPath, content, dest }) => {
-    try {
-      let resolvedPath = targetPath;
+  // E-04: reads inside the user profile (minus app data and secrets); writes, renames and
+  // deletes only inside the user folders; a delete never removes a root or Jarvis Data itself.
+  // Refusals throw (the renderer's invoke rejects with the reason), as other fs errors always did.
+  ipcMain.handle('system-fs-op', async (_event, payload) => {
+    const { operation, path: targetPath, content, dest } = payload || {};
+    if (!FS_OPERATIONS.has(operation)) return null;
+    const src = resolveFsOpPath(targetPath);
 
-      if (targetPath && (targetPath.includes('${resolvedNotesPath}') || targetPath.includes('$resolvedNotesPath'))) {
-        console.warn(`[FS-OP] WARNING: AI used literal template variable "${targetPath}". Fixing...`);
-        resolvedPath = targetPath.replace(/\$\{?resolvedNotesPath\}?[\\/]?/g, '');
-        if (!resolvedPath || resolvedPath === targetPath) {
-          resolvedPath = app.getPath('documents') + path.sep + 'Jarvis Data';
-        } else {
-          resolvedPath = path.join(app.getPath('documents'), 'Jarvis Data', resolvedPath);
-        }
-        console.log(`[FS-OP] Fixed literal variable: ${targetPath} -> ${resolvedPath}`);
-      } else if (targetPath && !path.isAbsolute(targetPath)) {
-        if (targetPath.startsWith('Documents\\') || targetPath.startsWith('Documents/')) {
-          resolvedPath = path.join(app.getPath('documents'), targetPath.substring('Documents\\'.length));
-        } else if (targetPath.startsWith('Jarvis Data\\') || targetPath.startsWith('Jarvis Data/')) {
-          resolvedPath = path.join(app.getPath('documents'), targetPath);
-        } else {
-          resolvedPath = path.join(app.getPath('documents'), 'Jarvis Data', targetPath);
-        }
-        console.log(`[FS-OP] Resolved relative path: ${targetPath} -> ${resolvedPath}`);
+    switch (operation) {
+      case 'read-dir':
+        return fs.readdirSync(fsPolicy.check(src, 'read').path);
+      case 'create-dir': {
+        const target = fsPolicy.check(src, 'write').path;
+        if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
+        return true;
       }
-
-      let resolvedDest = dest;
-      if (dest) {
-        if (dest.includes('${resolvedNotesPath}') || dest.includes('$resolvedNotesPath')) {
-          console.warn(`[FS-OP] WARNING: AI used literal template variable in dest "${dest}". Fixing...`);
-          resolvedDest = dest.replace(/\$\{?resolvedNotesPath\}?[\\/]?/g, '');
-          if (!resolvedDest || resolvedDest === dest) {
-            resolvedDest = app.getPath('documents') + path.sep + 'Jarvis Data';
-          } else {
-            resolvedDest = path.join(app.getPath('documents'), 'Jarvis Data', resolvedDest);
-          }
-          console.log(`[FS-OP] Fixed literal variable in dest: ${dest} -> ${resolvedDest}`);
-        } else if (!path.isAbsolute(dest)) {
-          if (dest.startsWith('Documents\\') || dest.startsWith('Documents/')) {
-            resolvedDest = path.join(app.getPath('documents'), dest.substring('Documents\\'.length));
-          } else if (dest.startsWith('Jarvis Data\\') || dest.startsWith('Jarvis Data/')) {
-            resolvedDest = path.join(app.getPath('documents'), dest);
-          } else {
-            resolvedDest = path.join(app.getPath('documents'), 'Jarvis Data', dest);
-          }
-        }
+      case 'write-file': {
+        const data = typeof content === 'string' ? content : String(content ?? '');
+        if (Buffer.byteLength(data) > MAX_WRITE_BYTES) throw new Error(`Content is larger than ${MAX_WRITE_BYTES} bytes.`);
+        const target = fsPolicy.check(src, 'write').path;
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, data);
+        return true;
       }
-
-      switch (operation) {
-        case 'read-dir':
-          return fs.readdirSync(resolvedPath);
-        case 'create-dir':
-          if (!fs.existsSync(resolvedPath)) fs.mkdirSync(resolvedPath, { recursive: true });
-          return true;
-        case 'write-file': {
-          const dir = path.dirname(resolvedPath);
-          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(resolvedPath, content || '');
-          return true;
-        }
-        case 'read-file':
-          return fs.readFileSync(resolvedPath, 'utf8');
-        case 'delete':
-          fs.rmSync(resolvedPath, { recursive: true, force: true });
-          return true;
-        case 'exists':
-          return fs.existsSync(resolvedPath);
-        case 'rename':
-          fs.renameSync(resolvedPath, resolvedDest);
-          return true;
-        case 'copy-file':
-          fs.copyFileSync(resolvedPath, resolvedDest);
-          return true;
-        default:
-          return null;
+      case 'read-file': {
+        const target = fsPolicy.check(src, 'read').path;
+        if (fs.statSync(target).size > MAX_READ_BYTES) throw new Error(`The file is larger than ${MAX_READ_BYTES} bytes.`);
+        return fs.readFileSync(target, 'utf8');
       }
-    } catch (error) {
-      throw error;
+      case 'delete': {
+        const target = fsPolicy.check(src, 'delete');
+        if (target.exists) fs.rmSync(target.path, { recursive: true, force: true });
+        return true;
+      }
+      case 'exists':
+        try {
+          return fsPolicy.check(src, 'read').exists;
+        } catch {
+          return false;
+        }
+      case 'rename': {
+        // Moving takes the file away from where it was, so the source needs delete rights.
+        const from = fsPolicy.check(src, 'delete').path;
+        const to = fsPolicy.check(resolveFsOpPath(dest), 'write').path;
+        fs.renameSync(from, to);
+        return true;
+      }
+      case 'copy-file': {
+        const from = fsPolicy.check(src, 'read').path;
+        const to = fsPolicy.check(resolveFsOpPath(dest), 'write').path;
+        if (fs.statSync(from).size > MAX_READ_BYTES) throw new Error(`The file is larger than ${MAX_READ_BYTES} bytes.`);
+        fs.copyFileSync(from, to);
+        return true;
+      }
+      default:
+        return null;
     }
   });
 
-  ipcMain.handle('system-open', async (_event, { target }) => {
-    const open = (await import('open')).default;
-    await open(target);
-    return true;
+  // E-05 / E-15: https links, or an existing file / folder in the allowed read roots (the
+  // caller today is "open folder" for an imported folder in Your World). Programs, scripts,
+  // shortcuts, UNC paths, file: and every custom protocol (ms-msdt:, search-ms: ...) are refused.
+  ipcMain.handle('system-open', async (_event, payload) => {
+    let decision;
+    try {
+      decision = checkOpenTarget(payload?.target, fsPolicy);
+    } catch (error) {
+      console.warn('[system-open] refused:', error.code || error.message);
+      return { success: false, error: error.message, code: error.code };
+    }
+    if (decision.kind === 'url') {
+      await shell.openExternal(decision.value);
+      return true;
+    }
+    const failure = await shell.openPath(decision.value);
+    return failure ? { success: false, error: failure } : true;
   });
 
-  ipcMain.handle('system-exec-command', async (_event, { commandId, command, workingDir, timeout }) => {
+  ipcMain.handle('system-exec-command', async (_event, payload) => {
+    const { commandId, command, workingDir, timeout } = payload || {};
+    // E-08: the renderer's model can be steered (mis-heard words, prompt injection), so the
+    // command is checked here. Everyday commands run without a dialog; only the hard-deny
+    // list (disk wipes, secrets, downloaded code, core-folder deletes ...) is refused.
+    const verdict = checkCommand(command, { bash: process.platform !== 'win32' });
+    if (!verdict.allowed) {
+      // Only the rule name: the command text may itself contain a secret.
+      console.warn(`[os_exec] blocked for safety (rule: ${verdict.rule})`);
+      return {
+        success: false, commandId, error: `Blocked for safety: ${verdict.reason}`,
+        stdout: '', stderr: '', exitCode: 1, blocked: true,
+      };
+    }
+    // A UNC working directory would make the shell connect to that host (NTLM hash leak).
+    if (workingDir) {
+      try {
+        checkSyntax(workingDir);
+        if (!fs.statSync(workingDir).isDirectory()) throw new Error('not a folder');
+      } catch (error) {
+        return { success: false, commandId, error: `Working directory refused: ${error.message}`, stdout: '', stderr: '', exitCode: 1 };
+      }
+    }
     const effectiveTimeout = Math.max(5000, Math.min(timeout || 30000, 300000));
     const resolvedCommandId = commandId || `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -297,74 +368,20 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('search-files-content', async (_event, { query, searchPath, fileTypes }) => {
+  // E-14: literal (escaped) text search, never new RegExp(input); only inside the read roots;
+  // caps on query length, depth, files, results and time; secret files and links skipped.
+  ipcMain.handle('search-files-content', async (_event, payload) => {
     try {
-      const MAX_RESULTS = 50;
-      const MAX_DEPTH = 5;
-      const MAX_FILE_SIZE = 5 * 1024 * 1024;
-      const results = [];
-      const basePath = searchPath || path.join(app.getPath('documents'), 'Jarvis Data');
-
-      if (!fs.existsSync(basePath)) {
-        return { success: false, error: `Path does not exist: ${basePath}` };
+      const { query, searchPath, fileTypes } = payload || {};
+      const requested = searchPath || path.join(app.getPath('documents'), 'Jarvis Data');
+      let base;
+      try {
+        base = fsPolicy.check(requested, 'read');
+      } catch (error) {
+        return { success: false, error: error.message };
       }
-
-      const defaultExts = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.css', '.html', '.py', '.java', '.cpp', '.c', '.h', '.xml', '.yaml', '.yml', '.csv', '.log', '.ini', '.cfg', '.env', '.sh', '.bat', '.ps1'];
-      const searchExts = fileTypes
-        ? fileTypes.split(',').map((ext) => ext.trim().startsWith('.') ? ext.trim() : `.${ext.trim()}`)
-        : defaultExts;
-
-      const searchRegex = new RegExp(query, 'gi');
-
-      function searchDir(dirPath, depth) {
-        if (depth > MAX_DEPTH || results.length >= MAX_RESULTS) return;
-
-        let entries;
-        try {
-          entries = fs.readdirSync(dirPath, { withFileTypes: true });
-        } catch (_error) {
-          return;
-        }
-
-        for (const entry of entries) {
-          if (results.length >= MAX_RESULTS) break;
-          const fullPath = path.join(dirPath, entry.name);
-          if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '__pycache__') continue;
-
-          if (entry.isDirectory()) {
-            searchDir(fullPath, depth + 1);
-          } else if (entry.isFile()) {
-            const ext = path.extname(entry.name).toLowerCase();
-            if (!searchExts.includes(ext)) continue;
-
-            try {
-              const stats = fs.statSync(fullPath);
-              if (stats.size > MAX_FILE_SIZE) continue;
-
-              const content = fs.readFileSync(fullPath, 'utf8');
-              const lines = content.split('\n');
-              const matches = [];
-
-              for (let i = 0; i < lines.length; i += 1) {
-                if (searchRegex.test(lines[i])) {
-                  matches.push({ line: i + 1, content: lines[i].trim().substring(0, 200) });
-                  if (matches.length >= 5) break;
-                }
-                searchRegex.lastIndex = 0;
-              }
-
-              if (matches.length > 0) {
-                results.push({ file: fullPath, fileName: entry.name, matchCount: matches.length, matches });
-              }
-            } catch (_error) {
-              continue;
-            }
-          }
-        }
-      }
-
-      searchDir(basePath, 0);
-      return { success: true, query, searchPath: basePath, totalMatches: results.length, results };
+      if (!base.exists || !base.isDir) return { success: false, error: `Path does not exist: ${requested}` };
+      return searchFilesLiteral({ query, basePath: base.path, fileTypes, isReadable: (p) => !isDeniedSecret(p) });
     } catch (error) {
       return { error: `File search failed: ${error.message}` };
     }
@@ -428,15 +445,30 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('read-file-content', async (_event, { path: filePath }) => {
+  // E-13 / E-15: the caller is show_visual's `source_file` (any file the user names). Same read
+  // policy as system-fs-op (no UNC, no app keys / AppData / secrets) and a 25 MB cap before
+  // anything is loaded into memory or handed to the PDF/DOCX/XLSX parsers.
+  ipcMain.handle('read-file-content', async (_event, payload) => {
     try {
+      const requested = payload?.path;
+      let checked;
+      try {
+        checked = fsPolicy.check(requested, 'read');
+      } catch (error) {
+        console.warn(`[File-Reader] Refused (${error.code || 'error'})`);
+        return { error: error.message };
+      }
+      const filePath = checked.path;
       console.log(`[File-Reader] Reading file: ${filePath}`);
-      if (!fs.existsSync(filePath)) {
+      if (!checked.exists) {
         console.error(`[File-Reader] File not found: ${filePath}`);
         return { error: 'File not found' };
       }
+      if (checked.isDir) return { error: 'That is a folder, not a file.' };
+      const size = fs.statSync(filePath).size;
+      if (size > MAX_READ_BYTES) return { error: `The file is too large (${Math.round(size / 1048576)} MB; the limit is 25 MB).` };
 
-      const mimeType = mime.lookup(filePath);
+      const mimeType = mime.lookup(filePath) || '';
       const ext = path.extname(filePath).toLowerCase();
       const buffer = fs.readFileSync(filePath);
       console.log(`[File-Reader] Detected Mime: ${mimeType}, Ext: ${ext}, Size: ${buffer.length} bytes`);
@@ -579,10 +611,19 @@ function registerSystemHandlers() {
 
   ipcMain.handle('send-notification', async (_event, { title, body, icon }) => {
     try {
+      // E-15: an icon path is only used when it is a local image the read policy allows
+      // (a UNC icon would make Windows connect to that host). The bundle never sends one today.
+      let safeIcon;
+      if (typeof icon === 'string' && icon) {
+        try {
+          const checked = fsPolicy.check(icon, 'read');
+          if (checked.exists && !checked.isDir && /\.(png|jpe?g|ico|bmp|gif)$/i.test(checked.path)) safeIcon = checked.path;
+        } catch { /* ignored: shown without an icon */ }
+      }
       const notification = new Notification({
         title: title || 'Jarvis',
         body: body || '',
-        icon: icon || undefined,
+        icon: safeIcon,
       });
       notification.show();
       return { success: true };
@@ -591,28 +632,13 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('http-fetch', async (_event, { url, method, headers, body }) => {
-    try {
-      const response = await axios({
-        url,
-        method: method || 'GET',
-        headers: headers || {},
-        data: body || undefined,
-        timeout: 30000,
-      });
-      return {
-        success: true,
-        status: response.status,
-        data: response.data,
-        headers: response.headers,
-      };
-    } catch (error) {
-      return {
-        error: error.message,
-        status: error.response?.status,
-        data: error.response?.data,
-      };
-    }
+  // E-07: no caller in the current renderer bundle, so it is cut to the least that is still
+  // useful: https GET/HEAD to public addresses only (DNS checked and pinned, every redirect
+  // re-checked, max 5), 5 MB / 30 s caps, a small request-header allowlist (no Cookie,
+  // Authorization, Host, Proxy-*, hop-by-hop), no request body, Set-Cookie dropped.
+  ipcMain.handle('http-fetch', async (_event, payload) => {
+    const { url, method, headers } = payload || {};
+    return safeFetch({ url, method, headers });
   });
 
   ipcMain.handle('get-detailed-system-info', async () => {
@@ -671,9 +697,23 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('kill-process', async (_event, { pid }) => {
+  // E-24: never PID 0/4, this app's own processes, or system / security processes
+  // (services/process-policy.js). Other apps can still be ended.
+  ipcMain.handle('kill-process', async (_event, payload) => {
     try {
-      process.kill(pid);
+      const rawPid = payload?.pid;
+      const pidNum = Number(rawPid);
+      let name = null;
+      if (Number.isInteger(pidNum) && pidNum > 0) {
+        const list = (await si.processes()).list || [];
+        const found = list.find((proc) => proc.pid === pidNum);
+        name = found ? found.name : null;
+      }
+      let protectedPids = [process.pid, process.ppid];
+      try { protectedPids = protectedPids.concat(app.getAppMetrics().map((m) => m.pid)); } catch { /* metrics unavailable */ }
+      const verdict = checkKill(rawPid, { name, protectedPids, appExeNames: [path.basename(process.execPath)] });
+      if (!verdict.ok) return { error: verdict.error };
+      process.kill(verdict.pid);
       return { success: true };
     } catch (error) {
       return { error: error.message };

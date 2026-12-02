@@ -24,6 +24,11 @@
       </div>
       <h1>Jarvis</h1>
       <p class="lead">Your PC, in your pocket.</p>
+      <div id="signed-out" class="glass signed-out" role="alert" hidden>
+        <b>Signed out</b>
+        <small id="signed-out-why"></small>
+        <small>Sign in again below with the same account you use in Jarvis on your PC.</small>
+      </div>
       <form id="signin-form" class="glass" autocomplete="on">
         <label><span>Email</span><input id="email" type="email" inputmode="email" autocomplete="username" placeholder="you@example.com" required /></label>
         <label><span>Password</span><input id="password" type="password" autocomplete="current-password" placeholder="••••••••" required /></label>
@@ -59,6 +64,13 @@
         <div id="call-heard" class="heard"></div>
         <p id="home-note" class="note" role="status"></p>
       </div>
+
+      <!-- background tasks Jarvis is doing on the PC (running / waiting for an answer) -->
+      <section id="jobs" class="jobs glass" aria-live="polite" hidden>
+        <div class="jobs-head"><span class="opt-k">Working on</span><small id="jobs-count"></small></div>
+        <div id="jobs-list"></div>
+        <p id="jobs-hint" class="jobs-hint" hidden>Answer on your PC, or call Jarvis and say it.</p>
+      </section>
 
       <div id="call-bar" class="dock glass" hidden>
         <button id="mute" class="round" aria-pressed="false" aria-label="Mute">

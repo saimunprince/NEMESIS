@@ -70,8 +70,14 @@ const voiceRuntime = require('./voice-runtime');
 const { killProcessTree } = require('./computer-runtime');
 const { pythonSpawnEnv } = require('./python-runtime');
 const webSearch = require('./web-search');
+const { createApprovalRequests, answerBody } = require('./approval-requests');
+const { createSupervisor } = require('./supervisor');
 
 const num = (name, dflt) => Number(process.env[name]) || dflt;
+
+// Tag an engine start error as "retrying will not help" (supervisor gives up at once).
+// Not enumerable, so the error object the renderer gets stays { code, message }.
+const markFatal = (error) => Object.defineProperty(error, 'fatal', { value: true, enumerable: false });
 
 // Engine ko uthne ke liye zyada se zyada itna waqt. Garam machine par ~8 s;
 // thandi disk par (boot ke foran baad, antivirus scan) kai guna — naapa (15 Oct
@@ -92,7 +98,7 @@ const STDERR_TAIL_LINES = 40;
 const STDERR_REPORT_LINES = 20;
 const STDERR_REPORT_CHARS = 4000;
 
-const PROVIDERS = ['anthropic', 'gemini', 'groq', 'openrouter'];
+const PROVIDERS = ['anthropic', 'gemini', 'groq', 'openrouter', 'ollama'];
 // 14 Oct 2026: Custom API par dimagh SIRF Claude — Anthropic ki apni key
 // par, ya OpenRouter par (sirf Claude ke models). Dono Claude SDK chalate hain, kaam
 // bhi karte hain. Groq Settings se hata (engine us ke liye ab bhi tayyar hai).
@@ -101,6 +107,13 @@ const PROVIDERS = ['anthropic', 'gemini', 'groq', 'openrouter'];
 // engine ka pul (jarvis_voice/gemini_relay.py) Claude ki zubaan Google ki zubaan mein
 // badalta hai. Ek hi Gemini key par sab: awaaz + dimagh.
 const AVAILABLE_PROVIDERS = ['anthropic', 'openrouter', 'gemini'];
+// Dec 2026 (roadmap W1): the owner's own Ollama server as the brain — the Claude Agent SDK
+// talks to it directly (Ollama >= 0.14 speaks the Anthropic Messages API). The prebuilt
+// Settings screen does not list it yet, so it is selectable through voice-beta:save-config
+// ({provider: 'ollama', ollamaUrl, models: {ollama}}) without showing up in availableProviders.
+const EXTRA_PROVIDERS = ['ollama'];
+// Cross-provider fallback ladder: at most this many spare brains after the main one.
+const MAX_FALLBACK = 3;
 const THINKING = ['low', 'medium', 'high'];
 // Raasta: 'cloud' = Jarvis Cloud, 'custom' = user ki apni keys.
 const MODES = ['cloud', 'custom'];
@@ -118,6 +131,8 @@ const DEFAULT_MODELS = {
   groq: 'openai/gpt-oss-120b',
   // OpenRouter par wohi Claude Haiku (tez, sasta, aur PC par kaam bhi).
   openrouter: 'anthropic/claude-haiku-5.5',
+  // A common Ollama tag; the owner picks his own from the server's list (check-provider).
+  ollama: 'qwen3:4b-instruct',
 };
 // `openrouter` = OpenRouter dimagh ki key (Beta ki apni, warna app ki Settings wali).
 const KEY_NAMES = ['gemini', 'geminiBackup', 'anthropic', 'groq', 'openrouter'];
@@ -136,6 +151,25 @@ const allowedModel = (provider, model) => MODEL_ID.test(model)
   && (provider !== 'gemini' || /^gemini-/i.test(model));
 const CHARACTER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PROMPT_CHARS = 6000;
+const MAX_URL_CHARS = 300;
+
+/**
+ * The Ollama server's base URL, cleaned — or null when it is not a plain server address:
+ * http(s) only, no credentials (they would land in logs and the SDK's env), no query.
+ * '' = not set. A pasted ".../v1" is dropped (the SDK adds /v1/messages itself).
+ * Same rules as the engine (config.py `ollama_url`).
+ */
+function cleanOllamaUrl(value) {
+  const text = String(value ?? '').trim().slice(0, MAX_URL_CHARS).replace(/\/+$/, '');
+  if (!text) return '';
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.username || url.password || text.includes('@')) return null;
+  if (url.search || url.hash || !url.hostname) return null;
+  const pathname = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '');
+  return `${url.protocol}//${url.host}${pathname}`;
+}
 // Agent (dimagh Claude ho to wo kaam bhi karta hai): renderer Jarvis ke apne
 // tools ka naqsha aur yaadash ka card bhejta hai. Yahan sirf haddein; har cheez
 // ki asli jaanch engine karta hai (jarvis_voice/config.py `_parse_agent`).
@@ -156,6 +190,32 @@ const MAX_WORK_TEXT_CHARS = 8000;
 const WORK_EVENT_KINDS = new Set(['started', 'step', 'step_failed', 'job', 'done']);
 // Kaam kahan se aaya: Gemini ka diya / peeche ka command khatam / aakhir mein joda hukm (work.py).
 const WORK_ORIGINS = new Set(['task', 'notice', 'followup']);
+const TASK_ACTIONS = new Set(['list', 'get', 'pause', 'resume', 'cancel', 'stop', 'wrap_up', 'steer', 'priority']);
+const TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
+const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
+/** Only known fields, plain types and capped text reach the page. */
+function taskSummary(raw) {
+  if (!raw || typeof raw !== 'object' || !TASK_ID.test(String(raw.id || ''))) return null;
+  const text = (v, n) => String(v ?? '').slice(0, n);
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+  return {
+    id: String(raw.id),
+    agent: text(raw.agent, 40),
+    goal: text(raw.goal, 200),
+    status: TASK_STATES.has(raw.status) ? raw.status : 'queued',
+    reason: text(raw.reason, 120),
+    priority: ['low', 'normal', 'high'].includes(raw.priority) ? raw.priority : 'normal',
+    deadline: text(raw.deadline, 40),
+    rounds: num(raw.rounds), maxRounds: num(raw.max_rounds),
+    minutes: num(raw.minutes), maxMinutes: num(raw.max_minutes),
+    steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20) })) : [],
+    evidence: num(raw.evidence) || 0,
+    question: text(raw.question, 400),
+    progress: text(raw.progress, 300),
+    result: text(raw.result, 600),
+    updated: num(raw.updated) ?? text(raw.updated, 40),
+  };
+}
 const WORK_INTENTS = new Set(['task', 'update', 'resume']);
 // Visual Hub ka drawer (engine visual.py): wohi dimagh, bina tools ke, sirf likhai.
 const VISUAL_KINDS = new Set(['page']);
@@ -193,7 +253,7 @@ const WORLD_SEARCH_ASK = 'List each separate story on its own line: what happene
 const RUN_MODES = new Set(['new', 'classic']);
 const RUN_STATUSES = new Set(['completed', 'failed', 'stopped']);
 const RUN_TRIGGERS = new Set(['user', 'cue', 'notice']);
-const RUN_ROUTES = new Set(['anthropic', 'openrouter', 'gemini']);
+const RUN_ROUTES = new Set(['anthropic', 'openrouter', 'gemini', 'ollama']);
 const RUN_KIND = /^[a-z0-9_]{1,40}$/;
 const RUN_TOOL = /^[A-Za-z0-9_.-]{1,64}$/;
 const RUN_MAX_TOOLS = 20;
@@ -312,6 +372,18 @@ function legacyBytecodeDir(userDataDir, sourceRoot) {
 }
 
 /** Chabi mein space ya nayi line nahi hoti; copy-paste ke saath aa jaye to hata do. */
+/** A saved / sent fallback ladder: provider names, deduped, at most MAX_FALLBACK. null = not a list of providers. */
+function cleanFallback(value) {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  for (const item of value) {
+    const name = String(item ?? '').trim().toLowerCase();
+    if (!PROVIDERS.includes(name)) return null;
+    if (!out.includes(name)) out.push(name);
+  }
+  return out.slice(0, MAX_FALLBACK);
+}
+
 const cleanKey = (value) => String(value ?? '').replace(/\s+/g, '').slice(0, MAX_KEY_CHARS);
 
 const hint = (key) => (key ? `…${key.slice(-4)}` : '');
@@ -332,7 +404,7 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
     this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
@@ -341,6 +413,10 @@ class VoiceBetaManager {
     // "Hear from Jarvis": signed in → the brain gets `message_phone`; its engine event "phone" goes to phone-push.js.
     this._phoneReady = typeof phoneReady === 'function' ? phoneReady : () => false;
     this._sendToPhone = typeof sendToPhone === 'function' ? sendToPhone : null;
+    // Engine security events (denied tools, approvals) → security.log in main (B7).
+    this._onSecurity = typeof onSecurity === 'function' ? onSecurity : null;
+    this._tasks = new Map(); // latest summary of each background task (Task panel)
+    this._onTaskHook = typeof onTask === 'function' ? onTask : null; // phone task card
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -373,6 +449,24 @@ class VoiceBetaManager {
     this._visualRuns = new Set();   // Visual Hub ke chalte visuals (engine band ho to renderer ko "nakaam")
     this._soulRuns = new Set();     // Ruh ki chalti sochein (engine band ho to renderer ko "nakaam")
     this._worldRuns = new Set();    // Your world ke chalte briefs (engine band ho to renderer ko "nakaam")
+    this._approvals = createApprovalRequests(); // open "Ask before irreversible actions" questions (W9)
+    // Sidecar supervision (B6): an unexpected engine exit brings it back with backoff.
+    // A stop we asked for (stop / idle / sign-out / quit) never restarts it.
+    this._supervisor = createSupervisor({
+      name: 'voice-engine',
+      start: () => this._restartEngine(),
+      log: (msg) => console.warn(msg),
+    });
+  }
+
+  /** Supervisor status of the engine process (for `sidecars:status`). */
+  getSupervisorStatus() { return this._supervisor.status(); }
+
+  /** Supervisor's restart: bring the engine back, then let it cool down like any idle start. */
+  async _restartEngine() {
+    if (this._shuttingDown) return;
+    await this._ensureEngine();
+    if (this.child && !this._session) this._scheduleIdleStop();
   }
 
   setWindow(win) { this.mainWindow = win; }
@@ -444,8 +538,18 @@ class VoiceBetaManager {
       captions: stored.captions !== false,
       // "Stay quiet" (baat kisi aur se ho to chup): default BAND — sirf user ke chalu karne par.
       stayQuiet: stored.stayQuiet === true,
+      // "Ask before irreversible actions" (W9): OFF unless the user turned it on.
+      askBeforeIrreversible: stored.askBeforeIrreversible === true,
       characterId: CHARACTER_ID.test(String(stored.characterId || '')) ? stored.characterId : null,
+      // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
+      ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
+      fallback: cleanFallback(stored.fallback) || [],
     };
+  }
+
+  /** Can this provider be chosen as the brain (or a fallback rung)? */
+  _selectable(provider) {
+    return this._available.includes(provider) || EXTRA_PROVIDERS.includes(provider);
   }
 
   // 6 Nov 2026: Jarvis Voice ki alag Settings khatam — sab Settings → AI Engine
@@ -486,7 +590,7 @@ class VoiceBetaManager {
    * Sirf Claude chalta ho to hamesha Claude.
    */
   _provider(config) {
-    if (config.provider && this._available.includes(config.provider)) return config.provider;
+    if (config.provider && this._selectable(config.provider)) return config.provider;
     if (this._available.includes('anthropic') && (config.keys.anthropic || this._available.length === 1)) return 'anthropic';
     return this._available.includes('gemini') ? 'gemini' : this._available[0];
   }
@@ -494,6 +598,8 @@ class VoiceBetaManager {
   _brainKey(config, provider) {
     if (provider === 'gemini') return this._geminiKey(config).key;
     if (provider === 'openrouter') return this._openRouterKey(config).key;
+    // Ollama takes no key: what it needs is its server address.
+    if (provider === 'ollama') return config.ollamaUrl || '';
     return config.keys[provider] || '';
   }
 
@@ -503,7 +609,7 @@ class VoiceBetaManager {
    * (wohi Claude Code harness, engine ke pul se; engine: config.uses_agent).
    */
   _acts(config, provider) {
-    if (provider === 'anthropic' || provider === 'gemini') return true;
+    if (provider === 'anthropic' || provider === 'gemini' || provider === 'ollama') return true;
     return provider === 'openrouter' && isOpenRouterClaude(config.models.openrouter);
   }
 
@@ -566,7 +672,11 @@ class VoiceBetaManager {
       thinking: config.thinking,
       captions: config.captions,
       stayQuiet: config.stayQuiet,
+      askBeforeIrreversible: config.askBeforeIrreversible,
       characterId: config.characterId,
+      // Not secret (a LAN address); the key-like `set` mirrors the other providers.
+      ollama: { url: config.ollamaUrl, set: Boolean(config.ollamaUrl) },
+      fallback: [...config.fallback],
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -586,8 +696,18 @@ class VoiceBetaManager {
       }
     }
     if (patch.provider !== undefined) {
-      if (!this._available.includes(patch.provider)) return { ok: false, code: 'bad_provider' };
+      if (!this._selectable(patch.provider)) return { ok: false, code: 'bad_provider' };
       config.provider = patch.provider;
+    }
+    if (patch.ollamaUrl !== undefined) {
+      const url = cleanOllamaUrl(patch.ollamaUrl);
+      if (url === null) return { ok: false, code: 'bad_ollama_url' };
+      config.ollamaUrl = url;
+    }
+    if (patch.fallback !== undefined) {
+      const fallback = cleanFallback(patch.fallback);
+      if (!fallback || fallback.some((provider) => !this._selectable(provider))) return { ok: false, code: 'bad_fallback' };
+      config.fallback = fallback;
     }
     if (patch.models && typeof patch.models === 'object') {
       for (const provider of PROVIDERS) {
@@ -617,6 +737,10 @@ class VoiceBetaManager {
     if (patch.stayQuiet !== undefined) {
       if (typeof patch.stayQuiet !== 'boolean') return { ok: false, code: 'bad_stay_quiet' };
       config.stayQuiet = patch.stayQuiet;
+    }
+    if (patch.askBeforeIrreversible !== undefined) {
+      if (typeof patch.askBeforeIrreversible !== 'boolean') return { ok: false, code: 'bad_ask_before_irreversible' };
+      config.askBeforeIrreversible = patch.askBeforeIrreversible;
     }
     if (patch.characterId !== undefined) {
       const id = String(patch.characterId || '');
@@ -695,6 +819,8 @@ class VoiceBetaManager {
         stay_quiet: config.stayQuiet,
         language: this._language(),
         phone: this._phoneOn(),
+        // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
+        approve_irreversible: config.askBeforeIrreversible === true,
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
@@ -704,7 +830,11 @@ class VoiceBetaManager {
     const provider = this._provider(config);
     const gemini = this._geminiKey(config).key;
     // Screen ke haath sirf us dimagh ko jo kaam karta hai (Claude, OpenRouter par bhi).
-    const aim = this._acts(config, provider) ? this._aim() : 'off';
+    // Not on Ollama: local text models cannot see the screenshots the hands work from.
+    const aim = this._acts(config, provider) && provider !== 'ollama' ? this._aim() : 'off';
+    const fallback = this._fallbackPayload(config, provider);
+    // A key goes to the engine only for a brain this session may use (main or a fallback rung).
+    const uses = new Set([provider, ...fallback.map((rung) => rung.provider)]);
     return {
       mode: 'custom',
       voice: config.voice,
@@ -712,17 +842,25 @@ class VoiceBetaManager {
         gemini,
         // 14 Oct 2026: Settings mein sirf EK Gemini key — purani save hui backup key ab nahi chalti.
         gemini_backup: '',
-        anthropic: provider === 'anthropic' ? config.keys.anthropic : '',
-        groq: provider === 'groq' ? config.keys.groq : '',
-        openrouter: provider === 'openrouter' ? this._openRouterKey(config).key : '',
+        anthropic: uses.has('anthropic') ? config.keys.anthropic : '',
+        groq: uses.has('groq') ? config.keys.groq : '',
+        openrouter: uses.has('openrouter') ? this._openRouterKey(config).key : '',
       },
-      brain: { provider, model: config.models[provider], thinking: config.thinking },
+      brain: {
+        provider,
+        model: config.models[provider],
+        thinking: config.thinking,
+        ...(provider === 'ollama' ? { url: config.ollamaUrl } : null),
+      },
+      // Spare brains, tried in order when the main one fails before answering (engine brain_ladder.py).
+      ...(fallback.length > 0 ? { fallback } : null),
       character: this._characterPayload(character),
       screen: { aim },
       // User ki "Stay quiet" setting — engine (config.py `uses_floor`) sirf `true` par chalu karta hai.
       stay_quiet: config.stayQuiet,
       language: this._language(),
       phone: this._phoneOn(),
+      approve_irreversible: config.askBeforeIrreversible === true,
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.
@@ -730,6 +868,21 @@ class VoiceBetaManager {
       ...(extra ? { agent: extra } : null),
       ...(skills ? { skills } : null),
     };
+  }
+
+  /**
+   * The fallback ladder for the engine: the saved spare providers that can actually run
+   * now (agent brain, key / server set, not the main brain), each with its saved model.
+   */
+  _fallbackPayload(config, provider) {
+    return (config.fallback || [])
+      .filter((name) => name !== provider && this._selectable(name) && this._acts(config, name) && this._brainKey(config, name))
+      .slice(0, MAX_FALLBACK)
+      .map((name) => ({
+        provider: name,
+        model: config.models[name],
+        ...(name === 'ollama' ? { url: config.ollamaUrl } : null),
+      }));
   }
 
   /**
@@ -840,6 +993,17 @@ class VoiceBetaManager {
   }
 
   /**
+   * Is a voice conversation (the brain's harness, which fires reminders) live right now?
+   * Engine not running → false. Engine running but not answering → throws (state unknown).
+   */
+  async conversationLive() {
+    if (!this.child || this.state !== 'ready') return false;
+    const res = await this._request('GET', '/beta/health');
+    if (res.status !== 200) throw new Error(`engine health ${res.status}`);
+    return Number(res.data?.sessions) > 0;
+  }
+
+  /**
    * Installer ki .pyc par engine chal raha hai: purane builds ka banaya cache
    * (user ke data folder mein, ~50 MB) ab kabhi nahi parha jata. Sirf is install
    * ka hissa mitao — dev ya kisi aur install ka nahi — ek dafa, thori der baad,
@@ -903,6 +1067,7 @@ class VoiceBetaManager {
       if (!runtime.ok) {
         console.warn('[VoiceBeta] runtime nahi mila:', runtime.missing.join(' | '));
         const error = { code: 'runtime_missing', message: runtime.missing.join(' ') };
+        markFatal(error);
         this._setState('error', error);
         reject(error);
         return;
@@ -930,11 +1095,13 @@ class VoiceBetaManager {
       let timer = null;
       let child = null;
 
-      const fail = (code, message) => {
+      // `fatal` = a configuration problem (engine said "fatal") — the supervisor must not retry it.
+      const fail = (code, message, fatal = false) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         const error = { code, message };
+        if (fatal) markFatal(error);
         if (this.child === child) {
           this.child = null;
           if (child && child.pid) killProcessTree(child.pid);
@@ -975,10 +1142,11 @@ class VoiceBetaManager {
           this.port = message.port;
           console.log(`[VoiceBeta] engine tayyar — port ${message.port}, pipecat ${message.pipecat}`);
           this._setState('ready');
+          this._supervisor.started();
           if (launch.shipped) this._scheduleLegacyCacheSweep(runtime);
           resolve();
         } else if (message.event === 'fatal') {
-          fail('engine_failed', String(message.message || message.code || 'engine fatal'));
+          fail('engine_failed', String(message.message || message.code || 'engine fatal'), true);
         } else if (message.event === 'screen') {
           if (this.child === child) this._onScreen(message);
         } else if (message.event === 'work') {
@@ -993,6 +1161,18 @@ class VoiceBetaManager {
           if (this.child === child) this._onRun(message);
         } else if (message.event === 'phone') {
           if (this.child === child) this._onPhone(message);
+        } else if (message.event === 'approve') {
+          if (this.child === child) this._onApprove(message);
+        } else if (message.event === 'task') {
+          if (this.child === child) this._onTask(message);
+        } else if (message.event === 'brain_health') {
+          if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
+        } else if (message.event === 'security') {
+          // Only the kinds the engine may report; it cannot write sign_in and the like.
+          if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval'].includes(message.kind)) {
+            const { event: _event, kind, ...fields } = message;
+            try { this._onSecurity(kind, { source: 'engine', ...fields }); } catch { /* never break the reader */ }
+          }
         }
       });
       readline.createInterface({ input: child.stderr }).on('line', (line) => {
@@ -1013,6 +1193,8 @@ class VoiceBetaManager {
           this._failOpenVisuals();
           this._failOpenWorlds();
           this._failOpenSouls();
+          this._approvals.clear();
+          this._sendApprovalClosed(null);
         }
         if (!settled) {
           fail('engine_failed', `Engine uthte hi band ho gaya (code ${code ?? signal}). ${this._tail()}`);
@@ -1023,6 +1205,8 @@ class VoiceBetaManager {
         if (this.state === 'ready') {
           console.warn(`[VoiceBeta] engine achanak band (code ${code ?? signal}). ${this._tail()}`);
           this._setState('error', { code: 'engine_exited', message: `Engine band ho gaya (code ${code ?? signal}). ${this._tail()}`.trim() });
+          // Unexpected exit of a running engine: the supervisor brings it back (backoff, gives up on a crash loop).
+          this._supervisor.exited({ code: code ?? signal });
         }
       });
     });
@@ -1799,6 +1983,100 @@ class VoiceBetaManager {
       .catch((err) => console.warn('[VoiceBeta] phone:', err?.message || err));
   }
 
+  /**
+   * The engine asks before an irreversible action ("Ask before irreversible actions" is on).
+   * The banner is drawn by preload.js; with no window to ask in, the answer is no right away.
+   */
+  _sendToWindow(channel, payload) {
+    try {
+      const win = this.mainWindow;
+      if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+    } catch { /* window gone */ }
+  }
+
+  /** Background task changed in the engine (tasks/): keep the latest copy and tell the Task panel. */
+  _onTask(message) {
+    const task = taskSummary(message.task);
+    if (!task) return;
+    this._tasks.set(task.id, task);
+    if (this._tasks.size > 60) this._tasks.delete(this._tasks.keys().next().value);
+    this._sendToWindow('voice-beta:task', task);
+    try { this._onTaskHook?.(task); } catch { /* phone is optional */ }
+  }
+
+  /** Usage totals and provider health for the status panel (engine /usage). */
+  async usage(args = {}) {
+    if (!this.child || this.state !== 'ready') return { ok: false, code: 'engine_off', message: 'The voice engine is not running.' };
+    const days = Math.max(1, Math.min(Number(args?.days) || 30, 366));
+    try {
+      const res = await this._request('GET', `/usage?days=${days}`);
+      return res.data?.ok ? { ok: true, usage: res.data.usage, health: res.data.health } : { ok: false, code: 'engine_error' };
+    } catch (err) {
+      return { ok: false, code: 'engine_error', message: clean(err?.message, 200) };
+    }
+  }
+
+  /** The Task panel's commands: list / get / pause / resume / cancel / stop / wrap_up / steer / priority. */
+  async tasksCommand(args = {}) {
+    const action = String(args?.action || '').toLowerCase();
+    if (!TASK_ACTIONS.has(action)) return { ok: false, code: 'bad_request' };
+    const id = String(args?.id || '');
+    if (action !== 'list' && !TASK_ID.test(id)) return { ok: false, code: 'bad_request' };
+    if (!this.child || this.state !== 'ready') {
+      return action === 'list' ? { ok: true, offline: true, tasks: [...this._tasks.values()] } : { ok: false, code: 'engine_off' };
+    }
+    const body = { action, ...(id ? { id } : null) };
+    if (action === 'steer') body.note = clean(args?.note, 2000);
+    if (action === 'priority') body.priority = ['low', 'normal', 'high'].includes(args?.priority) ? args.priority : 'normal';
+    try {
+      const res = await this._request('POST', '/tasks/command', body);
+      const data = res.data || {};
+      if (Array.isArray(data.tasks)) {
+        const tasks = data.tasks.map(taskSummary).filter(Boolean);
+        for (const task of tasks) this._tasks.set(task.id, task);
+        return { ok: Boolean(data.ok), tasks };
+      }
+      const task = taskSummary(data.task);
+      if (task) this._tasks.set(task.id, task);
+      return { ok: Boolean(data.ok), message: clean(data.message || data.error, 300), task };
+    } catch (err) {
+      return { ok: false, code: 'engine_error', message: clean(err?.message, 200) };
+    }
+  }
+
+  _onApprove(message) {
+    const ask = this._approvals.add(message);
+    if (!ask) return;
+    const win = this.mainWindow;
+    if (!win || win.isDestroyed()) {
+      this.answerApproval({ id: ask.id, approved: false }).catch(() => {});
+      return;
+    }
+    console.log('[VoiceBeta] approval asked');
+    win.webContents.send('voice-beta:approve', ask);
+    try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
+  }
+
+  /** Tell the banner to close (answered elsewhere, timed out or engine gone). null = all. */
+  _sendApprovalClosed(id) {
+    const win = this.mainWindow;
+    if (win && !win.isDestroyed()) win.webContents.send('voice-beta:approve-closed', { id });
+  }
+
+  /** The user's answer from the banner: forwarded only for an id the engine itself asked about. */
+  async answerApproval(args = {}) {
+    const body = answerBody(args);
+    if (!this._approvals.take(body.id)) return { ok: false, code: 'unknown_approval' };
+    this._sendApprovalClosed(body.id);
+    try { this.mainWindow?.flashFrame?.(false); } catch { /* cosmetic */ }
+    try {
+      const res = await this._request('POST', '/beta/approve', body);
+      return { ok: res.status === 200, delivered: Boolean(res.data?.delivered) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
   _onRun(message) {
     try {
       if (!RUN_MODES.has(message?.mode) || !RUN_STATUSES.has(message?.status)) return;
@@ -1942,9 +2220,24 @@ class VoiceBetaManager {
   }
 
   /** Provider se models ki list — yehi chabi ki jaanch bhi hai. `key` na ho to mehfooz wali. */
-  async checkProvider({ provider, key } = {}) {
+  async checkProvider({ provider, key, url } = {}) {
     if (!PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
     const config = this._read();
+    if (provider === 'ollama') {
+      // Ollama: no key — the check is its model list (GET /api/tags) at the given or saved server.
+      const draftUrl = cleanOllamaUrl(url || key);
+      if (draftUrl === null) return { ok: false, code: 'ollama_bad_url' };
+      const useUrl = draftUrl || config.ollamaUrl;
+      if (!useUrl) return { ok: false, code: 'ollama_url_missing' };
+      this._cancelIdleStop();
+      try {
+        await this._ensureEngine();
+        const result = await this._request('POST', '/beta/models', { provider, url: useUrl });
+        return result.data && typeof result.data === 'object' ? result.data : { ok: false, code: 'engine_failed' };
+      } catch (err) {
+        return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
+      }
+    }
     const draft = cleanKey(key);
     const useKey = draft || this._brainKey(config, provider);
     if (!useKey) return { ok: false, code: `${provider}_key_missing` };
@@ -2141,6 +2434,7 @@ class VoiceBetaManager {
 
   /** Engine band. */
   stop() {
+    this._supervisor.stop();   // intentional: no restart
     this._cancelIdleStop();
     this._endScreen('stopped');
     this._failOpenWork('The engine was stopped before the work finished.');
@@ -2161,6 +2455,7 @@ class VoiceBetaManager {
   /** App band ho rahi hai: poora tree, abhi (sync). */
   shutdown() {
     this._shuttingDown = true;
+    this._supervisor.dispose();
     this._cancelIdleStop();
     const child = this.child;
     this.child = null;
@@ -2170,5 +2465,5 @@ class VoiceBetaManager {
 }
 
 module.exports = {
-  VoiceBetaManager, PROVIDERS, AVAILABLE_PROVIDERS, THINKING, MODES, VOICES, AIMS, DEFAULT_MODELS, engineLaunch, legacyBytecodeDir, startTiming,
+  VoiceBetaManager, PROVIDERS, AVAILABLE_PROVIDERS, EXTRA_PROVIDERS, cleanOllamaUrl, cleanFallback, THINKING, MODES, VOICES, AIMS, DEFAULT_MODELS, engineLaunch, legacyBytecodeDir, startTiming,
 };

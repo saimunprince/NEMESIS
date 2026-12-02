@@ -28,7 +28,7 @@
 //  model usay hukm samajh kar na chale.
 
 const { BUDGETS, DAY, HOUR, TURN_FLAGS } = require('./config');
-const { scopesFor, parseJson } = require('./store');
+const { scopesFor, parseJson, isTentative } = require('./store');
 const { whenText, relativeTime, absoluteDate } = require('./timefmt');
 
 const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
@@ -37,6 +37,7 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, Math.max(0, ma
 /** Yaad kahan se aayi — model ke liye ek lafz. */
 const sourceLabel = (m) => {
   if (m.status === 'candidate') return 'your guess, unconfirmed';
+  if (m.source === 'inferred') return 'your guess';
   switch (m.origin) {
     case 'stated':
     case 'manual': return 'they told you';
@@ -51,7 +52,7 @@ const sourceLabel = (m) => {
 const TYPE_ORDER = ['identity', 'instruction', 'preference', 'relationship', 'project', 'routine', 'opinion', 'event', 'other'];
 
 const RULES = {
-  voice: 'MEMORY RULES: This is only part of what you know. If they ask about something that is not here, ask recall — in full sentences — before you say you do not know. If recall finds nothing, say you do not remember and ask — never invent a memory or a shared moment. When they tell you something lasting about themselves, or ask you to remember something, call remember. When they ask to be reminded of something later, call follow_up.',
+  voice: 'MEMORY RULES: This is only part of what you know. If they ask about something that is not here, ask recall — in full sentences — before you say you do not know. If recall finds nothing, say you do not remember and ask — never invent a memory or a shared moment. A line marked (maybe) is your guess: never state it as fact. When they tell you something lasting about themselves, or ask you to remember something, call remember. When they ask to be reminded of something later, call follow_up.',
   // Andar ka nazariya (config.js BUDGETS) — is ke paas koi tool nahi, is liye koi qaida nahi.
   hermes: '',
   awareness: '',
@@ -89,10 +90,10 @@ class MemoryContext {
     // Purani baat par waqt likhna zaroori hai: 8 mahine purani "pasand" ko model
     // aaj ka sach na samajh le.
     if (now - when > 30 * DAY) bits.push(relativeTime(when, now));
-    if (m.origin === 'inferred' || m.status === 'candidate') bits.push('your guess');
     if (m.sensitivity === 'sensitive' && mind !== 'awareness') bits.push('private — only if they bring it up');
     const tail = bits.length ? ` (${bits.join('; ')})` : '';
-    return `- ${oneLine(m.text_original)}${tail}`;
+    // Andaza kabhi pakki baat ki tarah nahi likha jata.
+    return `- ${isTentative(m) ? '(maybe) ' : ''}${oneLine(m.text_original)}${tail}`;
   }
 
   /**
@@ -246,7 +247,8 @@ class MemoryContext {
         const tags = [sourceLabel(it), it.whenText].filter(Boolean);
         if (it.past) tags.push('NO LONGER TRUE — this was replaced later');
         const said = it.quote ? ` — their words: "${clip(oneLine(it.quote), 140)}"` : '';
-        line = `- [${tags.join(', ')}] ${oneLine(it.text)}${said}`;
+        const maybe = it.tentative || isTentative(it) ? '(maybe) ' : '';
+        line = `- [${tags.join(', ')}] ${maybe}${oneLine(it.text)}${said}`;
       } else if (it.kind === 'turn') {
         const talk = it.context.map((c) => `${c.speaker === 'user' ? them : you}: "${clip(oneLine(c.text), 220)}"`).join(' / ');
         line = `- [conversation, ${it.whenText}] ${talk}`;

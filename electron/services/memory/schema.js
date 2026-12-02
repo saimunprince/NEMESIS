@@ -12,9 +12,11 @@
 //   2. Koi migration column ya table hatati ya naam nahi badalti. Sirf nayi
 //      table, naya column (default ke saath), naya index.
 //
-//  Doosre usool ka faida: agar user kabhi PURANA version chala le (downgrade),
-//  to purana code naye dhaanche par bhi chalta hai — us ke jaane hue columns
-//  sab mojood hain. Isi liye `migrate()` naye `user_version` par rukta nahi.
+//  Doosre usool ka faida: koi migration data nahi khoti. Agar user kabhi
+//  PURANA version chala le (downgrade), to `migrate()` naye `user_version` wali file ko
+//  KHOLTA NAHI (SchemaTooNewError): purana code naye columns ko nahi bharta,
+//  aur aadhe bhare rows naye version ko ghalat data de sakte hain. Data salamat
+//  rehta hai; app update karte hi yaadash wapas.
 //
 //  Har migration ek transaction mein chalti hai: ya poori lagti hai ya bilkul
 //  nahi. Migration se pehle `db.js` file ki ek copy bana leta hai.
@@ -321,34 +323,77 @@ const V1 = `
   create index jobs_ready on jobs(state, run_after);
 `;
 
+/** Column pehle se ho to dobara nahi jorta — migration dobara chale to bhi theek. */
+function addColumn(db, table, column, ddl) {
+  const has = db.prepare(`pragma table_info(${table})`).all().some((c) => c.name === column);
+  if (!has) db.exec(`alter table ${table} add column ${column} ${ddl}`);
+}
+
 /**
- * Tarteeb-war migrations. index 0 = version 1.
+ * V2 — yaad kahan se aayi (provenance) aur "kis baare mein" (subject key).
+ *
+ *   source      'user_said' | 'inferred' | 'imported' | 'tool' | 'legacy'
+ *               Purani rows 'legacy' hain: un ke liye ye jaankari kabhi likhi
+ *               hi nahi gayi thi, is liye andaza laga kar bharte nahi.
+ *   source_ref  ikhtiyari: kahan se (file, tool ka naam, turn id ...)
+ *   subject_key ikhtiyari: "favourite_colour" jaisi chaabi. Usi chaabi par
+ *               nayi alag baat aaye to purani mansookh hoti hai (store.js).
+ */
+function V2(db) {
+  addColumn(db, 'memories', 'source', "text not null default 'legacy'");
+  addColumn(db, 'memories', 'source_ref', 'text');
+  addColumn(db, 'memories', 'subject_key', 'text');
+  db.exec('create index if not exists memories_subject on memories(subject_key, scope) where subject_key is not null');
+}
+
+/**
+ * Tarteeb-war migrations. index 0 = version 1. Har entry SQL string hai ya
+ * `(db) => void` function (jab qadam ko pehle dekhna ho ke kaam ho chuka ya nahi).
  * ⚠ Upar ka usool: purani entry kabhi mat badlo, sirf aakhir mein nayi joro.
  */
-const MIGRATIONS = [V1];
+const MIGRATIONS = [V1, V2];
 
 const SCHEMA_VERSION = MIGRATIONS.length;
+
+/**
+ * File is code se NAYE version ki hai (user ne app ka purana version chala
+ * liya). Us par likhna naye version ke data ko bigaar sakta hai, is liye file
+ * kholi hi nahi jati — yaadash band rehti hai, data jaisa hai waisa rehta hai.
+ */
+class SchemaTooNewError extends Error {
+  constructor(found, known) {
+    super(`Memory database is version ${found}, but this app only knows up to version ${known}. `
+      + 'Update the app to use this memory; the file was not changed.');
+    this.name = 'SchemaTooNewError';
+    this.code = 'MEMORY_SCHEMA_TOO_NEW';
+    this.found = found;
+    this.known = known;
+  }
+}
+
+const readVersion = (db) => Number(db.pragma('user_version', { simple: true })) || 0;
 
 /**
  * Database ko maujooda version tak laata hai.
  *
  * @returns {{ from: number, to: number, applied: number }}
+ * @throws {SchemaTooNewError} file is code se naye version ki ho
  */
-function migrate(db) {
-  const from = Number(db.pragma('user_version', { simple: true })) || 0;
+function migrate(db, migrations = MIGRATIONS) {
+  const from = readVersion(db);
+  if (from > migrations.length) throw new SchemaTooNewError(from, migrations.length);
   let applied = 0;
-  for (let v = from; v < MIGRATIONS.length; v += 1) {
-    const sql = MIGRATIONS[v];
-    // exec + user_version ek hi transaction mein: adhoori migration ka koi
+  for (let v = from; v < migrations.length; v += 1) {
+    const step = migrations[v];
+    // Qadam + user_version ek hi transaction mein: adhoori migration ka koi
     // nishan nahi rehta, agli dafa wahin se dobara shuru hoti hai.
     db.transaction(() => {
-      db.exec(sql);
+      if (typeof step === 'function') step(db); else db.exec(step);
       db.pragma(`user_version = ${v + 1}`);
     })();
     applied += 1;
   }
-  const to = Number(db.pragma('user_version', { simple: true })) || 0;
-  return { from, to, applied };
+  return { from, to: readVersion(db), applied };
 }
 
-module.exports = { MIGRATIONS, SCHEMA_VERSION, migrate };
+module.exports = { MIGRATIONS, SCHEMA_VERSION, SchemaTooNewError, migrate, readVersion };

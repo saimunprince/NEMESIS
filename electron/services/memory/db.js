@@ -39,7 +39,7 @@
 const fs = require('fs');
 const path = require('path');
 const { FILES, BACKUP, DAY } = require('./config');
-const { migrate, MIGRATIONS } = require('./schema');
+const { migrate, MIGRATIONS, SchemaTooNewError } = require('./schema');
 
 let cachedDriver = null;
 let driverError = null;
@@ -78,15 +78,19 @@ const stamp = (t) => {
  * Database kholta hai aur dhaancha maujooda version tak laata hai.
  *
  * @param {string} baseDir  userData (ya test ka temp folder)
- * @param {{ now?: number }} [opts]
+ * @param {{ now?: number, driver?: Function, migrations?: Array }} [opts]
+ *   driver: better-sqlite3 jaisa constructor (test mein node:sqlite ka shim).
+ *   migrations: sirf test ke liye — asal app hamesha `MIGRATIONS`.
  * @returns {{ db: object, file: string, migrated: {from:number,to:number,applied:number}, preMigrationBackup: string|null }}
- * @throws driver na mile ya file khul na sake to — bulane wala (service.js) pakarta hai.
+ * @throws driver na mile, file khul na sake, ya file naye version ki ho
+ *   (`SchemaTooNewError`, code 'MEMORY_SCHEMA_TOO_NEW') — bulane wala (service.js) pakarta hai.
  */
 function openMemoryDb(baseDir, opts = {}) {
-  const Database = loadDriver();
+  const Database = opts.driver || loadDriver();
   if (!Database) {
     throw new Error(`Memory database driver load nahi hua: ${driverError ? driverError.message : 'unknown'}`);
   }
+  const migrations = opts.migrations || MIGRATIONS;
   const now = opts.now || Date.now();
   fs.mkdirSync(memoryDir(baseDir), { recursive: true });
   fs.mkdirSync(backupDir(baseDir), { recursive: true });
@@ -94,6 +98,12 @@ function openMemoryDb(baseDir, opts = {}) {
   const existed = fs.existsSync(file);
 
   const db = new Database(file);
+  // Naye version ki file: kuch bhi likhne (WAL pragma samet) se PEHLE rukna.
+  const current = Number(db.pragma('user_version', { simple: true })) || 0;
+  if (current > migrations.length) {
+    try { db.close(); } catch { /* pehle hi band */ }
+    throw new SchemaTooNewError(current, migrations.length);
+  }
   // WAL: parhne wale likhne wale ko nahi rokte, aur crash par file salamat.
   db.pragma('journal_mode = WAL');
   // NORMAL: WAL ke saath crash-safe (bijli jaye to aakhri chand likhaiyan ja
@@ -102,16 +112,24 @@ function openMemoryDb(baseDir, opts = {}) {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
 
-  // Dhaancha badalne se PEHLE maujooda file ki copy. Migration transaction mein
-  // hai, magar ye copy us surat ke liye hai jab naya version khud ghalat ho.
+  // Dhaancha badalne se PEHLE maujooda file ki copy: `<db>.bak-v<purana>`.
+  // Migration transaction mein hai, magar ye copy us surat ke liye hai jab
+  // naya version khud ghalat ho. `VACUUM INTO` WAL samet mukammal copy banata
+  // hai (sirf .db file copy karne se -wal mein pari likhayi reh jati).
   let preMigrationBackup = null;
-  const current = Number(db.pragma('user_version', { simple: true })) || 0;
-  if (existed && current > 0 && current < MIGRATIONS.length) {
-    preMigrationBackup = path.join(backupDir(baseDir), `pre-migrate-v${current}-${stamp(now)}.db`);
-    db.exec(`vacuum into '${preMigrationBackup.replace(/'/g, "''")}'`);
+  if (existed && current > 0 && current < migrations.length) {
+    preMigrationBackup = `${file}.bak-v${current}`;
+    if (fs.existsSync(preMigrationBackup)) preMigrationBackup = `${file}.bak-v${current}-${stamp(now)}`;
+    try {
+      db.exec(`vacuum into '${preMigrationBackup.replace(/'/g, "''")}'`);
+    } catch (err) {
+      // Copy ke baghair dhaancha nahi badalta.
+      try { db.close(); } catch { /* pehle hi band */ }
+      throw new Error(`Memory backup before upgrade failed, upgrade skipped: ${err.message}`);
+    }
   }
 
-  const migrated = migrate(db);
+  const migrated = migrate(db, migrations);
   return { db, file, migrated, preMigrationBackup };
 }
 
@@ -236,8 +254,8 @@ function pruneBackups(baseDir) {
   const pruned = [];
   for (const b of all) {
     if (keep.has(b.name)) continue;
-    // Bohat purani pre-migrate copies yahan nahi aatin (naam alag hai) — wo
-    // jaan bujh kar rehti hain: dhaanche ki tabdeeli se pehle ki aakhri haalat.
+    // Migration se pehle ki copies (`memory.db.bak-vN`) yahan nahi aatin (alag
+    // naam, alag jagah) — wo jaan bujh kar rehti hain: tabdeeli se pehle ki haalat.
     try { fs.unlinkSync(b.file); pruned.push(b.name); } catch { /* kisi ne khol rakhi hai */ }
   }
   return pruned;

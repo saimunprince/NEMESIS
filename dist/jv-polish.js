@@ -100,7 +100,7 @@
       const box = range.getBoundingClientRect();
       if (box.height > 0 && box.bottom > lowest) lowest = box.bottom;
     }
-    for (const node of panel.querySelectorAll('canvas, img, svg, button')) {
+    for (const node of panel.querySelectorAll('canvas, img, svg, button, [class*="rounded"]')) {
       if (card.contains(node) || !seen(node)) continue;
       const box = node.getBoundingClientRect();
       if (box.height > 0 && box.height < frame.height * 0.9 && box.bottom > lowest) lowest = box.bottom;

@@ -30,7 +30,7 @@ const { normalizeForSearch, foldText, skeleton, contentHash, queryTokens } = req
 const { redactSecrets } = require('./secrets');
 const {
   LIMITS, MEMORY_TYPES, MEMORY_STATUSES, ORIGINS, CHANNELS, SPEAKERS,
-  TURN_FLAGS, AUTOMATED_PREFIXES, DIGEST,
+  TURN_FLAGS, AUTOMATED_PREFIXES, DIGEST, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
 } = require('./config');
 
 const uid = (prefix) => `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
@@ -56,6 +56,51 @@ function wordOverlap(a, b) {
   if (Math.min(A.size, B.size) < 2) return A.size === B.size && hits === A.size ? 1 : 0;
   return hits / Math.min(A.size, B.size);
 }
+
+// ── provenance (schema v2) ──────────────────────────────────────────────────
+
+/** `origin` (kis raste se) se `source` (kis ki baat). */
+const SOURCE_BY_ORIGIN = {
+  stated: 'user_said',
+  manual: 'user_said',
+  inferred: 'inferred',
+  assistant_tool: 'tool',
+  agent_action: 'tool',
+  imported: 'imported',
+};
+
+/**
+ * Likhne wale ka diya source, warna origin se. 'legacy' sirf import par chalta
+ * hai (purani row ko wapas laate waqt) — nayi likhayi ka source hamesha maloom hai.
+ */
+function sourceFor(input, origin) {
+  const given = input && input.source;
+  if (MEMORY_SOURCES.includes(given) && (given !== 'legacy' || input._import)) return given;
+  return SOURCE_BY_ORIGIN[origin] || 'inferred';
+}
+
+/** Ye yaad pakki baat nahi, andaza hai — prompt mein "maybe" ke saath jati hai. */
+const isTentative = (m) => !!m && (m.status === 'candidate' || m.source === 'inferred' || m.origin === 'inferred');
+
+/** "Favourite colour" -> "favourite_colour". Khali ho to null. */
+function subjectKeyOf(raw) {
+  const f = foldText(clean(raw)).replace(/\s+/g, '_');
+  return f ? f.slice(0, 80) : null;
+}
+
+/**
+ * Qareeb-qareeb wohi jumla: ye bhari-bharkam lafz hata kar baqi lafz usi
+ * tarteeb mein barabar hon. Jaan bujh kar tang — "nahi"/"not" kabhi nahi
+ * hat-te, aur lafzon ki tarteeb badalna (Ali ne Sara ko / Sara ne Ali ko)
+ * duplicate nahi ginta.
+ */
+const FILLER = new Set(['the', 'a', 'an', 'really', 'very', 'just', 'also', 'actually', 'now', 'ki', 'ka', 'ke', 'hai', 'hain', 'bhi']
+  .map((w) => foldText(w)).filter(Boolean));
+const coreWords = (text) => foldText(text).split(' ').filter((w) => w && !FILLER.has(w)).join(' ');
+
+/** Export file ki pehchaan. v1 = is se pehle ki be-version file. */
+const EXPORT_FORMAT = 'jarvis-memory-export';
+const EXPORT_VERSION = 2;
 
 /** Ek character ko kaun si yaadein nazar aati hain: sab ki mushtarak + us ki apni. */
 const scopesFor = (characterId) => (characterId ? ['user', `character:${characterId}`] : ['user']);
@@ -347,7 +392,20 @@ class MemoryStore {
   /**
    * Nayi yaad. Wohi baat pehle se ho to nayi nahi banti — purani mazboot hoti hai.
    *
-   * @returns {{ ok: boolean, id?: number, uid?: string, duplicateOf?: number, reason?: string }}
+   * Provenance: `source` ('user_said'|'inferred'|'imported'|'tool') diya na ho to
+   * `origin` se banta hai. Andaze ('inferred') ka bharosa kabhi 1 nahi hota.
+   *
+   * Duplicate: wohi baat (fold barabar) YA qareeb-qareeb wohi (sirf bhari lafz
+   * ka farq, FTS se umeedwar) -> nayi row nahi, purani ka waqt/saboot barhta
+   * hai. `onDuplicate: 'skip'` par purani ko chhera bhi nahi jata (import).
+   *
+   * Takrao: `subjectKey` diya ho aur usi chaabi par alag baat pehle se ho, to
+   * dono rehti hain. Nayi pakki baat purani ko mansookh karti hai
+   * (`superseded_by`); andaza kisi pakki baat ko mansookh NAHI karta — wo
+   * `candidate` rehta hai aur takrao audit mein likha jata hai. Kuch nahi mit-ta.
+   *
+   * @returns {{ ok: boolean, id?: number, uid?: string, duplicateOf?: number, near?: boolean,
+   *   superseded?: number[], contradicts?: number[], reason?: string }}
    *   reason: 'empty' | 'too_long' | 'secret_only' | 'forgotten' | 'pin_limit_count:N' | 'pin_limit_chars:N'
    */
   addMemory(input) {
@@ -364,8 +422,10 @@ class MemoryStore {
     const textEn = clip(redactSecrets(clean(input.textEn)).text, LIMITS.memoryMaxChars);
     const type = MEMORY_TYPES.includes(input.type) ? input.type : 'other';
     const origin = ORIGINS.includes(input.origin) ? input.origin : 'inferred';
+    const source = sourceFor(input, origin);
     const scope = clean(input.scope) || 'user';
-    const status = MEMORY_STATUSES.includes(input.status) ? input.status : (origin === 'inferred' ? 'candidate' : 'active');
+    let status = MEMORY_STATUSES.includes(input.status) ? input.status : (source === 'inferred' ? 'candidate' : 'active');
+    const live = status === 'active' || status === 'candidate';
     const hash = contentHash(text);
     const now = this.now();
     const explicit = origin === 'manual' || origin === 'stated' || origin === 'assistant_tool';
@@ -378,11 +438,41 @@ class MemoryStore {
 
     const dup = this.q(`select id, status from memories where content_hash = ? and scope = ? and deleted = 0
       and status in ('active', 'candidate') order by id limit 1`).get(hash, scope);
-    if (dup) {
-      this.reinforce(Number(dup.id), { evidence: input.evidence, sourceSession: input.sourceSession, promote: status === 'active' });
-      if (input.pinned) this.setPinned(Number(dup.id), true, { actor });
-      return { ok: true, id: Number(dup.id), duplicateOf: Number(dup.id) };
+    const near = !dup && live ? this._nearDuplicate(text, type, scope) : null;
+    const same = dup || near;
+    if (same) {
+      if (input.onDuplicate === 'skip') return { ok: true, id: Number(same.id), duplicateOf: Number(same.id), near: !dup, skipped: true };
+      // Andaza pakki baat ko "promote" nahi karta.
+      this.reinforce(Number(same.id), { evidence: input.evidence, sourceSession: input.sourceSession, promote: status === 'active' && source !== 'inferred' });
+      // Jo pehle andaza tha, ab user ne khud kaha: ab wo pakki baat hai.
+      if (source === 'user_said' && status === 'active') {
+        const had = this.q('select source, origin, confidence, status from memories where id = ?').get(same.id);
+        if (had && had.source !== 'user_said') {
+          this.q(`update memories set source = 'user_said', origin = ?, confidence = 1.0, status = 'active', updated_at = ? where id = ?`)
+            .run(origin, this.now(), same.id);
+          this.audit(actor, 'confirm', 'memory', same.id, { source: had.source, confidence: had.confidence }, { source: 'user_said' }, input.cause);
+        }
+      }
+      if (input.pinned) this.setPinned(Number(same.id), true, { actor });
+      return { ok: true, id: Number(same.id), duplicateOf: Number(same.id), near: !dup };
     }
+
+    // Usi mauzoo par pehle se alag baat (takrao)?
+    const subjectKey = subjectKeyOf(input.subjectKey);
+    const rivals = subjectKey && live
+      ? this.q(`select id, uid, source, origin, status, pinned from memories where subject_key = ? and scope = ? and deleted = 0
+          and status in ('active', 'candidate') and content_hash != ? order by id`).all(subjectKey, scope, hash)
+      : [];
+    const newIsGuess = source === 'inferred' || status === 'candidate';
+    // Import kabhi maujooda baat ko mansookh nahi karta; andaza pakki baat ko nahi.
+    const replaces = (r) => !input._import && (!newIsGuess || isTentative(r));
+    if (rivals.some((r) => !replaces(r)) && status === 'active') status = 'candidate';
+
+    let confidence = Number.isFinite(input.confidence) ? Math.max(0, Math.min(1, input.confidence)) : (source === 'inferred' ? 0.6 : 1);
+    if (source === 'inferred') confidence = Math.min(confidence, INFERRED_MAX_CONFIDENCE);
+    const takenUid = input._import && /^m_[a-z0-9]{6,40}$/i.test(String(input.uid || ''))
+      && !this.q('select 1 from memories where uid = ?').get(input.uid);
+    const memoryUid = takenUid ? input.uid : uid('m');
 
     if (input.pinned) {
       const full = this._pinRoom(text.length);
@@ -392,21 +482,36 @@ class MemoryStore {
     const triggers = this._normTriggers(input.triggers);
     const norm = this._searchText(text, textEn, triggers, null);
     const sal = input.salience || {};
+    const superseded = [];
+    const contradicts = [];
     const id = this.db.transaction(() => {
       const info = this.q(`insert into memories(uid, type, text_original, text_en, fold, skel, origin, trust_tier, confidence,
           evidence_count, session_count, scope, sensitivity, status, pinned, triggers, event_start, event_end,
-          mentioned_at, recorded_at, valid_from, sal_explicit, sal_future, sal_emotion, sal_surprise,
-          content_hash, source_session, created_by, prompt_version, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(uid('m'), type, text, textEn, norm.fold, norm.skel, origin,
-          Number(input.trustTier) || (origin === 'inferred' ? 2 : 1),
-          Number.isFinite(input.confidence) ? Math.max(0, Math.min(1, input.confidence)) : (origin === 'inferred' ? 0.6 : 1),
-          scope, input.sensitivity === 'sensitive' ? 'sensitive' : 'normal', status, input.pinned ? 1 : 0,
+          mentioned_at, recorded_at, valid_from, valid_to, sal_explicit, sal_future, sal_emotion, sal_surprise,
+          content_hash, source_session, created_by, prompt_version, updated_at, source, source_ref, subject_key)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(memoryUid, type, text, textEn, norm.fold, norm.skel, origin,
+          Number(input.trustTier) || (source === 'inferred' ? 2 : 1),
+          confidence,
+          scope, input.sensitivity === 'sensitive' ? 'sensitive' : 'normal', status, input.pinned && status === 'active' ? 1 : 0,
           JSON.stringify(triggers), input.eventStart || null, input.eventEnd || null,
-          input.mentionedAt || now, now, input.validFrom || input.mentionedAt || now,
+          input.mentionedAt || now, now, input.validFrom || input.mentionedAt || now, input.validTo || null,
           Number(sal.explicit) || (explicit ? 1 : 0), Number(sal.future) || 0, Number(sal.emotion) || 0, Number(sal.surprise) || 0,
-          hash, input.sourceSession || null, input.createdBy || actor, input.promptVersion || null, now);
+          hash, input.sourceSession || null, input.createdBy || actor, input.promptVersion || null, now,
+          source, input.sourceRef ? clip(clean(input.sourceRef), 300) : null, subjectKey);
       const memoryId = Number(info.lastInsertRowid);
+      for (const r of rivals) {
+        if (replaces(r)) {
+          this.q(`update memories set status = 'superseded', valid_to = ?, superseded_by = ?, pinned = 0, updated_at = ? where id = ?`)
+            .run(now, memoryId, now, r.id);
+          if (r.pinned && status === 'active') this.q('update memories set pinned = 1 where id = ?').run(memoryId);
+          this.audit(actor, 'supersede', 'memory', r.id, null, { by: memoryId, subject: subjectKey }, 'contradiction');
+          superseded.push(Number(r.id));
+        } else {
+          this.audit(actor, 'contradiction', 'memory', memoryId, null, { conflictsWith: Number(r.id), subject: subjectKey }, 'subject_key');
+          contradicts.push(Number(r.id));
+        }
+      }
       this._addEvidence(memoryId, input.evidence);
       if (Array.isArray(input.entities) && input.entities.length) {
         for (const e of input.entities) {
@@ -417,10 +522,35 @@ class MemoryStore {
         const withNames = this._searchText(text, textEn, triggers, memoryId);
         this.q('update memories set fold = ?, skel = ? where id = ?').run(withNames.fold, withNames.skel, memoryId);
       }
-      this.audit(actor, 'add', 'memory', memoryId, null, { type, text, origin, status, scope, pinned: !!input.pinned }, input.cause);
+      this.audit(actor, 'add', 'memory', memoryId, null, { type, text, origin, source, status, scope, pinned: !!input.pinned }, input.cause);
       return memoryId;
     })();
-    return { ok: true, id, uid: this.getMemory(id).uid };
+    const out = { ok: true, id, uid: memoryUid };
+    if (superseded.length) out.superseded = superseded;
+    if (contradicts.length) out.contradicts = contradicts;
+    return out;
+  }
+
+  /**
+   * Qareeb-qareeb wohi zinda yaad (usi qism aur scope ki). FTS sirf umeedwar
+   * deta hai; faisla `coreWords` ka barabar hona hai. Kuch na mile to null.
+   */
+  _nearDuplicate(text, type, scope) {
+    const key = coreWords(text);
+    if (!key || key.split(' ').length < 2) return null;
+    const words = queryTokens(text).map((t) => t.fold).filter((w) => w && !FILLER.has(w)).slice(0, 8);
+    if (!words.length) return null;
+    const match = words.map((w) => `"${w.replace(/"/g, '""')}"`).join(' AND ');
+    let ids = [];
+    try {
+      ids = this.q('select rowid as id from memories_uni where memories_uni match ? limit 25').all(match).map((r) => Number(r.id));
+    } catch { return null; /* FTS ka sawal na bana — duplicate nahi maana jata */ }
+    for (const id of ids) {
+      const row = this.q(`select id, text_original from memories where id = ? and deleted = 0 and type = ? and scope = ?
+        and status in ('active', 'candidate')`).get(id, type, scope);
+      if (row && coreWords(row.text_original) === key) return row;
+    }
+    return null;
   }
 
   _addEvidence(memoryId, evidence) {
@@ -454,7 +584,8 @@ class MemoryStore {
     const confidence = shouldPromote ? Math.max(m.confidence, 0.9) : Math.min(0.9, m.confidence + 0.1);
     this.q(`update memories set evidence_count = evidence_count + 1, session_count = ?, mentioned_at = ?,
       confidence = ?, status = ?, updated_at = ? where id = ?`)
-      .run(sessionCount, this.now(), m.origin === 'inferred' ? confidence : m.confidence,
+      .run(sessionCount, this.now(), m.origin === 'inferred' || m.source === 'inferred'
+        ? Math.min(confidence, INFERRED_MAX_CONFIDENCE) : m.confidence,
         shouldPromote ? 'active' : m.status, this.now(), id);
     if (shouldPromote) this.audit('system', 'promote', 'memory', id, { status: 'candidate' }, { status: 'active' }, 'evidence');
     return true;
@@ -516,11 +647,12 @@ class MemoryStore {
     this.q(`update memories set text_original = ?, text_en = ?, fold = ?, skel = ?, type = ?, triggers = ?,
       sensitivity = ?, scope = ?, content_hash = ?, updated_at = ?,
       origin = case when ? then 'manual' else origin end,
+      source = case when ? then 'user_said' else source end,
       status = case when ? and status = 'candidate' then 'active' else status end,
       confidence = case when ? then 1.0 else confidence end
       where id = ?`)
       .run(text, textEn, norm.fold, norm.skel, type, JSON.stringify(triggers), sensitivity, scope, contentHash(text), this.now(),
-        actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, id);
+        actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, id);
     this.audit(actor, 'update', 'memory', id, { text: m.text_original, type: m.type, triggers: m.triggers },
       { text, type, triggers }, cause);
     return { ok: true, id };
@@ -791,19 +923,122 @@ class MemoryStore {
     };
   }
 
-  /** User ki apni yaadash, parhne laiq shakl mein (JSON export ke liye). */
+  /**
+   * User ki apni yaadash, parhne laiq shakl mein (JSON export). `format` aur
+   * `version` se `importAll` pehchanta hai; v1 = is se pehle ki be-version file.
+   */
   exportAll() {
     return {
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      schema_version: Number(this.db.pragma('user_version', { simple: true })) || 0,
       exported_at: new Date(this.now()).toISOString(),
       stats: this.stats(),
-      memories: this.q(`select uid, type, text_original, text_en, origin, status, scope, sensitivity, pinned, triggers,
-        confidence, evidence_count, event_start, mentioned_at, valid_to from memories where deleted = 0 order by id`).all(),
-      intentions: this.q('select uid, what, who_for, due_ts, status, created_at from intentions order by id').all(),
+      memories: this.q(`select m.uid, m.type, m.text_original, m.text_en, m.origin, m.source, m.source_ref, m.subject_key,
+        m.status, m.scope, m.sensitivity, m.pinned, m.triggers, m.confidence, m.evidence_count, m.event_start, m.event_end,
+        m.mentioned_at, m.valid_from, m.valid_to, s.uid as superseded_by_uid
+        from memories m left join memories s on s.id = m.superseded_by where m.deleted = 0 order by m.id`).all(),
+      intentions: this.q(`select uid, what, what_en, who_for, cue_type, cue_text, due_ts, expiry_ts, status, scope,
+        character_id, confidence, created_at from intentions order by id`).all(),
       episodes: this.q('select uid, session_id, title, summary_en, start_ts, end_ts from episodes order by id').all(),
       sessions: this.q('select id, channel, character_id, started_at, last_turn_at, turn_count from sessions order by started_at').all(),
       turns: this.q('select session_id, ts, speaker, character_id, text from turns order by id').all(),
     };
   }
+
+  /**
+   * Export file wapas lana — MERGE, kuch nahi mit-ta aur kuch nahi badalta:
+   *   - jo yaad pehle se hai (wohi uid, ya wohi baat usi scope mein) -> skip
+   *   - "bhool jao" wali baat (tombstone) aur retracted rows -> skip
+   *   - source / confidence / status jaise the waise (v1 file: source 'imported')
+   *   - import kabhi maujooda pakki baat ko mansookh nahi karta
+   *   - sirf khule waade (open intentions) aate hain
+   * Baat-cheet ka kacha record (turns/episodes) import nahi hota — wo file mein
+   * parhne ke liye hai; yaadein usi se bani thin aur yahan aa chuki hain.
+   *
+   * @param {object} data  `exportAll()` ki shakl (JSON.parse ke baad)
+   * @returns {{ ok: boolean, reason?: string, added?: number, skipped?: number, rejected?: number,
+   *   intentionsAdded?: number, intentionsSkipped?: number }}
+   */
+  importAll(data, { actor = 'user' } = {}) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.memories)) return { ok: false, reason: 'bad_format' };
+    if (data.format != null && data.format !== EXPORT_FORMAT) return { ok: false, reason: 'bad_format' };
+    const version = Number(data.version) || 1;
+    if (version > EXPORT_VERSION) return { ok: false, reason: 'too_new' };
+    const out = { ok: true, added: 0, skipped: 0, rejected: 0, intentionsAdded: 0, intentionsSkipped: 0 };
+    const localId = new Map();
+    const links = [];
+    const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+
+    this.db.transaction(() => {
+      for (const m of data.memories) {
+        if (!m || typeof m.text_original !== 'string' || !clean(m.text_original)) { out.rejected += 1; continue; }
+        if (m.status === 'retracted') { out.skipped += 1; continue; }
+        const scope = clean(m.scope) || 'user';
+        const hash = contentHash(redactSecrets(clean(m.text_original)).text);
+        const have = (m.uid && this.q('select id from memories where uid = ?').get(String(m.uid)))
+          || this.q(`select id from memories where content_hash = ? and scope = ? and deleted = 0 and status != 'retracted'
+            order by id limit 1`).get(hash, scope);
+        if (have) { out.skipped += 1; if (m.uid) localId.set(String(m.uid), Number(have.id)); continue; }
+        const triggers = Array.isArray(m.triggers) ? m.triggers : parseJson(m.triggers, []);
+        const input = {
+          _import: true,
+          onDuplicate: 'skip',
+          uid: m.uid,
+          type: m.type,
+          text: m.text_original,
+          textEn: m.text_en,
+          origin: ORIGINS.includes(m.origin) ? m.origin : 'imported',
+          source: MEMORY_SOURCES.includes(m.source) ? m.source : 'imported',
+          sourceRef: m.source_ref,
+          subjectKey: m.subject_key,
+          status: MEMORY_STATUSES.includes(m.status) ? m.status : 'active',
+          scope,
+          sensitivity: m.sensitivity,
+          pinned: !!m.pinned,
+          triggers,
+          confidence: num(m.confidence) == null ? undefined : num(m.confidence),
+          eventStart: num(m.event_start),
+          eventEnd: num(m.event_end),
+          mentionedAt: num(m.mentioned_at) || undefined,
+          validFrom: num(m.valid_from),
+          validTo: num(m.valid_to),
+          createdBy: 'import',
+          actor,
+          cause: 'import',
+        };
+        let made = this.addMemory(input);
+        // Pin ki jagah nahi: yaad phir bhi aati hai, bina pin.
+        if (!made.ok && /^pin_limit/.test(made.reason || '')) made = this.addMemory({ ...input, pinned: false });
+        if (!made.ok) { out.rejected += 1; continue; }
+        if (made.duplicateOf) { out.skipped += 1; if (m.uid) localId.set(String(m.uid), made.id); continue; }
+        out.added += 1;
+        if (m.uid) localId.set(String(m.uid), made.id);
+        if (m.superseded_by_uid) links.push([made.id, String(m.superseded_by_uid)]);
+      }
+      // Purani -> nayi ka rishta (sirf jo dono is file se aaye ya pehle se hain).
+      for (const [id, byUid] of links) {
+        const by = localId.get(byUid);
+        if (by && by !== id) this.q('update memories set superseded_by = ? where id = ? and superseded_by is null').run(by, id);
+      }
+      for (const it of Array.isArray(data.intentions) ? data.intentions : []) {
+        if (!it || it.status !== 'open' || !clean(it.what)) { out.intentionsSkipped += 1; continue; }
+        const made = this.addIntention({
+          what: it.what, whatEn: it.what_en, whoFor: it.who_for, cueType: it.cue_type, cueText: it.cue_text,
+          dueTs: num(it.due_ts), expiryTs: num(it.expiry_ts), scope: it.scope, characterId: it.character_id,
+          confidence: num(it.confidence) == null ? undefined : num(it.confidence),
+          createdBy: 'import', actor, cause: 'import',
+        });
+        if (made.ok && !made.duplicateOf) out.intentionsAdded += 1; else out.intentionsSkipped += 1;
+      }
+      this.audit(actor, 'import', 'store', null, null,
+        { added: out.added, skipped: out.skipped, rejected: out.rejected, intentions: out.intentionsAdded, version }, 'import');
+    })();
+    return out;
+  }
 }
 
-module.exports = { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap };
+module.exports = {
+  MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap,
+  isTentative, sourceFor, subjectKeyOf, EXPORT_FORMAT, EXPORT_VERSION,
+};

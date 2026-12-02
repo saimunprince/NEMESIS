@@ -31,6 +31,9 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:leave', withManager((mgr) => mgr.leave()));
   // Chat mitayi gayi: us ki Beta notebook bhi (sirf PC ki files; access ke baghair bhi — mitana hamesha khula).
   ipcMain.handle('voice-beta:forget-session', withManager((mgr, args) => mgr.forgetSession(args)));
+  // "Ask before irreversible actions" banner (preload.js): the user's Approve / Deny. Only ids the
+  // engine itself asked about are forwarded (VoiceBetaManager.answerApproval).
+  ipcMain.handle('voice-beta:approve-answer', withManager((mgr, args) => mgr.answerApproval(args)));
 
   // Classic voice ka kaam (Gemini Live ka `agent_task`): wohi engine, wohi Claude Agent SDK
   // dimagh. Shuru karna access maangta hai; rokna / band karna / haal hamesha khula.
@@ -41,6 +44,9 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:work-stop', withManager((mgr, args) => mgr.workStop(args)));
   ipcMain.handle('voice-beta:work-close', withManager((mgr, args) => mgr.workClose(args)));
   ipcMain.handle('voice-beta:work-status', withManager((mgr, args) => mgr.workStatus(args)));
+  // Task panel (preload.js): list and steer background tasks. Always open, like work-status.
+  ipcMain.handle('voice-beta:tasks', withManager((mgr, args) => mgr.tasksCommand(args)));
+  ipcMain.handle('voice-beta:usage', withManager((mgr, args) => mgr.usage(args)));
 
   // Visual Hub ka HTML page user ke apne dimagh par — wohi engine, bina tools ke drawer.
   // Shuru karna access maangta hai (engine aur chabi chalti hai); rokna hamesha khula.

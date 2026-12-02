@@ -36,6 +36,7 @@ const readline = require('readline');
 const crypto = require('crypto');
 const { resolveLaunch, resolvePython, resolveTesseract, resolveRunnerScript, describeRuntime, restoreSystemCursors, killProcessTree } = require('./computer-runtime');
 const { pythonSpawnEnv } = require('./python-runtime');
+const { createSupervisor } = require('./supervisor');
 
 const num = (name, dflt) => Number(process.env[name]) || dflt;
 
@@ -147,7 +148,14 @@ class ComputerManager {
     this._warnedOverride = false;   // dev override ki tanbeeh ek hi dafa
     this._warnedRuntime = false;    // runtime na milne ki tanbeeh ek hi dafa
     this._overlay = null;           // screen ka glow + HUD (computer-overlay.js); optional
+    // Sidecar supervision (B6). The restart timing below stays this manager's own;
+    // the supervisor adds the status object and the crash-loop limit for a sidecar
+    // that keeps dying AFTER it was ready (5 crashes in 2 minutes = give up).
+    this._supervisor = createSupervisor({ name: 'computer-agent', log: (msg) => console.warn(msg) });
   }
+
+  /** Supervisor status of the sidecar process (for `sidecars:status`). */
+  getSupervisorStatus() { return this._supervisor.status(); }
 
   setWindow(win) { this.mainWindow = win; }
 
@@ -230,6 +238,7 @@ class ComputerManager {
 
   _applyConfigChange() {
     this._failures = 0;   // nayi config — nayi koshish
+    this._supervisor.reset();
     if (this.state === 'error') { this.state = 'idle'; this.error = null; }
     if (this.child) {
       // Chalta hua process purani key par hai. Idle ho to abhi badal do —
@@ -399,7 +408,7 @@ class ComputerManager {
       fast: Boolean(fast), overlay: Boolean(overlay), dispatchedAt: null,
     };
     // Supervisor haar maan chuka ho to task ek nayi koshish hai.
-    if (this.state === 'error') { this.state = 'idle'; this.error = null; this._failures = 0; }
+    if (this.state === 'error') { this.state = 'idle'; this.error = null; this._failures = 0; this._supervisor.reset(); }
     this._everTasked = true;
 
     this._registerShortcut();
@@ -480,7 +489,7 @@ class ComputerManager {
     if (this._shuttingDown || this.child) return;
     // Garam rakhna band ho aur abhi tak koi task nahi aaya: kisi ko zaroorat nahi.
     if (!this._prewarm && !this._everTasked && why !== 'task') return;
-    if (this._failures >= MAX_START_FAILURES) {
+    if (this._failures >= MAX_START_FAILURES || this._supervisor.state === 'failed') {
       this.state = 'error';
       return;
     }
@@ -513,6 +522,21 @@ class ComputerManager {
     if (!reachedReady && !deliberate) this._failures += 1;
     else if (reachedReady) this._failures = 0;
     else if (killedBy === 'load stalled' || killedBy === 'load timeout') this._failures += 1;
+
+    // A crash (not a kill of ours) of a sidecar that had been running: the supervisor
+    // counts it, so a sidecar that keeps crashing after `ready` does not loop forever.
+    if (!deliberate) {
+      const decision = this._supervisor.exited({ error: reason });
+      if (decision.action === 'give_up') {
+        this.state = 'error';
+        this.error = `computer agent keeps crashing (${reason})`;
+        console.error(`[Computer] ${this.error} — supervisor ruk gaya. Agla task ya nayi config dobara koshish karwayegi.`);
+        if (this.current && !this.current.dispatchedAt) {
+          this._finishNotStarted(this.current.id, { status: 'error', summary: `Computer agent could not start: ${reason}. Please try again.`, error: reason });
+        }
+        return;
+      }
+    }
 
     if (this._failures >= MAX_START_FAILURES) {
       this.state = 'error';
@@ -694,6 +718,7 @@ class ComputerManager {
         this.screen = ev.screen || this.screen;
         child.__jarvisReady = true;
         this._failures = 0;
+        this._supervisor.started();
         this._clearLoadTimers();
         this._broadcast({ event: 'agent_state', state: 'ready' });
         // Koi task intezaar mein hai? Abhi bhejo.
@@ -1013,6 +1038,7 @@ class ComputerManager {
   /** App band ho rahi hai — supervisor ruk jaye, process tree sync mare. */
   shutdown() {
     this._shuttingDown = true;
+    this._supervisor.stop();   // intentional: the app is quitting
     this._clearBootTimer();
     this._clearRestartTimer();
     this._clearLoadTimers();

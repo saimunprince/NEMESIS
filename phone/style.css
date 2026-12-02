@@ -149,5 +149,26 @@ h2 { margin: 16px 4px 12px; font-size: 24px; font-weight: 600; letter-spacing: .
 .sheet-row { display: flex; align-items: center; gap: 6px; }
 .sheet-row span { flex: 1; }
 
+/* signed out on its own (sign-in too old, or refused by the server) */
+.signed-out { width: 100%; margin: 0 0 14px; padding: 13px 16px; border-radius: 16px; text-align: left; border-color: rgba(252, 211, 77, .35); }
+.signed-out b { display: block; font-weight: 600; color: #fcd34d; }
+.signed-out small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--dim); }
+
+/* "Working on": background tasks on the PC, a compact card above the options */
+.jobs { flex: none; margin-bottom: 10px; padding: 8px 14px 6px; border-radius: 18px; animation: rise .4s cubic-bezier(.16, 1, .3, 1) both; }
+.jobs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.jobs-head small { font-size: 11.5px; color: rgba(186, 230, 253, .42); }
+#jobs-list { max-height: 30vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.job { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; }
+.job + .job { border-top: 1px solid rgba(125, 211, 252, .1); }
+.job-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 10px var(--aqua); animation: blink 1.6s ease-in-out infinite; }
+.job.ask .job-dot { background: #fcd34d; box-shadow: 0 0 10px #f59e0b; animation: none; }
+.job .text { flex: 1; min-width: 0; }
+.job b { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.job.ask small { color: #fcd34d; }
+.jobs-hint { margin: 2px 0 4px; font-size: 11.5px; color: rgba(186, 230, 253, .42); }
+@keyframes blink { 50% { opacity: .35; } }
+
 @media (max-height: 680px) { #stage .emblem { width: min(50vw, 22vh); margin: 2vh 0 0; } .chip { margin-top: 6px; } #call-name { font-size: 21px; } .opt { min-height: 42px; } }
-@media (prefers-reduced-motion: reduce) { .glow, .grid, .ring, .pulse { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .glow, .grid, .ring, .pulse, .job-dot { animation: none !important; } }

@@ -66,6 +66,194 @@ const MANUAL_ONLY_KEY = 'disable-model-invocation';
 
 const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
+// ── Skill manifest (F1): `version`, `permissions`, `requires` in the front matter ──
+// All three are optional. A skill without `permissions` has "not declared" (empty list).
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages'];
+const PERMISSION_SET = new Set(PERMISSIONS);
+// A skill that declares one of these is shown as needing confirmation.
+const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files']);
+const PERMISSION_LABELS = {
+  read_files: 'read your files',
+  write_files: 'change or create files',
+  shell: 'run commands on this PC',
+  web: 'use the internet',
+  screen: 'see your screen',
+  memory: 'use what it remembers about you',
+  messages: 'read or send messages',
+};
+const DEFAULT_VERSION = '0.0.0';
+const PLATFORM_ALIASES = {
+  win32: 'win32', windows: 'win32', win: 'win32',
+  darwin: 'darwin', mac: 'darwin', macos: 'darwin', osx: 'darwin',
+  linux: 'linux',
+};
+const PLATFORM_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+const SEMVER = /^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/** "1", "1.2", "v1.2.3-beta" → { major, minor, patch, pre } ; anything else → null. */
+function parseVersion(text) {
+  const match = String(text == null ? '' : text).trim().match(SEMVER);
+  if (!match) return null;
+  return { major: Number(match[1]), minor: Number(match[2] || 0), patch: Number(match[3] || 0), pre: match[4] || '' };
+}
+
+function formatVersion(v) {
+  return `${v.major}.${v.minor}.${v.patch}${v.pre ? `-${v.pre}` : ''}`;
+}
+
+/** -1 / 0 / 1. A pre-release sorts before its release (1.0.0-beta < 1.0.0). */
+function compareVersions(a, b) {
+  const x = typeof a === 'string' ? parseVersion(a) : a;
+  const y = typeof b === 'string' ? parseVersion(b) : b;
+  if (!x || !y) return 0;
+  for (const key of ['major', 'minor', 'patch']) {
+    if (x[key] !== y[key]) return x[key] < y[key] ? -1 : 1;
+  }
+  if (x.pre === y.pre) return 0;
+  if (!x.pre) return 1;
+  if (!y.pre) return -1;
+  return x.pre < y.pre ? -1 : 1;
+}
+
+/**
+ * `permissions` as written (list, or "web, memory" text) → { known, unknown, invalid }.
+ * `known` is in the fixed vocabulary order, without repeats.
+ */
+function parsePermissions(raw) {
+  if (raw === undefined || raw === null || raw === '') return { known: [], unknown: [], invalid: false };
+  let items;
+  if (Array.isArray(raw)) items = raw;
+  else if (typeof raw === 'string') items = raw.split(/[,\s]+/);
+  else return { known: [], unknown: [], invalid: true };
+  const seen = new Set();
+  const unknown = [];
+  let invalid = false;
+  for (const item of items) {
+    if (typeof item !== 'string') { invalid = true; continue; }
+    const value = item.trim().toLowerCase();
+    if (!value) continue;
+    if (PERMISSION_SET.has(value)) seen.add(value);
+    else if (!unknown.includes(item.trim())) unknown.push(item.trim());
+  }
+  return { known: PERMISSIONS.filter((p) => seen.has(p)), unknown, invalid };
+}
+
+/**
+ * Pure: what a skill may do, for the app now and the engine later.
+ * Takes a skill object from `list()` / `read()` or a raw front matter object.
+ * `declared: false` means the skill did not say (old skills): the caller decides.
+ */
+function permissionsFor(skill) {
+  const source = skill && typeof skill === 'object' ? skill : {};
+  const parsed = parsePermissions(source.permissions);
+  return {
+    declared: parsed.known.length > 0,
+    permissions: parsed.known,
+    unknown: parsed.unknown,
+    needsConfirmation: parsed.known.some((p) => CONFIRM_PERMISSIONS.has(p)),
+  };
+}
+
+function platformList(raw) {
+  if (raw === undefined || raw === null || raw === '') return { platforms: [], unknown: [], invalid: false };
+  const items = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[,\s]+/) : null);
+  if (!items) return { platforms: [], unknown: [], invalid: true };
+  const platforms = [];
+  const unknown = [];
+  let invalid = false;
+  for (const item of items) {
+    if (typeof item !== 'string') { invalid = true; continue; }
+    const value = item.trim().toLowerCase();
+    if (!value) continue;
+    const mapped = PLATFORM_ALIASES[value];
+    if (mapped) { if (!platforms.includes(mapped)) platforms.push(mapped); } else unknown.push(item.trim());
+  }
+  return { platforms, unknown, invalid };
+}
+
+/**
+ * Front matter → manifest fields + problems (skill not usable) + warnings (shown, not blocking).
+ * @param {object} data       parsed front matter
+ * @param {object} env        { appVersion, platform }
+ */
+function parseManifest(data, { appVersion, platform } = {}) {
+  const front = data && typeof data === 'object' ? data : {};
+  const problems = [];
+  const warnings = [];
+
+  // version: old Jarvis builds wrote `version: 1.0`, so a bad one is a warning, not a block.
+  let version = DEFAULT_VERSION;
+  const rawVersion = front.version;
+  if (rawVersion !== undefined && rawVersion !== null && rawVersion !== '') {
+    const parsed = typeof rawVersion === 'string' || typeof rawVersion === 'number' ? parseVersion(rawVersion) : null;
+    if (parsed) version = formatVersion(parsed);
+    else warnings.push(`Its version "${clip(scalar(rawVersion) || typeof rawVersion, 40)}" is not like 1.2.0, so it counts as ${DEFAULT_VERSION}.`);
+  }
+
+  const perms = parsePermissions(front.permissions);
+  if (perms.invalid) {
+    problems.push(`Its permissions must be a list of words from: ${PERMISSIONS.join(', ')}. Fix the permissions line in SKILL.md.`);
+  }
+  if (perms.unknown.length) {
+    const names = perms.unknown.map((p) => `"${clip(p, 40)}"`).join(', ');
+    problems.push(`It asks for a permission Jarvis does not know (${names}). Allowed: ${PERMISSIONS.join(', ')}. Fix the permissions line in SKILL.md.`);
+  }
+
+  const requires = { app: '', platforms: [] };
+  const rawRequires = front.requires;
+  if (rawRequires !== undefined && rawRequires !== null) {
+    if (typeof rawRequires !== 'object' || Array.isArray(rawRequires)) {
+      problems.push('Its "requires" setting must have an app version and/or a list of platforms. Fix it in SKILL.md.');
+    } else {
+      const rawApp = rawRequires.app;
+      if (rawApp !== undefined && rawApp !== null && rawApp !== '') {
+        const text = scalar(rawApp).replace(/^>=\s*/, '');
+        const needed = parseVersion(text);
+        if (!needed) {
+          problems.push(`It needs Jarvis "${clip(scalar(rawApp), 40)}", which is not a version like 1.2.0. Fix it in SKILL.md.`);
+        } else {
+          requires.app = formatVersion(needed);
+          if (appVersion && parseVersion(appVersion) && compareVersions(appVersion, needed) < 0) {
+            problems.push(`It needs Jarvis ${requires.app} or newer (this is ${appVersion}). Update Jarvis to use it.`);
+          }
+        }
+      }
+      const plat = platformList(rawRequires.platforms !== undefined ? rawRequires.platforms : rawRequires.platform);
+      requires.platforms = plat.platforms;
+      if (plat.invalid || plat.unknown.length) {
+        const names = plat.unknown.map((p) => `"${clip(p, 30)}"`).join(', ');
+        problems.push(`Its platform list has something Jarvis does not know${names ? ` (${names})` : ''}. Use windows, macos or linux.`);
+      } else if (plat.platforms.length && platform && !plat.platforms.includes(platform)) {
+        const wanted = plat.platforms.map((p) => PLATFORM_NAMES[p]).join(', ');
+        problems.push(`It only works on ${wanted}, and this computer runs ${PLATFORM_NAMES[platform] || platform}.`);
+      }
+    }
+  }
+
+  return {
+    version,
+    permissions: perms.known,
+    permissionsDeclared: perms.known.length > 0,
+    needsConfirmation: perms.known.some((p) => CONFIRM_PERMISSIONS.has(p)),
+    requires,
+    problems,
+    warnings,
+  };
+}
+
+/** "shell" → "run commands on this PC (shell)" for the save dialog. */
+function describePermission(name) {
+  return PERMISSION_LABELS[name] ? `${PERMISSION_LABELS[name]} (${name})` : name;
+}
+
+function defaultAppVersion() {
+  try {
+    return require('../../../package.json').version || '';
+  } catch {
+    return '';
+  }
+}
+
 function clip(text, limit) {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
   return value.length <= limit ? value : `${value.slice(0, limit - 1).trimEnd()}…`;
@@ -180,6 +368,39 @@ function samePath(a, b) {
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 }
 
+/** Save-time checks for the manifest fields the editor may send. Returns an error string or ''. */
+function checkManifestInput({ version, permissions, requires } = {}) {
+  if (version !== undefined && version !== null && version !== '') {
+    if (typeof version !== 'string' || !parseVersion(version)) return 'The version must look like 1.2.0.';
+  }
+  if (permissions !== undefined && permissions !== null) {
+    const parsed = parsePermissions(permissions);
+    if (parsed.invalid) return `Permissions must be a list of: ${PERMISSIONS.join(', ')}.`;
+    if (parsed.unknown.length) return `Unknown permission: ${parsed.unknown.join(', ')}. Use: ${PERMISSIONS.join(', ')}.`;
+  }
+  if (requires !== undefined && requires !== null) {
+    if (typeof requires !== 'object' || Array.isArray(requires)) return '"Requires" must have an app version and/or platforms.';
+    const app = requires.app;
+    if (app !== undefined && app !== null && app !== '' && (typeof app !== 'string' || !parseVersion(app.replace(/^>=\s*/, '')))) {
+      return 'The minimum Jarvis version must look like 1.2.0.';
+    }
+    const plat = platformList(requires.platforms);
+    if (plat.invalid || plat.unknown.length) return 'Platforms must be windows, macos or linux.';
+  }
+  return '';
+}
+
+/** Validated `requires` → what goes into SKILL.md, or null when it says nothing. */
+function cleanRequires(requires) {
+  if (!requires || typeof requires !== 'object') return null;
+  const out = {};
+  const app = typeof requires.app === 'string' ? parseVersion(requires.app.replace(/^>=\s*/, '')) : null;
+  if (app) out.app = formatVersion(app);
+  const platforms = platformList(requires.platforms).platforms;
+  if (platforms.length) out.platforms = platforms;
+  return Object.keys(out).length ? out : null;
+}
+
 class SkillsLibrary {
   /**
    * @param {object} options
@@ -187,13 +408,17 @@ class SkillsLibrary {
    * @param {string} options.pluginDir        app ka plugin folder (Claude Code `plugins` ka raasta)
    * @param {(file: string) => Promise<void>} [options.trash]  delete = Recycle Bin (Electron shell.trashItem)
    * @param {(level: string, message: string) => void} [options.log]
+   * @param {string} [options.appVersion]  Jarvis version for `requires.app` (default: package.json)
+   * @param {string} [options.platform]    for `requires.platforms` (default: process.platform)
    */
-  constructor({ skillsDir, pluginDir, trash, log } = {}) {
+  constructor({ skillsDir, pluginDir, trash, log, appVersion, platform } = {}) {
     if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: function chahiye');
     this._skillsDir = skillsDir;
     this.pluginDir = pluginDir;
     this._trash = trash || null;
     this._log = log || (() => {});
+    this.appVersion = typeof appVersion === 'string' ? appVersion : defaultAppVersion();
+    this.platform = platform || process.platform;
   }
 
   skillsDir() {
@@ -278,6 +503,8 @@ class SkillsLibrary {
     if (data[MANUAL_ONLY_KEY] === true) {
       problems.push('It is set to manual only, so the assistant never picks it. Open it and save to turn that off.');
     }
+    const manifest = parseManifest(data, { appVersion: this.appVersion, platform: this.platform });
+    problems.push(...manifest.problems);
     const enabled = this._enabled(folderPath);
     return {
       name: folder,
@@ -286,6 +513,13 @@ class SkillsLibrary {
       enabled,
       usable: enabled && problems.length === 0,
       problems,
+      // Manifest (F1). permissions [] = not declared.
+      version: manifest.version,
+      permissions: manifest.permissions,
+      permissionsDeclared: manifest.permissionsDeclared,
+      needsConfirmation: manifest.needsConfirmation,
+      requires: manifest.requires,
+      warnings: manifest.warnings,
       // Purane renderer code ke liye (folderName = skill ka naam).
       folderName: folder,
       filePath: file,
@@ -422,7 +656,7 @@ class SkillsLibrary {
    * badla to folder bhi). User ki doosri frontmatter keys (license, metadata …) jaisi thin.
    * @returns {{ok: true, skill: object} | {ok: false, error: string}}
    */
-  save({ name, description, whenToUse, body, originalName } = {}) {
+  save({ name, description, whenToUse, body, originalName, version, permissions, requires } = {}) {
     const slug = slugify(name);
     if (!isValidName(slug)) return { ok: false, error: 'Give the skill a name with letters or numbers, like weekly-report.' };
     const desc = String(description || '').trim();
@@ -433,6 +667,8 @@ class SkillsLibrary {
     const text = String(body || '');
     if (!text.trim()) return { ok: false, error: 'Add instructions: the steps the assistant should follow.' };
     if (text.length > MAX_BODY_CHARS) return { ok: false, error: 'The instructions are too long. Move reference material into separate files in the skill folder.' };
+    const manifestError = checkManifestInput({ version, permissions, requires });
+    if (manifestError) return { ok: false, error: manifestError };
 
     const root = this.skillsDir();
     const target = path.join(root, slug);
@@ -460,6 +696,19 @@ class SkillsLibrary {
     // Skills card mein save = Jarvis mein chalne wali skill: pehre se bahar wali settings hat jati hain.
     for (const [key] of BLOCKED_KEYS) delete extra[key];
     delete extra[MANUAL_ONLY_KEY];
+    // Manifest fields: only touched when the caller sends them (undefined = keep what the file has).
+    if (version !== undefined) {
+      const parsed = version === null || version === '' ? null : parseVersion(version);
+      if (parsed) extra.version = formatVersion(parsed); else delete extra.version;
+    }
+    if (permissions !== undefined) {
+      const list = parsePermissions(permissions).known;
+      if (list.length) extra.permissions = list; else delete extra.permissions;
+    }
+    if (requires !== undefined) {
+      const clean = cleanRequires(requires);
+      if (clean) extra.requires = clean; else delete extra.requires;
+    }
     writeAtomic(file, renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: text }));
     return { ok: true, skill: this._load(root, slug) };
   }
@@ -503,7 +752,10 @@ class SkillsLibrary {
       .update(usable.map((skill) => `${skill.name}:${skill.modifiedAt}:${skill.size}`).join('|'))
       .digest('hex')
       .slice(0, 16);
-    return { plugin, dir: this.skillsDir(), names: usable.map((skill) => skill.name), version };
+    // `permissions`: declared permissions per usable skill (extra key; the engine may ignore it).
+    const permissions = {};
+    for (const skill of usable) permissions[skill.name] = skill.permissions;
+    return { plugin, dir: this.skillsDir(), names: usable.map((skill) => skill.name), version, permissions };
   }
 
   /**
@@ -557,4 +809,16 @@ module.exports = {
   MAX_DESCRIPTION_CHARS,
   MAX_WHEN_CHARS,
   MAX_NAME_CHARS,
+  // Manifest (F1)
+  PERMISSIONS,
+  CONFIRM_PERMISSIONS,
+  DEFAULT_VERSION,
+  permissionsFor,
+  parsePermissions,
+  parseManifest,
+  parseVersion,
+  compareVersions,
+  checkManifestInput,
+  cleanRequires,
+  describePermission,
 };

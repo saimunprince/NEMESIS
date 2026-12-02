@@ -126,7 +126,7 @@ class MemoryService extends EventEmitter {
       return { ok: true };
     } catch (err) {
       const driver = getDriverError();
-      this.reason = driver ? 'driver' : 'open_failed';
+      this.reason = err && err.code === 'MEMORY_SCHEMA_TOO_NEW' ? 'too_new' : (driver ? 'driver' : 'open_failed');
       this.log('error', `[Memory] shuru nahi ho saka (${this.reason}): ${err.message}`);
       return OFF(this.reason);
     }
@@ -309,6 +309,9 @@ class MemoryService extends EventEmitter {
       sensitivity: input.sensitivity,
       status: 'active',
       triggers: input.triggers || (input.pin && about ? [about] : []),
+      // Ikhtiyari "kis baare mein" chaabi: usi chaabi par nayi baat purani ko mansookh karti hai.
+      subjectKey: input.subject || null,
+      sourceRef: input.sourceRef || (source !== 'user' ? `remember:${source}` : null),
       evidence,
       entities: about ? [{ name: about, type: 'person' }] : [],
       sourceSession: key,
@@ -719,6 +722,23 @@ class MemoryService extends EventEmitter {
     } catch (err) {
       return { ok: false, reason: err.message };
     }
+  }
+
+  /**
+   * `exportTo` ki file wapas lana (merge, duplicate skip, kuch nahi mit-ta).
+   * @returns {{ ok: boolean, reason?: string, added?: number, skipped?: number }}
+   */
+  importFrom(file) {
+    if (!this.ensure()) return OFF(this.reason);
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (err) {
+      return { ok: false, reason: 'bad_file', error: String(err.message).slice(0, 200) };
+    }
+    const out = this.store.importAll(data, { actor: 'user' });
+    if (out.ok && (out.added || out.intentionsAdded)) this._changed('memories');
+    return { ...out, file };
   }
 
   async backup() {

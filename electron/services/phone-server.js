@@ -18,21 +18,49 @@ const https = require('https');
 // The first free one is used; phones open whatever address the QR code shows.
 const PORTS = [47899, 47909, 47919, 47929];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png' };
-const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png']);
+// sw.js: the notification worker ("Hear from Jarvis"); without it the page's push setup fails here.
+const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js']);
 
-/** This PC's addresses on the local network (IPv4, not loopback). */
-function lanAddresses() {
+/** This PC's addresses on the local network (IPv4, not loopback). `interfaces` is for tests. */
+function lanAddresses(interfaces = os.networkInterfaces()) {
   const found = [];
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const item of list || []) if (item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.')) found.push(item.address);
+  for (const list of Object.values(interfaces || {})) {
+    for (const item of list || []) {
+      const v4 = item && (item.family === 'IPv4' || item.family === 4);
+      if (v4 && !item.internal && typeof item.address === 'string' && !item.address.startsWith('169.254.')) found.push(item.address);
+    }
   }
   return found;
 }
 
-function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
+/** A home / office network address: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16. */
+function isPrivateIPv4(address) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(address || ''));
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number);
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/**
+ * The one address the page is served on: the first private LAN address, in the same order the
+ * QR code has always used (lanAddresses()[0]). A public address, a VPN's 100.x range, or nothing
+ * at all gives null, and the page is not served.
+ */
+function pickBindAddress(interfaces = os.networkInterfaces()) {
+  return lanAddresses(interfaces).find(isPrivateIPv4) || null;
+}
+
+const NO_LAN_ERROR = 'This PC is not on a home or office Wi-Fi network (no private network address), so the phone page is not served.';
+
+function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getInterfaces = () => os.networkInterfaces() }) {
   let server = null;
   let port = 0;
+  let host = '';
   let starting = null;
+  let lastError = '';
+  const sockets = new Set();
+  let generation = 0; // bumped by stop(), so a start still in flight does not come back to life
 
   async function certificate(addresses) {
     try {
@@ -68,28 +96,57 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
     });
   }
 
+  /** Closes the server and every open connection (a phone keeps one alive otherwise). */
+  function stop() {
+    generation += 1;
+    const closing = server;
+    server = null;
+    port = 0;
+    host = '';
+    try { closing?.close(); } catch { /* closed */ }
+    try { closing?.closeAllConnections?.(); } catch { /* none */ }
+    for (const socket of sockets) { try { socket.destroy(); } catch { /* gone */ } }
+    sockets.clear();
+  }
+
+  /**
+   * Serves the page on this PC's private LAN address only (never every network the PC is on).
+   * @returns {Promise<{ok: true, url: string} | {ok: false, error: string}>}
+   */
   async function start() {
-    if (server) return true;
+    const address = pickBindAddress(getInterfaces());
+    if (server && address === host) return { ok: true, url: `https://${host}:${port}` };
+    // The network changed (another Wi-Fi, or none): the old address is not this PC's any more.
+    if (server) stop();
     if (starting) return starting;
+    if (!address) {
+      lastError = NO_LAN_ERROR;
+      log.warn(`[Phone] ${NO_LAN_ERROR}`);
+      return { ok: false, error: NO_LAN_ERROR };
+    }
+    const mine = generation;
     starting = (async () => {
-      const addresses = lanAddresses();
-      if (!addresses.length) return false;
-      const { cert, key } = await certificate(addresses);
+      const { cert, key } = await certificate([address]);
       return new Promise((resolve) => {
         const created = https.createServer({ cert, key }, handler);
+        created.on('connection', (socket) => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
         const left = [...PORTS];
         created.on('error', (err) => {
-          if ((err?.code === 'EADDRINUSE' || err?.code === 'EACCES') && left.length) return created.listen(left.shift(), '0.0.0.0');
+          if ((err?.code === 'EADDRINUSE' || err?.code === 'EACCES') && left.length) return created.listen(left.shift(), address);
+          lastError = `The phone page could not start: ${err?.message || err}`;
           log.warn('[Phone] page server could not start:', err?.message || err);
-          resolve(false);
+          resolve({ ok: false, error: lastError });
         });
         created.on('listening', () => {
+          if (mine !== generation) { created.close(); return resolve({ ok: false, error: 'The phone page was stopped.' }); }
           server = created;
           port = created.address().port;
-          log.log(`[Phone] page for phones on this Wi-Fi: ${addresses.map((ip) => `https://${ip}:${port}`).join(', ')}`);
-          resolve(true);
+          host = address;
+          lastError = '';
+          log.log(`[Phone] page for phones on this Wi-Fi: https://${host}:${port}`);
+          resolve({ ok: true, url: `https://${host}:${port}` });
         });
-        created.listen(left.shift(), '0.0.0.0');
+        created.listen(left.shift(), address);
       });
     })().finally(() => { starting = null; });
     return starting;
@@ -97,9 +154,10 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console }) {
 
   return {
     start,
-    stop() { try { server?.close(); } catch { /* closed */ } server = null; },
-    urls: () => (server ? lanAddresses().map((ip) => `https://${ip}:${port}`) : []),
+    stop,
+    urls: () => (server ? [`https://${host}:${port}`] : []),
+    error: () => lastError,
   };
 }
 
-module.exports = { createPhoneServer, lanAddresses };
+module.exports = { createPhoneServer, lanAddresses, isPrivateIPv4, pickBindAddress, NO_LAN_ERROR };

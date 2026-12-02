@@ -17,6 +17,49 @@ const { WebSocketServer } = require('ws');
 
 const b64url = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns']);
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_PATTERN = 1000;
+
+/**
+ * PostgREST `like` / `ilike`: `*` and `%` match any run of characters, everything else is literal.
+ * No RegExp (security review E-27: `.*` chains backtrack polynomially). The pattern is split at
+ * the wildcards and the pieces are found left to right with indexOf, which is correct for
+ * star-only globs and never backtracks.
+ */
+function wildcardMatch(pattern, text, ignoreCase = false) {
+  let p = String(pattern);
+  let t = String(text);
+  if (p.length > MAX_PATTERN) return false;
+  if (ignoreCase) { p = p.toLowerCase(); t = t.toLowerCase(); }
+  const parts = p.split(/[*%]/);
+  if (parts.length === 1) return p === t;
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  if (first.length + last.length > t.length) return false;
+  if (!t.startsWith(first) || !t.endsWith(last)) return false;
+  let pos = first.length;
+  const end = t.length - last.length;
+  for (let i = 1; i < parts.length - 1; i++) {
+    const piece = parts[i];
+    if (!piece) continue;
+    const at = t.indexOf(piece, pos);
+    if (at < 0 || at + piece.length > end) return false;
+    pos = at + piece.length;
+  }
+  return true;
+}
+
+/** A copy of a request body without `__proto__` / `constructor` / `prototype` keys, at any depth. */
+function stripUnsafeKeys(value, depth = 0) {
+  if (Array.isArray(value)) return value.map((v) => stripUnsafeKeys(v, depth + 1));
+  if (!value || typeof value !== 'object' || depth > 32) return value;
+  const out = {};
+  for (const k of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(k)) continue;
+    out[k] = stripUnsafeKeys(value[k], depth + 1);
+  }
+  return out;
+}
 
 function createLocalData({ userDataDir, log = console }) {
   const file = path.join(userDataDir, 'local-data.json');
@@ -41,7 +84,10 @@ function createLocalData({ userDataDir, log = console }) {
     } catch (err) { log.warn('[LocalData] save failed:', err?.message || err); }
   };
   const save = () => { if (!saveTimer) saveTimer = setTimeout(flush, 150); };
-  const table = (name) => (db.tables[name] || (db.tables[name] = []));
+  const table = (name) => {
+    if (!Object.prototype.hasOwnProperty.call(db.tables, name) || !Array.isArray(db.tables[name])) db.tables[name] = [];
+    return db.tables[name];
+  };
 
   const coerce = (raw) => (raw === 'null' ? null : raw === 'true' ? true : raw === 'false' ? false : raw);
   const cmp = (a, b) => {
@@ -72,16 +118,14 @@ function createLocalData({ userDataDir, log = console }) {
       case 'gte': ok = value !== null && cmp(value, raw) >= 0; break;
       case 'lt': ok = value !== null && cmp(value, raw) < 0; break;
       case 'lte': ok = value !== null && cmp(value, raw) <= 0; break;
-      case 'like': case 'ilike': {
-        const re = new RegExp(`^${raw.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/%/g, '.*')}$`, op === 'ilike' ? 'i' : '');
-        ok = value !== null && re.test(String(value)); break;
-      }
+      case 'like': case 'ilike':
+        ok = value !== null && wildcardMatch(raw, String(value), op === 'ilike'); break;
       default: ok = true;
     }
     return negate ? !ok : ok;
   }
   const matcher = (query) => {
-    const filters = [...query.entries()].filter(([k]) => !RESERVED.has(k));
+    const filters = [...query.entries()].filter(([k]) => !RESERVED.has(k) && !UNSAFE_KEYS.has(k));
     return (row) => filters.every(([col, expr]) => test(row, col, expr));
   };
   function shape(rows, query) {
@@ -132,13 +176,15 @@ function createLocalData({ userDataDir, log = console }) {
     return send(res, status, rows, { 'Content-Range': rows.length ? `0-${rows.length - 1}/*` : '*/*' });
   }
 
-  function handle(req, res, body) {
+  function handle(req, res, rawBody) {
     const url = new URL(req.url, 'http://127.0.0.1');
+    const body = stripUnsafeKeys(rawBody);
     if (req.method === 'OPTIONS') return send(res, 204);
     if (req.headers.apikey !== apiKey) return send(res, 401, { message: 'Invalid API key' });
     const m = /^\/rest\/v1\/([A-Za-z0-9_]+)$/.exec(url.pathname);
     if (!m) return send(res, 404, { code: 'PGRST100', message: 'Not available in the local store' });
     const name = m[1];
+    if (UNSAFE_KEYS.has(name)) return send(res, 404, { code: 'PGRST100', message: 'Not available in the local store' });
     const rows = table(name);
     const match = matcher(url.searchParams);
     const prefer = String(req.headers.prefer || '');
@@ -234,8 +280,8 @@ function createLocalData({ userDataDir, log = console }) {
     },
     userId: () => db.userId,
     /** A copy of one table's rows (used once, to carry them into the account on first sign-in). */
-    rows: (name) => (db.tables[name] || []).map((row) => ({ ...row })),
+    rows: (name) => (Object.prototype.hasOwnProperty.call(db.tables, name) && Array.isArray(db.tables[name]) ? db.tables[name] : []).map((row) => ({ ...row })),
   };
 }
 
-module.exports = { createLocalData };
+module.exports = { createLocalData, wildcardMatch, stripUnsafeKeys };

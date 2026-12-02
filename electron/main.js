@@ -29,6 +29,45 @@ const {
   powerMonitor, clipboard, nativeImage,
 } = require('electron');
 
+const { isAppUrl } = require('./services/url-guard');
+const { createSecurityLog } = require('./services/security-log');
+let securityLog = null; // security.log (B7), created once LOG_DIR is known
+
+// ─── IPC sender gate ─────────────────────────────────────────────────────────
+// Every IPC handler in the app (here and in every module) is registered through ipcMain, so both
+// registration methods are wrapped once, before anything registers: a message is served only when
+// it comes from the top frame of one of the app's own pages (exact origin of the local page
+// server, see url-guard.js). A foreign page that somehow ends up in a window gets nothing.
+{
+  const trusted = (event) => {
+    try {
+      const frame = event?.senderFrame;
+      if (!frame || (frame.parent && frame.parent !== null)) return false;
+      return isAppUrl(frame.url, serverUrl);
+    } catch { return false; }
+  };
+  const warned = new Set();
+  const refuse = (channel, event) => {
+    let from = '';
+    try { from = String(event?.senderFrame?.url || '').split(/[?#]/)[0].slice(0, 120); } catch { /* gone */ }
+    if (!warned.has(channel)) {
+      warned.add(channel);
+      console.warn(`[IPC] refused '${channel}' from an untrusted page: ${from || 'unknown'}`);
+    }
+    securityLog?.record('ipc_refused', { channel, from: from || 'unknown' });
+  };
+  const handleRaw = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, listener) => handleRaw(channel, (event, ...args) => {
+    if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
+    return listener(event, ...args);
+  });
+  const onRaw = ipcMain.on.bind(ipcMain);
+  ipcMain.on = (channel, listener) => onRaw(channel, (event, ...args) => {
+    if (!trusted(event)) { refuse(channel, event); try { event.returnValue = null; } catch { /* async */ } return undefined; }
+    return listener(event, ...args);
+  });
+}
+
 // ─── identity, paths, flags ───────────────────────────────────────────────────
 
 const APP_NAME = 'Jarvis';
@@ -66,6 +105,7 @@ protocol.registerSchemesAsPrivileged([
 
 const USER_DATA = app.getPath('userData');
 const LOG_DIR = path.join(USER_DATA, 'logs');
+securityLog = createSecurityLog({ dir: LOG_DIR });
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
 
@@ -76,10 +116,8 @@ function setupFileLogging() {
   const rotate = () => {
     try { if (fs.statSync(file).size > MAX) fs.renameSync(file, path.join(LOG_DIR, 'axe-main.old.log')); } catch { /* none yet */ }
   };
-  const redact = (s) => String(s)
-    .replace(/AIza[\w-]{10,}/g, '<key>')
-    .replace(/sk-(?:ant-|or-v1-|proj-)?[\w-]{12,}/g, '<key>')
-    .replace(/Bearer\s+[\w.\-=]{12,}/g, 'Bearer <token>');
+  // Keys and tokens never reach the log file (log-redact.js: Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
+  const { redact } = require('./services/log-redact');
   const fmt = (a) => a.map((v) => (typeof v === 'string' ? v : v instanceof Error ? (v.stack || v.message) : safeJson(v))).join(' ');
   const wrap = (level, orig) => (...args) => {
     const line = `${new Date().toISOString()} [${level}] ${redact(fmt(args))}\n`;
@@ -120,10 +158,14 @@ const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
 const { createPhoneServer } = require('./services/phone-server');
 const { createApiBridge } = require('./services/api-bridge');
+const BRIDGE_TOKEN = require('crypto').randomBytes(24).toString('hex');
 const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
 const { createBilling } = require('./services/billing');
 const { createPhonePush } = require('./services/phone-push');
+const { isInside } = require('./services/path-guard');
+const { createReminderWatch } = require('./services/reminder-watch');
+const { readReminders: readVoiceReminders } = require('./services/voice-reminders');
 const { shouldBlockFrameNavigation } = require('./services/frame-guard');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
@@ -146,6 +188,8 @@ const { DesktopPresence } = require('./services/desktop-presence');
 const { GestureControl } = require('./services/gesture-control');
 const { PushToTalk } = require('./services/push-to-talk');
 const { getSkillsLibrary } = require('./main/ipc/skills-handlers');
+const { createNotifyCenter } = require('./services/notify-center');
+const { createHardwareMonitor } = require('./services/hardware-monitor');
 
 const paths = createPaths(app);
 const settingsFile = (name) => path.join(USER_DATA, name);
@@ -179,6 +223,7 @@ const services = {
   chatStore: null, mediaBrowser: null, launchAtLogin: null,
   computer: null, overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
+  notifyCenter: null, hardwareMonitor: null,
 };
 const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '' };
 
@@ -274,12 +319,9 @@ function baseWebPreferences(extraArgs = []) {
 function appUrl(query = '', hash = '') {
   return `${serverUrl}/index.html${query}${hash}`;
 }
+// Exact origin of the local page server (url-guard.js); a prefix test let "http://127.0.0.1:port@evil.com" through.
 function isLocalAppUrl(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true;
-    return serverUrl ? url.startsWith(serverUrl) : (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
-  } catch { return false; }
+  return isAppUrl(url, serverUrl);
 }
 const isPlaceholderTarget = (u) => /(^|.)jarvis.local$/i.test(u.hostname) || /@jarvis.local/i.test(u.pathname);
 function openOutside(url) {
@@ -503,7 +545,7 @@ function registerMediaProtocol() {
       const u = new URL(request.url);
       const rel = decodeURIComponent((u.host === 'videos' ? '' : u.host) + u.pathname).replace(/^\/+/, '');
       const file = path.join(MEDIA_DIR, rel);
-      if (!file.startsWith(MEDIA_DIR) || !fs.existsSync(file)) return new Response('not found', { status: 404 });
+      if (!isInside(MEDIA_DIR, file) || !fs.existsSync(file)) return new Response('not found', { status: 404 });
       return net.fetch(pathToFileURL(file).toString());
     } catch (err) {
       return new Response(String(err?.message || err), { status: 500 });
@@ -515,16 +557,24 @@ function registerMediaProtocol() {
 
 function setupSession() {
   const ses = session.defaultSession;
+  // E-03: scripts only from the app itself (no remote script, no eval). 'unsafe-inline' has to
+  // stay: Visual Hub pages are model-written HTML in a sandboxed srcdoc iframe, which inherits
+  // this policy, and they carry their own inline <script>. 'wasm-unsafe-eval' is for MediaPipe
+  // and onnxruntime (Face Lock, gestures). connect-src stays open: the user can point the app at
+  // any provider or a LAN Ollama.
   const csp = [
-    "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:",
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+    "worker-src 'self' blob:",
     "connect-src * ws: wss: data: blob:",
     'media-src * data: blob:',
-    'frame-src *',
     'img-src * data: blob:',
-    "script-src * 'unsafe-inline' 'unsafe-eval' blob:",
-    "style-src * 'unsafe-inline'",
-    'font-src * data:',
-    "worker-src * blob:",
+    "style-src 'self' 'unsafe-inline' https:",
+    "font-src 'self' data: https:",
+    "frame-src 'self' https: http: blob: data:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
   ].join('; ');
   ses.webRequest.onHeadersReceived((details, callback) => {
     try {
@@ -552,9 +602,17 @@ function setupSession() {
   if (SMOKE || IS_DEV) {
     ses.webRequest.onErrorOccurred((details) => console.warn('[Main][net] error', details.error, details.url.slice(0, 120)));
   }
-  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*'] }, (details, callback) => {
+  // One listener per session: Vertex auth for the Gemini sockets, and the bridge token for the
+  // page's own forms. The forms reach the bridge through the jarvis.local redirect, which makes the
+  // browser drop Referer and send "Origin: null"; the token (added here, by main, only to requests
+  // made inside the app) is how the bridge knows the call is ours (E-16).
+  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'http://127.0.0.1/__api/*'] }, (details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
-    if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
+    if (details.url.startsWith('wss:')) {
+      if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
+    } else if (serverUrl && details.url.startsWith(`${serverUrl}/__api/`)) {
+      requestHeaders['X-Jarvis-Bridge'] = BRIDGE_TOKEN;
+    }
     callback({ requestHeaders });
   });
   const own = (wc) => { try { return isLocalAppUrl(wc?.getURL?.() || ''); } catch { return false; } };
@@ -569,7 +627,11 @@ function setupSession() {
 app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
   contents.on('will-navigate', (event, url) => {
-    if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); openOutside(url); }
+    if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); securityLog?.record('nav_blocked', { how: 'navigate', url: String(url || '').split('?')[0] }); openOutside(url); }
+  });
+  // A server redirect must not carry an app window (and its preload) to another site either.
+  contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame && !isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked redirect to', String(url).split('?')[0]); securityLog?.record('nav_blocked', { how: 'redirect', url: String(url || '').split('?')[0] }); }
   });
   // A Visual Hub page (sandboxed) may not send itself, or a frame inside it, to another site.
   contents.on('will-frame-navigate', (event) => {
@@ -631,6 +693,44 @@ function startWakeWord() {
     const delay = Math.min(60000, 2000 * 2 ** Math.min(wake.restarts++, 5));
     console.warn(`[WakeWord] exited (${code}); restart in ${delay}ms`);
     wake.timer = setTimeout(startWakeWord, delay);
+  });
+}
+
+// ─── Clipboard quick actions (W10) ───────────────────────────────────────────
+
+function registerClipboardActions() {
+  const clipActions = require('./services/clipboard-actions');
+  const windowVisible = () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+  const watcher = clipActions.createWatcher({
+    readText: () => clipboard.readText(),
+    isActive: () => windowVisible() && !services.faceLock?.isLocked?.(),
+    onText: (text) => { try { if (windowVisible()) mainWindow.webContents.send('clipboard-actions:offer', { text }); } catch { /* window gone */ } },
+  });
+  const apply = (enabled) => (enabled ? watcher.start() : watcher.stop());
+  apply(clipActions.readSettings(USER_DATA).enabled);
+
+  handle('clipboard-actions:get', () => ({ ...clipActions.readSettings(USER_DATA), actions: clipActions.ACTIONS }));
+  handle('clipboard-actions:set', (arg) => {
+    const raw = typeof arg === 'object' && arg !== null ? arg.enabled : arg;
+    if (typeof raw !== 'boolean') return { success: false, error: 'enabled must be true or false' };
+    const saved = clipActions.writeSettings(USER_DATA, { enabled: raw });
+    apply(saved.enabled);
+    return { success: true, ...saved };
+  });
+  handle('clipboard-actions:run', async (arg) => {
+    if (!clipActions.readSettings(USER_DATA).enabled) return { ok: false, code: 'off', message: 'Clipboard quick actions are turned off.' };
+    // Only the action name and outcome are logged: never the text, never a key.
+    const result = await clipActions.runAction({ action: arg?.action, text: arg?.text, keys });
+    console.log(`[ClipboardActions] ${String(arg?.action).slice(0, 12)} → ${result.ok ? `ok via ${result.via}` : result.code}`);
+    return result;
+  });
+  // The panel's Copy button: Jarvis's own answer must not be offered back as new clipboard text.
+  handle('clipboard-actions:copy', (arg) => {
+    const text = typeof arg === 'object' && arg !== null ? arg.text : arg;
+    if (typeof text !== 'string' || !text || text.length > 50000) return { success: false };
+    watcher.markHandled(text);
+    clipboard.writeText(text);
+    return OK;
   });
 }
 
@@ -802,6 +902,14 @@ function registerMainHandlers() {
   handle('cloud-account:status', () => services.account.status());
   // Where the phone opens Jarvis: the hosted page when one is set, and this PC's own page for
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
+  handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
+  handle('phone:revoke', (_e, id) => services.phonePush?.revoke(typeof id === 'string' ? id : '') ?? { ok: false, code: 'signed_out' });
+  handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
+  handle('sidecars:status', () => ({
+    ok: true,
+    sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
+  }));
+  handle('security:recent', (_e, n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
   handle('phone-link:info', async () => {
     const state = services.account.status();
     if (!state.signedIn) return { signedIn: false, urls: [], qr: '' };
@@ -826,7 +934,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); return afterAccountChange(await services.account.signOut()); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } return afterAccountChange(await services.account.signOut()); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -875,6 +983,11 @@ function registerMainHandlers() {
     return { success: true, mode, changed: true };
   });
 
+  // Clipboard quick actions (W10), opt-in: see services/clipboard-actions.js for the rules
+  // (polls only while the main window is visible, never stores clipboard text, sends it to
+  // the user's own model only when they click an action).
+  registerClipboardActions();
+
   // MCP (not in this build) and the legacy dashboard call
   const MCP = { success: false, error: 'MCP_UNAVAILABLE', message: 'MCP connectors are not available in this build.' };
   handle('mcp-list', () => ({ ...MCP, servers: [] }));
@@ -917,9 +1030,11 @@ function buildServices() {
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
   services.phonePush = createPhonePush({ account: services.account, log: console });
+  // Running / needs-input background tasks shown on the phone (Supabase broadcast, batched).
+  services.phoneTasks = require('./services/phone-push').createPhoneTaskFeed({ send: (list) => services.phonePush.broadcastTasks(list) });
   // The phone page needs the account's push key to turn notifications on: make it early.
   setTimeout(() => { services.phonePush.prepare().catch(() => {}); }, 8000);
-  services.apiBridge = createApiBridge({ billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
+  services.apiBridge = createApiBridge({ bridgeToken: BRIDGE_TOKEN, billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),
@@ -972,6 +1087,8 @@ function buildServices() {
 
   services.voiceBeta = new VoiceBetaManager({
     userDataDir,
+    onSecurity: (kind, fields) => securityLog?.record(kind, fields),
+    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
     isAllowed: () => true,
@@ -1001,6 +1118,9 @@ function buildServices() {
   services.ptt.registerIpc();
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
 
+  // Reminders the voice brain set: shown here when they come due and no voice conversation is live.
+  startReminderWatch(userDataDir);
+
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
@@ -1008,6 +1128,71 @@ function buildServices() {
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
+
+  buildNotifyServices(userDataDir);
+}
+
+/** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
+function buildNotifyServices(userDataDir) {
+  try {
+    const { Notification } = require('electron');
+    services.notifyCenter = createNotifyCenter({
+      userDataDir,
+      showNotification: ({ title, body }) => {
+        if (Notification.isSupported && !Notification.isSupported()) return;
+        new Notification({ title: title || APP_NAME, body: body || '' }).show();
+      },
+      sendToPhone: (text) => services.phonePush?.send(text),
+      now: () => Date.now(),
+      log: console,
+    });
+    services.notifyCenter.start();
+  } catch (err) {
+    console.warn('[Notify] could not start:', err?.message || err);
+    return;
+  }
+
+  handle('notify:get-settings', () => services.notifyCenter.getSettings());
+  handle('notify:set-settings', (partial) => services.notifyCenter.setSettings(partial));
+
+  try {
+    services.hardwareMonitor = createHardwareMonitor({
+      si: () => require('systeminformation'),
+      notify: (alert) => services.notifyCenter.notify(alert),
+      isEnabled: () => services.notifyCenter.getSettings().hardwareAlerts,
+      intervalMs: 60000,
+      log: console,
+    });
+    services.hardwareMonitor.start();
+  } catch (err) {
+    console.warn('[Hardware] could not start:', err?.message || err);
+  }
+}
+
+// A due reminder → the notification centre when there is one, else a desktop notification + phone push.
+async function notifyReminder({ key, title, body, priority, phone }) {
+  if (typeof services.notifyCenter?.notify === 'function') {
+    return services.notifyCenter.notify({ key, title, body, priority, phone });
+  }
+  const { Notification } = require('electron');
+  if (Notification.isSupported()) new Notification({ title, body, urgency: 'critical' }).show();
+  if (phone && services.phonePush) services.phonePush.send(body, { title }).catch(() => {});
+  return { ok: true };
+}
+
+function startReminderWatch(userDataDir) {
+  try {
+    services.reminderWatch = createReminderWatch({
+      readReminders: () => readVoiceReminders(),
+      isSessionLive: () => (services.voiceBeta?.conversationLive ? services.voiceBeta.conversationLive() : false),
+      notify: notifyReminder,
+      stateFile: path.join(userDataDir, 'reminder-watch.json'),
+      log: console,
+    });
+    services.reminderWatch.start();
+  } catch (err) {
+    console.warn('[ReminderWatch] could not start:', err?.message || err);
+  }
 }
 
 function attachWindowToServices(win) {
@@ -1028,6 +1213,11 @@ function afterFirstPaint() {
 async function shutdownServices() {
   const steps = [
     ['wake', () => stopWakeWord()],
+    ['hardwareMonitor', () => services.hardwareMonitor?.stop()],
+    ['notifyCenter', () => services.notifyCenter?.stop()],
+    ['phone', () => services.phone?.stop()],
+    ['phoneTasks', () => services.phoneTasks?.stop()],
+    ['reminderWatch', () => services.reminderWatch?.stop()],
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
     ['computer', () => services.computer?.shutdown()],
     ['awareness', () => services.awareness?.stop()],

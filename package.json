@@ -17,7 +17,9 @@
     "ipc:check": "node tools/check-ipc.js",
     "engines:setup": "node tools/setup-runtimes.js",
     "dist": "node tools/patch-bundle.js --apply && node tools/prepare-dist.js && electron-builder --win nsis --config electron-builder.yml",
-    "bundle:patch": "node tools/patch-bundle.js --apply"
+    "bundle:patch": "node tools/patch-bundle.js --apply",
+    "test": "node --test tests/node/",
+    "test:py": "C:\\ai-agent\\NEMESIS\\voice-runtime\\venv\\Scripts\\python.exe -m unittest discover -s jarvis-voice/tests -t jarvis-voice"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

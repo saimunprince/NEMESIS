@@ -39,7 +39,7 @@
 const { queryTokens, skeleton, foldText } = require('./normalize');
 const { synonymsOf } = require('./lexicon');
 const { SEARCH, TURN_FLAGS } = require('./config');
-const { scopesFor, parseJson } = require('./store');
+const { scopesFor, parseJson, isTentative } = require('./store');
 const { whenText, DAY } = require('./timefmt');
 
 /**
@@ -449,7 +449,8 @@ class MemorySearch {
         kind: 'memory', id: Number(m.id), uid: m.uid, type: m.type,
         text: m.text_original, textEn: m.text_en,
         when, whenText: whenText(when, now),
-        origin: m.origin, status: m.status, pinned: !!m.pinned, sensitive: m.sensitivity === 'sensitive',
+        origin: m.origin, source: m.source || 'legacy', tentative: isTentative(m),
+        status: m.status, pinned: !!m.pinned, sensitive: m.sensitivity === 'sensitive',
         confidence: m.confidence, quote: ev ? ev.quote : '', turnId: ev ? ev.turn_id : null,
         past: m.status === 'superseded',
         _fold: m.fold, _skel: m.skel,

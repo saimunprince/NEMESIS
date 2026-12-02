@@ -290,6 +290,9 @@ class MemoryDigest {
           mentionedAt: turn.ts,
           triggers: explicit && Array.isArray(item.triggers) ? item.triggers.slice(0, 3) : [],
           evidence: [{ turnId: turn.id, quote: oneLine(item.quote) }],
+          // Provenance: source origin se banta hai ('stated' -> user_said, warna inferred).
+          sourceRef: `turn:${turn.id}`,
+          subjectKey: typeof item.subject === 'string' ? item.subject : null,
           entities: Array.isArray(item.entities) ? item.entities.slice(0, 6) : [],
           salience: {
             explicit: explicit ? 1 : 0,

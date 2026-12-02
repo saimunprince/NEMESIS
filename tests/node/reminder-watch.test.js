@@ -1,0 +1,169 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createReminderWatch } = require('../../electron/services/reminder-watch');
+
+const MIN = 60 * 1000;
+const at = (y, mo, d, h, mi, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();
+
+function setup(t, { items = [], live = false, start = at(2026, 12, 2, 13, 0), graceMs = 0, seedState = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reminder-watch-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stateFile = path.join(dir, 'sub', 'reminder-watch.json');
+  if (seedState) {
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    fs.writeFileSync(stateFile, JSON.stringify({ version: 1, baseline: 0, fired: {} }));
+  }
+  const ctx = { clock: start, live, items, sent: [], stateFile };
+  ctx.make = () => createReminderWatch({
+    readReminders: async () => ({ ok: true, items: ctx.items }),
+    isSessionLive: async () => ctx.live,
+    notify: async (n) => { ctx.sent.push(n); },
+    stateFile,
+    now: () => ctx.clock,
+    log: { log() {}, warn() {} },
+    graceMs,
+  });
+  ctx.watch = ctx.make();
+  return ctx;
+}
+
+const oneShot = (id, cronExpr, createdAt, prompt = 'Call the bank') => ({ id, cron: cronExpr, prompt, recurring: false, createdAt });
+
+test('a due one-shot reminder notifies exactly once', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  ctx.clock = at(2026, 12, 2, 14, 29);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0, 'not due yet');
+  ctx.clock = at(2026, 12, 2, 14, 30, 10);
+  await ctx.watch.tick();
+  await ctx.watch.tick();
+  ctx.clock += 5 * MIN;
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 1);
+  assert.deepEqual(ctx.sent[0], {
+    key: `reminder:a1:${at(2026, 12, 2, 14, 30)}`,
+    title: 'Reminder', body: 'Call the bank', priority: 'urgent', phone: true,
+  });
+});
+
+test('state survives a restart: no second notification', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  ctx.clock = at(2026, 12, 2, 14, 31);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 1);
+  const saved = JSON.parse(fs.readFileSync(ctx.stateFile, 'utf8'));
+  assert.equal(saved.fired[`reminder:a1:${at(2026, 12, 2, 14, 30)}`].by, 'notify');
+  assert.deepEqual(fs.readdirSync(path.dirname(ctx.stateFile)), ['reminder-watch.json'], 'no temp file left');
+  const again = ctx.make();
+  ctx.clock += MIN;
+  await again.tick();
+  assert.equal(ctx.sent.length, 1);
+});
+
+test('skipped while a voice conversation is live (the harness fires it), even after it ends', async (t) => {
+  const ctx = setup(t, { live: true, items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  ctx.clock = at(2026, 12, 2, 14, 30, 5);
+  const r = await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  assert.equal(r.handledByVoice.length, 1);
+  ctx.live = false;
+  ctx.clock += 2 * MIN;
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0);
+});
+
+test('slots missed by more than 2 hours are skipped', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
+  ctx.clock = at(2026, 12, 2, 12, 31);
+  const r = await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  assert.equal(r.skipped.length, 1);
+  // Within 2 hours: still shown.
+  ctx.items = [oneShot('a2', '45 10 2 12 *', at(2026, 12, 2, 9, 0))];
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 1);
+});
+
+test('grace period lets the conversation open for the reminder first', async (t) => {
+  const ctx = setup(t, { graceMs: 90 * 1000, items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  ctx.clock = at(2026, 12, 2, 14, 30, 20);
+  const r = await ctx.watch.tick();
+  assert.equal(r.waiting.length, 1);
+  assert.equal(ctx.sent.length, 0);
+  ctx.clock = at(2026, 12, 2, 14, 32);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 1);
+});
+
+test('recurring: each slot once, only the latest missed slot, ends after 7 days', async (t) => {
+  const created = at(2026, 12, 2, 8, 0);
+  const ctx = setup(t, { items: [{ id: 'r1', cron: '0 * * * *', prompt: 'Stand up and stretch', recurring: true, createdAt: created }] });
+  ctx.clock = at(2026, 12, 2, 13, 0, 30);
+  await ctx.watch.tick();
+  ctx.clock = at(2026, 12, 2, 13, 30);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 1);
+  assert.equal(ctx.sent[0].key, `reminder:r1:${at(2026, 12, 2, 13, 0)}`);
+  // App asleep from 13:30 to 16:10: only the 16:00 slot is shown.
+  ctx.clock = at(2026, 12, 2, 16, 10);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 2);
+  assert.equal(ctx.sent[1].key, `reminder:r1:${at(2026, 12, 2, 16, 0)}`);
+  // 7 days after creation the harness has ended it.
+  ctx.clock = created + 7 * 24 * 60 * MIN + 3 * 60 * MIN;
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 2);
+});
+
+test('first run (no state file): nothing from before the start is shown', async (t) => {
+  const ctx = setup(t, { seedState: false, start: at(2026, 12, 2, 14, 40), items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0)), oneShot('a2', '50 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  ctx.clock = at(2026, 12, 2, 14, 51);
+  await ctx.watch.tick();
+  assert.deepEqual(ctx.sent.map((n) => n.key), [`reminder:a2:${at(2026, 12, 2, 14, 50)}`]);
+});
+
+test('body is clipped to 200 characters; notify failure retries next tick', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0), 'x'.repeat(500))] });
+  let fail = true;
+  const watch = createReminderWatch({
+    readReminders: async () => ctx.items,
+    isSessionLive: () => false,
+    notify: async (n) => { if (fail) throw new Error('offline'); ctx.sent.push(n); },
+    stateFile: ctx.stateFile,
+    now: () => ctx.clock,
+    log: { log() {}, warn() {} },
+    graceMs: 0,
+  });
+  ctx.clock = at(2026, 12, 2, 14, 31);
+  await watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  fail = false;
+  await watch.tick();
+  assert.equal(ctx.sent.length, 1);
+  assert.equal(ctx.sent[0].body.length, 200);
+});
+
+test('session state unknown: waits instead of risking a double reminder', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  let broken = true;
+  const watch = createReminderWatch({
+    readReminders: async () => ctx.items,
+    isSessionLive: async () => { if (broken) throw new Error('engine busy'); return false; },
+    notify: async (n) => { ctx.sent.push(n); },
+    stateFile: ctx.stateFile,
+    now: () => ctx.clock,
+    log: { log() {}, warn() {} },
+    graceMs: 0,
+  });
+  ctx.clock = at(2026, 12, 2, 14, 31);
+  await watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  broken = false;
+  await watch.tick();
+  assert.equal(ctx.sent.length, 1);
+});

@@ -90,6 +90,16 @@ function registerMemoryHandlers({ getMemoryService }) {
     if (picked.canceled || !picked.filePath) return { ok: false, reason: 'cancelled' };
     return s.exportTo(picked.filePath);
   }));
+  // Export ki file wapas lana: merge, jo pehle se hai wo skip, kuch nahi mit-ta.
+  ipcMain.handle('memory:import', call(async (s) => {
+    const picked = await dialog.showOpenDialog({
+      title: 'Import memory',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) return { ok: false, reason: 'cancelled' };
+    return s.importFrom(picked.filePaths[0]);
+  }));
 
   // ── character ki taraf ka record (Awareness) ──
   ipcMain.handle('memory:character-event', call((s, p) => s.characterEvent(p)));

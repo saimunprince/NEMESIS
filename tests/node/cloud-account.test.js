@@ -1,0 +1,225 @@
+'use strict';
+// Tests for electron/services/cloud-account.js with a fake key store, fake JWTs and a fake fetch.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createCloudAccount } = require('../../electron/services/cloud-account');
+
+const quietLog = { warn() {}, log() {}, error() {} };
+const PROJECT = { supabaseUrl: 'https://abcdef.supabase.co/', publishableKey: 'sb_publishable_x', phoneUrl: 'https://phone.example' };
+
+/** An unsigned JWT with the given claims (the app only decodes, never verifies). */
+function jwt(claims) {
+  const part = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}.sig`;
+}
+
+/** A key store that keeps objects in memory, keyed by file name. */
+function fakeKeyStore(initial = {}) {
+  const files = new Map(Object.entries(initial));
+  return {
+    files,
+    readObject: (file) => (files.has(file) ? structuredClone(files.get(file)) : null),
+    writeObject: (file, value) => { files.set(file, structuredClone(value)); },
+  };
+}
+
+function setup(t, { config = PROJECT, session = null } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-account-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, 'cloud.json');
+  if (config) fs.writeFileSync(configFile, JSON.stringify(config));
+  const sessionFile = path.join(dir, 'profile', 'account.json');
+  const keyStore = fakeKeyStore(session ? { [sessionFile]: session } : {});
+  const account = createCloudAccount({ configFile, sessionFile, keyStore, log: quietLog });
+  return { account, keyStore, sessionFile };
+}
+
+function fakeFetch(t, handler) {
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const call = { url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined };
+    calls.push(call);
+    const reply = await handler(call);
+    const status = reply?.status ?? 200;
+    return { ok: status >= 200 && status < 300, status, json: async () => reply?.data ?? null };
+  };
+  t.after(() => { globalThis.fetch = original; });
+  return calls;
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function savedSession(claims = {}, extra = {}) {
+  return {
+    accessToken: jwt({ sub: 'u1', email: 'me@x.com', exp: now() + 3600, ...claims }),
+    refreshToken: 'r1',
+    expiresAt: now() + 3600,
+    userId: 'u1',
+    email: 'me@x.com',
+    ...extra,
+  };
+}
+
+// ── status shapes ───────────────────────────────────────────────────────────
+
+test('status: no cloud.json → not configured, signed out', (t) => {
+  const { account } = setup(t, { config: null });
+  assert.deepEqual(account.status(), { configured: false, signedIn: false, email: '', userId: '', phoneUrl: '' });
+  assert.equal(account.publicConfig(), null);
+  assert.equal(account.config(), null);
+  assert.equal(account.profile(), null);
+});
+
+test('status: a non-Supabase address is not accepted as a project', (t) => {
+  const { account } = setup(t, { config: { supabaseUrl: 'https://evil.example.com', publishableKey: 'k' } });
+  assert.equal(account.status().configured, false);
+});
+
+test('status: configured and signed out', (t) => {
+  const { account } = setup(t);
+  assert.deepEqual(account.status(), { configured: true, signedIn: false, email: '', userId: '', phoneUrl: 'https://phone.example' });
+  assert.deepEqual(account.publicConfig(), { url: 'https://abcdef.supabase.co', key: 'sb_publishable_x' });
+  assert.equal(account.config(), null, 'the session config needs a session');
+});
+
+test('status: a saved session is picked up from the key store', (t) => {
+  const { account } = setup(t, { session: savedSession() });
+  assert.deepEqual(account.status(), { configured: true, signedIn: true, email: 'me@x.com', userId: 'u1', phoneUrl: 'https://phone.example' });
+  assert.deepEqual(account.config(), { url: 'https://abcdef.supabase.co', anonKey: 'sb_publishable_x' });
+});
+
+test('status: a saved session without a refresh token is ignored', (t) => {
+  const { account } = setup(t, { session: { ...savedSession(), refreshToken: '' } });
+  assert.equal(account.status().signedIn, false);
+});
+
+// ── profile ─────────────────────────────────────────────────────────────────
+
+test('profile: name and https picture from the token\'s user_metadata', (t) => {
+  const { account } = setup(t, { session: savedSession({ user_metadata: { full_name: '  Prince  ', avatar_url: 'https://img.example/a.png' } }) });
+  assert.deepEqual(account.profile(), { email: 'me@x.com', name: 'Prince', avatarUrl: 'https://img.example/a.png' });
+});
+
+test('profile: falls back to name / picture; rejects non-https pictures; clips the name', (t) => {
+  const { account } = setup(t, { session: savedSession({ user_metadata: { name: 'x'.repeat(100), picture: 'http://img.example/a.png' } }) });
+  const profile = account.profile();
+  assert.equal(profile.name.length, 80);
+  assert.equal(profile.avatarUrl, null);
+});
+
+test('profile: a token for another email shows no name or picture', (t) => {
+  const { account } = setup(t, { session: savedSession({ email: 'other@x.com', user_metadata: { full_name: 'Other' } }) });
+  assert.deepEqual(account.profile(), { email: 'me@x.com', name: '', avatarUrl: null });
+});
+
+test('profile: an undecodable token still gives the email', (t) => {
+  const { account } = setup(t, { session: savedSession({}, { accessToken: 'garbage' }) });
+  assert.deepEqual(account.profile(), { email: 'me@x.com', name: '', avatarUrl: null });
+});
+
+// ── sign-in / sign-out ──────────────────────────────────────────────────────
+
+test('signIn: input is checked before any network call', async (t) => {
+  const calls = fakeFetch(t, () => { throw new Error('no network expected'); });
+  const { account } = setup(t);
+  assert.deepEqual(await account.signIn({ email: 'bad', password: 'secret1' }), { ok: false, message: 'Enter your email address.' });
+  assert.deepEqual(await account.signIn({ email: 'a@b.co', password: '123' }), { ok: false, message: 'The password needs at least 6 characters.' });
+  const { account: unconfigured } = setup(t, { config: null });
+  assert.deepEqual(await unconfigured.signIn({ email: 'a@b.co', password: 'secret1' }), { ok: false, message: 'Accounts are not set up in this build.' });
+  assert.equal(calls.length, 0);
+});
+
+test('signIn: stores the session (from the JWT) in the key store', async (t) => {
+  const access = jwt({ sub: 'u9', email: 'new@x.com', exp: now() + 1000 });
+  const calls = fakeFetch(t, () => ({ data: { access_token: access, refresh_token: 'r9', user: { id: 'u9', email: 'new@x.com' } } }));
+  const { account, keyStore, sessionFile } = setup(t);
+  const result = await account.signIn({ email: ' New@X.com ', password: 'secret1' });
+  assert.equal(result.ok, true);
+  assert.equal(result.signedIn, true);
+  assert.equal(result.email, 'new@x.com');
+  assert.equal(calls[0].url, 'https://abcdef.supabase.co/auth/v1/token?grant_type=password');
+  assert.deepEqual(calls[0].body, { email: 'new@x.com', password: 'secret1' });
+  const stored = keyStore.files.get(sessionFile);
+  assert.equal(stored.refreshToken, 'r9');
+  assert.equal(stored.userId, 'u9');
+  assert.equal(JSON.stringify(stored).includes('secret1'), false, 'the password is never stored');
+});
+
+test('signIn: server error codes become friendly messages', async (t) => {
+  fakeFetch(t, () => ({ status: 400, data: { error_code: 'invalid_credentials' } }));
+  const { account } = setup(t);
+  assert.deepEqual(await account.signIn({ email: 'a@b.co', password: 'secret1' }), { ok: false, code: 'invalid_credentials', message: 'Wrong email or password.' });
+});
+
+test('signIn: network failure', async (t) => {
+  fakeFetch(t, () => { throw new TypeError('fetch failed'); });
+  const { account } = setup(t);
+  const result = await account.signIn({ email: 'a@b.co', password: 'secret1' });
+  assert.equal(result.code, 'network');
+  assert.equal(result.ok, false);
+});
+
+test('signUp: no session back → needs email confirmation', async (t) => {
+  fakeFetch(t, () => ({ data: { id: 'u1' } }));
+  const { account } = setup(t);
+  const result = await account.signUp({ email: 'a@b.co', password: 'secret1' });
+  assert.equal(result.ok, true);
+  assert.equal(result.needsConfirmation, true);
+  assert.equal(result.signedIn, false);
+});
+
+test('signOut: clears the session and tells the server', async (t) => {
+  const calls = fakeFetch(t, () => ({ status: 204 }));
+  const session = savedSession();
+  const { account } = setup(t, { session });
+  const result = await account.signOut();
+  assert.equal(result.ok, true);
+  assert.equal(result.signedIn, false);
+  assert.equal(calls[0].url, 'https://abcdef.supabase.co/auth/v1/logout?scope=local');
+  assert.equal(calls[0].headers.Authorization, `Bearer ${session.accessToken}`);
+});
+
+// ── token ───────────────────────────────────────────────────────────────────
+
+test('token: null when signed out; the stored token while it is fresh', async (t) => {
+  const calls = fakeFetch(t, () => { throw new Error('no network expected'); });
+  assert.equal(await setup(t).account.token(), null);
+  const session = savedSession();
+  assert.equal(await setup(t, { session }).account.token(), session.accessToken);
+  assert.equal(calls.length, 0);
+});
+
+test('token: refreshed shortly before it runs out (one request for parallel callers)', async (t) => {
+  const fresh = jwt({ sub: 'u1', email: 'me@x.com', exp: now() + 3600 });
+  const calls = fakeFetch(t, () => ({ data: { access_token: fresh, refresh_token: 'r2' } }));
+  const { account, keyStore, sessionFile } = setup(t, { session: savedSession({}, { expiresAt: now() + 30 }) });
+  const [a, b] = await Promise.all([account.token(), account.token()]);
+  assert.equal(a, fresh);
+  assert.equal(b, fresh);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://abcdef.supabase.co/auth/v1/token?grant_type=refresh_token');
+  assert.deepEqual(calls[0].body, { refresh_token: 'r1' });
+  assert.equal(keyStore.files.get(sessionFile).refreshToken, 'r2');
+});
+
+test('token: a refused refresh ends the session', async (t) => {
+  fakeFetch(t, () => ({ status: 400, data: { error_code: 'refresh_token_not_found' } }));
+  const { account } = setup(t, { session: savedSession({}, { expiresAt: now() + 30 }) });
+  assert.equal(await account.token(), null);
+  assert.equal(account.status().signedIn, false);
+});
+
+test('token: offline refresh keeps a not-yet-expired token, drops an expired one', async (t) => {
+  fakeFetch(t, () => { throw new TypeError('fetch failed'); });
+  const almost = savedSession({}, { expiresAt: now() + 30 });
+  const { account } = setup(t, { session: almost });
+  assert.equal(await account.token(), almost.accessToken);
+  assert.equal(account.status().signedIn, true);
+  const expired = setup(t, { session: savedSession({}, { expiresAt: now() - 10 }) }).account;
+  assert.equal(await expired.token(), null);
+  assert.equal(expired.status().signedIn, true, 'a network failure does not sign out');
+});

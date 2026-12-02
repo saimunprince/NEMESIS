@@ -234,6 +234,15 @@ const MEMORY_TYPES = [
 const SINGLE_VALUED_TYPES = new Set(['identity', 'preference', 'routine', 'opinion', 'instruction']);
 const MEMORY_STATUSES = ['candidate', 'active', 'superseded', 'retracted'];
 const ORIGINS = ['stated', 'inferred', 'assistant_tool', 'manual', 'imported', 'agent_action'];
+/**
+ * Yaad ka source (provenance, schema v2). `origin` batata hai KIS RASTE se aayi;
+ * `source` sirf itna: kya ye user ki apni baat hai ya andaza. 'legacy' = v2 se
+ * pehle ki row, jis ka source kabhi likha nahi gaya. 'inferred' kabhi pakki
+ * baat (confidence 1) nahi hoti aur prompt mein "maybe" ke saath jati hai.
+ */
+const MEMORY_SOURCES = ['user_said', 'inferred', 'imported', 'tool', 'legacy'];
+/** Andaze ka bharosa is se upar kabhi nahi jata. */
+const INFERRED_MAX_CONFIDENCE = 0.9;
 // `hermes` = purane versions ki agent baat-cheet; un ki rows DB mein mehfooz hain.
 const CHANNELS = ['voice', 'hermes', 'awareness', 'remote'];
 const SPEAKERS = ['user', 'assistant', 'awareness'];
@@ -273,6 +282,6 @@ const AUTOMATED_PREFIXES = [
 module.exports = {
   MIN, HOUR, DAY,
   FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, INTENTIONS, JOBS, BACKUP,
-  MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, CHANNELS, SPEAKERS, MINDS,
-  TURN_FLAGS, AUTOMATED_PREFIXES,
+  MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
+  CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
 };
