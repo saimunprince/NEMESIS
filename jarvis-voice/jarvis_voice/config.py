@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis_voice import life as life_module
+from jarvis_voice import skill_perms
 from jarvis_voice.floor import FloorLimits
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -375,6 +376,9 @@ class Skills:
     # User ka skills folder: user kahe to dimagh nayi skill yahin likhta hai (folder + SKILL.md —
     # Claude Code mein skill save karne ka official tareeqa). Skills card use foran dikhata hai.
     dir: str = ""
+    # Declared permissions per skill (bare name -> words from skill_perms.PERMISSIONS).
+    # A skill missing here (or with an empty list) declared nothing and stays unrestricted.
+    permissions: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def on(self) -> bool:
@@ -711,9 +715,18 @@ def _parse_skills(raw: Any) -> Skills:
     folder = str(raw.get("dir") or "").strip()
     if not folder or len(folder) > MAX_SKILLS_PLUGIN_CHARS or "\x00" in folder or not os.path.isabs(folder) or not os.path.isdir(folder):
         folder = ""
+    # Declared permissions (skill_perms.py): only known words, only for skills in `names`.
+    permissions: dict[str, list[str]] = {}
+    raw_perms = raw.get("permissions")
+    if isinstance(raw_perms, dict):
+        for name in names:
+            perms = raw_perms.get(name)
+            words = skill_perms.clean(perms) if isinstance(perms, list) else []
+            if words:
+                permissions[name] = words
     return Skills(
         plugin=plugin, plugin_name=plugin_name, names=names, version=version if _SKILLS_VERSION.fullmatch(version) else "",
-        dir=os.path.normpath(folder) if folder else "",
+        dir=os.path.normpath(folder) if folder else "", permissions=permissions,
     )
 
 

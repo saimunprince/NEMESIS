@@ -296,6 +296,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         # User ki skills (app ka Skills card): Claude Code ka plugin + Skill tool.
         skills_plugin=settings.skills.plugin if settings.skills.on else "",
         skills=settings.skills.qualified,
+        skill_permissions=settings.skills.permissions if settings.skills.on else {},
         # Compact ke waqt Jarvis ki apni line ("samet rahi hoon" / "samet raha hoon").
         voice_gender=settings.character.gender,
         voice_script=settings.voice.script,

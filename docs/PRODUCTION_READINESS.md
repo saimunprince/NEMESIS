@@ -9,7 +9,7 @@ Release gates from the master brief (phase 19), with the evidence for each one a
 | Packaged app starts | VERIFIED | `release/win-unpacked/Jarvis.exe` smoke run: engine ready, memory open on the new schema, status panel and usage answer, screenshot taken |
 | Installer on a clean machine | NOT_VERIFIED | not run on a second PC or a fresh Windows user |
 | Code signing | BLOCKED | no certificate; Windows SmartScreen will warn on install |
-| Electron supported version + fuses (E-09/E-28) | VERIFIED | Electron 45.6.0 (supported). better-sqlite3 13.2.0 (N-API prebuilt, no compiler needed). Fuses on the packed exe: RunAsNode, NODE_OPTIONS and --inspect off, app only from asar, cookie encryption on (checked with `getCurrentFuseWire`; `ELECTRON_RUN_AS_NODE=1` no longer gives a Node shell). Dev and packaged smoke runs clean; a real Ollama turn completed. Open: `safeStorage` sync calls are deprecated (still work in 45); embedded ASAR integrity is off |
+| Electron supported version + fuses (E-09/E-28) | VERIFIED | Electron 45.6.0 (supported). better-sqlite3 13.2.0 (N-API prebuilt, no compiler needed). Fuses on the packed exe: RunAsNode, NODE_OPTIONS and --inspect off, app only from asar, cookie encryption on (checked with `getCurrentFuseWire`; `ELECTRON_RUN_AS_NODE=1` no longer gives a Node shell). Dev and packaged smoke runs clean; a real Ollama turn completed. Key store uses async `safeStorage`. Open: embedded ASAR integrity is off |
 | Memory migration + backup | VERIFIED (dev profile) | schema v2 migration ran on the smoke profile; a backup file is written before migrating; refusal of a newer file tested |
 | Permission / security tests | VERIFIED | navigation bypass blocked, IPC from foreign frames refused, CSP blocks eval and remote script, traversal 403, command deny list (186 cases), brain shell policy (93 bypass cases); blocked navigation appears in the security log |
 | Task recovery | TESTED | interrupted tasks are re-queued; irreversible steps become "needs verify" instead of re-running. A real SDK task after a crash is NOT_VERIFIED |
@@ -22,6 +22,6 @@ Release gates from the master brief (phase 19), with the evidence for each one a
 
 1. Owner approval to commit, then a clean-machine install test.
 2. A code-signing certificate.
-3. Move key-store to the async `safeStorage` API before Electron removes the sync one; a voice session on a real microphone on Electron 45.
+3. A voice session on a real microphone on Electron 45 (key store already on the async `safeStorage` API).
 4. Test device revoke and the task card on a phone (SQL applied and page redeployed on 2 Dec 2026).
 5. Rebuild the installer so the runtime includes pypdf (added after the last build).

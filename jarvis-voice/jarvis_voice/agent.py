@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import approval, brain_ladder, research, safety, schedules, undo, usage
+from jarvis_voice import approval, brain_ladder, research, safety, schedules, skill_perms, undo, usage
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -525,6 +525,10 @@ class AgentConfig:
     # (`plugins`) + sirf chalu skills (`skills`, "jarvis:weekly-report"). Khali = koi skill nahi.
     skills_plugin: str = ""
     skills: list[str] = field(default_factory=list)
+    # Declared permissions per skill (bare name -> skill_perms words). While a skill listed
+    # here is running (from its Skill call to the end of the turn), tools outside its list
+    # are refused (skill_perms.py). A skill missing here declared nothing: unrestricted.
+    skill_permissions: dict[str, list[str]] = field(default_factory=dict)
     # Awaaz ki jins aur Bangla ki likhai — compact ke waqt Jarvis ki apni line
     # (COMPACT_LINES) inhi se: "samet rahi hoon" / "samet raha hoon", Roman / Devanagari.
     voice_gender: str = "female"
@@ -998,6 +1002,8 @@ class AgentBrain:
         self._may_continue = False  # wo jumla kaam ke beech aaya: chup ke baad bhi kaam jari
         self._quiet_turn = False   # is turn ka faisla "chup": koi tool nahi, koi lafz nahi
         self._cue_turn = False     # ye turn khamoshi ka moqa hai (floor.py `due`), user ka jumla nahi
+        # Skills with declared permissions opened this turn (name -> permissions); cleared at turn end.
+        self._active_skills: dict[str, list[str]] = {}
         self._held: str | None = None  # jumla jis ka faisla baqi: ijazat aur screen ka taala tab, jab baat Jarvis se nikle
         # Saanjha waqt (life.py): user waqai bola? (salaam ke ishare nahi gine jate)
         self._user_lines = 0
@@ -1722,6 +1728,8 @@ class AgentBrain:
 
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
         allowed, message = await self._review(name, args)
+        if allowed and name == SKILL_TOOL:
+            self._skill_opened(args)
         if allowed:
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
@@ -1747,6 +1755,38 @@ class AgentBrain:
             logger.warning(f"Agent: undo finish failed — {error}")
         return {}
 
+    def _skill_opened(self, args: dict[str, Any]) -> None:
+        """The model opened a skill: if it declared permissions, enforce them for the rest of this turn."""
+        skill = skill_perms.skill_name(args.get("skill"))
+        perms = skill_perms.clean(self._config.skill_permissions.get(skill)) if skill else []
+        if perms:
+            self._active_skills[skill] = perms
+            logger.info(f"Agent: skill {skill} is active, limited to: {', '.join(perms)}")
+
+    def _skill_gate(self, name: str, args: dict[str, Any]) -> str:
+        """While a declared skill is active: the refusal message for a tool outside its permissions, else ""."""
+        if not self._active_skills:
+            return ""
+        in_memory = name in skill_perms.MEMORY_FILE_TOOLS and in_memory_dir(
+            args.get("file_path") or args.get("path") or "", self._config.memory_dir
+        )
+        # Every active declared skill must allow it: opening a second skill never widens the first one's limits.
+        for skill, perms in self._active_skills.items():
+            ok, reason = skill_perms.allowed(name, perms, in_memory=in_memory)
+            if ok:
+                continue
+            logger.warning(f"Agent: {name} refused — skill {skill}: {reason}")
+            try:
+                audit(
+                    "tool_denied", tool=name, reason=f"skill {skill}: {reason}", skill=skill,
+                    command=str(args.get("command") or "") or None,
+                    path=str(args.get("file_path") or args.get("path") or "") or None,
+                )
+            except Exception:  # the audit trail must never change the decision
+                pass
+            return skill_perms.denial(skill, perms, reason)
+        return ""
+
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         if self._quiet_turn:
             logger.info(f"Agent: {name} rad — dimagh ne baat ko apni nahi mana (chup)")
@@ -1754,6 +1794,9 @@ class AgentBrain:
         if self._cue_turn:
             logger.info(f"Agent: {name} rad — khamoshi ka moqa sirf bolne ke liye hai")
             return False, CUE_TOOLS
+        refused = self._skill_gate(name, args)
+        if refused:
+            return False, refused
         verdict = safety.review_tool(name, args, memory_dir=self._config.memory_dir)
         if verdict.action == "allow":
             # Chalne wala tool, magar model ne abhi tak kuch bola nahi: pehle bole.
@@ -2412,6 +2455,7 @@ class AgentBrain:
             await self._floor_decided("quiet", "other")
         self._quiet_turn = False
         self._cue_turn = False
+        self._active_skills.clear()
         self._hush_rest = False
         self._job_steps = 0
         self._held_words = None

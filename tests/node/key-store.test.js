@@ -95,3 +95,97 @@ test('encrypted file without secure storage reads as nothing (no crash)', () => 
   assert.equal(store.readObject(f), null);
   assert.deepEqual(store.readKey(f, ['apiKey']), { saved: false, value: null });
 });
+
+// ── Async safeStorage (Electron 45) ─────────────────────────────────────────
+// Same reversible "encryption", but async; counts the old sync calls so the tests can prove
+// the normal path never uses them.
+const asyncFake = ({ available = true, reEncrypt = false } = {}) => {
+  const calls = { syncDecrypt: 0, syncEncrypt: 0, asyncEncrypt: 0, asyncDecrypt: 0 };
+  const rev = (b) => Buffer.from(Buffer.from(b).reverse());
+  return {
+    calls,
+    isEncryptionAvailable: () => available,
+    isAsyncEncryptionAvailable: async () => available,
+    encryptString: (s) => { calls.syncEncrypt += 1; return rev(Buffer.from(s, 'utf8')); },
+    decryptString: (b) => { calls.syncDecrypt += 1; return rev(b).toString('utf8'); },
+    encryptStringAsync: async (s) => { calls.asyncEncrypt += 1; return rev(Buffer.from(s, 'utf8')); },
+    decryptStringAsync: async (b) => { calls.asyncDecrypt += 1; return { shouldReEncrypt: reEncrypt, result: rev(b).toString('utf8') }; },
+  };
+};
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ks-async-'));
+
+test('async: init decrypts files, reads come from the cache with no sync call', async () => {
+  const f = path.join(tmpDir(), 'secret_key.json');
+  // Write a file the old way first.
+  store._setSafeStorageForTest(fake());
+  store.writeKeys(f, { geminiKey: 'AIzaOLD' });
+  const s = asyncFake();
+  store._setSafeStorageForTest(s);
+  const r = await store.init(path.dirname(f));
+  assert.deepEqual(r, { ok: true, available: true, loaded: 1 });
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaOLD' });
+  assert.equal(s.calls.syncDecrypt, 0);
+  assert.equal(s.calls.asyncDecrypt, 1);
+});
+
+test('async: write is visible at once and on disk after flush, no sync encrypt', async () => {
+  const dir = tmpDir();
+  const f = path.join(dir, 'secret_key.json');
+  const s = asyncFake();
+  store._setSafeStorageForTest(s);
+  await store.init(dir);
+  store.writeKeys(f, { geminiKey: 'AIzaNEW' });
+  store.writeKeys(f, { geminiKeyBackup: 'AIzaB' }); // second write merges with the pending first one
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaNEW' });
+  await store.flush();
+  const raw = fs.readFileSync(f, 'utf8');
+  assert.ok(!raw.includes('AIzaNEW'));
+  assert.equal(s.calls.syncEncrypt, 0);
+  // A fresh start reads both fields back from disk.
+  const s2 = asyncFake();
+  store._setSafeStorageForTest(s2);
+  await store.init(dir);
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaNEW' });
+  assert.deepEqual(store.readKey(f, ['geminiKeyBackup']), { saved: true, value: 'AIzaB' });
+  assert.deepEqual(fs.readdirSync(dir), ['secret_key.json']);
+});
+
+test('async: a file deleted outside the app reads as missing', async () => {
+  const dir = tmpDir();
+  const f = path.join(dir, 'facelock.json');
+  store._setSafeStorageForTest(asyncFake());
+  await store.init(dir);
+  store.writeObject(f, { pin: '123456' });
+  await store.flush();
+  fs.unlinkSync(f);
+  assert.equal(store.readObject(f), null);
+});
+
+test('async: a file changed outside the app is read again (sync fallback)', async () => {
+  const dir = tmpDir();
+  const f = path.join(dir, 'auth.json');
+  const s = asyncFake();
+  store._setSafeStorageForTest(s);
+  await store.init(dir);
+  store.writeObject(f, { token: 'one' });
+  await store.flush();
+  const blob = Buffer.from(Buffer.from(JSON.stringify({ token: 'two' }), 'utf8').reverse()).toString('base64');
+  fs.writeFileSync(f, JSON.stringify({ enc: store.ENC_MARK, data: blob }));
+  assert.deepEqual(store.readObject(f), { token: 'two' });
+  assert.equal(s.calls.syncDecrypt, 1);
+});
+
+test('async: shouldReEncrypt rewrites the file; unavailable storage still fails closed', async () => {
+  const dir = tmpDir();
+  const f = path.join(dir, 'secret_key.json');
+  store._setSafeStorageForTest(fake());
+  store.writeKeys(f, { geminiKey: 'AIzaR' });
+  const s = asyncFake({ reEncrypt: true });
+  store._setSafeStorageForTest(s);
+  await store.init(dir);
+  await store.flush();
+  assert.equal(s.calls.asyncEncrypt, 1);
+  store._setSafeStorageForTest(asyncFake({ available: false }));
+  await store.init(tmpDir());
+  assert.throws(() => store.writeKeys(path.join(tmpDir(), 'k.json'), { geminiKey: 'x' }), (e) => e.code === 'secure_storage_unavailable');
+});

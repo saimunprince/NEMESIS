@@ -85,6 +85,15 @@ Still open: E-10 tokens to renderer (Classic lane needs the Gemini key), E-09/E-
 
 Verification after round 3: Node 314/314 · Python 389/389 (1 skipped) · computer 52/52 · IPC 288/288 · dev smoke clean · packaged smoke clean · real work turn on Ollama completed.
 
+## Round 4 (2 Dec 2026): platform
+
+- Electron 45.6.0 + fuses (E-09/E-28), better-sqlite3 13. VERIFIED (dev + packaged smoke, fuse wire read back, real Ollama turn).
+- Key store on async `safeStorage` with a start-up cache and background writes. VERIFIED (3 files loaded async, a saved key survives a restart, no deprecation warnings).
+- Skill permissions enforced in the engine (`jarvis_voice/skill_perms.py`). TESTED (16); live NOT_VERIFIED.
+- E-10 reduced (Groq/OpenAI key channels removed).
+
+Checks: Node 319/319 · Python 405/405 (1 skipped) · computer 52/52 · IPC 286/286.
+
 ## Wave B — foundation and security (brief phases 0, 1, 13)
 
 | # | Task | Notes | Status |

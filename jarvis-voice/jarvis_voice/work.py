@@ -289,6 +289,7 @@ class Desk:
             # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
             skills_plugin=settings.skills.plugin if settings.skills.on else "",
             skills=settings.skills.qualified,
+            skill_permissions=settings.skills.permissions if settings.skills.on else {},
             # Optional on-screen approval before irreversible actions (off by default).
             approve_irreversible=getattr(settings, "approve_irreversible", False),
         )

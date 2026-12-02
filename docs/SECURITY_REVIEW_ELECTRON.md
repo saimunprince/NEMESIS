@@ -146,4 +146,5 @@ Callers in the current renderer bundle: `system-open` (Your World "open folder" 
 - **E-09** Electron 45.6.0. **E-28** fuses flipped in `tools/after-pack.js` (RunAsNode, NODE_OPTIONS, inspect off; OnlyLoadAppFromAsar and cookie encryption on). Embedded ASAR integrity is not enabled (electron-builder 25 does not write the Windows integrity resource).
 - **E-18** native confirm dialog before `skills-save`, naming new permissions.
 - **E-25** phone page binds only the private LAN address and stops on sign-out and quit.
-- Still open: **E-10** (keys returned to the renderer; Classic lane needs the Gemini key) and the move to async `safeStorage`.
+- **E-10 reduced:** `get-groq-token` and `get-openai-token` removed (the renderer never used them). Gemini (Classic lane) and OpenRouter (Visual Hub) keys are still returned, but only to the top frame of the app's own origin (E-02 gate) under the tightened CSP. Moving those two calls into main would need renderer bundle patches.
+- **Async safeStorage (2026-12-02):** key files are decrypted once at start-up with `decryptStringAsync` into a memory cache; writes update the cache and are encrypted with `encryptStringAsync` in the background, one at a time per file, and flushed on quit. A file changed or deleted outside the app is noticed. No deprecation warnings at start-up on Electron 45.

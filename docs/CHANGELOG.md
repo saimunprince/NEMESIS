@@ -28,6 +28,11 @@
 ### Platform
 - Electron 34 → 45.6.0 (supported release), better-sqlite3 12 → 13 (prebuilt, no compiler), Electron fuses set on the installer build.
 
+### Security (later the same day)
+- Key files use the async `safeStorage` API (decrypted once at start, written in the background, flushed on quit).
+- Skills that declare permissions are held to them in the engine: while such a skill is active, tools outside its list are refused and logged.
+- The page can no longer ask for the Groq or OpenAI key.
+
 ### Fixed
 - The first request to the engine right after start-up could fail ("fetch failed").
 - Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.

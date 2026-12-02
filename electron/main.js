@@ -870,9 +870,7 @@ function registerMainHandlers() {
   handle('get-gemini-token-backup', () => keys.geminiBackup());
   handle('save-gemini-token', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
   handle('save-gemini-token-backup', (k) => saveKey(paths.getSecretKeyPath(), 'geminiKeyBackup', typeof k === 'object' ? k?.key ?? k?.token : k));
-  handle('get-groq-token', () => keys.groq());
   handle('save-groq-token', (k) => saveKey(paths.getGroqKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
-  handle('get-openai-token', () => keys.openai());
   handle('save-openai-token', (k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
   handle('get-openrouter-token', () => keys.openrouter());
   handle('save-openrouter-token', (k) => saveKey(paths.getOpenRouterKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
@@ -1234,6 +1232,8 @@ async function shutdownServices() {
     ['memory', () => services.memory?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', () => services.chatStore?.flushSync?.()],
+    // Key files are encrypted and written in the background (async safeStorage): wait for them.
+    ['keys', () => keyStore.flush()],
   ];
   for (const [name, fn] of steps) {
     try { await Promise.race([Promise.resolve(fn()), new Promise((r) => setTimeout(r, 2500))]); } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); }
@@ -1247,6 +1247,11 @@ app.on('second-instance', () => revealMain());
 app.whenReady().then(async () => {
   console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
   nativeTheme.themeSource = 'dark';
+  // Async safeStorage (Electron 45): decrypt the key files once, before anything reads a key.
+  try {
+    const ks = await keyStore.init(USER_DATA, { log: console });
+    console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
+  } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
   quiet.launch = !SMOKE && isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' });
 
   try { machineId = await getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }); } catch (err) { console.warn('[Main] machine id:', err?.message); }
