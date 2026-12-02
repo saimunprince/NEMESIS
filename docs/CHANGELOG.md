@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (work of 2 December 2026, not committed yet)
+## Unreleased (work of 2 December 2026, committed on branch bangla-english-and-fixes)
 
 ### New
 - **Local AI brain (Ollama)** as the main brain or as a fallback; automatic switch to the next configured brain when one fails (rate limit, unreachable).
