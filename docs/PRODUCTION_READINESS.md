@@ -15,7 +15,7 @@ Release gates from the master brief (phase 19), with the evidence for each one a
 | Task recovery | TESTED | interrupted tasks are re-queued; irreversible steps become "needs verify" instead of re-running. A real SDK task after a crash is NOT_VERIFIED |
 | Model fallback | TESTED + partly VERIFIED | fake 429/unreachable servers switch brains (tests); real work turns on the owner's Ollama recorded in the usage log |
 | No secrets in logs | TESTED | one redactor for app logs and the security log; engine token and provider keys scrubbed from tool shells (checked against the real CLI) |
-| Phone features | NOT_VERIFIED | device list/revoke and the phone task card need a signed-in phone; the `push-devices.sql` migration is not applied yet |
+| Phone features | NOT_VERIFIED | device list/revoke and the phone task card need a signed-in phone; migration applied and page redeployed; not yet tried on a phone |
 | Hardware (mic, camera, Face Lock, gestures) | NOT_VERIFIED by these changes | not touched beyond permission checks; needs device testing |
 
 ## Before a public release
@@ -23,5 +23,5 @@ Release gates from the master brief (phase 19), with the evidence for each one a
 1. Owner approval to commit, then a clean-machine install test.
 2. A code-signing certificate.
 3. Electron upgrade + fuses, then the full regression pass (all suites + smoke + a voice session on a real microphone).
-4. Apply `supabase/push-devices.sql`, redeploy the phone page, test device revoke and the task card on a phone.
+4. Test device revoke and the task card on a phone (SQL applied and page redeployed on 2 Dec 2026).
 5. Rebuild the installer so the runtime includes pypdf (added after the last build).

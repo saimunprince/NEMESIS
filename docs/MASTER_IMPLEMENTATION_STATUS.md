@@ -78,7 +78,7 @@ Still open: E-10 tokens to renderer (Classic lane needs the Gemini key), E-09/E-
 - **E4 research**: links and local files (Documents/Desktop/Downloads, secret rules from safety.py) as sources, cited comparison tables with reference checks, history + `past_research` tool (wired in agent.py). PDF: pypdf 7.2.0 added to the engine runtime (owner approved); text extraction checked on a real PDF. TESTED; live NOT_VERIFIED.
 - **D5 routing**: background tasks pick their brain with `route()`, keep the user's brain first (Ollama as fallback), fail over on quota/unreachable, record usage and health. TESTED; live NOT_VERIFIED.
 - **F1 skill manifest**: version / permissions / requires parsed and validated; the save dialog names new permissions. Engine-side per-skill enforcement not built (SDK does not say which skill is active). TESTED.
-- **F2 phone**: device list + Remove (`phone:devices`, `phone:revoke`), phone signs itself out after 30 days or a rejected token, "Working on" task card fed by a Supabase broadcast. `supabase/push-devices.sql` written, NOT applied; phone page NOT redeployed. TESTED; live NOT_VERIFIED.
+- **F2 phone**: device list + Remove (`phone:devices`, `phone:revoke`), phone signs itself out after 30 days or a rejected token, "Working on" task card fed by a Supabase broadcast. `supabase/push-devices.sql` applied (2 Dec 2026, "Success"); phone page redeployed to jarvis-phone-da0.pages.dev (live app.js matches the repo). TESTED; live NOT_VERIFIED.
 - **F3 Jarvis status panel** (profile menu): AI providers, usage (engine `/usage`), background processes, quiet hours, phones, recent notifications, security log. VERIFIED in the running app (screenshots; a blocked navigation shows in the log).
 - **Engine start-up race fixed**: the engine socket now listens before "ready" (the first request could fail with "fetch failed").
 - **G**: `docs/TESTING_STRATEGY.md`, `docs/PRODUCTION_READINESS.md`, `docs/CHANGELOG.md`. Installer built and the packaged app smoke-tested.
@@ -124,4 +124,4 @@ The brief describes many months of work for a team. The order above delivers the
 
 ## Next task
 
-Owner decisions: commit; Electron upgrade (E-09/E-28); E2/E3 dependencies; apply `supabase/push-devices.sql` + redeploy the phone page; taint gate; D:/E: for Visual Hub.
+Owner decisions: commit; Electron upgrade (E-09/E-28); E2/E3 dependencies; taint gate; D:/E: for Visual Hub.
