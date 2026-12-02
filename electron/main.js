@@ -408,7 +408,13 @@ function createMainWindow() {
     if (isMainFrame) console.error(`[Main] Renderer load failed: ${code} ${desc} ${url}`);
   });
   // Renderer console → main log (warnings and errors always; everything in dev/smoke).
-  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+  // Electron 35+: one event object with level as a word (positional args are deprecated).
+  const LEVELS = { debug: 0, info: 1, warning: 2, error: 3 };
+  win.webContents.on('console-message', (e) => {
+    const level = LEVELS[e?.level] ?? 1;
+    const message = e?.message;
+    const line = e?.lineNumber;
+    const sourceId = e?.sourceId;
     if (level >= 2 || IS_DEV || SMOKE) {
       const src = sourceId ? ` (${path.basename(String(sourceId).split('?')[0])}:${line})` : '';
       (level >= 3 ? console.error : level === 2 ? console.warn : console.log)(`[Renderer]${src} ${String(message).slice(0, 600)}`);

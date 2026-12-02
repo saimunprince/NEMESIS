@@ -25,6 +25,9 @@
 - A memory file from a newer app version is not opened until the app is updated.
 - Undo history is cleared when the engine restarts.
 
+### Platform
+- Electron 34 → 45.6.0 (supported release), better-sqlite3 12 → 13 (prebuilt, no compiler), Electron fuses set on the installer build.
+
 ### Fixed
 - The first request to the engine right after start-up could fail ("fetch failed").
 - Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.

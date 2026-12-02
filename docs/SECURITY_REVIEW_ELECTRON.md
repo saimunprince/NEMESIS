@@ -138,3 +138,12 @@ Callers in the current renderer bundle: `system-open` (Your World "open folder" 
 - **E-15 Fixed.** UNC paths are refused by `system-open`, `read-file-content`, `system-fs-op`, `search-files-content`, the `send-notification` icon (only a local image that passes the read policy is used) and the `system-exec-command` working directory.
 - **E-24 Fixed.** `kill-process` (`electron/services/process-policy.js`) refuses invalid PIDs, PIDs 0 and 4, the app's own processes (main, parent, `app.getAppMetrics()` PIDs, the app's exe name), and system or security processes: csrss, wininit, winlogon, lsass, services, smss, svchost, dwm, Defender, and explorer (nothing in the app needs to restart the shell). An unknown PID is refused. Other user apps can still be ended.
 - **Still open.** A symlink to a UNC target is resolved by `realpath` before the UNC check runs on its result. Only a user with symlink rights can create one, and junctions cannot point to UNC. Imported folders come from a JSON file that the renderer writes (`save-imported-folders`), so they are trusted only as read and open roots. `system-exec-command` itself is unchanged (E-08). Files outside the user profile and imported folders (for example `D:\data.xlsx`) can no longer be read by show_visual unless the folder is imported first.
+
+## Fixed: E-03, E-08, E-09, E-18, E-25, E-28 (2026-12-02)
+
+- **E-03** CSP: scripts only from the app (`'self'`, `'wasm-unsafe-eval'`, `blob:`), no eval, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`. `'unsafe-inline'` remains because Visual Hub srcdoc pages inherit the policy.
+- **E-08** `system-exec-command` is checked in main by `electron/services/command-policy.js` (normaliser + deny list); everyday commands still run without a dialog.
+- **E-09** Electron 45.6.0. **E-28** fuses flipped in `tools/after-pack.js` (RunAsNode, NODE_OPTIONS, inspect off; OnlyLoadAppFromAsar and cookie encryption on). Embedded ASAR integrity is not enabled (electron-builder 25 does not write the Windows integrity resource).
+- **E-18** native confirm dialog before `skills-save`, naming new permissions.
+- **E-25** phone page binds only the private LAN address and stops on sign-out and quit.
+- Still open: **E-10** (keys returned to the renderer; Classic lane needs the Gemini key) and the move to async `safeStorage`.

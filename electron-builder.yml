@@ -9,6 +9,8 @@ asarUnpack:
   - "**/*.node"
   - "node_modules/screenshot-desktop/**"
 npmRebuild: false
+# Electron fuses (security review E-28), see tools/after-pack.js
+afterPack: tools/after-pack.js
 publish: null
 files:
   - electron/**

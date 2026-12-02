@@ -12,8 +12,8 @@
     "start": "electron .",
     "dev": "cross-env NODE_ENV=development electron .",
     "smoke": "cross-env AXE_SMOKE=1 electron .",
-    "rebuild": "electron-rebuild -f -o better-sqlite3",
-    "postinstall": "electron-rebuild -f -o better-sqlite3",
+    "rebuild": "node tools/check-native.js",
+    "postinstall": "node tools/check-native.js",
     "ipc:check": "node tools/check-ipc.js",
     "engines:setup": "node tools/setup-runtimes.js",
     "dist": "node tools/patch-bundle.js --apply && node tools/prepare-dist.js && electron-builder --win nsis --config electron-builder.yml",
@@ -24,7 +24,6 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "electron",
-      "better-sqlite3",
       "@jitsi/robotjs",
       "bytenode",
       "electron-winstaller"
@@ -34,7 +33,7 @@
     "@google/genai": "^1.41.0",
     "@jitsi/robotjs": "^0.6.21",
     "axios": "^1.13.6",
-    "better-sqlite3": "12.11.1",
+    "better-sqlite3": "13.2.0",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.3",
     "exceljs": "^4.4.0",
@@ -51,9 +50,10 @@
     "ws": "^8.21.3"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "@electron/rebuild": "^3.7.1",
     "cross-env": "^10.0.0",
-    "electron": "^34.5.8",
+    "electron": "45.6.0",
     "electron-builder": "^25.1.8"
   }
 }
