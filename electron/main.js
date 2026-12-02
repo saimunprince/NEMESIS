@@ -777,7 +777,12 @@ function registerMainHandlers() {
   handle('get-stored-user', () => ({ email: localAccount().email }));
   handle('auth-save', (patch) => { writeAuth({ ...localAccount(), ...(patch && typeof patch === 'object' ? patch : {}), token: undefined, refreshToken: undefined }); return OK; });
   handle('auth-delete', () => { try { fs.unlinkSync(authFile()); } catch { /* none */ } return OK; });
-  handle('auth-get-profile', () => ({ email: localAccount().email, name: os.userInfo().username, avatar: null }));
+  handle('auth-get-profile', () => {
+    // Signed in to a Jarvis account (Google fills the name and picture); otherwise this PC's user.
+    const p = services.account && services.account.profile();
+    if (p) return { email: p.email, name: p.name || p.email.split('@')[0], avatar: p.avatarUrl, avatarUrl: p.avatarUrl };
+    return { email: localAccount().email, name: os.userInfo().username, avatar: null };
+  });
   handle('auth-start-callback-server', () => ({ success: false, error: 'Sign-in is not available in this build; a local account is used.' }));
   handle('auth-stop-callback-server', () => OK);
   handle('auth-logout-device', () => services.billing.releaseDevice());

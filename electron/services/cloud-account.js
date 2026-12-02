@@ -94,6 +94,17 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     return true;
   }
 
+  /** Name and picture from the signed-in account (Google fills user_metadata); read from the stored token, never sent anywhere. */
+  function profile() {
+    if (!session) return null;
+    const claims = decodeJwt(session.accessToken) || {};
+    const meta = claims.user_metadata && typeof claims.user_metadata === 'object' ? claims.user_metadata : {};
+    if (claims.email && session.email && String(claims.email).toLowerCase() !== session.email.toLowerCase()) return { email: session.email, name: '', avatarUrl: null };
+    const name = String(meta.full_name || meta.name || '').trim().slice(0, 80);
+    const picture = String(meta.avatar_url || meta.picture || '');
+    return { email: session.email, name, avatarUrl: /^https:\/\//i.test(picture) && picture.length <= 2048 ? picture : null };
+  }
+
   const view = () => ({
     configured: Boolean(config),
     signedIn: Boolean(session),
@@ -224,6 +235,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     },
 
     /** A valid access token, refreshed when it is about to run out. Null when signed out. */
+    profile,
+
     async token() {
       if (!config || !session) return null;
       const now = Math.floor(Date.now() / 1000);

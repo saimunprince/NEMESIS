@@ -10,8 +10,8 @@ handler answers a fixed value · **HIDDEN** the control exists but is hidden · 
 | Feature | State | To finish |
 |---|---|---|
 | Email + password account (new; the original had Google only) | DONE — `electron/services/cloud-account.js`, card in the profile menu | — |
-| Google sign-in (browser, returns to the app) | BUILT — "Continue with Google" in the account card (local callback + PKCE); says so when Google is off | owner: switch on Google under Authentication → Providers (Google Cloud client ID + secret) and allow `http://127.0.0.1` under Redirect URLs |
-| Profile name / avatar from the account | STUB `auth-get-profile` | after Google sign-in |
+| Google sign-in (browser, returns to the app) | DONE — tested end to end (owner's Gmail). Google client "Jarvis Supabase" in Google Cloud project "Gemini Project 4"; app is in Testing mode (test user: the owner's Gmail). Supabase: Google provider on, redirect `http://127.0.0.1:*/callback` allowed | to let anyone sign in: add a home page + privacy policy on the Branding page, then Publish app |
+| Profile name / avatar from the account | DONE — `auth-get-profile` reads name and picture from the signed-in token (`cloud-account.profile()`) | — |
 | Sign out of this device / free the device slot | DONE — `auth-logout-device` and sign-out delete this PC's row in `licence_devices` | — |
 | One identity in the app (the page still shows `<user>@local`) | LOCAL | make the page's account view follow the signed-in account |
 
