@@ -55,6 +55,12 @@ const BANGLA_DATES = [
 
 // ---- code patches (bundle only) -------------------------------------------------------------
 const CODE = [
+  // Classic voice: Gemini Live often says the line it spoke before a tool call once more after the
+  // tool answers. The repeat (same words, right after) is dropped when its turn ends.
+  { name: 'classic voice: no repeated line after a tool call',
+    find: 'sx=q0[Kt(504)](kt=>kt.id===V0);if(sx!==-1){const kt=[...q0];return kt[sx]={...kt[sx],isStreaming:!1,thought:X0||kt[sx].thought},kt}',
+    replace: 'sx=q0[Kt(504)](kt=>kt.id===V0);if(sx!==-1){const kt=[...q0];/*jv:dup*/const __jt=String(kt[sx].text||"").trim();if(__jt&&!(kt[sx].toolCalls&&kt[sx].toolCalls.length)){for(let __j=sx-1;__j>=0;__j--){const __p=kt[__j];if(__p.isHidden)continue;if(__p.role!=="assistant")break;if(String(__p.text||"").trim()===__jt){kt.splice(sx,1);return kt}break}}return kt[sx]={...kt[sx],isStreaming:!1,thought:X0||kt[sx].thought},kt}',
+    done: '/*jv:dup*/' },
   { name: 'onboarding shows on every first run',
     find: 'const U=!E&&(!t||n);', replace: 'const U=!E;/*jv:gate*/', done: '/*jv:gate*/' },
   { name: 'onboarding step state (A)',
