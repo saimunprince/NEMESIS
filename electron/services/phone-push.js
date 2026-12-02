@@ -94,7 +94,7 @@ function createPhonePush({ account, log = console }) {
             await webpush.sendNotification(
               { endpoint: phone.endpoint, keys: { p256dh: phone.p256dh, auth: phone.auth } },
               payload,
-              { vapidDetails: { subject: SUBJECT, publicKey: vapid.publicKey, privateKey: vapid.privateKey }, TTL: 3600, timeout: TIMEOUT_MS },
+              { vapidDetails: { subject: SUBJECT, publicKey: vapid.publicKey, privateKey: vapid.privateKey }, TTL: 3600, urgency: 'high', timeout: TIMEOUT_MS },
             );
             sent += 1;
           } catch (err) {
