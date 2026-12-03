@@ -394,6 +394,22 @@ class ExecTests(unittest.TestCase):
         self.assertIn("focus", cm.exception.reason)
         self.assertNotIn("write", self.fake.names())
 
+    def test_focus_lost_mid_typing_stops_the_rest(self):
+        edit = self.n["edit"]
+        real = edit.has_focus
+        seen = {"n": 0}
+
+        def has_focus():
+            seen["n"] += 1
+            return real() if seen["n"] < 3 else False  # another window comes to the front
+        edit.has_focus = has_focus
+        with self.assertRaises(uia.ElementSkipped) as cm:
+            self.acts.type_into(2, "hello world, more text", False, True, self.sid)
+        self.assertIn("while typing", cm.exception.reason)
+        typed = "".join(c[1][0] for c in self.fake.calls if c[0] == "write")
+        self.assertLess(len(typed), len("hello world, more text"))
+        self.assertNotIn("press", self.fake.names())
+
     def test_stop_between_inputs_types_nothing_more(self):
         self.fake.stop_on = ("hotkey", 1)
         with self.assertRaises(Stopped):

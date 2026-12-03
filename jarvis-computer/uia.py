@@ -606,6 +606,9 @@ class UiaActionsMixin:
         return f"_jarvis_uia.select_element({int(element_index)!r}, {snap.id!r})"
 
 
+# type_into checks that its field still has the keyboard focus before every piece this long.
+FOCUS_CHECK_CHARS = 4
+
 ELEMENT_ACTIONS = frozenset({"click_element", "type_into", "select_element"})
 
 
@@ -834,6 +837,16 @@ class UiaActions:
                 pyperclip.copy(text)
                 gui.hotkey("ctrl", "v")
             else:
-                gui.write(text)  # GuardedGui: chunks with a stop check between
+                # Small pieces, and the field must still have the keyboard focus before each one:
+                # if another window comes to the front mid-typing, the rest never goes out.
+                for start in range(0, len(text), FOCUS_CHECK_CHARS):
+                    self._check()
+                    if start and not _safe(node.has_focus, False):
+                        raise ElementSkipped(
+                            f"keyboard focus left [{index}] {el.describe()} while typing; stopped after {start} characters")
+                    gui.write(text[start:start + FOCUS_CHECK_CHARS])  # GuardedGui: stop check per chunk
         if enter:
+            self._check()
+            if not _safe(node.has_focus, False):
+                raise ElementSkipped(f"keyboard focus left [{index}] {el.describe()} before Enter")
             gui.press("enter")
