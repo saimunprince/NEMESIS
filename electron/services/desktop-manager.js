@@ -18,6 +18,8 @@ const { exec, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { isMac, macOpenApplication, macGetActiveWindow, macListWindows } = require('./platform-utils');
+// Mouse / scroll arguments are type- and range-checked before robotjs sees them (docs/IPC_CHANNELS.md).
+const { desktop: checkDesktop } = require('../main/ipc/channel-checks');
 
 // Lazy-load robotjs to handle environments where native modules may fail
 let robot = null;
@@ -336,8 +338,9 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  MOUSE MOVE
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-mouse-move', async (event, { x, y, smooth }) => {
+    ipcMain.handle('desktop-mouse-move', async (event, payload) => {
         try {
+            const { x, y, smooth } = checkDesktop.move(payload);
             const r = getRobot();
             const targetX = Math.round(x);
             const targetY = Math.round(y);
@@ -364,8 +367,9 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  MOUSE CLICK
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-mouse-click', async (event, { x, y, button, doubleClick }) => {
+    ipcMain.handle('desktop-mouse-click', async (event, payload) => {
         try {
+            const { x, y, button, doubleClick } = checkDesktop.click(payload);
             const r = getRobot();
 
             // Move to coordinates if provided
@@ -398,8 +402,9 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  MOUSE DRAG
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-mouse-drag', async (event, { startX, startY, endX, endY, button }) => {
+    ipcMain.handle('desktop-mouse-drag', async (event, payload) => {
         try {
+            const { startX, startY, endX, endY, button } = checkDesktop.drag(payload);
             const r = getRobot();
             const mouseButton = button || 'left';
 
@@ -431,8 +436,9 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  MOUSE TOGGLE (press / release — for gesture drag)
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-mouse-toggle', async (event, { down, button }) => {
+    ipcMain.handle('desktop-mouse-toggle', async (event, payload) => {
         try {
+            const { down, button } = checkDesktop.toggle(payload);
             const r = getRobot();
             const mouseButton = button || 'left';
             r.mouseToggle(down ? 'down' : 'up', mouseButton);
@@ -446,8 +452,9 @@ function registerDesktopHandlers() {
     // ═══════════════════════════════════════════════
     //  DESKTOP SCROLL
     // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-scroll', async (event, { direction, amount, x, y }) => {
+    ipcMain.handle('desktop-scroll', async (event, payload) => {
         try {
+            const { direction, amount, x, y } = checkDesktop.scroll(payload);
             const r = getRobot();
             const scrollAmount = amount || 5;
 

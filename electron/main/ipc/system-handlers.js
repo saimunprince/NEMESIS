@@ -40,6 +40,10 @@ const { checkKill } = require('../../services/process-policy');
 // E-08: the hard-deny list for shell commands (everyday commands run without asking).
 const { checkCommand } = require('../../services/command-policy');
 const { searchFilesLiteral } = require('../../services/file-content-search');
+// Argument shape / size checks (docs/IPC_CHANNELS.md): wrong input never reaches a service.
+const checks = require('./channel-checks');
+const { ValidationError } = require('./validate');
+const refusedInput = (err) => `invalid input (${err.field}: ${err.code})`;
 
 const MAX_READ_BYTES = 25 * 1024 * 1024; // read-file-content and system-fs-op read-file
 const MAX_WRITE_BYTES = 10 * 1024 * 1024; // system-fs-op write-file
@@ -222,7 +226,14 @@ function registerSystemHandlers() {
   });
 
   ipcMain.handle('system-exec-command', async (_event, payload) => {
-    const { commandId, command, workingDir, timeout } = payload || {};
+    let args;
+    try {
+      args = checks.execArgs(payload);
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      return { success: false, commandId: undefined, error: refusedInput(error), stdout: '', stderr: '', exitCode: 1 };
+    }
+    const { commandId, command, workingDir, timeout } = args;
     // E-08: the renderer's model can be steered (mis-heard words, prompt injection), so the
     // command is checked here. Everyday commands run without a dialog; only the hard-deny
     // list (disk wipes, secrets, downloaded code, core-folder deletes ...) is refused.
@@ -302,7 +313,14 @@ function registerSystemHandlers() {
     });
   });
 
-  ipcMain.handle('system-cancel-command', async (_event, { commandId }) => {
+  ipcMain.handle('system-cancel-command', async (_event, payload) => {
+    let commandId;
+    try {
+      ({ commandId } = checks.cancelArgs(payload));
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      return { success: false, error: refusedInput(error) };
+    }
     const control = activeExecCommands.get(commandId);
     if (!control) {
       return { success: false, commandId, alreadyFinished: true };
@@ -312,8 +330,9 @@ function registerSystemHandlers() {
     return { success: true, commandId };
   });
 
-  ipcMain.handle('web-search', async (_event, { query }) => {
+  ipcMain.handle('web-search', async (_event, payload) => {
     try {
+      const { query } = checks.webSearchArgs(payload);
       const stored = keyStore.readKey(paths.getSecretKeyPath(), ['geminiKey', 'apiKey']);
       const apiKey = stored.saved ? stored.value : (app.isPackaged ? null : process.env.GEMINI_API_KEY);
 
@@ -367,6 +386,7 @@ function registerSystemHandlers() {
 
       return { success: true, content: text, sources: sources.slice(0, 10) };
     } catch (error) {
+      if (error instanceof ValidationError) return { error: refusedInput(error) };
       console.error('[Web Search] Error:', error.message);
       return { error: `Web search failed: ${error.message}` };
     }
@@ -391,15 +411,19 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('save-image', async (_event, { base64Data }) => {
+  // Only a real PNG / JPEG / GIF / WebP (checked by its first bytes, 30 MB cap) is written, with
+  // the matching extension.
+  ipcMain.handle('save-image', async (_event, payload) => {
+    let image;
     try {
-      const filePath = path.join(app.getPath('downloads'), `jarvis_ai_${Date.now()}.png`);
-      const buffer = Buffer.from(base64Data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-      fs.writeFileSync(filePath, buffer);
-      return filePath;
+      image = checks.imageArgs(payload);
     } catch (error) {
-      throw error;
+      if (!(error instanceof ValidationError)) throw error;
+      return { success: false, error: refusedInput(error) };
     }
+    const filePath = path.join(app.getPath('downloads'), `jarvis_ai_${Date.now()}.${image.ext}`);
+    fs.writeFileSync(filePath, image.buffer);
+    return filePath;
   });
 
   // Visual Hub: jo hissa screen par hai us ki PNG, Downloads mein.
@@ -407,8 +431,9 @@ function registerSystemHandlers() {
   // Renderer sirf dabbe ki jagah (CSS px) bhejta hai; tasveer main process
   // khud leta hai. Is se renderer ko DOM → image wali koi library nahi
   // chahiye, aur canvas (globe) bhi waise hi aata hai jaisa dikhta hai.
-  ipcMain.handle('visual-hub-capture', async (event, rect) => {
+  ipcMain.handle('visual-hub-capture', async (event, payload) => {
     try {
+      const rect = checks.captureRect(payload);
       const contents = event.sender;
       // capturePage DIP mein naapta hai; app ka zoom (0.65–1.25) CSS px ko badal deta hai.
       const zoom = contents.getZoomFactor() || 1;
@@ -438,6 +463,7 @@ function registerSystemHandlers() {
   ipcMain.handle('visual-hub-capture-page', async (_event, payload) => {
     try {
       const { captureVisualPage } = require('../../services/visual-page-capture');
+      payload = checks.capturePageArgs(payload);
       const shot = await captureVisualPage({ html: payload?.html, width: payload?.width, height: payload?.height });
       const slug = String(payload?.title || '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 48).toLowerCase();
       const filePath = path.join(app.getPath('downloads'), `jarvis_visual_${slug ? `${slug}_` : ''}${Date.now()}.png`);
@@ -591,8 +617,9 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('clipboard-write', async (_event, { text, html, image }) => {
+  ipcMain.handle('clipboard-write', async (_event, payload) => {
     try {
+      const { text, html, image } = checks.clipboardArgs(payload);
       if (text) clipboard.writeText(text);
       if (html) clipboard.writeHTML(html);
       if (image) {
@@ -613,8 +640,9 @@ function registerSystemHandlers() {
   // list dene ka wahid raasta tha. Computer-use agent ka screenshot
   // desktop-manager.js se aata hai — us par koi asar nahi.
 
-  ipcMain.handle('send-notification', async (_event, { title, body, icon }) => {
+  ipcMain.handle('send-notification', async (_event, payload) => {
     try {
+      const { title, body, icon } = checks.notificationArgs(payload);
       // E-15: an icon path is only used when it is a local image the read policy allows
       // (a UNC icon would make Windows connect to that host). The bundle never sends one today.
       let safeIcon;
@@ -661,8 +689,9 @@ function registerSystemHandlers() {
     }
   });
 
-  ipcMain.handle('window-control', async (_event, { action }) => {
+  ipcMain.handle('window-control', async (_event, payload) => {
     try {
+      const action = checks.windowAction(payload);
       const win = BrowserWindow.getFocusedWindow();
       if (!win) return { error: 'No focused window' };
 

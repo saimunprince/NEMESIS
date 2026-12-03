@@ -22,12 +22,15 @@ const http = require('http');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
-try { require('dotenv').config({ quiet: true }); } catch { /* optional */ }
-
 const {
   app, BrowserWindow, ipcMain, session, shell, dialog, protocol, net, nativeTheme,
   powerMonitor, clipboard, nativeImage,
 } = require('electron');
+
+// E-26: `.env` and env-var provider keys are for development only (services/dev-env.js).
+const devEnv = require('./services/dev-env');
+devEnv.loadDevDotenv({ isPackaged: app.isPackaged });
+const checks = require('./main/ipc/channel-checks');
 
 const { isAppUrl } = require('./services/url-guard');
 const { createSecurityLog } = require('./services/security-log');
@@ -237,7 +240,7 @@ function readKeyValue(file, fields, envName) {
   const { saved, value } = keyStore.readKey(file, fields);
   if (value) return value;
   if (saved) return '';                      // user cleared it on purpose
-  return envName ? String(process.env[envName] || '').trim() : '';
+  return devEnv.envKeyFallback(envName, { isPackaged: app.isPackaged });
 }
 const keys = {
   gemini: () => readKeyValue(paths.getSecretKeyPath(), ['geminiKey', 'apiKey', 'key'], 'GEMINI_API_KEY'),
@@ -825,9 +828,16 @@ function handle(channel, fn) {
     try { return await fn(args[0], event, ...args.slice(1)); } catch (err) { console.warn(`[IPC] ${channel} failed:`, err?.message || err); throw err; }
   });
 }
+/** Wraps a handler body that runs argument checks (main/ipc/channel-checks.js): a ValidationError becomes `onInvalid(err)`. */
+function checked(fn, onInvalid = checks.invalidReply) {
+  return require('./main/ipc/validate').guard(fn, (err) => {
+    console.warn(`[IPC] refused input: ${err.field} ${err.code}`);
+    return onInvalid(err);
+  });
+}
 function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
   handle(loadChannel, () => readJson(file(), fallback));
-  handle(saveChannel, (data) => { writeJson(file(), data ?? fallback); return saved; });
+  handle(saveChannel, checked((data) => { writeJson(file(), checks.checkJsonStore(saveChannel, data) ?? fallback); return saved; }));
 }
 
 function registerMainHandlers() {
@@ -851,16 +861,14 @@ function registerMainHandlers() {
     services.record?.('app_open', { version: app.getVersion() });
     return OK;
   });
-  handle('open-neural-browser', (arg) => openNeuralBrowser(typeof arg === 'string' ? arg : arg?.url));
-  handle('open-info-panel', (arg) => {
-    const data = typeof arg === 'object' && arg ? arg : {};
-    const panelId = String(data.panelId || data.id || '').trim();
-    if (!panelId) throw new Error('panelId is required');
+  handle('open-neural-browser', checked((arg) => openNeuralBrowser(checks.browserUrl(arg))));
+  handle('open-info-panel', checked((arg) => {
+    const { data, panelId } = checks.infoPanelArgs(arg);
     const entry = infoPanelWindow(panelId);
     entry.data = { theme: 'cyan', ...data, panelId, updatedAt: Date.now() };
     try { entry.win.webContents.send('info-panel-updated', entry.data); } catch { /* not loaded yet; it will ask */ }
     return OK;
-  });
+  }));
   handle('get-info-panel-data', (arg) => {
     const panelId = typeof arg === 'string' ? arg : arg?.panelId;
     return infoPanels.get(String(panelId))?.data || null;
@@ -899,9 +907,9 @@ function registerMainHandlers() {
   handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
   handle('get-voice-assistant-mode', () => readJson(paths.getVoiceAssistantModePath(), {}).mode || 'direct');
   // Settings' "Save & Apply" counts a save as done only on a plain `true` (this one and save-sub-agent-config).
-  handle('save-voice-assistant-mode', (v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: String(typeof v === 'object' ? v?.mode : v) || 'direct' }); return true; });
+  handle('save-voice-assistant-mode', checked((v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: checks.settingWord(v, 'mode') || 'direct' }); return true; }, () => false));
   handle('get-voice-provider', () => readJson(paths.getVoiceProviderPath(), {}).provider || 'gemini');
-  handle('save-voice-provider', (v) => { writeJson(paths.getVoiceProviderPath(), { provider: String(typeof v === 'object' ? v?.provider : v) || 'gemini' }); return OK; });
+  handle('save-voice-provider', checked((v) => { writeJson(paths.getVoiceProviderPath(), { provider: checks.settingWord(v, 'provider') || 'gemini' }); return OK; }));
   handle('get-auto-update-enabled', () => readJson(settingsFile('auto_update_settings.json'), { enabled: true }).enabled !== false);
   handle('save-auto-update-enabled', (v) => { writeJson(settingsFile('auto_update_settings.json'), { enabled: Boolean(typeof v === 'object' ? v?.enabled : v), updatedAt: Date.now() }); return OK; });
   handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
@@ -912,12 +920,12 @@ function registerMainHandlers() {
     if (enabled) startWakeWord(); else stopWakeWord();
     return { success: true, enabled };
   });
-  handle('set-wake-word-name', (v) => {
-    const name = String(typeof v === 'object' ? v?.name : v || '').trim();
+  handle('set-wake-word-name', checked((v) => {
+    const name = checks.wakeName(v);
     writeJson(WAKE_FILE(), { ...wakeSettings(), name });
     if (wakeSettings().enabled) startWakeWord();
     return OK;
-  });
+  }));
 
   // paths, vault, bootstrap files
   handle('get-documents-path', () => app.getPath('documents'));
@@ -935,34 +943,35 @@ function registerMainHandlers() {
     const dir = getJarvisBootstrapDir(app);
     return { soul: readSafely(path.join(dir, 'SOUL.md')), memory: readSafely(path.join(dir, 'MEMORY.md')), user: readSafely(path.join(dir, 'USER.md')) };
   });
-  handle('write-bootstrap-file', (arg) => {
-    const filename = path.basename(String(arg?.filename || ''));
+  handle('write-bootstrap-file', checked((arg) => {
+    const { filename: requested, content } = checks.bootstrapFile(arg);
+    const filename = path.basename(requested);
     if (!BOOTSTRAP_FILES.has(filename)) { console.warn('[Bootstrap] Blocked write to unauthorized file:', filename); return { success: false, error: 'not_allowed' }; }
-    fs.writeFileSync(path.join(getJarvisBootstrapDir(app), filename), String(arg?.content ?? ''), 'utf8');
+    fs.writeFileSync(path.join(getJarvisBootstrapDir(app), filename), content, 'utf8');
     return OK;
-  });
+  }));
 
   // provider keys (BYOK always allowed in this build)
   // E-10: the page gets a placeholder (or '' when no key is saved, so "add your key" still shows);
   // setupSession() swaps in the real key on the way to the provider. Saving a placeholder back
   // (Settings echoing what it was shown) keeps the stored key.
   const keyProxy = require('./services/key-proxy');
-  const keyArg = (k) => (typeof k === 'object' ? k?.key ?? k?.token : k);
+  const keyArg = (k) => checks.keyText(k);
   const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : saveKey(file, field, keyArg(k)));
   handle('get-gemini-token', () => keyProxy.placeholderFor('gemini', keys.gemini()));
   handle('get-gemini-token-backup', () => keyProxy.placeholderFor('geminiBackup', keys.geminiBackup()));
-  handle('save-gemini-token', (k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k));
-  handle('save-gemini-token-backup', (k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKeyBackup', k));
-  handle('save-groq-token', (k) => saveKey(paths.getGroqKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
-  handle('save-openai-token', (k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', typeof k === 'object' ? k?.key ?? k?.token : k));
+  handle('save-gemini-token', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k)));
+  handle('save-gemini-token-backup', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKeyBackup', k)));
+  handle('save-groq-token', checked((k) => saveKey(paths.getGroqKeyPath(), 'apiKey', keyArg(k))));
+  handle('save-openai-token', checked((k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', keyArg(k))));
   handle('get-openrouter-token', () => keyProxy.placeholderFor('openrouter', keys.openrouter()));
-  handle('save-openrouter-token', (k) => saveUnlessPlaceholder(paths.getOpenRouterKeyPath(), 'apiKey', k));
-  handle('register-vertex-token', (t) => { currentVertexToken = String(typeof t === 'object' ? t?.token : t || '') || null; return OK; });
+  handle('save-openrouter-token', checked((k) => saveUnlessPlaceholder(paths.getOpenRouterKeyPath(), 'apiKey', k)));
+  handle('register-vertex-token', checked((t) => { currentVertexToken = checks.keyText(t, { field: 'token' }) || null; return OK; }));
 
   // account / access (local envelope)
   handle('auth-get-stored', () => authView());
   handle('get-stored-user', () => ({ email: localAccount().email }));
-  handle('auth-save', (patch) => { writeAuth({ ...localAccount(), ...(patch && typeof patch === 'object' ? patch : {}), token: undefined, refreshToken: undefined }); return OK; });
+  handle('auth-save', checked((patch) => { writeAuth({ ...localAccount(), ...checks.authPatch(patch), token: undefined, refreshToken: undefined }); return OK; }));
   handle('auth-delete', () => { try { fs.unlinkSync(authFile()); } catch { /* none */ } return OK; });
   handle('auth-get-profile', () => {
     // Signed in to a Jarvis account (Google fills the name and picture); otherwise this PC's user.
@@ -990,7 +999,7 @@ function registerMainHandlers() {
   // Where the phone opens Jarvis: the hosted page when one is set, and this PC's own page for
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
-  handle('phone:revoke', (id) => services.phonePush?.revoke(typeof id === 'string' ? id : '') ?? { ok: false, code: 'signed_out' });
+  handle('phone:revoke', checked((id) => services.phonePush?.revoke(checks.phoneId(id)) ?? { ok: false, code: 'signed_out' }, () => ({ ok: false, code: 'bad_request' })));
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   handle('sidecars:status', () => ({
     ok: true,
@@ -1100,12 +1109,12 @@ function registerMainHandlers() {
   handle('mcp-add', () => MCP);
   handle('mcp-remove', () => MCP);
   handle('mcp-test', () => MCP);
-  handle('fetch-dashboard-data', async (arg) => {
+  handle('fetch-dashboard-data', checked(async (arg) => {
+    const topics = checks.dashboardTopics(arg);
     const key = keys.gemini();
     if (!key) return { error: 'API Key missing' };
     const { GoogleGenAI } = require('@google/genai');
     const ai = new GoogleGenAI({ apiKey: key });
-    const topics = Array.isArray(arg?.interests) ? arg.interests.join(', ') : String(arg?.interests || 'Tech');
     const res = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: `Search for top 5 news headlines for: ${topics}. Also get weather. Respond in English and return JSON: {"headlines": [...], "weather": {"today": "", "tomorrow": "", "dayAfter": ""}}`,
@@ -1113,7 +1122,7 @@ function registerMainHandlers() {
     });
     const text = res.text || '';
     try { return JSON.parse(text.replace(/^```json\s*|```$/g, '')); } catch { return { raw: text }; }
-  });
+  }));
 
   // updates (P5): no feed configured yet
   handle('check-for-updates', () => ({ success: false, status: 'not-available', reason: 'no_feed' }));
@@ -1156,6 +1165,10 @@ function buildServices() {
   services.launchAtLogin.registerIpc(ipcMain);
 
   services.computer = new ComputerManager({ prewarm: false });
+  // Own-keys mode: the page sends `computer:configure { mode: 'byok' }` with no key; the sidecar
+  // then gets the user's saved OpenRouter key from the key store here (never via the renderer).
+  // Every user may use their own keys in this build (same rule as voiceBeta `isAllowed`).
+  services.computer.setByokProvider({ allowed: () => true, getKey: () => keys.openrouter() || null });
   services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } } });
   services.computer.setOverlay(services.overlay);
   ipcIndex.setComputerManager(services.computer);

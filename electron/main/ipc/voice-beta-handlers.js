@@ -1,5 +1,23 @@
-const { ipcMain } = require('electron');
+const { ipcMain: electronIpcMain } = require('electron');
 const { readReminders } = require('../../services/voice-reminders');
+const { voiceBetaArgs } = require('./channel-checks');
+const { ValidationError } = require('./validate');
+
+// Every voice-beta channel is registered through this wrapper: the argument must be a plain
+// object (or nothing) without prototype keys, and the risky channels get type / size checks
+// first (channel-checks.js VOICE_BETA). A refused call answers { ok:false, code:'bad_request' }.
+const ipcMain = {
+  handle: (channel, fn) => electronIpcMain.handle(channel, (event, raw) => {
+    let args;
+    try {
+      args = voiceBetaArgs(channel, raw);
+    } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      return { ok: false, code: 'bad_request', message: `invalid input (${err.field}: ${err.code})` };
+    }
+    return fn(event, args);
+  }),
+};
 
 // IPC surface for Jarvis Voice (Beta) — the second, separate voice assistant
 // that runs on the user's own API keys (VoiceBetaManager). The Beta screen in
