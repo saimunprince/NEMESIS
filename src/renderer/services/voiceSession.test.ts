@@ -100,7 +100,7 @@ describe('voice session', () => {
     const tools = (start[1] as { agent: { tools: { name: string }[] } }).agent.tools.map((t) => t.name);
     expect(tools).toContain('remember');
     expect(tools).toContain('manage_tasks');
-    expect(tools).not.toContain('show_visual');
+    expect(tools).toContain('show_visual');
   });
 
   it('runs a tool the engine asks for, answers /beta/tool-result and shows the result line', async () => {

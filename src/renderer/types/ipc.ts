@@ -355,6 +355,80 @@ export interface StoredChat {
   [key: string]: unknown;
 }
 
+// ── Visual Hub (voice-beta-manager visualRun / _onVisual) ──
+
+export interface VisualRunArgs {
+  run: string;
+  kind: 'page';
+  system: string;
+  prompt: string;
+}
+
+/** voice-beta:visual events: started → delta… → done. */
+export interface VisualEvent {
+  run: string;
+  kind: 'started' | 'delta' | 'done';
+  text?: string;
+  warm?: boolean;
+  status?: 'done' | 'failed' | 'stopped';
+  error?: string;
+  detail?: string;
+  truncated?: boolean;
+  outputTokens?: number;
+  ms?: number;
+}
+
+// ── Your world (world-feed-handlers.js, voice-beta-manager worldRun / _onWorld) ──
+
+export interface WorldFeedItem {
+  id: string;
+  title: string;
+  url: string;
+  source: string;
+  domain?: string;
+  publishedAt?: number;
+  image?: string | null;
+  country?: string | null;
+  topic?: string;
+}
+
+export interface WorldFeed {
+  ok: true;
+  items: WorldFeedItem[];
+  fetchedAt: number | null;
+  stale: boolean;
+  refreshing: boolean;
+  attribution?: string;
+  attributionUrl?: string;
+  error?: string;
+}
+
+export type WorldFeedResult = WorldFeed | { ok: false; error?: string } | Failure;
+
+export interface WorldSource {
+  uri: string;
+  title: string;
+}
+
+/** voice-beta:world events: started → step / searched… → done. */
+export interface WorldEvent {
+  run: string;
+  kind: 'started' | 'step' | 'searched' | 'done';
+  memory?: boolean;
+  tool?: 'read' | 'search' | 'write';
+  detail?: string;
+  n?: number;
+  ok?: boolean;
+  code?: string;
+  status?: 'done' | 'failed' | 'stopped';
+  error?: string;
+  text?: string;
+  sources?: WorldSource[];
+  searches?: number;
+  reads?: number;
+  ms?: number;
+}
+
 export type TokenResult = { success: true; token: string; local?: boolean } | { success: false; error?: string };
 
 /** Channel name → [argument, result]. */
@@ -427,7 +501,21 @@ export interface InvokeMap {
 
   // Chat history (features/history)
   'load-chats': [undefined, StoredChat[] | Failure];
-  'save-chats': [StoredChat[], Loose];
+  'save-chats': [StoredChat[] | unknown[], Loose];
+
+  // Visual Hub (features/visual)
+  'voice-beta:visual-run': [VisualRunArgs, { ok: true; run: string; route?: string } | Failure];
+  'voice-beta:visual-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
+
+  // Info panel window (electron/main.js open-info-panel; drawn by the classic page)
+  'open-info-panel': [{ panelId: string; title: string; content: string; theme?: string }, Loose];
+
+  // Your world (features/world)
+  'world-feed:get': [{ force?: boolean }, WorldFeedResult];
+  'world-feed:open': [string, Loose];
+  'voice-beta:world-run': [{ run: string; system: string; prompt: string }, { ok: true; run: string; route?: string; memory?: boolean } | Failure];
+  'voice-beta:world-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
+  'open-external-link': [string, Loose];
 }
 
 export type InvokeChannel = keyof InvokeMap;
@@ -441,6 +529,12 @@ export interface EventMap {
   'voice-beta:brain-health': { changed?: string; state?: string };
   /** Memory changed (memory-handlers.js broadcast): the Memory page refreshes. */
   'memory:event': { kind?: string; at?: number };
+  /** A Visual Hub page being written (voice-beta-manager `_sendVisual`). */
+  'voice-beta:visual': VisualEvent;
+  /** A world brief's steps and result (voice-beta-manager `_sendWorld`). */
+  'voice-beta:world': WorldEvent;
+  /** The headlines were refreshed in the background (world-feed-handlers.js). */
+  'world-feed:updated': WorldFeed & { changed?: boolean };
 }
 
 export type EventChannel = keyof EventMap;

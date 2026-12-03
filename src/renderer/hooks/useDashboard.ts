@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { ipc as sharedIpc } from '../services/ipc';
 import { loadOpenTodos, type Todo } from '../services/todos';
+import { setTodoDone } from '../services/personalData';
 import type { TaskSummary } from '../types/ipc';
 import { SessionDepsContext } from './useJarvis';
 
@@ -34,6 +35,20 @@ export function useDashboard(engineState: string, connection = 'offline') {
     const result = await loadOpenTodos(client, fetchImpl);
     setTodos(result.ok ? { status: 'ready', value: result.todos } : { status: 'unavailable', reason: result.reason });
   }, [client, fetchImpl]);
+
+  const [todoError, setTodoError] = useState('');
+
+  /** Tick a to-do off from the left panel: gone at once, back if the store refuses. */
+  const completeTodo = useCallback(
+    async (id: string) => {
+      setTodoError('');
+      setTodos((current) => (current.status === 'ready' ? { status: 'ready', value: current.value.filter((t) => t.id !== id) } : current));
+      const res = await setTodoDone(client, id, true, fetchImpl);
+      if (!res.ok) setTodoError(`Not ticked off: ${res.error}`);
+      await refreshTodos();
+    },
+    [client, fetchImpl, refreshTodos],
+  );
 
   const refreshTasks = useCallback(async () => {
     const result = await client.invoke('voice-beta:tasks', { action: 'list' });
@@ -80,5 +95,5 @@ export function useDashboard(engineState: string, connection = 'offline') {
     if (engineState === 'ready') void refreshTasks();
   }, [engineState, refreshTasks]);
 
-  return { todos, tasks, brain, refreshTodos };
+  return { todos, tasks, brain, refreshTodos, completeTodo, todoError };
 }

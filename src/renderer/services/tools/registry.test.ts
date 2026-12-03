@@ -50,13 +50,13 @@ describe('argument validation', () => {
 });
 
 describe('tool registry', () => {
-  it('offers every working tool to the engine, with valid names and object schemas, but not the ones that need missing screens', () => {
+  it('offers every working tool to the engine (Visual Hub and info panel included), with valid names and object schemas', () => {
     const { registry } = make();
     const defs = registry.definitions();
     const names = defs.map((d) => d.name);
     expect(names).toEqual(expect.arrayContaining(['remember', 'recall', 'forget', 'follow_up', 'manage_notes', 'manage_tasks', 'web_search', 'take_screenshot', 'clipboard_read', 'clipboard_write', 'send_notification', 'play_media', 'media_control']));
-    expect(names).not.toContain('show_visual');
-    expect(names).not.toContain('open_info_panel');
+    expect(names).toContain('show_visual');
+    expect(names).toContain('open_info_panel');
     expect(defs.length).toBeLessThanOrEqual(40);
     for (const def of defs) {
       expect(def.name).toMatch(/^[a-z][a-z0-9_]{1,48}$/);
@@ -101,10 +101,10 @@ describe('tool registry', () => {
     expect(ipc.invoke).not.toHaveBeenCalled();
   });
 
-  it('an unknown tool and a tool that needs the Visual Hub get honest answers at once', async () => {
+  it('an unknown tool and bad Visual Hub arguments get honest answers at once', async () => {
     const { registry } = make();
     expect(await registry.run('remember_face', {})).toMatchObject({ ok: false, text: expect.stringContaining('not available in this interface yet') });
-    expect(await registry.run('show_visual', { anything: 1 })).toMatchObject({ ok: false, text: expect.stringContaining('show_visual is not available in this interface yet') });
+    expect(await registry.run('show_visual', { anything: 1 })).toMatchObject({ ok: false, text: expect.stringContaining('Unknown argument "anything"') });
     expect(await registry.run('../../etc', {})).toMatchObject({ ok: false });
   });
 

@@ -17,7 +17,8 @@ import { takeScreenshot } from './screenshot';
 import { clipboardRead, clipboardWrite } from './clipboard';
 import { sendNotification } from './notification';
 import { mediaControl, playMedia } from './media';
-import { openInfoPanel, showVisual } from './unavailable';
+import { showVisual } from './visual';
+import { openInfoPanel } from './infoPanel';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,

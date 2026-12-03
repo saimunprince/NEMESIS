@@ -1,9 +1,14 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { t } from '../i18n';
 import { TopBar, type PageId } from '../components/TopBar';
 import { MemoryPage } from '../features/memory/MemoryPage';
 import { SkillsPage } from '../features/skills/SkillsPage';
 import { CharacterPage } from '../features/character/CharacterPage';
+import { WorldPage } from '../features/world/WorldPage';
+import { NotesPage } from '../features/notes/NotesPage';
+import { TodosPage } from '../features/todos/TodosPage';
+import { VisualHubView, useVisualHub } from '../features/visual/VisualHub';
+import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
 import { SettingsView } from '../features/settings/SettingsView';
@@ -19,8 +24,8 @@ import { useUiSwitch } from '../hooks/useUiSwitch';
 /**
  * The app shell, three zones:
  *   left    real data: open to-dos, background work, this session's and earlier chats
- *   top     pages over the shell: Memory, Skills, Character (and Settings)
- *   centre  the core, what Jarvis is doing, voice controls, system readouts
+ *   top     pages over the shell: World, Notes, To-dos, Memory, Skills, Character (and Settings)
+ *   centre  the core, what Jarvis is doing, voice controls, system readouts — or the Visual Hub
  *   right   the conversation
  */
 export function App() {
@@ -34,6 +39,14 @@ export function App() {
   const [pastOpen, setPastOpen] = useState<PastChat | null>(null);
   const toClassic = () => void ui.switchTo('classic');
   const ipc = deps.ipc ?? sharedIpc();
+  const hub = useMemo(() => visualHubFor(ipc), [ipc]);
+  const hubState = useVisualHub(hub);
+  const [visualOpen, setVisualOpen] = useState(false);
+
+  // A new visual (asked by the brain or on the hub) brings the hub into the middle.
+  useEffect(() => {
+    if (hubState.requests > 0) setVisualOpen(true);
+  }, [hubState.requests]);
 
   const refreshPast = useCallback(async () => {
     const res = await loadPastChats(ipc);
@@ -43,12 +56,26 @@ export function App() {
     void refreshPast();
   }, [refreshPast]);
 
-  // One page at a time over the shell: opening one closes the others.
+  // One page at a time over the shell: opening one closes the others. The Visual Hub is not a page:
+  // it takes the middle of the shell, so the conversation stays beside it.
   const openPage = (next: PageId) => {
     setSettingsOpen(false);
     setPastOpen(null);
+    if (next === 'visual') {
+      setPage(null);
+      setVisualOpen((open) => !open || page !== null);
+      return;
+    }
     setPage(next);
   };
+  const closePage = () => setPage(null);
+  const talkToJarvis = () => {
+    setPage(null);
+    setTimeout(() => document.getElementById('nx-input')?.focus(), 0);
+  };
+  // Session chats are also in the chat file now: list each once.
+  const sessionIds = new Set(jarvis.chats.map((c) => c.id).concat(jarvis.activeChatId));
+  const earlier = Array.isArray(past) ? past.filter((c) => !sessionIds.has(c.id)) : past;
 
   return (
     <div className="nx-app">
@@ -64,12 +91,12 @@ export function App() {
         }}
         onClassic={toClassic}
         switching={ui.switching}
-        page={settingsOpen ? null : page}
+        page={settingsOpen ? null : page ?? (visualOpen ? 'visual' : null)}
         onPage={openPage}
       />
       <div className="nx-body">
         <aside className="nx-left" aria-label={t('app.sideLabel')}>
-          <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} />
+          <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
           <TasksPanel tasks={dashboard.tasks} />
           <Panel id="nx-history-title" title={t('history.panel')}>
             <HistoryRail
@@ -77,7 +104,8 @@ export function App() {
               activeChatId={jarvis.activeChatId}
               currentMessages={jarvis.state.messages}
               onOpen={jarvis.openChat}
-              past={past}
+              past={earlier}
+              saveError={jarvis.saveError}
               onOpenPast={(chat) => {
                 setPage(null);
                 setSettingsOpen(false);
@@ -86,7 +114,7 @@ export function App() {
             />
           </Panel>
         </aside>
-        <Stage jarvis={jarvis} brain={dashboard.brain} />
+        {visualOpen ? <VisualHubView hub={hub} onClose={() => setVisualOpen(false)} /> : <Stage jarvis={jarvis} brain={dashboard.brain} />}
         <ChatPanel jarvis={jarvis} />
       </div>
       <SettingsView
@@ -104,6 +132,9 @@ export function App() {
         speakReplies={jarvis.speakReplies}
         onSpeakReplies={jarvis.setSpeakReplies}
       />
+      {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} />}
+      {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
+      {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
       {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}

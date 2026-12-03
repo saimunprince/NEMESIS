@@ -31,18 +31,30 @@ function dueText(todo: Todo): string {
   return dayFmt.format(at);
 }
 
-export function TodoPanel({ todos, onRefresh }: { todos: Loadable<Todo[]>; onRefresh: () => void }) {
+export function TodoPanel({ todos, onRefresh, onComplete, error, onOpen }: { todos: Loadable<Todo[]>; onRefresh: () => void; onComplete?: (id: string) => void; error?: string; onOpen?: () => void }) {
   return (
     <Panel
       id="nx-todo-title"
       title={t('todo.title')}
       count={todos.status === 'ready' ? todos.value.length : undefined}
       action={
-        <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={onRefresh} aria-label={t('todo.refresh')} title={t('todo.refresh')}>
-          <Icon name="refresh" size={14} />
-        </button>
+        <span className="nx-panel-actions">
+          {onOpen && (
+            <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={onOpen} aria-label={t('todo.open')} title={t('todo.open')}>
+              <Icon name="edit" size={14} />
+            </button>
+          )}
+          <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={onRefresh} aria-label={t('todo.refresh')} title={t('todo.refresh')}>
+            <Icon name="refresh" size={14} />
+          </button>
+        </span>
       }
     >
+      {error && (
+        <p className="nx-panel-empty" data-kind="error" role="alert">
+          {error}
+        </p>
+      )}
       {todos.status === 'loading' && <p className="nx-panel-empty">{t('panel.loading')}</p>}
       {todos.status === 'unavailable' && <p className="nx-panel-empty">{t('todo.unavailable')}</p>}
       {todos.status === 'ready' && !todos.value.length && <p className="nx-panel-empty">{t('todo.empty')}</p>}
@@ -52,7 +64,11 @@ export function TodoPanel({ todos, onRefresh }: { todos: Loadable<Todo[]>; onRef
             const kind = dueKind(todo);
             return (
               <li key={todo.id} className="nx-todo" data-due={kind} data-focus={todo.focus ? 'true' : undefined}>
-                <span className="nx-todo-box" aria-hidden="true" />
+                {onComplete ? (
+                  <input type="checkbox" className="nx-todo-tick" checked={false} onChange={() => onComplete(todo.id)} aria-label={t('todo.done', { title: todo.title })} title={t('todo.doneHint')} />
+                ) : (
+                  <span className="nx-todo-box" aria-hidden="true" />
+                )}
                 <span className="nx-todo-title">{todo.title}</span>
                 {dueText(todo) && <span className="nx-micro nx-todo-due">{dueText(todo)}</span>}
               </li>

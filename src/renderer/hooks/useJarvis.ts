@@ -4,6 +4,7 @@ import { loadChats, saveChats, upsertChat, type Chat } from '../state/chats';
 import { ipc as sharedIpc, type IpcClient } from '../services/ipc';
 import { VoiceSession, type ClientFactory } from '../services/voiceSession';
 import type { FetchLike } from '../services/engine';
+import { createChatPersister } from '../services/chatPersist';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -46,6 +47,8 @@ export interface Jarvis {
   setSpeakReplies: (on: boolean) => void;
   /** Settings changed how Jarvis listens (push-to-talk or open mic). */
   setListenMode: (mode: 'conversation' | 'ptt') => void;
+  /** Why the last save to the app's chat file failed ('' when it worked). */
+  saveError: string;
 }
 
 export function useJarvis(): Jarvis {
@@ -54,6 +57,7 @@ export function useJarvis(): Jarvis {
   const [chats, setChats] = useState<Chat[]>(() => loadChats());
   const [activeChatId, setActiveChatId] = useState<string>(newChatId);
   const [speakReplies, setSpeak] = useState<boolean>(readSpeak);
+  const [saveError, setSaveError] = useState('');
   const audioRef = useRef<HTMLAudioElement>(null);
 
   const stateRef = useRef(state);
@@ -77,6 +81,27 @@ export function useJarvis(): Jarvis {
     [],
   );
 
+  // Chats also go to the app's chat file, so they are there after a restart (services/chatPersist).
+  const persister = useMemo(
+    () => createChatPersister(deps.ipc ?? sharedIpc(), (result) => setSaveError(result.ok ? '' : result.text)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const savedSig = useRef(new Map<string, string>());
+  const persist = useCallback(
+    (id: string, messages: ChatState['messages']) => {
+      const chat = upsertChat([], id, messages, Date.now())[0];
+      if (!chat) return;
+      // Only when something changed (opening a chat again does not rewrite it).
+      const last = chat.messages[chat.messages.length - 1];
+      const sig = `${chat.messages.length}:${last?.id}:${last?.text.length}`;
+      if (savedSig.current.get(id) === sig) return;
+      savedSig.current.set(id, sig);
+      void persister.save(chat);
+    },
+    [persister],
+  );
+
   useEffect(() => {
     void session.init();
     return () => session.dispose();
@@ -90,7 +115,8 @@ export function useJarvis(): Jarvis {
       saveChats(next);
       return next;
     });
-  }, [state.turn, state.messages, activeChatId]);
+    persist(activeChatId, state.messages);
+  }, [state.turn, state.messages, activeChatId, persist]);
 
   const send = useCallback((text: string) => void session.send(text), [session]);
   const stop = useCallback(() => void session.stop(), [session]);
@@ -108,11 +134,12 @@ export function useJarvis(): Jarvis {
         saveChats(next);
         return next;
       });
+      persist(activeChatId, stateRef.current.messages);
       if (session.isOnline) void session.hangup();
       setActiveChatId(id);
       dispatch({ type: 'load', messages });
     },
-    [activeChatId, session],
+    [activeChatId, session, persist],
   );
 
   const newChat = useCallback(() => {
@@ -141,5 +168,5 @@ export function useJarvis(): Jarvis {
   const levels = useCallback(() => session.levels(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError };
 }

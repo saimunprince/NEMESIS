@@ -23,6 +23,10 @@ const PATHS = {
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Z M15.5 15.5 20 20',
   edit: 'M5 19h4l10-10-4-4L5 15v4Z M13 7l4 4',
   folder: 'M4 6.5h6l2 2h8v10H4V6.5Z',
+  visual: 'M3.5 5h17v12h-17z M8 21h8 M12 17v4 M7 13.5l3-3.5 2.5 2.5 2-2 2.5 3',
+  globe: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Z M3.5 12h17 M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5Z',
+  note: 'M6 3.5h8.5L19 8v12.5H6z M14 3.5V8.5h5 M9 12.5h7 M9 16h5',
+  todo: 'M4.5 5.5h5v5h-5z M5.8 8l1.2 1.2L9 6.8 M4.5 14h5v5h-5z M13 8h7 M13 16.5h7',
 } as const;
 
 export type IconName = keyof typeof PATHS;

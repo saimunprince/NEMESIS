@@ -18,9 +18,13 @@ function Clock() {
   );
 }
 
-export type PageId = 'memory' | 'skills' | 'character';
+export type PageId = 'visual' | 'world' | 'notes' | 'todos' | 'memory' | 'skills' | 'character';
 
 const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
+  { id: 'visual', icon: 'visual', label: () => t('nav.visual') },
+  { id: 'world', icon: 'globe', label: () => t('nav.world') },
+  { id: 'notes', icon: 'note', label: () => t('nav.notes') },
+  { id: 'todos', icon: 'todo', label: () => t('nav.todos') },
   { id: 'memory', icon: 'memory', label: () => t('nav.memory') },
   { id: 'skills', icon: 'skill', label: () => t('nav.skills') },
   { id: 'character', icon: 'person', label: () => t('nav.character') },
@@ -38,7 +42,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage }: { onS
       {onPage && (
         <nav className="nx-topnav" aria-label={t('nav.label')}>
           {PAGES.map((p) => (
-            <button key={p.id} type="button" className="nx-topnav-item" data-page={p.id} aria-current={page === p.id ? 'page' : undefined} onClick={() => onPage(p.id)}>
+            <button key={p.id} type="button" className="nx-topnav-item" data-page={p.id} aria-current={page === p.id ? 'page' : undefined} onClick={() => onPage(p.id)} title={p.label()}>
               <Icon name={p.icon} size={15} />
               <span>{p.label()}</span>
             </button>

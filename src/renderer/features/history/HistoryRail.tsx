@@ -12,6 +12,8 @@ interface Props {
   /** Earlier chats from the app's chat file: null while loading, a string when it failed. */
   past?: PastChat[] | string | null;
   onOpenPast?: (chat: PastChat) => void;
+  /** Why this session's chats could not be saved to the chat file ('' = fine). */
+  saveError?: string;
 }
 
 const count = (n: number) => (n === 1 ? t('history.oneMessage') : t('history.messages', { count: n }));
@@ -19,7 +21,7 @@ const count = (n: number) => (n === 1 ? t('history.oneMessage') : t('history.mes
 const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 
 /** The chats of this app session, newest first (the open one is marked), then earlier saved chats. */
-export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past, onOpenPast }: Props) {
+export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past, onOpenPast, saveError }: Props) {
   const listed = chats.some((c) => c.id === activeChatId);
   const currentTitle = titleOf(currentMessages);
   const showPast = past !== undefined;
@@ -51,6 +53,11 @@ export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past
             );
           })}
         </ul>
+      )}
+      {saveError && (
+        <p className="nx-panel-empty" data-kind="error" role="alert">
+          {saveError}
+        </p>
       )}
       {showPast && (
         <>

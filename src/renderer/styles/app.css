@@ -2443,3 +2443,584 @@ html[data-motion='reduced'] *::after {
     display: none;
   }
 }
+
+/* ── round 4: Visual Hub (middle of the shell) ─────────────────────────── */
+
+.nx-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-radius);
+  background: var(--nx-glass);
+  backdrop-filter: blur(14px);
+}
+
+.nx-visual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.nx-visual-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nx-visual-title svg {
+  flex: none;
+  color: var(--nx-accent);
+}
+
+.nx-visual-title .nx-micro {
+  flex: none;
+  white-space: nowrap;
+}
+
+.nx-visual-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nx-text);
+}
+
+.nx-visual-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nx-visual-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.12);
+  border-radius: 10px;
+  background: #02090e;
+}
+
+.nx-visual-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #02090e;
+}
+
+.nx-visual-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  padding: 24px;
+  text-align: center;
+  color: var(--nx-dim);
+}
+
+.nx-visual-empty p {
+  margin: 0;
+}
+
+.nx-visual-empty svg {
+  color: var(--nx-accent);
+  opacity: 0.7;
+}
+
+.nx-visual-wait {
+  margin: auto;
+}
+
+.nx-visual-error,
+.nx-visual-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.nx-visual-error {
+  border: 1px solid var(--nx-bad-line);
+  background: rgba(69, 10, 10, 0.45);
+  color: #fee2e2;
+}
+
+.nx-visual-note {
+  border: 1px solid rgba(252, 211, 77, 0.3);
+  background: rgba(252, 211, 77, 0.06);
+  color: var(--nx-warn);
+}
+
+.nx-visual-ask {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-visual-ask .nx-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-visual-change {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.nx-visual-senderror {
+  margin-top: -4px;
+}
+
+.nx-visual-history {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nx-visual-history ul {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.nx-visual-history .nx-chip {
+  max-width: 200px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.nx-visual-history .nx-chip[aria-current='true'] {
+  border-color: var(--nx-line-strong);
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent);
+}
+
+.nx-visual-history .nx-chip[data-status='failed'] {
+  border-color: var(--nx-bad-line);
+}
+
+/* ── round 4: Your world ───────────────────────────────────────────────── */
+
+.nx-world {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+}
+
+.nx-world-brief,
+.nx-world-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+}
+
+.nx-world-brief {
+  border-right: 1px solid var(--nx-line);
+}
+
+.nx-world-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.nx-world-head .nx-set-section-title {
+  font-size: 17px;
+}
+
+.nx-world-hint {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 12px;
+  background: var(--nx-accent-soft);
+  font-size: 13px;
+}
+
+.nx-world-hint > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--nx-accent);
+}
+
+.nx-world-hint p {
+  margin: 0 0 8px;
+  color: var(--nx-dim);
+}
+
+.nx-world-hint strong {
+  color: var(--nx-text);
+}
+
+.nx-world-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--nx-dim);
+}
+
+.nx-world-when {
+  margin: 0;
+  font-size: 9.5px;
+  color: var(--nx-faint);
+}
+
+.nx-world-greeting {
+  margin: 0;
+  font-size: 15px;
+  color: var(--nx-text);
+}
+
+.nx-world-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-world-item {
+  padding: 12px 14px;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px;
+  background: rgba(8, 20, 28, 0.6);
+}
+
+.nx-world-item h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nx-world-item p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--nx-dim);
+}
+
+.nx-world-item .nx-world-why {
+  font-size: 12px;
+  color: var(--nx-label);
+}
+
+.nx-world-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-world-sources .nx-chip {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--nx-label);
+}
+
+.nx-world-plain {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--nx-dim);
+}
+
+.nx-world-headlines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-world-headline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nx-world-headline:hover {
+  border-color: var(--nx-line);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.nx-world-headline img,
+.nx-world-noimg {
+  flex: none;
+  width: 78px;
+  height: 54px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.1);
+}
+
+.nx-world-hl-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nx-world-hl-title {
+  font-size: 13px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.nx-world-hl-meta {
+  font-size: 9px;
+  color: var(--nx-faint);
+}
+
+.nx-world-credit {
+  margin: 4px 0 0;
+  font-size: 9px;
+  color: var(--nx-faint);
+}
+
+/* ── round 4: Notes and To-dos pages ───────────────────────────────────── */
+
+.nx-notes .nx-skills-list {
+  padding: 16px 16px 24px;
+  overflow-y: auto;
+}
+
+.nx-notes .nx-skill-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nx-notes .nx-skill-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.nx-input.nx-note-body {
+  min-height: 300px;
+  max-height: none;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  resize: vertical;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.nx-input.nx-note-body:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 0;
+}
+
+.nx-todos {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 860px;
+  overflow-y: auto;
+}
+
+.nx-todo-form {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 150px 110px auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.nx-todo-form-actions {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.nx-todo-form-error {
+  grid-column: 1 / -1;
+}
+
+.nx-todos-bar {
+  display: flex;
+  align-items: center;
+}
+
+.nx-todo-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-todo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: rgba(8, 20, 28, 0.6);
+}
+
+.nx-todo-row[data-editing='true'] {
+  display: block;
+  padding: 10px 12px;
+  border-color: var(--nx-line-strong);
+}
+
+.nx-todo-check {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-todo-row-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-todo-row-title[data-done='true'] {
+  color: var(--nx-faint);
+  text-decoration: line-through;
+}
+
+.nx-todo-row-due {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--nx-faint);
+}
+
+.nx-todo-row[data-due='overdue'] .nx-todo-row-due {
+  color: var(--nx-bad);
+}
+
+.nx-todo-row[data-due='today'] .nx-todo-row-due {
+  color: var(--nx-warn);
+}
+
+.nx-todo-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* the left-rail to-do card: real checkboxes */
+
+.nx-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nx-todo-tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1.5px solid rgba(34, 211, 238, 0.65);
+  border-radius: 4px;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.nx-todo-tick:hover {
+  background: var(--nx-accent-soft);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.45);
+}
+
+.nx-todo-tick:checked {
+  background: var(--nx-accent);
+}
+
+.nx-todo[data-focus='true'] .nx-todo-tick {
+  background: var(--nx-accent-soft);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.5);
+}
+
+.nx-panel-empty[data-kind='error'] {
+  color: var(--nx-bad);
+}
+
+/* Seven pages in the top bar: on narrower windows only their icons (the name is the tooltip). */
+@media (max-width: 1560px) {
+  .nx-topnav-item span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .nx-topnav-item {
+    padding: 0 8px;
+  }
+}
+
+.nx-world-all summary {
+  cursor: pointer;
+  font-size: 9.5px;
+  color: var(--nx-faint);
+}
+
+.nx-world-all[open] summary {
+  margin-bottom: 8px;
+}
