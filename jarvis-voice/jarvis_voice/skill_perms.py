@@ -74,6 +74,10 @@ _MCP: dict[str, str] = {
     "mcp__browser__browse_back": "web",
     "mcp__browser__browse_screenshot": "web",
     "mcp__browser__browse_close": "web",
+    # The work desk's memory (app_memory.py).
+    "mcp__memory__memory_remember": "memory",
+    "mcp__memory__memory_recall": "memory",
+    "mcp__memory__memory_forget": "memory",
     "mcp__phone__message_phone": "messages",
     "mcp__undo__undo_last_change": "write_files",
     "mcp__undo__list_recent_changes": "read_files",

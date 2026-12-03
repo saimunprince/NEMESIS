@@ -691,6 +691,21 @@ async def browser_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/memory/result")
+async def memory_result(request: Request):
+    """The app's answer to a `memory` event (memory service, work desk): wakes the waiting memory_* call."""
+    from jarvis_voice import app_memory
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": app_memory.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/world/stop")
 async def world_stop(request: Request):
     try:

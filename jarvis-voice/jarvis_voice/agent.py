@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import approval, brain_ladder, browser, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, brain_ladder, browser, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -127,6 +127,9 @@ RESEARCH_PREFIX = f"mcp__{RESEARCH_SERVER}__"
 # Controlled browser in the app (browser.py / electron/services/web-agent.js).
 BROWSER_SERVER = browser.SERVER
 BROWSER_PREFIX = browser.PREFIX
+# The app's memory for the Classic work desk (app_memory.py): memory_remember / recall / forget.
+APP_MEMORY_SERVER = app_memory.SERVER
+APP_MEMORY_PREFIX = app_memory.PREFIX
 # Background tasks (tasks/tools.py): start_task, task_status, stop_task, steer_task.
 TASKS_SERVER = "tasks"
 TASKS_PREFIX = f"mcp__{TASKS_SERVER}__"
@@ -553,6 +556,9 @@ class AgentConfig:
     capabilities: list[Any] = field(default_factory=list)
     # Background tasks (jarvis_voice/tasks): the start_task / task_status / stop_task / steer_task tools.
     tasks: bool = False
+    # Classic work desk (work.py): the app's memory as memory_remember / memory_recall / memory_forget
+    # (app_memory.py, round trip through the main process). The New lane has memory through the renderer.
+    app_memory: bool = False
     # Dimagh ka text seedha awaaz banta hai (New). False = Classic ka kaam (work.py):
     # text ek report hai jo Gemini Live user ko sunata hai — "pehle bolo" aur "lamba
     # kaam chup" ke awaaz wale pehre yahan nahi lagte.
@@ -852,6 +858,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return _BUILTIN_LABELS[name]
     if name.startswith(BROWSER_PREFIX):
         return browser.label_for(name)
+    if name.startswith(APP_MEMORY_PREFIX):
+        return app_memory.label_for(name)
     if name.startswith(MCP_PREFIX):
         short = name[len(MCP_PREFIX):]
         if short == "memory":
@@ -1212,6 +1220,8 @@ class AgentBrain:
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available():
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
+        if self._app_memory_on():
+            servers[APP_MEMORY_SERVER] = create_sdk_mcp_server(name=APP_MEMORY_SERVER, version="1.0.0", tools=app_memory.sdk_tools())
         if config.tasks:
             # Also hands this brain's route (model + credentials, memory only) to the task runner.
             from jarvis_voice.tasks import tools as task_tools
@@ -1779,6 +1789,8 @@ class AgentBrain:
             return True
         if name.startswith(MCP_PREFIX) and name[len(MCP_PREFIX):] in _APP_MEMORY_TOOLS:
             return True
+        if app_memory.is_tool(name):
+            return True
         if name in _MEMORY_FILE_TOOLS and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
         return False
@@ -1787,15 +1799,21 @@ class AgentBrain:
         """This call writes a memory: the app's remember tools, or a file change in the memory folder."""
         if name.startswith(MCP_PREFIX) and name[len(MCP_PREFIX):] in _MEMORY_SAVE_TOOLS | {"remember_photo", "remember_face"}:
             return True
+        if app_memory.is_save(name):
+            return True
         if name in ("Write", "Edit", "MultiEdit") and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
         return False
 
     def _can_save_memory(self) -> bool:
         """This session has somewhere to save a memory (memory folder or an app remember tool)."""
-        if self._config.memory_dir:
+        if self._config.memory_dir or self._app_memory_on():
             return True
         return any(spec.name in _MEMORY_SAVE_TOOLS for spec in self._config.app_tools) and self._call_app is not None
+
+    def _app_memory_on(self) -> bool:
+        """The work desk's own memory tools (app_memory.py): asked for, text lane, and the app has a memory."""
+        return bool(self._config.app_memory) and not self._config.voice and app_memory.available()
 
     def _quick_tool(self, name: str, args: dict[str, Any] | None) -> bool:
         """Done in about a second, nothing outside Jarvis's own notes changes: runs without "speak first".

@@ -397,6 +397,24 @@ const cleanKey = (value) => String(value ?? '').replace(/\s+/g, '').slice(0, MAX
 
 const hint = (key) => (key ? `…${key.slice(-4)}` : '');
 
+// Work-desk memory bridge (_onMemory): caps on what the engine may send and get back.
+const MEMORY_TEXT_MAX = 1000;
+const MEMORY_ABOUT_MAX = 80;
+const MEMORY_QUERY_MAX = 300;
+const MEMORY_RESULT_MAX = 6000;
+
+/** Only plain fields of a memory service answer go back to the engine (ok, code, message, and `keys`). */
+function pickMemory(out, keys) {
+  if (!out || typeof out !== 'object') return { ok: false, code: 'memory_failed', message: 'Memory did not answer.' };
+  const res = { ok: out.ok === true };
+  if (!res.ok) res.code = clean(out.code || out.reason || 'memory_failed', 40);
+  for (const key of keys) {
+    if (out[key] === undefined) continue;
+    res[key] = typeof out[key] === 'string' ? out[key].slice(0, 400) : out[key] === true;
+  }
+  return res;
+}
+
 class VoiceBetaManager {
   /**
    * @param {object} opts
@@ -413,7 +431,7 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent, memory } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
     this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
@@ -428,6 +446,8 @@ class VoiceBetaManager {
     this._onTaskHook = typeof onTask === 'function' ? onTask : null; // phone task card
     // Wave E2: the controlled browser (web-agent.js) the brain drives through `browse_*` tools.
     this._webAgent = webAgent && typeof webAgent.run === 'function' ? webAgent : null;
+    // The app's memory store (memory/service.js) for the Classic work desk's memory_* tools.
+    this._memory = memory && typeof memory.remember === 'function' ? memory : null;
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -1120,6 +1140,8 @@ class VoiceBetaManager {
       const { env } = launch;
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
+      // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
+      if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
 
       this._stderrTail = [];
       this.token = token;
@@ -1203,6 +1225,8 @@ class VoiceBetaManager {
           if (this.child === child) this._onTask(message);
         } else if (message.event === 'browser') {
           if (this.child === child) void this._onBrowser(message);
+        } else if (message.event === 'memory') {
+          if (this.child === child) void this._onMemory(message);
         } else if (message.event === 'model_resolved') {
           // A retired model was swapped for the newest of its family (engine model_catalog.py).
           if (this.child === child) {
@@ -1835,6 +1859,59 @@ class VoiceBetaManager {
     try {
       await this._request('POST', '/browser/result', { id, result });
     } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  // ── Memory for the work desk: the engine asks, memory/service.js acts, the result goes back ──
+
+  /**
+   * Engine event `{"event":"memory","id","action","args"}` (jarvis_voice/app_memory.py): run it on the
+   * memory store and POST the result to `/memory/result`. Only remember / recall / forget; fields are
+   * checked and capped here. Never throws.
+   */
+  async _onMemory(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    try {
+      result = await this._runMemory(String(message.action || ''), message.args);
+    } catch (err) {
+      result = { ok: false, code: 'memory_failed', message: String(err?.message || err).slice(0, 300) };
+    }
+    try {
+      await this._request('POST', '/memory/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  async _runMemory(action, rawArgs) {
+    if (!this._memory) return { ok: false, code: 'unavailable', message: 'Memory is not available in this app.' };
+    const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
+    const line = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+    if (action === 'remember') {
+      const text = line(args.text);
+      if (!text) return { ok: false, code: 'empty', message: 'Nothing to remember.' };
+      if (text.length > MEMORY_TEXT_MAX) {
+        return { ok: false, code: 'too_long', message: `Not saved: one memory holds at most ${MEMORY_TEXT_MAX} characters. Save it as two or more memories.` };
+      }
+      const about = line(args.about).slice(0, MEMORY_ABOUT_MAX);
+      // Same provenance as the New lane's remember tool (renderer tools/remember.ts): source 'voice', no
+      // session key, so the store marks it as written by the assistant. sourceRef names the work desk.
+      const out = await this._memory.remember({ text, source: 'voice', sourceRef: 'remember:work', ...(about ? { about } : null) });
+      return pickMemory(out, ['message', 'duplicate']);
+    }
+    if (action === 'recall' || action === 'forget') {
+      const query = line(args.query).slice(0, MEMORY_QUERY_MAX);
+      if (!query) return { ok: false, code: 'empty', message: 'Say what to look for.' };
+      if (action === 'forget') {
+        if (typeof this._memory.forgetByQuery !== 'function') return { ok: false, code: 'unavailable', message: 'Forgetting is not available.' };
+        return pickMemory(await this._memory.forgetByQuery({ query, mind: 'voice' }), ['message']);
+      }
+      const recall = typeof this._memory.recallHybrid === 'function' ? 'recallHybrid' : typeof this._memory.recall === 'function' ? 'recall' : '';
+      if (!recall) return { ok: false, code: 'unavailable', message: 'Memory search is not available.' };
+      const out = await this._memory[recall]({ query, mind: 'voice' });
+      if (!out || out.ok === false) return { ok: false, code: out && out.enabled === false ? 'off' : 'memory_failed', message: 'Memory is off or could not be searched.' };
+      return { ok: true, status: clean(out.status, 20), text: String(out.text || '').slice(0, MEMORY_RESULT_MAX) };
+    }
+    return { ok: false, code: 'bad_action', message: 'Unknown memory action.' };
   }
 
   _closeBrowser(reason) {

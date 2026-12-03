@@ -293,6 +293,8 @@ class Desk:
             # Classic: Gemini bolta hai, yaadash bhi wohi rakhta hai (`memory` tool).
             voice=False,
             persist=False,
+            # The app's memory (app_memory.py): "remember that…" goes to Jarvis's memory, never a file.
+            app_memory=True,
             # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
             skills_plugin=settings.skills.plugin if settings.skills.on else "",
             skills=settings.skills.qualified,

@@ -1195,6 +1195,8 @@ function buildServices() {
   services.webAgent = new (require('./services/web-agent').WebAgent)({ onSecurity: (kind, fields) => securityLog?.record(kind, fields) });
   services.voiceBeta = new VoiceBetaManager({
     webAgent: services.webAgent,
+    // The Classic work desk's memory_* tools (engine app_memory.py) save to the same memory store.
+    memory: services.memory,
     userDataDir,
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
     onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } },
