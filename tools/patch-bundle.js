@@ -223,6 +223,43 @@ const CODE = [
     done: 'Song title + artist (never lyrics)' },
 ];
 
+// Idle cost (round 9): the app's own drawings ask the home layer (dist/jv-home.js) before each
+// frame. Without jv-home.js every hook is missing and the drawings run exactly as before.
+//   __jvGate(node)      true while a window or full-screen panel lies over the whole drawing:
+//                       the frame is skipped and the last one stays on screen
+//   __jvIdleMs(node)    least ms between idle avatar frames (0 while hovered, 33 focused, 50 not)
+//   __jvLinesSkip(node) the menu's coloured lines measured the page at the screen's full rate;
+//                       now at full rate only while the layout moves, otherwise 4 times a second
+const PERF = [
+  // Particle avatar: a covered avatar is not drawn (only after its first frame, which tells the
+  // card it is ready). Speaking, listening, wake and form changes still draw every frame.
+  { name: 'avatar: no frames while a window covers it',
+    find: 'if(q=requestAnimationFrame(ne),!o)return;const ee=e(),',
+    replace: 'if(q=requestAnimationFrame(ne),!o)return;if(w&&globalThis.__jvGate&&globalThis.__jvGate(x))return;/*jv:av-gate*/const ee=e(),',
+    done: '/*jv:av-gate*/' },
+  { name: 'avatar: idle frame rate from the home layer',
+    find: 'X&&Ie-X<JUe-1)return;',
+    replace: 'X&&Ie-X<(globalThis.__jvIdleMs?globalThis.__jvIdleMs(x):JUe)-1)return;/*jv:av-idle*/',
+    done: '/*jv:av-idle*/' },
+  { name: 'light avatar: no frames while a window covers it',
+    find: 'I=requestAnimationFrame(ce);const de=(ie-ue)/1e3;',
+    replace: 'I=requestAnimationFrame(ce);if(globalThis.__jvGate&&globalThis.__jvGate(i)){ue=ie;return}/*jv:la-gate*/const de=(ie-ue)/1e3;',
+    done: '/*jv:la-gate*/' },
+  { name: 'menu lines: follow the layout at full rate only while it moves',
+    find: 'const w=()=>{const R=ij,E=o[R(365)];if(E){',
+    replace: 'const w=()=>{const R=ij,E=o[R(365)];if(E&&!(globalThis.__jvLinesSkip&&globalThis.__jvLinesSkip(E))){/*jv:lines-idle*/',
+    done: '/*jv:lines-idle*/' },
+  { name: 'Your World globe: no frames while a window covers it',
+    find: 'if(!T()){D=!0,U=window[xe(248)](O,Et0);return}',
+    replace: 'if(!T()||globalThis.__jvGate&&globalThis.__jvGate(G)){D=!0,U=window[xe(248)](O,Et0);return}/*jv:world-gate*/',
+    done: '/*jv:world-gate*/' },
+  { name: 'brief rings: no frames while a window covers them',
+    find: 'if(o=requestAnimationFrame(I),!d||document[N(392)]){h=0;return}',
+    replace: 'if(o=requestAnimationFrame(I),!d||document[N(392)]||globalThis.__jvGate&&globalThis.__jvGate(i)){h=0;return}/*jv:ring-gate*/',
+    done: '/*jv:ring-gate*/' },
+];
+CODE.push(...PERF);
+
 function matchBrace(s, open) {
   let depth = 0, q = null;
   for (let i = open; i < s.length; i++) {
@@ -376,7 +413,7 @@ const S = [
   [/To-dos to add in bulk: \[\{text\}\]\.(?! Text in English)/g, 'To-dos to add in bulk: [{text}]. Text in English.'],
 ];
 // Exported for tests (tests/node/patch-bundle-todo-english.test.js).
-module.exports = { S };
+module.exports = { S, PERF };
 if (require.main !== module) return;
 
 function applyStrings(s, counts) {

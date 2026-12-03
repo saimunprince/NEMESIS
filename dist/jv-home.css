@@ -1,22 +1,17 @@
 /* Jarvis home screen, alive (jv-home.js). Same layout as the app's own home screen: only light,
    depth and real data on top. Delete the <link> in index.html to switch it off. */
 
-/* Background: a slow aurora and a faint grid behind the panels (the content sits at z-index 10). */
+/* Background: a slow aurora and a faint grid behind the panels (the content sits at z-index 10).
+   jv-home.js moves them (driveBackground) 10 times a second; CSS animations repainted the whole
+   window at the screen's full rate for a few pixels a second of movement. */
 #jv-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; contain: strict; }
-#jv-bg .jv-aur { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; opacity: .8; will-change: transform; }
-#jv-bg .a1 { left: -18vmax; top: -30vmax; background: radial-gradient(circle, rgb(var(--j-cyan-rgb, 0 229 255) / .07) 0%, rgb(var(--j-cyan-rgb, 0 229 255) / .025) 38%, transparent 66%);
-  animation: jvAur1 46s ease-in-out infinite alternate; }
-#jv-bg .a2 { right: -24vmax; bottom: -34vmax; background: radial-gradient(circle, rgba(56, 120, 255, .06) 0%, rgba(56, 120, 255, .02) 40%, transparent 66%);
-  animation: jvAur2 58s ease-in-out infinite alternate; }
+#jv-bg .jv-aur { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; opacity: .8; will-change: transform; transform: translate3d(0, 0, 0) scale(1); }
+#jv-bg .a1 { left: -18vmax; top: -30vmax; background: radial-gradient(circle, rgb(var(--j-cyan-rgb, 0 229 255) / .07) 0%, rgb(var(--j-cyan-rgb, 0 229 255) / .025) 38%, transparent 66%); }
+#jv-bg .a2 { right: -24vmax; bottom: -34vmax; background: radial-gradient(circle, rgba(56, 120, 255, .06) 0%, rgba(56, 120, 255, .02) 40%, transparent 66%); transform: translate3d(0, 0, 0) scale(1.1); }
 #jv-bg .jv-grid { position: absolute; inset: -48px; will-change: transform;
   background-image: linear-gradient(rgb(var(--j-cyan-rgb, 0 229 255) / .035) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--j-cyan-rgb, 0 229 255) / .035) 1px, transparent 1px);
   background-size: 48px 48px;
-  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%);
-  animation: jvGrid 24s linear infinite; }
-@keyframes jvAur1 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(14vmax, 10vmax, 0) scale(1.15); } }
-@keyframes jvAur2 { from { transform: translate3d(0, 0, 0) scale(1.1); } to { transform: translate3d(-12vmax, -8vmax, 0) scale(.95); } }
-@keyframes jvGrid { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(48px, 48px, 0); } }
-.jv-hidden #jv-bg * { animation-play-state: paused; }
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%); }
 
 /* Overlay canvases: never catch the pointer. */
 #jv-av-fx, #jv-globe-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

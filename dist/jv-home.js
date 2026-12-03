@@ -349,7 +349,71 @@
   /** The line a headline puts into the chat box. */
   const askLine = (title, lang) => `${isBn(lang) ? 'এটা নিয়ে আরও বলো:' : 'Tell me more about:'} ${String(title || '').replace(/\s+/g, ' ').trim()}`;
 
-  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine, bnNum };
+  // ── idle cost (round 9) ──────────────────────────────────────────────────────────────────────
+
+  /** Least time between two frames of the app's idle drawings (the particle avatar): every frame
+   *  while the pointer is on it, 30 a second while Jarvis has the focus, 20 while another app has
+   *  it. Speaking, listening and changes of form are drawn at full rate by the renderer itself. */
+  function idleFrameMs({ hovered, focused }) {
+    if (hovered) return 0;
+    return focused ? 1000 / 30 : 1000 / 20;
+  }
+
+  /** The five points of a box that must all be hidden before its drawing stops: the centre and
+   *  four points 15% in from the corners. */
+  function probePoints(r) {
+    const xs = [0.15, 0.85];
+    const out = [[r.left + r.width / 2, r.top + r.height / 2]];
+    for (const fx of xs) for (const fy of xs) out.push([r.left + r.width * fx, r.top + r.height * fy]);
+    return out;
+  }
+
+  /** True when every probe point of `rect` lands on something that is neither inside `host` nor
+   *  one of its ancestors and that `isOver(hit)` calls a layer above the page (a window, a
+   *  full-screen panel). `hitAt(x, y)` is document.elementFromPoint; a point outside the window
+   *  counts as not covered. */
+  function boxCovered(rect, host, hitAt, isOver = () => true) {
+    if (!rect || rect.width < 2 || rect.height < 2) return false;
+    for (const [x, y] of probePoints(rect)) {
+      const hit = hitAt(x, y);
+      if (!hit || hit === host || host.contains(hit) || hit.contains(host) || !isOver(hit)) return false;
+    }
+    return true;
+  }
+
+  /** Whether a layout-following drawing may skip this frame: never while the layout moved in the
+   *  last `fastMs`, otherwise it runs once every `idleMs`. Returns { skip, at } (at = last run). */
+  function layoutGate(now, movedAt, lastAt, fastMs = 800, idleMs = 250) {
+    if (now - movedAt < fastMs) return { skip: false, at: now };
+    if (now - lastAt < idleMs) return { skip: true, at: lastAt };
+    return { skip: false, at: now };
+  }
+
+  /** CSS ease-in-out (cubic-bezier(.42, 0, .58, 1)) at progress p (0..1). */
+  function easeInOut(p) {
+    const x1 = 0.42, x2 = 0.58;
+    const bx = (t) => 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t;
+    const by = (t) => 3 * (1 - t) * t * t + t * t * t; // y1 = 0, y2 = 1
+    let lo = 0, hi = 1, t = p;
+    for (let i = 0; i < 24; i++) { t = (lo + hi) / 2; if (bx(t) < p) lo = t; else hi = t; }
+    return by(t);
+  }
+
+  /** The background's pose at `sec` seconds, the same motion its old CSS animations had:
+   *  two aurora lights (46 s and 58 s, ease-in-out, back and forth) and a grid sliding one cell
+   *  (48 px) every 24 s. Lengths in vmax (aurora) and px (grid). */
+  function bgPose(sec) {
+    const swing = (period) => { const ph = (sec % (2 * period)) / period; return easeInOut(ph <= 1 ? ph : 2 - ph); };
+    const a = swing(46), b = swing(58);
+    const g = ((sec % 24) / 24) * 48;
+    return {
+      a1: { x: 14 * a, y: 10 * a, s: 1 + 0.15 * a },
+      a2: { x: -12 * b, y: -8 * b, s: 1.1 - 0.15 * b },
+      grid: { x: g, y: g },
+    };
+  }
+
+  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine, bnNum, idleFrameMs, probePoints, boxCovered, layoutGate, easeInOut, bgPose };
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (typeof document === 'undefined') return;
 
@@ -1119,6 +1183,76 @@
     document.body.prepend(bg);
   }
 
+  // The background moves a few pixels a second, so it is moved here 10 times a second (5 while
+  // another app has the focus) instead of by CSS animations, which repainted the whole window at
+  // the screen's full rate. Same path and timing as the old keyframes; still with reduced motion.
+  const BG_MS = 100;
+  let bgAt = -1e9;
+  function driveBackground(now) {
+    if (reduced.matches || now - bgAt < (focused ? BG_MS : BG_MS * 2)) return;
+    bgAt = now;
+    const bg = document.getElementById('jv-bg');
+    if (!bg) return;
+    const [a1, a2, grid] = bg.children;
+    const pose = bgPose(now / 1000);
+    if (a1) a1.style.transform = `translate3d(${pose.a1.x.toFixed(3)}vmax, ${pose.a1.y.toFixed(3)}vmax, 0) scale(${pose.a1.s.toFixed(4)})`;
+    if (a2) a2.style.transform = `translate3d(${pose.a2.x.toFixed(3)}vmax, ${pose.a2.y.toFixed(3)}vmax, 0) scale(${pose.a2.s.toFixed(4)})`;
+    if (grid) grid.style.transform = `translate3d(${pose.grid.x.toFixed(2)}px, ${pose.grid.y.toFixed(2)}px, 0)`;
+  }
+
+  // ── idle cost: the app's own drawings (tools/patch-bundle.js, round 9) ─────────────────────────
+  // The particle avatar, the Your World globe, the menu's coloured lines and the brief's rings
+  // ask here before drawing a frame:
+  //   __jvGate(node)    true while a window or panel lies over the whole drawing (the frame is
+  //                     skipped; the last one stays on screen). Checked at most every 300 ms.
+  //   __jvIdleMs(node)  least time between idle avatar frames (idleFrameMs).
+  //   __jvLinesSkip(n)  the coloured lines measure the page each frame: full rate only while the
+  //                     layout moves (resize, a transition), otherwise 4 times a second.
+  let focused = document.hasFocus();
+  window.addEventListener('focus', () => { focused = true; });
+  window.addEventListener('blur', () => { focused = false; });
+  const coverSeen = new WeakMap(); // node → { at, covered }
+  const hitAt = (x, y) => document.elementFromPoint(x, y);
+  // A layer above the page: a dialog / app window, or anything inside a fixed-position layer.
+  function isOver(hit) {
+    if (hit.closest('[role="dialog"], [aria-modal="true"], [data-jv-win]')) return true;
+    for (let n = hit; n && n !== document.body; n = n.parentElement) {
+      if (n.id === 'jv-bg') return false;
+      if (getComputedStyle(n).position === 'fixed') return true;
+    }
+    return false;
+  }
+  function gate(node) {
+    if (!node || !node.isConnected) return false;
+    const now = performance.now();
+    const seen = coverSeen.get(node);
+    if (seen && now - seen.at < 300) return seen.covered;
+    let covered = false;
+    const host = (node.closest && node.closest('[data-tour="voice-card"], [data-tour="your-world"]')) || node;
+    try { covered = boxCovered(node.getBoundingClientRect(), host, hitAt, isOver); } catch { covered = false; }
+    coverSeen.set(node, { at: now, covered });
+    return covered;
+  }
+  function idleMs(node) {
+    let hovered = false;
+    if (pointer && node && node.getBoundingClientRect) {
+      const card = node.closest('[data-tour="voice-card"]') || node;
+      const r = card.getBoundingClientRect();
+      hovered = pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom;
+    }
+    return idleFrameMs({ hovered, focused });
+  }
+  let layoutMovedAt = 0;
+  const layoutMoved = () => { layoutMovedAt = performance.now(); };
+  const linesAt = new WeakMap();
+  function linesSkip(node) {
+    if (gate(node)) return true;
+    const now = performance.now();
+    const res = layoutGate(now, layoutMovedAt, linesAt.get(node) || -1e9);
+    linesAt.set(node, res.at);
+    return res.skip;
+  }
+
   // ── loop and upkeep ────────────────────────────────────────────────────────────────────────
 
   const FRAME_MS = 1000 / 30;
@@ -1140,6 +1274,7 @@
     last = now;
     clock += dt;
     const t0 = performance.now();
+    try { driveBackground(now); } catch { /* never break the page */ }
     for (const draw of [drawAvatar, drawLinks, drawGlobe]) {
       try { draw(clock, dt); } catch (err) { if (!warned.has(draw)) { warned.add(draw); console.warn('[jv-home]', draw.name, err && err.message); } }
     }
@@ -1211,6 +1346,12 @@
     // G. The tool runner and Jarvis Voice's steps report here (tools/patch-bundle.js).
     globalThis.__jvTool = toolHook;
     globalThis.__jvStep = stepHook;
+    // Round 9: the app's own drawings ask before each frame (see "idle cost" above).
+    globalThis.__jvGate = gate;
+    globalThis.__jvIdleMs = idleMs;
+    globalThis.__jvLinesSkip = linesSkip;
+    window.addEventListener('resize', layoutMoved);
+    for (const type of ['transitionrun', 'transitionend', 'animationstart', 'animationend']) document.addEventListener(type, layoutMoved, true);
     try {
       api().on('voice-beta:task', onTask);
       api().on('voice-beta:state', (st) => { if (st && st.state === 'ready') setTimeout(() => loadTasks(true), 600); });
