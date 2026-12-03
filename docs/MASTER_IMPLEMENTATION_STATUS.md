@@ -18,7 +18,7 @@ IMPLEMENTED ≠ TESTED ≠ VERIFIED.
 
 | Pkg | What | Brief phase | Status |
 |---|---|---|---|
-| W1 | Ollama/local brain + cross-provider fallback | 5 | TESTED (19 + 6 tests, incl. real CLI against fake 429/unreachable servers); integrated; VERIFIED live against the owner's Ollama (model list in the running app; a full agent turn on hunter-fast answered in 2.9 s). No settings screen yet (selected through voice-beta:save-config) |
+| W1 | Ollama/local brain + cross-provider fallback | 5 | TESTED (19 + 6 tests, incl. real CLI against fake 429/unreachable servers); integrated; VERIFIED live against the owner's Ollama (model list in the running app; a full agent turn on hunter-fast answered in 2.9 s). Settings: app-drawn "AI brain" card in the profile menu (round 7) |
 | W2 | Notification centre, quiet hours, hardware monitor | 10 | TESTED (21 unit tests); integrated; app boots, IPC answers; alerts NOT_VERIFIED live |
 | W3 | Deep research with code-verified citations, guarded fetch | 8 | TESTED (27 tests incl. real page fetch); integrated; live model run NOT_VERIFIED |
 | W4 | Background tasks with checkpoint/resume, Markdown agents | 2, 3 | TESTED (29 tests); integrated; engine boots with it; live SDK task NOT_VERIFIED |
@@ -102,6 +102,17 @@ Checks: Node 319/319 · Python 405/405 (1 skipped) · computer 52/52 · IPC 286/
 - **E3 offline voice** (owner approved the downloads): sherpa-onnx 1.13.8 (1.x keeps the espeak frontend), Whisper base int8 ears, Piper English + Mimic3 Bangla voices in `voice-runtime/models/offline` (282 MB, hashes in `tools/fetch-offline-models.js`). Setting "Voice without internet: Cloud / Auto / Offline" in the profile menu (default Cloud). TESTED incl. real synthesis → recognition round trips; a live voice session with the microphone NOT_VERIFIED. Bangla listening is weak (Whisper base writes Bangla in Latin letters).
 
 Checks: Node 354/354 · Python 470/470 (1 skipped) · computer 52/52 · IPC 286/286 · smoke clean · real Ollama work turn completed.
+
+## Round 7 (3 Dec 2026): last feature gaps
+
+- **AI brain card** (profile menu): main brain incl. Ollama (server URL, Check lists its models, model choice) and an ordered "if it fails, try next" list; keys never shown. The profile menu now scrolls. VERIFIED live against the owner's Ollama (4 models listed; save/restore).
+- **Skill editor permissions** (jv-polish.js): version, permissions with plain descriptions, platforms, min app version, warnings; own "Save permissions" button (goes through the existing save confirmation). VERIFIED live.
+- **Reminders while Jarvis is closed** (gap #28): Windows scheduled tasks under `\Jarvis\` launch `Jarvis.exe --reminder=<id>` (only the id on the command line); only the installed app registers them. VERIFIED with a real scheduled task on this PC; full packaged path NOT_VERIFIED.
+- **Live model lists** (gap #27): `model_catalog.py` — a retired model is swapped for the newest stable model of the same family and tier, never another provider; event `model_resolved` reaches the app. TESTED.
+- **Accessibility tree first** (gap #18): `jarvis-computer/uia.py` — the planner gets the front window's UI Automation elements and can `click_element` / `type_into` / `select_element` by index (re-checked before acting, password fields refused); pixels stay the fallback. VERIFIED on Notepad.
+- **Offline wake word** (gap #16, owner approved the 17.6 MB model): sherpa-onnx keyword spotter for "Hey Jarvis" / "OK Jarvis" / "Jarvis" (+ the character's name when 5+ letters), online path kept as fallback. TESTED on synthetic speech (45/45, no false triggers in the sweep; ~3% of one core); real microphone NOT_VERIFIED; offline mode does not capture the command after the wake word.
+
+Checks: Node 466/466 · Python 543/543 (2 skipped) · computer 91/91 · IPC 289/289.
 
 ## Round 6 (2 Dec 2026, evening)
 

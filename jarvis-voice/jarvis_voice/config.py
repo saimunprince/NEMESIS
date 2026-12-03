@@ -953,9 +953,22 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.phone = app.phone
     settings.approve_irreversible = app.approve_irreversible
     settings.fallback = app.fallback
+    _resolve_models(settings)
     settings.speech = app.speech
     settings.offline_ears = app.offline_ears
     return _with_life(settings)
+
+
+def _resolve_models(settings: Settings) -> None:
+    """Retired / mistyped brain models -> the closest current model of the same family, from
+    the cached provider lists (model_catalog.py). Reads the cache only, never the network;
+    off (a no-op) until the engine turns the catalogue on. The app's Brain is not touched."""
+    from jarvis_voice import model_catalog
+
+    if not model_catalog.enabled():
+        return
+    settings.brain = model_catalog.resolve_brain(settings.brain, settings.keys.for_brain(settings.brain.provider))
+    settings.fallback = [model_catalog.resolve_brain(rung, settings.keys.for_brain(rung.provider)) for rung in settings.fallback]
 
 
 def _with_life(settings: Settings) -> Settings:
@@ -1512,6 +1525,7 @@ def work_settings(payload: Any) -> Settings:
     settings = _file_settings()
     settings.mode, settings.voice_engine = parsed.mode, parsed.voice_engine
     settings.brain, settings.keys, settings.cloud = parsed.brain, parsed.keys, parsed.cloud
+    _resolve_models(settings)
     settings.character = parsed.character
     settings.screen_aim = parsed.screen_aim
     settings.stay_quiet = False

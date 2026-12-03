@@ -299,8 +299,10 @@ class GuardedGuiTests(unittest.TestCase):
 
 
 class AllowListIntactTests(unittest.TestCase):
-    def test_thirteen_actions(self):
-        self.assertEqual(len(action_guard.ALLOWED_ACTIONS), 13)
+    def test_thirteen_actions_plus_three_element_actions(self):
+        # 13 upstream actions + click_element / type_into / select_element (gap #18).
+        self.assertEqual(len(action_guard.ALLOWED_ACTIONS), 16)
+        self.assertTrue({"click_element", "type_into", "select_element"} <= set(action_guard.ALLOWED_ACTIONS))
 
     def test_input_actions_are_all_allowed_actions(self):
         self.assertTrue(action_safety.INPUT_ACTIONS <= set(action_guard.ALLOWED_ACTIONS))

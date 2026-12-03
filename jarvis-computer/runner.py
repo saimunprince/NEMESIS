@@ -66,6 +66,11 @@ Safety jo yahan hai:
     matches the planning screenshot (else re-plan); 3 screen-changing actions
     in a row with no visible effect stop the task ("no progress"); stop is
     checked before every pyautogui call, also inside drags and typed text.
+  - Gap #18 (uia.py): every step the planner also gets the foreground
+    window's accessibility elements and can act by index (click_element,
+    type_into, select_element). The element is found again right before the
+    action; if it changed or vanished the step is skipped and re-planned.
+    type_into refuses password fields.
 """
 
 from __future__ import annotations
@@ -121,6 +126,8 @@ pyautogui.FAILSAFE = True
 import action_guard  # noqa: E402
 # E1: stale-screenshot check, state verify, stop inside multi-step actions.
 import action_safety  # noqa: E402
+# Gap #18: accessibility tree first (element list + act by index), pixels as fallback.
+import uia  # noqa: E402
 
 # Overlay — Jarvis ka apna hissa. Na mile to agent normal chalta hai.
 try:
@@ -637,7 +644,10 @@ class ComputerAgent:
 
         # env=None: code agent (arbitrary Python/Bash) JAAN BUJH KAR band hai.
         # Terminal ka kaam Hermes ke paas pehle se hai; yahan sirf GUI.
-        self.grounding_agent = OSWorldACI(
+        # Gap #18: same ACI plus the accessibility actions (uia.UiaActionsMixin).
+        self.uia_state = uia.UiaState()
+        self._uia_snap = uia.take_snapshot
+        self.grounding_agent = uia.make_aci_class(OSWorldACI)(
             env=None,
             platform=self.platform,
             engine_params_for_generation=planner,
@@ -645,6 +655,7 @@ class ComputerAgent:
             width=self.screen_w,
             height=self.screen_h,
         )
+        self.grounding_agent.uia_state = self.uia_state
         self._patch_text_coords()
         self.agent = AgentS3(
             planner,
@@ -703,6 +714,12 @@ class ComputerAgent:
         # fast = reflection band (har step par ek LLM call kam, ~30% tez).
         self.agent.enable_reflection = not t.fast
         self.agent.reset()  # naya Worker, saaf yaadash — har task self-contained
+        # Gap #18: the element list rides along with every screenshot turn.
+        try:
+            if not uia.attach_prompt(self.agent.executor, self.uia_state):
+                log.warning("UI element list not attached to the planner (seam missing)")
+        except Exception as err:  # noqa: BLE001
+            log.warning("UI element list not attached to the planner: %s", err)
         self._prepare_exec(t)
 
         overlay = None
@@ -769,12 +786,18 @@ class ComputerAgent:
         gui = action_safety.GuardedGui(self._gui, t.stop, TaskStopped)
         tmod = action_safety.stoppable_time(sleep)
         self._guarded_gui = gui
+        state = getattr(self, "uia_state", None)
+        if state is None:
+            state = self.uia_state = uia.UiaState()
+        # Gap #18: element actions run here, all input through the guarded gui.
+        self._uia_actions = uia.UiaActions(gui, state)
         self._exec_ns = {
             "__builtins__": action_safety.exec_builtins({"pyautogui": gui, "time": tmod}),
             "pyautogui": gui,
             "time": tmod,
             # Actions ke andar ka `time.sleep` is task ke stop ko dekhe.
             "_jarvis_sleep": sleep,
+            "_jarvis_uia": self._uia_actions,
         }
 
     def _loop(self, t: Task) -> str:
@@ -785,6 +808,7 @@ class ComputerAgent:
         freshness = action_safety.FreshnessGuard(self._grab)
         progress = action_safety.ProgressTracker()
         stale_in_a_row = 0
+        element_refusals = 0  # password-field type_into and similar, in a row
         # (action name, screen just before it) of the last executed action.
         pending: Optional[tuple] = None
         gui = getattr(self, "_guarded_gui", None) or self._gui
@@ -810,6 +834,12 @@ class ComputerAgent:
                     log.warning("Stopping task %s: %s", t.id, no_progress)
                     raise RuntimeError(f"Stopped: {no_progress}.")
             freshness.set_basis(fp)
+            # Gap #18: the accessibility elements that go with this screenshot.
+            # Time-boxed and never raises; empty = planner uses pixels only.
+            snap_fn = getattr(self, "_uia_snap", None)
+            uia_state = getattr(self, "uia_state", None)
+            if uia_state is not None:
+                uia_state.set(snap_fn() if snap_fn is not None else None)
 
             shot = raw.resize((self.scaled_w, self.scaled_h), Image.LANCZOS)
             buf = io.BytesIO()
@@ -841,6 +871,10 @@ class ComputerAgent:
                 if t.stop.is_set():
                     raise TaskStopped()
                 stale, before = freshness.verify()
+                # Gap #18: an element action also needs its element to still
+                # be there, unchanged (found again by automation id / name+role).
+                if not stale and name in uia.ELEMENT_ACTIONS:
+                    stale = self._element_stale(plan_code)
 
             extra: Dict[str, Any] = {}
             if refused:
@@ -913,11 +947,36 @@ class ComputerAgent:
             # and keys/buttons the action held down are released on the way out.
             try:
                 exec(_SLEEP_RE.sub("_jarvis_sleep(", action), self._exec_ns)  # noqa: S102 — sirf ACI ka banaya hua code
+            except uia.ElementSkipped as skip:
+                # Gap #18: the element changed between the check and the
+                # action (or it is a password field). Nothing was typed or
+                # clicked after the problem was seen; plan again.
+                if isinstance(gui, action_safety.GuardedGui):
+                    gui.release_all()
+                if skip.refused:
+                    element_refusals += 1
+                    log.warning("Element action refused (%d in a row): %s", element_refusals, skip.reason)
+                    if element_refusals >= MAX_CONSECUTIVE_REFUSALS:
+                        raise RuntimeError(
+                            f"Stopped: the agent kept proposing actions that are not allowed ({skip.reason})."
+                        )
+                else:
+                    stale_in_a_row += 1
+                    log.info("Element action skipped, re-planning (%d in a row): %s", stale_in_a_row, skip.reason)
+                    if stale_in_a_row >= action_safety.MAX_STALE_REPLANS:
+                        raise RuntimeError(
+                            "Stopped: the screen kept changing before each action, so no action "
+                            "could be done safely."
+                        )
+                if t.stop.wait(POST_ACTION_WAIT_S):
+                    raise TaskStopped()
+                continue
             except BaseException:
                 if isinstance(gui, action_safety.GuardedGui):
                     gui.release_all()
                 raise
             stale_in_a_row = 0
+            element_refusals = 0
             if name:
                 pending = (name, before)
             if t.stop.wait(POST_ACTION_WAIT_S):
@@ -925,6 +984,18 @@ class ComputerAgent:
             agent_mouse = tuple(self._gui.position())
 
         return "max_steps"
+
+    def _element_stale(self, plan_code: str) -> Optional[str]:
+        """Re-resolve the element an element action names. None = still there."""
+        actions = getattr(self, "_uia_actions", None)
+        if actions is None:
+            return "accessibility actions are not available"
+        try:
+            _, args, kwargs = action_guard.parse_action(plan_code)
+        except action_guard.ActionRefused as err:
+            return str(err)
+        index = args[0] if args else kwargs.get("element_index")
+        return actions.verify(index, uia_state_id(self))
 
     @staticmethod
     def _summary(status: str, steps: int, sections: Dict[str, str], error: Optional[str]) -> str:
@@ -944,6 +1015,11 @@ class ComputerAgent:
         if screen:
             parts.append(f"Final screen: {screen}")
         return " ".join(parts)
+
+
+def uia_state_id(agent: Any) -> Optional[int]:
+    state = getattr(agent, "uia_state", None)
+    return state.current.id if state is not None else None
 
 
 # ── Main loop ────────────────────────────────────────────────────────────────

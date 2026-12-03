@@ -3,42 +3,47 @@ Jarvis Wake Word Detector — Background Process
 Listens for the character's own name (and for "Jarvis") and emits JSON events
 to stdout. Spawned by Electron main.js as a child process.
 
-Usage: wake_word_bg.py [--name "Ayesha"]
+Usage: wake_word_bg.py [--name "Ayesha"] [--models-dir DIR] [--extra-site DIR]
+                       [--mode auto|offline|online]
 
---name  is the name the user gave their character (onboarding's "Their name"
-        step). It arrives on argv so this script needs no settings file of its
-        own; main.js restarts the process when the name changes.
+--name        is the name the user gave their character (onboarding's "Their name"
+              step). It arrives on argv so this script needs no settings file of its
+              own; main.js restarts the process when the name changes.
+--models-dir  the offline speech models folder (voice-runtime/models/offline). When
+              the keyword-spotting model is in it and sherpa-onnx can be imported,
+              the wake word runs fully offline.
+--extra-site  a site-packages folder appended to sys.path (main.js passes the wake
+              runtime's, which has PyAudio and SpeechRecognition, when this script
+              runs on the voice runtime's Python, which has sherpa-onnx).
+--mode        auto (default): offline when possible, else the online path.
+              The JARVIS_WAKE_MODE environment variable does the same.
+
+Output protocol (one JSON object per line on stdout):
+  {"type": "INFO",  "msg": "..."}
+  {"type": "ERROR", "msg": "..."}
+  {"type": "WAKE_WORD", "text": "hey jarvis", "command": "...", "mode": "offline"|"online"}
 """
 
-import sys
 import json
+import os
+import struct
+import sys
+import tempfile
 
-# ── Dependency Guard ─────────────────────────────────────────────────────────
-# If speech_recognition or pyaudio is missing, emit a clean error and exit
-# instead of crashing silently.
-try:
-    import speech_recognition as sr
-except ImportError:
-    print(json.dumps({
-        "type": "ERROR",
-        "msg": "DEPENDENCY_MISSING: 'speech_recognition' is not installed. Run: pip install SpeechRecognition"
-    }))
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj))
     sys.stdout.flush()
-    sys.exit(1)
-
-# PyAudio is required internally by speech_recognition for Microphone
-try:
-    import pyaudio  # noqa: F401
-except ImportError:
-    print(json.dumps({
-        "type": "ERROR",
-        "msg": "DEPENDENCY_MISSING: 'pyaudio' is not installed. Run: pip install pyaudio"
-    }))
-    sys.stdout.flush()
-    sys.exit(1)
 
 
-# ── Fuzzy Wake Word Matching ─────────────────────────────────────────────────
+def _arg(argv, flag: str, default: str = "") -> str:
+    for index, arg in enumerate(argv):
+        if arg == flag and index + 1 < len(argv):
+            return argv[index + 1]
+    return default
+
+
+# ── Fuzzy Wake Word Matching (online path) ───────────────────────────────────
 # Google Speech API sometimes mis-hears "Jarvis" as similar words.
 # We check if any word in the transcription is phonetically close.
 WAKE_WORD_VARIANTS = {
@@ -109,21 +114,317 @@ def find_trigger_word(words: list) -> str | None:
     return None
 
 
+# ── Offline keyword spotting (sherpa-onnx) ───────────────────────────────────
+#
+# A 3.3M-parameter streaming zipformer trained on GigaSpeech. It only listens
+# for the phrases in its keywords file, so it never transcribes anything else
+# and nothing leaves the PC. The keywords have to be written in the model's
+# own BPE pieces; sherpa-onnx's text2token needs the sentencepiece package,
+# which the runtime does not ship, so the (small, unigram) bpe.model is read
+# here directly.
+
+KWS_DIR = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+KWS_FILES = {
+    "encoder": "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+    "decoder": "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+    "joiner": "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+    "tokens": "tokens.txt",
+    "bpe": "bpe.model",
+}
+SAMPLE_RATE = 16000
+
+# Tuning. The boost (":") makes a keyword easier to keep alive in the beam
+# search, the threshold ("#") is the probability a keyword needs to fire.
+# A bare "JARVIS" is short, so it gets a higher bar than "HEY JARVIS".
+# Checked (Dec 2026) against piper-voiced phrases at 0.9x-1.2x speed: every
+# "hey/ok Jarvis" and "Jarvis, ..." fired (45/45 with room noise around the
+# phrase); sentences full of near misses (Travis, Marvin, jars, harvest,
+# jarring) fired nothing. Raising the boost or num_trailing_blanks only lost
+# hits. The character's name is weaker: a short name like "Maya" fired on
+# "mayor"/"mayo" at every threshold tried, so only names of five letters or
+# more are spotted offline, and even those are caught less reliably than
+# "Jarvis" (a piper "Ayesha" fired about half the time).
+KWS_DEFAULT_SCORE = 1.0
+KWS_DEFAULT_THRESHOLD = 0.25
+BASE_KEYWORDS = [
+    # (phrase, boost, threshold)
+    ("HEY JARVIS", 1.5, 0.20),
+    ("OK JARVIS", 1.5, 0.20),
+    ("JARVIS", 1.0, 0.25),
+]
+NAME_BOOST, NAME_THRESHOLD = 1.0, 0.25
+NAME_MIN_LETTERS = 5
+
+
+def find_kws_model(models_dir: str) -> dict | None:
+    """Absolute paths of the keyword-spotting model files, or None if any is missing."""
+    if not models_dir:
+        return None
+    root = os.path.join(models_dir, KWS_DIR)
+    paths = {key: os.path.join(root, name) for key, name in KWS_FILES.items()}
+    return paths if all(os.path.isfile(p) for p in paths.values()) else None
+
+
+def _varint(buf: bytes, i: int) -> tuple:
+    result = shift = 0
+    while True:
+        byte = buf[i]
+        i += 1
+        result |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return result, i
+
+
+def _proto_fields(buf: bytes):
+    """(field number, wire type, value) of one protobuf message, enough for a sentencepiece ModelProto."""
+    i = 0
+    while i < len(buf):
+        key, i = _varint(buf, i)
+        field, wire = key >> 3, key & 7
+        if wire == 0:
+            value, i = _varint(buf, i)
+        elif wire == 1:
+            value, i = buf[i:i + 8], i + 8
+        elif wire == 5:
+            value, i = buf[i:i + 4], i + 4
+        elif wire == 2:
+            size, i = _varint(buf, i)
+            value, i = buf[i:i + size], i + size
+        else:
+            raise ValueError(f"unsupported protobuf wire type {wire}")
+        yield field, wire, value
+
+
+def load_bpe(path: str) -> dict:
+    """The normal pieces of a sentencepiece unigram model and their log-probabilities."""
+    with open(path, "rb") as f:
+        data = f.read()
+    vocab = {}
+    for field, _wire, value in _proto_fields(data):
+        if field == 2:  # trainer_spec: refuse anything but a unigram model
+            for sub, _w, v in _proto_fields(value):
+                if sub == 3 and v != 1:
+                    raise ValueError("bpe.model is not a unigram sentencepiece model")
+        if field != 1:  # pieces
+            continue
+        piece, score, kind = None, 0.0, 1
+        for sub, _w, v in _proto_fields(value):
+            if sub == 1:
+                piece = v.decode("utf-8")
+            elif sub == 2:
+                score = struct.unpack("<f", v)[0]
+            elif sub == 3:
+                kind = v
+        if piece and kind == 1:
+            vocab[piece] = score
+    return vocab
+
+
+def encode_bpe(text: str, vocab: dict) -> list | None:
+    """Best-scoring split of `text` into pieces (sentencepiece's Viterbi). None if a letter has no piece."""
+    s = "▁" + "▁".join(text.upper().split())
+    longest = max(len(p) for p in vocab)
+    best = [(float("-inf"), -1)] * (len(s) + 1)
+    best[0] = (0.0, 0)
+    for end in range(1, len(s) + 1):
+        for start in range(max(0, end - longest), end):
+            piece = s[start:end]
+            if piece in vocab and best[start][0] != float("-inf"):
+                score = best[start][0] + vocab[piece]
+                if score > best[end][0]:
+                    best[end] = (score, start)
+    if best[-1][0] == float("-inf"):
+        return None
+    pieces, end = [], len(s)
+    while end > 0:
+        start = best[end][1]
+        pieces.append(s[start:end])
+        end = start
+    return pieces[::-1]
+
+
+def keyword_phrases(names) -> list:
+    """(phrase, boost, threshold) for "Hey Jarvis", "Jarvis" and the character's own name."""
+    phrases = list(BASE_KEYWORDS)
+    seen = {p for p, _b, _t in phrases}
+    for name in sorted(names):
+        word = name.upper()
+        # The model only knows English letters; a name in another script cannot be spotted.
+        # Short names sound like too many ordinary words (see NAME_MIN_LETTERS).
+        if word.isascii() and word.isalpha() and len(word) >= NAME_MIN_LETTERS and word not in seen:
+            phrases.append((word, NAME_BOOST, NAME_THRESHOLD))
+            seen.add(word)
+    return phrases
+
+
+def keywords_text(phrases, vocab: dict) -> str:
+    """Contents of a sherpa-onnx keywords file: pieces, :boost, #threshold, @label."""
+    lines = []
+    for phrase, boost, threshold in phrases:
+        pieces = encode_bpe(phrase, vocab)
+        if not pieces:
+            continue
+        label = phrase.replace(" ", "_")
+        lines.append(f"{' '.join(pieces)} :{boost} #{threshold} @{label}")
+    return "\n".join(lines) + "\n"
+
+
+def write_keywords_file(model: dict, names) -> str:
+    """Encode the keywords and write them to a temp file. Returns its path."""
+    text = keywords_text(keyword_phrases(names), load_bpe(model["bpe"]))
+    fd, path = tempfile.mkstemp(prefix="jarvis-wake-", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
+def make_spotter(model: dict, keywords_file: str, num_threads: int = 1):
+    import sherpa_onnx
+
+    return sherpa_onnx.KeywordSpotter(
+        tokens=model["tokens"],
+        encoder=model["encoder"],
+        decoder=model["decoder"],
+        joiner=model["joiner"],
+        keywords_file=keywords_file,
+        num_threads=num_threads,
+        sample_rate=SAMPLE_RATE,
+        max_active_paths=4,
+        keywords_score=KWS_DEFAULT_SCORE,
+        keywords_threshold=KWS_DEFAULT_THRESHOLD,
+        num_trailing_blanks=1,
+        provider="cpu",
+    )
+
+
+def feed(spotter, stream, samples) -> list:
+    """Push float32 samples (16 kHz, -1..1) through the spotter. Returns the keywords that fired."""
+    hits = []
+    stream.accept_waveform(SAMPLE_RATE, samples)
+    while spotter.is_ready(stream):
+        spotter.decode_stream(stream)
+        result = spotter.get_result(stream)
+        if result:
+            hits.append(result)
+            spotter.reset_stream(stream)
+    return hits
+
+
+def spot_samples(spotter, samples, chunk: int = 1600, keywords: str | None = None) -> list:
+    """Run a whole clip through a fresh stream in mic-sized chunks.
+
+    The clip is framed by quiet (0.3 s before, 1 s after) the way a live mic stream is: a
+    phrase that starts on the very first sample of a stream is caught less often.
+    """
+    import numpy as np
+
+    stream = spotter.create_stream(keywords) if keywords else spotter.create_stream()
+    hits = []
+    quiet = np.full(SAMPLE_RATE, 1e-4, dtype=np.float32)
+    quiet[::2] = -1e-4
+    samples = np.concatenate([quiet[: SAMPLE_RATE * 3 // 10], np.asarray(samples, dtype=np.float32), quiet])
+    for start in range(0, len(samples), chunk):
+        hits += feed(spotter, stream, samples[start:start + chunk])
+    return hits
+
+
+def offline_problem(models_dir: str) -> str | None:
+    """Why offline mode cannot run here, or None when it can."""
+    if not find_kws_model(models_dir):
+        return f"wake word model not found in {models_dir or '(no models folder given)'}"
+    try:
+        import numpy  # noqa: F401
+        import sherpa_onnx  # noqa: F401
+    except ImportError as e:
+        return f"sherpa-onnx is not available ({e})"
+    try:
+        import pyaudio  # noqa: F401
+    except ImportError:
+        return "pyaudio is not available"
+    return None
+
+
+def listen_offline(models_dir: str) -> None:
+    import numpy as np
+    import pyaudio
+
+    model = find_kws_model(models_dir)
+    keywords_file = write_keywords_file(model, CUSTOM_NAMES)
+    try:
+        spotter = make_spotter(model, keywords_file)
+    finally:
+        try:
+            os.remove(keywords_file)
+        except OSError:
+            pass
+    stream = spotter.create_stream()
+
+    chunk = SAMPLE_RATE // 10  # 100 ms per read
+    audio = pyaudio.PyAudio()
+    try:
+        mic = audio.open(format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE, input=True, frames_per_buffer=chunk)
+    except OSError as e:
+        audio.terminate()
+        emit({"type": "ERROR", "msg": f"MICROPHONE_ERROR: {str(e)}. Make sure a microphone is connected."})
+        sys.exit(1)
+
+    spotted = [p for p, _b, _t in keyword_phrases(CUSTOM_NAMES)]
+    listening = " or ".join(p.title() for p in spotted if p != "OK JARVIS")
+    emit({"type": "INFO", "msg": f"Listening offline for {listening}."})
+    skipped = sorted(n for n in CUSTOM_NAMES if n.upper() not in spotted)
+    if skipped:
+        emit({"type": "INFO", "msg": f"The name {', '.join(n.capitalize() for n in skipped)} is too short or not in English letters for the offline wake word; say \"Hey Jarvis\" instead."})
+    try:
+        while True:
+            data = mic.read(chunk, exception_on_overflow=False)
+            samples = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+            for hit in feed(spotter, stream, samples):
+                text = hit.replace("_", " ").lower()
+                emit({"type": "WAKE_WORD", "text": text, "command": "", "mode": "offline"})
+    finally:
+        try:
+            mic.stop_stream()
+            mic.close()
+        finally:
+            audio.terminate()
+
+
+# ── Online path (Google Speech via speech_recognition) ───────────────────────
+
 def listen_for_jarvis():
+    # If speech_recognition or pyaudio is missing, emit a clean error and exit
+    # instead of crashing silently.
+    try:
+        import speech_recognition as sr
+    except ImportError:
+        emit({
+            "type": "ERROR",
+            "msg": "DEPENDENCY_MISSING: 'speech_recognition' is not installed. Run: pip install SpeechRecognition"
+        })
+        sys.exit(1)
+    # PyAudio is required internally by speech_recognition for Microphone
+    try:
+        import pyaudio  # noqa: F401
+    except ImportError:
+        emit({
+            "type": "ERROR",
+            "msg": "DEPENDENCY_MISSING: 'pyaudio' is not installed. Run: pip install pyaudio"
+        })
+        sys.exit(1)
+
     r = sr.Recognizer()
     r.energy_threshold = 300
     r.dynamic_energy_threshold = True
 
     try:
         with sr.Microphone() as source:
-            print(json.dumps({"type": "INFO", "msg": "Microphone initialized. Tuning ambient noise..."}))
-            sys.stdout.flush()
+            emit({"type": "INFO", "msg": "Microphone initialized. Tuning ambient noise..."})
 
             r.adjust_for_ambient_noise(source, duration=0.5)
 
             listening = " or ".join(sorted(CUSTOM_NAMES) + ["Jarvis"])
-            print(json.dumps({"type": "INFO", "msg": f"Listening in background for {listening}."}))
-            sys.stdout.flush()
+            emit({"type": "INFO", "msg": f"Listening in background for {listening}."})
 
             while True:
                 try:
@@ -136,36 +437,58 @@ def listen_for_jarvis():
                     if trigger_word:
                         # Extract the command (everything after the trigger word)
                         command = text.replace(trigger_word, "", 1).strip()
-                        result = {
-                            "type": "WAKE_WORD",
-                            "text": text,
-                            "command": command
-                        }
-                        print(json.dumps(result))
-                        sys.stdout.flush()
+                        emit({"type": "WAKE_WORD", "text": text, "command": command, "mode": "online"})
 
                 except sr.UnknownValueError:
                     # No speech detected — this is normal, just continue listening
                     pass
                 except sr.RequestError:
-                    print(json.dumps({"type": "ERROR", "msg": "Google Speech API Connection Issue"}))
-                    sys.stdout.flush()
+                    emit({"type": "ERROR", "msg": "Google Speech API Connection Issue"})
                 except Exception as e:
-                    print(json.dumps({"type": "ERROR", "msg": str(e)}))
-                    sys.stdout.flush()
+                    emit({"type": "ERROR", "msg": str(e)})
 
     except OSError as e:
         # Microphone not found or audio device error
-        print(json.dumps({
+        emit({
             "type": "ERROR",
             "msg": f"MICROPHONE_ERROR: {str(e)}. Make sure a microphone is connected."
-        }))
-        sys.stdout.flush()
+        })
         sys.exit(1)
+
+
+def choose_mode(argv, environ) -> tuple:
+    """('offline'|'online', reason). --mode / JARVIS_WAKE_MODE: auto, offline or online."""
+    wanted = (_arg(argv, "--mode") or environ.get("JARVIS_WAKE_MODE") or "auto").strip().lower()
+    if wanted == "online":
+        return "online", "online mode requested"
+    problem = offline_problem(_arg(argv, "--models-dir") or environ.get("JARVIS_OFFLINE_MODELS", ""))
+    if problem is None:
+        return "offline", "offline model ready"
+    if wanted == "offline":
+        return "offline", problem  # asked for offline: fail loudly rather than go online
+    return "online", problem
+
+
+def main(argv) -> None:
+    extra = _arg(argv, "--extra-site")
+    if extra and os.path.isdir(extra) and extra not in sys.path:
+        # Appended, not prepended: the running venv's own packages win.
+        sys.path.append(extra)
+    mode, reason = choose_mode(argv, os.environ)
+    models_dir = _arg(argv, "--models-dir") or os.environ.get("JARVIS_OFFLINE_MODELS", "")
+    if mode == "offline":
+        if reason != "offline model ready":
+            emit({"type": "ERROR", "msg": f"OFFLINE_WAKE_UNAVAILABLE: {reason}"})
+            sys.exit(1)
+        listen_offline(models_dir)
+    else:
+        if reason != "online mode requested":
+            emit({"type": "INFO", "msg": f"Offline wake word unavailable ({reason}); using online recognition."})
+        listen_for_jarvis()
 
 
 if __name__ == "__main__":
     try:
-        listen_for_jarvis()
+        main(sys.argv[1:])
     except KeyboardInterrupt:
         sys.exit(0)

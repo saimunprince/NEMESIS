@@ -155,6 +155,9 @@ const allowedModel = (provider, model) => MODEL_ID.test(model)
 const CHARACTER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PROMPT_CHARS = 6000;
 const MAX_URL_CHARS = 300;
+// The "AI brain" card's Check button (ollamaModels): a quick answer or none.
+const OLLAMA_TAGS_TIMEOUT_MS = 3000;
+const MAX_OLLAMA_MODELS = 200;
 
 /**
  * The Ollama server's base URL, cleaned — or null when it is not a plain server address:
@@ -722,6 +725,12 @@ class VoiceBetaManager {
       if (!fallback || fallback.some((provider) => !this._selectable(provider))) return { ok: false, code: 'bad_fallback' };
       config.fallback = fallback;
     }
+    // Ollama as the main brain needs its server address (it takes no key). Checked only when this
+    // save touches the brain or the address, so an unrelated save never fails on an old file.
+    const touchesBrain = patch.provider !== undefined || patch.ollamaUrl !== undefined;
+    if (touchesBrain && config.provider === 'ollama' && !config.ollamaUrl) return { ok: false, code: 'ollama_url_missing' };
+    // The main brain is never its own spare: drop it from the ladder.
+    if (config.provider) config.fallback = config.fallback.filter((name) => name !== config.provider);
     if (patch.models && typeof patch.models === 'object') {
       for (const provider of PROVIDERS) {
         if (patch.models[provider] === undefined) continue;
@@ -1194,6 +1203,12 @@ class VoiceBetaManager {
           if (this.child === child) this._onTask(message);
         } else if (message.event === 'browser') {
           if (this.child === child) void this._onBrowser(message);
+        } else if (message.event === 'model_resolved') {
+          // A retired model was swapped for the newest of its family (engine model_catalog.py).
+          if (this.child === child) {
+            console.warn(`[VoiceBeta] model ${clean(message.wanted, 120)} -> ${clean(message.using, 120)} (${clean(message.provider, 20)})`);
+            this._sendToWindow('voice-beta:model-resolved', { provider: clean(message.provider, 20), wanted: clean(message.wanted, 120), using: clean(message.using, 120) });
+          }
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
@@ -2322,6 +2337,41 @@ class VoiceBetaManager {
       return result.data && typeof result.data === 'object' ? result.data : { ok: false, code: 'engine_failed' };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
+    }
+  }
+
+  /**
+   * The model names on an Ollama server (GET {url}/api/tags), straight from the main process:
+   * no engine start, no key, 3 s timeout. `url` = the address being typed (LAN allowed, same
+   * rules as cleanOllamaUrl); empty = the saved one. Never throws.
+   *
+   * @returns {Promise<{ok: true, url: string, models: string[]} | {ok: false, code: string, message?: string}>}
+   */
+  async ollamaModels({ url } = {}) {
+    const draft = cleanOllamaUrl(url);
+    if (draft === null) return { ok: false, code: 'ollama_bad_url' };
+    const useUrl = draft || this._read().ollamaUrl;
+    if (!useUrl) return { ok: false, code: 'ollama_url_missing' };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), OLLAMA_TAGS_TIMEOUT_MS);
+    try {
+      const response = await this._fetch(`${useUrl}/api/tags`, { method: 'GET', signal: controller.signal, redirect: 'error' });
+      if (!response.ok) return { ok: false, code: 'ollama_http', message: `The server answered ${response.status}.` };
+      const data = await response.json().catch(() => null);
+      if (!data || !Array.isArray(data.models)) return { ok: false, code: 'ollama_not_ollama', message: 'That address did not answer like an Ollama server.' };
+      const models = [];
+      for (const item of data.models) {
+        const name = clean(item?.name ?? item?.model, 120);
+        // Embedding-only models (nomic-embed-text, mxbai-embed-large, ...) cannot chat: not offered.
+        if (MODEL_ID.test(name) && !/embed/i.test(name) && !models.includes(name)) models.push(name);
+        if (models.length >= MAX_OLLAMA_MODELS) break;
+      }
+      return { ok: true, url: useUrl, models };
+    } catch (err) {
+      const timedOut = err?.name === 'AbortError';
+      return { ok: false, code: timedOut ? 'ollama_timeout' : 'ollama_unreachable', message: timedOut ? 'No answer within 3 seconds.' : 'Could not reach that address.' };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

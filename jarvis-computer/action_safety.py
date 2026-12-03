@@ -59,12 +59,15 @@ DRAG_SEGMENTS = 10
 INPUT_ACTIONS = frozenset({
     "click", "type", "drag_and_drop", "highlight_text_span", "scroll",
     "hotkey", "hold_and_press", "open", "switch_applications",
+    # Gap #18: element actions (uia.py) also re-resolve their element first.
+    "click_element", "type_into", "select_element",
 })
 # Actions that should visibly change the screen. hotkey / hold_and_press are
 # left out on purpose: Ctrl+C and similar legitimately change nothing.
 EXPECTS_CHANGE = frozenset({
     "click", "type", "drag_and_drop", "highlight_text_span", "scroll",
     "open", "switch_applications",
+    "click_element", "type_into", "select_element",
 })
 
 

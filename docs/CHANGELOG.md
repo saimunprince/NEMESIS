@@ -46,6 +46,14 @@
 - Offline listening model choice: Whisper Base (fast) or Small (more accurate).
 - The installer checks that its app files were not changed (ASAR integrity).
 
+### Even later (3 Dec)
+- Choose the AI brain in the app: Ollama server and model, and a backup list for when it fails.
+- Skill editor: set a skill's version, permissions and platforms.
+- Reminders show even when Jarvis is closed (Windows Task Scheduler).
+- Retired AI models are replaced by the newest stable one of the same kind automatically.
+- Screen control uses Windows' accessibility tree first (more precise clicks and typing).
+- "Hey Jarvis" works offline.
+
 ### Fixed
 - The first request to the engine right after start-up could fail ("fetch failed").
 - Media controls never reached the PC; classic voice repeated a line after a tool call; to-do card overlapped loading boxes.

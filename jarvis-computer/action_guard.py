@@ -111,6 +111,14 @@ def _wait_time(v: Any) -> bool:
     return _is_num(v) and 0 <= v <= MAX_WAIT_S
 
 
+# Gap #18: element actions name an index into the UI element list (uia.py).
+MAX_ELEMENT_INDEX = 999
+
+
+def _element_index(v: Any) -> bool:
+    return _is_int(v) and 0 <= v <= MAX_ELEMENT_INDEX
+
+
 # Allow-list: OSWorldACI ke @agent_action methods (grounding.py) — un mein se
 # do JAAN BUJH KAR bahar hain:
 #   set_cell_values  — LibreOffice/uno ka Python code banata hai, dict ko
@@ -135,6 +143,13 @@ ALLOWED_ACTIONS: Dict[str, Dict[str, Callable[[Any], bool]]] = {
     "wait": {"time": _wait_time},
     "done": {},
     "fail": {},
+    # Gap #18 (uia.py): act on an element of the accessibility tree by index.
+    # Their code is a call into uia.UiaActions with repr()'d, type-checked
+    # values only.
+    "click_element": {"element_index": _element_index},
+    "type_into": {"element_index": _element_index, "text": _str,
+                  "overwrite": _bool, "enter": _bool},
+    "select_element": {"element_index": _element_index},
 }
 
 REFUSED_ACTIONS = frozenset({"set_cell_values", "call_code_agent"})

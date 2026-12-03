@@ -194,6 +194,10 @@ async def lifespan(_app: FastAPI):
         await asyncio.to_thread(task_runner.get_runner)
     except Exception as error:  # noqa: BLE001 — tasks must never block the engine
         logger.warning(f"Tasks: start-up check failed — {error}")
+    # Live model lists (model_catalog.py): a retired model is swapped for the newest of its family.
+    from jarvis_voice import model_catalog
+
+    model_catalog.start()
     emit("ready", port=PORT, version=__version__, pipecat=pipecat_version)
     logger.info(f"Engine tayyar (ready) — app ke chalane ke {_since_spawn()} baad")
     try:

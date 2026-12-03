@@ -22,6 +22,7 @@ from typing import Any
 from google import genai
 from google.genai import errors as genai_errors
 
+from jarvis_voice import model_catalog
 from jarvis_voice.config import _MODEL_ID, ConfigError, Ears, Voice, ollama_url, openrouter_claude
 from jarvis_voice.tts_gemini import classify_google_error
 
@@ -235,12 +236,10 @@ async def list_models(provider: str, key: str, url: str = "") -> dict[str, Any]:
         return await _ollama_models(url or key)
     if not key:
         return {"ok": False, "code": f"{provider}_key_missing", "message": ""}
-    if provider == "anthropic":
-        return await _anthropic_models(key)
-    if provider == "gemini":
-        return await _gemini_models(key)
-    if provider == "groq":
-        return await _groq_models(key)
-    if provider == "openrouter":
-        return await _openrouter_models(key)
-    return {"ok": False, "code": "bad_provider", "message": provider}
+    fetch = {"anthropic": _anthropic_models, "gemini": _gemini_models, "groq": _groq_models, "openrouter": _openrouter_models}.get(provider)
+    if fetch is None:
+        return {"ok": False, "code": "bad_provider", "message": provider}
+    result = await fetch(key)
+    # Every good list also refreshes the model catalogue (model_catalog.py, 6 h cache).
+    model_catalog.remember(provider, result)
+    return result

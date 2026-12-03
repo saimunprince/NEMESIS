@@ -110,7 +110,7 @@ function createReminderWatch({
     return changed;
   }
 
-  async function runTick() {
+  async function runTick({ urgentId = null } = {}) {
     const nowMs = now();
     loadState();
     const result = { notified: [], handledByVoice: [], waiting: [], skipped: [] };
@@ -150,7 +150,8 @@ function createReminderWatch({
         result.handledByVoice.push(key);
         continue;
       }
-      if (nowMs - slot < graceMs) {
+      // Started by the Windows task for this reminder (Jarvis was closed): show it now.
+      if (nowMs - slot < graceMs && reminder.id !== urgentId) {
         result.waiting.push(key);
         continue;
       }
@@ -181,6 +182,17 @@ function createReminderWatch({
     return running;
   }
 
+  /**
+   * Jarvis was started by the Windows task for reminder `id` (os-reminders.js):
+   * the same check as a tick, but that reminder skips the grace wait. A slot
+   * already handled is never shown again.
+   */
+  async function fireNow(id) {
+    while (running) await running.catch(() => {});
+    running = runTick({ urgentId: typeof id === 'string' ? id : null }).finally(() => { running = null; });
+    return running;
+  }
+
   function start() {
     if (timer) return;
     timer = setInterval(() => { tick().catch(() => {}); }, intervalMs);
@@ -193,7 +205,7 @@ function createReminderWatch({
     timer = null;
   }
 
-  return { start, stop, tick };
+  return { start, stop, tick, fireNow };
 }
 
 module.exports = { createReminderWatch, latestSlot };

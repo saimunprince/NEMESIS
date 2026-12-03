@@ -284,6 +284,7 @@ const INVOKE_CHANNELS = new Set([
     'voice-beta:get-config',
     'voice-beta:hangup',
     'voice-beta:leave',
+    'voice-beta:ollama-models',
     'voice-beta:reminders',
     'voice-beta:save-config',
     'voice-beta:soul-stop',
@@ -1758,6 +1759,349 @@ contextBridge.exposeInMainWorld('electronAPI', {
                         if (anchor && !document.getElementById(CARD_ID)) anchor.after(card());
                     } catch { /* never break the page */ }
                 }, 200);
+            }).observe(document.documentElement, { childList: true, subtree: true });
+        } catch { /* ignore */ }
+    };
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+})();
+
+// ---- AI brain (roadmap W1 settings) ------------------------------------------------------------
+// The prebuilt Settings screen knows the key-based brains only. This card, under "Voice without
+// internet" in the profile menu, picks the main brain (a provider with a key, or the owner's own
+// Ollama server), the Ollama address and model ("Check" lists the server's models through
+// `voice-beta:ollama-models`) and the "If it fails, try next" ladder (at most 3). Saved through
+// `voice-beta:save-config` (provider, ollamaUrl, models.ollama, fallback, mode: custom). Keys are
+// never shown or typed here; they stay in Settings → AI Engine.
+(() => {
+    const CARD_ID = 'jv-brain-card';
+
+    // @brain-helpers:start  (pure functions; tests/node/brain-card.test.js evaluates this block)
+    const BRAIN_HELPERS = (() => {
+        const NAMES = { anthropic: 'Claude', gemini: 'Gemini', openrouter: 'OpenRouter (Claude)', groq: 'Groq', ollama: 'Ollama (own server)' };
+        const MAX_LADDER = 3;
+        const label = (name) => NAMES[name] || String(name || '');
+        /** Same rules as the manager's cleanOllamaUrl: '' = empty, null = not a plain server address. */
+        const cleanUrl = (value) => {
+            const text = String(value == null ? '' : value).trim().slice(0, 300).replace(/\/+$/, '');
+            if (!text) return '';
+            let url;
+            try { url = new URL(text); } catch { return null; }
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+            if (url.username || url.password || text.includes('@')) return null;
+            if (url.search || url.hash || !url.hostname) return null;
+            const pathname = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '');
+            return `${url.protocol}//${url.host}${pathname}`;
+        };
+        /** Can this brain run with what is saved? Key-based ones need their key; Ollama its address. */
+        const configured = (config, name, ollamaUrl) => {
+            if (name === 'ollama') return Boolean(ollamaUrl);
+            const keys = config && config.keys && typeof config.keys === 'object' ? config.keys : {};
+            if (!keys[name] || keys[name].set !== true) return false;
+            // OpenRouter works as a brain only with a Claude model.
+            if (name === 'openrouter') return /^anthropic\//i.test(String(config.models && config.models.openrouter || ''));
+            return true;
+        };
+        /** Main brain choices: the manager's available providers that have a key, plus Ollama (always). */
+        const mainChoices = (config, ollamaUrl) => {
+            const available = Array.isArray(config && config.availableProviders) ? config.availableProviders : [];
+            const out = available.filter((name) => name !== 'ollama' && configured(config, name, ollamaUrl));
+            out.push('ollama');
+            // The saved brain stays in the list even if its key went away (so the select shows the truth).
+            const current = config && config.provider;
+            if (current && !out.includes(current)) out.unshift(current);
+            return out;
+        };
+        /** Spare brains that can be added: configured, not the main one, not already in the ladder. */
+        const spareChoices = (config, main, ladderNow, ollamaUrl) => {
+            const available = Array.isArray(config && config.availableProviders) ? config.availableProviders : [];
+            return [...available.filter((name) => name !== 'ollama'), 'ollama']
+                .filter((name) => name !== main && !ladderNow.includes(name) && configured(config, name, ollamaUrl));
+        };
+        /** The ladder as it may be saved: known names, deduped, never the main brain, at most 3. */
+        const cleanLadder = (list, main) => {
+            const out = [];
+            for (const item of Array.isArray(list) ? list : []) {
+                const name = String(item || '').toLowerCase();
+                if (!NAMES[name] || name === main || out.includes(name)) continue;
+                out.push(name);
+            }
+            return out.slice(0, MAX_LADDER);
+        };
+        const move = (list, index, delta) => {
+            const out = list.slice();
+            const to = index + delta;
+            if (index < 0 || index >= out.length || to < 0 || to >= out.length) return out;
+            [out[index], out[to]] = [out[to], out[index]];
+            return out;
+        };
+        /** One line for the main brain from the cached `voice-beta:brain-health` summary. */
+        const healthLine = (health, name) => {
+            const p = health && health.providers && typeof health.providers === 'object' ? health.providers[name] : null;
+            if (!p || typeof p !== 'object') return 'Health: no answers from it yet in this session.';
+            const states = { closed: 'OK', open: 'resting after errors', half_open: 'trying again' };
+            const parts = [`Health: ${states[p.state] || 'unknown'}`];
+            const lat = Number(p.avg_latency_ms != null ? p.avg_latency_ms : p.latency_ms);
+            if (Number.isFinite(lat) && lat > 0) parts.push(lat >= 1000 ? `${(lat / 1000).toFixed(1)} s` : `${Math.round(lat)} ms`);
+            if (Number(p.fail) > 0) parts.push(`${Number(p.fail)} failed of ${Number(p.calls) || 0}`);
+            return parts.join(' · ');
+        };
+        /** The save-config patch, or { error } when it cannot be saved as it is. */
+        const buildPatch = ({ main, url, model, ladder }) => {
+            const cleaned = cleanUrl(url);
+            const usesOllama = main === 'ollama' || ladder.includes('ollama');
+            if (cleaned === null) return { error: 'That is not a plain server address (like http://192.168.1.20:11434).' };
+            if (usesOllama && !cleaned) return { error: 'Enter the Ollama server address first.' };
+            if (usesOllama && !/^[A-Za-z0-9._:/@-]{1,120}$/.test(String(model || ''))) return { error: 'Pick an Ollama model (press Check).' };
+            const patch = { mode: 'custom', provider: main, fallback: cleanLadder(ladder, main) };
+            if (cleaned) patch.ollamaUrl = cleaned;
+            if (usesOllama) patch.models = { ollama: String(model) };
+            return { patch };
+        };
+        const ERRORS = {
+            ollama_bad_url: 'That is not a plain server address.',
+            ollama_url_missing: 'Enter the Ollama server address first.',
+            ollama_timeout: 'No answer within 3 seconds. Is the server on and reachable from this PC?',
+            ollama_unreachable: 'Could not reach that address.',
+            ollama_not_ollama: 'That address did not answer like an Ollama server.',
+            ollama_http: 'The server refused the request.',
+            bad_ollama_url: 'That is not a plain server address.',
+            bad_fallback: 'One of the spare brains cannot be used.',
+            bad_provider: 'That brain cannot be chosen.',
+            bad_model: 'That model name is not valid.',
+            no_access: 'Jarvis is locked on this PC.',
+            save_failed: 'Could not save the settings file.',
+        };
+        const errorText = (result) => (result && ERRORS[result.code]) || (result && result.message ? String(result.message).slice(0, 160) : 'Something went wrong — try again.');
+        return { label, cleanUrl, configured, mainChoices, spareChoices, cleanLadder, move, healthLine, buildPatch, errorText, MAX_LADDER };
+    })();
+    // @brain-helpers:end
+    const H = BRAIN_HELPERS;
+
+    const call = (channel, args) => {
+        if (!INVOKE_CHANNELS.has(channel)) return Promise.resolve({ ok: false, code: 'missing' });
+        try { return ipcRenderer.invoke(channel, args).catch((err) => ({ ok: false, message: String(err?.message || err) })); } catch (err) { return Promise.resolve({ ok: false, message: String(err?.message || err) }); }
+    };
+    // Brain health arrives only as events: keep the latest from page load on (the status panel keeps its own copy).
+    let health = null;
+    ipcRenderer.on('voice-beta:brain-health', (_e, payload) => {
+        try {
+            if (!payload || typeof payload !== 'object') return;
+            health = payload;
+            document.getElementById(CARD_ID)?.dispatchEvent(new CustomEvent('jv:brain-health'));
+        } catch { /* never break the page */ }
+    });
+
+    const TITLE = 'margin:0 0 2px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc';
+    const LABEL = 'display:block;margin:10px 0 5px;color:rgba(219,234,254,.62);font-size:12px';
+    const FIELD = 'box-sizing:border-box;min-width:0;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:12.5px Inter,"Segoe UI",sans-serif;outline-color:#22d3ee';
+    const SMALL = 'padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e0f2fe;font:600 12px Inter,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap';
+    const PRIMARY = 'width:100%;margin-top:12px;padding:7px 6px;border-radius:8px;border:1px solid #22d3ee;background:#22d3ee;color:#04222b;font:600 12.5px Inter,"Segoe UI",sans-serif;cursor:pointer';
+    const el = (tag, css = '', text = '') => { const n = document.createElement(tag); if (css) n.style.cssText = css; if (text) n.textContent = text; return n; };
+    const button = (text, css = SMALL) => { const b = el('button', css, text); b.type = 'button'; return b; };
+    const fill = (select, names, chosen, labelOf = (x) => x) => {
+        select.textContent = '';
+        for (const name of names) {
+            const option = el('option', 'background:#08141c;color:#e0f2fe', labelOf(name));
+            option.value = name;
+            select.appendChild(option);
+        }
+        if (names.includes(chosen)) select.value = chosen;
+    };
+
+    function card() {
+        const box = el('div', 'margin:10px 12px 0;padding:11px 12px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(8,20,28,.72);font:13px/1.4 Inter,"Segoe UI",sans-serif;color:#dbeafe;white-space:normal;text-align:left');
+        box.id = CARD_ID;
+        box.setAttribute('role', 'group');
+        box.setAttribute('aria-labelledby', 'jv-brain-title');
+        // Clicks must not close the menu; typing must not trigger the app's own shortcuts.
+        for (const type of ['mousedown', 'click', 'keydown', 'keyup', 'keypress']) box.addEventListener(type, (e) => e.stopPropagation());
+        const title = el('h4', TITLE, 'AI brain');
+        title.id = 'jv-brain-title';
+        const hint = el('p', 'margin:0;color:rgba(219,234,254,.62);font-size:12px', 'Loading…');
+        const healthBox = el('p', 'margin:3px 0 0;color:rgba(219,234,254,.62);font-size:12px');
+        box.append(title, hint, healthBox);
+
+        // Main brain
+        const mainLabel = el('label', LABEL, 'Main brain');
+        const mainSelect = el('select', FIELD + ';width:100%');
+        mainSelect.id = 'jv-brain-main';
+        mainLabel.htmlFor = mainSelect.id;
+
+        // Ollama: address + Check, model
+        const ollamaBox = el('div');
+        const urlLabel = el('label', LABEL, 'Ollama server');
+        const urlRow = el('div', 'display:flex;gap:6px');
+        const urlInput = el('input', FIELD + ';flex:1');
+        urlInput.id = 'jv-brain-url';
+        urlInput.type = 'text';
+        urlInput.spellcheck = false;
+        urlInput.placeholder = 'http://192.168.1.20:11434';
+        urlInput.setAttribute('autocomplete', 'off');
+        urlLabel.htmlFor = urlInput.id;
+        const check = button('Check');
+        check.id = 'jv-brain-check';
+        urlRow.append(urlInput, check);
+        const checkNote = el('p', 'margin:5px 0 0;font-size:12px;color:rgba(219,234,254,.62);overflow-wrap:anywhere');
+        checkNote.setAttribute('role', 'status');
+        checkNote.setAttribute('aria-live', 'polite');
+        const modelLabel = el('label', LABEL, 'Ollama model');
+        const modelSelect = el('select', FIELD + ';width:100%');
+        modelSelect.id = 'jv-brain-model';
+        modelLabel.htmlFor = modelSelect.id;
+        ollamaBox.append(urlLabel, urlRow, checkNote, modelLabel, modelSelect);
+
+        // Fallback ladder
+        const ladderLabel = el('div', LABEL, 'If it fails, try next');
+        ladderLabel.id = 'jv-brain-ladder-label';
+        const ladderList = el('ol', 'list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px');
+        ladderList.setAttribute('aria-labelledby', ladderLabel.id);
+        const addRow = el('div', 'display:flex;gap:6px;margin-top:5px');
+        const addSelect = el('select', FIELD + ';flex:1');
+        addSelect.setAttribute('aria-label', 'Spare brain to add');
+        const add = button('Add');
+        addRow.append(addSelect, add);
+        const ladderNote = el('p', 'margin:5px 0 0;font-size:12px;color:rgba(219,234,254,.5)');
+
+        const save = button('Save brain', PRIMARY);
+        save.id = 'jv-brain-save';
+        const saveNote = el('p', 'margin:6px 0 0;font-size:12px;color:rgba(219,234,254,.62);overflow-wrap:anywhere');
+        saveNote.setAttribute('role', 'status');
+        saveNote.setAttribute('aria-live', 'polite');
+        box.append(mainLabel, mainSelect, ollamaBox, ladderLabel, ladderList, addRow, ladderNote, save, saveNote);
+
+        let config = null;
+        let ladder = [];
+        let serverModels = null; // names from the last successful Check
+
+        const typedUrl = () => { const u = H.cleanUrl(urlInput.value); return u || ''; };
+        const paintModels = () => {
+            const saved = config?.models?.ollama || '';
+            const chosen = modelSelect.value || saved;
+            const names = serverModels ? serverModels.slice() : (saved ? [saved] : []);
+            if (!serverModels && chosen && !names.includes(chosen)) names.unshift(chosen);
+            fill(modelSelect, names, names.includes(chosen) ? chosen : names[0]);
+            modelSelect.disabled = names.length === 0;
+            if (!names.length) fill(modelSelect, [''], '', () => 'Press Check to list the models');
+        };
+        const paintLadder = () => {
+            const main = mainSelect.value;
+            ladder = H.cleanLadder(ladder, main);
+            ladderList.textContent = '';
+            ladder.forEach((name, i) => {
+                const row = el('li', 'display:flex;align-items:center;gap:6px;padding:5px 6px 5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03)');
+                row.append(el('span', 'font:600 11px "JetBrains Mono",Consolas,monospace;color:#22d3ee', `${i + 1}.`), el('span', 'flex:1;font-size:12.5px', H.label(name)));
+                const up = button('↑', SMALL + ';padding:3px 8px');
+                up.setAttribute('aria-label', `Move ${H.label(name)} up`);
+                up.disabled = i === 0;
+                up.style.opacity = i === 0 ? '.35' : '1';
+                up.addEventListener('click', () => { ladder = H.move(ladder, i, -1); paintLadder(); });
+                const remove = button('✕', SMALL + ';padding:3px 8px');
+                remove.setAttribute('aria-label', `Remove ${H.label(name)}`);
+                remove.addEventListener('click', () => { ladder = ladder.filter((x) => x !== name); paintLadder(); });
+                row.append(up, remove);
+                ladderList.appendChild(row);
+            });
+            const spare = H.spareChoices(config, main, ladder, typedUrl() || config?.ollama?.url || '');
+            fill(addSelect, spare, spare[0], H.label);
+            const full = ladder.length >= H.MAX_LADDER;
+            addRow.style.display = !full && spare.length ? 'flex' : 'none';
+            ladderNote.textContent = full ? 'At most 3 spare brains.'
+                : !spare.length && !ladder.length ? 'No other brain is set up. Add keys in Settings → AI Engine.'
+                    : !ladder.length ? 'None: if the main brain fails, Jarvis says so.' : '';
+            ladderNote.style.display = ladderNote.textContent ? 'block' : 'none';
+        };
+        const paintHealth = () => { healthBox.textContent = mainSelect.value ? H.healthLine(health, mainSelect.value) : ''; };
+        const paint = () => {
+            const main = config.provider;
+            const url = config.ollama?.url || '';
+            if (!urlInput.value) urlInput.value = url;
+            urlInput.title = urlInput.value;
+            fill(mainSelect, H.mainChoices(config, url), main, H.label);
+            ladder = Array.isArray(config.fallback) ? config.fallback.slice() : [];
+            const model = config.models?.[main] || '';
+            hint.textContent = config.mode === 'cloud'
+                ? 'Now on Jarvis Cloud. Saving here switches Jarvis to your own keys and server.'
+                : `Now: ${H.label(main)}${model ? ` · ${model}` : ''}. Keys stay in Settings → AI Engine.`;
+            paintModels();
+            paintLadder();
+            paintHealth();
+        };
+
+        mainSelect.addEventListener('change', () => { paintLadder(); paintHealth(); saveNote.textContent = ''; });
+        urlInput.addEventListener('input', () => { serverModels = null; checkNote.textContent = ''; urlInput.title = urlInput.value; });
+        urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') check.click(); });
+        urlInput.addEventListener('change', () => { if (config) paintLadder(); });
+        check.addEventListener('click', async () => {
+            const url = H.cleanUrl(urlInput.value);
+            if (url === null) { checkNote.style.color = '#fca5a5'; checkNote.textContent = 'That is not a plain server address (like http://192.168.1.20:11434).'; return; }
+            if (!url) { checkNote.style.color = '#fca5a5'; checkNote.textContent = 'Enter the Ollama server address first.'; return; }
+            check.disabled = true;
+            checkNote.style.color = 'rgba(219,234,254,.62)';
+            checkNote.textContent = 'Checking…';
+            const result = await call('voice-beta:ollama-models', { url });
+            check.disabled = false;
+            if (!box.isConnected) return;
+            if (!result?.ok) { checkNote.style.color = '#fca5a5'; checkNote.textContent = H.errorText(result); return; }
+            serverModels = Array.isArray(result.models) ? result.models : [];
+            urlInput.value = result.url || url;
+            checkNote.style.color = '#86efac';
+            checkNote.textContent = serverModels.length ? `Reached. ${serverModels.length} model${serverModels.length === 1 ? '' : 's'} on this server.` : 'Reached, but the server has no models yet.';
+            paintModels();
+            paintLadder();
+        });
+        add.addEventListener('click', () => { if (addSelect.value) { ladder.push(addSelect.value); paintLadder(); } });
+        save.addEventListener('click', async () => {
+            if (!config) return;
+            const built = H.buildPatch({ main: mainSelect.value, url: urlInput.value, model: modelSelect.value, ladder });
+            saveNote.style.color = '#fca5a5';
+            if (built.error) { saveNote.textContent = built.error; return; }
+            save.disabled = true;
+            saveNote.style.color = 'rgba(219,234,254,.62)';
+            saveNote.textContent = 'Saving…';
+            const result = await call('voice-beta:save-config', built.patch);
+            save.disabled = false;
+            if (!box.isConnected) return;
+            if (!result?.ok) { saveNote.style.color = '#fca5a5'; saveNote.textContent = `Not saved: ${H.errorText(result)}`; return; }
+            config = result;
+            urlInput.value = result.ollama?.url || urlInput.value;
+            paint();
+            saveNote.style.color = '#86efac';
+            saveNote.textContent = 'Saved. Takes effect from the next conversation.';
+        });
+        box.addEventListener('jv:brain-health', paintHealth);
+
+        call('voice-beta:get-config').then((result) => {
+            if (!result?.ok) { hint.textContent = 'Not available right now.'; save.disabled = true; return; }
+            config = result;
+            paint();
+        });
+        return box;
+    }
+    const start = () => {
+        try {
+            let queued = false;
+            new MutationObserver(() => {
+                if (queued) return;
+                queued = true;
+                setTimeout(() => {
+                    queued = false;
+                    try {
+                        const anchor = document.getElementById('jv-speech-card');
+                        if (anchor && !document.getElementById(CARD_ID)) anchor.after(card());
+                        // The profile menu has no scroll of its own and grows past the window bottom once
+                        // the app-drawn cards are in: cap it to the window and let it scroll.
+                        const menu = anchor?.closest('.absolute.top-full');
+                        if (menu && menu.dataset.jvScroll !== '1') {
+                            menu.dataset.jvScroll = '1';
+                            menu.style.maxHeight = `calc(100vh - ${Math.max(0, Math.round(menu.getBoundingClientRect().top)) + 12}px)`;
+                            menu.style.overflowY = 'auto';
+                            menu.style.overscrollBehavior = 'contain';
+                            menu.style.scrollbarWidth = 'thin';
+                            menu.style.scrollbarColor = 'rgba(34,211,238,.35) transparent';
+                        }
+                    } catch { /* never break the page */ }
+                }, 250);
             }).observe(document.documentElement, { childList: true, subtree: true });
         } catch { /* ignore */ }
     };

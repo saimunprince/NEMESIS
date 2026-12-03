@@ -252,8 +252,11 @@ class AgainstRealGuiAgents(unittest.TestCase):
             raise unittest.SkipTest(f"gui_agents not importable: {err}")
 
     def test_allow_list_matches_real_actions(self):
-        from gui_agents.s3.agents.grounding import OSWorldACI
+        from gui_agents.s3.agents.grounding import OSWorldACI as _Upstream
+        import uia
 
+        # The runner uses Agent S3's ACI plus the accessibility actions (gap #18).
+        OSWorldACI = uia.make_aci_class(_Upstream)
         real = {n for n in dir(OSWorldACI)
                 if getattr(getattr(OSWorldACI, n), "is_agent_action", False)}
         allowed = set(action_guard.ALLOWED_ACTIONS)

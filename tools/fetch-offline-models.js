@@ -7,7 +7,8 @@
  *     sherpa-onnx-whisper-base/             Whisper base, int8 (ears)
  *     vits-piper-en_US-lessac-medium-int8/  English voice
  *     vits-mimic3-bn-multi_low/             Bangla voice
- *     silero_vad_v5.onnx                    VAD (kept with the set; Pipecat ships its own copy)
+ *     sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/  wake word (wake_word_bg.py)
+ *     silero_vad_v5.onnx                 VAD (kept with the set; Pipecat ships its own copy)
  *
  * Source: the k2-fsa/sherpa-onnx GitHub releases. The archives are not kept, so the hashes
  * are of the key files AFTER extraction (recorded 2 Dec 2026 from the set the engine was
@@ -70,6 +71,26 @@ const MODELS = [
       'vits-mimic3-bn-multi_low/tokens.txt': 'e74ec999bddda6fd1a3f25d132e5703633a9124e456033f5be25cf2524972c72',
     },
     dirs: ['vits-mimic3-bn-multi_low/espeak-ng-data'],
+  },
+  {
+    // Offline wake word (wake_word_bg.py): a 3.3M zipformer keyword spotter, int8. The keywords
+    // ("HEY JARVIS", "JARVIS", the character's name) are encoded with bpe.model when it starts.
+    name: 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01',
+    url: `${RELEASES}/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2`,
+    files: {
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx': '1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx': 'e40ff43297abe815e8898494c17e71bba2152d9d40fa3eb803f75d0f7533329a',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx': 'eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/tokens.txt': 'fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/bpe.model': 'c8a2a0129c4ab8e463164c142f82d25649661b122c8cd0b7aab5c9e80b90ad24',
+    },
+    // The fp32 copies and the sample wavs are never read by the app.
+    trim: [
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.onnx',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.onnx',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.onnx',
+      'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/test_wavs',
+    ],
   },
   {
     name: 'silero_vad_v5.onnx',

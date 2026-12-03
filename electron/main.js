@@ -167,6 +167,9 @@ const { createPhonePush } = require('./services/phone-push');
 const { isInside } = require('./services/path-guard');
 const { createReminderWatch } = require('./services/reminder-watch');
 const { readReminders: readVoiceReminders } = require('./services/voice-reminders');
+const { createOsReminders, reminderIdFromArgv } = require('./services/os-reminders');
+// Started by a Windows scheduled task for a reminder (os-reminders.js): `--reminder=<id>`.
+const LAUNCH_REMINDER_ID = reminderIdFromArgv(process.argv);
 const { shouldBlockFrameNavigation } = require('./services/frame-guard');
 const { getMachineId } = require('./services/machine-id');
 const { createStaticHandler } = require('./services/static-server');
@@ -678,11 +681,43 @@ app.on('web-contents-created', (_e, contents) => {
 
 const WAKE_FILE = () => settingsFile('wake_word_settings.json');
 function wakeSettings() { return { enabled: false, name: '', ...readJson(WAKE_FILE(), {}) }; }
+// Offline wake word: the sherpa-onnx keyword spotter in the offline speech models folder
+// (dev: repo voice-runtime/models/offline; packaged: resources/voice-runtime/models/offline).
+const WAKE_KWS_DIR = 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
+function wakeModelsDir() {
+  return process.env.JARVIS_OFFLINE_MODELS || path.join(RES_ROOT, 'voice-runtime', 'models', 'offline');
+}
+/** The wake runtime's site-packages (Windows: venv/Lib/site-packages; elsewhere venv/lib/pythonX.Y/site-packages). */
+function wakeSitePackages() {
+  const venv = path.join(RES_ROOT, 'wake-runtime', 'venv');
+  if (process.platform === 'win32') return path.join(venv, 'Lib', 'site-packages');
+  try {
+    const ver = fs.readdirSync(path.join(venv, 'lib')).find((d) => d.startsWith('python'));
+    if (ver) return path.join(venv, 'lib', ver, 'site-packages');
+  } catch { /* no wake runtime */ }
+  return '';
+}
+/**
+ * Which Python runs wake_word_bg.py, plus the extra arguments it needs.
+ * Offline (model installed): the voice runtime's Python, which has sherpa-onnx; the wake
+ * runtime's site-packages is appended for PyAudio (the mic) and the online fallback.
+ * Otherwise: the wake runtime's Python and the online (Google) recognizer, as before.
+ * The script falls back to online by itself if offline cannot start.
+ */
 function wakePython() {
   // Same relocation as the other engines: the venv is re-pointed at the bundled interpreter on this PC.
+  const models = wakeModelsDir();
+  if (fs.existsSync(path.join(models, WAKE_KWS_DIR))) {
+    const voice = venvLaunch(path.join(RES_ROOT, 'voice-runtime'), 'Voice Runtime');
+    if (voice.python) {
+      const site = wakeSitePackages();
+      return { ...voice, wakeArgs: ['--models-dir', models, ...(site && fs.existsSync(site) ? ['--extra-site', site] : [])] };
+    }
+    if (voice.problem) console.warn('[WakeWord] voice runtime unavailable for offline wake word:', voice.problem);
+  }
   const launch = venvLaunch(path.join(RES_ROOT, 'wake-runtime'), 'Wake Runtime');
   if (!launch.python) { if (launch.problem) console.warn('[WakeWord]', launch.problem); return null; }
-  return launch;
+  return { ...launch, wakeArgs: ['--mode', 'online'] };
 }
 function stopWakeWord() {
   if (wake.timer) { clearTimeout(wake.timer); wake.timer = null; }
@@ -698,7 +733,7 @@ function startWakeWord() {
   const script = path.join(RES_ROOT, 'wake_word_bg.py');
   if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
   const name = String(s.name || '').replace(/[^\p{L}\p{M} ]/gu, '').trim();
-  const args = [script, ...(name ? ['--name', name] : [])];
+  const args = [script, ...(name ? ['--name', name] : []), ...(py.wakeArgs || [])];
   console.log('[WakeWord] starting', py.python, args.join(' '));
   const child = spawn(py.python, args, { windowsHide: true, env: { ...pythonSpawnEnv(process.env, py), PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' } });
   wake.child = child;
@@ -1230,8 +1265,23 @@ function startReminderWatch(userDataDir) {
       log: console,
     });
     services.reminderWatch.start();
+    if (LAUNCH_REMINDER_ID) services.reminderWatch.fireNow(LAUNCH_REMINDER_ID).catch(() => {});
   } catch (err) {
     console.warn('[ReminderWatch] could not start:', err?.message || err);
+  }
+  // Reminders that fire while Jarvis is closed: Windows scheduled tasks under \Jarvis\.
+  // Only the installed app registers them (dev and smoke runs never touch Task Scheduler).
+  if (process.platform === 'win32' && app.isPackaged && !SMOKE) {
+    try {
+      services.osReminders = createOsReminders({
+        readReminders: () => readVoiceReminders(),
+        launch: { command: process.execPath, args: [] },
+        stateFile: path.join(userDataDir, 'os-reminders.json'),
+        watchFile: require('./services/voice-reminders').remindersFile(),
+        log: console,
+      });
+      services.osReminders.start();
+    } catch (err) { console.warn('[OsReminders] could not start:', err?.message || err); }
   }
 }
 
@@ -1253,6 +1303,7 @@ function afterFirstPaint() {
 async function shutdownServices() {
   const steps = [
     ['wake', () => stopWakeWord()],
+    ['osReminders', async () => { services.osReminders?.stop(); await services.osReminders?.sync(); }],
     ['hardwareMonitor', () => services.hardwareMonitor?.stop()],
     ['notifyCenter', () => services.notifyCenter?.stop()],
     ['phone', () => services.phone?.stop()],
@@ -1279,7 +1330,11 @@ async function shutdownServices() {
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────
 
-app.on('second-instance', () => revealMain());
+app.on('second-instance', (_e, argv) => {
+  // A reminder task found Jarvis already running: the in-app watcher handles it (no double).
+  if (reminderIdFromArgv(argv)) { services.reminderWatch?.tick?.()?.catch?.(() => {}); return; }
+  revealMain();
+});
 
 app.whenReady().then(async () => {
   console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
@@ -1289,7 +1344,7 @@ app.whenReady().then(async () => {
     const ks = await keyStore.init(USER_DATA, { log: console });
     console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
-  quiet.launch = !SMOKE && isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' });
+  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' }) || Boolean(LAUNCH_REMINDER_ID));
 
   try { machineId = await getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }); } catch (err) { console.warn('[Main] machine id:', err?.message); }
 
