@@ -136,6 +136,8 @@ const INVOKE_CHANNELS = new Set([
     'memory:character-events',
     'memory:context',
     'memory:detail',
+    'memory:entities',
+    'memory:entity',
     'memory:due',
     'memory:export',
     'memory:import',

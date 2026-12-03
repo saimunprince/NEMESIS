@@ -26,7 +26,7 @@
 //    user khud dobara na kahe.
 
 const crypto = require('crypto');
-const { normalizeForSearch, foldText, skeleton, contentHash, queryTokens } = require('./normalize');
+const { normalizeForSearch, foldText, skeleton, contentHash, queryTokens, STOPWORDS } = require('./normalize');
 const { redactSecrets } = require('./secrets');
 const {
   LIMITS, MEMORY_TYPES, MEMORY_STATUSES, ORIGINS, CHANNELS, SPEAKERS,
@@ -97,6 +97,42 @@ function subjectKeyOf(raw) {
 const FILLER = new Set(['the', 'a', 'an', 'really', 'very', 'just', 'also', 'actually', 'now', 'ki', 'ka', 'ke', 'hai', 'hain', 'bhi']
   .map((w) => foldText(w)).filter(Boolean));
 const coreWords = (text) => foldText(text).split(' ').filter((w) => w && !FILLER.has(w)).join(' ');
+
+// ── Memory 2.0: entities and time (schema v4) ───────────────────────────────
+
+/** What an entity is. Stored in `entities.type`. */
+const ENTITY_KINDS = ['person', 'project', 'org', 'place', 'thing'];
+const KIND_ALIASES = {
+  organisation: 'org', organization: 'org', company: 'org', team: 'org',
+  location: 'place', city: 'place', country: 'place',
+  other: 'thing', object: 'thing',
+};
+/** Unknown kinds become 'thing'. `fallback` is used when no kind was given at all. */
+function entityKindOf(raw, fallback = 'thing') {
+  const k = clean(raw).toLowerCase();
+  if (!k) return fallback;
+  if (ENTITY_KINDS.includes(k)) return k;
+  return KIND_ALIASES[k] || 'thing';
+}
+/** A memory is linked to an entity as its subject (caller said so) or because its name is in the text. */
+const ENTITY_ROLES = ['subject', 'mention'];
+/** Shortest alias that links by name match on save — "Al" or "Jo" would match too much. */
+const MIN_MENTION_ALIAS = 3;
+
+/**
+ * Is the fact true at `now`?
+ *   'replaced'  superseded by a newer fact
+ *   'expired'   valid_to has passed ("in Dubai until 1 Dec")
+ *   'upcoming'  valid_from is still ahead ("from next month works at X")
+ *   'current'
+ */
+function validity(m, now) {
+  if (!m) return 'current';
+  if (m.status === 'superseded') return 'replaced';
+  if (m.valid_to != null && Number(m.valid_to) <= now) return 'expired';
+  if (m.valid_from != null && Number(m.valid_from) > now) return 'upcoming';
+  return 'current';
+}
 
 /** Export file ki pehchaan. v1 = is se pehle ki be-version file. */
 const EXPORT_FORMAT = 'jarvis-memory-export';
@@ -320,7 +356,7 @@ class MemoryStore {
     }
     if (id == null) {
       const info = this.q('insert into entities(uid, canonical_name, type, created_at) values (?, ?, ?, ?)')
-        .run(uid('e'), name, clean(input.type) || 'other', this.now());
+        .run(uid('e'), name, entityKindOf(input.kind || input.type), this.now());
       id = Number(info.lastInsertRowid);
     }
     for (const n of names) {
@@ -352,10 +388,142 @@ class MemoryStore {
   }
 
   memoriesForEntities(entityIds, limit = 30) {
+    return this.entityHits(entityIds, limit).map((h) => h.id);
+  }
+
+  /**
+   * Memories linked to these entities, subject links first, then newest.
+   * @returns {Array<{ id: number, role: 'subject'|'mention' }>}
+   */
+  entityHits(entityIds, limit = 30) {
     if (!entityIds.length) return [];
     const marks = entityIds.map(() => '?').join(',');
-    return this.db.prepare(`select distinct m.id from memories m join memory_entities me on me.memory_id = m.id
-      where me.entity_id in (${marks}) and m.deleted = 0 order by m.mentioned_at desc limit ?`).all(...entityIds, limit).map((r) => Number(r.id));
+    // Old (pre-v4) links have no role; they came from the digest's named entities, i.e. mentions.
+    return this.db.prepare(`select m.id, max(case when me.role = 'subject' then 1 else 0 end) as subj
+      from memories m join memory_entities me on me.memory_id = m.id
+      where me.entity_id in (${marks}) and m.deleted = 0 and m.status != 'retracted'
+      group by m.id order by subj desc, m.mentioned_at desc limit ?`).all(...entityIds, limit)
+      .map((r) => ({ id: Number(r.id), role: Number(r.subj) ? 'subject' : 'mention' }));
+  }
+
+  /**
+   * Link a memory to an entity. A 'subject' link wins over a 'mention' link
+   * for the same pair. @returns {boolean} true when something changed
+   */
+  linkEntity(memoryId, entityId, role = 'mention') {
+    const r = ENTITY_ROLES.includes(role) ? role : 'mention';
+    const info = this.q('insert or ignore into memory_entities(memory_id, entity_id, role) values (?, ?, ?)').run(memoryId, entityId, r);
+    if (info.changes) return true;
+    if (r !== 'subject') return false;
+    return this.q(`update memory_entities set role = 'subject' where memory_id = ? and entity_id = ?
+      and (role is null or role != 'subject')`).run(memoryId, entityId).changes > 0;
+  }
+
+  /**
+   * Entities whose name or alias appears word-for-word in this text (folded,
+   * 1 to 4 words long). Exact match only — no guessing, no LLM.
+   * @returns {number[]} entity ids
+   */
+  entitiesNamedIn(text) {
+    const words = foldText(clean(text)).split(' ').filter(Boolean);
+    const grams = new Set();
+    for (let i = 0; i < words.length; i += 1) {
+      for (let n = 1; n <= 4 && i + n <= words.length; n += 1) {
+        const g = words.slice(i, i + n).join(' ');
+        // A single common word ("ami" = "I") is never a name match on its own.
+        if (g.length >= MIN_MENTION_ALIAS && (n > 1 || !STOPWORDS.has(g))) grams.add(g);
+      }
+    }
+    if (!grams.size) return [];
+    const ids = new Set();
+    const list = [...grams];
+    for (let i = 0; i < list.length; i += 200) {
+      const part = list.slice(i, i + 200);
+      const marks = part.map(() => '?').join(',');
+      for (const r of this.db.prepare(`select distinct entity_id from entity_aliases where alias_fold in (${marks})`).all(...part)) {
+        ids.add(Number(r.entity_id));
+      }
+    }
+    return [...ids];
+  }
+
+  /**
+   * Link the entities a caller passed ({ name, kind|type, aliases, role }).
+   * Role defaults to 'mention'; remember({ about }) passes 'subject'.
+   * @returns {number} links made or upgraded
+   */
+  _linkInputEntities(memoryId, entities) {
+    let made = 0;
+    for (const e of Array.isArray(entities) ? entities : []) {
+      const entityId = this.upsertEntity(e);
+      if (entityId != null && this.linkEntity(memoryId, entityId, e.role)) made += 1;
+    }
+    return made;
+  }
+
+  /** Link a memory to every entity named in its text (role 'mention'). @returns {number} links made */
+  _linkMentions(memoryId, text) {
+    let made = 0;
+    for (const entityId of this.entitiesNamedIn(text)) if (this.linkEntity(memoryId, entityId, 'mention')) made += 1;
+    return made;
+  }
+
+  /** Entity names become part of the memory's search text ("Ammi" finds the "Mother" memory). */
+  _refreshSearchText(memoryId) {
+    const m = this.q('select text_original, text_en, triggers from memories where id = ?').get(memoryId);
+    if (!m) return;
+    const norm = this._searchText(m.text_original, m.text_en, parseJson(m.triggers, []), memoryId);
+    this.q('update memories set fold = ?, skel = ? where id = ?').run(norm.fold, norm.skel, memoryId);
+  }
+
+  getEntity(id) {
+    const e = this.q('select * from entities where id = ?').get(id);
+    if (!e) return null;
+    const aliases = this.q('select alias_fold from entity_aliases where entity_id = ? order by alias_fold').all(id).map((r) => r.alias_fold);
+    return { id: Number(e.id), uid: e.uid, kind: entityKindOf(e.type), name: e.canonical_name, aliases, created_at: e.created_at };
+  }
+
+  /** Entity by its name or any alias (folded, exact). */
+  findEntity(name) {
+    const f = foldText(clean(name));
+    if (!f) return null;
+    const row = this.q('select entity_id from entity_aliases where alias_fold = ? limit 1').get(f);
+    return row ? this.getEntity(Number(row.entity_id)) : null;
+  }
+
+  /**
+   * Entities with how many live memories (active or candidate) each has.
+   * @param {{ kind?: string, limit?: number }} [filter]
+   */
+  listEntities(filter = {}) {
+    const rows = this.q(`select e.id, e.uid, e.canonical_name as name, e.type, e.created_at,
+        (select group_concat(alias_fold, '|') from entity_aliases a where a.entity_id = e.id) as aliases,
+        count(m.id) as memory_count
+      from entities e
+      left join memory_entities me on me.entity_id = e.id
+      left join memories m on m.id = me.memory_id and m.deleted = 0 and m.status in ('active', 'candidate')
+      group by e.id order by memory_count desc, e.canonical_name collate nocase`).all();
+    const kind = filter.kind ? entityKindOf(filter.kind) : null;
+    const out = rows.map((r) => ({
+      id: Number(r.id), uid: r.uid, kind: entityKindOf(r.type), name: r.name,
+      aliases: r.aliases ? String(r.aliases).split('|') : [], memoryCount: Number(r.memory_count), created_at: r.created_at,
+    })).filter((e) => !kind || e.kind === kind);
+    return out.slice(0, Math.min(Number(filter.limit) || 500, 2000));
+  }
+
+  /**
+   * Memories linked to one entity, newest first, each with its role.
+   * Replaced and expired facts are included only with `includePast`.
+   */
+  entityMemories(entityId, { includePast = false, limit = 200 } = {}) {
+    const statuses = includePast ? ['active', 'candidate', 'superseded'] : ['active', 'candidate'];
+    const marks = statuses.map(() => '?').join(',');
+    const now = this.now();
+    return this.db.prepare(`select m.*, me.role as link_role from memories m join memory_entities me on me.memory_id = m.id
+      where me.entity_id = ? and m.deleted = 0 and m.status in (${marks})
+      order by m.mentioned_at desc limit ?`).all(entityId, ...statuses, Math.min(Number(limit) || 200, 1000))
+      .map((m) => ({ ...m, link_role: m.link_role || 'mention', validity: validity(m, now) }))
+      .filter((m) => includePast || m.validity !== 'expired');
   }
 
   // ── memories ──────────────────────────────────────────────────────────────
@@ -454,12 +622,26 @@ class MemoryStore {
         }
       }
       if (input.pinned) this.setPinned(Number(same.id), true, { actor });
+      // Said again "about" someone: the existing memory gets that link too.
+      if (!input._import && this._linkInputEntities(Number(same.id), input.entities)) this._refreshSearchText(Number(same.id));
       return { ok: true, id: Number(same.id), duplicateOf: Number(same.id), near: !dup };
     }
 
+    // Time the fact is true (schema v4). Caller-supplied; numbers only here
+    // (service.remember turns words into times). A fact whose end is already
+    // past is HISTORY: it never replaces or contradicts what is true now.
+    const ts = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && v !== null && v !== '' ? Number(v) : null);
+    const validTo = ts(input.validTo);
+    let validFrom = ts(input.validFrom);
+    const explicitFrom = validFrom != null;
+    if (validFrom == null) validFrom = ts(input.mentionedAt) || now;
+    // Only an end with no start: the start is unknown, not "now".
+    if (validTo != null && validFrom > validTo) validFrom = explicitFrom ? validTo : null;
+    const historical = validTo != null && validTo <= now;
+
     // Usi mauzoo par pehle se alag baat (takrao)?
     const subjectKey = subjectKeyOf(input.subjectKey);
-    const rivals = subjectKey && live
+    const rivals = subjectKey && live && !historical
       ? this.q(`select id, uid, source, origin, status, pinned from memories where subject_key = ? and scope = ? and deleted = 0
           and status in ('active', 'candidate') and content_hash != ? order by id`).all(subjectKey, scope, hash)
       : [];
@@ -482,6 +664,7 @@ class MemoryStore {
     const triggers = this._normTriggers(input.triggers);
     const norm = this._searchText(text, textEn, triggers, null);
     const sal = input.salience || {};
+    const endAt = explicitFrom && validFrom != null && validFrom <= now ? validFrom : now;
     const superseded = [];
     const contradicts = [];
     const id = this.db.transaction(() => {
@@ -495,15 +678,18 @@ class MemoryStore {
           confidence,
           scope, input.sensitivity === 'sensitive' ? 'sensitive' : 'normal', status, input.pinned && status === 'active' ? 1 : 0,
           JSON.stringify(triggers), input.eventStart || null, input.eventEnd || null,
-          input.mentionedAt || now, now, input.validFrom || input.mentionedAt || now, input.validTo || null,
+          input.mentionedAt || now, now, validFrom, validTo,
           Number(sal.explicit) || (explicit ? 1 : 0), Number(sal.future) || 0, Number(sal.emotion) || 0, Number(sal.surprise) || 0,
           hash, input.sourceSession || null, input.createdBy || actor, input.promptVersion || null, now,
           source, input.sourceRef ? clip(clean(input.sourceRef), 300) : null, subjectKey);
       const memoryId = Number(info.lastInsertRowid);
       for (const r of rivals) {
         if (replaces(r)) {
-          this.q(`update memories set status = 'superseded', valid_to = ?, superseded_by = ?, pinned = 0, updated_at = ? where id = ?`)
-            .run(now, memoryId, now, r.id);
+          // The old fact stopped being true when the new one started (a past
+          // start the caller gave), else now — never later than its own end.
+          this.q(`update memories set status = 'superseded', valid_to = min(coalesce(valid_to, ?), ?), superseded_by = ?,
+            pinned = 0, updated_at = ? where id = ?`)
+            .run(endAt, endAt, memoryId, now, r.id);
           if (r.pinned && status === 'active') this.q('update memories set pinned = 1 where id = ?').run(memoryId);
           this.audit(actor, 'supersede', 'memory', r.id, null, { by: memoryId, subject: subjectKey }, 'contradiction');
           superseded.push(Number(r.id));
@@ -513,15 +699,12 @@ class MemoryStore {
         }
       }
       this._addEvidence(memoryId, input.evidence);
-      if (Array.isArray(input.entities) && input.entities.length) {
-        for (const e of input.entities) {
-          const entityId = this.upsertEntity(e);
-          if (entityId != null) this.q('insert or ignore into memory_entities(memory_id, entity_id) values (?, ?)').run(memoryId, entityId);
-        }
-        // Naam ab talash ke text ka hissa hain — "Ammi" likhne par "Mother" wali yaad mile.
-        const withNames = this._searchText(text, textEn, triggers, memoryId);
-        this.q('update memories set fold = ?, skel = ? where id = ?').run(withNames.fold, withNames.skel, memoryId);
-      }
+      // Entities: the ones the caller named, then any known entity whose name
+      // is in the text word for word (schema v4; no LLM extraction).
+      let linked = this._linkInputEntities(memoryId, input.entities);
+      linked += this._linkMentions(memoryId, `${text} ${textEn}`);
+      // Naam ab talash ke text ka hissa hain — "Ammi" likhne par "Mother" wali yaad mile.
+      if (linked) this._refreshSearchText(memoryId);
       this.audit(actor, 'add', 'memory', memoryId, null, { type, text, origin, source, status, scope, pinned: !!input.pinned }, input.cause);
       return memoryId;
     })();
@@ -653,8 +836,16 @@ class MemoryStore {
       where id = ?`)
       .run(text, textEn, norm.fold, norm.skel, type, JSON.stringify(triggers), sensitivity, scope, contentHash(text), this.now(),
         actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, actor === 'user' ? 1 : 0, id);
-    this.audit(actor, 'update', 'memory', id, { text: m.text_original, type: m.type, triggers: m.triggers },
-      { text, type, triggers }, cause);
+    // Time the fact is true: a number sets it, null clears it, absent leaves it.
+    const timeOf = (v, cur) => (v === undefined ? cur : (v === null ? null : (Number(v) > 0 ? Number(v) : cur)));
+    const validFrom = timeOf(patch.validFrom, m.valid_from);
+    const validTo = timeOf(patch.validTo, m.valid_to);
+    if (validFrom !== m.valid_from || validTo !== m.valid_to) {
+      this.q('update memories set valid_from = ?, valid_to = ? where id = ?').run(validFrom, validTo, id);
+    }
+    if (patch.text != null && this._linkMentions(id, `${text} ${textEn}`)) this._refreshSearchText(id);
+    this.audit(actor, 'update', 'memory', id, { text: m.text_original, type: m.type, triggers: m.triggers, valid_to: m.valid_to },
+      { text, type, triggers, valid_to: validTo }, cause);
     return { ok: true, id };
   }
 
@@ -686,9 +877,12 @@ class MemoryStore {
     });
     if (!made.ok || made.id === oldId) return made;
     const now = this.now();
+    const from = Number(input && input.validFrom);
+    const endAt = Number.isFinite(from) && from > 0 && from <= now ? from : now;
     this.db.transaction(() => {
-      this.q(`update memories set status = 'superseded', valid_to = ?, superseded_by = ?, pinned = 0, updated_at = ? where id = ?`)
-        .run(now, made.id, now, oldId);
+      this.q(`update memories set status = 'superseded', valid_to = min(coalesce(valid_to, ?), ?), superseded_by = ?,
+        pinned = 0, updated_at = ? where id = ?`)
+        .run(endAt, endAt, made.id, now, oldId);
       // Pin purani se nayi par chala jata hai — user ne BAAT ko pin kiya tha, us ke lafzon ko nahi.
       if (old.pinned) this.q('update memories set pinned = 1 where id = ?').run(made.id);
       this.audit(actor, 'supersede', 'memory', oldId, { text: old.text_original }, { by: made.id }, cause);
@@ -943,7 +1137,24 @@ class MemoryStore {
       episodes: this.q('select uid, session_id, title, summary_en, start_ts, end_ts from episodes order by id').all(),
       sessions: this.q('select id, channel, character_id, started_at, last_turn_at, turn_count from sessions order by started_at').all(),
       turns: this.q('select session_id, ts, speaker, character_id, text from turns order by id').all(),
+      // Schema v4, additive (older importers ignore it): who/what memories are about.
+      entities: this._exportEntities(),
     };
+  }
+
+  _exportEntities() {
+    const links = this.q(`select me.entity_id, me.role, m.uid from memory_entities me
+      join memories m on m.id = me.memory_id where m.deleted = 0 order by me.entity_id, m.id`).all();
+    const byEntity = new Map();
+    for (const l of links) {
+      const list = byEntity.get(Number(l.entity_id)) || [];
+      list.push({ memory_uid: l.uid, role: l.role || 'mention' });
+      byEntity.set(Number(l.entity_id), list);
+    }
+    return this.q('select id from entities order by id').all().map((r) => {
+      const e = this.getEntity(Number(r.id));
+      return { uid: e.uid, name: e.name, kind: e.kind, aliases: e.aliases, links: byEntity.get(e.id) || [] };
+    });
   }
 
   /**
@@ -1021,6 +1232,17 @@ class MemoryStore {
         const by = localId.get(byUid);
         if (by && by !== id) this.q('update memories set superseded_by = ? where id = ? and superseded_by is null').run(by, id);
       }
+      // Entities and their links (schema v4 export; absent in older files).
+      for (const e of Array.isArray(data.entities) ? data.entities : []) {
+        if (!e || typeof e.name !== 'string') continue;
+        const entityId = this.upsertEntity({ name: e.name, kind: e.kind, aliases: Array.isArray(e.aliases) ? e.aliases : [] });
+        if (entityId == null) continue;
+        for (const l of Array.isArray(e.links) ? e.links : []) {
+          const memUid = l && String(l.memory_uid || '');
+          const id = localId.get(memUid) || Number((this.q('select id from memories where uid = ? and deleted = 0').get(memUid) || {}).id) || null;
+          if (id && this.linkEntity(id, entityId, l.role)) this._refreshSearchText(id);
+        }
+      }
       for (const it of Array.isArray(data.intentions) ? data.intentions : []) {
         if (!it || it.status !== 'open' || !clean(it.what)) { out.intentionsSkipped += 1; continue; }
         const made = this.addIntention({
@@ -1041,4 +1263,5 @@ class MemoryStore {
 module.exports = {
   MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap,
   isTentative, sourceFor, subjectKeyOf, EXPORT_FORMAT, EXPORT_VERSION,
+  ENTITY_KINDS, ENTITY_ROLES, entityKindOf, validity,
 };

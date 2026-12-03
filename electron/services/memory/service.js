@@ -25,7 +25,7 @@ const { EventEmitter } = require('events');
 const {
   openMemoryDb, closeMemoryDb, quickCheck, backupNow, listBackups, getDriverError, memoryDir,
 } = require('./db');
-const { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap } = require('./store');
+const { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap, entityKindOf, validity } = require('./store');
 const { MemorySearch } = require('./search');
 const { MemoryContext } = require('./context');
 const { MemoryDigest } = require('./digest');
@@ -34,7 +34,7 @@ const { EmbeddingIndex, EMBED, cleanModel } = require('./embeddings');
 const { JobQueue } = require('./jobs');
 const { runMaintenance } = require('./consolidate');
 const { queryTokens } = require('./normalize');
-const { parseWhen, dueText } = require('./timefmt');
+const { parseWhen, parseFactTime, dueText } = require('./timefmt');
 const {
   DIGEST, LIMITS, INTENTIONS, AGENT, HOUR, DAY, MIN, MINDS, TURN_FLAGS,
 } = require('./config');
@@ -385,8 +385,15 @@ class MemoryService extends EventEmitter {
    * khamosh nakaami nahi.
    *
    * @param {{ text: string, source?: 'voice'|'user', characterId?: string|null,
-   *   channel?: string, sessionId?: string, pin?: boolean, about?: string, triggers?: string[],
-   *   type?: string, scope?: string, sensitivity?: string }} input
+   *   channel?: string, sessionId?: string, pin?: boolean, about?: string|string[], triggers?: string[],
+   *   type?: string, scope?: string, sensitivity?: string,
+   *   aboutKind?: 'person'|'project'|'org'|'place'|'thing',
+   *   validFrom?: number|string, validTo?: number|string }} input
+   *   about: who/what the memory is about — linked as its subject entity (default kind person).
+   *   validFrom / validTo: when the fact became / stops being true. A time in ms
+   *   or a simple word the code reads (timefmt.parseFactTime: "2026-12-01",
+   *   "yesterday", "3 days ago", "in 2 weeks", "next month"). Not understood ->
+   *   not saved, and the message says which forms work.
    * @returns {{ ok: boolean, id?: number, pinned?: boolean, duplicate?: boolean, reason?: string, message: string }}
    */
   remember(input) {
@@ -397,6 +404,35 @@ class MemoryService extends EventEmitter {
     const source = input.source || 'voice';
     const key = input.channel && input.sessionId ? sessionKey(input.channel, input.sessionId) : null;
 
+    // Saboot: isi baat-cheet mein user ka wo taaza jumla jis se ye baat nikli.
+    // Mile to yaad "user ne khud kaha" hai; na mile to "assistant ne note kiya".
+    const evidence = key ? this._evidenceFor(text, key) : [];
+    const origin = source === 'user' ? 'manual' : (evidence.length ? 'stated' : 'assistant_tool');
+    const aboutList = (Array.isArray(input.about) ? input.about : [input.about])
+      .map((a) => String(a == null ? '' : a).trim()).filter(Boolean).slice(0, 5);
+    const about = aboutList[0] || '';
+    const aboutKind = entityKindOf(input.aboutKind || input.kind, 'person');
+
+    // When the fact is true. The caller should send dates; a few words are read here.
+    const now = this.now();
+    const times = {};
+    for (const field of ['validFrom', 'validTo']) {
+      const raw = input[field];
+      if (raw == null || raw === '') continue;
+      const ts = parseFactTime(raw, now);
+      if (ts == null) {
+        return {
+          ok: false,
+          reason: 'bad_time',
+          message: `Not saved: "${String(raw).slice(0, 40)}" (${field}) is not a date this can read. Write it as "2026-12-01", "2026-12-01 10:00", "yesterday", "3 days ago", "in 2 weeks" or "next month".`,
+        };
+      }
+      times[field] = ts;
+    }
+    if (times.validFrom != null && times.validTo != null && times.validTo < times.validFrom) {
+      return { ok: false, reason: 'bad_time', message: 'Not saved: the end date is before the start date.' };
+    }
+
     if (source !== 'user' && key) {
       const used = this._rememberCount.get(key) || 0;
       if (used >= LIMITS.rememberPerSession) {
@@ -404,12 +440,6 @@ class MemoryService extends EventEmitter {
       }
       this._rememberCount.set(key, used + 1);
     }
-
-    // Saboot: isi baat-cheet mein user ka wo taaza jumla jis se ye baat nikli.
-    // Mile to yaad "user ne khud kaha" hai; na mile to "assistant ne note kiya".
-    const evidence = key ? this._evidenceFor(text, key) : [];
-    const origin = source === 'user' ? 'manual' : (evidence.length ? 'stated' : 'assistant_tool');
-    const about = input.about ? String(input.about).trim() : '';
 
     const base = {
       type: input.type, text, origin,
@@ -421,7 +451,9 @@ class MemoryService extends EventEmitter {
       subjectKey: input.subject || null,
       sourceRef: input.sourceRef || (source !== 'user' ? `remember:${source}` : null),
       evidence,
-      entities: about ? [{ name: about, type: 'person' }] : [],
+      entities: aboutList.map((name) => ({ name, kind: aboutKind, role: 'subject' })),
+      validFrom: times.validFrom,
+      validTo: times.validTo,
       sourceSession: key,
       createdBy: source,
       actor: source,
@@ -447,12 +479,15 @@ class MemoryService extends EventEmitter {
     }
     this._changed('memories');
     const m = this.store.getMemory(made.id);
+    const valid = m ? validity(m, now) : 'current';
     return {
       ok: true,
       id: made.id,
       uid: m ? m.uid : undefined,
       pinned: !!(m && m.pinned),
       duplicate: !!made.duplicateOf,
+      ...(valid !== 'current' ? { validity: valid } : {}),
+      ...(made.superseded ? { superseded: made.superseded } : {}),
       message: pinFull
         ? 'Saved, but the always-remember list is full, so it is saved as a normal memory. They can free a slot on the Memory page.'
         : (made.duplicateOf ? 'Already remembered; noted again.' : 'Saved to memory.'),
@@ -730,6 +765,27 @@ class MemoryService extends EventEmitter {
     if (!this.ensure()) return { ...OFF(this.reason), items: [] };
     const rows = this.store.listMemories(filter).map((m) => ({ ...m, triggers: parseJson(m.triggers, []) }));
     return { ok: true, items: rows };
+  }
+
+  /** Entities (people, projects, places ...) with how many memories each has. */
+  listEntities(filter = {}) {
+    if (!this.ensure()) return { ...OFF(this.reason), items: [] };
+    return { ok: true, items: this.store.listEntities(filter || {}) };
+  }
+
+  /**
+   * One entity and its memories. `id` or `name` (name or alias, exact).
+   * @param {{ id?: number, name?: string, includePast?: boolean, limit?: number }} input
+   */
+  entityDetail(input = {}) {
+    if (!this.ensure()) return OFF(this.reason);
+    const id = Number(input.id);
+    const entity = Number.isInteger(id) && id > 0 ? this.store.getEntity(id)
+      : (input.name ? this.store.findEntity(String(input.name)) : null);
+    if (!entity) return { ok: false, reason: 'not_found' };
+    const items = this.store.entityMemories(entity.id, { includePast: input.includePast === true, limit: input.limit })
+      .map((m) => ({ ...m, triggers: parseJson(m.triggers, []) }));
+    return { ok: true, entity, items };
   }
 
   memoryDetail(id) {

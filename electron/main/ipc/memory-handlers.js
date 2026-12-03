@@ -75,6 +75,17 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:update', call((s, p) => s.updateMemory(Number(p.id), p.patch)));
   ipcMain.handle('memory:pin', call((s, p) => s.setPinned(Number(p.id), p.pinned === true)));
   ipcMain.handle('memory:forget', call((s, p) => s.forgetMemory(Number(p.id), { hard: p.hard === true })));
+  // Memory 2.0: entities (people, projects, places ...) and the memories about one.
+  ipcMain.handle('memory:entities', call((s, p) => s.listEntities({
+    kind: typeof p.kind === 'string' ? p.kind.slice(0, 20) : undefined,
+    limit: Number(p.limit) || undefined,
+  })));
+  ipcMain.handle('memory:entity', call((s, p) => s.entityDetail({
+    id: Number(p.id) || undefined,
+    name: typeof p.name === 'string' ? p.name.slice(0, 80) : undefined,
+    includePast: p.includePast === true,
+    limit: Number(p.limit) || undefined,
+  })));
   ipcMain.handle('memory:intentions', call((s, p) => s.listIntentions(p)));
   ipcMain.handle('memory:intention-add', call((s, p) => s.addIntention(p)));
   ipcMain.handle('memory:intention-resolve', call((s, p) => s.resolveIntention(Number(p.id), p.status)));

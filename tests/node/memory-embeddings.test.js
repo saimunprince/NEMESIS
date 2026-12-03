@@ -83,14 +83,14 @@ function tmpDir(t) {
 
 // ── schema v3 ───────────────────────────────────────────────────────────────
 
-test('schema is v3 and v3 only adds memory_vectors', () => {
-  assert.equal(SCHEMA_VERSION, 3);
-  assert.equal(MIGRATIONS.length, 3);
+test('schema is at least v3 and v3 only adds memory_vectors', () => {
+  assert.ok(SCHEMA_VERSION >= 3);
+  assert.equal(MIGRATIONS.length, SCHEMA_VERSION);
   assert.match(String(MIGRATIONS[2]), /create table if not exists memory_vectors/);
   assert.doesNotMatch(String(MIGRATIONS[2]), /\b(drop|rename|alter)\b|delete from/i);
 });
 
-test('v2 file upgrades to v3: data kept, a .bak-v2 copy made, table usable', (t) => {
+test('v2 file upgrades to the latest: data kept, a .bak-v2 copy made, vectors table usable', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mem-v2v3-'));
   t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* lock */ } });
   const v2 = openMemoryDb(dir, { driver: ShimDatabase, migrations: MIGRATIONS.slice(0, 2) });
@@ -102,7 +102,7 @@ test('v2 file upgrades to v3: data kept, a .bak-v2 copy made, table usable', (t)
 
   const up = openMemoryDb(dir, { driver: ShimDatabase });
   t.after(() => closeMemoryDb(up.db));
-  assert.deepEqual(up.migrated, { from: 2, to: 3, applied: 1 });
+  assert.deepEqual(up.migrated, { from: 2, to: SCHEMA_VERSION, applied: SCHEMA_VERSION - 2 });
   assert.ok(up.preMigrationBackup && up.preMigrationBackup.endsWith('.bak-v2'));
   assert.ok(fs.existsSync(up.preMigrationBackup));
   const again = new MemoryStore(up.db, { now: () => Date.UTC(2026, 10, 2) });

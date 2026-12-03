@@ -28,7 +28,7 @@
 //  model usay hukm samajh kar na chale.
 
 const { BUDGETS, DAY, HOUR, TURN_FLAGS } = require('./config');
-const { scopesFor, parseJson, isTentative } = require('./store');
+const { scopesFor, parseJson, isTentative, validity } = require('./store');
 const { whenText, relativeTime, absoluteDate } = require('./timefmt');
 
 const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
@@ -91,6 +91,9 @@ class MemoryContext {
     // aaj ka sach na samajh le.
     if (now - when > 30 * DAY) bits.push(relativeTime(when, now));
     if (m.sensitivity === 'sensitive' && mind !== 'awareness') bits.push('private — only if they bring it up');
+    const valid = validity(m, now);
+    if (valid === 'expired') bits.push(`was true until ${absoluteDate(m.valid_to)}`);
+    if (valid === 'upcoming') bits.push(`true from ${absoluteDate(m.valid_from)}`);
     const tail = bits.length ? ` (${bits.join('; ')})` : '';
     // Andaza kabhi pakki baat ki tarah nahi likha jata.
     return `- ${isTentative(m) ? '(maybe) ' : ''}${oneLine(m.text_original)}${tail}`;
@@ -130,6 +133,7 @@ class MemoryContext {
     const rest = input.profile === false ? [] : this.store.listMemories({ status: 'active', scopes, pinned: false, limit: 400 })
       .filter((m) => !(mind === 'awareness' && m.sensitivity === 'sensitive'))
       .filter((m) => m.type !== 'event') // waqiat talash se milte hain, card mein nahi
+      .filter((m) => validity(m, now) !== 'expired') // no longer true: recall finds it, marked
       .sort((a, b) => {
         const t = TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type);
         if (t !== 0) return t;
@@ -245,7 +249,14 @@ class MemoryContext {
       let line;
       if (it.kind === 'memory') {
         const tags = [sourceLabel(it), it.whenText].filter(Boolean);
-        if (it.past) tags.push('NO LONGER TRUE — this was replaced later');
+        if (it.expired || it.past) {
+          // Never said as today's truth: the line carries when it stopped being true.
+          const until = it.validToText || (it.validTo ? absoluteDate(it.validTo) : '');
+          tags.push(until ? `NO LONGER TRUE (was true until ${until})`
+            : 'NO LONGER TRUE — this was replaced later');
+        } else if (it.upcoming && it.validFromText) {
+          tags.push(`NOT TRUE YET (true from ${it.validFromText})`);
+        }
         const said = it.quote ? ` — their words: "${clip(oneLine(it.quote), 140)}"` : '';
         const maybe = it.tentative || isTentative(it) ? '(maybe) ' : '';
         line = `- [${tags.join(', ')}] ${maybe}${oneLine(it.text)}${said}`;

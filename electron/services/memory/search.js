@@ -36,11 +36,11 @@
 //  Koi LLM call nahi, koi network nahi, koi likhayi nahi (siwaye bulane wale ke
 //  `markUsed` ke). Is liye voice ke raaste par chalane mein koi der nahi.
 
-const { queryTokens, skeleton, foldText } = require('./normalize');
+const { queryTokens, skeleton, foldText, STOPWORDS } = require('./normalize');
 const { synonymsOf } = require('./lexicon');
 const { SEARCH, TURN_FLAGS } = require('./config');
-const { scopesFor, parseJson, isTentative } = require('./store');
-const { whenText, DAY } = require('./timefmt');
+const { scopesFor, parseJson, isTentative, validity } = require('./store');
+const { whenText, absoluteDate, DAY } = require('./timefmt');
 const { EMBED } = require('./embeddings');
 
 /**
@@ -66,6 +66,46 @@ const QUERY_FILLERS = new Set([
   'wali', 'wala', 'wale', 'baat', 'baatein', 'cheez', 'sab', 'yaad', 'batao', 'bata', 'bataya',
   'tell', 'remember', 'recall', 'rakhna', 'sahab', 'sahib', 'abhi', 'thing', 'things', 'something',
 ].map((w) => foldText(w)));
+
+/**
+ * Words that make a question about the PAST ("where did I use to live",
+ * "pehle kahan kaam karta tha"). Then replaced and expired facts are searched
+ * too, ranked almost level with current ones, and always marked as past.
+ * Single words are matched on the folded question; phrases as substrings.
+ */
+const HISTORY_WORDS = new Set(['previously', 'formerly', 'before', 'earlier', 'pehle', 'pahle', 'purana', 'purani', 'purane',
+  'history', 'past', 'ago', 'former', 'originally'].map((w) => foldText(w)));
+const HISTORY_PHRASES = ['used to', 'use to', 'back then', 'no longer', 'any more', 'anymore', 'until', 'tak tha', 'karta tha', 'karti thi', 'rehta tha', 'rehti thi'];
+function isHistoryQuestion(...texts) {
+  for (const raw of texts) {
+    const f = foldText(raw || '');
+    if (!f) continue;
+    if (f.split(' ').some((w) => HISTORY_WORDS.has(w))) return true;
+    const padded = ` ${f} `;
+    if (HISTORY_PHRASES.some((p) => padded.includes(` ${foldText(p)} `))) return true;
+  }
+  return false;
+}
+
+/**
+ * Score factor for a fact that is no longer (or not yet) true. Current facts
+ * win; on a history question the past ones come close behind.
+ */
+const TEMPORAL = {
+  past: 0.55, pastOnHistory: 0.95, upcoming: 0.85,
+  /** Memories linked to an entity named in the question. */
+  entitySubject: 1.35, entityMention: 1.15,
+};
+
+/** Query words plus 2- to 4-word runs of them ("sara khan") for entity name lookup. */
+function nameGrams(folds) {
+  // A single common word ("ami", "the") is never taken as a name; inside a longer name it is fine.
+  const out = new Set(folds.filter((w) => !STOPWORDS.has(w)));
+  for (let i = 0; i < folds.length; i += 1) {
+    for (let n = 2; n <= 4 && i + n <= folds.length; n += 1) out.add(folds.slice(i, i + n).join(' '));
+  }
+  return [...out];
+}
 
 /** FTS5 ke sawal mein lafz hamesha quotes mein — warna "or", "and", "-" hukm ban jate hain. */
 const quote = (term) => `"${String(term).replace(/"/g, '""')}"`;
@@ -342,6 +382,8 @@ class MemorySearch {
     const N = SEARCH.perChannel;
     const W = SEARCH.weights;
     const fused = new Map();
+    /** memory id -> 'subject' | 'mention' for memories linked to an entity named in the question. */
+    const entityRole = new Map();
     const add = (kind, ids, weight, channel) => {
       ids.forEach((id, rank) => {
         const key = `${kind}:${id}`;
@@ -353,6 +395,9 @@ class MemorySearch {
     };
 
     const scopes = mind === 'hermes' ? ['user'] : scopesFor(input.characterId);
+    // History question: replaced facts are searched too (always marked as past).
+    const history = purpose === 'answer' && isHistoryQuestion(input.query, input.queryEn);
+    const loadInput = history && !input.includePast ? { ...input, includePast: true } : input;
 
     // Meaning channel: memories whose embedding is close to the question's.
     const vecSims = new Map();
@@ -369,8 +414,13 @@ class MemorySearch {
       add('memory', this._fts('memories_uni', match.uni, N), W.memUni, 'uni');
       add('memory', this._fts('memories_tri', match.tri, N), W.memTri, 'tri');
       add('memory', this._fts('memories_skel', match.skel, N), W.memSkel, 'skel');
-      const entityIds = this.store.entitiesByAliases(tokens.map((t) => t.fold), tokens.map((t) => t.skel));
-      add('memory', this.store.memoriesForEntities(entityIds, N), W.memEntity, 'entity');
+      // Entity names in the question: the raw question words (query tokens drop
+      // fillers and common words) and their 2-4 word runs, so "Sara Khan" is found.
+      const rawFolds = foldText([input.query, input.queryEn].filter(Boolean).join(' ')).split(' ').filter(Boolean);
+      const entityIds = this.store.entitiesByAliases(nameGrams(rawFolds), tokens.map((t) => t.skel));
+      const hits = this.store.entityHits(entityIds, N);
+      hits.forEach((h) => entityRole.set(h.id, h.role));
+      add('memory', hits.map((h) => h.id), W.memEntity, 'entity');
       add('memory', this._triggered(tokens, scopes), W.memTrigger, 'trigger');
     }
     if (kinds.has('turn')) {
@@ -387,7 +437,7 @@ class MemorySearch {
     const maxRrf = Math.max(...[...fused.values()].map((f) => f.rrf));
     const scored = [];
     for (const f of fused.values()) {
-      const item = this._load(f, { now, mind, purpose, scopes, characterId: input.characterId, input });
+      const item = this._load(f, { now, mind, purpose, scopes, characterId: input.characterId, input: loadInput });
       if (!item) continue;
       const cov = coverageOf(item._fold, item._skel);
       const triggered = f.channels.has('trigger');
@@ -425,7 +475,16 @@ class MemorySearch {
       // tarteeb (R) us ke andar farq karti hai. Sirf R par chalne se doosri script
       // wala sahi jumla (jo sirf skeleton se milta hai) hamesha neeche reh jata tha.
       const relevance = coverage * (SEARCH.coverageFloor + (1 - SEARCH.coverageFloor) * R);
-      item.score = relevance * speakerBoost * factBoost * (1 + SEARCH.activationWeight * item._A + SEARCH.salienceWeight * item._S) * item._C;
+      // Time: a fact true now beats one that was true (or is not true yet).
+      let timeFactor = 1;
+      if (item.expired) timeFactor = history ? TEMPORAL.pastOnHistory : TEMPORAL.past;
+      else if (item.upcoming) timeFactor = TEMPORAL.upcoming;
+      // Entity: memories about someone named in the question come first.
+      const role = f.kind === 'memory' ? entityRole.get(f.id) : undefined;
+      if (role) item.entity = role;
+      const entityBoost = role === 'subject' ? TEMPORAL.entitySubject : (role ? TEMPORAL.entityMention : 1);
+      item.score = relevance * speakerBoost * factBoost * timeFactor * entityBoost
+        * (1 + SEARCH.activationWeight * item._A + SEARCH.salienceWeight * item._S) * item._C;
       scored.push(item);
     }
     scored.sort((a, b) => b.score - a.score);
@@ -451,6 +510,7 @@ class MemorySearch {
 
     return {
       status,
+      history,
       // `keepNone` sirf nap-tol ke liye (scripts/memory-eval): NONE par bhi tarteeb
       // dikhti hai, taake pata chale ke kami talash ki hai ya darwaze ki.
       items: status === 'NONE' && !input.keepNone ? [] : items,
@@ -488,6 +548,9 @@ class MemorySearch {
       if (input.since && when < input.since) return null;
       if (input.until && when > input.until) return null;
       const ev = this.store.q('select quote, turn_id from memory_evidence where memory_id = ? order by id limit 1').get(m.id);
+      const valid = validity(m, now);
+      // Never bring up unasked a fact that is no longer true.
+      if (purpose === 'proactive' && valid !== 'current') return null;
       return {
         kind: 'memory', id: Number(m.id), uid: m.uid, type: m.type,
         text: m.text_original, textEn: m.text_en,
@@ -496,6 +559,14 @@ class MemorySearch {
         status: m.status, pinned: !!m.pinned, sensitive: m.sensitivity === 'sensitive',
         confidence: m.confidence, quote: ev ? ev.quote : '', turnId: ev ? ev.turn_id : null,
         past: m.status === 'superseded',
+        // Schema v4 time: `expired` = no longer true (replaced or its end passed).
+        validity: valid,
+        expired: valid === 'replaced' || valid === 'expired',
+        upcoming: valid === 'upcoming',
+        validFrom: m.valid_from == null ? null : Number(m.valid_from),
+        validTo: m.valid_to == null ? null : Number(m.valid_to),
+        validToText: m.valid_to == null ? '' : absoluteDate(Number(m.valid_to)),
+        validFromText: m.valid_from == null ? '' : absoluteDate(Number(m.valid_from)),
         _fold: m.fold, _skel: m.skel,
         _A: this._activation([m.mentioned_at, m.recorded_at, ...this.store.activationTimes(m.id)], now),
         _S: this._salience(m),
@@ -567,4 +638,4 @@ class MemorySearch {
   }
 }
 
-module.exports = { MemorySearch, stemOf, semanticCoverage };
+module.exports = { MemorySearch, stemOf, semanticCoverage, isHistoryQuestion, TEMPORAL };

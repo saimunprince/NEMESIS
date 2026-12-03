@@ -47,7 +47,7 @@
 //  natije sawal ke saath jate hain — search yahan agent ka madadgar hai.
 
 const { AGENT, TURN_FLAGS } = require('./config');
-const { scopesFor, isTentative } = require('./store');
+const { scopesFor, isTentative, validity } = require('./store');
 const { absoluteDate, clockText, dueText, WEEKDAY_NAMES } = require('./timefmt');
 
 const oneLine = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
@@ -156,6 +156,10 @@ class RecallAgent {
     if (m.pinned) bits.push('always remember');
     if (isTentative(m)) bits.push('maybe');
     if (m.sensitivity === 'sensitive') bits.push('private');
+    // Schema v4: a fact whose end has passed is history, not today's truth.
+    const valid = validity(m, this.store.now());
+    if (valid === 'expired') bits.push(`was true until ${absoluteDate(m.valid_to)}`);
+    if (valid === 'upcoming') bits.push(`true from ${absoluteDate(m.valid_from)}`);
     return `[m${m.id}] (${bits.join('; ')}) ${oneLine(m.text_original)}`;
   }
 

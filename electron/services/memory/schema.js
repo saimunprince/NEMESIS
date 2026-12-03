@@ -366,11 +366,31 @@ const V3 = `
 `;
 
 /**
+ * V4 — Memory 2.0: temporal facts and a small knowledge graph. Additive only.
+ *
+ *   memories.valid_from / valid_to  already exist since V1 (and supersede has
+ *               always set valid_to). Here: an index for "is it still true",
+ *               and superseded rows that somehow lack valid_to get the time
+ *               they were last changed (updated_at) — only nulls are filled.
+ *   memory_entities.role  'subject' (the caller said the memory is about it)
+ *               or 'mention' (its name appears in the text). Old links: null.
+ *   entities.type is the entity kind (person|project|org|place|thing);
+ *               entity_aliases holds its other names. Both exist since V1.
+ */
+function V4(db) {
+  addColumn(db, 'memory_entities', 'role', 'text');
+  db.exec(`
+    create index if not exists memories_valid_to on memories(valid_to) where valid_to is not null;
+    update memories set valid_to = updated_at where status = 'superseded' and valid_to is null;
+  `);
+}
+
+/**
  * Tarteeb-war migrations. index 0 = version 1. Har entry SQL string hai ya
  * `(db) => void` function (jab qadam ko pehle dekhna ho ke kaam ho chuka ya nahi).
  * ⚠ Upar ka usool: purani entry kabhi mat badlo, sirf aakhir mein nayi joro.
  */
-const MIGRATIONS = [V1, V2, V3];
+const MIGRATIONS = [V1, V2, V3, V4];
 
 const SCHEMA_VERSION = MIGRATIONS.length;
 

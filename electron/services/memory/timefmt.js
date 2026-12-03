@@ -127,6 +127,57 @@ function parseWhen(value, now = Date.now()) {
   return null;
 }
 
+/**
+ * When a FACT became true or stops being true (remember's `validFrom` /
+ * `validTo`). Unlike `parseWhen` the time may be in the past. Deliberately
+ * small — the caller (the brain) should send a date, and anything not on this
+ * list is `null` so the caller can say it was not understood:
+ *
+ *   a number (ms since 1970) · "2026-10-12" · "2026-10-12 10:00" · ISO string
+ *   "now" · "today" · "yesterday" · "tomorrow"
+ *   "3 days ago" · "2 weeks ago" · "in 3 days" · "+2w" · "next month" · "last year"
+ *
+ * @returns {number|null}
+ */
+function parseFactTime(value, now = Date.now()) {
+  if (typeof value === 'number') return Number.isFinite(value) && value > 1e11 ? Math.round(value) : null;
+  const text = String(value == null ? '' : value).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!text) return null;
+  const units = { m: 30 * DAY, d: DAY, w: 7 * DAY, y: 365 * DAY };
+  const unitOf = (word) => {
+    if (/^(d|day|days)$/.test(word)) return units.d;
+    if (/^(w|wk|wks|week|weeks)$/.test(word)) return units.w;
+    if (/^(mo|month|months)$/.test(word)) return units.m;
+    if (/^(y|yr|yrs|year|years)$/.test(word)) return units.y;
+    return null;
+  };
+  if (text === 'now' || text === 'today') return now;
+  if (text === 'yesterday') return startOfDay(now) - DAY;
+  if (text === 'tomorrow') return startOfDay(now) + DAY;
+  let m = /^(\d{1,3}) ([a-z]+) ago$/.exec(text);
+  if (m && unitOf(m[2])) return now - Number(m[1]) * unitOf(m[2]);
+  m = /^(?:\+|in )\s?(\d{1,3}) ?([a-z]+)$/.exec(text);
+  if (m && unitOf(m[2])) return now + Number(m[1]) * unitOf(m[2]);
+  m = /^(next|last) (week|month|year)$/.exec(text);
+  if (m) return now + (m[1] === 'next' ? 1 : -1) * unitOf(m[2]);
+  m = /^(\d{4})-(\d{2})-(\d{2})(?:[t ](\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(z|[+-]\d{2}:?\d{2})?)?$/.exec(text);
+  if (m) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    if (m[6]) {
+      const ts = Date.parse(String(value).trim());
+      return Number.isFinite(ts) ? ts : null;
+    }
+    const h = m[4] ? Number(m[4]) : 0;
+    const min = m[5] ? Number(m[5]) : 0;
+    if (h > 23 || min > 59) return null;
+    const ts = new Date(y, mo - 1, d, h, min, 0).getTime();
+    // "2026-02-31" rolls over into March; that is a typo, not a date.
+    return new Date(ts).getDate() === d ? ts : null;
+  }
+  return null;
+}
+
 /** "5:00 PM" */
 function clockText(ts) {
   const d = new Date(ts);
@@ -150,4 +201,4 @@ function dueText(ts, now = Date.now()) {
   return `on ${WEEKDAY_NAMES[new Date(ts).getDay()]} ${absoluteDate(ts)} at ${clock}`;
 }
 
-module.exports = { relativeTime, absoluteDate, whenText, startOfDay, parseWhen, dueText, clockText, WEEKDAY_NAMES, DAY };
+module.exports = { relativeTime, absoluteDate, whenText, startOfDay, parseWhen, parseFactTime, dueText, clockText, WEEKDAY_NAMES, DAY };
