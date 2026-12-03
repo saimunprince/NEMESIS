@@ -8,6 +8,7 @@ description = "fake keys in tests, placeholders, public config"
 paths = [
   '''tests/node/.*\.test\.js''',
   '''jarvis-voice/tests/.*\.py''',
+  '''src/renderer/.*\.test\.tsx?''',
   '''electron/services/key-proxy\.js''',
   '''dist/assets/.*\.js''',
   '''dist-src/.*\.js''',
