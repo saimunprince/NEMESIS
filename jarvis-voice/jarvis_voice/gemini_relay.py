@@ -52,6 +52,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
+from jarvis_voice import pseudo_calls
+
 # Pul ka raasta engine ke server par: CLI isay ANTHROPIC_BASE_URL samajhta hai aur
 # aage khud "/v1/messages" lagata hai.
 PATH = "/relay/gemini"
@@ -98,6 +100,40 @@ _BAD_CALL = frozenset({"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "TOO_M
 # CLI ka apna taaruf system prompt mein ("You are Claude Code…") — Gemini ko nahi
 # jata, warna wo khud ko Claude batata hai. Jarvis ka apna prompt us ke baad hai.
 _CLI_IDENTITY = ("you are claude code", "you are a claude agent", "x-anthropic-billing-header")
+# Gemini sometimes writes a function call into its reply text ("<default_api:Read …/>"): nothing
+# runs and the markup is shown and spoken. This goes at the end of the system prompt whenever
+# tools are declared; pseudo_calls.py catches what still slips through.
+TOOL_RULE = (
+    "## Calling tools\n\n"
+    "Use a tool only through a real function call. Never write a call into your reply text: no "
+    "`default_api`, no tool tags, no code that calls a tool. Everything you write as text is shown "
+    "and spoken to the user exactly as written."
+)
+# The model said it would act but only wrote the call as text: one more try with this note.
+PSEUDO_NUDGE = (
+    "[System note, not from the user] Your last reply wrote a tool call as text, so nothing ran. "
+    "Make that call now as a real function call. Do not repeat what you already said."
+)
+# Short notices in the user's language (Bangla when their last words were in Bengali script).
+NOTICES = {
+    "blocked": ("Sorry, Google blocked that reply. Could you say it a little differently?",
+                "দুঃখিত, Google এই উত্তরটা আটকে দিয়েছে। একটু অন্যভাবে বলবেন?"),
+    "bad_call": ("Sorry, I could not start that step. Please ask once more.",
+                 "দুঃখিত, কাজটা শুরু করতে পারলাম না। আরেকবার বলবেন?"),
+}
+# Notices older versions wrote into the reply: taken out of the history the model sees.
+_OLD_NOTICE = re.compile(
+    r"\s*\((?:Google's safety filter stopped this reply: [A-Z_]+|Gemini could not form the next action\. Ask again to continue)\.\)"
+)
+_BENGALI = re.compile(r"[ঀ-৿]")
+# Pictures attached in the chat box arrive as file paths for the Read tool. For a Gemini brain the
+# relay puts the picture itself into the message instead (no Read round trip, no chance of the call
+# being written as text). Only image files inside the app's own staging folder are read.
+_ATTACH_BLOCK = re.compile(r"\[Attached from the chat box[^\n]*open with your Read tool:\n((?:- [^\n]+\n?)+)\]")
+ATTACH_DIR = "voice-beta-attachments"
+_IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+MAX_ATTACH_BYTES = 25 * 1024 * 1024
+ATTACH_EDGE = 1568  # long side after shrinking (about what the Read tool sends)
 
 
 # ── Ticket: CLI ke paas key nahi, sirf ye ─────────────────────────────────────
@@ -338,6 +374,114 @@ def _fold(answers: list[dict[str, Any]], texts: list[str]) -> None:
     response[field_name] = f"{response.get(field_name) or ''}\n\n{joined}".strip()
 
 
+_attach_cache: OrderedDict[tuple[str, int, int], tuple[str, str]] = OrderedDict()
+
+
+def _attached_image(path: str) -> tuple[str, str] | None:
+    """(mime, base64) for a picture staged by the app, shrunk like the Read tool would; else None."""
+    import base64
+    from pathlib import Path
+
+    try:
+        file = Path(path.strip()).resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    mime = _IMAGE_TYPES.get(file.suffix.lower())
+    if not mime or file.parent.parent.name.lower() != ATTACH_DIR or not file.is_file():
+        return None
+    try:
+        stat = file.stat()
+    except OSError:
+        return None
+    if stat.st_size > MAX_ATTACH_BYTES:
+        return None
+    key = (str(file), stat.st_size, int(stat.st_mtime))
+    if key in _attach_cache:
+        _attach_cache.move_to_end(key)
+        return _attach_cache[key]
+    try:
+        raw = file.read_bytes()
+        try:
+            import io
+
+            from PIL import Image
+
+            with Image.open(io.BytesIO(raw)) as picture:
+                if mime != "image/gif" and (max(picture.size) > ATTACH_EDGE or len(raw) > 1_500_000):
+                    picture = picture.convert("RGB")
+                    picture.thumbnail((ATTACH_EDGE, ATTACH_EDGE))
+                    out = io.BytesIO()
+                    picture.save(out, "JPEG", quality=85)
+                    raw, mime = out.getvalue(), "image/jpeg"
+        except Exception:  # noqa: BLE001 — Pillow missing or an odd file: send it as it is
+            pass
+    except OSError:
+        return None
+    _attach_cache[key] = (mime, base64.b64encode(raw).decode("ascii"))
+    while len(_attach_cache) > 8:
+        _attach_cache.popitem(last=False)
+    return _attach_cache[key]
+
+
+def inline_attachments(text: str) -> list[dict[str, Any]] | None:
+    """A user text with an "[Attached from the chat box …]" list → text + image blocks
+    (Anthropic shape), or None when nothing in it is a staged picture."""
+    match = _ATTACH_BLOCK.search(text or "")
+    if not match:
+        return None
+    paths = [line[2:].strip() for line in match.group(1).splitlines() if line.startswith("- ")]
+    pictures: list[dict[str, Any]] = []
+    others: list[str] = []
+    for path in paths:
+        found = _attached_image(path)
+        if found:
+            pictures.append({"type": "image", "source": {"type": "base64", "media_type": found[0], "data": found[1]}})
+        else:
+            others.append(path)
+    if not pictures:
+        return None
+    note = (
+        f"[{len(pictures)} picture{'s' if len(pictures) > 1 else ''} attached from the chat box — "
+        f"{'they are' if len(pictures) > 1 else 'it is'} included in this message, look at it directly.]"
+    )
+    if others:
+        note += "\n[Also attached — open with your Read tool:\n" + "\n".join(f"- {path}" for path in others) + "]"
+    return [{"type": "text", "text": text[:match.start()] + note + text[match.end():]}, *pictures]
+
+
+def _clean_model_text(text: str) -> str:
+    """The model's earlier text without pseudo calls or old notices: it must not learn from them."""
+    clean, _ = pseudo_calls.strip(_OLD_NOTICE.sub("", text))
+    return clean.strip() if clean != text else clean
+
+
+def _with_attachments(messages: list[Any]) -> list[Any]:
+    out: list[Any] = []
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") == "assistant":
+            out.append(message)
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            blocks = inline_attachments(content)
+            out.append({**message, "content": blocks} if blocks else message)
+            continue
+        if not isinstance(content, list):
+            out.append(message)
+            continue
+        changed = False
+        new_content: list[Any] = []
+        for block in content:
+            blocks = inline_attachments(str(block.get("text") or "")) if isinstance(block, dict) and block.get("type") == "text" else None
+            if blocks:
+                new_content.extend(blocks)
+                changed = True
+            else:
+                new_content.append(block)
+        out.append({**message, "content": new_content} if changed else message)
+    return out
+
+
 def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> list[dict[str, Any]]:
     """Anthropic `messages` -> Gemini `contents` (user / model, baari baari).
 
@@ -345,6 +489,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
     agle EK user turn mein, usi tarteeb se; jawab ki tasveer jawab ke andar; aakhri turn
     model ka na ho (prefill par 400).
     """
+    messages = _with_attachments(messages)
     names: dict[str, str] = {}
     for message in messages:
         if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("content"), list):
@@ -362,8 +507,9 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
         answers: list[dict[str, Any]] = []
         parts: list[dict[str, Any]] = []
         if isinstance(content, str):
-            if content:
-                parts.append({"text": content})
+            text = _clean_model_text(content) if role == "model" else content
+            if text:
+                parts.append({"text": text})
         else:
             first_call = True
             for block in content if isinstance(content, list) else []:
@@ -371,8 +517,10 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
                     continue
                 kind = block.get("type")
                 if kind == "text":
-                    if block.get("text"):
-                        parts.append({"text": str(block["text"])})
+                    text = str(block.get("text") or "")
+                    text = _clean_model_text(text) if role == "model" else text
+                    if text:
+                        parts.append({"text": text})
                 elif kind == "image":
                     part = images.part(block)
                     if part is not None:
@@ -436,8 +584,6 @@ def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
     """Poori Anthropic request -> Gemini `generateContent` ki body."""
     payload: dict[str, Any] = {"contents": build_contents(list(body.get("messages") or []))}
     system = _system_text(body.get("system"))
-    if system:
-        payload["systemInstruction"] = {"parts": [{"text": system}]}
     declarations = []
     for tool in body.get("tools") or []:
         if not isinstance(tool, dict) or not tool.get("name"):
@@ -449,6 +595,10 @@ def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
             "description": str(tool.get("description") or "")[:8000],
             "parametersJsonSchema": _tool_schema(tool.get("input_schema")),
         })
+    if declarations:
+        system = f"{system}\n\n{TOOL_RULE}" if system else TOOL_RULE
+    if system:
+        payload["systemInstruction"] = {"parts": [{"text": system}]}
     if declarations:
         payload["tools"] = [{"functionDeclarations": declarations}]
         choice = body.get("tool_choice") if isinstance(body.get("tool_choice"), dict) else {}
@@ -738,14 +888,46 @@ def _usage(meta: Any) -> dict[str, int]:
     return {"input_tokens": int(meta.get("promptTokenCount") or 0), "output_tokens": out_tokens}
 
 
+def user_language(payload: dict[str, Any]) -> int:
+    """1 = Bangla (their last own words have Bengali script), 0 = English. Index into NOTICES."""
+    for content in reversed(payload.get("contents") or []):
+        if not isinstance(content, dict) or content.get("role") != "user":
+            continue
+        texts = [str(part.get("text") or "") for part in content.get("parts") or [] if isinstance(part, dict) and "text" in part]
+        texts = [text for text in texts if text and not text.startswith("[System note")]
+        if texts:
+            return 1 if _BENGALI.search(" ".join(texts)) else 0
+    return 0
+
+
+def notice(kind: str, payload: dict[str, Any], said_text: bool) -> str:
+    text = NOTICES[kind][user_language(payload)]
+    return f" {text}" if said_text else text
+
+
+def _nudged(payload: dict[str, Any], said: str) -> dict[str, Any]:
+    """The same request plus what the model said and a note to make the call for real."""
+    contents = list(payload.get("contents") or [])
+    if said.strip():
+        contents.append({"role": "model", "parts": [{"text": said.strip()}]})
+    contents.append({"role": "user", "parts": [{"text": PSEUDO_NUDGE}]})
+    return {**payload, "contents": contents}
+
+
 async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -> AsyncIterator[Event]:
     """Gemini ka jawab, Anthropic ke tukron mein: text, tool calls, aakhir.
 
     Toti function call ya khali jawab par dobara (BAD_REPLY_RETRIES). Agar pehli
     koshish ka text CLI tak ja chuka ho to dobara wali koshish ka sirf tool call liya
     jata hai (text do dafa na likha jaye).
+
+    Text mein likhi hui call ("<default_api:Read …/>", pseudo_calls.py) na dikhai jati
+    hai na boli: declared tool ki poori call asli call ban jati hai; warna ek dafa
+    dobara, PSEUDO_NUDGE ke saath.
     """
     said_text = False
+    said = ""
+    declarations = [decl for tool in payload.get("tools") or [] for decl in (tool.get("functionDeclarations") or [])]
     for attempt in range(BAD_REPLY_RETRIES + 1):
         response = await _open(route, payload)
         finish = ""
@@ -753,6 +935,8 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
         calls = 0
         produced = False
         blocked = ""
+        filt = pseudo_calls.PseudoCalls()
+        quiet = said_text and attempt > 0
         async for chunk in _chunks(response):
             usage = _usage(chunk.get("usageMetadata")) or usage
             feedback = chunk.get("promptFeedback") if isinstance(chunk.get("promptFeedback"), dict) else {}
@@ -775,15 +959,44 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                             "tool", name=names.get(name, name), args=call.get("args") if isinstance(call.get("args"), dict) else {},
                             signature=str(part.get("thoughtSignature") or ""), call_id=str(call.get("id") or ""),
                         )
-                    elif part.get("text") and not (said_text and attempt > 0):
-                        produced = True
-                        said_text = True
-                        yield Event("text", text=str(part["text"]))
-        if blocked or finish in _BLOCKED:
+                    elif part.get("text"):
+                        # On a retry after text was already sent, the text is only checked, not repeated.
+                        clean = filt.feed(str(part["text"]))
+                        if clean and not quiet:
+                            produced = True
+                            said_text = True
+                            said += clean
+                            yield Event("text", text=clean)
+        tail, fake = filt.finish()
+        if tail and not quiet:
+            produced = True
+            said_text = True
+            said += tail
+            yield Event("text", text=tail)
+        if fake:
+            logger.info(f"Gemini relay: text mein likhi {len(fake)} call(s) nikali — {', '.join(c.name or '?' for c in fake)[:120]}")
+        is_blocked = bool(blocked or finish in _BLOCKED)
+        if fake and not calls and not is_blocked:
+            real = [pseudo_calls.to_call(item, declarations, names) for item in fake]
+            if all(real):
+                for gname, args in real:
+                    calls += 1
+                    produced = True
+                    yield Event("tool", name=names.get(gname, gname), args=args)
+            elif attempt < BAD_REPLY_RETRIES:
+                payload = _nudged(payload, said)
+                continue
+        if is_blocked:
             reason = blocked or finish
             logger.warning(f"Gemini relay: Google ne jawab roka ({reason})")
-            yield Event("text", text=f"\n\n(Google's safety filter stopped this reply: {reason}.)")
-            yield Event("end", stop="end_turn", usage=usage)
+            if fake and not calls and attempt < BAD_REPLY_RETRIES:
+                # The block came while the model was writing a tool call as text: ask once for the
+                # real call. The user's request goes unchanged (nothing is reworded to get past the
+                # filter); a second block ends the turn with the notice below.
+                payload = _nudged(payload, said)
+                continue
+            yield Event("text", text=notice("blocked", payload, said_text))
+            yield Event("end", stop="tool_use" if calls else "end_turn", usage=usage)
             return
         if finish in _BAD_CALL and not calls and attempt < BAD_REPLY_RETRIES:
             logger.info(f"Gemini relay: {finish} — dobara koshish ({attempt + 1})")
@@ -792,8 +1005,8 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             # Bilkul khali jawab (na lafz, na call): ek dafa dobara. Phir bhi khali = khali.
             logger.info(f"Gemini relay: khali jawab ({finish or 'no finishReason'}) — dobara koshish")
             continue
-        if finish in _BAD_CALL and not calls:
-            yield Event("text", text="\n\n(Gemini could not form the next action. Ask again to continue.)")
+        if (finish in _BAD_CALL or fake) and not calls:
+            yield Event("text", text=notice("bad_call", payload, said_text))
         stop = "tool_use" if calls else ("max_tokens" if finish == "MAX_TOKENS" else "end_turn")
         yield Event("end", stop=stop, usage=usage)
         return

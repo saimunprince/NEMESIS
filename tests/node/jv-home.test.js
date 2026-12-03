@@ -5,10 +5,24 @@ const path = require('path');
 
 const home = require(path.join(__dirname, '..', '..', 'dist', 'jv-home.js'));
 
+test('brainLabel: long model ids become a short spoken name that fits, full name for the tooltip', () => {
+  const gemini = { ok: true, provider: 'gemini', models: { gemini: 'gemini-3.5-flash-lite' } };
+  assert.equal(home.brainLabel(gemini), 'Gemini Flash Lite');
+  assert.equal(home.brainTitle(gemini), 'Gemini · gemini-3.5-flash-lite');
+  assert.equal(home.shortModel('claude-haiku-4-5-20251001'), 'Claude Haiku');
+  assert.equal(home.shortModel('gemini-2.5-pro-preview-05-06'), 'Gemini Pro');
+  assert.equal(home.shortModel('models/gemini-3.1-flash-lite-preview'), 'Gemini Flash Lite');
+  assert.equal(home.shortModel('qwen3:8b'), 'qwen3 8b');
+  assert.equal(home.shortModel('hunter-fast'), 'hunter-fast');
+  for (const id of ['gemini-3.5-flash-lite', 'claude-sonnet-4-5-20250929', 'gemini-2.0-flash-thinking-exp-01-21', 'qwen3:8b', 'hunter-fast']) {
+    assert.ok(home.brainLabel({ ok: true, provider: 'gemini', models: { gemini: id } }).length <= 18, id);
+  }
+});
+
 test('brainLabel: provider and model when short, else the model', () => {
   assert.equal(home.brainLabel({ ok: true, provider: 'ollama', models: { ollama: 'qwen3:latest' } }), 'Ollama · qwen3');
   assert.equal(home.brainLabel({ ok: true, provider: 'ollama', models: { ollama: 'hunter-fast:latest' } }), 'hunter-fast');
-  assert.equal(home.brainLabel({ ok: true, provider: 'openrouter', models: { openrouter: 'anthropic/claude-haiku' } }), 'claude-haiku');
+  assert.equal(home.brainLabel({ ok: true, provider: 'openrouter', models: { openrouter: 'anthropic/claude-haiku' } }), 'Claude Haiku');
   assert.equal(home.brainLabel({ ok: true, provider: 'groq', models: {} }), 'Groq');
   assert.equal(home.brainLabel({ ok: true, provider: 'newthing' }), 'Newthing');
   assert.equal(home.brainLabel({ ok: false, provider: 'gemini' }), '');

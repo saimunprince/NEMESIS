@@ -91,3 +91,14 @@
 .jv-sp-save { flex: none; padding: 7px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); color: #fff; font: 600 12.5px Inter, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
 .jv-sp-save:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
 .jv-sp-save:disabled { opacity: .35; cursor: default; }
+
+/* F. Bangla chat bubbles: Bengali vowel signs sit above and below the line, so they need more
+   room between lines; Nirmala UI (in Windows) draws them cleanly next to Inter's Latin letters. */
+.markdown-container.jv-bn { font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; line-height: 1.78; font-size: .95em; }
+.markdown-container.jv-bn p, .markdown-container.jv-bn li { line-height: inherit; }
+
+/* G. Visual Hub, nothing drawn yet: when the hub is narrow the ideas wrap to two lines instead of
+   ending in "…", and the picture gives the words a little more room. */
+.vhub-standby-inner:not([data-scale=lg]):not([data-layout=stack]) { gap: 30px; padding-left: 28px; padding-right: 28px; }
+.vhub-standby-idea { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vhub-standby-copy { flex-basis: 360px; }

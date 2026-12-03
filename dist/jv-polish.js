@@ -2,6 +2,8 @@
 //   A. Chat, when empty: a few things to say, one tap sends them.
 //   B. Your World: open to-dos at the bottom of the panel, when the panel has room.
 //   C. The avatar's frame glows by state: listening (cyan), thinking (amber), speaking (white).
+//   F. Jarvis's chat bubbles: tool calls written as text and raw block notices are taken out;
+//      Bangla bubbles get more line height.
 // Everything here is optional: any failure leaves the app exactly as it was. Remove the <script> in
 // index.html to switch it off.
 (() => {
@@ -333,18 +335,118 @@
       .catch((err) => { if (box.isConnected) say(err.message || 'Could not read the skill.', 'error'); });
   }
 
+  // ── F. Jarvis's chat bubbles: no tool calls written as text, no raw error codes ─────────────────
+  // A model sometimes writes a tool call into its reply ("<default_api:Read file_path=…/>") or a
+  // stray speaking tag ("[for-me]"). The engine takes these out before speaking (gemini_relay.py,
+  // pseudo_calls.py); this pass covers older chats and any other route. Google's raw block notice
+  // becomes one short line in the reply's language.
+  const NOTICE = {
+    blocked: ['Sorry, Google blocked that reply. Could you say it a little differently?', 'দুঃখিত, Google এই উত্তরটা আটকে দিয়েছে। একটু অন্যভাবে বলবেন?'],
+    badCall: ['Sorry, I could not start that step. Please ask once more.', 'দুঃখিত, কাজটা শুরু করতে পারলাম না। আরেকবার বলবেন?'],
+  };
+  const BLOCK_TAGS = 'tool_calls?|tool_code|tool_use|function_calls?|functioncall';
+  const LEAK_TEST = new RegExp(`default_api|<\\s*\\/?\\s*(?:${BLOCK_TAGS})\\b|[\\[<]\\s*\\/?\\s*for[\\s_-]*me\\s*\\/?\\s*[\\]>]|Google's safety filter stopped this reply|Gemini could not form the next action`, 'i');
+  const BENGALI = /[ঀ-৿]/;
+
+  /** Index just past the ")" closing the "(" at `open` (quotes respected); -1 when it never closes. */
+  function closeParen(s, open) {
+    let depth = 0; let quote = '';
+    for (let i = open; i < s.length; i++) {
+      const c = s[i];
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) { depth--; if (!depth) return i + 1; }
+    }
+    return -1;
+  }
+
+  /** A finished reply text without tool calls written as text; `bangla` picks the notice language. */
+  function cleanReply(text, bangla) {
+    const raw = String(text ?? '');
+    if (!LEAK_TEST.test(raw)) return raw;
+    const bn = bangla === undefined ? BENGALI.test(raw) : Boolean(bangla);
+    let out = raw
+      .replace(/```[^\n`]*\n?[\s\S]*?(?:```|$)/g, (m) => (/default_api/.test(m) || new RegExp(`^\`\`\`\\s*(?:${BLOCK_TAGS})\\b`, 'i').test(m) ? '' : m))
+      .replace(new RegExp(`<\\s*(${BLOCK_TAGS})\\b[^>]*>[\\s\\S]*?(?:<\\s*\\/\\s*\\1\\s*>|$)`, 'gi'), '')
+      .replace(new RegExp(`<\\s*\\/\\s*(?:${BLOCK_TAGS})\\s*>`, 'gi'), '');
+    // default_api.NAME( … ) and print(default_api.NAME( … ))
+    const py = /(print\s*\(\s*)?default_api\s*\.\s*[A-Za-z_]\w*\s*\(/;
+    for (let m = py.exec(out), guard = 0; m && guard < 20; m = py.exec(out), guard++) {
+      let end = closeParen(out, m.index + m[0].length - 1);
+      if (end < 0) end = out.length;
+      else if (m[1]) { const after = /^\s*\)/.exec(out.slice(end)); if (after) end += after[0].length; }
+      out = out.slice(0, m.index) + out.slice(end);
+    }
+    out = out
+      // A cut-off tag ends at its line: the notice below it stays.
+      .replace(/<\s*\/?\s*default_api\b(?:"[^"]*"|'[^']*'|[^>"'\n])*(?:>|(?=\n)|$)/gi, '')
+      .replace(/\s*\(Google's safety filter stopped this reply: [A-Z_]+\.?\)/g, () => ` ${NOTICE.blocked[bn ? 1 : 0]}`)
+      .replace(/\s*\(Gemini could not form the next action\. Ask again to continue\.?\)/g, () => ` ${NOTICE.badCall[bn ? 1 : 0]}`)
+      .replace(/[\[<]\s*\/?\s*for[\s_-]*me\s*\/?\s*[\]>]/gi, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n{3,}/g, '\n\n');
+    return /^\s/.test(raw) ? out : out.replace(/^\s+/, '');
+  }
+
+  /** One text node inside a Jarvis bubble. */
+  function cleanBubbleText(node) {
+    const value = node.nodeValue;
+    if (!value || !LEAK_TEST.test(value)) return;
+    const box = node.parentElement && node.parentElement.closest('.markdown-container');
+    if (!box || !box.closest('.items-start')) return; // the user's own bubbles stay as typed
+    const next = cleanReply(value, BENGALI.test(box.textContent));
+    if (next === value) return;
+    node.nodeValue = next;
+    const para = node.parentElement;
+    if (para !== box && !para.textContent.trim()) { para.dataset.jvEmpty = '1'; para.style.display = 'none'; }
+  }
+
+  function cleanBubbles(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { cleanBubbleText(root); return; }
+    if (root.nodeType !== 1 || !LEAK_TEST.test(root.textContent || '')) return;
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const found = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) if (LEAK_TEST.test(n.nodeValue)) found.push(n);
+    found.forEach(cleanBubbleText);
+  }
+
+  function cleanRecords(records) {
+    for (const r of records) {
+      if (r.type === 'characterData') {
+        cleanBubbleText(r.target);
+        const para = r.target.parentElement;
+        if (para && para.dataset.jvEmpty && para.textContent.trim()) { delete para.dataset.jvEmpty; para.style.display = ''; }
+      } else {
+        for (const n of r.addedNodes) cleanBubbles(n);
+      }
+    }
+  }
+
+  /** Bubbles written in Bangla get a little more line height (jv-polish.css .jv-bn). */
+  function markBangla() {
+    for (const box of document.querySelectorAll('[data-tour="right-panel"] .markdown-container')) {
+      const bn = BENGALI.test(box.textContent || '');
+      if (bn !== box.classList.contains('jv-bn')) box.classList.toggle('jv-bn', bn);
+    }
+  }
+
   // ── keep it all in place while the app redraws itself ─────────────────────────────────────────
   let queued = 0;
   const refresh = () => {
     queued = 0;
     try { drawIdeas(); drawTasks(); drawState(); } catch { /* never break the page */ }
     try { drawSkillPerms(); } catch { /* never break the page */ }
+    try { markBangla(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
   function start() {
     if (!api()?.invoke) return;
     new MutationObserver((records) => {
+      // Bubbles are cleaned at once (before the next paint), not on the 250 ms round.
+      try { cleanRecords(records); } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
       if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx'); })) return;
       queue();
@@ -357,6 +459,7 @@
       watch();
       setInterval(watch, 3000);
     }
+    try { cleanBubbles(document.body); } catch { /* never break the page */ }
     const tick = () => { loadTasks(); };
     setTimeout(tick, 2500);
     setInterval(tick, 30000);
@@ -364,7 +467,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
+    module.exports = { cleanReply, NOTICE, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

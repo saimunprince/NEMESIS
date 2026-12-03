@@ -160,6 +160,43 @@ const CODE = [
     find: 'col += dotCol * dotA * limb * (1.0 + 1.6 * bar);',
     replace: 'float jvTw = sin(6.2831853 * ((uSweep + 1.3) / 2.6 + fract(sin(dot(vec2(row, cell), vec2(12.9898, 78.233))) * 43758.5453)));/*jv:globe-twinkle*/\r\n    col += dotCol * dotA * limb * (1.0 + 1.6 * bar) * (1.0 + 0.5 * night * jvTw);',
     done: '/*jv:globe-twinkle*/' },
+  // Your World globe after dark: when the night side covers most of the face the globe sank into
+  // the background and the cities were faint. Raise the night-side floor (glass, land dots, rim and
+  // halo) and the city lights; the day/night line itself (`lit`) is unchanged.
+  { name: 'globe night side: brighter glass',
+    find: 'vec3 col = vec3(0.008, 0.017, 0.024) + uTint * (0.016 + 0.045 * lit * z);',
+    replace: 'vec3 col = vec3(0.012, 0.024, 0.034) + uTint * (0.036 + 0.05 * lit * z);/*jv:globe-night*/',
+    done: '/*jv:globe-night*/' },
+  { name: 'globe night side: land dots stay readable',
+    find: 'vec3 ink = mix(uTint, vec3(1.0), 0.28) * mix(0.34, 1.0, lit);',
+    replace: 'vec3 ink = mix(uTint, vec3(1.0), 0.28) * mix(0.6, 1.0, lit);/*jv:globe-night-ink*/',
+    done: '/*jv:globe-night-ink*/' },
+  { name: 'globe night side: more cities lit',
+    find: 'float city = smoothstep(0.07, 0.42, glow) * land;',
+    replace: 'float city = smoothstep(0.045, 0.3, glow) * land;/*jv:globe-city*/',
+    done: '/*jv:globe-city*/' },
+  { name: 'globe night side: brighter, larger city lights',
+    find: 'vec3 dotCol = mix(ink, vec3(1.0, 0.80, 0.50) * 1.12, night);',
+    replace: 'vec3 dotCol = mix(ink, vec3(1.0, 0.82, 0.52) * 1.7, night);/*jv:globe-city-col*/',
+    done: '/*jv:globe-city-col*/' },
+  { name: 'globe night side: city dot size',
+    find: 'float size = rad * (1.0 + 0.30 * night);',
+    replace: 'float size = rad * (1.0 + 0.42 * night);/*jv:globe-city-size*/',
+    done: '/*jv:globe-city-size*/' },
+  { name: 'globe night side: rim light all round',
+    find: 'col += uTint * fres * (0.07 + 0.42 * sunSide);',
+    replace: 'col += uTint * fres * (0.17 + 0.34 * sunSide);/*jv:globe-rim*/',
+    done: '/*jv:globe-rim*/' },
+  { name: 'globe night side: halo all round',
+    find: 'float halo = exp(-out1 * 24.0) * (0.07 + 0.25 * sunSide);',
+    replace: 'float halo = exp(-out1 * 24.0) * (0.12 + 0.22 * sunSide);/*jv:globe-halo*/',
+    done: '/*jv:globe-halo*/' },
+  // play_media takes a title and artist only: a model that starts writing lyrics into the call
+  // (or the reply) can trip Google's filter on a harmless "play this song".
+  { name: 'play_media query: title and artist, never lyrics',
+    find: 'Song title + artist, video name, or the person/topic.',
+    replace: 'Song title + artist (never lyrics), video name, or the person/topic.',
+    done: 'Song title + artist (never lyrics)' },
 ];
 
 function matchBrace(s, open) {

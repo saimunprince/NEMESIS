@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, brain_ladder, browser, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, brain_ladder, browser, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -1059,6 +1059,8 @@ class AgentBrain:
         self._gate_buf = ""
         # Jawab ke beech / aakhir mein bhatka `<for-me>` / `</for-me>` — na chat mein, na awaaz mein.
         self._tags = SpeakTagScrubber()
+        # Tool calls a model wrote as text (`<default_api:Read .../>`, `print(...)`) never reach chat or voice.
+        self._pseudo = pseudo_calls.PseudoCalls()
         self._awaiting = False     # user ke jumle / moqe ka faisla abhi baqi
         self._may_continue = False  # wo jumla kaam ke beech aaya: chup ke baad bhi kaam jari
         self._quiet_turn = False   # is turn ka faisla "chup": koi tool nahi, koi lafz nahi
@@ -2406,6 +2408,7 @@ class AgentBrain:
             # taake wo tool ke chalne ke dauran sunai de.
             block = event.get("content_block") or {}
             if block.get("type") == "tool_use":
+                await self._flush_pseudo()
                 await self._settle_gate(at_end=False)
                 self._tags.flush()
                 name = str(block.get("name") or "")
@@ -2428,14 +2431,23 @@ class AgentBrain:
                 await self._settle_held(spoken=self._talk_tool(pending[1], args if isinstance(args, dict) else {}))
                 await self._close_reply()
         elif kind == "message_stop":
+            await self._flush_pseudo()
             await self._settle_gate(at_end=True)
             self._tags.flush()  # aakhir ka adhoora `</for-me` kabhi nahi bola jata
             # Lamba kaam: paigham bina naye tool ke khatam = nateeja ya sawal, ab bolo.
             await self._settle_held(spoken=self._stop_reason != "tool_use")
             await self._close_reply()
 
+    async def _flush_pseudo(self) -> None:
+        """End of a text block: let through any held text that turned out not to be a pseudo call."""
+        rest, _ = self._pseudo.finish()
+        self._pseudo = pseudo_calls.PseudoCalls()
+        if rest:
+            await self._speak(rest)
+
     async def _speak(self, text: str) -> None:
         text = self._tags.feed(text)
+        text = self._pseudo.feed(text)
         if not text:
             return  # sirf `<for-me>` aaya, lafz abhi nahi — "pehle bolo" ka pehra abhi bhi khula
         if self._hush_rest:

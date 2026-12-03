@@ -74,3 +74,10 @@ button[data-jv-node="settings"] .jv-node-sub { color: rgba(203, 213, 225, .6); }
   #jv-bg *, button.jv-has-sub .font-mono.font-bold { animation: none !important; transition: none !important; }
   button[data-jv-node]:hover { transform: none; }
 }
+
+/* F. Thought bubble inside the avatar frame (top-left corner), not across its edge. The puffs are
+   placed by jv-home.js from the bubble's real size. */
+.thought.jv-th .thought-bubble { left: 20px !important; right: auto !important; top: 18px; max-width: min(46%, 230px) !important; transform-origin: 100% 100%; }
+.thought.jv-th .thought-bubble-mini { top: 18px; }
+.thought.jv-th .thought-text { -webkit-line-clamp: 4; font-size: 12px; line-height: 17px; }
+.thought.jv-th .thought-content { padding: 10px 14px 11px; }

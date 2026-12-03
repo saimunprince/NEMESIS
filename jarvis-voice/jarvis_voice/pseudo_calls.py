@@ -1,0 +1,337 @@
+"""Tool calls written as plain text ("pseudo calls") — find them, take them out, read them.
+
+Gemini (Flash-Lite most of all) sometimes writes a function call into its reply text instead of
+making a real function call:
+
+    দেখছি, sir।<default_api:Read file_path="C:\\...\\phone-photo.jpg"/>
+    On it. print(default_api.mcp__jarvis__play_media(query="In the End Linkin Park"))
+    <tool_call>{"name": "Read", "arguments": {"file_path": "C:\\a.txt"}}</tool_call>
+
+Nothing runs, and the markup is shown in the chat and read aloud. `PseudoCalls` is a streaming
+filter: `feed()` returns the text that is safe to pass on now (a possible call is held back until it
+is complete), `finish()` returns the rest and every call it took out. `strip()` does the same for a
+finished text. `to_call()` turns a parsed call into a real one when the tool is declared.
+
+Only these shapes are touched: `<default_api:NAME …>` (also `default_api.NAME`), the block tags in
+BLOCK_TAGS, `default_api.NAME(...)` (with or without `print(`), and a ``` fence that holds one of
+them. Every other tag (`<for-me>`, `<quiet:aside>`, `<b>`) passes through unchanged.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+BLOCK_TAGS = ("tool_call", "tool_calls", "tool_code", "tool_use", "function_call", "function_calls", "functioncall")
+_API = "default_api"
+_OPENER_NAMES = (_API,) + BLOCK_TAGS
+# How far a held, unfinished pseudo call may grow before it is given up as ordinary text.
+MAX_HOLD = 4000
+
+_NAME_SO_FAR = re.compile(r"<\s*/?\s*([A-Za-z_]\w*)?")
+_API_TAG = re.compile(
+    r"<\s*/?\s*default_api\s*[:.]\s*([A-Za-z_][\w.\-]*)"
+    r"((?:\s+[\w\-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s/>\"']+))*)\s*(/?)\s*>",
+    re.IGNORECASE,
+)
+_ATTR = re.compile(r"([\w\-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s/>\"']+))")
+_PY_CALL = re.compile(r"(print\s*\(\s*)?default_api\s*\.\s*([A-Za-z_]\w*)\s*\(")
+_PY_PREFIXES = ("default_api", "print(default_api")
+_FENCE = "```"
+
+
+@dataclass
+class Call:
+    """One pseudo call taken out of the text. `name` is empty when it could not be read."""
+
+    name: str = ""
+    args: dict[str, Any] = field(default_factory=dict)
+    raw: str = ""
+    complete: bool = True
+
+
+def _attrs(text: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for match in _ATTR.finditer(text or ""):
+        value = next((group for group in match.groups()[1:] if group is not None), "")
+        out[match.group(1)] = value
+    return out
+
+
+def _json_call(text: str) -> Call:
+    """`{"name": …, "arguments"|"args"|"parameters"|"input": {…}}` inside a block tag."""
+    raw = text.strip()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        py = _PY_CALL.search(raw)
+        if py:
+            end = _close_paren(raw, py.end() - 1)
+            if end > 0:
+                return _py_call(py.group(2), raw[py.end():end - 1], raw)
+        return Call(raw=raw)
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        return Call(raw=raw)
+    name = str(data.get("name") or data.get("tool") or data.get("function") or "")
+    args = next((data[key] for key in ("arguments", "args", "parameters", "input") if isinstance(data.get(key), dict)), {})
+    if isinstance(data.get("arguments"), str):
+        try:
+            args = json.loads(data["arguments"])
+        except ValueError:
+            args = {}
+    return Call(name=name, args=args if isinstance(args, dict) else {}, raw=raw)
+
+
+def _py_call(name: str, inner: str, raw: str) -> Call:
+    """`default_api.NAME(a="x", b=2)` — keyword arguments with plain values only."""
+    try:
+        node = ast.parse(f"f({inner})", mode="eval").body
+    except SyntaxError:
+        return Call(name=name, raw=raw, complete=False)
+    if not isinstance(node, ast.Call) or node.args:
+        return Call(name=name, raw=raw, complete=False)
+    args: dict[str, Any] = {}
+    for keyword in node.keywords:
+        if keyword.arg is None:
+            return Call(name=name, raw=raw, complete=False)
+        try:
+            args[keyword.arg] = ast.literal_eval(keyword.value)
+        except (ValueError, SyntaxError):
+            return Call(name=name, raw=raw, complete=False)
+    return Call(name=name, args=args, raw=raw)
+
+
+def _close_paren(text: str, open_at: int) -> int:
+    """Index just past the `)` that closes the `(` at `open_at` (quotes respected); -1 if not yet."""
+    depth = 0
+    quote = ""
+    i = open_at
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 1
+            elif char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def _next_suspect(buf: str, start: int) -> int:
+    found = [index for index in (buf.find("<", start), buf.find(_FENCE, start), buf.find(_API, start), buf.find("print(", start)) if index >= 0]
+    return min(found) if found else -1
+
+
+def _partial_tail(buf: str, start: int) -> int:
+    """Where a trailing piece that could still grow into a pseudo call starts ("…def", "…pri", "…``")."""
+    for size in range(min(len(buf) - start, len("print(default_api")), 0, -1):
+        tail = buf[len(buf) - size:]
+        if any(prefix.startswith(tail) for prefix in _PY_PREFIXES + (_FENCE,)):
+            return len(buf) - size
+    return -1
+
+
+def _match_at(buf: str, i: int, final: bool) -> tuple[str, int, Call | None]:
+    """At a suspect position: ("call", end, call) | ("text", end, None) | ("more", -1, None)."""
+    rest = buf[i:]
+    if rest.startswith(_FENCE):
+        close = buf.find(_FENCE, i + 3)
+        if close < 0:
+            if not final:
+                return "more", -1, None
+            body = rest[3:]
+            if _API in body or body.lower().startswith(BLOCK_TAGS):
+                return "call", len(buf), _json_call(body.split("\n", 1)[-1]) if _API in body else Call(raw=body, complete=False)
+            return "text", len(buf), None
+        body = buf[i + 3:close]
+        lang, _, code = body.partition("\n")
+        if _API in body or lang.strip().lower() in BLOCK_TAGS:
+            return "call", close + 3, _json_call(code if lang.strip() else body)
+        return "text", close + 3, None
+    if rest.startswith("<"):
+        so_far = _NAME_SO_FAR.match(rest)
+        name = (so_far.group(1) or "") if so_far else ""
+        if so_far and so_far.end() == len(rest):
+            # The tag's name is still arriving.
+            if not final and any(opener.startswith(name.lower()) for opener in _OPENER_NAMES):
+                return "more", -1, None
+            if final and name.lower() in _OPENER_NAMES:
+                return "call", len(buf), Call(raw=rest, complete=False)
+            return "text", i + 1, None
+        low = name.lower()
+        if low == _API:
+            tag = _API_TAG.match(rest)
+            if tag:
+                end = i + tag.end()
+                call = Call(name=tag.group(1), args=_attrs(tag.group(2)), raw=tag.group(0))
+                if rest.lstrip("< ").startswith("/") or tag.group(3):
+                    return "call", end, call  # self-closing, or a stray closing tag
+                close = re.compile(r"<\s*/\s*default_api\s*(?:[:.]\s*[\w.\-]*)?\s*>", re.IGNORECASE).search(buf, end)
+                if close:
+                    inner = buf[end:close.start()].strip()
+                    if inner and not call.args:
+                        call.args = _json_call(inner).args or _json_call('{"arguments": ' + inner + "}").args
+                    call.raw = buf[i:close.end()]
+                    return "call", close.end(), call
+                if not final and len(rest) < MAX_HOLD:
+                    return "more", -1, None
+                return "call", end, call
+            if ">" in rest or final or len(rest) >= MAX_HOLD:
+                # A broken tag (or one cut off): take it out up to its end, unread.
+                stop = rest.find(">")
+                return "call", (i + stop + 1) if stop >= 0 else len(buf), Call(raw=rest[: stop + 1] if stop >= 0 else rest, complete=False)
+            return "more", -1, None
+        if low in BLOCK_TAGS:
+            opened = rest.find(">")
+            if opened < 0:
+                return ("call", len(buf), Call(raw=rest, complete=False)) if final else ("more", -1, None)
+            if rest.lstrip("< ").startswith("/"):
+                return "call", i + opened + 1, None  # a stray closing tag
+            close = re.compile(rf"<\s*/\s*{low}\s*>", re.IGNORECASE).search(buf, i + opened + 1)
+            if close:
+                return "call", close.end(), _json_call(buf[i + opened + 1:close.start()])
+            if not final and len(rest) < MAX_HOLD:
+                return "more", -1, None
+            return "call", len(buf), Call(raw=rest, complete=False)
+        return "text", i + 1, None
+    # default_api.NAME( … ) or print(default_api.NAME( … ))
+    py = _PY_CALL.match(rest)
+    if py:
+        end = _close_paren(rest, py.end() - 1)
+        if end < 0:
+            if not final and len(rest) < MAX_HOLD:
+                return "more", -1, None
+            return "call", len(buf), Call(name=py.group(2), raw=rest, complete=False)
+        call = _py_call(py.group(2), rest[py.end():end - 1], rest[:end])
+        if py.group(1):
+            after = re.match(r"\s*\)", rest[end:])
+            if after:
+                end += after.end()
+            elif not final and not rest[end:].strip():
+                return "more", -1, None  # the closing ")" of print( is still to come
+        return "call", i + end, call
+    if not final and len(rest) < 200:
+        compact = re.sub(r"\s+", "", rest)
+        # Still arriving: "defau", "print(def", "default_api.mcp__jar" (no "(" yet).
+        if any(prefix.startswith(compact) for prefix in _PY_PREFIXES) or re.fullmatch(r"(print\()?default_api(\.\w*)?", compact):
+            return "more", -1, None
+    return "text", i + 1, None
+
+
+def _scan(buf: str, final: bool) -> tuple[str, str, list[Call]]:
+    out: list[str] = []
+    calls: list[Call] = []
+    i = 0
+    while i < len(buf):
+        j = _next_suspect(buf, i)
+        if j < 0:
+            if not final:
+                cut = _partial_tail(buf, i)
+                if cut >= 0:
+                    out.append(buf[i:cut])
+                    return "".join(out), buf[cut:], calls
+            out.append(buf[i:])
+            i = len(buf)
+            break
+        out.append(buf[i:j])
+        kind, end, call = _match_at(buf, j, final)
+        if kind == "more":
+            return "".join(out), buf[j:], calls
+        if kind == "call":
+            if call is not None:
+                calls.append(call)
+            i = end
+            continue
+        out.append(buf[j:end])
+        i = end
+    return "".join(out), "", calls
+
+
+def _tidy(text: str) -> str:
+    """Spaces left where a call was taken out."""
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
+class PseudoCalls:
+    """Streaming filter. feed() → text to pass on now; finish() → (rest of the text, calls found)."""
+
+    def __init__(self) -> None:
+        self._held = ""
+        self.calls: list[Call] = []
+
+    def feed(self, text: str) -> str:
+        clean, self._held, calls = _scan(self._held + (text or ""), final=False)
+        self.calls.extend(calls)
+        return clean
+
+    def finish(self) -> tuple[str, list[Call]]:
+        clean, _, calls = _scan(self._held, final=True)
+        self._held = ""
+        self.calls.extend(calls)
+        return clean, list(self.calls)
+
+
+def strip(text: str) -> tuple[str, list[Call]]:
+    """A finished text without its pseudo calls, and the calls."""
+    clean, _, calls = _scan(text or "", final=True)
+    return (_tidy(clean) if calls else clean), calls
+
+
+def _coerce(value: Any, schema: dict[str, Any]) -> Any:
+    kind = str(schema.get("type") or "").lower() if isinstance(schema, dict) else ""
+    if not isinstance(value, str):
+        return value
+    try:
+        if kind == "integer":
+            return int(float(value))
+        if kind == "number":
+            return float(value)
+        if kind == "boolean":
+            return value.strip().lower() in ("true", "1", "yes")
+        if kind in ("array", "object"):
+            return json.loads(value)
+    except ValueError:
+        return value
+    return value
+
+
+def to_call(call: Call, declarations: list[dict[str, Any]], aliases: dict[str, str] | None = None) -> tuple[str, dict[str, Any]] | None:
+    """(declared Gemini name, arguments) when the pseudo call names a declared tool and has every
+    required argument; None otherwise. `aliases` maps a declared name to the tool's real name."""
+    if not call.complete or not call.name:
+        return None
+    wanted = call.name.strip()
+    by_name: dict[str, dict[str, Any]] = {}
+    for decl in declarations or []:
+        if isinstance(decl, dict) and decl.get("name"):
+            by_name[str(decl["name"])] = decl
+            if aliases and aliases.get(str(decl["name"])):
+                by_name.setdefault(aliases[str(decl["name"])], decl)
+    decl = by_name.get(wanted)
+    if decl is None:
+        # The model often drops the server part: "play_media" for "mcp__jarvis__play_media".
+        tails = [d for name, d in by_name.items() if name.endswith("__" + wanted)]
+        decl = tails[0] if len(tails) == 1 else None
+    if decl is None:
+        return None
+    schema = decl.get("parametersJsonSchema") or decl.get("parameters") or {}
+    props = schema.get("properties") if isinstance(schema, dict) and isinstance(schema.get("properties"), dict) else {}
+    args = {key: _coerce(value, props.get(key, {})) for key, value in call.args.items() if not props or key in props}
+    required = schema.get("required") if isinstance(schema, dict) and isinstance(schema.get("required"), list) else []
+    if any(key not in args for key in required):
+        return None
+    return str(decl["name"]), args

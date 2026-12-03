@@ -9,6 +9,7 @@
 //   D. Your World empty space: today's weather (when the profile names a known town) and three
 //      headlines from the world feed. Chat empty state: the last three conversations.
 //   E. Background: a slow aurora and grid behind the panels (jv-home.css).
+//   F. The avatar's thought bubble sits inside the avatar's frame.
 // One animation loop for all canvases, at most 30 frames a second, stopped while the window is
 // hidden; with reduced motion the pictures stay still. Any failure leaves the app as it was.
 // Remove the <script> in index.html to switch it all off.
@@ -21,18 +22,46 @@
 
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-  /** `voice-beta:get-config` → "Ollama · hunter-fast" ('' when unknown). */
+  const LABEL_ROOM = 18; // characters the node has room for
+
+  /** A model id as people say it: "gemini-3.5-flash-lite" → "Gemini Flash Lite",
+   *  "claude-haiku-4-5-20251001" → "Claude Haiku", "qwen3:8b" → "qwen3 8b", "hunter-fast" stays. */
+  function shortModel(raw) {
+    let model = String(raw || '').trim().replace(/:latest$/i, '').split('/').pop();
+    if (/^(gemini|gemma|claude)[-_ ]/i.test(model)) {
+      const noise = /^(\d[\d.]*[a-z]?|preview|latest|exp|experimental|it|\d{2,}-\d{2,})$/i;
+      model = model.split(/[-_ ]+/).filter((w) => w && !noise.test(w)).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    } else {
+      model = model.replace(/:/g, ' ');
+    }
+    // Never cut a word in half: drop whole words from the end until it fits.
+    const words = model.split(' ');
+    while (words.length > 1 && words.join(' ').length > LABEL_ROOM) words.pop();
+    return words.join(' ').slice(0, LABEL_ROOM + 8);
+  }
+
+  /** `voice-beta:get-config` → the full "Gemini · gemini-3.5-flash-lite" (for the tooltip). */
+  function brainTitle(config) {
+    if (!config || typeof config !== 'object' || config.ok === false) return '';
+    const id = String(config.provider || '').trim().toLowerCase();
+    if (!id) return '';
+    const name = PROVIDERS[id] || id.charAt(0).toUpperCase() + id.slice(1);
+    const raw = config.models && typeof config.models[id] === 'string' ? config.models[id].trim() : '';
+    return raw ? `${name} · ${raw}` : name;
+  }
+
+  /** `voice-beta:get-config` → "Ollama · hunter-fast" / "Gemini Flash Lite" ('' when unknown). */
   function brainLabel(config) {
     if (!config || typeof config !== 'object' || config.ok === false) return '';
     const id = String(config.provider || '').trim().toLowerCase();
     if (!id) return '';
     const name = PROVIDERS[id] || id.charAt(0).toUpperCase() + id.slice(1);
     const raw = config.models && typeof config.models[id] === 'string' ? config.models[id] : '';
-    const model = raw.trim().replace(/:latest$/i, '').split('/').pop();
+    const model = shortModel(raw);
     if (!model) return name;
-    // The node has room for about 18 characters: provider and model when they fit, else the model.
+    // Provider and model when they fit, else the model alone (its name already says the family).
     const full = `${name} · ${model}`;
-    return (full.length <= 18 ? full : model).slice(0, 26);
+    return full.length <= LABEL_ROOM ? full : model;
   }
 
   /** `memory:status` → "12 memories" / "Paused" / "Off" ('' when unknown). */
@@ -218,7 +247,7 @@
     return out;
   }
 
-  const helpers = { brainLabel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints };
+  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints };
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (typeof document === 'undefined') return;
 
@@ -403,6 +432,7 @@
 
   const NODE_KEYS = ['memory', 'skills', 'character', 'settings'];
   const subText = { memory: '', skills: '', character: '', settings: '' };
+  const subTitle = { settings: '' }; // full name for the tooltip when the line is shortened
   let lineCache = { sig: '', lines: [] };
 
   /** The four menu buttons in order, found by their connector SVG (not by class names). */
@@ -430,6 +460,10 @@
         (label.offsetParent || button).append(sub);
       }
       if (sub.textContent !== text) sub.textContent = text;
+      // The line is pointer-transparent: the full name goes on the node itself (only when it differs).
+      const tip = subTitle[key] && subTitle[key] !== text ? subTitle[key] : '';
+      if (tip && button.title !== tip && (!button.title || button.dataset.jvTip)) { button.title = tip; button.dataset.jvTip = '1'; }
+      else if (!tip && button.dataset.jvTip) { button.removeAttribute('title'); delete button.dataset.jvTip; }
       sub.style.left = `${label.offsetLeft}px`;
       button.classList.add('jv-has-sub');
     });
@@ -530,7 +564,7 @@
     subText.character = characterLabel((key) => { try { return localStorage.getItem(key); } catch { return null; } });
     queue();
     const fill = (key, channel, label) => invoke(channel).then((res) => { const text = label(res); if (text || !subText[key]) subText[key] = text; queue(); }, () => {});
-    await Promise.all([fill('memory', 'memory:status', memoryLabel), fill('skills', 'skills-get-all', skillsLabel), fill('settings', 'voice-beta:get-config', brainLabel)]);
+    await Promise.all([fill('memory', 'memory:status', memoryLabel), fill('skills', 'skills-get-all', skillsLabel), fill('settings', 'voice-beta:get-config', (res) => { subTitle.settings = brainTitle(res); return brainLabel(res); })]);
     // Still empty (the engine was starting): ask again soon instead of in 30 s.
     if (!subText.memory || !subText.settings) nodesAt = Date.now() - 25000;
   }
@@ -776,6 +810,29 @@
   const run = () => { if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
   const halt = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
+  // ── F. the avatar's thought bubble stays inside the avatar's frame ────────────────────────────
+  // The app hangs the bubble to the left of the head, half across the frame's edge and over the
+  // Memory line. Here it sits in the frame's top-left corner (jv-home.css .jv-th) and the three
+  // puffs trail from its lower-right corner toward the face. Runs inside the mutation callback, so
+  // the bubble never paints in the old place.
+  function placeThought() {
+    for (const thought of document.querySelectorAll('.thought')) {
+      const bubble = thought.querySelector('.thought-bubble');
+      const home = thought.clientWidth >= 300;
+      thought.classList.toggle('jv-th', home);
+      if (!bubble || !home) continue;
+      const x = bubble.offsetLeft + bubble.offsetWidth;
+      const y = bubble.offsetTop + bubble.offsetHeight;
+      const spots = { 'thought-puff-1': [x - 14, y - 2], 'thought-puff-2': [x - 2, y + 10], 'thought-puff-3': [x + 7, y + 19] };
+      for (const puff of thought.querySelectorAll('.thought-puff')) {
+        const key = [...puff.classList].find((c) => spots[c]);
+        if (!key) continue;
+        const [left, top] = spots[key];
+        if (puff.style.left !== `${left}px`) { puff.style.left = `${left}px`; puff.style.top = `${top}px`; }
+      }
+    }
+  }
+
   let queued = 0;
   function refresh() {
     queued = 0;
@@ -783,6 +840,7 @@
     try { const menu = menuNodes(); if (menu) drawSubLabels(menu); } catch { /* never break the page */ }
     try { drawBrief(); } catch { /* never break the page */ }
     try { drawRecent(); } catch { /* never break the page */ }
+    try { placeThought(); } catch { /* never break the page */ }
   }
   // After jv-polish (250 ms), so the to-do card and the chat chips are already in place.
   function queue() { if (!queued) queued = setTimeout(refresh, 420); }
@@ -791,6 +849,12 @@
     if (!api() || !api().invoke) return;
     try { cyan = cyanRgb(); } catch { /* default */ }
     new MutationObserver((records) => {
+      const thoughtMoved = (r) => r.type === 'childList' && Boolean(
+        (r.target.closest && r.target.closest('.thought'))
+        || [...r.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.thought, .thought-bubble') || n.querySelector('.thought'))));
+      if (records.some(thoughtMoved)) {
+        try { placeThought(); } catch { /* never break the page */ }
+      }
       if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest(OWN); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });

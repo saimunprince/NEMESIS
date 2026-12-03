@@ -97,7 +97,7 @@ def open_reply(start: str) -> tuple[str, str, str]:
 # Jawab ke beech / aakhir mein `<for-me>` ya `</for-me>`: model kabhi tag ko HTML ki
 # tarah band kar deta hai ("… Bolo, kya chahiye?</for-me>"). Shuru wala tag
 # `open_reply` hatata hai; ye baqi sab — taake na chat mein dikhe na awaaz mein bole.
-_STRAY_SPEAK = re.compile(r"<\s*/?\s*for[\s_-]*me\s*/?\s*>", re.IGNORECASE)
+_STRAY_SPEAK = re.compile(r"[<\[]\s*/?\s*for[\s_-]*me\s*/?\s*[>\]]", re.IGNORECASE)
 _STRAY_TARGET = "<forme"
 
 
