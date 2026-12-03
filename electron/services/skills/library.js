@@ -68,7 +68,9 @@ const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
 // ── Skill manifest (F1): `version`, `permissions`, `requires` in the front matter ──
 // All three are optional. A skill without `permissions` has "not declared" (empty list).
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages'];
+// `none`: declared, but the skill needs no tools (the engine then allows only harmless ones).
+// Next to other words it is dropped: the other words win.
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
 const PERMISSION_SET = new Set(PERMISSIONS);
 // A skill that declares one of these is shown as needing confirmation.
 const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files']);
@@ -80,6 +82,7 @@ const PERMISSION_LABELS = {
   screen: 'see your screen',
   memory: 'use what it remembers about you',
   messages: 'read or send messages',
+  none: 'use no tools',
 };
 const DEFAULT_VERSION = '0.0.0';
 const PLATFORM_ALIASES = {
@@ -135,6 +138,7 @@ function parsePermissions(raw) {
     if (PERMISSION_SET.has(value)) seen.add(value);
     else if (!unknown.includes(item.trim())) unknown.push(item.trim());
   }
+  if (seen.size > 1) seen.delete('none');
   return { known: PERMISSIONS.filter((p) => seen.has(p)), unknown, invalid };
 }
 

@@ -9,13 +9,16 @@ Fail closed: a tool this map does not know is denied while such a skill is
 active, except the few in `HARMLESS` / `APP_HARMLESS` that read no user data and change nothing.
 The app's clipboard tools (clipboard_read / clipboard_write) fit no permission word and stay denied.
 A skill with no declared permissions is "not declared" and stays unrestricted.
+A skill that declares only `none` uses no tools beyond the harmless ones; `none` next to
+other words is ignored (the other words win).
 """
 
 from __future__ import annotations
 
 from typing import Iterable
 
-PERMISSIONS = ("read_files", "write_files", "shell", "web", "screen", "memory", "messages")
+PERMISSIONS = ("read_files", "write_files", "shell", "web", "screen", "memory", "messages", "none")
+NONE = "none"  # declared, but needs no tools: only HARMLESS / APP_HARMLESS ones
 PERMISSION_SET = frozenset(PERMISSIONS)
 
 # Tools a restricted skill may always use: they read no user data and change nothing
@@ -129,7 +132,8 @@ MEMORY_FILE_TOOLS = frozenset({"Read", "Write", "Edit", "MultiEdit", "Glob", "Gr
 def clean(perms: Iterable[object] | None) -> list[str]:
     """Only known permission words, in the standard order, no repeats."""
     seen = {str(item).strip() for item in (perms or []) if isinstance(item, str)}
-    return [name for name in PERMISSIONS if name in seen]
+    words = [name for name in PERMISSIONS if name in seen]
+    return [name for name in words if name != NONE] or words
 
 
 def permission_for(tool_name: str, *, in_memory: bool = False) -> str | None:
@@ -181,7 +185,7 @@ def skill_name(raw: object) -> str:
 
 def denial(skill: str, perms: Iterable[str], reason: str) -> str:
     """The message the model gets (and can relay to the user)."""
-    allowed_list = ", ".join(clean(perms)) or "nothing"
+    allowed_list = ", ".join(p for p in clean(perms) if p != NONE) or "use no tools"
     return (
         f"NOT ALLOWED: The skill {skill} is only allowed to: {allowed_list}; {reason}. "
         "Do not try another way around this. Tell the user plainly what the skill could not do, "

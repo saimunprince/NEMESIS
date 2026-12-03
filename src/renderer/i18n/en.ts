@@ -315,6 +315,7 @@ export const en = {
   'skills.perm.screen': "See your screen",
   'skills.perm.memory': "Use what Jarvis remembers about you",
   'skills.perm.messages': "Read or send messages",
+  'skills.perm.none': "Uses no tools",
   'skills.err.name': "Give the skill a name.",
   'skills.err.nameChars': "Use letters or numbers in the name.",
   'skills.err.description': "Add a description, so the assistant knows when to use it.",

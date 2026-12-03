@@ -3,6 +3,7 @@ name: unit-converter
 description: "Converts between units of length, weight, volume, temperature, speed and data size, and explains the answer in one short sentence."
 when_to_use: "When the user asks how many of one unit are in another, or to convert a measurement."
 version: 1.0.0
+permissions: [none]
 ---
 
 # Unit converter

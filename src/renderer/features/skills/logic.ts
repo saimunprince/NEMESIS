@@ -14,6 +14,7 @@ export const PERMISSIONS: readonly { id: SkillPermission; label: string; risky?:
   { id: 'screen', get label() { return t('skills.perm.screen'); } },
   { id: 'memory', get label() { return t('skills.perm.memory'); } },
   { id: 'messages', get label() { return t('skills.perm.messages'); } },
+  { id: 'none', get label() { return t('skills.perm.none'); } },
 ];
 
 export const PLATFORMS: readonly { id: SkillPlatform; label: string }[] = [

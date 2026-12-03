@@ -144,7 +144,7 @@ test('permissionsFor is pure and works on skill objects and raw front matter', (
   const input = { permissions: ['web'] };
   permissionsFor(input);
   assert.deepStrictEqual(input, { permissions: ['web'] });
-  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages']);
+  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none']);
 });
 
 test('version helpers', () => {
@@ -260,4 +260,13 @@ test('buildSaveDialog text', () => {
   assert.match(risky.detail, /change or create files \(write_files\)/);
   assert.match(risky.detail, /run commands on this PC \(shell\)/);
   assert.match(risky.detail, /Only save if you trust it/);
+});
+
+test('permission none: declared with no tools; next to other words it is dropped', () => {
+  assert.ok(PERMISSIONS.includes('none'));
+  assert.deepEqual(parsePermissions('none').known, ['none']);
+  assert.deepEqual(parsePermissions(['none', 'web']).known, ['web']);
+  const p = permissionsFor({ permissions: ['none'] });
+  assert.equal(p.declared, true);
+  assert.equal(p.needsConfirmation, false);
 });

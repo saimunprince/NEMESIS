@@ -88,6 +88,7 @@ steps over 200,000 characters.
 | `screen` | see your screen | screenshots, camera, computer control, the Visual Hub |
 | `memory` | use what it remembers about you | memory remember / recall / forget, notes, to-dos, recent chat; file tools on the memory folder |
 | `messages` | read or send messages | phone messages, WhatsApp, the app's send message |
+| `none` | use no tools | nothing beyond the harmless ones (opening a skill, playing media, showing a panel, a desktop notification). Use it for skills that only talk. Next to other words it is ignored. |
 
 Run `node tools/skill-dev/index.js inspect <folder>` for the exact list of allowed and denied
 tools, or add `--tool <name>` to ask about one tool. The list mirrors the engine's own map

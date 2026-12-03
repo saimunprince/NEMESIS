@@ -401,7 +401,7 @@ export type MemoryStatusResult = MemoryStatusOn | { ok: true; enabled: false; re
 
 // ── Skills page (electron/main/ipc/skills-handlers.js, services/skills/library.js) ──
 
-export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages';
+export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages' | 'none';
 export type SkillPlatform = 'win32' | 'darwin' | 'linux';
 
 export interface SkillRequires {

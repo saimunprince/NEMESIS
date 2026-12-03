@@ -129,7 +129,7 @@ description: ${JSON.stringify(description)}
 when_to_use: ${JSON.stringify(`When the user asks for ${name.replace(/-/g, ' ')}.`)}
 version: 0.1.0
 # What the skill may do while it runs. Words: ${PERMISSIONS.join(', ')}.
-# Leaving this empty means "not declared": the skill is NOT restricted. Declare the least it needs.
+# Leaving this empty means "not declared": the skill is NOT restricted. Use [none] if it only talks. Otherwise declare the least it needs.
 permissions: ${permLine}
 requires:
   app: ${app}
@@ -223,7 +223,7 @@ function analyze(folder, { appVersion: version, platform } = {}) {
     }
   }
   if (!skill.permissionsDeclared && !problems.some((p) => /permission/i.test(p))) {
-    notes.push('No permissions declared: while it runs the skill is not restricted. If it only needs to talk, that is fine; otherwise declare the least it needs.');
+    notes.push('No permissions declared: while it runs the skill is not restricted. If it only needs to talk, declare `permissions: [none]`; otherwise declare the least it needs.');
   }
   if (skill.needsConfirmation) {
     notes.push(`It asks for ${skill.permissions.filter((p) => p === 'shell' || p === 'write_files').join(' and ')}, so the app asks the user to confirm when it is saved with new permissions.`);

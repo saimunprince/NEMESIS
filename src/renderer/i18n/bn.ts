@@ -294,6 +294,7 @@ export const bn: Record<keyof typeof en, string> = {
   'skills.perm.screen': "আপনার স্ক্রিন দেখা",
   'skills.perm.memory': "Jarvis আপনার সম্পর্কে যা মনে রাখে তা ব্যবহার",
   'skills.perm.messages': "মেসেজ পড়া বা পাঠানো",
+  'skills.perm.none': "কোনো টুল লাগবে না",
   'skills.err.name': "স্কিলের একটা নাম দিন।",
   'skills.err.nameChars': "নামে অক্ষর বা সংখ্যা ব্যবহার করুন।",
   'skills.err.description': "একটা বর্ণনা দিন, যাতে অ্যাসিস্ট্যান্ট বোঝে কখন এটা কাজে লাগাবে।",

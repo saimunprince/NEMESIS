@@ -212,8 +212,9 @@ test('inspect: declared permissions allow and deny the engine tools', () => {
 
 test('inspect: no permissions means unrestricted; --tool answers one tool', () => {
   const free = run(['inspect', path.join(EXAMPLES, 'unit-converter')]);
-  assert.match(free.out, /NOT restricted/);
-  assert.match(run(['inspect', path.join(EXAMPLES, 'unit-converter'), '--tool', 'Bash']).out, /Bash: ALLOWED/);
+  assert.match(free.out, /use no tools \(none\)/);
+  assert.match(run(['inspect', path.join(EXAMPLES, 'unit-converter'), '--tool', 'Bash']).out, /Bash: DENIED/);
+  assert.match(run(['inspect', path.join(EXAMPLES, 'unit-converter'), '--tool', 'mcp__jarvis__play_media']).out, /ALLOWED/);
   const notes = path.join(EXAMPLES, 'daily-standup-notes');
   assert.match(run(['inspect', notes, '--tool', 'mcp__jarvis__manage_notes']).out, /ALLOWED/);
   assert.match(run(['inspect', notes, '--tool', 'Bash']).out, /DENIED \(it did not declare shell\)/);

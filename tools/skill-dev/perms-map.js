@@ -13,7 +13,8 @@
  *     plus the harmless tools below. A tool the map does not know is denied (fail closed).
  */
 
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages'];
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+const NONE = 'none';
 
 const HARMLESS = ['Skill', 'TodoWrite', 'ToolSearch', 'mcp__self__what_can_you_do'];
 
@@ -106,7 +107,9 @@ const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 /** Only known permission words, in the standard order, no repeats (skill_perms.clean). */
 function clean(perms) {
   const seen = new Set((Array.isArray(perms) ? perms : []).filter((p) => typeof p === 'string').map((p) => p.trim()));
-  return PERMISSIONS.filter((p) => seen.has(p));
+  const words = PERMISSIONS.filter((p) => seen.has(p));
+  const real = words.filter((p) => p !== NONE);
+  return real.length ? real : words;
 }
 
 /** The permission a tool needs, or null when the tool is not known (skill_perms.permission_for). */

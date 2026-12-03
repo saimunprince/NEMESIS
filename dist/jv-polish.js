@@ -158,6 +158,7 @@
     ['screen', 'Screen', 'See what is on your screen.'],
     ['memory', 'Memory', 'Use what Jarvis remembers about you.'],
     ['messages', 'Messages', 'Read or send your messages.'],
+    ['none', 'No tools', 'Only talks: uses none of the above. Ignored if another box is ticked.'],
   ];
   const CONFIRM_PERMISSIONS = ['shell', 'write_files'];
   // Stored names (process.platform) ↔ the words the save takes.

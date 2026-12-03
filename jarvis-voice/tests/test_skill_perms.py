@@ -19,6 +19,22 @@ from jarvis_voice import skill_perms  # noqa: E402
 from jarvis_voice.config import Skills, _parse_skills  # noqa: E402
 
 
+class NonePermission(unittest.TestCase):
+    def test_none_alone_allows_only_harmless_tools(self):
+        perms = skill_perms.clean(["none"])
+        self.assertEqual(perms, ["none"])  # declared, so the skill is restricted
+        self.assertTrue(skill_perms.allowed("mcp__jarvis__play_media", perms)[0])
+        self.assertTrue(skill_perms.allowed("Skill", perms)[0])
+        for tool in ("Read", "Bash", "WebSearch", "mcp__jarvis__remember", "mcp__computer__click"):
+            self.assertFalse(skill_perms.allowed(tool, perms)[0], tool)
+
+    def test_none_next_to_other_words_is_ignored(self):
+        self.assertEqual(skill_perms.clean(["none", "web"]), ["web"])
+
+    def test_denial_says_no_tools(self):
+        self.assertIn("use no tools", skill_perms.denial("unit-converter", ["none"], "it did not declare shell"))
+
+
 class ToolMap(unittest.TestCase):
     def test_builtin_tools(self):
         cases = {
