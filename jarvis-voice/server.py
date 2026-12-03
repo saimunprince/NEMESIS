@@ -69,7 +69,7 @@ from jarvis_voice import logcid  # noqa: E402
 
 logger.remove()
 logcid.install()
-logger.add(sys.stderr, level=LOG_LEVEL, format=logcid.FORMAT, backtrace=False, diagnose=False)
+logger.add(sys.stderr, level=LOG_LEVEL, format=logcid.FORMAT, colorize=False, backtrace=False, diagnose=False)
 if os.environ.get("JARVIS_VOICE_LOG"):
     logger.add(
         os.environ["JARVIS_VOICE_LOG"], level=LOG_LEVEL, rotation="5 MB", retention=3, encoding="utf-8",
