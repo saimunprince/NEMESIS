@@ -22,6 +22,12 @@
 
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+  // Bangla (Settings → Language: Bangla): our words follow it. `lang` is 'bn' or anything else (English).
+  const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+  /** 12 → "১২" (Bangla digits). */
+  const bnNum = (n) => String(n).replace(/\d/g, (d) => BN_DIGITS[Number(d)]);
+  const isBn = (lang) => lang === 'bn';
+
   const LABEL_ROOM = 18; // characters the node has room for
 
   /** A model id as people say it: "gemini-3.5-flash-lite" → "Gemini Flash Lite",
@@ -64,20 +70,22 @@
     return full.length <= LABEL_ROOM ? full : model;
   }
 
-  /** `memory:status` → "12 memories" / "Paused" / "Off" ('' when unknown). */
-  function memoryLabel(status) {
+  /** `memory:status` → "12 memories" / "Paused" / "Off" ('' when unknown); Bangla "১২টি স্মৃতি". */
+  function memoryLabel(status, lang) {
     if (!status || typeof status !== 'object' || status.ok === false) return '';
-    if (status.enabled === false) return 'Off';
-    if (status.paused === true || (status.stats && status.stats.paused === true)) return 'Paused';
+    if (status.enabled === false) return isBn(lang) ? 'বন্ধ' : 'Off';
+    if (status.paused === true || (status.stats && status.stats.paused === true)) return isBn(lang) ? 'বিরতিতে' : 'Paused';
     const n = Number(status.stats && status.stats.memories);
-    return Number.isFinite(n) && n >= 0 ? plural(Math.floor(n), 'memory', 'memories') : '';
+    if (!Number.isFinite(n) || n < 0) return '';
+    return isBn(lang) ? `${bnNum(Math.floor(n))}টি স্মৃতি` : plural(Math.floor(n), 'memory', 'memories');
   }
 
-  /** `skills-get-all` → "4 skills" / "3 of 4 on" ('' when unknown). */
-  function skillsLabel(res) {
+  /** `skills-get-all` → "4 skills" / "3 of 4 on" ('' when unknown); Bangla "৪টি স্কিল" / "৪টির ৩টি চালু". */
+  function skillsLabel(res, lang) {
     if (!res || !Array.isArray(res.skills)) return '';
     const all = res.skills.length;
     const on = res.skills.filter((s) => s && s.enabled !== false).length;
+    if (isBn(lang)) return all && on !== all ? `${bnNum(all)}টির ${bnNum(on)}টি চালু` : `${bnNum(all)}টি স্কিল`;
     return all && on !== all ? `${on} of ${all} on` : plural(all, 'skill', 'skills');
   }
 
@@ -86,10 +94,14 @@
     female_girlfriend: 'Girlfriend', female_partner: 'Partner', female_bestie: 'Best Friend', female_assistant: 'Assistant',
     female_listener: 'Listener', male_jarvis: 'Jarvis', male_boyfriend: 'Boyfriend', male_bro: 'Bro', male_mentor: 'Mentor',
   };
+  const BUILT_IN_BN = {
+    female_girlfriend: 'গার্লফ্রেন্ড', female_partner: 'সঙ্গী', female_bestie: 'বেস্ট ফ্রেন্ড', female_assistant: 'সহকারী',
+    female_listener: 'শ্রোতা', male_jarvis: 'Jarvis', male_boyfriend: 'বয়ফ্রেন্ড', male_bro: 'ব্রো', male_mentor: 'মেন্টর',
+  };
   const parse = (text, fallback) => { try { const v = JSON.parse(text); return v == null ? fallback : v; } catch { return fallback; } };
 
   /** The active character's name, from the app's own storage (read = key → string|null). */
-  function characterLabel(read) {
+  function characterLabel(read, lang) {
     const id = String(read('JARVIS_ACTIVE_CHARACTER_ID') || '').trim();
     if (!id) return '';
     const persona = parse(read('JARVIS_PERSONA_V1') || '', {});
@@ -100,7 +112,8 @@
     const ownName = own && typeof own.name === 'string' ? own.name.trim() : '';
     const role = BUILT_IN[id] || '';
     const name = named || ownName;
-    return (name && role && name.toLowerCase() !== role.toLowerCase() ? `${name} · ${role}` : name || role).slice(0, 30);
+    const shown = (isBn(lang) && BUILT_IN_BN[id]) || role;
+    return (name && role && name.toLowerCase() !== role.toLowerCase() ? `${name} · ${shown}` : name || shown).slice(0, 30);
   }
 
   // Towns the profile's free-text location can name (MET Norway needs coordinates; there is no
@@ -138,26 +151,29 @@
     return best ? best.place : null;
   }
 
+  const SKY_BN = { Thunder: 'বজ্রঝড়', Snow: 'তুষার', Sleet: 'শিলাবৃষ্টি', Showers: 'থেমে থেমে বৃষ্টি', 'Light rain': 'হালকা বৃষ্টি', Rain: 'বৃষ্টি',
+    Fog: 'কুয়াশা', Clear: 'পরিষ্কার আকাশ', Fair: 'মোটামুটি পরিষ্কার', 'Partly cloudy': 'আংশিক মেঘলা', Cloudy: 'মেঘলা' };
+
   /** MET Norway symbol ("partlycloudy_night") → words. */
-  function skyText(symbol) {
+  function skyText(symbol, lang) {
     const s = String(symbol || '').toLowerCase();
-    if (!s) return '';
-    if (s.includes('thunder')) return 'Thunder';
-    if (s.includes('snow')) return 'Snow';
-    if (s.includes('sleet')) return 'Sleet';
-    if (s.includes('showers')) return 'Showers';
-    if (s.startsWith('lightrain')) return 'Light rain';
-    if (s.includes('rain')) return 'Rain';
-    if (s.startsWith('fog')) return 'Fog';
-    if (s.startsWith('clearsky')) return 'Clear';
-    if (s.startsWith('fair')) return 'Fair';
-    if (s.startsWith('partlycloudy')) return 'Partly cloudy';
-    if (s.startsWith('cloudy')) return 'Cloudy';
-    return '';
+    const word = !s ? ''
+      : s.includes('thunder') ? 'Thunder'
+        : s.includes('snow') ? 'Snow'
+          : s.includes('sleet') ? 'Sleet'
+            : s.includes('showers') ? 'Showers'
+              : s.startsWith('lightrain') ? 'Light rain'
+                : s.includes('rain') ? 'Rain'
+                  : s.startsWith('fog') ? 'Fog'
+                    : s.startsWith('clearsky') ? 'Clear'
+                      : s.startsWith('fair') ? 'Fair'
+                        : s.startsWith('partlycloudy') ? 'Partly cloudy'
+                          : s.startsWith('cloudy') ? 'Cloudy' : '';
+    return isBn(lang) && word ? SKY_BN[word] : word;
   }
 
   /** `weather:get` → { temp, sky } for the point closest to now (within 3 h), or null. */
-  function weatherNow(res, now) {
+  function weatherNow(res, now, lang) {
     if (!res || res.ok !== true || !Array.isArray(res.series)) return null;
     let best = null;
     for (const p of res.series) {
@@ -165,7 +181,7 @@
       if (!best || Math.abs(p.t - now) < Math.abs(best.t - now)) best = p;
     }
     if (!best || Math.abs(best.t - now) > 3 * 3600000) return null;
-    return { temp: Math.round(best.temp), sky: skyText(best.sym) };
+    return { temp: Math.round(best.temp), sky: skyText(best.sym, lang) };
   }
 
   /** `world-feed:get` → up to n { title, source, url } (https links only). */
@@ -195,15 +211,16 @@
       .slice(0, n);
   }
 
-  /** "now" / "5m" / "3h" / "2d" / "3 Dec" from a time in ms. */
-  function ago(at, now) {
+  /** "now" / "5m" / "3h" / "2d" / "3 Dec" from a time in ms; Bangla "এখন" / "৫ মি" / "৩ ঘ" / "২ দিন". */
+  function ago(at, now, lang) {
     if (!at) return '';
     const s = Math.max(0, (now - at) / 1000);
-    if (s < 60) return 'now';
-    if (s < 3600) return `${Math.floor(s / 60)}m`;
-    if (s < 86400) return `${Math.floor(s / 3600)}h`;
-    if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
-    return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const bn = isBn(lang);
+    if (s < 60) return bn ? 'এখন' : 'now';
+    if (s < 3600) return bn ? `${bnNum(Math.floor(s / 60))} মি` : `${Math.floor(s / 60)}m`;
+    if (s < 86400) return bn ? `${bnNum(Math.floor(s / 3600))} ঘ` : `${Math.floor(s / 3600)}h`;
+    if (s < 7 * 86400) return bn ? `${bnNum(Math.floor(s / 86400))} দিন` : `${Math.floor(s / 86400)}d`;
+    return new Date(at).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short' });
   }
 
   /**
@@ -265,19 +282,38 @@
     Read: 'Reading a file', Write: 'Writing a file', Edit: 'Editing a file', Glob: 'Looking for files', WebSearch: 'Searching the web', WebFetch: 'Reading a web page',
     TaskStop: 'Stopping a background job', compact: 'Tidying up our conversation',
   };
+  const TOOL_WORDS_BN = {
+    web_search: 'ওয়েবে খুঁজছি', recall: 'স্মৃতি দেখছি', memory_recall: 'স্মৃতি দেখছি', memory: 'স্মৃতি দেখছি',
+    Grep: 'স্মৃতি দেখছি', remember: 'মনে রাখছি', memory_remember: 'মনে রাখছি', memory_forget: 'একটা স্মৃতি মুছছি',
+    follow_up: 'পরে মনে করিয়ে দেব', remember_photo: 'ছবিটা মনে রাখছি', remember_face: 'আপনার মুখ চিনে রাখছি',
+    take_screenshot: 'স্ক্রিন দেখছি', look_at_camera: 'ক্যামেরায় দেখছি',
+    clipboard_read: 'ক্লিপবোর্ড পড়ছি', clipboard_write: 'ক্লিপবোর্ডে কপি করছি', send_notification: 'নোটিফিকেশন পাঠাচ্ছি',
+    manage_notes: 'আপনার নোট নিয়ে কাজ করছি', manage_tasks: 'আপনার করণীয় নিয়ে কাজ করছি',
+    play_media: 'ভিডিও খুঁজছি', play_youtube_video: 'ভিডিও খুঁজছি', media_control: 'প্লেব্যাক সামলাচ্ছি',
+    show_visual: 'ভিজ্যুয়াল হাবে আঁকছি', generate_diagram: 'ডায়াগ্রাম আঁকছি',
+    load_skill: 'একটা স্কিল চালু করছি', Skill: 'একটা স্কিল চালু করছি',
+    agent_task: 'ব্যাকগ্রাউন্ডে কাজ শুরু করছি', agent_task_status: 'ব্যাকগ্রাউন্ডের কাজ দেখছি', agent_task_stop: 'ব্যাকগ্রাউন্ডের কাজ থামাচ্ছি',
+    query_user_profile: 'আপনার প্রোফাইল দেখছি', update_user_profile: 'আপনার প্রোফাইল আপডেট করছি', query_recent_chat: 'আগের চ্যাট দেখছি',
+    ask_user: 'আপনার উত্তরের অপেক্ষায়', open_info_panel: 'একটা প্যানেল খুলছি', today_headline_print_tool: 'আজকের খবর আনছি',
+    PowerShell: 'একটা কমান্ড চালাচ্ছি', Bash: 'একটা কমান্ড চালাচ্ছি', shell: 'একটা কমান্ড চালাচ্ছি', run_command: 'একটা কমান্ড চালাচ্ছি',
+    Read: 'একটা ফাইল পড়ছি', Write: 'একটা ফাইল লিখছি', Edit: 'একটা ফাইল বদলাচ্ছি', Glob: 'ফাইল খুঁজছি', WebSearch: 'ওয়েবে খুঁজছি', WebFetch: 'একটা ওয়েব পেজ পড়ছি',
+    TaskStop: 'একটা কাজ থামাচ্ছি', compact: 'কথোপকথন গুছিয়ে নিচ্ছি',
+  };
   // Steps that are over in a blink or say nothing a person needs: never shown.
   const TOOL_QUIET = new Set(['end_session', 'close_panel']);
 
   /** A tool step → one short line in plain words ('' = show nothing). `label` is the engine's own line. */
-  function activityText(tool, label) {
+  function activityText(tool, label, lang) {
     const name = String(tool || '').trim();
     if (TOOL_QUIET.has(name)) return '';
     const own = String(label || '').replace(/\s+/g, ' ').trim();
     // The engine's own line is plain words and often more exact ("Reading notes.md"); a bare tool
-    // name is not. The long "summarizing older messages" line keeps its short form.
+    // name is not. The long "summarizing older messages" line keeps its short form. In Bangla our
+    // own words come first (the engine's lines are English).
     const said = own && own !== name && !/^[a-z]+(_[a-z]+)+$/.test(own) && name !== 'compact' ? own : '';
-    const text = said || TOOL_WORDS[name] || (/^browse_/.test(name) ? 'Using the browser' : '')
-      || (name ? `Using ${name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()}` : '');
+    const bn = isBn(lang) ? TOOL_WORDS_BN[name] || (/^browse_/.test(name) ? 'ব্রাউজার চালাচ্ছি' : '') : '';
+    const text = bn || said || TOOL_WORDS[name] || (/^browse_/.test(name) ? 'Using the browser' : '')
+      || (name ? (isBn(lang) ? `${name.replace(/[_-]+/g, ' ')} চালাচ্ছি` : `Using ${name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()}`) : '');
     return text.length > 46 ? `${text.slice(0, 45).replace(/\s+\S*$/, '')}…` : text;
   }
 
@@ -292,7 +328,7 @@
   const TASK_OPEN = new Set(['queued', 'running', 'paused', 'needs_input']);
 
   /** Background tasks (`voice-beta:tasks` list / `voice-beta:task` events) → what the avatar frame shows, or null. */
-  function taskSummary(list) {
+  function taskSummary(list, lang) {
     const open = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === 'string' && TASK_OPEN.has(t.status));
     if (!open.length) return null;
     const rank = { needs_input: 0, running: 1, queued: 2, paused: 3 };
@@ -303,15 +339,17 @@
     else if (Number(top.maxRounds) > 0 && Number.isFinite(Number(top.rounds))) progress = Math.min(1, Number(top.rounds) / Number(top.maxRounds));
     const needs = open.some((t) => t.status === 'needs_input');
     const running = open.filter((t) => t.status === 'running' || t.status === 'queued').length;
-    const label = needs ? 'Task needs you' : running ? (open.length > 1 ? `${open.length} tasks running` : 'Task running') : 'Task paused';
+    const label = isBn(lang)
+      ? (needs ? 'কাজে আপনাকে দরকার' : running ? (open.length > 1 ? `${bnNum(open.length)}টি কাজ চলছে` : 'কাজ চলছে') : 'কাজ থেমে আছে')
+      : (needs ? 'Task needs you' : running ? (open.length > 1 ? `${open.length} tasks running` : 'Task running') : 'Task paused');
     const goal = String(top.goal || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     return { count: open.length, needs, paused: !running && !needs, progress, label, goal, status: top.status };
   }
 
   /** The line a headline puts into the chat box. */
-  const askLine = (title) => `Tell me more about: ${String(title || '').replace(/\s+/g, ' ').trim()}`;
+  const askLine = (title, lang) => `${isBn(lang) ? 'এটা নিয়ে আরও বলো:' : 'Tell me more about:'} ${String(title || '').replace(/\s+/g, ' ').trim()}`;
 
-  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine };
+  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine, bnNum };
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (typeof document === 'undefined') return;
 
@@ -322,6 +360,9 @@
   const el = (tag, props = {}, kids = []) => { const node = document.createElement(tag); Object.assign(node, props); node.append(...kids); return node; };
   const visible = (node) => Boolean(node && node.isConnected && node.getClientRects().length);
   const reduced = (() => { try { return window.matchMedia('(prefers-reduced-motion: reduce)'); } catch { return { matches: false, addEventListener() {} }; } })();
+  // The app's language (main process language.json, handed over before the page loads).
+  const LANG = window.jarvisConfig && window.jarvisConfig.language === 'bn' ? 'bn' : 'en';
+  const say = (en, bn) => (LANG === 'bn' ? bn : en);
   const OWN = '#jv-bg, #jv-av-fx, #jv-links-fx, #jv-globe-fx, .jv-node-sub, #jv-brief, #jv-recent, #jv-presence, #jv-task-line';
 
   // Shared with the avatar renderer (bundle patch): it writes level / wake / form / rot / cy /
@@ -638,10 +679,10 @@
     if (!force && Date.now() - nodesAt < 30000) return;
     nodesAt = Date.now();
     // Each line shows as soon as its own answer is in (one slow channel must not hold the others).
-    subText.character = characterLabel((key) => { try { return localStorage.getItem(key); } catch { return null; } });
+    subText.character = characterLabel((key) => { try { return localStorage.getItem(key); } catch { return null; } }, LANG);
     queue();
     const fill = (key, channel, label) => invoke(channel).then((res) => { const text = label(res); if (text || !subText[key]) subText[key] = text; queue(); }, () => {});
-    await Promise.all([fill('memory', 'memory:status', memoryLabel), fill('skills', 'skills-get-all', skillsLabel), fill('settings', 'voice-beta:get-config', (res) => { subTitle.settings = brainTitle(res); return brainLabel(res); })]);
+    await Promise.all([fill('memory', 'memory:status', (res) => memoryLabel(res, LANG)), fill('skills', 'skills-get-all', (res) => skillsLabel(res, LANG)), fill('settings', 'voice-beta:get-config', (res) => { subTitle.settings = brainTitle(res); return brainLabel(res); })]);
     // Still empty (the engine was starting): ask again soon instead of in 30 s.
     if (!subText.memory || !subText.settings) nodesAt = Date.now() - 25000;
   }
@@ -729,7 +770,7 @@
     let weather = null;
     if (place) {
       const res = await invoke('weather:get', { lat: place.lat, lon: place.lon }).catch(() => null);
-      weather = weatherNow(res, Date.now());
+      weather = weatherNow(res, Date.now(), LANG);
     }
     brief = { weather, place, news: headlines(feed, 3) };
     if (!brief.news.length) briefAt = Date.now() - 9.5 * 60000; // the feed was still loading: again in 30 s
@@ -783,7 +824,7 @@
     const sig = JSON.stringify([brief.weather, brief.place && brief.place.name, brief.news.map((n) => n.url)]);
     if (card.dataset.sig !== sig) {
       card.dataset.sig = sig;
-      const kids = [el('h4', { textContent: 'Today' })];
+      const kids = [el('h4', { textContent: say('Today', 'আজ') })];
       if (brief.weather && brief.place) {
         kids.push(el('div', { className: 'jv-wx' }, [
           el('b', { textContent: `${brief.weather.temp}°` }),
@@ -792,11 +833,11 @@
       }
       for (const item of brief.news) {
         // The headline opens the story; "Ask" puts a question about it into the chat box.
-        const open = el('button', { type: 'button', className: 'jv-news-open', title: `${item.title}\nOpens the story in your browser` }, [el('span', { textContent: item.title }), el('small', { textContent: item.source })]);
+        const open = el('button', { type: 'button', className: 'jv-news-open', title: `${item.title}\n${say('Opens the story in your browser', 'ব্রাউজারে খবরটা খুলবে')}` }, [el('span', { textContent: item.title }), el('small', { textContent: item.source })]);
         open.addEventListener('click', () => { invoke('world-feed:open', item.url).catch(() => {}); });
-        const ask = el('button', { type: 'button', className: 'jv-news-ask', textContent: 'Ask', title: 'Put "Tell me more about…" in the chat box' });
-        ask.setAttribute('aria-label', `Ask Jarvis about: ${item.title}`);
-        ask.addEventListener('click', () => { if (!fillChat(askLine(item.title))) ask.title = 'Open the chat panel first'; });
+        const ask = el('button', { type: 'button', className: 'jv-news-ask', textContent: say('Ask', 'জিজ্ঞেস'), title: say('Put "Tell me more about…" in the chat box', 'চ্যাটে "এটা নিয়ে আরও বলো…" লিখে দেবে') });
+        ask.setAttribute('aria-label', `${say('Ask Jarvis about', 'Jarvis-কে জিজ্ঞেস করুন')}: ${item.title}`);
+        ask.addEventListener('click', () => { if (!fillChat(askLine(item.title, LANG))) ask.title = say('Open the chat panel first', 'আগে চ্যাট প্যানেল খুলুন'); });
         kids.push(el('div', { className: 'jv-news' }, [open, ask]));
       }
       card.replaceChildren(...kids);
@@ -851,13 +892,13 @@
       ideas.after(box);
     }
     const now = Date.now();
-    const sig = JSON.stringify(recent.map((c) => [c.id, c.title, ago(c.at, now)]));
+    const sig = JSON.stringify(recent.map((c) => [c.id, c.title, ago(c.at, now, LANG)]));
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.replaceChildren(
-      el('h4', { textContent: 'Recent' }),
+      el('h4', { textContent: say('Recent', 'সাম্প্রতিক') }),
       ...recent.map((chat) => {
-        const row = el('button', { type: 'button', title: chat.title }, [el('span', { textContent: chat.title }), el('small', { textContent: ago(chat.at, now) })]);
+        const row = el('button', { type: 'button', title: chat.title }, [el('span', { textContent: chat.title }), el('small', { textContent: ago(chat.at, now, LANG) })]);
         row.addEventListener('click', () => openChat(chat));
         return row;
       }),
@@ -897,11 +938,18 @@
   }
   /** A window covers the home screen: the light keeps waiting (shown once the window closes). */
   function holdHeat(key) { if (flashAt[key]) flashAt[key] = performance.now(); return 0; }
+  // Asked every frame: the answer is kept for 400 ms (a window opening shows within that).
+  let coveredAt = -1e9;
+  let coveredWas = false;
   function homeCovered() {
+    const now = performance.now();
+    if (now - coveredAt < 400) return coveredWas;
+    coveredAt = now;
+    coveredWas = false;
     for (const node of document.querySelectorAll('[role="dialog"]:not(#jv-task-panel), [data-jv-win]')) {
-      if (visible(node) && node.getBoundingClientRect().width > 400) return true;
+      if (visible(node) && node.getBoundingClientRect().width > 400) { coveredWas = true; break; }
     }
-    return false;
+    return coveredWas;
   }
 
   // G2. What the brain is doing right now, in plain words, at the top of the avatar's frame.
@@ -913,7 +961,7 @@
   function actStart(id, tool, label) {
     const node = nodeForTool(tool);
     if (node) flash(node);
-    const text = activityText(tool, label);
+    const text = activityText(tool, label, LANG);
     if (!text) return;
     acts.set(id, { text, tool, at: Date.now() });
     drawActivity();
@@ -972,7 +1020,7 @@
     }
     hud.dataset.mode = mode;
     hud.querySelector('span').textContent = text;
-    hud.querySelector('small').textContent = mode === 'fail' ? 'did not work' : live.length > 1 ? `+${live.length - 1}` : '';
+    hud.querySelector('small').textContent = mode === 'fail' ? say('did not work', 'হয়নি') : live.length > 1 ? `+${LANG === 'bn' ? bnNum(live.length - 1) : live.length - 1}` : '';
     hud.title = mode === 'busy' && live.length > 1 ? live.join('\n') : '';
   }
 
@@ -1003,7 +1051,13 @@
 
   /** One `voice-beta:task` event. Also on globalThis.__jvHome.task, so a scripted check (smoke run) can show a task. */
   function onTask(task) { rememberTask(task); drawTasks(); }
-  globalThis.__jvHome = { task: onTask };
+  globalThis.__jvHome = {
+    task: onTask,
+    /** Frames and draw time since the last call (smoke runs measure the overlay's cost with it). */
+    perf: () => { const out = { frames: perf.frames, drawMs: Math.round(perf.ms * 10) / 10, overMs: Math.round(performance.now() - perf.since) }; perf.frames = 0; perf.ms = 0; perf.since = performance.now(); return out; },
+    /** Stops (true) or restarts (false) the drawing, to compare the page's cost without it. */
+    pause: (on) => { paused = Boolean(on); if (paused) halt(); else run(); return paused; },
+  };
 
   function openTaskPanel() {
     if (document.getElementById('jv-task-panel')) return;
@@ -1013,7 +1067,7 @@
 
   function drawTasks() {
     const card = avatarCard();
-    const sum = taskSummary([...taskMap.values()]);
+    const sum = taskSummary([...taskMap.values()], LANG);
     let chip = document.getElementById('jv-task-chip');
     let line = document.getElementById('jv-task-line');
     if (!card || !sum) { if (chip) chip.remove(); if (line) line.remove(); return; }
@@ -1032,12 +1086,15 @@
     }
     const state = sum.needs ? 'needs' : sum.paused ? 'paused' : 'running';
     const pct = sum.progress == null ? null : Math.round(sum.progress * 100);
-    const kicker = sum.needs ? 'Needs you' : sum.paused ? 'Paused' : sum.count > 1 ? `${sum.count} tasks` : 'Task';
-    const tip = `${sum.label}${pct != null ? ` (${pct}% done)` : ''}${sum.goal ? `\n${sum.goal}` : ''}\nClick to open your tasks`;
+    const kicker = LANG === 'bn'
+      ? (sum.needs ? 'আপনাকে দরকার' : sum.paused ? 'থেমে আছে' : sum.count > 1 ? `${bnNum(sum.count)}টি কাজ` : 'কাজ')
+      : (sum.needs ? 'Needs you' : sum.paused ? 'Paused' : sum.count > 1 ? `${sum.count} tasks` : 'Task');
+    const pctText = pct == null ? '' : LANG === 'bn' ? `${bnNum(pct)}%` : `${pct}%`;
+    const tip = `${sum.label}${pct != null ? ` (${pctText} ${say('done', 'শেষ')})` : ''}${sum.goal ? `\n${sum.goal}` : ''}\n${say('Click to open your tasks', 'ক্লিক করে আপনার কাজগুলো দেখুন')}`;
     for (const node of [chip, line]) { node.dataset.state = state; node.title = tip; node.toggleAttribute('data-indet', pct == null); }
     chip.setAttribute('aria-label', tip.replace(/\n/g, '. '));
     line.setAttribute('aria-label', tip.replace(/\n/g, '. '));
-    chip.querySelector('b').textContent = pct != null ? `${kicker} · ${pct}%` : kicker;
+    chip.querySelector('b').textContent = pct != null ? `${kicker} · ${pctText}` : kicker;
     chip.querySelector('span').textContent = sum.goal || sum.label;
     line.firstChild.style.width = pct != null ? `${Math.max(4, pct)}%` : '';
   }
@@ -1065,6 +1122,8 @@
   // ── loop and upkeep ────────────────────────────────────────────────────────────────────────
 
   const FRAME_MS = 1000 / 30;
+  // Frames drawn and the time they took (read by a scripted check through __jvHome.perf()).
+  const perf = { frames: 0, ms: 0, since: performance.now() };
   let raf = 0;
   let last = 0;
   let clock = 0;
@@ -1072,15 +1131,23 @@
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const gap = now - last;
-    if (reduced.matches ? gap < 1000 : gap < FRAME_MS - 2) return;
+    // 30 fps while Jarvis has the focus, 15 fps while another app does; nothing while a window
+    // covers the home screen (the drawings are behind it).
+    const step = reduced.matches ? 1000 : document.hasFocus() ? FRAME_MS : FRAME_MS * 2;
+    if (gap < step - 2) return;
+    if (homeCovered()) { last = now; for (const key of Object.keys(flashAt)) flashAt[key] = performance.now(); return; }
     const dt = last ? Math.min(0.1, gap / 1000) : 1 / 30;
     last = now;
     clock += dt;
+    const t0 = performance.now();
     for (const draw of [drawAvatar, drawLinks, drawGlobe]) {
       try { draw(clock, dt); } catch (err) { if (!warned.has(draw)) { warned.add(draw); console.warn('[jv-home]', draw.name, err && err.message); } }
     }
+    perf.frames += 1;
+    perf.ms += performance.now() - t0;
   }
-  const run = () => { if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
+  let paused = false;
+  const run = () => { if (!raf && !document.hidden && !paused) { last = 0; raf = requestAnimationFrame(frame); } };
   const halt = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
   // ── F. the avatar's thought bubble stays inside the avatar's frame ────────────────────────────

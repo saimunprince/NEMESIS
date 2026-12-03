@@ -9,15 +9,25 @@
 //      Memory, full words on hover for cut-off text, when each chat message was said.
 // Everything here is optional: any failure leaves the app exactly as it was. Remove the <script> in
 // index.html to switch it off.
+//   L. Chat answers: code blocks with a working Copy button, inline code inside the line, links
+//      that open in the browser and show their site, tables that scroll sideways.
+//   M. Bangla: our own words (chips, to-do card, profile-menu cards, Copy) follow the app's
+//      language (Settings → Language: Bangla).
 (() => {
   'use strict';
   const api = () => window.electronAPI;
   const invoke = (channel, ...args) => { try { return api().invoke(channel, ...args); } catch (err) { return Promise.reject(err); } };
   const el = (tag, props = {}, kids = []) => { const node = document.createElement(tag); Object.assign(node, props); node.append(...kids); return node; };
   const visible = (node) => Boolean(node && node.getClientRects().length);
+  // The app's language (main process: language.json, handed over before the page loads). Only an
+  // explicit "Always Bangla" turns our words into Bangla; "Auto" starts in English.
+  const BN_UI = typeof window !== 'undefined' && Boolean(window.jarvisConfig && window.jarvisConfig.language === 'bn');
+  const say = (en, bn) => (BN_UI ? bn : en);
 
   // ── A. things to say ───────────────────────────────────────────────────────────────────────────
-  const IDEAS = ['What can you do?', 'Plan my day with me', 'Add a to-do for today', 'Remember something about me'];
+  const IDEAS = BN_UI
+    ? ['তুমি কী কী করতে পারো?', 'আমার দিনটা গুছিয়ে দাও', 'আজকের জন্য একটা কাজ যোগ করো', 'আমার সম্পর্কে কিছু মনে রাখো']
+    : ['What can you do?', 'Plan my day with me', 'Add a to-do for today', 'Remember something about me'];
 
   function sendToChat(text) {
     const panel = document.querySelector('[data-tour="right-panel"]');
@@ -64,7 +74,7 @@
     const due = new Date(task.due_at);
     if (Number.isNaN(due.getTime())) return '';
     const days = Math.round((new Date(due.getFullYear(), due.getMonth(), due.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
-    return days < 0 ? 'Late' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : due.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    return days < 0 ? say('Late', 'দেরি') : days === 0 ? say('Today', 'আজ') : days === 1 ? say('Tomorrow', 'আগামীকাল') : due.toLocaleDateString(BN_UI ? 'bn-BD' : undefined, { day: 'numeric', month: 'short' });
   };
 
   const panelCollapsed = (panel, heading) => panel.offsetWidth < 180 || Boolean(heading && heading.closest('[inert]'));
@@ -85,10 +95,10 @@
     if (card.dataset.sig !== signature) {
       card.dataset.sig = signature;
       card.replaceChildren(
-        el('h4', { textContent: 'To-do' }),
+        el('h4', { textContent: say('To-do', 'করণীয়') }),
         ...(tasks.length
-          ? tasks.map((t) => { const due = dueText(t); return el('p', {}, [el('i'), el('span', { textContent: t.title }), ...(due ? [el('small', { textContent: due, className: due === 'Late' ? 'late' : '' })] : [])]); })
-          : [el('p', { className: 'none', textContent: 'Nothing to do. Tell Jarvis to add one.' })]),
+          ? tasks.map((t) => { const due = dueText(t); return el('p', {}, [el('i'), el('span', { textContent: t.title }), ...(due ? [el('small', { textContent: due, className: due === say('Late', 'দেরি') ? 'late' : '' })] : [])]); })
+          : [el('p', { className: 'none', textContent: say('Nothing to do. Tell Jarvis to add one.', 'কিছু বাকি নেই। Jarvis-কে বলুন একটা যোগ করতে।') })]),
       );
     }
     // Right under the panel's own content, and only when it fits there.
@@ -531,7 +541,7 @@
       const box = panel && [...panel.querySelectorAll('textarea, input[type="text"], input:not([type])')].find(visible);
       if (!box) return;
       const proto = box.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(box, 'Remember that ');
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(box, say('Remember that ', 'মনে রেখো, '));
       box.dispatchEvent(new Event('input', { bubbles: true }));
       box.focus();
       try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text field */ }
@@ -549,7 +559,7 @@
     if (!host) { if (old) old.remove(); return; }
     if (old && old.previousElementSibling === host.empty) return;
     if (old) old.remove();
-    const button = el('button', { type: 'button', id: 'jv-mem-start', title: 'Opens the chat with "Remember that " typed in for you' }, [el('i'), 'Tell Jarvis something to remember']);
+    const button = el('button', { type: 'button', id: 'jv-mem-start', title: say('Opens the chat with "Remember that " typed in for you', 'চ্যাটে "মনে রেখো, " লিখে দেবে') }, [el('i'), say('Tell Jarvis something to remember', 'Jarvis-কে কিছু মনে রাখতে বলুন')]);
     button.addEventListener('click', () => startRemember(host.dialog));
     host.empty.after(button);
   }
@@ -606,7 +616,7 @@
     const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((day(n) - day(d)) / 86400000);
     if (diff === 0) return time;
-    if (diff === 1) return `Yesterday ${time}`;
+    if (diff === 1) return `${BN_UI ? 'গতকাল' : 'Yesterday'} ${time}`;
     const opts = d.getFullYear() === n.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' };
     return `${d.toLocaleDateString('en-GB', opts)}, ${time}`;
   }
@@ -699,6 +709,142 @@
     }
   }
 
+  /** The Help (feedback) window is not marked as a dialog: found by its "Sending as" line. */
+  function tagHelpWindow() {
+    for (const overlay of document.querySelectorAll('.fixed.inset-0')) {
+      const panel = [...overlay.children].find((c) => c.matches('.relative.z-10') && /sending as/i.test(c.textContent || ''));
+      if (panel) tagWindow(panel, 'help');
+    }
+  }
+
+  // ── L. chat answers ───────────────────────────────────────────────────────────────────────────
+  //   L1. Code blocks: a Copy button that really copies (the app's clipboard channel, else the
+  //       browser's), mono text at a readable size, a thin scrollbar for long lines.
+  //   L2. Links: open in the browser (https), the site's name beside the words when the words do
+  //       not already say it, the full address on hover.
+  //   Inline code, tables, quotes and headings are styled in jv-polish.css section L.
+
+  /** A link's site ("nodejs.org") to show beside its words, or '' when the words already say it. */
+  function linkDomain(href, text) {
+    let host = '';
+    try { const u = new URL(String(href || '')); if (!/^https?:$/.test(u.protocol)) return ''; host = u.hostname.replace(/^www\./i, '').toLowerCase(); } catch { return ''; }
+    if (!host) return '';
+    const words = String(text || '').toLowerCase();
+    return words.includes(host) || /^https?:\/\//.test(words.trim()) ? '' : host;
+  }
+
+  /** Copies text: the app's clipboard channel first, the browser's clipboard if that fails. */
+  async function copyText(text) {
+    try { const r = await invoke('clipboard-write', { text }); if (r && r.success) return true; } catch { /* try the browser's */ }
+    try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+  }
+
+  function polishAnswers() {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    if (!panel) return;
+    for (const pre of panel.querySelectorAll('.markdown-container pre:not([data-jv-code])')) {
+      pre.dataset.jvCode = '1';
+      const button = el('button', { type: 'button', className: 'jv-copy', textContent: say('Copy', 'কপি'), title: say('Copy the code', 'কোডটা কপি করুন') });
+      button.addEventListener('click', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const body = pre.querySelector('.font-mono') || pre;
+        const ok = await copyText((body.innerText || body.textContent || '').replace(/\n$/, ''));
+        button.textContent = ok ? say('Copied', 'কপি হয়েছে') : say('Could not copy', 'কপি হয়নি');
+        button.classList.toggle('done', ok);
+        clearTimeout(button.jvT);
+        button.jvT = setTimeout(() => { button.textContent = say('Copy', 'কপি'); button.classList.remove('done'); }, 1600);
+      });
+      pre.append(button);
+    }
+    for (const a of panel.querySelectorAll('.markdown-container a[href]:not([data-jv-link])')) {
+      a.dataset.jvLink = '1';
+      const site = linkDomain(a.getAttribute('href'), a.textContent);
+      if (site) a.dataset.jvDomain = site;
+      if (!a.title) a.title = a.getAttribute('href');
+    }
+  }
+
+  // Links in answers open in the browser, never inside Jarvis.
+  function openAnswerLink(event) {
+    const a = event.target && event.target.closest && event.target.closest('.markdown-container a[href]');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (!/^https:\/\//i.test(href)) return; // the app's own navigation guard handles the rest
+    event.preventDefault();
+    invoke('open-external-link', href).catch(() => {});
+  }
+
+  // ── M. Bangla for the profile-menu cards drawn by this app (preload.js) ───────────────────────
+  const PM_BN = new Map([
+    ['Language', 'ভাষা'], ['English first; Bangla when you speak Bangla.', 'শুরুতে ইংরেজি; আপনি বাংলা বললে বাংলা।'],
+    ['Always English.', 'সবসময় ইংরেজি।'], ['Always Bangla.', 'সবসময় বাংলা।'], ['Saved — starting a new conversation…', 'সেভ হয়েছে — নতুন কথোপকথন শুরু হচ্ছে…'],
+    ['Auto', 'অটো'], ['Off', 'বন্ধ'], ['On', 'চালু'], ['Check', 'যাচাই'], ['Add', 'যোগ করুন'], ['Close', 'বন্ধ করুন'],
+    ['Jarvis status', 'Jarvis-এর অবস্থা'], ['AI brain health, quiet hours and the security log.', 'AI ব্রেইনের অবস্থা, নীরব সময় আর নিরাপত্তা লগ।'], ['Open status', 'অবস্থা দেখুন'],
+    ['Clipboard quick actions', 'ক্লিপবোর্ডের দ্রুত কাজ'],
+    ['When you copy text while Jarvis is open, offer Summarise, Translate, Explain and Fix writing. Copied text is never saved, and is sent to your AI only when you pick an action.',
+      'Jarvis খোলা থাকলে কিছু কপি করলে সারাংশ, অনুবাদ, ব্যাখ্যা আর লেখা ঠিক করার অপশন দেখাবে। কপি করা লেখা কখনও সেভ হয় না; আপনি কোনো অপশন বাছলে তবেই আপনার AI-তে যায়।'],
+    ['Ask before irreversible actions', 'ফেরানো যায় না এমন কাজের আগে জিজ্ঞেস'], ['Off: clear commands run right away.', 'বন্ধ: স্পষ্ট নির্দেশ সঙ্গে সঙ্গে চলে।'],
+    ['Jarvis asks first', 'Jarvis আগে জিজ্ঞেস করে'],
+    ['Jarvis asks on screen before shutting down, deleting folders or many files, uninstalling or turning off the network.', 'বন্ধ করা, ফোল্ডার বা অনেক ফাইল মোছা, কিছু আনইনস্টল বা নেটওয়ার্ক বন্ধ করার আগে Jarvis স্ক্রিনে জিজ্ঞেস করে।'],
+    ['Could not save — try again.', 'সেভ হয়নি — আবার চেষ্টা করুন।'],
+    ['Voice without internet', 'ইন্টারনেট ছাড়া ভয়েস'], ['Cloud', 'ক্লাউড'], ['Offline', 'অফলাইন'],
+    ['Cloud: best quality; needs internet and the Gemini key.', 'ক্লাউড: সবচেয়ে ভালো মান; ইন্টারনেট আর Gemini কী লাগে।'],
+    ['Auto: switches to the offline voice when the internet or the key is missing, or the brain is local.', 'অটো: ইন্টারনেট বা কী না থাকলে, কিংবা ব্রেইন এই পিসিতে হলে অফলাইন ভয়েসে চলে যায়।'],
+    ['Offline: listens and speaks on this PC, no internet. Slower; Bangla listening is weak.', 'অফলাইন: এই পিসিতেই শোনে আর বলে, ইন্টারনেট লাগে না। ধীর; বাংলা শোনা দুর্বল।'],
+    ['Offline listening model', 'অফলাইনে শোনার মডেল'], ['Base · fast', 'বেস · দ্রুত'], ['Small · accurate', 'স্মল · নির্ভুল'],
+    ['AI brain', 'AI ব্রেইন'], ['Main brain', 'মূল ব্রেইন'], ['Ollama server', 'Ollama সার্ভার'], ['Ollama model', 'Ollama মডেল'],
+    ['If it fails, try next', 'না চললে এরপর চেষ্টা করবে'], ['None: if the main brain fails, Jarvis says so.', 'কিছু না: মূল ব্রেইন না চললে Jarvis সেটা জানাবে।'],
+    ['Save brain', 'ব্রেইন সেভ করুন'], ['Checking…', 'যাচাই হচ্ছে…'], ['Saving…', 'সেভ হচ্ছে…'], ['Loading…', 'লোড হচ্ছে…'], ['Switching…', 'বদলানো হচ্ছে…'],
+    ['Saved. Takes effect from the next conversation.', 'সেভ হয়েছে। পরের কথোপকথন থেকে চালু হবে।'],
+    ['Health: no answers from it yet in this session.', 'অবস্থা: এই সেশনে এখনও কোনো উত্তর আসেনি।'],
+    ['Press Check to list the models', 'মডেলের তালিকা দেখতে যাচাই চাপুন'], ['Pick an Ollama model (press Check).', 'একটা Ollama মডেল বাছুন (যাচাই চাপুন)।'],
+    ['Enter the Ollama server address first.', 'আগে Ollama সার্ভারের ঠিকানা দিন।'], ['Could not reach that address.', 'ওই ঠিকানায় পৌঁছানো গেল না।'],
+    ['No answer within 3 seconds. Is the server on and reachable from this PC?', '৩ সেকেন্ডে কোনো উত্তর নেই। সার্ভার কি চালু আর এই পিসি থেকে পৌঁছানো যায়?'],
+    ['Reached, but the server has no models yet.', 'পৌঁছানো গেছে, কিন্তু সার্ভারে এখনও কোনো মডেল নেই।'],
+    ['No other brain is set up. Add keys in Settings → AI Engine.', 'আর কোনো ব্রেইন সেট করা নেই। Settings → AI Engine-এ কী যোগ করুন।'],
+    ['At most 3 spare brains.', 'বড়জোর ৩টি বাড়তি ব্রেইন।'], ['Spare brain to add', 'যোগ করার মতো বাড়তি ব্রেইন'],
+    ['Something went wrong — try again.', 'কিছু একটা গোলমাল হয়েছে — আবার চেষ্টা করুন।'],
+    ['New interface', 'নতুন ইন্টারফেস'], ['A preview of the redesigned Jarvis: chat and voice. You can come back here any time.', 'নতুন করে সাজানো Jarvis-এর প্রিভিউ: চ্যাট আর ভয়েস। যেকোনো সময় এখানে ফিরে আসতে পারবেন।'],
+    ['Try the new interface', 'নতুন ইন্টারফেস চালিয়ে দেখুন'], ['Not available right now.', 'এখন পাওয়া যাচ্ছে না।'],
+    ['Jarvis account', 'Jarvis অ্যাকাউন্ট'],
+    ['Sign in to sync notes and to-dos and to use Jarvis from your phone. Without an account everything stays on this PC.', 'সাইন ইন করলে নোট আর করণীয় সিঙ্ক হবে, ফোন থেকেও Jarvis ব্যবহার করা যাবে। অ্যাকাউন্ট ছাড়া সবকিছু এই পিসিতেই থাকে।'],
+    ['Continue with Google', 'Google দিয়ে চালিয়ে যান'], ['or with email', 'অথবা ইমেইল দিয়ে'], ['Sign in', 'সাইন ইন'], ['Create account', 'অ্যাকাউন্ট খুলুন'],
+    ['Sign out', 'সাইন আউট'], ['Email', 'ইমেইল'], ['Password', 'পাসওয়ার্ড'],
+    ['Finish signing in in your browser…', 'ব্রাউজারে সাইন ইন শেষ করুন…'], ['Done — reloading…', 'হয়ে গেছে — আবার লোড হচ্ছে…'],
+    ['Google sign-in did not work.', 'Google দিয়ে সাইন ইন হয়নি।'],
+  ]);
+  const PM_BN_PATTERNS = [
+    [/^Now: (.+?)\. Keys stay in Settings → AI Engine\.$/, (m) => `এখন: ${m[1]}। কী থাকে Settings → AI Engine-এ।`],
+    [/^Reached\. (\d+) models? on this server\.$/, (m) => `পৌঁছানো গেছে। এই সার্ভারে ${m[1]}টি মডেল।`],
+    [/^Not saved: (.+)$/, (m) => `সেভ হয়নি: ${m[1]}`],
+  ];
+
+  /** One of our profile-card lines in Bangla (unknown lines stay as they are). */
+  function cardBangla(text) {
+    const raw = String(text ?? '');
+    const key = raw.trim();
+    if (!key) return raw;
+    const hit = PM_BN.get(key);
+    if (hit) return raw.replace(key, hit);
+    for (const [re, make] of PM_BN_PATTERNS) { const m = re.exec(key); if (m) return raw.replace(key, make(m)); }
+    return raw;
+  }
+
+  function translateCards() {
+    if (!BN_UI) return;
+    for (const card of document.querySelectorAll('.jv-pm-card, #jv-account-card, #jv-lang-card')) {
+      const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        // Option values stay English (the cards read them back); only what is shown changes.
+        if (n.parentElement && n.parentElement.closest('option, select')) continue;
+        const next = cardBangla(n.nodeValue);
+        if (next !== n.nodeValue) n.nodeValue = next;
+      }
+      for (const field of card.querySelectorAll('input[placeholder]')) { const next = cardBangla(field.placeholder); if (next !== field.placeholder) field.placeholder = next; }
+    }
+  }
+
   // ── keep it all in place while the app redraws itself ─────────────────────────────────────────
   let queued = 0;
   const refresh = () => {
@@ -706,7 +852,8 @@
     try { drawIdeas(); drawTasks(); drawState(); } catch { /* never break the page */ }
     try { drawSkillPerms(); } catch { /* never break the page */ }
     try { markBangla(); } catch { /* never break the page */ }
-    try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); tagWindows(); } catch { /* never break the page */ }
+    try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); tagWindows(); tagHelpWindow(); } catch { /* never break the page */ }
+    try { polishAnswers(); translateCards(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -716,12 +863,14 @@
       // Bubbles are cleaned at once (before the next paint), not on the 250 ms round.
       try { cleanRecords(records); } catch { /* never break the page */ }
       // New windows get the one window style before they paint (section I).
-      try { if (records.some((r) => r.addedNodes.length)) tagWindows(); } catch { /* never break the page */ }
+      try { if (records.some((r) => r.addedNodes.length)) { tagWindows(); tagHelpWindow(); } } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, .jv-copy, #jv-act, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
+    if (BN_UI) document.documentElement.classList.add('jv-lang-bn');
+    document.addEventListener('click', (e) => { try { openAnswerLink(e); } catch { /* never break the page */ } }, true);
     document.addEventListener('mouseover', (e) => { try { titleOnHover(e); } catch { /* never break the page */ } }, { passive: true });
     // Panels open and close without a window resize: watch their size too.
     if (typeof ResizeObserver === 'function') {
@@ -738,7 +887,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
+    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

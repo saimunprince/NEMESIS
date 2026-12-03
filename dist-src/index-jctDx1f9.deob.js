@@ -9557,7 +9557,7 @@ const $ge = [{
   }];
 
 function xW() {
-  const x = ["Note ids for bulk read/delete.", "To-do id from a list call.", "Exact skill name from the skills list.", "STRING", "590100zAaxab", "883532riJBiD", "To-dos to add in bulk: [{text}].", "ARRAY", "action", `Manage the user's notes (the same notebook as their phone). Order: list (titles + ids, no content) → read the relevant id(s)/title(s); read_all only when the user asks for everything. Bulk: "notes" array to create many, "ids" to delete many.`, "Read one of the user's own skills in full when a request matches it, then follow it: talk and quick lookups yourself, PC steps through agent_task with the skill named in the task.", "ask_user", "incomplete", "Title.", "Note id (read/update/delete one).", `Manage the user's To-do List (the same list as their phone). Dates in the text are understood: "Call mom tomorrow 6pm" sets the due date. Bulk: "tasks" array to add many; "ids" or "texts" to complete/delete many.`, "30LmqeZE", "complete", 'End your own voice session and go to sleep. ONLY when the user tells YOU to sleep, stop, or go offline ("ঘুমাও", "বন্ধ হয়ে যাও", "good night"). Never for turning off a device, app, or light.', "Notes to create in bulk: [{title, content}].", "list", "1872KIZBOa", "1108281pNrPYn", "The question.", "Note title: find by name, or the title when creating one note.", "update", "load_skill", "To-do text.", "read", "Return the recent visible messages of the current chat (10-20 messages, capped at 8000 tokens).", "Optional 2-4 short, mutually exclusive choices.", "delete", 'Ask the user ONE clear question and wait. When the answer is a choice, also pass 2-4 short "options" (shown as tap buttons; the user can still type). The reply arrives as their next message.', "394443yCZvxP", "To-do text (add), or a keyword to find one.", "OBJECT", "manage_tasks", "1782812UcDoaz", "9535112TCQhHE", "read_all", "skill_name", "list | add | complete | incomplete | delete"];
+  const x = ["Note ids for bulk read/delete.", "To-do id from a list call.", "Exact skill name from the skills list.", "STRING", "590100zAaxab", "883532riJBiD", "To-dos to add in bulk: [{text}]. Text in English.", "ARRAY", "action", `Manage the user's notes (the same notebook as their phone). Order: list (titles + ids, no content) → read the relevant id(s)/title(s); read_all only when the user asks for everything. Bulk: "notes" array to create many, "ids" to delete many.`, "Read one of the user's own skills in full when a request matches it, then follow it: talk and quick lookups yourself, PC steps through agent_task with the skill named in the task.", "ask_user", "incomplete", "Title.", "Note id (read/update/delete one).", `Manage the user's To-do List (the same list as their phone). Dates in the text are understood: "Call mom tomorrow 6pm" sets the due date. Bulk: "tasks" array to add many; "ids" or "texts" to complete/delete many. Always write the text of a to-do in English (translate if the user spoke Bangla or another language).`, "30LmqeZE", "complete", 'End your own voice session and go to sleep. ONLY when the user tells YOU to sleep, stop, or go offline ("ঘুমাও", "বন্ধ হয়ে যাও", "good night"). Never for turning off a device, app, or light.', "Notes to create in bulk: [{title, content}].", "list", "1872KIZBOa", "1108281pNrPYn", "The question.", "Note title: find by name, or the title when creating one note.", "update", "load_skill", "To-do text.", "read", "Return the recent visible messages of the current chat (10-20 messages, capped at 8000 tokens).", "Optional 2-4 short, mutually exclusive choices.", "delete", 'Ask the user ONE clear question and wait. When the answer is a choice, also pass 2-4 short "options" (shown as tap buttons; the user can still type). The reply arrives as their next message.', "394443yCZvxP", "To-do text for add — always write it in English (translate if the user spoke Bangla or another language); or a keyword to find one.", "OBJECT", "manage_tasks", "1782812UcDoaz", "9535112TCQhHE", "read_all", "skill_name", "list | add | complete | incomplete | delete"];
   return xW = function() {
     return x
   }, xW()
@@ -9629,7 +9629,7 @@ const tye = [{
       },
       text: {
         type: "STRING",
-        description: "To-do text (add), or a keyword to find one."
+        description: "To-do text for add — always write it in English (translate if the user spoke Bangla or another language); or a keyword to find one."
       },
       id: {
         type: "STRING",
@@ -9637,7 +9637,7 @@ const tye = [{
       },
       tasks: {
         type: "ARRAY",
-        description: "To-dos to add in bulk: [{text}].",
+        description: "To-dos to add in bulk: [{text}]. Text in English.",
         items: {
           type: "OBJECT",
           properties: {

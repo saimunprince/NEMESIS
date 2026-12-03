@@ -370,7 +370,14 @@ const S = [
   [/"Initializing Link\.\.\."/g, '"Opening…"'],
   // version
   [/"3\.1\.25"/g, '"1.0.0"'],
+  // To-dos are always saved in English (owner), even when the user speaks Bangla.
+  [/To-do text \(add\), or a keyword to find one\./g, 'To-do text for add — always write it in English (translate if the user spoke Bangla or another language); or a keyword to find one.'],
+  [/"ids" or "texts" to complete\/delete many\.(?! Always write)/g, '"ids" or "texts" to complete/delete many. Always write the text of a to-do in English (translate if the user spoke Bangla or another language).'],
+  [/To-dos to add in bulk: \[\{text\}\]\.(?! Text in English)/g, 'To-dos to add in bulk: [{text}]. Text in English.'],
 ];
+// Exported for tests (tests/node/patch-bundle-todo-english.test.js).
+module.exports = { S };
+if (require.main !== module) return;
 
 function applyStrings(s, counts) {
   S.forEach(([re, rep], i) => {

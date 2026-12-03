@@ -261,3 +261,108 @@ button:is(.bg-white, .bg-j-cyan, .bg-j-cyan\/90):is(.text-black, .text-black\/90
 .absolute.top-0.left-0.w-full.h-\[1px\].via-emerald-400\/50, .absolute.-top-10.left-1\/4.bg-emerald-400\/10,
 [data-jv-win] > .absolute.inset-x-10.top-0.h-px,
 .absolute.w-3.h-3.border-t.border-l.border-\[\#FF3B30\], .absolute.w-3.h-3.border-b.border-r.border-\[\#FF3B30\] { display: none !important; }
+
+/* L. Round 8: the screens not checked by eye before, chat answers, Bangla. */
+
+/* L1. One border per element, inside windows and cards: a chip, tag, key or segment that sits in a
+   bordered box is a soft fill, not a second box; the chosen segment shows by its fill alone. */
+[data-jv-win] :is(.inline-flex.p-1.rounded-xl.border, .flex.gap-1.rounded-xl.border) > button,
+[data-tour="right-panel"] .flex.gap-1.rounded-xl.border > button { border-color: transparent !important; box-shadow: none !important; }
+[data-jv-win="characters"] button.rounded-2xl.border span.rounded-md.font-mono,
+[data-jv-win="characters"] button.rounded-2xl.border span.rounded-full.font-mono { border-color: transparent !important; background-color: rgba(255, 255, 255, .06) !important; }
+[data-jv-win="characters"] button.rounded-2xl.border span.rounded-full.font-mono { background-color: rgb(var(--j-cyan-rgb, 0 229 255) / .12) !important; }
+[data-jv-win="characters"] .rounded-xl.border.p-3\.5 button.border { border-color: transparent !important; background-color: rgba(255, 255, 255, .05); }
+[data-jv-win="characters"] .rounded-xl.border.p-3\.5 button.border:hover { background-color: rgba(255, 255, 255, .09); }
+[data-jv-win] section.border .rounded-full.border { border-color: transparent !important; background-color: rgba(255, 255, 255, .05); }
+kbd { border-color: transparent !important; background-color: rgba(255, 255, 255, .09) !important; box-shadow: none !important; border-radius: 5px; }
+.pmt-track .pmt-tab.is-active, .gp-seg button.is-on { box-shadow: none !important; }
+/* Our own cards: buttons and fields inside them are fills; the chosen button is solid. */
+.jv-pm-card button, #jv-account-card button, #jv-account-card input { border-color: transparent !important; }
+#jv-todo i { border: 0; width: 6px; height: 6px; background: rgb(var(--j-cyan-rgb, 0 229 255) / .7); }
+
+/* L2. Profile menu: the account card lines up with the other cards and uses their heading. */
+.jv-pm #jv-account-card { margin: 12px 0 0 !important; padding: 12px !important; border-radius: 12px !important; border: 1px solid rgba(255, 255, 255, .07) !important;
+  background: rgba(255, 255, 255, .025) !important; }
+.jv-pm #jv-account-card h4 { margin: 0 0 4px !important; font: 600 12px/1.4 Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; letter-spacing: .08em !important;
+  text-transform: uppercase; color: rgba(255, 255, 255, .7) !important; }
+.jv-pm #jv-account-card button:not(.jv-main) { background: rgba(255, 255, 255, .07) !important; }
+.jv-pm #jv-account-card button:not(.jv-main):hover:not(:disabled) { background: rgb(var(--j-cyan-rgb, 0 229 255) / .12) !important; }
+.jv-pm #jv-account-card .jv-note:empty { min-height: 0; margin: 0; }
+
+/* L3. Character editor: the personality box no longer runs under the next label (its column
+   grows and scrolls instead of squeezing the box). */
+[data-jv-win="characters"] .flex-1.flex.flex-col.min-h-\[220px\]:has(> textarea) { flex: 0 0 auto; }
+
+/* L4. Help window: the same window style; no strip along its top edge. */
+[data-jv-win="help"] > .absolute.top-0.inset-x-0.h-\[2px\], [data-jv-win="help"] > .pointer-events-none.absolute.inset-x-0.top-0.h-28 { display: none !important; }
+
+/* L5. Face Lock (set-up and lock screen): rounded panels and buttons with one soft edge; no corner
+   marks, side bars or ruler ticks. The camera dial in the middle stays (it shows the scan). */
+.fl-ruler, .fl-tile::before, .fl-tile::after, .fl-btn::before, .fl-btn::after { display: none !important; }
+.fl-tile { border: 1px solid rgb(var(--fl-a) / .18) !important; border-radius: 14px; background: linear-gradient(180deg, rgb(var(--fl-a) / .06), rgb(var(--fl-a) / .02)) !important;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.fl-btn { border: 1px solid rgb(var(--fl-a) / .4) !important; border-radius: 999px; padding: .8em 1.6em .74em !important; }
+.fl-btn:hover { border-color: rgb(var(--fl-hot) / .7) !important; }
+.fl-btn:focus-visible { outline: none !important; box-shadow: 0 0 0 1px rgb(var(--fl-a) / .6), 0 0 18px -4px rgb(var(--fl-a) / .7); }
+.fl-btn.is-quiet { border-color: rgb(var(--fl-a) / .2) !important; }
+.fl-keys button { clip-path: none !important; border: 0 !important; border-radius: 12px; }
+.fl-light, .fl-pips i, .fl-cells span.is-filled::after { border-radius: 50%; }
+
+/* L6. Choose her look: no lines beside the small heading. */
+.hb-kicker::before, .hb-kicker::after { display: none !important; }
+
+/* L7. Chat answers (markdown). Inside a bubble that already has its border, code and tables are
+   filled wells; the bubble's border is the only one. */
+.markdown-container pre { position: relative; margin: 12px 0; white-space: pre; }
+.markdown-container pre > div.font-mono { margin: 0 !important; padding: 14px 16px !important; border: 0 !important; border-radius: 12px !important; background: rgba(0, 6, 10, .62) !important;
+  font: 13.5px/1.6 "JetBrains Mono", Consolas, monospace !important; letter-spacing: 0; color: #e6f2f8; overflow-x: auto; scrollbar-width: auto; }
+.markdown-container pre > div.font-mono::-webkit-scrollbar { display: block !important; height: 6px; }
+.markdown-container pre > div.font-mono::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(148, 190, 210, .25); }
+.jv-copy { position: absolute; top: 8px; right: 8px; padding: 4px 10px; border: 0; border-radius: 999px; background: rgba(20, 30, 38, .92); color: rgba(255, 255, 255, .72);
+  font: 600 11.5px/1.3 Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; letter-spacing: 0; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity .15s, background-color .15s, color .15s; }
+.markdown-container pre:hover .jv-copy, .jv-copy:focus-visible, .jv-copy.done { opacity: 1; }
+.jv-copy:hover { background: rgb(var(--j-cyan-rgb, 0 229 255) / .2); color: #fff; }
+.jv-copy.done { background: rgba(16, 60, 44, .95); color: #6ee7b7; }
+.jv-copy:focus-visible { outline: none !important; box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .5), 0 0 14px -4px rgb(var(--j-cyan-rgb, 0 229 255) / .6); }
+/* Inline code: react-markdown draws it with the block style; here it sits inside the line. */
+.markdown-container div.font-mono.rounded-xl:not(pre > *) { display: inline; margin: 0 1px !important; padding: 1px 6px !important; border: 0 !important; border-radius: 6px !important;
+  background: rgb(var(--j-cyan-rgb, 0 229 255) / .1) !important; font: .88em/1.5 "JetBrains Mono", Consolas, monospace !important; color: #dff7fd; white-space: break-spaces; overflow: visible;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Links: the site after the words; the whole address on hover (title). */
+.markdown-container a[data-jv-domain]::after { content: attr(data-jv-domain); display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, .07);
+  font: 500 11px/1.6 Inter, "Segoe UI", system-ui, sans-serif; color: rgba(255, 255, 255, .58); text-decoration: none; vertical-align: 1px; }
+.markdown-container a:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 2px rgb(var(--j-cyan-rgb, 0 229 255) / .5); }
+/* Lists: clear markers and steady spacing. */
+.markdown-container :is(ul, ol) { padding-left: 1.35em; }
+.markdown-container li::marker { color: rgb(var(--j-cyan-rgb, 0 229 255) / .8); }
+.markdown-container li > :is(ul, ol) { margin-top: .4em; margin-bottom: 0; }
+/* Tables: one rounded well that scrolls sideways; cells keep whole words. */
+.markdown-container div.overflow-x-auto.rounded-xl:has(> table) { margin: 12px 0; border: 0 !important; border-radius: 12px !important; background: rgba(0, 6, 10, .45); }
+/* Sideways scrollbars in answers: thin and dark (the webkit style; a standard scrollbar-width would bring back the light system bar). */
+.markdown-container :is(pre > div.font-mono, div.overflow-x-auto)::-webkit-scrollbar { display: block !important; height: 6px; background: transparent; }
+.markdown-container :is(pre > div.font-mono, div.overflow-x-auto)::-webkit-scrollbar-button { display: none; }
+.markdown-container :is(pre > div.font-mono, div.overflow-x-auto)::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(148, 190, 210, .25); }
+.markdown-container table { width: max-content !important; min-width: 100%; font-size: 14px !important; }
+.markdown-container :is(th, td) { padding: 8px 14px !important; vertical-align: top; overflow-wrap: normal; word-break: normal; max-width: 22em; }
+.markdown-container th { border-bottom: 1px solid rgba(255, 255, 255, .1) !important; font-size: 12.5px; font-weight: 600 !important; color: rgba(255, 255, 255, .75) !important; white-space: nowrap; }
+.markdown-container td { border-bottom: 1px solid rgba(255, 255, 255, .05) !important; }
+.markdown-container tr:last-child td { border-bottom: 0 !important; }
+.markdown-container thead { background: transparent !important; }
+/* Quotes: a soft rounded fill, no bar along the side. */
+.markdown-container blockquote { margin: 12px 0 !important; padding: 10px 14px !important; border: 0 !important; border-radius: 12px !important; background: rgba(255, 255, 255, .045) !important;
+  font-style: normal !important; color: rgba(255, 255, 255, .74) !important; }
+/* Headings: sized for a chat bubble; no rule under them. */
+.markdown-container h1 { font-size: 1.25rem !important; line-height: 1.6rem !important; }
+.markdown-container h2 { font-size: 1.12rem !important; line-height: 1.5rem !important; border-bottom: 0 !important; padding-bottom: 0 !important; }
+.markdown-container h3 { font-size: 1rem !important; line-height: 1.4rem !important; color: rgba(255, 255, 255, .92) !important; }
+.markdown-container :is(h1, h2, h3) { margin-top: 1.2rem !important; margin-bottom: .6rem !important; letter-spacing: 0 !important; }
+.markdown-container :is(h1, h2, h3):first-child { margin-top: 0 !important; }
+/* Bangla in answers: Nirmala UI and normal letter spacing everywhere, tables and lists included. */
+.markdown-container.jv-bn :is(li, td, th, h1, h2, h3, blockquote) { font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; letter-spacing: normal; }
+.markdown-container.jv-bn :is(td, th) { line-height: 1.6; }
+
+/* M. Bangla interface (Settings → Language: Bangla): our labels drop the spaced-out capitals. */
+.jv-lang-bn :is(#jv-todo h4, #jv-brief h4, #jv-recent h4, #jv-act, #jv-task-chip b, .jv-node-sub, #jv-brief .jv-news-ask, .jv-pm-card > h4:first-child, #jv-account-card h4, #jv-lang-card h4) {
+  font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; letter-spacing: normal !important; text-transform: none !important; }
+.jv-lang-bn :is(#jv-act, #jv-task-chip b) { font-size: 11.5px; }
+.jv-lang-bn .jv-node-sub { font-size: 10.5px; }
