@@ -34,8 +34,13 @@ The first HUD shows the guided tour: click Skip in a step before typing.
 
 After `pnpm install`, Electron's installer may leave `node_modules/.pnpm/electron@34.5.8/node_modules/electron/dist` with only `locales/`. Extract the cached `electron-v34.5.8-win32-x64.zip` there and write `electron.exe` (no newline) into `path.txt`.
 
+## Linux
+
+Runs from the source tree on Ubuntu 26.04 (Wayland): see README "Linux" and the changelog entry of 3 December 2026. The profile folder is `~/.config/jarvis` (`AXE_PROFILE` works the same). Electron's binary arrives through `pnpm install` on Linux; the manual extract step above is for Windows.
+
 ## Open
 
+- Linux: mouse / keyboard control through the remote-desktop portal (Wayland), a Linux installer (AppImage or deb: `tools/prepare-dist.js` and `electron-builder.yml` are Windows only), and the features listed as "Not on Linux yet" in the changelog.
 - Real domain and update feed (placeholder `jarvis.local`; auto-update is stubbed).
 - Code signing certificate (the installer is unsigned).
 - Hands-on checks that need a person at the PC: microphone conversation, floating character, gesture control, Face Lock enrolment.

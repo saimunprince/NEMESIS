@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (3 December 2026): Linux
+
+### New
+- **Jarvis runs on Linux** (tested on Ubuntu 26.04, GNOME on Wayland): `pnpm install`, `pnpm engines:setup`, `pnpm start`. `pnpm linux:desktop` adds a launcher entry with the name and icon.
+- The Python runtimes build on Linux: `pywin32` is installed on Windows only, the bundled-Python link points at the prefix (`python-runtime/python/bin`), the computer runtime skips the Windows-only packages, and the wake runtime no longer needs PyAudio.
+- The brain uses **Bash** on Linux and macOS (PowerShell on Windows, as before). The prompts and the PC facts name the right OS and shell (`jarvis_voice/hostos.py`).
+- **Screenshots through the desktop portal** (Classic screenshot tool, Awareness, the computer sidecar), so they work on Wayland without a "share your screen" dialog.
+- **Open app** by launcher name from `.desktop` entries, with the Windows names people say ("notepad", "file explorer", "cmd") mapped; **window list / focused window** and the Awareness focus watcher through the accessibility service.
+- **Media control** through `playerctl`; **Start at sign-in** through an XDG autostart entry; the wake word reads the microphone through `pw-record` / `parecord` / `arecord` when PyAudio is missing.
+- No system title bar on Linux (window buttons are drawn over the page, as on Windows); PNG window icon.
+
+### Security
+- Linux rules in both command policies (`jarvis_voice/safety.py`, `electron/services/command-policy.js`): `rm -rf /`, `~` and whole system folders; `sudo` / `env` / `nohup` in front of a command; `mkfs`, `dd of=/dev/…`, partition tools; `crontab`, `systemctl enable`, `at`; new accounts and `sudo` group changes; turning off the firewall or AppArmor; `/etc/shadow`, the GNOME keyring, `secret-tool`; recursive `chmod` / `chown` on system folders; writes to shell profiles, `~/.config/autostart` and user systemd units. Power-off, package removal, network-off and emptying the trash are recognised for the optional approval.
+- The file tools refuse writes into Linux system folders and reads of the keyring and `/etc/shadow`; background tasks refuse system folders and `~/.config` as a workspace; `kill-process` protects the desktop session (gnome-shell, PipeWire, D-Bus, NetworkManager and the rest).
+- Stopping an engine on Linux now ends its child processes too (the process table is walked; process groups were never set up, so only the top process used to die).
+
+### Fixed
+- Path handling that assumed backslashes: the untrusted-content gate treated every file write as outside the data folders on Linux; `file:////home/…` research sources were refused.
+
+### Not on Linux yet
+- Mouse and keyboard control reach XWayland windows only on a Wayland session (it needs the remote-desktop portal). Face Lock, the push-to-talk shortcut, the wallpaper mode, the computer-control HUD, reminders while the app is closed, the New lane's own screen hands and a Linux installer are not there.
+
 ## Unreleased (work of 2 December 2026, committed on branch bangla-english-and-fixes)
 
 ### New

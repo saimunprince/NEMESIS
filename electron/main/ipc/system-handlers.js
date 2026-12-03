@@ -69,7 +69,13 @@ function buildFsPolicy(app, paths) {
       paths.getVaultPath(),
     ] : [],
     // The app's keys and settings, and every other app's data (browser cookies / passwords).
-    denyRoots: [userDir('userData'), userDir('appData'), path.join(home, 'AppData'), path.join(home, 'Library')],
+    denyRoots: [
+      userDir('userData'), userDir('appData'), path.join(home, 'AppData'), path.join(home, 'Library'),
+      // Linux: other apps' data and the desktop's password stores (appData above is ~/.config).
+      ...(process.platform === 'linux'
+        ? ['.local/share/keyrings', '.local/share/kwalletd', '.mozilla', '.var', 'snap', '.gnupg', '.pki', '.cache'].map((name) => path.join(home, name))
+        : []),
+    ],
     // Folders the user imported in Your World (opened with system-open). Read-only, never write roots.
     extraReadRoots: () => {
       try {
@@ -112,9 +118,8 @@ function registerSystemHandlers() {
       return true;
     }
 
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch (_error) {
+    // Not a process-group leader: kill the shell and whatever it started (process-tree.js).
+    if (!require('../../services/process-tree').killTreePosix(child.pid)) {
       try {
         child.kill('SIGKILL');
       } catch (_innerError) {

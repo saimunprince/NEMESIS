@@ -98,8 +98,12 @@ try {
 }
 app.setAppUserModelId(APP_ID);
 // The Jarvis logo on every window, the taskbar and Alt+Tab (written by tools/make-logo.py).
-const APP_ICON = path.join(__dirname, '..', 'dist', 'icon.ico');
+// Linux and macOS cannot read .ico, so they get the same picture as a PNG.
+const APP_ICON = path.join(__dirname, '..', 'dist', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 app.setName(APP_NAME);
+// Linux: ties the windows to jarvis.desktop (tools/install-linux-desktop.js), so the dock and
+// Alt+Tab show the Jarvis name and icon instead of a generic one.
+if (process.platform === 'linux') { try { app.setDesktopName('jarvis.desktop'); } catch { /* older Electron */ } }
 
 // Must precede app.ready.
 protocol.registerSchemesAsPrivileged([

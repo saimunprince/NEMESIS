@@ -35,6 +35,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import platform
 import re
 import tempfile
 import time
@@ -43,6 +44,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
+from jarvis_voice import hostos
 from jarvis_voice import life as life_module
 from jarvis_voice import skill_perms
 from jarvis_voice.floor import FloorLimits
@@ -245,7 +247,7 @@ class AgentLimits:
     # App ke andar chalne wale tool ka intezar (second).
     tool_timeout_secs: float = 90.0
     # SDK ke apne tools jo dimagh ko milte hain.
-    tools: list[str] = field(default_factory=lambda: ["PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"])
+    tools: list[str] = field(default_factory=lambda: [hostos.SHELL_TOOL, "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"])
 
 
 @dataclass
@@ -637,6 +639,8 @@ def _file_settings() -> Settings:
             if key not in known:
                 raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] mein '{key}' koi setting nahi hai")
             setattr(section, key, value)
+    # settings.toml names the Windows shell tool; off Windows the CLI has Bash instead (hostos.py).
+    settings.agent_limits.tools = hostos.shell_tools(settings.agent_limits.tools)
     if settings.voice.script not in _SCRIPT_RULES:
         raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — bengali ya roman likho")
     return settings
@@ -1254,12 +1258,19 @@ def confined_memory_dir(raw: Any) -> str:
 def pc_facts(settings: Settings) -> str:
     home = agent_workspace()
     folders = {name: _known_folder(folder_id, os.path.join(home, name)) for name, folder_id in _KNOWN_FOLDERS.items()}
-    account = os.environ.get("USERNAME") or os.path.basename(home)
+    account = os.environ.get("USERNAME") or os.environ.get("USER") or os.path.basename(home)
+    if hostos.IS_WINDOWS:
+        system = f"- Computer name {os.environ.get('COMPUTERNAME', 'unknown')}; commands run in Windows PowerShell."
+    else:
+        system = (
+            f"- Computer name {platform.node() or 'unknown'}; this PC runs {hostos.os_label()} and commands run in Bash. "
+            "Windows commands, PowerShell and .exe names do not exist here."
+        )
     lines = [
         f"- When this conversation opened it was {time.strftime('%A, %d %B %Y, %I:%M %p')} on this PC (run a command when you need the exact time).",
-        f'- Windows account "{account}"; home folder {home} — this is your working folder, so relative paths start there.',
+        f'- {"Windows account" if hostos.IS_WINDOWS else "User account"} "{account}"; home folder {home} — this is your working folder, so relative paths start there.',
         "- " + "; ".join(f"{name}: {path}" for name, path in folders.items()) + ".",
-        f"- Computer name {os.environ.get('COMPUTERNAME', 'unknown')}; commands run in Windows PowerShell.",
+        system,
     ]
     if settings.agent.user_name:
         lines.insert(0, f"- The person you are talking with is {settings.agent.user_name}.")
@@ -1470,7 +1481,7 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
         .replace("{{PC_FACTS}}", pc_facts(settings))
         .strip()
     )
-    work = re.sub(r"\n{3,}", "\n\n", work)
+    work = hostos.localize(re.sub(r"\n{3,}", "\n\n", work))
     parts = [system_prompt(settings), work]
     # W7: a short, true list of what this session can do (built only from the settings).
     from jarvis_voice import capabilities
@@ -1563,7 +1574,7 @@ def work_system_prompt(settings: Settings) -> str:
         .replace("{{PC_FACTS}}", pc_facts(settings))
         .strip()
     )
-    return re.sub(r"\n{3,}", "\n\n", text) + "\n\n" + UNTRUSTED_CONTENT_RULE
+    return hostos.localize(re.sub(r"\n{3,}", "\n\n", text)) + "\n\n" + UNTRUSTED_CONTENT_RULE
 
 
 # Security review E-06: the work brain has PowerShell and reads web pages, files and the

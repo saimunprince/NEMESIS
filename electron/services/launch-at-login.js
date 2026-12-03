@@ -56,7 +56,7 @@ class LaunchAtLogin {
    *   log?: { warn: Function, log: Function },
    * }} opts
    */
-  constructor({ app, userDataDir, isPackaged, platform = process.platform, execPath = process.execPath, log = console }) {
+  constructor({ app, userDataDir, isPackaged, platform = process.platform, execPath = process.execPath, log = console, autostartDir, env = process.env }) {
     this.app = app;
     this.isPackaged = Boolean(isPackaged);
     this.platform = platform;
@@ -65,10 +65,24 @@ class LaunchAtLogin {
     // Sirf dev ki naqal ke liye (packaged mein Windows ki halat hi sach hai).
     this.devFile = path.join(userDataDir, 'launch-at-login.dev.json');
     this.ipcRegistered = false;
+    // Linux: the desktop starts every .desktop file in ~/.config/autostart at sign-in (XDG autostart).
+    // Electron's setLoginItemSettings does nothing there, so the file is written here.
+    this.autostartFile = path.join(autostartDir || path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart'), 'jarvis.desktop');
+    // An AppImage runs from a temporary mount: the file to start at sign-in is the AppImage itself.
+    this.linuxTarget = env.APPIMAGE || execPath;
   }
 
   supported() {
-    return this.platform === 'win32';
+    return this.platform === 'win32' || this.platform === 'linux';
+  }
+
+  /** The autostart entry for Linux. The path is quoted the way the Desktop Entry spec asks. */
+  autostartEntry() {
+    const quoted = `"${String(this.linuxTarget).replace(/(["\\`$])/g, '\\$1')}"`;
+    return [
+      '[Desktop Entry]', 'Type=Application', 'Name=Jarvis', 'Comment=Jarvis desktop assistant',
+      `Exec=${quoted} ${QUIET_LAUNCH_ARG}`, 'Icon=jarvis', 'Terminal=false', 'X-GNOME-Autostart-enabled=true', '',
+    ].join('\n');
   }
 
   /** Run value ki shakl — set aur get dono mein BILKUL yehi, warna Electron milan nahi kar pata. */
@@ -105,6 +119,21 @@ class LaunchAtLogin {
       this.log.log(`[Startup] (dev) Start with Windows ${on ? 'ON' : 'OFF'} — registry ko haath nahi lagaya.`);
       return { ok: true, state: this.getState() };
     }
+    if (this.platform === 'linux') {
+      try {
+        if (on) {
+          fs.mkdirSync(path.dirname(this.autostartFile), { recursive: true });
+          fs.writeFileSync(this.autostartFile, this.autostartEntry(), 'utf8');
+        } else {
+          fs.rmSync(this.autostartFile, { force: true });
+        }
+      } catch (err) {
+        this.log.warn('[Startup] autostart entry not written:', err && err.message);
+        return { ok: false, code: 'system', state: this.getState() };
+      }
+      this.log.log(`[Startup] Start at sign-in ${on ? 'ON' : 'OFF'} (${this.autostartFile}).`);
+      return { ok: true, state: this.getState() };
+    }
     try {
       // ON: `enabled` (default true) Task Manager wala "band" bhi hata deta hai —
       // user ne yahan khud ON dabaya hai. OFF: Run value aur us ka "approved" dono mitte hain.
@@ -131,6 +160,15 @@ class LaunchAtLogin {
   }
 
   _readSystem() {
+    if (this.platform === 'linux') {
+      // "Registered" = our file is there; "will launch" = the desktop's own off switch is not set
+      // (GNOME Tweaks and similar write Hidden=true or X-GNOME-Autostart-enabled=false).
+      let text;
+      try { text = fs.readFileSync(this.autostartFile, 'utf8'); }
+      catch (err) { return err && err.code === 'ENOENT' ? { registered: false, willLaunch: false } : null; }
+      const off = /^\s*Hidden\s*=\s*true\s*$/mi.test(text) || /^\s*X-GNOME-Autostart-enabled\s*=\s*false\s*$/mi.test(text);
+      return { registered: true, willLaunch: !off };
+    }
     try {
       const s = this.app.getLoginItemSettings(this.itemOptions());
       return { registered: s.openAtLogin === true, willLaunch: s.executableWillLaunchAtLogin === true };

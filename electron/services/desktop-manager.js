@@ -17,7 +17,8 @@ const { ipcMain, nativeImage, desktopCapturer, screen, shell } = require('electr
 const { exec, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { isMac, macOpenApplication, macGetActiveWindow, macListWindows } = require('./platform-utils');
+const { isMac, isLinux, macOpenApplication, macGetActiveWindow, macListWindows } = require('./platform-utils');
+const linuxDesktop = require('./linux-desktop');
 // Mouse / scroll arguments are type- and range-checked before robotjs sees them (docs/IPC_CHANNELS.md).
 const { desktop: checkDesktop } = require('../main/ipc/channel-checks');
 
@@ -257,8 +258,19 @@ function registerDesktopHandlers() {
         try {
             let rawBuffer = null;
 
+            // ── Linux: the desktop portal. X11 grabs (screenshot-desktop) show only XWayland windows
+            // on a Wayland session, and desktopCapturer opens a "share your screen" dialog each time.
+            if (isLinux) {
+                try {
+                    rawBuffer = await linuxDesktop.screenshotPng();
+                    console.log('[DesktopManager] Screenshot captured via the desktop portal');
+                } catch (portalErr) {
+                    console.warn('[DesktopManager] portal screenshot failed, trying the other methods:', portalErr.message);
+                }
+            }
+
             // ── METHOD 1: screenshot-desktop (preferred — full screen, multi-monitor) ──
-            try {
+            if (!rawBuffer) try {
                 const screenshotFn = getScreenshot();
                 const options = { format: 'png' };
 
@@ -510,6 +522,18 @@ function registerDesktopHandlers() {
                 };
             }
 
+            // Linux: the focused window from the accessibility service.
+            if (isLinux) {
+                const active = linuxDesktop.pickActive(await linuxDesktop.listWindows());
+                if (!active) return { success: false, error: 'No focused window was found.' };
+                const windowInfo = { title: active.title, processName: active.processName, pid: active.pid, x: active.x, y: active.y, width: active.width, height: active.height };
+                return {
+                    success: true,
+                    result: `Active window: "${windowInfo.title}" (${windowInfo.processName}) — Position: (${windowInfo.x}, ${windowInfo.y}), Size: ${windowInfo.width}x${windowInfo.height}`,
+                    data: windowInfo
+                };
+            }
+
             // PowerShell command to get active window info
             const psCommand = `
         Add-Type @"
@@ -581,6 +605,17 @@ function registerDesktopHandlers() {
                 };
             }
 
+            // Linux: the accessibility service lists every app's windows (Wayland and X11).
+            if (isLinux) {
+                const windowList = (await linuxDesktop.listWindows()).filter((w) => w.title);
+                const summary = windowList.map((w, i) => `${i + 1}. [${w.processName}] ${w.title}`).join('\n');
+                return {
+                    success: true,
+                    result: `Found ${windowList.length} open windows:\n${summary}`,
+                    data: windowList.map((w) => ({ title: w.title, processName: w.processName, pid: w.pid }))
+                };
+            }
+
             const psCommand = `Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, Id, MainWindowTitle | ConvertTo-Json -Compress`;
 
             const output = await execPromise(`powershell -NoProfile -Command "${psCommand}"`, { timeout: 10000 });
@@ -619,7 +654,7 @@ function registerDesktopHandlers() {
     ipcMain.handle('desktop-open-application', async (event, payload) => {
         const appName = payload && typeof payload.appName === 'string' ? payload.appName : '';
         // Fixed Windows map entries (e.g. "snip & sketch") never reach a shell, so they skip the check.
-        const knownWin = !isMac && Object.prototype.hasOwnProperty.call(WIN_APP_MAP, appName.toLowerCase().trim());
+        const knownWin = !isMac && !isLinux && Object.prototype.hasOwnProperty.call(WIN_APP_MAP, appName.toLowerCase().trim());
         const bad = knownWin ? null : checkAppName(appName);
         if (bad) return { success: false, error: bad };
         try {
@@ -629,6 +664,13 @@ function registerDesktopHandlers() {
                 await macOpenApplication(appName);
                 await sleep(1000);
                 return { success: true, result: `Application "${appName}" launched successfully` };
+            }
+            // Linux: an installed app by its launcher name (.desktop entry), started without a shell.
+            if (isLinux) {
+                const opened = await linuxDesktop.openApplication(appName);
+                if (opened.error) return { success: false, error: opened.error.startsWith('Could not find') ? opened.error : `Could not open "${appName}": ${opened.error}` };
+                await sleep(1000);
+                return { success: true, result: `Application "${opened.name}" launched successfully` };
             }
             const target = await resolveWindowsLaunch(appName);
             if (!target) return { success: false, error: `Could not find an application called "${appName}" on this PC.` };

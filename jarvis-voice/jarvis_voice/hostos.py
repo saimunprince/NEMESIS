@@ -1,0 +1,74 @@
+"""Which operating system the engine runs on, and what changes with it.
+
+The engine was written for Windows: the brain's shell tool is PowerShell and the prompts talk
+about a Windows PC. On Linux and macOS the Claude Code CLI has no PowerShell tool, only Bash,
+so the tool name and the wording the model reads follow the OS here, in one place.
+"""
+from __future__ import annotations
+
+import os
+import platform
+import sys
+from typing import Iterable
+
+IS_WINDOWS = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+
+WINDOWS_SHELL = "PowerShell"
+POSIX_SHELL = "Bash"
+SHELL_TOOL = WINDOWS_SHELL if IS_WINDOWS else POSIX_SHELL
+
+
+def os_label() -> str:
+    """"Windows", "Linux (Ubuntu 26.04)" or "macOS": for the facts the model is told about this PC."""
+    if IS_WINDOWS:
+        return "Windows"
+    if IS_MAC:
+        return "macOS"
+    try:
+        info = platform.freedesktop_os_release()
+        name = info.get("PRETTY_NAME") or info.get("NAME") or ""
+    except (OSError, AttributeError):
+        name = ""
+    return f"Linux ({name})" if name else "Linux"
+
+
+def shell_tools(names: Iterable[str], windows: bool | None = None) -> list[str]:
+    """The same tool list with the shell tool this OS has (settings.toml names PowerShell).
+    Order kept; a list that names both shells ends up with one."""
+    win = IS_WINDOWS if windows is None else windows
+    mine, other = (WINDOWS_SHELL, POSIX_SHELL) if win else (POSIX_SHELL, WINDOWS_SHELL)
+    out: list[str] = []
+    for name in names:
+        name = mine if name == other else name
+        if name not in out:
+            out.append(name)
+    return out
+
+
+# Prompt wording. Each pair is (the Windows text in the prompt files, the text elsewhere).
+_OPEN_LINUX = "`xdg-open`, or the app's own command"
+_OPEN_MAC = "`open`"
+_REWRITES_POSIX = (
+    ("this person's Windows PC", "this person's {os} PC"),
+    (
+        "- **PowerShell** runs any command on this PC: open apps, folders and websites (`Start-Process`),",
+        "- **Bash** runs any command on this PC: open apps, folders and websites ({open}),",
+    ),
+    ("so PowerShell does whatever a command can do", "so Bash does whatever a command can do"),
+    ("through the taskbar, Alt+Tab or the Start menu", "through the dock, Alt+Tab or the app launcher"),
+    ("one simple PowerShell command", "one simple command"),
+)
+
+
+def localize(text: str, windows: bool | None = None, mac: bool | None = None) -> str:
+    """Prompt text for this OS. On Windows it is returned unchanged."""
+    win = IS_WINDOWS if windows is None else windows
+    if win or not text:
+        return text
+    on_mac = IS_MAC if mac is None else mac
+    values = {"os": "Mac" if on_mac else "Linux", "open": _OPEN_MAC if on_mac else _OPEN_LINUX}
+    for old, new in _REWRITES_POSIX:
+        text = text.replace(old, new.format(**values))
+    return text

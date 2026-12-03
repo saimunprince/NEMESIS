@@ -1,6 +1,6 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows. It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys; there are no accounts, plans or hosted services.
+A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys; there are no accounts, plans or hosted services.
 
 ## Run
 
@@ -11,6 +11,31 @@ pnpm start
 ```
 
 On first run the app walks you through name, character and memory. Add a Google Gemini key under Settings → AI Engine; OpenRouter and Anthropic keys are optional.
+
+## Linux
+
+Tested on Ubuntu 26.04 (GNOME on Wayland). The same three commands run it; `pnpm linux:desktop` adds Jarvis to the app launcher with its name and icon (`--remove` takes it away).
+
+```
+pnpm install
+pnpm engines:setup
+pnpm start
+pnpm linux:desktop      # optional
+```
+
+Needs: Node 22+, `uv`, and a desktop session. Optional system packages: `tesseract-ocr` (screen reading for computer control), `playerctl` (pause / next for music and video), `portaudio19-dev` (lets the wake word use PyAudio; without it the microphone is read through `pw-record` / `parecord` / `arecord`).
+
+What differs from Windows:
+
+| Area | On Linux |
+|---|---|
+| Brain's shell | Bash instead of PowerShell; the prompts and the safety rules follow (system folders, `sudo`, `mkfs`, `crontab`, autostart files, the keyring) |
+| Screenshots | through the desktop portal, so they work on Wayland |
+| Open app, window list, focused window | `.desktop` entries and the accessibility service |
+| Media keys | `playerctl` |
+| Start at sign-in | `~/.config/autostart/jarvis.desktop` (installed build; a dev run only remembers the switch) |
+| Mouse and keyboard control | X11 only: on a Wayland session clicks and typing reach XWayland windows, not native Wayland ones |
+| Not available | Face Lock, the push-to-talk global shortcut, the wallpaper mode, the on-screen HUD during computer control, reminders while Jarvis is closed, the brain's own screen hands in the New lane, the installer (`pnpm dist` builds the Windows one only) |
 
 ## Build the installer
 
@@ -24,6 +49,7 @@ pnpm dist               # release/Jarvis-Setup-<version>.exe
 |---|---|
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store |
+| `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py`, `x11_auth.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call, plus the hider for controls the product does not have |
 | `dist/` | renderer bundle (patched by `tools/patch-bundle.js`) |
 | `jarvis-voice/`, `jarvis-computer/`, `wake_word_bg.py` | Python engines |
@@ -31,7 +57,7 @@ pnpm dist               # release/Jarvis-Setup-<version>.exe
 
 ## Test
 
-`pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
+`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux). `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
 
 ## Product rules
 

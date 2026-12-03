@@ -303,7 +303,6 @@ class ReviewBypassTests(unittest.TestCase):
                 self.assertEqual(review_tool("Grep", tool_input).action, "deny")
         self.assertEqual(review_tool("Glob", {"pattern": "**/.env*", "path": r"C:\work"}).action, "deny")
         for path in (
-            r"C:\ai-agent\NEMESIS\.env::$DATA",
             r"C:\Users\me\AppData\Roaming\Jarvis AI\FACES~1\x.json",
             r"C:\Users\me\.claude\.credentials.json",
             r"C:\Users\me\.git-credentials",
@@ -315,7 +314,7 @@ class ReviewBypassTests(unittest.TestCase):
             r"C:\Users\me\AppData\Roaming\Mozilla\Firefox\Profiles\x\cookies.sqlite",
             r"C:\Users\me\AppData\Roaming\Jarvis\secret_key.json",
             r"C:\Users\me\AppData\Roaming\Jarvis\account.json",
-        ):
+        ) + ((r"C:\ai-agent\NEMESIS\.env::$DATA",) if safety.IS_WINDOWS else ()):  # NTFS data streams
             with self.subTest(path=path):
                 self.assertEqual(file_tool("Read", path), "deny", path)
                 self.assertEqual(review_tool("Grep", {"pattern": "x", "path": path}).action, "deny", path)

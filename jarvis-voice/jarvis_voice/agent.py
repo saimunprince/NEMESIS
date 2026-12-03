@@ -62,7 +62,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import app_memory, approval, brain_ladder, browser, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
-from jarvis_voice import logcid
+from jarvis_voice import hostos, logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -527,7 +527,7 @@ class AgentConfig:
     cwd: str
     effort: str = "low"
     thinking: dict[str, Any] | None = None
-    builtin_tools: list[str] = field(default_factory=lambda: ["PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"])
+    builtin_tools: list[str] = field(default_factory=lambda: [hostos.SHELL_TOOL, "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"])
     app_tools: list[AppTool] = field(default_factory=list)
     max_turns: int = 40
     # Baat-cheet ka ehsaas (floor.py): dimagh `<quiet:…>` likh kar chup reh sakta hai.
@@ -597,6 +597,11 @@ class AgentConfig:
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────
 
 
+# Windows: commands run in PowerShell whether or not Git Bash is installed. Elsewhere the CLI
+# has only Bash, so the switch is left out.
+_SHELL_ENV: dict[str, str] = {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"} if hostos.IS_WINDOWS else {}
+
+
 def base_env(home: str) -> dict[str, str]:
     """Har raaste par ek jaisa hissa.
 
@@ -605,6 +610,7 @@ def base_env(home: str) -> dict[str, str]:
     settings, na us ki yaad.
     """
     return {
+        **_SHELL_ENV,
         "CLAUDE_CONFIG_DIR": home,
         # Default band: auto memory sirf tab jab app yaadash ka folder de
         # (`memory_env` — ClaudeAgentBrain._options ise "0" kar deta hai).
@@ -612,8 +618,6 @@ def base_env(home: str) -> dict[str, str]:
         # Update ki jaanch, telemetry aur error report: Jarvis ke andar in ka koi kaam nahi.
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "DISABLE_AUTOUPDATER": "1",
-        # Windows par Git Bash ho ya na ho, hukm PowerShell mein chalein.
-        "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1",
         # Hamare apne tools thore hain: un ka naqsha shuru se saamne ho. (Default
         # mein SDK unhein "talash" ke peeche rakhta hai — har pehli call par ek
         # qadam zyada, aur awaaz mein wo qadam sunai deta hai.)
@@ -1517,7 +1521,7 @@ class AgentBrain:
             tool(
                 "undo_last_change",
                 "Undo your own most recent file change(s) on this PC: a file you wrote or edited goes back to its previous content, "
-                "a file you created is deleted, a file you deleted / moved / renamed with one simple PowerShell command comes back. "
+                "a file you created is deleted, a file you deleted / moved / renamed with one simple " + ("PowerShell " if hostos.IS_WINDOWS else "") + "command comes back. "
                 "Use it when they say \"undo that\" or \"put it back\". It refuses when the file was changed since; use force=true "
                 "only after they confirm. Your memory folder is not covered.",
                 {"type": "object", "properties": {

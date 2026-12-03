@@ -21,6 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from jarvis_voice import hostos
 from jarvis_voice import config, lean  # noqa: E402
 from jarvis_voice.config import AgentTool, HistoryTurn  # noqa: E402
 
@@ -361,7 +362,7 @@ class TestPipeline(ClearCache):
     def test_cloud_brain_keeps_everything(self) -> None:
         cfg = self._config("anthropic")
         self.assertIsNone(cfg.lean)
-        self.assertIn("PowerShell", cfg.builtin_tools)
+        self.assertIn(hostos.SHELL_TOOL, cfg.builtin_tools)
         self.assertTrue(cfg.tasks)
         self.assertEqual(len(cfg.app_tools), len(APP_TOOLS))
 

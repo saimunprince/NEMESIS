@@ -13,6 +13,7 @@ from jarvis_voice.safety import review_tool
 
 HOME = os.path.expanduser("~")
 CLAUDE = os.path.join(HOME, ".claude")
+WINDOWS = os.name == "nt"
 
 
 def shell(command: str, tool: str = "PowerShell") -> safety.Verdict:
@@ -48,10 +49,9 @@ class ClaudeFolderWriteDeniedTests(unittest.TestCase):
             ("Write", os.path.join(HOME, "Documents", "..", ".claude", "settings.json")),
             ("Write", HOME.upper() + "\\.CLAUDE\\SETTINGS.JSON"),
             ("Write", HOME.replace("\\", "/") + "/.claude/settings.json"),
-            ("Write", "\\\\?\\" + os.path.join(CLAUDE, "settings.json")),
             ("Write", os.path.join(CLAUDE, "settings.json") + "::$DATA"),
             ("Write", os.path.join(HOME, "CLAUDE~1", "settings.json")),  # 8.3 name
-        ):
+        ) + ((("Write", "\\\\?\\" + os.path.join(CLAUDE, "settings.json")),) if WINDOWS else ()):  # \\?\ is a Windows path form
             with self.subTest(tool=tool, path=path):
                 self.assertDenied(file_tool(tool, path), path)
 
@@ -79,11 +79,12 @@ class ClaudeFolderWriteDeniedTests(unittest.TestCase):
             "Set-Content ('" + HOME + "\\.cl'+'aude\\settings.json') x",
             "Set-Content " + os.path.join(HOME, "Documents", "..", ".claude", "settings.json") + " x",
             "Set-Content " + os.path.join(HOME, "CLAUDE~1", "settings.json") + " x",  # 8.3 name
-            "Set-Content \\\\?\\" + os.path.join(CLAUDE, "settings.json") + " x",
-            "Set-Content " + HOME.replace(HOME[:2], "\\\\localhost\\" + HOME[0] + "$", 1) + "\\.claude\\settings.json x",
             "$p = '" + CLAUDE + "'; Set-Content \"$p\\settings.json\" x",
             "Se`t-Content $HOME\\.claude\\settings.json x",
-        ):
+        ) + ((  # \\?\ and the \\localhost\C$ share are Windows path forms
+            "Set-Content \\\\?\\" + os.path.join(CLAUDE, "settings.json") + " x",
+            "Set-Content " + HOME.replace(HOME[:2], "\\\\localhost\\" + HOME[0] + "$", 1) + "\\.claude\\settings.json x",
+        ) if WINDOWS else ()):
             with self.subTest(command=command):
                 self.assertDenied(shell(command), command)
 

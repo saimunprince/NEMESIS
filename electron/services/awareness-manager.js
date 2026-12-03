@@ -346,6 +346,61 @@ class AwarenessManager {
     if (!this.running) return;
     if (isWindows) return this._startWindowsWatcher();
     if (isMac) return this._startMacWatcher();
+    if (process.platform === 'linux') return this._startLinuxWatcher();
+  }
+
+  /**
+   * Linux: one long-running helper on the system Python (jarvis-computer/linux_windows.py --watch)
+   * that reads the focused window from the accessibility service and writes a JSON line when it
+   * changes. It ends by itself when its stdin closes, so it cannot outlive the app.
+   */
+  _startLinuxWatcher() {
+    if (this._watcher) return;
+    let linux;
+    try { linux = require('./linux-desktop'); } catch { return; }
+    const script = linux.helperScript('linux_windows.py');
+    if (!script || !fs.existsSync(linux.SYSTEM_PYTHON)) return;
+    const env = { ...process.env };
+    for (const key of ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV', '__PYVENV_LAUNCHER__']) delete env[key];
+    let child;
+    try {
+      child = spawn(linux.SYSTEM_PYTHON, ['-I', script, '--watch', String(FOCUS_INTERVAL_MS / 1000)], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch (err) {
+      console.warn('[Awareness] focus watcher did not start:', err.message);
+      return;
+    }
+    this._watcher = child;
+    const startedAt = Date.now();
+    let buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg && msg.ok === false) console.warn('[Awareness] focus watcher:', msg.error);
+          else this._onFocus(msg);
+        } catch { /* half a line */ }
+      }
+    });
+    child.stdin.on('error', () => { /* helper gone */ });
+    child.on('error', () => { /* 'exit' handles it */ });
+    child.once('exit', () => {
+      if (this._watcher !== child) return;
+      this._watcher = null;
+      if (!this.running) return;
+      if (Date.now() - startedAt > 10 * 60 * 1000) this._watcherRestarts = 0;
+      if (this._watcherRestarts >= WATCHER_MAX_RESTARTS) {
+        console.warn('[Awareness] focus watcher keeps stopping; running without window names.');
+        this._focus = null;
+        return;
+      }
+      this._watcherRestarts += 1;
+      this._watcherTimer = setTimeout(() => this._startLinuxWatcher(), 5000 * this._watcherRestarts);
+    });
   }
 
   _startWindowsWatcher() {
@@ -502,6 +557,23 @@ class AwarenessManager {
     if (this._focus && this._focus.private) return { ok: false, error: 'private_window' };
     if (this._focus && this._focus.own) return { ok: false, error: 'jarvis_window' };
     if (this._locked) return { ok: false, error: 'locked' };
+    if (process.platform === 'linux') {
+      // Wayland: desktopCapturer opens a "share your screen" dialog on every call. The desktop
+      // portal takes the picture quietly (linux-desktop.js).
+      try {
+        const { nativeImage } = require('electron');
+        let image = nativeImage.createFromBuffer(await require('./linux-desktop').screenshotPng());
+        if (image.isEmpty()) return { ok: false, error: 'no_screen_source' };
+        const size = image.getSize();
+        const scale = Math.min(1, SCREENSHOT_MAX.width / size.width, SCREENSHOT_MAX.height / size.height);
+        if (scale < 1) image = image.resize({ width: Math.round(size.width * scale), height: Math.round(size.height * scale), quality: 'good' });
+        if (!this.running) return { ok: false, error: 'awareness_off' };
+        const jpeg = image.toJPEG(62);
+        return { ok: true, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, bytes: jpeg.length };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
     try {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: SCREENSHOT_MAX });

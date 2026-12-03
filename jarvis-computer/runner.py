@@ -116,8 +116,34 @@ def _make_dpi_aware() -> None:
 
 _make_dpi_aware()
 
+# Linux: pyautogui connects to the X display when imported; GNOME's XWayland cookie needs this first.
+try:
+    import x11_auth  # noqa: E402
+    x11_auth.patch()
+except Exception:
+    pass
+
 import pyautogui  # noqa: E402
 from PIL import Image  # noqa: E402
+
+
+def _linux_grab():
+    """Linux: the whole screen through the desktop portal (portal_screenshot.py). An X11 grab on
+    Wayland shows only XWayland windows on black, and the planner would click blind. If the portal
+    is not there (a bare X11 session), the X11 grab is the right one."""
+    import io
+
+    try:
+        import portal_screenshot
+
+        image = Image.open(io.BytesIO(portal_screenshot.grab()))
+        image.load()
+        return image.convert("RGB")
+    except Exception as err:  # no portal, PyGObject missing, refused
+        if os.environ.get("WAYLAND_DISPLAY"):
+            raise RuntimeError(f"The screen could not be read on this Wayland session: {err}") from err
+        return pyautogui.screenshot()
+
 
 pyautogui.FAILSAFE = True
 
@@ -673,7 +699,7 @@ class ComputerAgent:
         self._exec_ns: Dict[str, Any] = {"__builtins__": __builtins__, "pyautogui": pyautogui, "time": time}
         # E1: screen access goes through these two (tests swap in fakes).
         self._gui: Any = pyautogui
-        self._grab = pyautogui.screenshot
+        self._grab = _linux_grab if sys.platform.startswith("linux") else pyautogui.screenshot
         log.info(
             "Agent tayyar: screen %dx%d, planner=%s, grounding=%s",
             self.screen_w, self.screen_h, PLANNER_MODEL, GROUNDING_MODEL,

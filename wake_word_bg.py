@@ -329,6 +329,109 @@ def spot_samples(spotter, samples, chunk: int = 1600, keywords: str | None = Non
     return hits
 
 
+# ── Microphone ───────────────────────────────────────────────────────────────
+#
+# PyAudio is the first choice. On Linux it has no ready-made package: it must be compiled
+# against PortAudio's headers, which a stock desktop does not have. Every Linux desktop does
+# ship a recorder that writes raw samples to a pipe (PipeWire's pw-record, PulseAudio's
+# parecord, ALSA's arecord), so that is the fallback there: same 16 kHz mono 16-bit audio,
+# nothing to compile.
+
+def mic_recorder_command(rate: int, which=None) -> list | None:
+    """The command line of a recorder that writes raw 16-bit mono audio to stdout, or None."""
+    if not sys.platform.startswith("linux"):
+        return None
+    if which is None:
+        import shutil
+        which = shutil.which
+    if which("pw-record"):
+        return ["pw-record", "--rate", str(rate), "--channels", "1", "--format", "s16", "--raw", "-"]
+    if which("parecord"):
+        return ["parecord", "--raw", "--format=s16le", f"--rate={rate}", "--channels=1"]
+    if which("arecord"):
+        return ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(rate), "-c", "1"]
+    return None
+
+
+def have_pyaudio() -> bool:
+    try:
+        import pyaudio  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def mic_problem() -> str | None:
+    """Why no microphone can be opened here, or None when one can."""
+    if have_pyaudio() or mic_recorder_command(SAMPLE_RATE):
+        return None
+    if sys.platform.startswith("linux"):
+        return "no microphone reader: install PyAudio, or pw-record / parecord / arecord"
+    return "pyaudio is not available"
+
+
+class PipeMic:
+    """A microphone read through a recorder program's stdout. read(n) returns n samples."""
+
+    def __init__(self, command: list, rate: int):
+        import subprocess
+        self.rate = rate
+        self._proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+
+    def read(self, samples: int, exception_on_overflow: bool = False) -> bytes:
+        want = samples * 2
+        chunks = []
+        while want > 0:
+            data = self._proc.stdout.read(want)
+            if not data:
+                raise OSError("the recorder stopped (no microphone, or it is in use)")
+            chunks.append(data)
+            want -= len(data)
+        return b"".join(chunks)
+
+    def close(self) -> None:
+        try:
+            self._proc.terminate()
+            self._proc.wait(timeout=2)
+        except Exception:
+            try:
+                self._proc.kill()
+            except Exception:
+                pass
+
+
+class PyAudioMic:
+    def __init__(self, rate: int, chunk: int):
+        import pyaudio
+        self.rate = rate
+        self._audio = pyaudio.PyAudio()
+        try:
+            self._stream = self._audio.open(format=pyaudio.paInt16, channels=1, rate=rate, input=True, frames_per_buffer=chunk)
+        except OSError:
+            self._audio.terminate()
+            raise
+
+    def read(self, samples: int, exception_on_overflow: bool = False) -> bytes:
+        return self._stream.read(samples, exception_on_overflow=exception_on_overflow)
+
+    def close(self) -> None:
+        try:
+            self._stream.stop_stream()
+            self._stream.close()
+        finally:
+            self._audio.terminate()
+
+
+def open_mic(rate: int, chunk: int):
+    """A microphone with read(samples) and close(). Raises OSError when none can be opened."""
+    if have_pyaudio():
+        return PyAudioMic(rate, chunk)
+    command = mic_recorder_command(rate)
+    if not command:
+        raise OSError(mic_problem() or "no microphone reader")
+    return PipeMic(command, rate)
+
+
 def offline_problem(models_dir: str) -> str | None:
     """Why offline mode cannot run here, or None when it can."""
     if not find_kws_model(models_dir):
@@ -338,16 +441,11 @@ def offline_problem(models_dir: str) -> str | None:
         import sherpa_onnx  # noqa: F401
     except ImportError as e:
         return f"sherpa-onnx is not available ({e})"
-    try:
-        import pyaudio  # noqa: F401
-    except ImportError:
-        return "pyaudio is not available"
-    return None
+    return mic_problem()
 
 
 def listen_offline(models_dir: str) -> None:
     import numpy as np
-    import pyaudio
 
     model = find_kws_model(models_dir)
     keywords_file = write_keywords_file(model, CUSTOM_NAMES)
@@ -361,11 +459,9 @@ def listen_offline(models_dir: str) -> None:
     stream = spotter.create_stream()
 
     chunk = SAMPLE_RATE // 10  # 100 ms per read
-    audio = pyaudio.PyAudio()
     try:
-        mic = audio.open(format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE, input=True, frames_per_buffer=chunk)
+        mic = open_mic(SAMPLE_RATE, chunk)
     except OSError as e:
-        audio.terminate()
         emit({"type": "ERROR", "msg": f"MICROPHONE_ERROR: {str(e)}. Make sure a microphone is connected."})
         sys.exit(1)
 
@@ -382,12 +478,11 @@ def listen_offline(models_dir: str) -> None:
             for hit in feed(spotter, stream, samples):
                 text = hit.replace("_", " ").lower()
                 emit({"type": "WAKE_WORD", "text": text, "command": "", "mode": "offline"})
+    except OSError as e:
+        emit({"type": "ERROR", "msg": f"MICROPHONE_ERROR: {str(e)}. Make sure a microphone is connected."})
+        sys.exit(1)
     finally:
-        try:
-            mic.stop_stream()
-            mic.close()
-        finally:
-            audio.terminate()
+        mic.close()
 
 
 # ── Online path (Google Speech via speech_recognition) ───────────────────────
@@ -403,22 +498,39 @@ def listen_for_jarvis():
             "msg": "DEPENDENCY_MISSING: 'speech_recognition' is not installed. Run: pip install SpeechRecognition"
         })
         sys.exit(1)
-    # PyAudio is required internally by speech_recognition for Microphone
-    try:
-        import pyaudio  # noqa: F401
-    except ImportError:
-        emit({
-            "type": "ERROR",
-            "msg": "DEPENDENCY_MISSING: 'pyaudio' is not installed. Run: pip install pyaudio"
-        })
+    # speech_recognition's own Microphone needs PyAudio; without it (Linux) the same
+    # recorder pipe as the offline path is wrapped as an audio source.
+    problem = mic_problem()
+    if problem:
+        emit({"type": "ERROR", "msg": f"DEPENDENCY_MISSING: {problem}"})
         sys.exit(1)
+    if have_pyaudio():
+        make_source = sr.Microphone
+    else:
+        class PipeSource(sr.AudioSource):
+            def __init__(self):
+                self.SAMPLE_RATE = SAMPLE_RATE
+                self.SAMPLE_WIDTH = 2
+                self.CHUNK = 1024
+                self.stream = None
+
+            def __enter__(self):
+                self.stream = PipeMic(mic_recorder_command(SAMPLE_RATE), SAMPLE_RATE)
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                if self.stream:
+                    self.stream.close()
+                self.stream = None
+
+        make_source = PipeSource
 
     r = sr.Recognizer()
     r.energy_threshold = 300
     r.dynamic_energy_threshold = True
 
     try:
-        with sr.Microphone() as source:
+        with make_source() as source:
             emit({"type": "INFO", "msg": "Microphone initialized. Tuning ambient noise..."})
 
             r.adjust_for_ambient_noise(source, duration=0.5)

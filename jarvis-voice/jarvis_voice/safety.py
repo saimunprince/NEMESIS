@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 
 IS_WINDOWS = os.name == "nt"
+IS_LINUX = sys.platform.startswith("linux")
 
 SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
@@ -77,10 +78,16 @@ SECRET_SHELL_WHY = "it reads saved passwords, cookies, keys or other secrets"
 CORE_FOLDER_WHY = (
     "it would delete an entire core folder of this PC (a drive, Windows, Program Files, the whole user folder "
     "or Jarvis itself)"
+) if IS_WINDOWS else (
+    "it would delete or take over an entire core folder of this PC (the whole disk, a system folder, "
+    "the whole user folder or Jarvis itself)"
 )
 PROTECTED_WRITE_WHY = (
     "that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in "
     "(Startup folder, PowerShell profile)"
+) if IS_WINDOWS else (
+    "that place belongs to the system, an installed program, Jarvis itself, or runs code at sign-in "
+    "(autostart folder, shell profile)"
 )
 CLAUDE_CONFIG_WHY = (
     "that is Claude Code's own settings folder (.claude: settings, hooks, skills, scheduled tasks); "
@@ -119,7 +126,10 @@ def _engine_dirs() -> list[str]:
 _AT_COMMAND = (
     r"(?:^|[;|&({\n]\s*"
     r"|\b(?:cmd(?:\.exe)?\s*/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*[\"']?\s*"
-    r"|\bxargs\s+(?:-\S+\s+)*|-exec\s+)"
+    r"|\bxargs\s+(?:-\S+\s+)*|-exec\s+"
+    # POSIX wrappers that run the next word as the command: sudo rm, nohup rm, env X=1 rm …
+    r"|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*"
+    r"|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)"
 )
 
 _DELETE = re.compile(
@@ -245,6 +255,49 @@ _NEVER = [
      ), _RUNS_DOWNLOADED),
 ]
 
+# Linux / macOS commands with the same weight as the Windows ones above. Checked on every OS
+# (a Bash tool, WSL or Git Bash can run them on Windows too).
+_NEVER += [
+    (re.compile(
+        _AT_COMMAND + r"(?:mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|cfdisk|gdisk|sgdisk|parted|blkdiscard|grub-install|efibootmgr)(?![\w-])"
+        r"|\bdd\b[^\n;|]*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b|tty\b|shm/)"
+        r"|(?<![<\w-])\d?>>?\s*/dev/(?:sd[a-z]|nvme\d|mmcblk\d|vd[a-z]|hd[a-z]|disk\d|mapper/)"
+        r"|\b(?:shred|badblocks)\b[^\n;|]*\s/dev/(?:sd|nvme|mmcblk|vd|hd|disk|mapper/)",
+        re.I | re.M,
+     ), "it would wipe or repartition a disk or change how this PC boots"),
+    (re.compile(r":\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:[^}]*\}", re.I), "it would freeze this PC (a fork bomb)"),
+    (re.compile(
+        _AT_COMMAND + r"crontab(?![\w-])(?!\s+-l\b)"
+        r"|\bsystemctl\b[^\n;|]*\s(?:enable|link|edit|preset)\b|\bupdate-rc\.d\b|\bsystemd-run\b[^\n;|]*--on-"
+        r"|" + _AT_COMMAND + r"(?:at|batch)\s+(?:-\w+\s+)*(?:now|noon|midnight|teatime|tomorrow|\d)"
+        r"|\blaunchctl\s+(?:load|bootstrap|enable|submit)\b",
+        re.I | re.M,
+     ), "it would set something up to run by itself later (a scheduled task or service)"),
+    (re.compile(
+        _AT_COMMAND + r"(?:useradd|adduser|userdel|deluser|groupadd|visudo|chpasswd|vipw)(?![\w-])"
+        r"|\busermod\b[^\n;|]*\s-\w*[aG]\w*\s+[^\n;|]*\b(?:sudo|wheel|admin|root)\b"
+        r"|\bgpasswd\b[^\n;|]*\s-a\b[^\n;|]*\b(?:sudo|wheel|admin|root)\b"
+        r"|" + _AT_COMMAND + r"passwd(?![\w-])"
+        r"|\bdscl\b[^\n;|]*\b(?:create|append|passwd)\b",
+        re.I | re.M,
+     ), "it would create an account, change a password or give admin rights"),
+    (re.compile(
+        r"\bufw\s+(?:disable|reset)\b|\bsetenforce\s+0\b|\biptables\s+(?:-\w+\s+)*-F\b|\bnft\s+flush\b"
+        r"|\bsystemctl\b[^\n;|]*\s(?:stop|disable|mask)\b[^\n;|]*\b(?:ufw|firewalld|apparmor|auditd|clamav\S*|fail2ban)\b"
+        r"|\b(?:aa-disable|aa-teardown|aa-complain)\b|\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b",
+        re.I,
+     ), "it would turn off or weaken this PC's protection"),
+    (re.compile(
+        r"/etc/(?:shadow|gshadow|sudoers(?:\.d)?)\b|\bsecret-tool\s+(?:lookup|search)\b|\.local/share/(?:keyrings|kwalletd)\b"
+        r"|\bkwallet-query\b|\bsecurity\s+(?:find|dump)-\w*(?:password|keychain)\b|\bgnome-keyring-daemon\b[^\n;|]*--unlock",
+        re.I,
+     ), SECRET_SHELL_WHY),
+    (re.compile(
+        r"\b(?:chmod|chown|chgrp)\b[^\n;|]*\s-\w*R\w*\s[^\n;|]*\s/(?:\*|etc|usr|bin|sbin|lib\w*|boot|var|home|root)?/?(?=$|[\s;|&])",
+        re.I | re.M,
+     ), CORE_FOLDER_WHY),
+]
+
 # Bash only: `$NAME` is an environment variable there (in PowerShell it is a normal variable).
 _BASH_SECRET_ENV = re.compile(r"\$\{?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b", re.I)
 
@@ -304,6 +357,15 @@ def _norm(path: str) -> str:
 def _roots() -> set[str]:
     """Wo folders jo poore ke poore kabhi nahi mit-te: drive ki jar, Windows, Program Files, Users, user ka apna ghar."""
     home = os.path.expanduser("~")
+    if not IS_WINDOWS:
+        raw = [
+            os.path.dirname(home), home, "/home", "/Users", "/root", "/var", "/mnt", "/media", "/srv", "/run",
+            *(os.path.join(home, name) for name in (
+                "Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "Library",
+                ".config", ".local", ".local/share", ".cache", ".mozilla", ".var", "snap",
+            )),
+        ]
+        return {_norm(item) for item in raw if item}
     drive = os.environ.get("SystemDrive", "C:")
     raw = [
         drive, os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
@@ -579,7 +641,9 @@ def _clean_path(token: str, bash: bool) -> str:
         return ""
     text = ntpath.normpath(_long_path(text))
     text = re.sub(r"(\\\*(?:\.\*)?)+$", "", text)
-    return text.rstrip("\\").lower()
+    text = text.rstrip("\\").lower()
+    # POSIX: "/" and "/*" are the whole disk. Stripped they would read as "no path at all".
+    return text or ("\\" if not IS_WINDOWS else "")
 
 
 def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[str]:
@@ -634,7 +698,7 @@ def _pipeline(statement: str) -> list[str]:
 
 def _system_trees() -> list[str]:
     if not IS_WINDOWS:
-        return [_norm(item) for item in _MAC_SYSTEM_DIRS]
+        return [_norm(item) for item in (_LINUX_SYSTEM_DIRS if IS_LINUX else _MAC_SYSTEM_DIRS)]
     raw = [os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramW6432", "")]
     return [_norm(item) for item in raw if item]
@@ -684,10 +748,21 @@ _PROFILE_FILE = re.compile(r"\\(?:windows)?powershell\\(?:[\w.]*_)?profile\.ps1$
 _STARTUP_DIR = re.compile(r"\\start menu\\programs\\startup(?:\\|$)", re.I)
 
 
+# Linux / macOS: what runs by itself at sign-in or in every new terminal.
+_POSIX_STARTUP = re.compile(
+    r"\\\.config\\(?:autostart|systemd\\user)(?:\\|$)|\\library\\launchagents(?:\\|$)"
+    r"|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$"
+    r"|\\\.config\\fish\\config\.fish$",
+    re.I,
+)
+
+
 def _write_protected(path: str) -> bool:
     if not path:
         return False
     if _STARTUP_DIR.search(path) or _PROFILE_FILE.search(path):
+        return True
+    if not IS_WINDOWS and _POSIX_STARTUP.search(path):
         return True
     if any(_inside(path, folder) for folder in _engine_dirs()):
         return True
@@ -1036,8 +1111,18 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
 # Mac: wo folder jo macOS ya installed programs ke hain. (/var nahi: temp
 # folder /var/folders mein hota hai aur wahan likhna aam kaam hai.)
 _MAC_SYSTEM_DIRS = ("/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/opt")
+# Linux: the system's own folders and installed packages. (/var/tmp, /var/log and /dev are left
+# out: temp files and `> /dev/null` are ordinary work. /sys and /proc are the kernel's switches.)
+_LINUX_SYSTEM_DIRS = (
+    "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/boot", "/opt", "/snap",
+    "/var/lib", "/root", "/sys", "/proc",
+)
 # Mac ka Keychain: passwords ka khazana, `.keychain-db` files mein.
 _MAC_SECRET_FILE = re.compile(r"\\library\\keychains\\|\.keychain(-db)?$", re.I)
+# Linux: the desktop's password stores (GNOME Keyring, KWallet) and the browser profiles' logins.
+_LINUX_SECRET_FILE = re.compile(
+    r"\\\.local\\share\\(?:keyrings|kwalletd)\\|\\\.pki\\nssdb\\|\\(?:shadow|gshadow|sudoers)$", re.I
+)
 
 
 def _system_dirs() -> list[str]:
@@ -1068,7 +1153,11 @@ def _file_path(raw: Any) -> str:
 
 
 def _is_secret_file(path: str) -> bool:
-    return bool(_SECRET_FILE.search(path) or (not IS_WINDOWS and _MAC_SECRET_FILE.search(path)))
+    if _SECRET_FILE.search(path):
+        return True
+    if IS_WINDOWS:
+        return False
+    return bool((_LINUX_SECRET_FILE if IS_LINUX else _MAC_SECRET_FILE).search(path))
 
 
 def is_private_path(path: str) -> bool:
@@ -1103,7 +1192,7 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
     if not writing:
         return ALLOW
     if not IS_WINDOWS and any(_inside(path, folder) for folder in _system_dirs()):
-        return _deny("that file belongs to macOS or an installed program")
+        return _deny(f"that file belongs to {'Linux' if IS_LINUX else 'macOS'} or an installed program")
     if _write_protected(path):
         if any(_inside(path, folder) for folder in _system_dirs()):
             return _deny("that file belongs to Windows or an installed program")
@@ -1174,22 +1263,40 @@ _POWER = re.compile(
     r"\b(stop-computer|restart-computer)\b"
     r"|\bshutdown(?:\.exe)?\s+(?:[^\n;|]*\s)?[/-](?:s|r|g|sg|l|h|p|hybrid)\b"
     r"|\blogoff(?:\.exe)?\b|\btsdiscon(?:\.exe)?\b|\bpsshutdown\b"
-    r"|\bsetsuspendstate\b|\bwin32shutdown(?:tracker)?\b|\bexitwindowsex\b",
+    r"|\bsetsuspendstate\b|\bwin32shutdown(?:tracker)?\b|\bexitwindowsex\b"
+    # Linux / macOS
+    r"|" + _AT_COMMAND + r"(?:shutdown(?!\.exe)(?!\s+(?:/|-c\b))|poweroff|reboot|halt)(?![\w-])"
+    r"|\bsystemctl\s+(?:-\S+\s+)*(?:poweroff|reboot|halt|suspend|hibernate|hybrid-sleep|kexec)\b"
+    r"|\bloginctl\s+(?:terminate|kill)-(?:session|user)\b|\bgnome-session-quit\b|\bpmset\s+sleepnow\b"
+    r"|\binit\s+[06]\b",
+    re.I | re.M,
+)
+_RECYCLE_BIN = re.compile(
+    r"\bclear-recyclebin\b|\$recycle\.bin|\bshemptyrecyclebin\b"
+    r"|\bgio\s+trash\s+--empty\b|\btrash-empty\b|\.local/share/trash\b|(?:~|\$home)/\.trash\b",
     re.I,
 )
-_RECYCLE_BIN = re.compile(r"\bclear-recyclebin\b|\$recycle\.bin|\bshemptyrecyclebin\b", re.I)
 _UNINSTALL = re.compile(
     r"\b(winget|choco|scoop)(?:\.exe)?\s+(uninstall|remove)\b"
     r"|\bmsiexec(?:\.exe)?\b[^\n;|]*\s[/-]x\b"
     r"|\buninstall-package\b|\bremove-appxpackage\b|\bremove-appxprovisionedpackage\b"
-    r"|\bwmic\b[^\n;|]*\bcall\s+uninstall\b|\.uninstall\(\s*\)",
+    r"|\bwmic\b[^\n;|]*\bcall\s+uninstall\b|\.uninstall\(\s*\)"
+    # Linux / macOS package managers
+    r"|\b(?:apt|apt-get|aptitude|dnf|yum|zypper)\s+(?:-\S+\s+)*(?:remove|purge|autoremove|erase)\b"
+    r"|\bdpkg\s+(?:-\S+\s+)*(?:-r|-P|--remove|--purge)\b|\bpacman\s+-R\w*\b"
+    r"|\b(?:snap|flatpak)\s+(?:remove|uninstall)\b|\bbrew\s+(?:uninstall|remove|rm)\b",
     re.I,
 )
 _NETWORK = re.compile(
     r"\bdisable-netadapter\w*\b"
     r"|\bnetsh(?:\.exe)?\s+(?:interface|int)\b[^\n;|]*\b(?:admin\s*=\s*)?disabled?\b"
     r"|\bnetsh(?:\.exe)?\s+wlan\s+(?:disconnect|delete\s+profile)\b"
-    r"|\bipconfig(?:\.exe)?\s+/release\b",
+    r"|\bipconfig(?:\.exe)?\s+/release\b"
+    # Linux / macOS
+    r"|\bnmcli\s+(?:-\S+\s+)*(?:networking|radio\s+\w+)\s+off\b|\bnmcli\s+(?:-\S+\s+)*(?:device|dev|d)\s+(?:disconnect|down)\b"
+    r"|\bnmcli\s+(?:-\S+\s+)*(?:connection|con|c)\s+(?:down|delete)\b"
+    r"|\bip\s+link\s+set\b[^\n;|]*\bdown\b|\bifconfig\s+\S+\s+down\b|\bifdown\b|\brfkill\s+block\b"
+    r"|\bnetworksetup\s+-setairportpower\b[^\n;|]*\boff\b",
     re.I,
 )
 # Recursive delete: `Remove-Item … -Recurse`, `rm -rf`, `rd /s`, `del /s`, Directory.Delete(path, $true).

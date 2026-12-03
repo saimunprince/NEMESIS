@@ -143,6 +143,13 @@ def workspace_ok(raw: Any) -> tuple[str, str]:
             root = os.environ.get(name, "")
             if root and (inside(real, root) or inside(root, real)):
                 return "", "That folder is off limits for background tasks."
+        if os.name != "nt":
+            # Linux / macOS: the system's own folders, and the user's settings and app data.
+            system = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/boot", "/opt", "/snap", "/var", "/root",
+                      "/sys", "/proc", "/dev", "/run", "/System", "/Library", "/Applications", "/private")
+            private = (os.path.join(home, name) for name in (".config", ".local", ".cache", ".mozilla", ".var", "Library"))
+            if any(inside(real, root) for root in system) or any(inside(real, root) or inside(root, real) for root in private):
+                return "", "That folder is off limits for background tasks."
     return str(real), ""
 
 

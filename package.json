@@ -16,15 +16,16 @@
     "postinstall": "node tools/check-native.js",
     "ipc:check": "node tools/check-ipc.js",
     "engines:setup": "node tools/setup-runtimes.js",
+    "linux:desktop": "node tools/install-linux-desktop.js",
     "dist": "pnpm run ui:build && node tools/patch-bundle.js --apply && node tools/prepare-dist.js && electron-builder --win nsis --config electron-builder.yml",
     "bundle:patch": "node tools/patch-bundle.js --apply",
     "ui:dev": "vite --config src/renderer/vite.config.mts",
     "ui:build": "vite build --config src/renderer/vite.config.mts",
     "ui:test": "vitest run --config src/renderer/vite.config.mts",
-    "test": "node --test tests/node/",
+    "test": "node --test \"tests/node/*.test.js\"",
     "test:py": "node tools/run-py-tests.js voice",
     "test:computer": "node tools/run-py-tests.js computer",
-    "test:all": "node --test tests/node/ && node tools/check-ipc.js && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer"
+    "test:all": "node --test \"tests/node/*.test.js\" && node tools/check-ipc.js && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

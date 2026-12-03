@@ -145,6 +145,8 @@ def _local_path(ref: str) -> str:
         text = unquote(parts.path)
         if len(text) > 2 and text[0] == "/" and text[2] == ":":
             text = text[1:]  # file:///C:/x -> C:/x
+        elif os.name != "nt" and text.startswith("//"):
+            text = "/" + text.lstrip("/")  # file:////home/x -> /home/x (POSIX keeps a leading "//")
     return os.path.abspath(os.path.expanduser(text))
 
 

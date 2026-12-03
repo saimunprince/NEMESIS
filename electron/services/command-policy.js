@@ -31,6 +31,7 @@ const os = require('os');
 const path = require('path');
 
 const IS_WINDOWS = process.platform === 'win32';
+const IS_LINUX = process.platform === 'linux';
 const MAX_COMMAND_LENGTH = 8000;
 
 const env = (name, fallback = '') => {
@@ -59,15 +60,23 @@ const WHY = {
   secrets: 'it reads saved passwords, cookies, keys or other secrets',
   envSecrets: 'it reads API keys or tokens from the environment',
   remoteCode: 'it runs code downloaded from the internet, from a network share, or hidden in an encoded command',
-  coreFolder: 'it would delete an entire core folder of this PC (a drive, Windows, Program Files, the whole user folder or Jarvis itself)',
-  protectedWrite: 'that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in (Startup folder, PowerShell profile)',
+  coreFolder: IS_WINDOWS
+    ? 'it would delete an entire core folder of this PC (a drive, Windows, Program Files, the whole user folder or Jarvis itself)'
+    : 'it would delete or take over an entire core folder of this PC (the whole disk, a system folder, the whole user folder or Jarvis itself)',
+  protectedWrite: IS_WINDOWS
+    ? 'that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in (Startup folder, PowerShell profile)'
+    : 'that place belongs to the system, an installed program, Jarvis itself, or runs code at sign-in (autostart folder, shell profile)',
+  diskPosix: 'it would wipe or repartition a disk or change how this PC boots',
+  forkBomb: 'it would freeze this PC (a fork bomb)',
+  accountsPosix: 'it would create an account, change a password or give admin rights',
+  protectionPosix: "it would turn off or weaken this PC's protection",
 };
 
 // ── Command position and deletes ──────────────────────────────────────────────────────────
 
 // A command starts the text, or follows a pipe / semicolon / bracket, or a shell launcher.
 // Without this the "del" inside "model" would count as a delete.
-const AT_COMMAND = /(?:^|[;|&({\n]\s*|\b(?:cmd(?:\.exe)?\s*\/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*["']?\s*|\bxargs\s+(?:-\S+\s+)*|-exec\s+)/;
+const AT_COMMAND = /(?:^|[;|&({\n]\s*|\b(?:cmd(?:\.exe)?\s*\/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*["']?\s*|\bxargs\s+(?:-\S+\s+)*|-exec\s+|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)/;
 
 const DELETE = rx('i',
   AT_COMMAND, /(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)(?![\w-])/,
@@ -145,6 +154,31 @@ const NEVER = [
     /|\b(?:import-module|ipmo)\s+(?:-name\s+)?['"]?https?:/), WHY.remoteCode],
 ];
 
+// Linux / macOS commands with the same weight as the Windows ones above (same list as the
+// engine's safety.py). Checked on every OS: WSL and Git Bash run them on Windows too.
+NEVER.push(
+  ['posix-disk', rx('im',
+    AT_COMMAND, /(?:mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|cfdisk|gdisk|sgdisk|parted|blkdiscard|grub-install|efibootmgr)(?![\w-])/,
+    /|\bdd\b[^\n;|]*\bof=\/dev\/(?!null\b|zero\b|stdout\b|stderr\b|tty\b|shm\/)/,
+    /|(?<![<\w-])\d?>>?\s*\/dev\/(?:sd[a-z]|nvme\d|mmcblk\d|vd[a-z]|hd[a-z]|disk\d|mapper\/)/,
+    /|\b(?:shred|badblocks)\b[^\n;|]*\s\/dev\/(?:sd|nvme|mmcblk|vd|hd|disk|mapper\/)/), WHY.diskPosix],
+  ['fork-bomb', /:\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:[^}]*\}/i, WHY.forkBomb],
+  ['posix-autorun', rx('im',
+    AT_COMMAND, /crontab(?![\w-])(?!\s+-l\b)/,
+    /|\bsystemctl\b[^\n;|]*\s(?:enable|link|edit|preset)\b|\bupdate-rc\.d\b|\bsystemd-run\b[^\n;|]*--on-/,
+    '|', AT_COMMAND, /(?:at|batch)\s+(?:-\w+\s+)*(?:now|noon|midnight|teatime|tomorrow|\d)/,
+    /|\blaunchctl\s+(?:load|bootstrap|enable|submit)\b/), WHY.autorun],
+  ['posix-accounts', rx('im',
+    AT_COMMAND, /(?:useradd|adduser|userdel|deluser|groupadd|visudo|chpasswd|vipw)(?![\w-])/,
+    /|\busermod\b[^\n;|]*\s-\w*[aG]\w*\s+[^\n;|]*\b(?:sudo|wheel|admin|root)\b/,
+    /|\bgpasswd\b[^\n;|]*\s-a\b[^\n;|]*\b(?:sudo|wheel|admin|root)\b/,
+    '|', AT_COMMAND, /passwd(?![\w-])/,
+    /|\bdscl\b[^\n;|]*\b(?:create|append|passwd)\b/), WHY.accountsPosix],
+  ['posix-protection', /\bufw\s+(?:disable|reset)\b|\bsetenforce\s+0\b|\biptables\s+(?:-\w+\s+)*-F\b|\bnft\s+flush\b|\bsystemctl\b[^\n;|]*\s(?:stop|disable|mask)\b[^\n;|]*\b(?:ufw|firewalld|apparmor|auditd|clamav\S*|fail2ban)\b|\b(?:aa-disable|aa-teardown|aa-complain)\b|\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b/i, WHY.protectionPosix],
+  ['posix-secrets', /\/etc\/(?:shadow|gshadow|sudoers(?:\.d)?)\b|\bsecret-tool\s+(?:lookup|search)\b|\.local\/share\/(?:keyrings|kwalletd)\b|\bkwallet-query\b|\bsecurity\s+(?:find|dump)-\w*(?:password|keychain)\b|\bgnome-keyring-daemon\b[^\n;|]*--unlock/i, WHY.secrets],
+  ['posix-ownership', /\b(?:chmod|chown|chgrp)\b[^\n;|]*\s-\w*R\w*\s[^\n;|]*\s\/(?:\*|etc|usr|bin|sbin|lib\w*|boot|var|home|root)?\/?(?=$|[\s;|&])/im, WHY.coreFolder],
+);
+
 // Bash only: `$NAME` is an environment variable there (in PowerShell a normal variable).
 const BASH_SECRET_ENV = rx('i', /\$\{?/, SECRET_ENV_ANY, /\b/);
 
@@ -206,6 +240,13 @@ function norm(p) {
 /** Folders never deleted whole: drive root, Windows, Program Files, Users, the home and its known folders. */
 function roots() {
   const h = home();
+  if (!IS_WINDOWS) {
+    return new Set([
+      path.dirname(h), h, '/home', '/Users', '/root', '/var', '/mnt', '/media', '/srv', '/run',
+      ...['Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music', 'Library',
+        '.config', '.local', '.local/share', '.cache', '.mozilla', '.var', 'snap'].map((n) => path.join(h, n)),
+    ].filter(Boolean).map(norm));
+  }
   const raw = [
     env('SystemDrive', 'C:'), env('SystemRoot', 'C:\\Windows'), env('ProgramFiles', 'C:\\Program Files'),
     env('ProgramFiles(x86)', 'C:\\Program Files (x86)'), env('ProgramData', 'C:\\ProgramData'),
@@ -217,8 +258,12 @@ function roots() {
 
 const MAC_SYSTEM_DIRS = ['/System', '/Library', '/Applications', '/usr', '/bin', '/sbin', '/etc', '/private/etc', '/opt'];
 
+// Linux: the system's own folders and installed packages. (/var/tmp, /var/log and /dev are left
+// out: temp files and `> /dev/null` are ordinary work.)
+const LINUX_SYSTEM_DIRS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/etc', '/boot', '/opt', '/snap', '/var/lib', '/root', '/sys', '/proc'];
+
 function systemTrees() {
-  if (!IS_WINDOWS) return MAC_SYSTEM_DIRS.map(norm);
+  if (!IS_WINDOWS) return (IS_LINUX ? LINUX_SYSTEM_DIRS : MAC_SYSTEM_DIRS).map(norm);
   return [env('SystemRoot', 'C:\\Windows'), env('ProgramFiles', 'C:\\Program Files'),
     env('ProgramFiles(x86)', 'C:\\Program Files (x86)'), env('ProgramW6432')].filter(Boolean).map(norm);
 }
@@ -497,7 +542,9 @@ function cleanPath(token, bash) {
   if (!(/^[a-z]:/i.test(text) || text.startsWith('\\\\') || (!IS_WINDOWS && text.startsWith('\\')))) return '';
   text = winNormpath(longPath(text));
   text = text.replace(/(\\\*(?:\.\*)?)+$/, '');
-  return text.replace(/\\+$/, '').toLowerCase();
+  text = text.replace(/\\+$/, '').toLowerCase();
+  // POSIX: "/" and "/*" are the whole disk. Stripped they would read as "no path at all".
+  return text || (IS_WINDOWS ? '' : '\\');
 }
 
 function pathTokens(segment, bash) {
@@ -576,9 +623,13 @@ const claudeConfig = (p) => {
   return inside(p, `${base}\\.claude`) || p === `${base}\\.claude.json`;
 };
 
+// Linux / macOS: what runs by itself at sign-in or in every new terminal.
+const POSIX_STARTUP = /\\\.config\\(?:autostart|systemd\\user)(?:\\|$)|\\library\\launchagents(?:\\|$)|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$|\\\.config\\fish\\config\.fish$/i;
+
 function writeProtected(p) {
   if (!p) return false;
   if (STARTUP_DIR.test(p) || PROFILE_FILE.test(p)) return true;
+  if (!IS_WINDOWS && POSIX_STARTUP.test(p)) return true;
   if (claudeConfig(p)) return true;
   if (engineDirs().some((folder) => inside(p, folder))) return true;
   if (tempExempt(p)) return false;
@@ -591,6 +642,16 @@ const WRITE_VERB = rx('i', AT_COMMAND,
 const COPY_VERBS = new Set(['copy-item', 'copy', 'cp', 'cpi', 'move-item', 'move', 'mv', 'mi', 'xcopy', 'robocopy', 'expand-archive']);
 const DESTINATION = /-destination(?:path)?\s*[:\s]\s*("[^"]*"|'[^']*'|[^\s,()|;]+)/i;
 const REDIRECT = /(?<![<\w-])\d?>>?\s*("[^"]*"|'[^']*'|[^\s|;&()]+)/g;
+
+/** Is the first argument of a copy / move (flags skipped) an absolute path `pathTokens` would list? */
+function copySourceIsPath(args, bash) {
+  for (const m of args.matchAll(PATH_TOKEN)) {
+    const token = tokenOf(m);
+    if (token.startsWith('-') || (!bash && /^\/[a-z0-9]+(?::\S*)?$/i.test(token))) continue; // -Recurse, -r, xcopy /y
+    return Boolean(cleanPath(token, bash));
+  }
+  return true;
+}
 
 function writesProtected(v) {
   for (const statement of shellStatements(v.norm)) {
@@ -605,7 +666,11 @@ function writesProtected(v) {
       const destination = segment.match(DESTINATION);
       let targets;
       if (destination) targets = [cleanPath(destination[1], v.bash)];
-      else if (COPY_VERBS.has(name)) targets = pathTokens(segment, v.bash).slice(1);
+      else if (COPY_VERBS.has(name)) {
+        // The first path is the source, unless the source is relative ("cp x.desktop ~/.config/autostart/").
+        targets = pathTokens(segment, v.bash);
+        if (copySourceIsPath(segment.slice(verb.index + verb[0].length), v.bash)) targets = targets.slice(1);
+      }
       else targets = pathTokens(segment, v.bash);
       if (targets.some(writeProtected)) return true;
     }

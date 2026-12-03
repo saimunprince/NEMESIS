@@ -63,7 +63,9 @@ function writeRuntimeJson(root, extra = {}) {
 if (want('python') || want('voice') || want('computer')) {
   run('uv', ['python', 'install', PY]);
   const exe = out('uv', ['python', 'find', PY]);
-  const home = path.dirname(exe);
+  // Windows: python.exe sits in the install folder itself. Mac/Linux: it is in <prefix>/bin, and
+  // services/python-runtime.js expects python-runtime/python/bin, so link the prefix.
+  const home = win ? path.dirname(exe) : path.dirname(path.dirname(exe));
   const dest = path.join(ROOT, 'python-runtime', 'python');
   if (!fs.existsSync(path.join(dest, win ? 'python.exe' : 'bin/python3'))) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -99,9 +101,13 @@ if (want('computer')) {
   run('uv', [
     'pip', 'install', '--python', py,
     'openai>=1.50,<3', 'anthropic>=0.40', 'backoff>=2.2', 'numpy>=1.26,<3', 'pillow>=10', 'pyautogui>=0.9.54',
-    'pyperclip>=1.8', 'pytesseract>=0.3.13', 'tiktoken>=0.7', 'pywin32>=306', 'pywinauto>=0.6.8',
+    'pyperclip>=1.8', 'pytesseract>=0.3.13', 'tiktoken>=0.7',
+    // UI Automation is Windows only; elsewhere the planner works from the screenshot.
+    ...(win ? ['pywin32>=306', 'pywinauto>=0.6.8'] : []),
   ]);
-  run(py, ['-c', 'import gui_agents, pyautogui, pywinauto, openai, anthropic; print("computer venv ok")']);
+  // pyautogui opens the display when imported, so off Windows the check imports its parts instead
+  // (the setup must also pass over SSH and in CI, where there is no display).
+  run(py, ['-c', `import gui_agents, ${win ? 'pyautogui, pywinauto' : 'pyscreeze, Xlib'}, openai, anthropic; print("computer venv ok")`]);
   writeRuntimeJson(root, { tesseract: false });
 }
 
@@ -109,9 +115,22 @@ if (want('computer')) {
 if (want('wake')) {
   const root = path.join(ROOT, 'wake-runtime');
   const py = ensureVenv(root);
-  run('uv', ['pip', 'install', '--python', py, 'SpeechRecognition==3.17.0', 'PyAudio==0.2.14']);
-  run(py, ['-c', 'import speech_recognition, pyaudio; print("wake venv ok")']);
-  writeRuntimeJson(root);
+  if (win) {
+    run('uv', ['pip', 'install', '--python', py, 'SpeechRecognition==3.17.0', 'PyAudio==0.2.14']);
+    run(py, ['-c', 'import speech_recognition, pyaudio; print("wake venv ok")']);
+    writeRuntimeJson(root);
+  } else {
+    // PyAudio has no ready-made package off Windows: it compiles against PortAudio's headers
+    // (Debian/Ubuntu: portaudio19-dev; macOS: brew install portaudio). Without them the wake word
+    // still works on Linux, reading the microphone through pw-record / parecord / arecord.
+    run('uv', ['pip', 'install', '--python', py, 'SpeechRecognition==3.17.0']);
+    console.log(`\n$ uv pip install PyAudio==0.2.14 (optional)`);
+    const r = spawnSync(UV, ['pip', 'install', '--python', py, 'PyAudio==0.2.14'], { encoding: 'utf8', shell: false, cwd: ROOT });
+    const pyaudio = r.status === 0;
+    console.log(pyaudio ? 'PyAudio installed' : 'PyAudio not built (PortAudio headers missing): the wake word will use the system recorder instead');
+    run(py, ['-c', 'import speech_recognition; print("wake venv ok")']);
+    writeRuntimeJson(root, { pyaudio });
+  }
 }
 
 console.log('\nruntimes ready');

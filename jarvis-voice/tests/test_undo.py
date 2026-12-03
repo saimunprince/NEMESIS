@@ -231,7 +231,7 @@ class ParseTests(UndoTestCase):
         _write(a, "x")
         os.environ["JARVIS_UNDO_TEST_DIR"] = self.work
         try:
-            change = parse_powershell("Remove-Item \"$env:JARVIS_UNDO_TEST_DIR\\a.txt\"")
+            change = parse_powershell("Remove-Item \"$env:JARVIS_UNDO_TEST_DIR" + os.sep + "a.txt\"")
         finally:
             del os.environ["JARVIS_UNDO_TEST_DIR"]
         self.assertIsNotNone(change)

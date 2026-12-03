@@ -95,6 +95,8 @@ function resolveTesseract() {
         root ? path.join(root, 'tesseract', isWindows ? 'tesseract.exe' : 'tesseract') : null,
         isWindows ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : '/usr/local/bin/tesseract',
         isWindows ? null : '/opt/homebrew/bin/tesseract',
+        isWindows ? null : '/usr/bin/tesseract',          // Linux packages (apt install tesseract-ocr)
+        isWindows ? null : '/snap/bin/tesseract',
     ]);
 }
 
@@ -183,8 +185,9 @@ function killProcessTree(pid, { sync = false } = {}) {
             if (sync) execFileSync('taskkill', args, { stdio: 'ignore', timeout: 5000, windowsHide: true });
             else spawn('taskkill', args, { stdio: 'ignore', windowsHide: true }).on('error', () => { /* ja chuka */ });
         } else {
-            // POSIX: process group (spawn detached na ho to fallback akela pid).
-            try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); }
+            // POSIX: the engines are not group leaders, so the family is read from the process
+            // table and every member is killed (process-tree.js).
+            if (!require('./process-tree').killTreePosix(pid)) return false;
         }
         return true;
     } catch {

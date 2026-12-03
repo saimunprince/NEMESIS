@@ -74,8 +74,8 @@ _MESSAGING_READ = re.compile(
 )
 # Folders whose files came from outside (downloads, browser / mail caches, chat apps).
 _OUTSIDE_FOLDER = re.compile(
-    r"\\(?:downloads|inetcache|temporary internet files|content\.outlook|securetempfolder|"
-    r"telegram desktop|whatsapp)(?:\\|$)",
+    r"[\\/](?:downloads|inetcache|temporary internet files|content\.outlook|securetempfolder|"
+    r"telegram desktop|whatsapp)(?:[\\/]|$)",
     re.I,
 )
 
@@ -87,7 +87,8 @@ def _norm(path: Any) -> str:
     if not text:
         return ""
     text = os.path.expandvars(os.path.expanduser(text))
-    return text.replace("/", "\\")
+    # Windows takes both separators; elsewhere a backslash is an ordinary character in a name.
+    return text.replace("/", "\\") if os.name == "nt" else text
 
 
 def from_outside(path: Any) -> bool:

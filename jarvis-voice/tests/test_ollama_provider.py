@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from jarvis_voice import hostos
 from jarvis_voice import brain_ladder, config, providers  # noqa: E402
 from jarvis_voice.config import ConfigError, ollama_url  # noqa: E402
 
@@ -255,7 +256,7 @@ class OllamaConfigTest(unittest.TestCase):
         self.assertNotIn("CLAUDE_CODE_MAX_RETRIES", rungs[1].env)  # the last rung keeps the CLI's own retries
         self.assertEqual(rungs[1].env["ANTHROPIC_BASE_URL"], "http://192.168.10.249:11434")
         self.assertNotIn("sk-test", json.dumps(rungs[1].env))  # a cloud key never goes to the LAN box
-        self.assertIn("PowerShell", LOCAL_BUILTIN_TOOLS)
+        self.assertIn(hostos.SHELL_TOOL, LOCAL_BUILTIN_TOOLS)
 
     def test_no_fallback_means_no_ladder(self) -> None:
         from jarvis_voice.pipeline import agent_ladder

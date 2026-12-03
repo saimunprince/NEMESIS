@@ -69,7 +69,7 @@ from pipecat.turns.user_start import ExternalUserTurnStartStrategy, Transcriptio
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from jarvis_voice import capabilities, errors, schedules
+from jarvis_voice import capabilities, errors, hostos, schedules
 from jarvis_voice.bridge import AppChannel, ToolBridge
 from jarvis_voice.cloud import CloudSpeech, allow_plain_gateway, listen_http_options
 from jarvis_voice.config import (
@@ -203,7 +203,7 @@ def brain_env(settings: Settings, brain: Brain) -> dict[str, str]:
 
 # Small local models choke on a long tool list: on Ollama the SDK's own hands are trimmed
 # to these (the app's tools and reminders stay). Only names that settings.toml [agent] allows.
-LOCAL_BUILTIN_TOOLS = ("PowerShell", "Read", "Write", "Edit", "TaskStop")
+LOCAL_BUILTIN_TOOLS = (hostos.SHELL_TOOL, "Read", "Write", "Edit", "TaskStop")
 
 
 def agent_ladder(settings: Settings, home: str) -> list[Any]:

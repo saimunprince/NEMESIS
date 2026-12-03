@@ -64,6 +64,34 @@ jobs:
       - name: Computer sidecar tests
         run: node tools/run-py-tests.js computer
 
+  linux:
+    name: Linux (Node tests, IPC contract, Python tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (no lifecycle scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests
+        run: node --test "tests/node/*.test.js"
+      - name: IPC contract
+        run: node tools/check-ipc.js
+      - name: Build the Python runtimes
+        run: node tools/setup-runtimes.js
+      - name: Voice engine tests
+        run: node tools/run-py-tests.js voice
+      - name: Computer sidecar tests (need a display)
+        run: xvfb-run -a node tools/run-py-tests.js computer
+        continue-on-error: true   # not yet proven on a hosted runner
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

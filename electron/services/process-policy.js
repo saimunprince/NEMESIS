@@ -16,6 +16,15 @@ const PROTECTED_NAMES = new Set([
   'sgrmbroker', 'mssense', 'smartscreen',
   // macOS / Linux
   'launchd', 'kernel_task', 'windowserver', 'loginwindow', 'systemd', 'init', 'kthreadd',
+  // Linux: the session itself. Ending any of these logs the user out or takes sound / the
+  // network / the screen away (gnome-shell IS the display server on Wayland).
+  'gnome-shell', 'gnome-session-binary', 'gnome-session-b', 'gnome-session-ctl', 'gdm', 'gdm3', 'gdm-session-worker', 'gdm-wayland-session', 'gdm-x-session',
+  'xwayland', 'xorg', 'x', 'mutter', 'kwin_wayland', 'kwin_x11', 'plasmashell', 'sddm', 'lightdm', 'sway', 'hyprland',
+  'systemd-logind', 'systemd-journald', 'systemd-udevd', 'systemd-resolved', 'systemd-oomd', 'systemd-timesyncd',
+  'dbus-daemon', 'dbus-broker', 'dbus-broker-launch', 'polkitd', 'networkmanager', 'wpa_supplicant', 'udisksd', 'upowerd',
+  'pipewire', 'pipewire-pulse', 'wireplumber', 'pulseaudio', 'gnome-keyring-daemon', 'gnome-keyring-d', 'kwalletd5', 'kwalletd6',
+  'xdg-desktop-portal', 'xdg-desktop-portal-gnome', 'xdg-desktop-portal-gtk', 'at-spi2-registryd', 'at-spi-bus-launcher',
+  'snapd', 'sshd', 'cron', 'auditd', 'ufw', 'apparmor',
 ]);
 
 function baseName(name) {

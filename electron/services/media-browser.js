@@ -22,7 +22,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { createMediaFinder, isAllowedExternal, PLATFORM_NAMES } = require('./media-finder');
 
 const CONTROL_TIMEOUT_MS = 9000;
@@ -110,8 +110,63 @@ function buildSmtcScript(action, hint = '') {
 
 const powershellPath = () => path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
+// ── Linux: MPRIS through `playerctl` ─────────────────────────────────────────
+// Browsers and media players publish their playback on the session bus (MPRIS); playerctl is the
+// standard command for it. No shell: fixed arguments only.
+
+function playerctl(args, run = execFile) {
+  return new Promise((resolve) => {
+    try {
+      run('playerctl', args, { timeout: 4000 }, (err, stdout) => resolve({ code: err ? (err.code ?? 1) : 0, missing: err?.code === 'ENOENT', out: String(stdout || '').trim() }));
+    } catch (error) {
+      resolve({ code: 1, missing: error?.code === 'ENOENT', out: '' });
+    }
+  });
+}
+
+/** Same answer shape as the Windows script: { ok, action, title?, already?, reason? }. */
+async function runMediaControlLinux(action, hint = '', run = execFile) {
+  if (!ACTIONS.has(action)) return { ok: false, action, reason: 'error', error: `Unknown media action "${action}"` };
+  const listed = await playerctl(['--list-all'], run);
+  if (listed.missing) return { ok: false, action, reason: 'unsupported', error: 'playerctl is not installed' };
+  const players = listed.out.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (action === 'quiet') { // pause everything that is playing (before a new video opens)
+    let paused = 0;
+    for (const name of players) {
+      if ((await playerctl(['-p', name, 'status'], run)).out === 'Playing' && (await playerctl(['-p', name, 'pause'], run)).code === 0) paused += 1;
+    }
+    return { ok: true, action, paused };
+  }
+  if (!players.length) return { ok: false, action, reason: 'none' };
+  // Which player: the one whose title matches what Jarvis opened, else one that is playing, else the first.
+  const info = [];
+  for (const name of players) {
+    const status = (await playerctl(['-p', name, 'status'], run)).out;
+    const title = (await playerctl(['-p', name, 'metadata', 'title'], run)).out;
+    info.push({ name, status, title });
+  }
+  const want = String(hint || '').toLowerCase().slice(0, 200);
+  const target = (want && info.find((p) => p.title && (p.title.toLowerCase().includes(want) || want.includes(p.title.toLowerCase()))))
+    || info.find((p) => p.status === 'Playing') || info.find((p) => p.status === 'Paused') || info[0];
+  if (action === 'pause' && target.status !== 'Playing') return { ok: true, action, already: 'paused', title: target.title, app: target.name };
+  if (action === 'resume' && target.status === 'Playing') return { ok: true, action, already: 'playing', title: target.title, app: target.name };
+  const verb = { pause: 'pause', resume: 'play', next: 'next', previous: 'previous' }[action];
+  const done = await playerctl(['-p', target.name, verb], run);
+  if (done.code !== 0) return { ok: false, action, reason: 'error', error: 'the player did not take the command' };
+  let title = target.title;
+  if (action === 'next' || action === 'previous') {
+    for (let i = 0; i < 8; i += 1) { // the new title arrives a moment later
+      await new Promise((r) => setTimeout(r, 250));
+      const now = (await playerctl(['-p', target.name, 'metadata', 'title'], run)).out;
+      if (now && now !== target.title) { title = now; break; }
+    }
+  }
+  return { ok: true, action, title, app: target.name };
+}
+
 /** Windows media control chalao. Kabhi throw nahi — `{ ok:false, reason }` deta hai. */
 function runMediaControl(action, hint = '') {
+  if (process.platform === 'linux') return runMediaControlLinux(action, hint).catch((error) => ({ ok: false, action, reason: 'error', error: error.message }));
   if (process.platform !== 'win32') return Promise.resolve({ ok: false, action, reason: 'unsupported' });
   let script;
   try {
@@ -249,7 +304,7 @@ function createMediaBrowser({
     const reply = await mediaControl(action, last?.title || '');
     if (!reply.ok) {
       if (reply.reason === 'none') return { ok: false, code: 'NOTHING_PLAYING', error: 'Nothing is playing in the browser right now.' };
-      if (reply.reason === 'unsupported') return { ok: false, code: 'UNSUPPORTED', error: 'Media control works on Windows only.' };
+      if (reply.reason === 'unsupported') return { ok: false, code: 'UNSUPPORTED', error: process.platform === 'linux' ? 'Media control needs the `playerctl` program, which is not installed on this PC.' : 'Media control works on Windows and Linux only.' };
       return { ok: false, code: 'CONTROL_FAILED', error: 'The browser did not take the command. They can use the play/pause button there.' };
     }
     if (reply.title && (action === 'next' || action === 'previous')) last = { ...(last || { items: [] }), title: reply.title };
@@ -277,4 +332,4 @@ function createMediaBrowser({
   };
 }
 
-module.exports = { createMediaBrowser, runMediaControl, buildSmtcScript };
+module.exports = { createMediaBrowser, runMediaControl, runMediaControlLinux, buildSmtcScript };

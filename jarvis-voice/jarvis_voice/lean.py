@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import re
 import threading
 import time
@@ -58,7 +59,7 @@ PROBE_TIMEOUT_SECS = 2.0
 # Tool definitions the CLI adds itself (Python never sees their text). Measured from the
 # request body the CLI sent (CLI 2.1.318), chars / 3.5.
 BUILTIN_TOOL_TOKENS = {
-    "PowerShell": 2762, "Read": 561, "Write": 189, "Edit": 286, "TaskStop": 231,
+    "PowerShell": 2762, "Bash": 2762, "Read": 561, "Write": 189, "Edit": 286, "TaskStop": 231,
     "CronCreate": 1298, "CronList": 83, "CronDelete": 127, "Glob": 300, "Grep": 600, "Skill": 400,
 }
 # The CLI's billing header, environment block and the reminder wrapper around MEMORY.md.
@@ -595,15 +596,143 @@ def find_app(name: str, dirs: list[str] | None = None) -> str:
     return min(partial, key=lambda path: len(os.path.basename(path))) if partial else ""
 
 
-def open_target(target: Any, *, starter: Any = None, dirs: list[str] | None = None) -> tuple[bool, str]:
-    """Open a web page (http/https only) or an app by its Start menu name. Nothing else runs:
-    no paths, no commands, no arguments. (ok, text for the model)."""
+# ── Linux: apps are .desktop entries ─────────────────────────────────────────
+
+def _desktop_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    roots = [data_home, *data_dirs, "/var/lib/flatpak/exports/share", os.path.join(data_home, "flatpak", "exports", "share"), "/var/lib/snapd/desktop"]
+    out: list[str] = []
+    for root in roots:
+        path = os.path.join(root, "applications") if root else ""
+        if path and path not in out and os.path.isdir(path):
+            out.append(path)
+    return out
+
+
+def _desktop_entry(path: str) -> dict[str, str]:
+    """Name / Exec / flags of one .desktop file ([Desktop Entry] only). {} when it is not a launchable app."""
+    entry: dict[str, str] = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            section = ""
+            for line in handle:
+                line = line.strip()
+                if line.startswith("["):
+                    section = line
+                    continue
+                if section != "[Desktop Entry]" or "=" not in line or line.startswith("#"):
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                if key in ("Name", "GenericName", "Exec", "Type", "NoDisplay", "Hidden", "Terminal"):
+                    entry.setdefault(key, value.strip())
+    except OSError:
+        return {}
+    if entry.get("Type", "Application") != "Application" or not entry.get("Exec") or not entry.get("Name"):
+        return {}
+    if entry.get("Hidden", "").lower() == "true" or entry.get("NoDisplay", "").lower() == "true":
+        return {}
+    return entry
+
+
+def find_desktop_app(name: str, dirs: list[str] | None = None) -> tuple[str, str]:
+    """(path of the .desktop file, its shown name) for `name`: exact name first, then the file's
+    own id ("firefox.desktop"), then the shortest name that contains it. ('', '') = none."""
+    wanted = " ".join(str(name or "").lower().split())
+    if not wanted or len(wanted) > 80:
+        return "", ""
+    exact: tuple[str, str] | None = None
+    by_id: tuple[str, str] | None = None
+    by_kind: tuple[str, str] | None = None
+    partial: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for root in _desktop_dirs() if dirs is None else dirs:
+        for folder, _subdirs, files in os.walk(root):
+            for file in sorted(files):
+                if not file.endswith(".desktop") or file in seen:
+                    continue
+                seen.add(file)  # an earlier folder (the user's own) wins over a later one
+                path = os.path.join(folder, file)
+                entry = _desktop_entry(path)
+                if not entry:
+                    continue
+                shown = entry["Name"]
+                generic = entry.get("GenericName", "").lower()
+                stem = file[: -len(".desktop")].lower()
+                if wanted == shown.lower():
+                    exact = exact or (path, shown)
+                elif wanted == stem or wanted == stem.rsplit(".", 1)[-1] or wanted.replace(" ", "-") == stem:
+                    by_id = by_id or (path, shown)
+                elif wanted == generic:
+                    by_kind = by_kind or (path, shown)  # "text editor", "web browser"
+                elif wanted in shown.lower() or (generic and wanted in generic):
+                    partial.append((path, shown))
+    for found in (exact, by_id, by_kind):
+        if found:
+            return found
+    return min(partial, key=lambda item: len(item[1])) if partial else ("", "")
+
+
+_FIELD_CODE = re.compile(r"%[a-zA-Z]")
+
+
+def desktop_command(path: str) -> list[str]:
+    """The program and arguments of a .desktop file's Exec line, field codes (%U, %f…) removed."""
+    import shlex
+
+    entry = _desktop_entry(path)
+    if not entry:
+        return []
+    try:
+        parts = shlex.split(entry["Exec"].replace("%%", "\x00"))
+    except ValueError:
+        return []
+    argv = [part.replace("\x00", "%") for part in parts if not _FIELD_CODE.fullmatch(part)]
+    return [_FIELD_CODE.sub("", part) for part in argv]
+
+
+def _start_detached(argv: list[str]) -> None:
+    import subprocess
+
+    subprocess.Popen(  # noqa: S603 - argv comes from an installed .desktop file or is xdg-open + an http(s) link
+        argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+    )
+
+
+def _open_posix(text: str, dirs: list[str] | None, runner: Any) -> tuple[bool, str]:
+    import shutil
+
+    run = runner or _start_detached
+    if _URL.fullmatch(text):
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        if runner is None and not shutil.which(opener):
+            return False, f"This PC has no `{opener}` command; nothing ran."
+        run([opener, text])
+        return True, f"Opened {text} in their browser."
+    if "://" in text or ":" in text or "\\" in text or "/" in text:
+        return False, "Only an app name or an http(s) link can be opened; nothing ran."
+    if sys.platform == "darwin":
+        run(["open", "-a", text])
+        return True, f"Opened {text}."
+    path, shown = find_desktop_app(text, dirs)
+    argv = desktop_command(path) if path else []
+    if not argv:
+        return False, f"No app called \"{text}\" was found on this PC; nothing ran."
+    run(argv)
+    return True, f"Opened {shown}."
+
+
+def open_target(target: Any, *, starter: Any = None, dirs: list[str] | None = None, runner: Any = None) -> tuple[bool, str]:
+    """Open a web page (http/https only) or an app by its Start menu name (Linux: its name in the
+    app launcher). Nothing else runs: no paths, no commands, no arguments. (ok, text for the model)."""
     start = starter or getattr(os, "startfile", None)
     text = " ".join(str(target or "").split())
     if not text:
         return False, "Say what to open: an app name or an https:// link."
     if start is None:
-        return False, "Opening apps works only on Windows."
+        return _open_posix(text, dirs, runner)
     url = _URL.fullmatch(text)
     if url:
         start(text)

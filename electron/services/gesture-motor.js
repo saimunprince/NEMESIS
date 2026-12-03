@@ -45,10 +45,22 @@ const KEYS = {
     vol_up: ['audio_vol_up', []],
     vol_down: ['audio_vol_down', []],
   },
+  // GNOME / KDE defaults. 'command' is the Super key.
+  linux: {
+    taskview: ['command', []],          // Activities overview
+    desktop: ['d', ['command']],
+    screenshot: ['printscreen', []],
+    back: ['left', ['alt']],
+    forward: ['right', ['alt']],
+    playpause: ['audio_play', []],
+    vol_up: ['audio_vol_up', []],
+    vol_down: ['audio_vol_down', []],
+  },
 };
 
 /** Wheel ke ek "notch" ki robotjs value: Windows = WHEEL_DELTA (120), Mac = pixel. */
-const NOTCH = { win32: 120, darwin: 24 };
+// Linux (X11): robotjs presses the wheel button once per unit, so one notch is 1 (120 would scroll 120 notches).
+const NOTCH = { win32: 120, darwin: 24, linux: 1 };
 
 class GestureMotor {
   /**

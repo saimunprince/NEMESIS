@@ -37,6 +37,32 @@ SPOTTER_READY = KWS is not None and sherpa_onnx is not None
 TTS_READY = SPOTTER_READY and (PIPER / "en_US-lessac-medium.onnx").is_file()
 
 
+class MicrophoneReader(unittest.TestCase):
+    """Linux without PyAudio reads the microphone through the desktop's own recorder."""
+
+    def test_recorder_order_and_format(self):
+        have = lambda *names: (lambda name: f"/usr/bin/{name}" if name in names else None)  # noqa: E731
+        if not sys.platform.startswith("linux"):
+            self.assertIsNone(wake.mic_recorder_command(16000, have("pw-record", "arecord")))
+            return
+        self.assertEqual(wake.mic_recorder_command(16000, have("pw-record", "arecord"))[0], "pw-record")
+        self.assertEqual(wake.mic_recorder_command(16000, have("parecord", "arecord"))[0], "parecord")
+        command = wake.mic_recorder_command(16000, have("arecord"))
+        self.assertEqual(command, ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1"])
+        self.assertIsNone(wake.mic_recorder_command(16000, have()))
+
+    def test_pipe_mic_reads_whole_chunks_and_reports_the_end(self):
+        code = "import sys; sys.stdout.buffer.write(bytes(range(256)) * 20)"
+        mic = wake.PipeMic([sys.executable, "-c", code], 16000)
+        try:
+            self.assertEqual(len(mic.read(1600)), 3200)   # 16-bit samples
+            self.assertEqual(len(mic.read(900)), 1800)
+            with self.assertRaises(OSError):
+                mic.read(1600)                             # only 120 bytes left, then the recorder ends
+        finally:
+            mic.close()
+
+
 class KeywordEncoding(unittest.TestCase):
     @unittest.skipUnless(KWS and (KWS_ROOT / "keywords_raw.txt").is_file(), "wake word model not installed")
     def test_bpe_matches_the_models_own_keywords_file(self):
@@ -110,10 +136,8 @@ class ModeChoice(unittest.TestCase):
         if added:
             sys.path.append(str(extra))
         try:
-            try:
-                import pyaudio  # noqa: F401
-            except ImportError:
-                self.skipTest("pyaudio not importable in this interpreter")
+            if wake.mic_problem():
+                self.skipTest("no microphone reader in this interpreter (PyAudio, or a recorder on Linux)")
             self.assertEqual(wake.choose_mode(["--models-dir", str(MODELS)], {}), ("offline", "offline model ready"))
         finally:
             if added:

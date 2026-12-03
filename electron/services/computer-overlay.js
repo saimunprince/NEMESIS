@@ -124,6 +124,12 @@ class ComputerOverlay {
 
   _ensureProcess() {
     if (this.child) return;
+    // The HUD is a Windows layered window (overlay_hud.py). Elsewhere screen work runs without
+    // it; the task is stopped from the Jarvis window or with the emergency shortcut.
+    if (process.platform !== 'win32') {
+      if (!this._warned) { this._warned = true; console.log('[Overlay] the on-screen HUD is Windows only; running without it.'); }
+      return;
+    }
     const launch = this._runtime.resolveLaunch();
     const { python } = launch;
     const runner = this._runtime.resolveRunnerScript();
