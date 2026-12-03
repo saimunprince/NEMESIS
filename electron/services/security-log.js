@@ -16,7 +16,7 @@ const { redact: defaultRedact } = require('./log-redact');
 
 const KINDS = new Set([
   'ipc_refused', 'nav_blocked', 'command_blocked', 'tool_denied', 'approval',
-  'sign_in', 'sign_out', 'skill_saved', 'key_saved', 'web_agent_blocked', 'web_agent_refused',
+  'sign_in', 'sign_out', 'skill_saved', 'key_saved', 'web_agent_blocked', 'web_agent_refused', 'key_proxy_refused',
 ]);
 const FILE = 'security.log';
 const MAX_BYTES = 2 * 1024 * 1024;

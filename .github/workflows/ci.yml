@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Node tests, IPC contract, dependency audit
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install (no lifecycle scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Syntax check (main, preload, services)
+        shell: bash
+        run: |
+          set -e
+          for f in electron/main.js electron/preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
+      - name: Unit tests
+        run: node --test tests/node/
+      - name: IPC contract
+        run: node tools/check-ipc.js
+      - name: Dependency audit (production, high and above)
+        run: pnpm audit --prod --audit-level high
+        continue-on-error: true   # reported, not blocking, until the baseline is triaged
+
+  python:
+    name: Python tests (voice engine, computer sidecar)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the Python runtimes
+        run: node tools/setup-runtimes.js
+      - name: Voice engine tests
+        run: node tools/run-py-tests.js voice
+      - name: Computer sidecar tests
+        run: node tools/run-py-tests.js computer
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

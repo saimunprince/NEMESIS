@@ -25,3 +25,12 @@ Electron 34.x (the reference's major; the bundle was built against Chromium 132 
 ## 0001 — Clean-room policy *(withdrawn, see 0004)*
 
 Kept for the record: the first scaffold copied nothing from the reference and implemented the same feature set from the docs. That code is in git history (`279dbc7`) if the policy is ever reinstated.
+
+## 0005 — Two different "references", reconciled (2026-12-03)
+
+The documents were read as contradicting each other; they describe two separate things.
+
+- **0004 (above)** is about the commercial reference app whose code, compiled UI, prompts, personas and media were ported directly. `docs/SOURCE_PROVENANCE.md` measures it: at commit `e64eab8`, 387 of 604 tracked files are that vendor's work or derived from it. This is the release blocker.
+- **`docs/EXTERNAL_REPOSITORY_AUDIT.md`** is about four GitHub repositories studied for ideas only; no code was taken from them.
+
+Consequence, unchanged from 0004: no commercial or open-source release until the ported material is replaced or permission is obtained. The project licence is the owner's open decision (`docs/LICENSING_AND_ATTRIBUTION.md`).

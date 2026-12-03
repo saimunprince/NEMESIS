@@ -1,0 +1,17 @@
+# Test fixtures hold obviously fake keys (redaction and key-proxy tests) and the phone page ships
+# a Supabase *publishable* key by design.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake keys in tests, placeholders, public config"
+paths = [
+  '''tests/node/.*\.test\.js''',
+  '''jarvis-voice/tests/.*\.py''',
+  '''electron/services/key-proxy\.js''',
+  '''dist/assets/.*\.js''',
+  '''dist-src/.*\.js''',
+]
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_-]+''',
+]

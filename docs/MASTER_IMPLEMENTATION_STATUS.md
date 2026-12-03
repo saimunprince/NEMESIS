@@ -103,6 +103,25 @@ Checks: Node 319/319 · Python 405/405 (1 skipped) · computer 52/52 · IPC 286/
 
 Checks: Node 354/354 · Python 470/470 (1 skipped) · computer 52/52 · IPC 286/286 · smoke clean · real Ollama work turn completed.
 
+## Next-generation roadmap — Milestone A "Trustworthy Foundation" (started 3 Dec 2026)
+
+States: NOT_STARTED · IN_PROGRESS · TESTED · VERIFIED · BLOCKED · NOT_VERIFIED · DEFERRED.
+
+| ID | Task | State | Evidence / limits |
+|---|---|---|---|
+| A0.1 | Source provenance audit | VERIFIED (audit done) | `docs/SOURCE_PROVENANCE.md`: hash/similarity against the reference tree at `e64eab8`; 9 files UNKNOWN |
+| A0.2 | Licensing | BLOCKED (owner + legal) | `docs/LICENSING_AND_ATTRIBUTION.md`, `docs/THIRD_PARTY_NOTICES.md` (489 packages). No LICENSE chosen. Risks: ported vendor material, bundled `claude.exe`, Piper lessac voice (research-only data), espeak-ng GPL data, GPL codecs in PyAV, SpeechRecognition's FLAC + default Google key, GigaSpeech wake model, Bangla voice licence unknown |
+| A0.3 | Architecture baseline | VERIFIED (docs vs code) | `ARCHITECTURE_MAP.md` (rewritten), `SYSTEM_BOUNDARIES.md`, `DATA_FLOW.md`, `THREAT_MODEL.md`, `IPC_CHANNELS.md` (289 channels: validation yes 192 / partial 75 / no 22) |
+| A0.4 | Doc conflict (DECISIONS vs external audit) | VERIFIED | `DECISIONS.md` 0005 |
+| A4.1 | Renderer source architecture | BLOCKED | the UI is the vendor's compiled bundle; an own React source tree is a rewrite and is also the fix for the largest provenance item. Needs the owner's go-ahead (large) |
+| A4.2 | Runtime portability | TESTED | hardcoded Python path removed (`tools/run-py-tests.js`, `pnpm test:py`, `test:computer`, `test:all`); clean-machine install NOT_VERIFIED |
+| A4.3 | CI | NOT_VERIFIED | `.github/workflows/ci.yml` (Node tests, IPC contract, Python tests, gitleaks) + `.gitleaks.toml`; never run (not pushed) |
+| A5 | Security review reconciliation | IN_PROGRESS | found by reading code against the reviews and fixed: `phone:revoke` never received its id; `safety.py` allowed scheduled-task/service creation that `command-policy.js` denied; `security.log` now records sign-in/out and key saves. Open: Agent S3 sidecar may be unreachable from the UI (`setByokProvider` never called — needs a live check); engine token returned to the renderer by `voice-beta:start`; E-26; 22 channels without validation; top residual risk = prompt injection reaching the shell while approval/taint gate are OFF by default |
+
+Release blockers (commercial or open source): (1) repo is public with vendor material at HEAD and in pushed history; (2) no independent UI source; (3) most of `electron/services`, `electron/main`, preload and 27 of 50 engine modules are reference code; (4) vendor media (videos, sounds, avatars, narration script); (5) no project licence, no notices shipped.
+
+Checks after this batch: Node 466/466 · Python 543/543 (2 skipped) · computer 91/91 · IPC 289/289.
+
 ## Round 7 (3 Dec 2026): last feature gaps
 
 - **AI brain card** (profile menu): main brain incl. Ollama (server URL, Check lists its models, model choice) and an ordered "if it fails, try next" list; keys never shown. The profile menu now scrolls. VERIFIED live against the owner's Ollama (4 models listed; save/restore).

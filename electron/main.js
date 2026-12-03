@@ -248,6 +248,7 @@ const keys = {
 };
 function saveKey(file, field, value) {
   keyStore.writeKeys(file, { [field]: String(value ?? '') });
+  securityLog?.record('key_saved', { field, cleared: !String(value ?? '').trim() }); // never the value
   return OK;
 }
 
@@ -971,13 +972,13 @@ function registerMainHandlers() {
   // Where the phone opens Jarvis: the hosted page when one is set, and this PC's own page for
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
-  handle('phone:revoke', (_e, id) => services.phonePush?.revoke(typeof id === 'string' ? id : '') ?? { ok: false, code: 'signed_out' });
+  handle('phone:revoke', (id) => services.phonePush?.revoke(typeof id === 'string' ? id : '') ?? { ok: false, code: 'signed_out' });
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   handle('sidecars:status', () => ({
     ok: true,
     sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
   }));
-  handle('security:recent', (_e, n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
+  handle('security:recent', (n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
   handle('phone-link:info', async () => {
     const state = services.account.status();
     if (!state.signedIn) return { signedIn: false, urls: [], qr: '' };
@@ -995,6 +996,7 @@ function registerMainHandlers() {
   };
   handle('cloud-account:sign-in', async (args) => {
     const result = await services.account.signIn(args || {});
+    securityLog?.record('sign_in', { ok: Boolean(result?.ok) });
     if (result?.ok && services.localData) {
       const sent = await services.account.uploadLocal({ notes: services.localData.rows('notes'), tasks: services.localData.rows('tasks') });
       if (sent?.sent) console.log('[Account] carried local notes and to-dos into the account:', JSON.stringify(sent.sent));
@@ -1002,7 +1004,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } return afterAccountChange(await services.account.signOut()); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });

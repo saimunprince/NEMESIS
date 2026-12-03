@@ -145,6 +145,12 @@ _SECRET_ENV_BRANDS = r"(?:anthropic|openai|openrouter|gemini|google_api|groq|jar
 
 # Disk aur boot ko chherne wali cheezein: awaaz ke ek jumle par kabhi nahi.
 _NEVER = [
+    # Things that start by themselves later (same rule as electron/services/command-policy.js):
+    # a scheduled task, a new service or a WMI event consumer made from a voice command.
+    (re.compile(
+        r"\bschtasks(?:\.exe)?\b[^\n]*[-/](?:create|change)\b|\bregister-scheduledtask\b|\bsc(?:\.exe)?\s+create\b"
+        r"|\bnew-service\b|\bcommandlineeventconsumer\b|__eventfilter\b", re.I),
+     "it would set something up to run by itself later (a scheduled task or service)"),
     (re.compile(r"\b(format-volume|clear-disk|remove-partition|initialize-disk|diskpart|bcdedit|bootrec)\b", re.I),
      "it would wipe or repartition a disk or change how Windows boots"),
     (re.compile(_AT_COMMAND + r"format(?:\.com)?\s+[a-z]:", re.I | re.M), "it would format a drive"),
