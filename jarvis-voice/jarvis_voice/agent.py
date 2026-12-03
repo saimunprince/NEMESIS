@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, brain_ladder, browser, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, brain_ladder, browser, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -588,6 +588,10 @@ class AgentConfig:
     # "Ask before irreversible actions" (W9): OFF by default. On = shutdown, recursive /
     # many-file deletes, uninstalls… wait for the user's Approve on screen (approval.py).
     approve_irreversible: bool = False
+    # Lean mode (lean.py): a small-context local model gets a short setup. None = the full one.
+    lean: Any = None
+    # The app's Language switch (auto / en / bn) — the lean notice is told in it.
+    language: str = "auto"
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────
@@ -999,6 +1003,8 @@ class AgentBrain:
             screen.bind(self)
         # Undo for file changes (undo.py): only when the brain can change files at all.
         changes_files = any(name in safety.WRITE_TOOLS or name in safety.SHELL_TOOLS for name in config.builtin_tools)
+        # Lean mode: file tools reach only the memory folder, and the undo tools would not fit.
+        changes_files = changes_files and config.lean is None
         self._undo: undo.UndoStore | None = undo.UndoStore(undo.default_root(), config.memory_dir) if changes_files else None
         self._client: ClaudeSDKClient | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -1093,6 +1099,13 @@ class AgentBrain:
         self._cid = ""
         # Fallback ladder: rungs already tried for the current line (brain_ladder.next_rung).
         self._tried: set[int] = {config.rung}
+        # Lean mode (lean.py): this session's own record of the talk (their line, the spoken
+        # reply), so a fresh notebook can carry the newest of it when the window fills up.
+        self._lean_turns: list[Any] = list(getattr(config.lean, "history", None) or [])
+        self._lean_reply: list[str] = []
+        self._lean_told = False
+        self._lean_shrink = False   # a turn overflowed: the next notebook carries fewer lines
+        self._rotating: asyncio.Task[None] | None = None
 
     # ── Zindagi ─────────────────────────────────────────────────────────────
 
@@ -1218,13 +1231,16 @@ class AgentBrain:
             servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=[self._capabilities_tool()])
         if self._undo is not None:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
-        if config.voice and research.available():
+        if config.lean is not None:
+            # Lean mode: PowerShell does not fit, so a small `open` (apps and web pages) instead.
+            servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[self._open_tool()])
+        if config.voice and research.available() and config.lean is None:
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
-        if browser.available():
+        if browser.available() and config.lean is None:
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
         if self._app_memory_on():
             servers[APP_MEMORY_SERVER] = create_sdk_mcp_server(name=APP_MEMORY_SERVER, version="1.0.0", tools=app_memory.sdk_tools())
-        if config.tasks:
+        if config.tasks and config.lean is None:
             # Also hands this brain's route (model + credentials, memory only) to the task runner.
             from jarvis_voice.tasks import tools as task_tools
 
@@ -1516,6 +1532,20 @@ class AgentBrain:
             )(list_handler),
         ]
 
+    def _open_tool(self) -> Any:
+        """Lean mode's `open`: an app by its Start menu name, or an http(s) page (lean.open_target)."""
+
+        @tool(lean.OPEN_TOOL, lean.OPEN_DESCRIPTION, lean.OPEN_SCHEMA)
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            try:
+                ok, text = await asyncio.to_thread(lean.open_target, args.get("target"))
+            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
+                ok, text = False, f"It could not be opened ({type(error).__name__})."
+            logger.info(f"Agent: open — {'ok' if ok else 'not run'}")
+            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+
+        return handler
+
     def _research_tool(self) -> Any:
         """`deep_research`: plan → search → fetch → cited report, quotes checked in code (research.py)."""
         config = self._config
@@ -1643,6 +1673,9 @@ class AgentBrain:
         self._job_steps = 0
         self._working = True
         self._user_pending = True
+        if self._config.lean is not None and not is_opening_cue(line):
+            self._lean_turns.append(lean.Turn("user", line))
+            await self._lean_notice(line)
         # Kaam ke beech jumla: wohi turn (hisaab chalta rehta hai), naya nahi.
         self._run_begin("user")
         try:
@@ -1830,6 +1863,8 @@ class AgentBrain:
             return True
         if name in schedules.SCHEDULE_TOOLS or name.startswith(PHONE_PREFIX):
             return True
+        if name == lean.LEAN_PREFIX + lean.OPEN_TOOL:
+            return True  # opens at once; on a small model the hand-back dance mostly fails
         return False
 
     def _hush_after(self, name: str, args: dict[str, Any]) -> None:
@@ -2477,6 +2512,8 @@ class AgentBrain:
         """Text awaaz ko (aur app ki chat mein jawab ki tarah)."""
         self._turn_spoken += len(text)
         self._spoken_tail = (self._spoken_tail + text)[-600:]
+        if self._config.lean is not None:
+            self._lean_reply.append(text)
         if self._cut or self._user_speaking:
             self._unheard = True
             return
@@ -2596,6 +2633,7 @@ class AgentBrain:
     async def _on_result(self, message: ResultMessage) -> None:
         if message.is_error:
             detail = "; ".join(message.errors or []) or str(message.result or "")
+            self._lean_learn(detail)
             if self._resume_lost(detail) and await self._start_fresh(detail):
                 return
             aborting = str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)
@@ -2670,6 +2708,76 @@ class AgentBrain:
         # `run` hamesha `turn_end` se PEHLE: Classic ki desk (work.py) us waqt tak kaam ka origin jaanti hai.
         await self._run_end(status, "" if message.subtype == "success" else message.subtype, steps=message.num_turns)
         await self._emit("turn_end", {"aborted": aborted, "steps": message.num_turns, "cost_usd": message.total_cost_usd})
+        if self._config.lean is not None:
+            self._lean_turn_over(message)
+
+    # ── Lean mode (lean.py): a small-context local model ────────────────────
+
+    def _lean_learn(self, detail: str) -> None:
+        """An Ollama request was too big: remember the window it named (next session goes lean)."""
+        env = self._config.env
+        if env.get("ANTHROPIC_AUTH_TOKEN") != "ollama" or lean.context_from_error(detail) is None:
+            return
+        lean.learn_from_error(env.get("ANTHROPIC_BASE_URL", ""), self._config.model, detail)
+        if self._config.lean is not None:
+            self._lean_shrink = True  # this notebook overflowed: the next one carries fewer lines
+
+    async def _lean_notice(self, line: str) -> None:
+        """Once per session, in their language: the short setup is on (shown with the reply)."""
+        if self._lean_told:
+            return
+        self._lean_told = True
+        text = lean.notice(self._config.language, speaks_bangla(line))
+        logger.info("Agent: lean mode notice shown")
+        await self._emit("thinking", {"text": text})
+
+    def _lean_turn_over(self, message: ResultMessage) -> None:
+        """Turn done: keep the spoken reply in the record; start a fresh notebook when this one is full."""
+        plan = self._config.lean
+        reply, self._lean_reply = "".join(self._lean_reply).strip(), []
+        if reply:
+            self._lean_turns.append(lean.Turn("assistant", reply))
+        del self._lean_turns[:-lean.MAX_KEPT_TURNS]
+        full = self._ctx_used > plan.rotate_at
+        if not (full or self._lean_shrink) or self._closed or self._rotating is not None:
+            return
+        if self._jobs or self.reminder_soon:
+            return  # a fresh process would drop the background job / the reminder's clock
+        logger.info(
+            f"Agent: lean — notebook at ~{self._ctx_used} tokens (limit {plan.rotate_at}"
+            + (", overflowed" if self._lean_shrink else "") + ") — fresh notebook with the latest lines"
+        )
+        self._ready.clear()  # `say` waits for the new process instead of finding none
+        self._rotating = asyncio.create_task(self._lean_rotate(), name="jarvis-agent-lean-rotate")
+
+    async def _lean_rotate(self) -> None:
+        config = self._config
+        plan = config.lean
+        budget = plan.history_budget // 2 if self._lean_shrink else plan.history_budget
+        self._lean_shrink = False
+        lines = lean.trim_history(self._lean_turns, budget, plan.who)
+        config.system_prompt = plan.prompt_with(lines)
+        try:
+            old, self._client = self._client, None
+            if old is not None:
+                await self._disconnect(old)
+            self._ctx_call = self._ctx_used = 0
+            if self._closed:
+                return
+            client = ClaudeSDKClient(options=self._options())
+            await client.connect()
+            if self._closed:
+                await self._disconnect(client)
+                return
+            self._client = client
+            self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+            logger.info(f"Agent: lean — fresh notebook with {len(lines)} earlier lines (~{lean.estimate_tokens(config.system_prompt)} prompt tokens)")
+        except Exception as error:  # noqa: BLE001
+            logger.error(f"Agent: lean — the fresh notebook did not start: {type(error).__name__}: {error}")
+            await self._emit("error", {"detail": f"agent_start_failed: {type(error).__name__}: {error}", "fatal": True})
+        finally:
+            self._rotating = None
+            self._ready.set()
 
     async def _retry_handed_back(self) -> bool:
         """The reply ended but the asked-for action never happened: ask the brain once more.

@@ -263,9 +263,18 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     if brain.provider == "ollama":
         own_tools = [name for name in own_tools if name in LOCAL_BUILTIN_TOOLS]
     builtin_tools = [*own_tools, *(name for name in schedules.SCHEDULE_TOOLS if name not in own_tools)]
+    system_prompt = agent_system_prompt(settings, with_history=not resume)
+    # Lean mode (lean.py): the user's Ollama model has too small a window for the full setup
+    # (~16k tokens a turn) — a short prompt, the most-used tools, the latest chat lines.
+    from jarvis_voice import lean
+
+    plan = lean.plan_for(settings, full_prompt=agent_system_prompt(settings), builtin_tools=builtin_tools)
+    if plan is not None:
+        logger.info(f"Agent: lean mode — {plan.summary()}")
+        system_prompt, builtin_tools, resume = plan.prompt, plan.builtin_tools, False
     config = AgentConfig(
         model=ladder[rung].model if ladder else brain.model,
-        system_prompt=agent_system_prompt(settings, with_history=not resume),
+        system_prompt=system_prompt,
         env=ladder[rung].env if ladder else agent_env(settings, home),
         cwd=agent_workspace(),
         effort=brain.thinking,
@@ -277,12 +286,18 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         # (schedules.py). Sirf yahan — Classic ki desk chand minute baad band ho jati hai,
         # wahan reminder bajne tak dimagh zinda hi nahi rehta.
         builtin_tools=builtin_tools,
-        app_tools=[AppTool(name=tool.name, description=tool.description, schema=tool.schema) for tool in agent_tools(settings)],
+        app_tools=[
+            AppTool(name=tool.name, description=tool.description, schema=tool.schema)
+            for tool in (plan.app_tools if plan is not None else agent_tools(settings))
+        ],
         max_turns=settings.agent_limits.max_steps,
-        floor=settings.uses_floor,
+        # Lean: no "who is talking to you" (its rules alone are ~900 tokens) — every line is for Jarvis.
+        floor=settings.uses_floor and plan is None,
         session_id=session,
         resume=resume,
         fresh_system_prompt=agent_system_prompt(settings) if resume else None,
+        # Lean: the notebook stays in this process (a fresh one starts when the window fills up).
+        persist=plan is None,
         # Nayi yaadash: Claude Agent SDK ki apni auto memory isi folder par.
         memory_dir=settings.agent.memory_dir,
         # Saanjha waqt (life.py): baat-cheet ka hisaab (har kirdar) + naam ka tool (Soulmate).
@@ -290,27 +305,30 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         # "Hear from Jarvis": the `message_phone` tool (signed-in account only).
         phone=getattr(settings, "phone", False),
         # W7: the `what_can_you_do` tool (capabilities.py), from the same settings as the prompt block.
-        capabilities=capabilities.describe(settings, {"builtin_tools": builtin_tools}),
+        capabilities=capabilities.describe(settings, {"builtin_tools": builtin_tools}) if plan is None else [],
         # Background tasks (jarvis_voice/tasks): start_task / task_status / stop_task / steer_task.
-        tasks=True,
+        tasks=plan is None,
         # User ki skills (app ka Skills card): Claude Code ka plugin + Skill tool.
-        skills_plugin=settings.skills.plugin if settings.skills.on else "",
-        skills=settings.skills.qualified,
-        skill_permissions=settings.skills.permissions if settings.skills.on else {},
+        skills_plugin=settings.skills.plugin if settings.skills.on and plan is None else "",
+        skills=settings.skills.qualified if plan is None else [],
+        skill_permissions=settings.skills.permissions if settings.skills.on and plan is None else {},
         # Compact ke waqt Jarvis ki apni line ("samet rahi hoon" / "samet raha hoon").
         voice_gender=settings.character.gender,
         voice_script=settings.voice.script,
         # Optional on-screen approval before irreversible actions (off by default).
         approve_irreversible=getattr(settings, "approve_irreversible", False),
+        lean=plan,
+        language=getattr(settings, "language", "auto"),
     )
     # Background tasks route between the same brains (brain_ladder.route("background_task")).
     from jarvis_voice.tasks.runner import get_runner
 
     get_runner().set_settings(settings)
     # Baat-cheet ka ehsaas (floor.py): "ye baat mujh se hai?" + khamoshi mein apna moqa.
-    floor = Floor(settings.floor_limits) if settings.uses_floor else None
+    floor = Floor(settings.floor_limits) if settings.uses_floor and plan is None else None
     return ClaudeAgentLLMService(
-        config=config, channel=channel, bridge=bridge, screen=build_screen(settings), floor=floor, parent_pid=parent_pid(),
+        config=config, channel=channel, bridge=bridge, screen=build_screen(settings) if plan is None else None,
+        floor=floor, parent_pid=parent_pid(),
     )
 
 
@@ -865,6 +883,10 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
 
             offline_voice.set_ears(getattr(settings, "offline_ears", "base"))
             await asyncio.to_thread(preload_offline, settings.language)
+        # Lean mode (lean.py): how big the user's Ollama model's window is — asked once, 2 s at most.
+        from jarvis_voice import lean
+
+        await asyncio.to_thread(lean.prepare, settings)
         llm = build_llm(settings, channel, state.bridge)
         state.llm = llm
 
