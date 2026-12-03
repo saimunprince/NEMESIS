@@ -59,6 +59,8 @@ _TEXT_HINTS: list[tuple[str, tuple[str, ...]]] = [
     # "billing" akela yahan nahi: Google ki aam rate-limit wali ghalti bhi
     # "check your plan and billing details" kehti hai.
     ("no_credit", ("credit balance is too low", "insufficient_quota", "insufficient credits", "payment required", "requires more credits")),
+    # A local model (Ollama) whose context window is smaller than Jarvis's prompt: retrying never helps.
+    ("context_too_small", ("exceeds the available context size", "exceeds the context window", "maximum context length", "context length exceeded", "prompt is too long")),
     ("daily_quota", ("perday", "per day", "daily limit")),
     ("rate_limit", ("resource_exhausted", "rate_limit", "rate limit", "too many requests", "quota")),
     ("model_not_found", ("not_found_error", "model_not_found", "is not found for api version", "does not exist", "unknown model")),
@@ -78,7 +80,7 @@ _CATEGORY_SUFFIX = {
 # In par dobara koshish bekaar hai: user ko Settings mein kuch badalna hoga
 # (ya, Cloud ki hadd par, us ke khulne ka intezar).
 PERMANENT = frozenset(
-    {"key_invalid", "key_missing", "no_credit", "model_not_found", "daily_quota", "signin", "no_plan", "limit"}
+    {"key_invalid", "key_missing", "no_credit", "model_not_found", "daily_quota", "signin", "no_plan", "limit", "context_too_small"}
 )
 # Gateway ke alfaaz sirf Jarvis Cloud par maani rakhte hain.
 _CLOUD_ONLY = frozenset({"limit", "no_plan", "signin", "unavailable"})
