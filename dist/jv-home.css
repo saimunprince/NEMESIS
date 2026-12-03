@@ -1,0 +1,76 @@
+/* Jarvis home screen, alive (jv-home.js). Same layout as the app's own home screen: only light,
+   depth and real data on top. Delete the <link> in index.html to switch it off. */
+
+/* Background: a slow aurora and a faint grid behind the panels (the content sits at z-index 10). */
+#jv-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; contain: strict; }
+#jv-bg .jv-aur { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; opacity: .8; will-change: transform; }
+#jv-bg .a1 { left: -18vmax; top: -30vmax; background: radial-gradient(circle, rgb(var(--j-cyan-rgb, 0 229 255) / .07) 0%, rgb(var(--j-cyan-rgb, 0 229 255) / .025) 38%, transparent 66%);
+  animation: jvAur1 46s ease-in-out infinite alternate; }
+#jv-bg .a2 { right: -24vmax; bottom: -34vmax; background: radial-gradient(circle, rgba(56, 120, 255, .06) 0%, rgba(56, 120, 255, .02) 40%, transparent 66%);
+  animation: jvAur2 58s ease-in-out infinite alternate; }
+#jv-bg .jv-grid { position: absolute; inset: -48px; will-change: transform;
+  background-image: linear-gradient(rgb(var(--j-cyan-rgb, 0 229 255) / .035) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--j-cyan-rgb, 0 229 255) / .035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 75%);
+  animation: jvGrid 24s linear infinite; }
+@keyframes jvAur1 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(14vmax, 10vmax, 0) scale(1.15); } }
+@keyframes jvAur2 { from { transform: translate3d(0, 0, 0) scale(1.1); } to { transform: translate3d(-12vmax, -8vmax, 0) scale(.95); } }
+@keyframes jvGrid { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(48px, 48px, 0); } }
+.jv-hidden #jv-bg * { animation-play-state: paused; }
+
+/* Overlay canvases: never catch the pointer. */
+#jv-av-fx, #jv-globe-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#jv-av-fx { z-index: 30; mix-blend-mode: screen; }
+#jv-globe-fx { z-index: 2; }
+#jv-links-fx { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; }
+
+/* Menu nodes: a live line under the name, a small lift and a stronger glow on hover. */
+button[data-jv-node] { transition-property: transform, filter !important; transition-duration: .3s !important; }
+button[data-jv-node]:hover { transform: translateY(-2px); }
+button[data-jv-node="memory"]:hover { filter: drop-shadow(0 0 14px rgba(0, 229, 255, .34)) !important; }
+button[data-jv-node="skills"]:hover { filter: drop-shadow(0 0 14px rgba(34, 197, 94, .34)) !important; }
+button[data-jv-node="character"]:hover { filter: drop-shadow(0 0 14px rgba(239, 68, 68, .34)) !important; }
+button[data-jv-node="settings"]:hover { filter: drop-shadow(0 0 14px rgba(148, 163, 184, .34)) !important; }
+button.jv-has-sub .font-mono.font-bold { display: inline-block; transform: translateY(-6px); transition: transform .3s; }
+.jv-node-sub { position: absolute; top: calc(50% + 2px); max-width: calc(100% - 62px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font: 500 10px/1.2 "JetBrains Mono", Consolas, monospace; letter-spacing: 0; color: rgba(255, 255, 255, .5); pointer-events: none; transition: color .3s; }
+button[data-jv-node]:hover .jv-node-sub { color: rgba(255, 255, 255, .78); }
+button[data-jv-node="memory"] .jv-node-sub { color: rgba(125, 233, 255, .62); }
+button[data-jv-node="skills"] .jv-node-sub { color: rgba(134, 239, 172, .6); }
+button[data-jv-node="character"] .jv-node-sub { color: rgba(252, 165, 165, .62); }
+button[data-jv-node="settings"] .jv-node-sub { color: rgba(203, 213, 225, .6); }
+
+/* Your World: weather and headlines, under the panel's own content. */
+#jv-brief { position: absolute; left: 16px; right: 16px; padding: 12px 14px 8px; border-radius: 12px; border: 1px solid rgba(0, 229, 255, .14);
+  background: linear-gradient(160deg, rgba(0, 229, 255, .045), rgba(255, 255, 255, .015) 60%); font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif; color: rgba(230, 242, 248, .9); }
+#jv-brief h4 { margin: 0 0 8px; font: 700 11.5px "JetBrains Mono", Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: rgba(0, 229, 255, .85); }
+#jv-brief .jv-wx { display: flex; align-items: baseline; gap: 10px; padding: 0 0 8px; }
+#jv-brief .jv-wx b { font: 600 22px/1 Inter, "Segoe UI", system-ui, sans-serif; color: #fff; }
+#jv-brief .jv-wx span { color: rgba(255, 255, 255, .62); font-size: 12.5px; }
+#jv-brief .jv-news { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 0; padding: 7px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, .06);
+  background: none; text-align: left; color: inherit; cursor: pointer; font: inherit; transition: color .15s; }
+#jv-brief .jv-news span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
+#jv-brief .jv-news small { font-size: 11px; color: rgba(255, 255, 255, .45); }
+#jv-brief .jv-news:hover span { color: #fff; }
+#jv-brief .jv-news:hover small { color: rgba(0, 229, 255, .8); }
+
+/* Chat, when empty: the last few conversations under the chips. */
+#jv-recent { width: 100%; max-width: 380px; margin: 26px auto 0; text-align: left; }
+#jv-recent h4 { margin: 0 0 6px 4px; font: 700 11px "JetBrains Mono", Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 255, 255, .45); }
+#jv-recent button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: none;
+  color: rgba(230, 242, 248, .82); font: 13px Inter, "Segoe UI", system-ui, sans-serif; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+#jv-recent button + button { margin-top: 2px; }
+#jv-recent button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#jv-recent button small { flex: none; font-size: 11.5px; color: rgba(255, 255, 255, .4); }
+#jv-recent button:hover { background: rgba(0, 229, 255, .06); border-color: rgba(0, 229, 255, .18); color: #fff; }
+[data-tour="right-panel"] .opacity-40:has(> #jv-ideas) > #jv-recent { opacity: 1; }
+
+/* Panels: a soft edge glow on hover. */
+[data-tour="your-world"], [data-tour="right-panel"], [data-tour="voice-card"] { transition: filter .45s ease; }
+[data-tour="your-world"]:hover, [data-tour="right-panel"]:hover { filter: drop-shadow(0 0 16px rgb(var(--j-cyan-rgb, 0 229 255) / .09)); }
+[data-tour="voice-card"]:not([data-jv-state]):hover { filter: drop-shadow(0 0 14px rgb(var(--j-cyan-rgb, 0 229 255) / .16)); }
+
+@media (prefers-reduced-motion: reduce) {
+  #jv-bg *, button.jv-has-sub .font-mono.font-bold { animation: none !important; transition: none !important; }
+  button[data-jv-node]:hover { transform: none; }
+}

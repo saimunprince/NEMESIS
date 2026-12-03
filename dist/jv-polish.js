@@ -62,11 +62,14 @@
     return days < 0 ? 'Late' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : due.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
 
+  const panelCollapsed = (panel, heading) => panel.offsetWidth < 180 || Boolean(heading && heading.closest('[inert]'));
+
   function drawTasks() {
     const heading = [...document.querySelectorAll('h2')].find((h) => /^your world$/i.test(h.textContent.trim()) && visible(h));
     const panel = heading && heading.closest('[data-tour="your-world"]');
     let card = document.getElementById('jv-todo');
-    if (!panel || tasks === null) { if (card) card.remove(); return; }
+    // A collapsed panel is a narrow rail (its content is inert): nothing of ours belongs there.
+    if (!panel || tasks === null || panelCollapsed(panel, heading)) { if (card) card.remove(); return; }
     if (!card || card.parentElement !== panel) {
       if (card) card.remove();
       card = el('div', { id: 'jv-todo' });
@@ -88,20 +91,21 @@
     card.style.display = '';
     const frame = panel.getBoundingClientRect();
     // The lowest thing a person can actually see: words, the globe, buttons. Hidden or see-through
-    // parts (a loading skeleton, a faded layer) do not count.
+    // parts (a loading skeleton, a faded layer) do not count. The headlines card (jv-home.js) sits
+    // under this one, so it does not count either.
     const seen = (node) => (node.checkVisibility ? node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : visible(node));
     let lowest = 0;
     const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const host = n.parentElement;
-      if (!host || card.contains(host) || !n.nodeValue.trim() || !seen(host)) continue;
+      if (!host || card.contains(host) || host.closest('#jv-brief') || !n.nodeValue.trim() || !seen(host)) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       const box = range.getBoundingClientRect();
       if (box.height > 0 && box.bottom > lowest) lowest = box.bottom;
     }
     for (const node of panel.querySelectorAll('canvas, img, svg, button, [class*="rounded"]')) {
-      if (card.contains(node) || !seen(node)) continue;
+      if (card.contains(node) || node.closest('#jv-brief') || !seen(node)) continue;
       const box = node.getBoundingClientRect();
       if (box.height > 0 && box.height < frame.height * 0.9 && box.bottom > lowest) lowest = box.bottom;
     }
@@ -342,10 +346,17 @@
     if (!api()?.invoke) return;
     new MutationObserver((records) => {
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
+    // Panels open and close without a window resize: watch their size too.
+    if (typeof ResizeObserver === 'function') {
+      const sizes = new ResizeObserver(queue);
+      const watch = () => { for (const p of document.querySelectorAll('[data-tour="your-world"], [data-tour="right-panel"]')) if (!p.dataset.jvSized) { p.dataset.jvSized = '1'; sizes.observe(p); } };
+      watch();
+      setInterval(watch, 3000);
+    }
     const tick = () => { loadTasks(); };
     setTimeout(tick, 2500);
     setInterval(tick, 30000);

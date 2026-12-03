@@ -141,6 +141,25 @@ const CODE = [
   // Your world: with today's runs used up and nothing to show, say "I need to know you better" instead of loading forever.
   { name: 'Your world never loads forever',
     find: '}:{...F,status:"working"}},[x,s,f,n,i,X,V])', replace: '}:{...F,status:w.runs>=2?"unknown":"working"}/*jv:world*/},[x,s,f,n,i,X,V])', done: '/*jv:world*/' },
+  // Home screen (dist/jv-home.js): the particle avatar shares its live voice level, wake and form
+  // with the overlay layer, and takes a small head turn / tilt from it (the pointer's position).
+  // globalThis.__jvAv exists only while jv-home.js runs; without it everything is as before.
+  { name: 'avatar shares its voice level with the home overlay',
+    find: 'const A0=M*C;', replace: 'const A0=M*C;/*jv:av*/globalThis.__jvAv&&Object.assign(globalThis.__jvAv,{level:A0,wake:C,form:R0,from:i0,mix:s0,rot:Math.sin(W*.21)*.28*h+(globalThis.__jvAv.yaw||0)*h,cy:_+(globalThis.__jvAv.tilt||0)*h,vh:Y,aspect:Z,at:Ie});', done: '/*jv:av*/' },
+  { name: 'avatar turns a little toward the pointer',
+    find: 'Math.sin(W*.21)*.28*h)', replace: 'Math.sin(W*.21)*.28*h+(globalThis.__jvAv&&globalThis.__jvAv.yaw||0)*h)/*jv:av-yaw*/', done: '/*jv:av-yaw*/' },
+  { name: 'avatar tilts a little toward the pointer',
+    find: '_,oQ-Le*.4*h)', replace: '_+(globalThis.__jvAv&&globalThis.__jvAv.tilt||0)*h,oQ-Le*.4*h)/*jv:av-tilt*/', done: '/*jv:av-tilt*/' },
+  // A little more movement in the particles while Jarvis speaks (lift .045 -> .062, glow .12 -> .2).
+  { name: 'avatar answers the voice a little more',
+    find: 'wUe=.045,NUe=.12,', replace: 'wUe=.062,NUe=.2,/*jv:av-voice*/', done: '/*jv:av-voice*/' },
+  // Your World globe: the city lights on the night side twinkle, each on its own beat. The phase
+  // comes from the sweep value (a 0..1 saw that wraps cleanly), so no new uniform is needed; with
+  // reduced motion the sweep is fixed and the lights stay still.
+  { name: 'globe city lights twinkle',
+    find: 'col += dotCol * dotA * limb * (1.0 + 1.6 * bar);',
+    replace: 'float jvTw = sin(6.2831853 * ((uSweep + 1.3) / 2.6 + fract(sin(dot(vec2(row, cell), vec2(12.9898, 78.233))) * 43758.5453)));/*jv:globe-twinkle*/\r\n    col += dotCol * dotA * limb * (1.0 + 1.6 * bar) * (1.0 + 0.5 * night * jvTw);',
+    done: '/*jv:globe-twinkle*/' },
 ];
 
 function matchBrace(s, open) {
