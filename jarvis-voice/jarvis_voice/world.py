@@ -35,7 +35,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis_voice import host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, work_settings
+from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
 from jarvis_voice.visual import classify, route_missing
 
 # Hisaab mein ye kharcha "world" ke naam (gateway ka `x-jarvis-purpose`).
@@ -92,11 +92,22 @@ def _run_id(raw: Any) -> str:
 
 
 def _memory_dir(raw: Any) -> str:
-    """App ka bheja yaadash ka folder: poora raasta aur asli folder ho, warna '' (yaadein nahi)."""
-    value = str(raw or "").strip()
-    if not value or len(value) > MAX_MEMORY_DIR_CHARS or "\x00" in value or not os.path.isabs(value):
+    """App ka bheja yaadash ka folder — sirf engine ke apne memory root ka ek account folder.
+
+    Security review E-21 (residual for world): the request body cannot point the world
+    brain's Read/Glob/Grep at any folder. Same rule as soul (config.confined_memory_dir):
+    one account folder directly inside config.memory_root(), links resolved. No folder
+    asked = '' (the brief runs without memory); a folder asked but not allowed = refused.
+    """
+    if not str(raw or "").strip():
         return ""
-    return value if os.path.isdir(value) else ""
+    folder = confined_memory_dir(raw)
+    if not folder:
+        raise ConfigError(
+            "memory_dir_refused",
+            "memory_dir: only the app's own account memory folder is allowed",
+        )
+    return folder
 
 
 def _real(path: str) -> str:

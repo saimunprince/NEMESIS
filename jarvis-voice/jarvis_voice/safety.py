@@ -82,6 +82,10 @@ PROTECTED_WRITE_WHY = (
     "that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in "
     "(Startup folder, PowerShell profile)"
 )
+CLAUDE_CONFIG_WHY = (
+    "that is Claude Code's own settings folder (.claude: settings, hooks, skills, scheduled tasks); "
+    "changing it could make code or prompts run later without anyone asking"
+)
 
 
 # ── Where Jarvis itself lives (never rewritten or deleted by its own brain) ──
@@ -425,6 +429,7 @@ _KNOWN_LONG = (
     "Program Files", "Program Files (x86)", "ProgramData", "Documents and Settings", "Windows", "System32",
     "Jarvis AI", "Faces", "Microsoft", "WindowsPowerShell", "PowerShell", "Start Menu", "Programs", "Startup",
     "Login Data", "Local State", "Web Data", "Cookies", "voice_beta.json", ".git-credentials", ".credentials.json",
+    ".claude",
 )
 
 
@@ -577,12 +582,15 @@ def _clean_path(token: str, bash: bool) -> str:
     return text.rstrip("\\").lower()
 
 
-def _path_tokens(segment: str, bash: bool) -> list[str]:
+def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[str]:
+    """Absolute paths in a command. `home_relative`: also `.claude…` names, read against the home folder."""
     out: list[str] = []
     for source in (segment, re.sub(r"['\"]", " ", segment)):
         for match in _PATH_TOKEN.finditer(source):
             token = next(group for group in match.groups() if group is not None)
             path = _clean_path(token, bash)
+            if not path and home_relative:
+                path = _home_relative(token, bash)
             if path and path not in out:
                 out.append(path)
     return out
@@ -699,29 +707,83 @@ _DESTINATION = re.compile(r"-destination(?:path)?\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|
 _REDIRECT = re.compile(r"(?<![<\w-])\d?>>?\s*(\"[^\"]*\"|'[^']*'|[^\s|;&()]+)")
 
 
-def _writes_protected(views: _Views) -> bool:
+def _copy_source_is_path(args: str, bash: bool, home_relative: bool) -> bool:
+    """Is the first argument of a copy / move (flags skipped) a path `_path_tokens` would list?"""
+    for match in _PATH_TOKEN.finditer(args):
+        token = next(group for group in match.groups() if group is not None)
+        if token.startswith("-") or (not bash and re.fullmatch(r"/[a-z0-9]+(?::\S*)?", token, re.I)):
+            continue  # -Recurse, -Force, xcopy /y
+        return bool(_clean_path(token, bash) or (home_relative and _home_relative(token, bash)))
+    return True
+
+
+def _writes_protected(views: _Views, check=None) -> bool:
+    """Does a write in this command land where `check` says no? Default: Windows, Jarvis, sign-in places.
+
+    With `check=_claude_config`, names relative to the working folder (`.claude\\x`) count too.
+    """
+    claude = check is _claude_config
+    check = check or _write_protected
     for statement in _shell_statements(views.norm):
         for segment in _pipeline(statement):
             for match in _REDIRECT.finditer(segment):
                 target = match.group(1)
-                if "$profile" in target or _write_protected(_clean_path(target, views.bash)):
+                if not claude and "$profile" in target:
+                    return True
+                if check(_clean_path(target, views.bash) or (_home_relative(target, views.bash) if claude else "")):
                     return True
             verb = _WRITE_VERB.search(segment)
             if not verb:
                 continue
-            if "$profile" in segment:
+            if not claude and "$profile" in segment:
                 return True
             name = (verb.group(1) or verb.group(2) or "").lower()
             destination = _DESTINATION.search(segment)
             if destination:
-                targets = [_clean_path(destination.group(1), views.bash)]
+                found = destination.group(1)
+                targets = [_clean_path(found, views.bash) or (_home_relative(found, views.bash) if claude else "")]
             elif name in _COPY_VERBS or name in ("copy", "move"):
-                targets = _path_tokens(segment, views.bash)[1:]
+                targets = _path_tokens(segment, views.bash, claude)
+                # The first path is the source, unless the source is relative ("cp /tmp/x C:\…", "copy x.ps1 C:\…").
+                if _copy_source_is_path(segment[verb.end():], views.bash, claude):
+                    targets = targets[1:]
             else:
-                targets = _path_tokens(segment, views.bash)
-            if any(_write_protected(target) for target in targets):
+                targets = _path_tokens(segment, views.bash, claude)
+            if any(check(target) for target in targets):
                 return True
     return False
+
+
+# ── Claude Code's own settings (~\.claude, ~\.claude.json): never written by the brain ──
+#
+# Security review E-15: settings.json (hooks), hooks\, skills\, commands\, agents\ and
+# scheduled_tasks.json there make code or prompts run later, so an injected brain could
+# plant itself. The SDK's own CronCreate writes scheduled_tasks.json itself (not through
+# Write or the shell), so reminders keep working. Reading stays allowed (secrets such as
+# .credentials.json are covered by the secret list). The app's skills live under
+# Documents\Jarvis Data\skills and its plugin folder under the app data (".claude-plugin",
+# not ".claude"), so saving a skill through the app is not affected.
+
+# A name relative to the shell's working folder (the user's home): ".claude\settings.json",
+# ".\.claude", "./.claude.json".
+_RELATIVE_CLAUDE = re.compile(r"^(?:\.[\\/])*\.claude(?:\.json)?(?=[\\/]|$)", re.I)
+
+
+def _claude_config(path: str) -> bool:
+    if not path:
+        return False
+    home = _norm(os.path.expanduser("~"))
+    if not home:
+        return False
+    return _inside(path, home + "\\.claude") or path == home + "\\.claude.json"
+
+
+def _home_relative(token: str, bash: bool) -> str:
+    """`.claude\\settings.json` (relative to the shell's working folder, the user's home) as a full path; else ''."""
+    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip()
+    if not _RELATIVE_CLAUDE.match(text):
+        return ""
+    return _clean_path(os.path.join(os.path.expanduser("~"), text), bash)
 
 
 # ── Secrets: one list for the file tools AND shell commands ──────────────────
@@ -961,6 +1023,8 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
         return _deny(CORE_FOLDER_WHY)
     if _writes_protected(views):
         return _deny(PROTECTED_WRITE_WHY)
+    if _writes_protected(views, _claude_config):
+        return _deny(CLAUDE_CONFIG_WHY)
     memory = review_memory_delete(text, memory_dir)
     if memory is not None:
         return memory
@@ -991,6 +1055,8 @@ def _file_path(raw: Any) -> str:
         return ""
     for pattern, replacement in _prefix_rules():
         text = pattern.sub(replacement, text)
+    if re.match(r"^~(?=[\\/]|$)", text):  # "~/.claude/settings.json": the tools read ~ as the home folder
+        text = os.path.expanduser("~") + text[1:]
     text = os.path.abspath(text)
     if IS_WINDOWS:
         drive, rest = (text[:2], text[2:]) if re.match(r"^[a-z]:", text, re.I) else ("", text)
@@ -1042,6 +1108,8 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
         if any(_inside(path, folder) for folder in _system_dirs()):
             return _deny("that file belongs to Windows or an installed program")
         return _deny(PROTECTED_WRITE_WHY)
+    if _claude_config(path):
+        return _deny(CLAUDE_CONFIG_WHY)
     # Apni yaadash (Claude Code ki auto memory ka folder): yaad likhna / badalna
     # model ka apna kaam hai — Claude Code bhi is folder ki likhai par nahi poochhta.
     # Chhupi cheezein (muntaqli ka backup / nishan) kabhi nahi.
