@@ -298,3 +298,18 @@ test('normalizeCommand undoes escapes, concatenation and env vars', winOnly, () 
   assert.ok(normalizeCommand(String.raw`dir %APPDATA%\x`).includes(APPDATA.toLowerCase()));
   assert.ok(normalizeCommand(String.raw`Remove-Item \\?\C:\Windows`).includes('c:\\windows'));
 });
+
+test('writes into ~/.claude or ~/.claude.json are refused; reading and look-alikes are not', () => {
+  const { checkCommand } = require('../../electron/services/command-policy');
+  for (const c of [
+    String.raw`Set-Content $HOME\.claude\settings.json x`,
+    String.raw`echo x > %USERPROFILE%\.claude\hooks\a.ps1`,
+    String.raw`Set-Content $HOME\.claude.json {}`,
+    String.raw`Copy-Item C:\temp\a.json -Destination $env:USERPROFILE\.claude\scheduled_tasks.json`,
+  ]) assert.equal(checkCommand(c).allowed, false, c);
+  for (const c of [
+    String.raw`Get-Content $HOME\.claude\settings.json`,
+    String.raw`copy $HOME\.claude\settings.json $HOME\Documents\x.json`,
+    String.raw`New-Item $HOME\.claude-plugin\x.txt`,
+  ]) assert.equal(checkCommand(c).allowed, true, c);
+});

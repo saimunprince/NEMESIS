@@ -569,9 +569,17 @@ function wipesARoot(v) {
 const PROFILE_FILE = /\\(?:windows)?powershell\\(?:[\w.]*_)?profile\.ps1$/i;
 const STARTUP_DIR = /\\start menu\\programs\\startup(?:\\|$)/i;
 
+// The user's Claude Code settings, hooks and scheduled prompts (~/.claude, ~/.claude.json): writing there
+// would plant something that runs later (same rule as the engine's safety.py, E-15).
+const claudeConfig = (p) => {
+  const base = norm(home());
+  return inside(p, `${base}\\.claude`) || p === `${base}\\.claude.json`;
+};
+
 function writeProtected(p) {
   if (!p) return false;
   if (STARTUP_DIR.test(p) || PROFILE_FILE.test(p)) return true;
+  if (claudeConfig(p)) return true;
   if (engineDirs().some((folder) => inside(p, folder))) return true;
   if (tempExempt(p)) return false;
   return systemTrees().some((folder) => inside(p, folder));
