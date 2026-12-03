@@ -621,6 +621,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
             box.appendChild(img);
         } else {
             box.textContent = account?.signedIn ? 'Connect this PC to Wi-Fi to get the code.' : 'Sign in first: open the profile menu (top right) → Jarvis account.';
+            // The code's frame is white (for the QR); without a code the words must still be readable.
+            holder.style.background = 'rgba(255,255,255,.03)';
+            holder.style.border = '1px dashed rgba(125,211,252,.28)';
         }
         picture.replaceWith(box);
         if (address) address.textContent = info?.urls?.[0] || '';
@@ -632,8 +635,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
         }
         // Signed out, nothing can call this PC: do not say it is ready.
         if (!account?.signedIn) for (const node of section.querySelectorAll('span,div')) if (node.children.length === 0 && /^\s*ready for calls\s*$/i.test(node.textContent || '')) node.textContent = 'Sign in to connect your phone';
+        // Signed out, "Can't connect … reinstall Jarvis" blames the internet; the banner above says what to do.
+        if (!account?.signedIn) {
+            for (const node of section.querySelectorAll('span,div,p,button')) {
+                // The pill is an icon plus a bare text node, so look at the element's own text only.
+                const own = [...node.childNodes].filter((n) => n.nodeType === 3);
+                const text = own.map((n) => n.nodeValue).join('').trim();
+                if (/^can.t connect$/i.test(text)) own.forEach((n, i) => { n.nodeValue = i ? '' : 'Not signed in'; });
+                else if (!node.children.length && /^check your internet connection, then restart jarvis/i.test(text)) node.style.display = 'none';
+            }
+        }
         // "Use <email>": the account's email, not the local profile name.
-        if (account?.signedIn) for (const node of section.querySelectorAll('span')) if (node.children.length === 0 && /@local$/i.test((node.textContent || '').trim())) node.textContent = account.email;
+        // Signed out there is no account email yet: a local-only "name@local" is not one to use.
+        for (const node of section.querySelectorAll('span')) if (node.children.length === 0 && /@local$/i.test((node.textContent || '').trim())) node.textContent = account?.signedIn ? account.email : 'your Jarvis account';
     }
     const start = () => {
         try {

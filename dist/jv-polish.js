@@ -4,6 +4,9 @@
 //   C. The avatar's frame glows by state: listening (cyan), thinking (amber), speaking (white).
 //   F. Jarvis's chat bubbles: tool calls written as text and raw block notices are taken out;
 //      Bangla bubbles get more line height.
+//   H. The rest of the app: profile menu fields wrap and our cards line up, local account names,
+//      no repeated history previews, Bangla without letter spacing, a start button in an empty
+//      Memory, full words on hover for cut-off text, when each chat message was said.
 // Everything here is optional: any failure leaves the app exactly as it was. Remove the <script> in
 // index.html to switch it off.
 (() => {
@@ -432,6 +435,233 @@
     }
   }
 
+  // ── H. the rest of the app, made consistent ───────────────────────────────────────────────────
+  //   H1. Profile menu: tagged so jv-polish.css can let its fields wrap and line our cards up.
+  //   H2. "name@local" (an account that exists only on this PC) shows as the person's name.
+  //   H3. Chat history: a preview line that only repeats the title is hidden.
+  //   H4. Bangla in spaced-out HUD labels keeps normal letter spacing.
+  //   H5. Memory, nothing kept yet: a button that starts telling Jarvis something to remember.
+  //   H6. Cut-off text ("…") shows its full words on hover.
+
+  /** "Explain how Wi-Fi works…" and "explain how wi-fi works" are the same line. */
+  const lineKey = (text) => String(text || '').toLowerCase().replace(/[\s….]+$/u, '').replace(/\s+/g, ' ').trim();
+
+  /** True when a chat's preview only repeats its title. */
+  const samePreview = (title, preview) => Boolean(lineKey(title)) && lineKey(title) === lineKey(preview);
+
+  /** The name to show for a local-only account: the profile name, else the part before "@local". */
+  function localName(email, profileName) {
+    const name = String(profileName || '').trim().replace(/\s+/g, ' ');
+    if (name) return name.slice(0, 40);
+    const m = /^([^\s@]+)@local$/i.exec(String(email || '').trim());
+    return m ? m[1] : '';
+  }
+
+  /** "sanmu@local" → the name; anything else stays as it is. */
+  const friendlyIdentity = (text, profileName) => {
+    const raw = String(text ?? '');
+    return /^\s*[^\s@]+@local\s*$/i.test(raw) ? localName(raw, profileName) || raw : raw;
+  };
+
+  let profileName = null; // null = not read yet
+  async function loadProfileName() {
+    if (profileName !== null) return;
+    profileName = '';
+    try {
+      const p = await invoke('load-user-profile');
+      profileName = String((p && (p.name || p.fullName)) || localStorage.getItem('jarvis_onboarding_name') || '').trim();
+    } catch { /* the local part of the address is used */ }
+    queue();
+  }
+
+  function setIdentity(node) {
+    const raw = node.dataset.jvRaw || node.textContent;
+    if (!/@local\s*$/i.test(raw)) return;
+    const next = friendlyIdentity(raw, profileName);
+    if (next === raw || node.textContent === next) return;
+    node.dataset.jvRaw = raw.trim();
+    node.title = `Account on this PC only (${raw.trim()}). Sign in under Jarvis account to sync.`;
+    node.textContent = next;
+  }
+
+  function polishProfileMenu() {
+    const label = [...document.querySelectorAll('label')].find((l) => /^full name$/i.test(l.textContent.trim()) && visible(l));
+    const menu = label && label.closest('[class*="w-72"]');
+    if (!menu) return;
+    if (!menu.classList.contains('jv-pm')) menu.classList.add('jv-pm');
+    for (const card of menu.querySelectorAll('div[style]')) {
+      const head = card.firstElementChild;
+      if (!card.classList.contains('jv-pm-card') && head && head.tagName === 'H4' && /border-radius/.test(card.getAttribute('style') || '')) card.classList.add('jv-pm-card');
+    }
+    for (const h of menu.querySelectorAll('h4')) if (!h.children.length) setIdentity(h);
+  }
+
+  function polishIdentity() {
+    // Help window: "Sending as name@local".
+    for (const span of document.querySelectorAll('[role="dialog"] span, .fixed span')) {
+      if (span.children.length || !span.previousSibling || span.previousSibling.nodeType !== 3) continue;
+      if (/^\s*sending as\s*$/i.test(span.previousSibling.nodeValue)) setIdentity(span);
+    }
+  }
+
+  function polishHistory() {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    if (!panel) return;
+    for (const h of panel.querySelectorAll('.custom-scrollbar h4')) {
+      const p = h.nextElementSibling;
+      if (!p || p.tagName !== 'P') continue;
+      const dup = samePreview(h.textContent, p.textContent);
+      if (dup !== p.classList.contains('jv-dup')) p.classList.toggle('jv-dup', dup);
+    }
+  }
+
+  function flattenBangla() {
+    for (const node of document.querySelectorAll('[class*="tracking-"], .uppercase, .font-mono, #jv-todo h4, #jv-brief h4, #jv-recent h4')) {
+      const bn = BENGALI.test(node.textContent || '');
+      if (bn !== node.classList.contains('jv-bn-flat')) node.classList.toggle('jv-bn-flat', bn);
+    }
+  }
+
+  /** Close the open window (its X), then put "Remember that " in the chat box, ready to finish. */
+  function startRemember(dialog) {
+    const close = [...dialog.querySelectorAll('button')].find((b) => b.querySelector('svg.lucide-x'));
+    if (close) close.click();
+    setTimeout(() => {
+      const panel = document.querySelector('[data-tour="right-panel"]');
+      const box = panel && [...panel.querySelectorAll('textarea, input[type="text"], input:not([type])')].find(visible);
+      if (!box) return;
+      const proto = box.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(box, 'Remember that ');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.focus();
+      try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text field */ }
+    }, 120);
+  }
+
+  function drawMemoryStart() {
+    const old = document.getElementById('jv-mem-start');
+    let host = null;
+    for (const dialog of document.querySelectorAll('[role="dialog"]')) {
+      if (!visible(dialog) || !/what jarvis knows about you/i.test(dialog.textContent || '')) continue;
+      const empty = [...dialog.querySelectorAll('p, div, span')].find((n) => !n.children.length && /^nothing yet\. as you talk/i.test(n.textContent.trim()));
+      if (empty) host = { dialog, empty };
+    }
+    if (!host) { if (old) old.remove(); return; }
+    if (old && old.previousElementSibling === host.empty) return;
+    if (old) old.remove();
+    const button = el('button', { type: 'button', id: 'jv-mem-start', title: 'Opens the chat with "Remember that " typed in for you' }, [el('i'), 'Tell Jarvis something to remember']);
+    button.addEventListener('click', () => startRemember(host.dialog));
+    host.empty.after(button);
+  }
+
+  // Cut-off text: the full words as a tooltip, set on the first hover only.
+  function titleOnHover(event) {
+    let node = event.target;
+    for (let i = 0; node && node.nodeType === 1 && i < 3; i++, node = node.parentElement) {
+      if (node.title || node.dataset.jvTip) continue;
+      const style = getComputedStyle(node);
+      const clipped = (style.textOverflow === 'ellipsis' && node.scrollWidth > node.clientWidth + 1)
+        || (style.webkitLineClamp && style.webkitLineClamp !== 'none' && node.scrollHeight > node.clientHeight + 1);
+      if (!clipped) continue;
+      node.dataset.jvTip = '1';
+      const text = (node.innerText || '').trim().replace(/\s+/g, ' ');
+      if (text) node.title = text.slice(0, 300);
+      return;
+    }
+  }
+
+  //   H7. Chat: each message shows when it was said, next to "You" / "Jarvis" (from the saved chat).
+
+  /** Words to compare a saved message with its bubble: no markdown marks, no spacing, lower case. */
+  const bubbleKey = (text) => String(text || '').replace(/[*_`#>~|[\]()!-]/g, '').replace(/\s+/g, '').toLowerCase().slice(0, 32);
+
+  /**
+   * Bubble texts (in screen order) + the chat's saved messages → a timestamp (or null) per bubble.
+   * Walks both lists once; a saved message with no bubble (empty, or a tool step) is passed over.
+   */
+  function matchTimes(bubbles, messages) {
+    const list = (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m.text === 'string' && m.text.trim());
+    let at = 0;
+    return (bubbles || []).map((text) => {
+      const key = bubbleKey(text);
+      if (!key) return null;
+      for (let i = at; i < list.length && i < at + 6; i++) {
+        const saved = bubbleKey(list[i].text);
+        if (saved && (saved.startsWith(key.slice(0, 16)) || key.startsWith(saved.slice(0, 16)))) {
+          at = i + 1;
+          const ts = Number(list[i].timestamp);
+          return Number.isFinite(ts) && ts > 0 ? ts : null;
+        }
+      }
+      return null;
+    });
+  }
+
+  /** 6:42 PM today, "Yesterday 6:42 PM", "3 Dec, 6:42 PM" (with the year when it is another year). */
+  function stampText(ts, now = Date.now()) {
+    const d = new Date(ts);
+    if (!Number.isFinite(d.getTime())) return '';
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const n = new Date(now);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(n) - day(d)) / 86400000);
+    if (diff === 0) return time;
+    if (diff === 1) return `Yesterday ${time}`;
+    const opts = d.getFullYear() === n.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' };
+    return `${d.toLocaleDateString('en-GB', opts)}, ${time}`;
+  }
+
+  let chatsCache = { at: 0, list: null, busy: false };
+  /** Reads the saved chats (at most every 3 s); true when a read started. */
+  function loadChats() {
+    if (chatsCache.busy) return false;
+    const wait = 3000 - (Date.now() - chatsCache.at);
+    if (wait > 0) { if (!chatsCache.later) chatsCache.later = setTimeout(() => { chatsCache.later = 0; queue(); }, wait + 50); return false; }
+    chatsCache.busy = true;
+    readChats();
+    return true;
+  }
+  async function readChats() {
+    try {
+      const res = await invoke('load-chats');
+      chatsCache.list = Array.isArray(res) ? res : Array.isArray(res && res.chats) ? res.chats : null;
+    } catch { /* no times then */ }
+    chatsCache.at = Date.now();
+    chatsCache.busy = false;
+    queue();
+  }
+
+  function drawTimes() {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    const boxes = panel ? [...panel.querySelectorAll('.markdown-container')].filter((b) => b.closest('.group') && visible(b)) : [];
+    if (!boxes.length) return;
+    const id = localStorage.getItem('jarvis_active_chat_id');
+    const chat = chatsCache.list && chatsCache.list.find((c) => c && String(c.id) === String(id));
+    const sig = `${id}|${boxes.length}|${chat ? (chat.messages || []).length : -1}`;
+    if (panel.dataset.jvTimes === sig) return;
+    // The app saves the open chat (and its id) a moment after it shows it: read again a few times.
+    if (!chat || (chat.messages || []).length < boxes.length) {
+      const tries = panel.dataset.jvTimesTry === sig ? Number(panel.dataset.jvTimesTries || 0) : 0;
+      panel.dataset.jvTimesTry = sig;
+      if (tries < 4) { if (loadChats()) panel.dataset.jvTimesTries = String(tries + 1); return; }
+      if (!chat) return;
+    }
+    panel.dataset.jvTimes = sig;
+    const times = matchTimes(boxes.map((b) => b.textContent), chat.messages);
+    boxes.forEach((box, i) => {
+      const label = box.closest('.group').firstElementChild;
+      const row = label && label.querySelector('span') && label.querySelector('span').parentElement;
+      if (!row) return;
+      let stamp = row.querySelector('.jv-time');
+      if (!times[i]) { if (stamp) stamp.remove(); return; }
+      if (!stamp) { stamp = el('time', { className: 'jv-time' }); row.append(stamp); }
+      const text = stampText(times[i]);
+      if (stamp.textContent !== text) stamp.textContent = text;
+      stamp.dateTime = new Date(times[i]).toISOString();
+      stamp.title = new Date(times[i]).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' });
+    });
+  }
+
   // ── keep it all in place while the app redraws itself ─────────────────────────────────────────
   let queued = 0;
   const refresh = () => {
@@ -439,6 +669,7 @@
     try { drawIdeas(); drawTasks(); drawState(); } catch { /* never break the page */ }
     try { drawSkillPerms(); } catch { /* never break the page */ }
     try { markBangla(); } catch { /* never break the page */ }
+    try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -448,10 +679,11 @@
       // Bubbles are cleaned at once (before the next paint), not on the 250 ms round.
       try { cleanRecords(records); } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
+    document.addEventListener('mouseover', (e) => { try { titleOnHover(e); } catch { /* never break the page */ } }, { passive: true });
     // Panels open and close without a window resize: watch their size too.
     if (typeof ResizeObserver === 'function') {
       const sizes = new ResizeObserver(queue);
@@ -467,7 +699,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { cleanReply, NOTICE, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
+    module.exports = { cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

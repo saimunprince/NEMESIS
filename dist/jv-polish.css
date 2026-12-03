@@ -102,3 +102,62 @@
 .vhub-standby-inner:not([data-scale=lg]):not([data-layout=stack]) { gap: 30px; padding-left: 28px; padding-right: 28px; }
 .vhub-standby-idea { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .vhub-standby-copy { flex-basis: 360px; }
+
+/* H. Consistency pass across the app (jv-polish.js section H tags the parts it needs). */
+
+/* H1. Opacity classes the app uses but its stylesheet never got. Without them a border falls back to
+   the text colour, which is why the Skills window and its fields had bright white outlines. */
+.border-white\/6 { border-color: rgba(255, 255, 255, .06); }
+.border-white\/8 { border-color: rgba(255, 255, 255, .08); }
+.border-white\/12 { border-color: rgba(255, 255, 255, .12); }
+.bg-white\/4 { background-color: rgba(255, 255, 255, .04); }
+.hover\:bg-white\/4:hover { background-color: rgba(255, 255, 255, .04); }
+.hover\:bg-white\/6:hover { background-color: rgba(255, 255, 255, .06); }
+.hover\:bg-red-500\/8:hover { background-color: rgba(239, 68, 68, .08); }
+.bg-emerald-500\/15 { background-color: rgba(16, 185, 129, .15); }
+.bg-j-purple\/20 { background-color: rgb(168 85 247 / .2); }
+.text-white\/72 { color: rgba(255, 255, 255, .78); }
+
+/* H2. Scrollbars: the track was a near-black stripe on the lighter windows; now it is the window. */
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 190, 210, .18); }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--j-cyan-rgb, 0 229 255) / .55); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* H3. Keyboard focus: one visible cyan ring everywhere (zero specificity, the app's own rings win). */
+:where(button, a, [role="tab"], [role="button"], summary):focus-visible { outline: 2px solid rgb(var(--j-cyan-rgb, 0 229 255) / .6); outline-offset: 2px; }
+:where(input, textarea, select):focus-visible { outline: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .45); outline-offset: 0; }
+
+/* H4. Bangla in spaced-out HUD labels: letter-spacing pulls Bengali letters apart and breaks the
+   joined letters, so Bangla text keeps normal spacing (and Nirmala UI) wherever it shows. */
+.jv-bn-flat { letter-spacing: normal !important; font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; }
+
+/* H5. Profile menu: the menu sat inside a no-wrap toolbar, so "Full Name" and its field shared one
+   line and the field ran off the menu. Our own cards (status, approval, speech, brain, new
+   interface) now line up with the app's sections and use its heading style. */
+.jv-pm { white-space: normal; border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .12) !important; }
+.jv-pm label { display: block; }
+.jv-pm-card { margin: 12px 0 0 !important; padding: 12px !important; border-radius: 12px !important; border: 1px solid rgba(255, 255, 255, .07) !important;
+  background: rgba(255, 255, 255, .025) !important; transition: border-color .2s; }
+.jv-pm-card:hover { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .22) !important; }
+.jv-pm-card > h4:first-child { margin: 0 0 4px !important; font: 600 12px/1.4 Inter, "Segoe UI", system-ui, sans-serif !important; letter-spacing: .08em !important;
+  text-transform: uppercase; color: rgba(255, 255, 255, .7) !important; }
+.jv-pm-card button { transition: background-color .15s, border-color .15s, color .15s; }
+.jv-pm-card button:hover:not(:disabled) { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .45) !important; }
+
+/* H6. Chat history: a preview that only repeats the title is hidden (jv-polish.js). */
+.jv-dup { display: none !important; }
+
+/* H7. Memory, nothing kept yet: one tap starts telling Jarvis something to remember. */
+#jv-mem-start { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .3);
+  background: rgb(var(--j-cyan-rgb, 0 229 255) / .07); color: #e6f7fb; font: 500 13.5px Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; cursor: pointer;
+  transition: background-color .15s, border-color .15s; }
+#jv-mem-start:hover { background: rgb(var(--j-cyan-rgb, 0 229 255) / .14); border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .55); }
+#jv-mem-start i { width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--j-cyan-rgb, 0 229 255)); box-shadow: 0 0 8px rgb(var(--j-cyan-rgb, 0 229 255) / .8); }
+
+/* H8. Your World's headline ("Getting today's picks re…") ended in "…": two lines instead. */
+[data-tour="your-world"] h3 > span.truncate { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+
+/* H9. Chat: when each message was said, beside "You" / "Jarvis" (jv-polish.js). Quiet until hover. */
+.jv-time { margin-left: 2px; font: 500 11.5px "JetBrains Mono", Consolas, monospace; letter-spacing: 0; text-transform: none; color: rgba(255, 255, 255, .45); white-space: nowrap; }
+.group:hover .jv-time { color: rgba(255, 255, 255, .7); }

@@ -337,6 +337,13 @@ const S = [
   [/Opens Jarvis Cloud plans in your browser/g, ''],
   [/Waiting for your plan — it turns on here by itself\./g, ''],
   [/Just got a plan\? Refresh to turn it on — no restart needed\./g, ''],
+  // sci-fi filler a person cannot act on → plain words (chat history, chat, browser window)
+  [/"Awaiting transmission"/g, '"No messages yet"'],
+  [/"Processing neural data\.\.\."/g, '"Photo or file"'],
+  [/"Memory Void"/g, '"No chats yet"'],
+  [/"Awaiting_Neural_Signals"/g, '"Standing by"'],
+  [/"Connect to Neural Network\.\.\."/g, '"Search or type a web address"'],
+  [/"Initializing Link\.\.\."/g, '"Opening…"'],
   // version
   [/"3\.1\.25"/g, '"1.0.0"'],
 ];

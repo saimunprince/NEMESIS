@@ -727,7 +727,10 @@
     for (const row of card.querySelectorAll('.jv-news')) row.style.display = '';
     const frame = panel.getBoundingClientRect();
     const zoom = frame.width / (panel.offsetWidth || frame.width) || 1;
-    const lowest = lowestContent(panel, (node) => card.contains(node));
+    let lowest = lowestContent(panel, (node) => card.contains(node));
+    // The to-do card's own frame (its padding is below its last line of text).
+    const todo = document.getElementById('jv-todo');
+    if (todo && panel.contains(todo) && todo.style.display !== 'none') lowest = Math.max(lowest, todo.getBoundingClientRect().bottom);
     const top = (lowest - frame.top) / zoom + 14;
     const room = panel.clientHeight - 14 - top;
     const rows = [...card.querySelectorAll('.jv-news')];
