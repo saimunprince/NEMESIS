@@ -369,6 +369,8 @@ function loadPage(win, query, label) {
   win.loadURL(url).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
 }
 
+const HIDE_TITLE_BAR = process.platform === 'win32' || process.platform === 'linux';
+
 function createMainWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -380,8 +382,9 @@ function createMainWindow() {
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     title: APP_NAME,
-    titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
-    titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } : undefined,
+    // Windows and Linux: no system title bar, the page draws the top strip and the overlay gives the window buttons.
+    titleBarStyle: HIDE_TITLE_BAR ? 'hidden' : 'default',
+    titleBarOverlay: HIDE_TITLE_BAR ? { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } : undefined,
     webPreferences: baseWebPreferences(quiet.launch ? [RENDERER_QUIET_ARG] : []),
   });
   win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
