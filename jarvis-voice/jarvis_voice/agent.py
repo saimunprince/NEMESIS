@@ -393,10 +393,52 @@ DROP_FAILSAFE_SECS = 12.0
 # jawab ke saath. Model line bolta hai aur wohi call dobara karta hai. Qeemat:
 # us ek dafa ~1 second; faida: user ko kabhi lambi khamoshi nahi milti, aur
 # model usi baat-cheet mein ye aadat pakar leta hai.
+#
+# 3 Dec 2026 (new UI testing): weaker brains (gemini-3.1-flash-lite, Ollama
+# hunter-fast) read the hand-back as "done", answered in words ("Noted!") and
+# never called the tool again — "Remember that my favourite colour is teal"
+# silently saved nothing. Three fixes:
+#   1. Quick tools (QUICK_APP_TOOLS, memory-folder files, reminders) run at once:
+#      the reply follows in about a second, so there is no long silence to cover.
+#   2. The hand-back says plainly that nothing happened yet and that the SAME call
+#      must come in the SAME reply, right after the spoken line.
+#   3. If the turn still ends without that call, the engine asks once more
+#      (SPEAK_FIRST_RETRY) — by then the line was spoken, so the call runs.
 SPEAK_FIRST = (
-    "NOT RUN YET: they are listening and have heard nothing since they spoke. Say one short line out loud "
-    "about what you are doing, then call this tool again with the same input."
+    "NOT RUN YET — nothing has happened, the request is not done. They are listening and have heard nothing "
+    "since they spoke: say one short line out loud about what you are doing, then, in this same reply, call "
+    "this tool again with exactly the same input. Do not end your reply before that call."
 )
+# The turn ended with a speak-first hand-back never retried: one engine nudge (never more).
+SPEAK_FIRST_RETRY = (
+    "[Engine note, not their words: your {tool} call was handed back (NOT RUN YET) and you did not call it again, "
+    "so it has not happened. Call it now with the same input as before: {args}. Do not repeat what you already said; "
+    "after it runs, confirm in one short line.]"
+)
+# Live check (3 Dec 2026, gemini-3.1-flash-lite): with the hand-back gone the brain
+# still answered "জি স্যার, মনে রাখলাম" and called nothing — a save it never made.
+# When their line plainly asks to remember something and no memory save ran in the
+# whole reply, the engine asks once (same single nudge per turn as above).
+REMEMBER_ASK = re.compile(
+    # English only as an order ("Remember that…", "Jarvis, remember…", "please remember…"), never a question.
+    r"(?:^|[.!,;:]\s*|\bplease\s+|\bjarvis\W*\s*)remember\b(?!\s+(?:when|where|what|how|if|who|why|whether)\b)|"
+    r"\bdon'?t forget\b|\byaad (rakh|rakho|rakhna|rahe|kar lo)|"
+    r"\bmone (rakh|rekh)|মনে (রাখ|রেখ)|ইয়াদ রাখ|याद (रख|रहे)",
+    re.I,
+)
+REMEMBER_RETRY = (
+    "[Engine note, not their words: they asked you to remember something, but nothing was saved — no memory tool ran. "
+    "Save it now, the way your memory instructions say. Do not repeat what you already said.]"
+)
+# App tools that write to memory (a recall / lookup is not a save).
+_MEMORY_SAVE_TOOLS = frozenset({"memory", "remember", "follow_up"})
+# App tools that finish in about a second and change nothing outside Jarvis's own
+# notes: they run without the spoken line first (speak-first is for longer work).
+QUICK_APP_TOOLS = frozenset({
+    "memory", "recall", "remember", "follow_up", "query_recent_chat",
+    "manage_notes", "manage_tasks", "send_notification", "media_control",
+    "clipboard_read", "clipboard_write",
+})
 
 # Screen ke kaam ke beech user bol para (agent_service.py `_on_context`): kaam wahin
 # roka gaya aur us ka jumla naye jawab ke taur par diya gaya. Ye line dimagh ko
@@ -972,6 +1014,11 @@ class AgentBrain:
         self._spoke = False        # user ke aakhri jumle ke baad model ne kuch bola
         self._message_seq = 0      # model ke paighamon ki ginti
         self._nudged_seq = -1      # jis paigham ke tools "pehle bolo" keh kar lautaye gaye
+        # Calls handed back with SPEAK_FIRST and not called again yet: (name, args).
+        self._handed_back: list[tuple[str, dict[str, Any]]] = []
+        self._speak_retried = False  # this user turn already got its one engine retry note
+        self._turn_line = ""         # the user's own words for this turn (REMEMBER_ASK)
+        self._memory_saved = False   # a memory save ran in this turn
         self._tools: dict[str, str] = {}
         self._tool_started: dict[str, float] = {}   # tool id -> kab chala (app ki chat mein waqt)
         # Chalte paigham ke tools, tarteeb se (screen.py: "ye is jawab ka aakhri kaam hai?").
@@ -1575,6 +1622,11 @@ class AgentBrain:
         self._hush_rest = False
         self._turn_spoken = 0
         self._nudged_seq = -1
+        self._handed_back = []
+        self._speak_retried = False
+        self._turn_line = line
+        if not mid_job:
+            self._memory_saved = False
         # Naya jumla (kaam ke beech bhi): agla jawab usi ka hai, foran bola jata hai.
         self._job_steps = 0
         self._working = True
@@ -1623,6 +1675,9 @@ class AgentBrain:
         self._hush_rest = False
         self._turn_spoken = 0
         self._nudged_seq = -1
+        self._handed_back = []
+        self._speak_retried = True  # nothing is handed back in a cue turn; never retry here
+        self._turn_line = ""
         self._job_steps = 0
         self._working = True
         self._run_begin("cue")
@@ -1711,6 +1766,8 @@ class AgentBrain:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._run_tool(key, name)
+        if self._memory_save(name, args):
+            self._memory_saved = True
         if not self._talk_tool(name, args):
             self._job_steps += 1
         self._hush_after(name, args)
@@ -1724,6 +1781,35 @@ class AgentBrain:
             return True
         if name in _MEMORY_FILE_TOOLS and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
+        return False
+
+    def _memory_save(self, name: str, args: dict[str, Any] | None) -> bool:
+        """This call writes a memory: the app's remember tools, or a file change in the memory folder."""
+        if name.startswith(MCP_PREFIX) and name[len(MCP_PREFIX):] in _MEMORY_SAVE_TOOLS | {"remember_photo", "remember_face"}:
+            return True
+        if name in ("Write", "Edit", "MultiEdit") and args:
+            return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
+        return False
+
+    def _can_save_memory(self) -> bool:
+        """This session has somewhere to save a memory (memory folder or an app remember tool)."""
+        if self._config.memory_dir:
+            return True
+        return any(spec.name in _MEMORY_SAVE_TOOLS for spec in self._config.app_tools) and self._call_app is not None
+
+    def _quick_tool(self, name: str, args: dict[str, Any] | None) -> bool:
+        """Done in about a second, nothing outside Jarvis's own notes changes: runs without "speak first".
+
+        Memory talk tools (`_talk_tool`), the quick app tools, reminders (Cron*) and a
+        phone notification. Shell, files, screen, browser, research and tasks still
+        need the spoken line first — those are the long silences.
+        """
+        if self._talk_tool(name, args):
+            return True
+        if name.startswith(MCP_PREFIX) and name[len(MCP_PREFIX):] in QUICK_APP_TOOLS:
+            return True
+        if name in schedules.SCHEDULE_TOOLS or name.startswith(PHONE_PREFIX):
+            return True
         return False
 
     def _hush_after(self, name: str, args: dict[str, Any]) -> None:
@@ -1747,6 +1833,8 @@ class AgentBrain:
         if allowed and name == SKILL_TOOL:
             self._skill_opened(args)
         if allowed:
+            # The brain acted after the hand-back (the same call or a changed plan): no engine retry.
+            self._handed_back = []
             self._note_taint(name, args)
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
@@ -1839,11 +1927,13 @@ class AgentBrain:
             # agle paigham par tool har haal mein chalta hai — chakkar nahi banta.
             # Naam ka tool kaam nahi, chupke ki likhai hai: us ke liye "pehle bolo" nahi.
             # Classic (`voice=False`): text awaaz nahi banta — ye pehra wahan nahi.
+            # Quick tools (memory, notes, to-dos, reminders…) run at once: no long silence to cover.
             if (
-                self._config.voice and not self._spoke and not name.startswith(LIFE_PREFIX) and not name.startswith(SELF_PREFIX)
+                self._config.voice and not self._spoke and not self._quick_tool(name, args)
                 and self._nudged_seq in (-1, self._message_seq)
             ):
                 self._nudged_seq = self._message_seq
+                self._handed_back.append((name, dict(args)))
                 logger.info(f"Agent: {name} lautaya — pehle bolna hai")
                 return False, SPEAK_FIRST
             if name.startswith(BROWSER_PREFIX):
@@ -2497,6 +2587,8 @@ class AgentBrain:
             await self._record_brain_use(message, aborted)
         except Exception as error:  # bookkeeping must never break a turn
             logger.debug(f"Agent: usage/health record skipped: {error}")
+        if not message.is_error and not aborted and await self._retry_handed_back():
+            return  # same turn carries on: the brain now makes the call it was handed back
         self._drop_until = 0.0
         self._working = False
         self._used_tools = False
@@ -2548,6 +2640,46 @@ class AgentBrain:
         # `run` hamesha `turn_end` se PEHLE: Classic ki desk (work.py) us waqt tak kaam ka origin jaanti hai.
         await self._run_end(status, "" if message.subtype == "success" else message.subtype, steps=message.num_turns)
         await self._emit("turn_end", {"aborted": aborted, "steps": message.num_turns, "cost_usd": message.total_cost_usd})
+
+    async def _retry_handed_back(self) -> bool:
+        """The reply ended but the asked-for action never happened: ask the brain once more.
+
+        Two cases: a SPEAK_FIRST hand-back that was never called again (weaker brains
+        answer it in words — "Noted!" — and stop), or a plain "remember that…" with no
+        memory save in the whole reply. One engine note per user turn (never a loop);
+        the line was spoken by now, so the call runs. True = the turn carries on.
+        """
+        held, self._handed_back = self._handed_back, []
+        client = self._client
+        if self._speak_retried or client is None or self._closed or self._user_speaking or self._quiet_turn or self._cue_turn:
+            return False
+        if held:
+            name, args = held[0]
+            try:
+                shown = json.dumps(args, ensure_ascii=False)
+            except (TypeError, ValueError):
+                shown = str(args)
+            note = SPEAK_FIRST_RETRY.format(tool=name, args=_clip(shown, 600))
+            logger.info(f"Agent: {name} was handed back and never called again — asking the brain once more")
+        elif not self._memory_saved and REMEMBER_ASK.search(self._turn_line or "") and self._can_save_memory():
+            # They asked to remember something and the reply ended without any save.
+            note = REMEMBER_RETRY
+            logger.info("Agent: they asked to remember something and nothing was saved — asking the brain once more")
+        else:
+            return False
+        self._speak_retried = True
+        await self._close_reply()
+        # Past the spoken line now: the call must run, not be handed back again.
+        self._spoke = True
+        self._nudged_seq = -1
+        self._user_pending = True
+        try:
+            await self._query(client, note)
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Agent: the retry note could not be sent — {type(error).__name__}: {error}")
+            self._user_pending = False
+            return False
+        return True
 
     # ── Kaam ka hisaab ("run") ──────────────────────────────────────────────
 
