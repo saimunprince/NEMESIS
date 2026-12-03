@@ -106,6 +106,8 @@ export interface VoiceConfig {
   ollama?: { url: string; set: boolean };
   fallback?: string[];
   cloud?: { signedIn: boolean; active: boolean };
+  /** The chosen assistant character (null = never chosen: Jarvis). */
+  characterId?: string | null;
 }
 
 export type ConfigResult = VoiceConfig | Failure;
@@ -123,6 +125,7 @@ export interface ConfigPatch {
   offlineEars?: 'base' | 'small';
   askBeforeIrreversible?: boolean;
   stayQuiet?: boolean;
+  characterId?: string | null;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */
@@ -183,6 +186,175 @@ export interface DataConfig {
   anonKey: string | null;
 }
 
+// ── Memory page (electron/main/ipc/memory-handlers.js, services/memory/service.js) ──
+
+export type MemorySource = 'user_said' | 'inferred' | 'imported' | 'tool' | 'legacy';
+export type MemoryStatus = 'candidate' | 'active' | 'superseded' | 'retracted';
+
+/** One row of `memories` as memory:list returns it (snake_case, straight from SQLite). */
+export interface MemoryRow {
+  id: number;
+  uid: string;
+  type: string;
+  text_original: string;
+  text_en?: string;
+  origin: string;
+  source?: MemorySource | null;
+  confidence: number;
+  status: MemoryStatus;
+  pinned: number | boolean;
+  scope?: string;
+  sensitivity?: string;
+  triggers?: string[];
+  mentioned_at?: number;
+  recorded_at?: number;
+  updated_at?: number;
+  superseded_by?: number | null;
+  evidence_count?: number;
+}
+
+/** One memory_events row (the audit trail). */
+export interface MemoryEvent {
+  id: number;
+  ts: number;
+  actor: string;
+  op: string;
+  before?: string | null;
+  after?: string | null;
+  cause?: string | null;
+}
+
+export interface MemoryEvidence {
+  id: number;
+  quote?: string;
+  turn_text?: string | null;
+  turn_ts?: number | null;
+  turn_speaker?: string | null;
+  created_at?: number;
+}
+
+/** One item of memory:recall (services/memory/search.js). */
+export interface RecallItem {
+  kind: 'memory' | 'turn' | 'episode';
+  id: number;
+  type?: string;
+  text: string;
+  source?: MemorySource;
+  origin?: string;
+  status?: MemoryStatus;
+  pinned?: boolean;
+  confidence?: number;
+  when?: number;
+  tentative?: boolean;
+  past?: boolean;
+}
+
+export interface EmbeddingStatus {
+  enabled: boolean;
+  state: 'off' | 'ready' | 'indexing' | 'down' | 'model_missing' | string;
+  model: string;
+  indexed: number;
+  total: number;
+  lastError?: string;
+  lastIndexedAt?: number | null;
+  nextTryAt?: number | null;
+}
+
+export interface MemoryStatusOn {
+  ok: true;
+  enabled: true;
+  ready: true;
+  paused: boolean;
+  stats: { memories: number; candidates: number; pinned: number; sessions: number; turns: number; openIntentions: number };
+  pinned: { count: number; chars: number; max: number; maxChars: number };
+  embeddings: EmbeddingStatus;
+  folder?: string;
+}
+
+/** memory:* answers when memory is off: `{ ok:false, enabled:false, reason }`. */
+export interface MemoryOff {
+  ok: false;
+  enabled?: false;
+  reason?: string;
+  error?: string;
+  message?: string;
+}
+
+export type MemoryStatusResult = MemoryStatusOn | { ok: true; enabled: false; ready: false; reason?: string } | MemoryOff | Failure;
+
+// ── Skills page (electron/main/ipc/skills-handlers.js, services/skills/library.js) ──
+
+export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages';
+export type SkillPlatform = 'win32' | 'darwin' | 'linux';
+
+export interface SkillRequires {
+  app?: string;
+  platforms?: SkillPlatform[];
+}
+
+/** One skill as skills-get-all lists it. */
+export interface SkillSummary {
+  name: string;
+  description: string;
+  whenToUse?: string;
+  enabled: boolean;
+  usable: boolean;
+  problems: string[];
+  warnings?: string[];
+  version?: string;
+  permissions?: SkillPermission[];
+  permissionsDeclared?: boolean;
+  needsConfirmation?: boolean;
+  requires?: SkillRequires;
+}
+
+export interface SkillContent {
+  success: true;
+  content: string;
+  metadata: { name: string; description: string; whenToUse?: string; version?: string; permissions?: SkillPermission[]; requires?: SkillRequires };
+  files?: unknown[];
+  enabled: boolean;
+  usable: boolean;
+  problems: string[];
+  warnings?: string[];
+  version?: string;
+  permissions?: SkillPermission[];
+  needsConfirmation?: boolean;
+  requires?: SkillRequires;
+}
+
+export interface SkillSaveArgs {
+  name: string;
+  description: string;
+  whenToUse: string;
+  content: string;
+  originalName?: string;
+  version?: string;
+  permissions?: SkillPermission[];
+  requires?: { app?: string; platforms?: SkillPlatform[] };
+}
+
+export type SkillError = { success?: false; error: string; cancelled?: boolean };
+
+// ── Chat history (electron/services/chat-store.js) ──
+
+/** One message as the app's chat file keeps it (written by the classic interface). */
+export interface StoredMessage {
+  id?: string;
+  role?: string;
+  text?: string;
+  timestamp?: number;
+  source?: string;
+  [key: string]: unknown;
+}
+
+export interface StoredChat {
+  id: string;
+  title?: string;
+  messages?: StoredMessage[];
+  [key: string]: unknown;
+}
+
 export type TokenResult = { success: true; token: string; local?: boolean } | { success: false; error?: string };
 
 /** Channel name → [argument, result]. */
@@ -228,6 +400,34 @@ export interface InvokeMap {
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
+
+  // Memory page (features/memory)
+  'memory:status': [undefined, MemoryStatusResult];
+  'memory:list': [{ status?: MemoryStatus[]; pinned?: boolean; limit?: number; order?: 'recent' | 'type' }, { ok: true; items: MemoryRow[] } | MemoryOff | Failure];
+  'memory:detail': [{ id: number }, { ok: true; memory: MemoryRow; evidence: MemoryEvidence[]; history: MemoryEvent[] } | MemoryOff | Failure];
+  'memory:update': [{ id: number; patch: { text?: string; type?: string } }, { ok: true; id: number } | MemoryOff | Failure];
+  'memory:pin': [{ id: number; pinned: boolean }, { ok: true } | MemoryOff | Failure];
+  'memory:forget': [{ id: number; hard?: boolean }, { ok: true; hard?: boolean } | MemoryOff | Failure];
+  'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
+  'memory:export': [undefined, { ok: true; file: string } | MemoryOff | Failure];
+  'memory:import': [undefined, { ok: true; added?: number; skipped?: number; file?: string } | MemoryOff | Failure];
+  'memory:embed-model': [{ model: string }, { ok: true; model: string } | MemoryOff | Failure];
+  'memory:embed-reindex': [undefined, { indexed?: number; reason?: string; ok?: boolean; error?: string }];
+
+  // Skills page (features/skills)
+  'skills-get-all': [undefined, { success: true; skills: SkillSummary[] } | SkillError];
+  'skills-load-content': [{ name: string }, SkillContent | SkillError];
+  'skills-save': [SkillSaveArgs, { success: true; skill?: SkillSummary; folderName?: string } | SkillError];
+  'skills-delete': [{ name: string }, { success: true } | SkillError];
+  'skills-toggle': [{ name: string; enabled: boolean }, { success: true } | SkillError];
+  'skills-open-folder': [{ name?: string }, { success: true } | SkillError];
+
+  // Character page (features/character)
+  'report-character': [{ character: string; picked: boolean }, Loose];
+
+  // Chat history (features/history)
+  'load-chats': [undefined, StoredChat[] | Failure];
+  'save-chats': [StoredChat[], Loose];
 }
 
 export type InvokeChannel = keyof InvokeMap;
@@ -239,6 +439,8 @@ export interface EventMap {
   'voice-beta:task': TaskSummary;
   /** The brain's provider health changed. */
   'voice-beta:brain-health': { changed?: string; state?: string };
+  /** Memory changed (memory-handlers.js broadcast): the Memory page refreshes. */
+  'memory:event': { kind?: string; at?: number };
 }
 
 export type EventChannel = keyof EventMap;

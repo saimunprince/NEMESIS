@@ -20,7 +20,7 @@ import { asEngineMessage, type EngineMessage } from '../types/engine';
 import type { IpcClient } from './ipc';
 import { createEngineClient, type EngineClient, type FetchLike } from './engine';
 import { MicManager } from './micManager';
-import { CHARACTER } from './persona';
+import { currentCharacter } from './persona';
 import { describeEngineError, describeStartFailure, describeConnectError, describeMicError } from './errors';
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
@@ -296,7 +296,10 @@ export class VoiceSession {
     await this.readListenMode();
     const tools = this.tools.definitions();
     const agent: AgentPayload = { greet, ...(history.length ? { history } : null), ...(tools.length ? { tools } : null) };
-    const started = await ipc.invoke('voice-beta:start', { character: CHARACTER, agent, startedAt: this.opts.now() });
+    // The character chosen on the Character page; read for every new conversation.
+    const character = await currentCharacter(ipc);
+    if (generation !== this.generation || this.disposed) return false;
+    const started = await ipc.invoke('voice-beta:start', { character, agent, startedAt: this.opts.now() });
     if (generation !== this.generation || this.disposed) return false;
     if (!started.ok) {
       const problem = describeStartFailure(started);

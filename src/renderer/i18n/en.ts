@@ -40,6 +40,17 @@ export const en = {
   'history.untitled': 'New chat',
   'history.current': 'current',
   'history.messages': '{count} messages',
+  'history.oneMessage': '1 message',
+  'history.panel': 'Chats',
+  'history.sessionEmpty': 'Nothing yet in this session.',
+  'history.earlier': 'Earlier',
+  'history.earlierEmpty': 'No earlier chats saved on this PC.',
+  'history.earlierError': 'Could not read earlier chats.',
+
+  'nav.label': 'Pages',
+  'nav.memory': 'Memory',
+  'nav.skills': 'Skills',
+  'nav.character': 'Character',
 
   'chat.label': 'Conversation with Jarvis',
   'chat.emptyTitle': 'What can I do for you?',

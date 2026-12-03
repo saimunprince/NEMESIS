@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { t } from '../i18n';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 
 const clockFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -18,7 +18,15 @@ function Clock() {
   );
 }
 
-export function TopBar({ onSettings, onClassic, switching }: { onSettings: () => void; onClassic: () => void; switching: boolean }) {
+export type PageId = 'memory' | 'skills' | 'character';
+
+const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
+  { id: 'memory', icon: 'memory', label: () => t('nav.memory') },
+  { id: 'skills', icon: 'skill', label: () => t('nav.skills') },
+  { id: 'character', icon: 'person', label: () => t('nav.character') },
+];
+
+export function TopBar({ onSettings, onClassic, switching, page, onPage }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void }) {
   const [logoOk, setLogoOk] = useState(true);
   return (
     <header className="nx-topbar">
@@ -27,6 +35,16 @@ export function TopBar({ onSettings, onClassic, switching }: { onSettings: () =>
         <span className="nx-brand-name">{t('app.name')}</span>
         <span className="nx-tag">{t('app.preview')}</span>
       </div>
+      {onPage && (
+        <nav className="nx-topnav" aria-label={t('nav.label')}>
+          {PAGES.map((p) => (
+            <button key={p.id} type="button" className="nx-topnav-item" data-page={p.id} aria-current={page === p.id ? 'page' : undefined} onClick={() => onPage(p.id)}>
+              <Icon name={p.icon} size={15} />
+              <span>{p.label()}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       <Clock />
       <div className="nx-topbar-actions">
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onClassic} disabled={switching} title={t('header.classicHint')}>
