@@ -398,7 +398,10 @@ class MemorySearch {
       // Meaning alone is "found" only when it is very close AND at least one of
       // the question's words is really there; otherwise it is at most "weak".
       const vecFound = sim != null && sim >= EMBED.foundSim && cov.matched >= 1;
-      const R = f.rrf / maxRrf;
+      // A meaning hit comes only through the 'vec' channel, so its fused rank (R) is small even
+      // when the meaning is close; let its similarity stand in, so a memory that answers the
+      // question is not pushed under turns that only share words like "what" or "do".
+      const R = sim != null ? Math.max(f.rrf / maxRrf, sim) : f.rrf / maxRrf;
       item.coverage = Number(coverage.toFixed(3));
       item.strong = cov.strong || triggered || f.channels.has('entity');
       item.channels = [...f.channels];
@@ -416,11 +419,13 @@ class MemorySearch {
       };
       // Yaadash user ke baare mein hai: us ka apna jumla assistant ke jawab se zara upar.
       const speakerBoost = item.kind === 'turn' && item.speaker === 'user' ? SEARCH.userTurnBoost : 1;
+      // A stored memory is a checked fact; when its meaning matches, prefer it a little over raw turns.
+      const factBoost = item.kind === 'memory' && sim != null && sim >= EMBED.weakSim ? 1.1 : 1;
       // Tarteeb mein asal wazan "sawal ka kitna hissa mila" ka hai; channels ki
       // tarteeb (R) us ke andar farq karti hai. Sirf R par chalne se doosri script
       // wala sahi jumla (jo sirf skeleton se milta hai) hamesha neeche reh jata tha.
       const relevance = coverage * (SEARCH.coverageFloor + (1 - SEARCH.coverageFloor) * R);
-      item.score = relevance * speakerBoost * (1 + SEARCH.activationWeight * item._A + SEARCH.salienceWeight * item._S) * item._C;
+      item.score = relevance * speakerBoost * factBoost * (1 + SEARCH.activationWeight * item._A + SEARCH.salienceWeight * item._S) * item._C;
       scored.push(item);
     }
     scored.sort((a, b) => b.score - a.score);
