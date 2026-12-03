@@ -686,11 +686,16 @@ function setupSession() {
 
 app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
-  contents.on('will-navigate', (event, url) => {
+  // Electron 45: the positional url / isMainFrame arguments are deprecated; read them from the
+  // event object (they are still passed today, so they stay as the fallback).
+  contents.on('will-navigate', (event, legacyUrl) => {
+    const url = String(event?.url ?? legacyUrl ?? '');
     if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); securityLog?.record('nav_blocked', { how: 'navigate', url: String(url || '').split('?')[0] }); openOutside(url); }
   });
   // A server redirect must not carry an app window (and its preload) to another site either.
-  contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+  contents.on('will-redirect', (event, legacyUrl, _inPlace, legacyMainFrame) => {
+    const url = String(event?.url ?? legacyUrl ?? '');
+    const isMainFrame = event?.isMainFrame ?? legacyMainFrame;
     if (isMainFrame && !isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked redirect to', String(url).split('?')[0]); securityLog?.record('nav_blocked', { how: 'redirect', url: String(url || '').split('?')[0] }); }
   });
   // A Visual Hub page (sandboxed) may not send itself, or a frame inside it, to another site.
