@@ -36,8 +36,9 @@ export function createEngineClient(endpoint: EngineEndpoint, fetchImpl: FetchLik
     interrupt: () => post(endpoint, '/beta/interrupt', {}, fetchImpl),
     /** Push-to-talk: the user's turn starts / ends (/beta/turn). */
     turn: (state: 'start' | 'end') => post(endpoint, '/beta/turn', { state }, fetchImpl),
-    /** Answer to a `jarvis-tool-call` (/beta/tool-result). */
-    toolResult: (id: string, ok: boolean, text: string) => post(endpoint, '/beta/tool-result', { id, ok, text }, fetchImpl),
+    /** Answer to a `jarvis-tool-call` (/beta/tool-result); one optional picture (screenshots). */
+    toolResult: (id: string, ok: boolean, text: string, image?: { data: string; mimeType: string }) =>
+      post(endpoint, '/beta/tool-result', { id, ok, text, ...(image ? { image } : null) }, fetchImpl),
   };
 }
 

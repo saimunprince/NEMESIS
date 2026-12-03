@@ -22,6 +22,8 @@ import { createEngineClient, type EngineClient, type FetchLike } from './engine'
 import { MicManager } from './micManager';
 import { CHARACTER } from './persona';
 import { describeEngineError, describeStartFailure, describeConnectError, describeMicError } from './errors';
+import { createToolRegistry, type ToolRegistry } from './tools/registry';
+import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
@@ -49,6 +51,8 @@ export interface SessionOptions {
   speakReplies?: () => boolean;
   /** Where the bot's voice plays (tests pass nothing). */
   audioElement?: () => HTMLAudioElement | null;
+  /** The app tools the brain may call (default: every tool in services/tools). */
+  tools?: ToolRegistry;
 }
 
 let counter = 0;
@@ -69,8 +73,14 @@ export const pipecatClientFactory: ClientFactory = (callbacks, mic) => {
   return new PipecatClient(options) as unknown as RtcClient;
 };
 
+/** The engine names app tools as MCP tools ("mcp__jarvis__remember"); the app knows them as "remember". */
+export function shortToolName(name: unknown): string {
+  return typeof name === 'string' ? name.replace(/^mcp__.+?__/, '') : '';
+}
+
 export class VoiceSession {
-  private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl'>;
+  private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl' | 'tools'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl'>;
+  private readonly tools: ToolRegistry;
   private client: RtcClient | null = null;
   private mic: MicManager | null = null;
   private engine: EngineClient | null = null;
@@ -92,6 +102,7 @@ export class VoiceSession {
       // An option given as `undefined` keeps the default.
       ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)),
     } as VoiceSession['opts'];
+    this.tools = options.tools ?? createToolRegistry({ ipc: options.ipc, fetchImpl: options.fetchImpl, now: this.opts.now });
   }
 
   get isOnline(): boolean {
@@ -110,8 +121,13 @@ export class VoiceSession {
     });
     const status = await ipc.invoke('voice-beta:status');
     if (status.ok) dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
-    const ptt = await ipc.invoke('ptt:get-state');
-    if (ptt && typeof ptt === 'object' && 'mode' in ptt && (ptt.mode === 'ptt' || ptt.mode === 'conversation')) dispatch({ type: 'listen-mode', mode: ptt.mode });
+    await this.readListenMode();
+  }
+
+  /** Push-to-talk or open mic: read when the page starts and again for every new conversation. */
+  private async readListenMode(): Promise<void> {
+    const ptt = await this.opts.ipc.invoke('ptt:get-state');
+    if (ptt && typeof ptt === 'object' && 'mode' in ptt && (ptt.mode === 'ptt' || ptt.mode === 'conversation')) this.opts.dispatch({ type: 'listen-mode', mode: ptt.mode });
   }
 
   /** A typed message: shown at once, sent when the line is up. */
@@ -277,7 +293,9 @@ export class VoiceSession {
     const { ipc, dispatch } = this.opts;
     const generation = ++this.generation;
     dispatch({ type: 'connect-start' });
-    const agent: AgentPayload = { greet, ...(history.length ? { history } : null) };
+    await this.readListenMode();
+    const tools = this.tools.definitions();
+    const agent: AgentPayload = { greet, ...(history.length ? { history } : null), ...(tools.length ? { tools } : null) };
     const started = await ipc.invoke('voice-beta:start', { character: CHARACTER, agent, startedAt: this.opts.now() });
     if (generation !== this.generation || this.disposed) return false;
     if (!started.ok) {
@@ -381,12 +399,33 @@ export class VoiceSession {
     };
   }
 
+  /** The brain asked this app to run one of its tools: run it, answer the engine, show the result. */
+  private async runTool(callId: string, name: string, args: unknown): Promise<void> {
+    const engine = this.engine;
+    const generation = this.generation;
+    if (typeof callId !== 'string' || !callId) return;
+    const toolName = typeof name === 'string' ? name : '';
+    const result = await this.tools.run(toolName, args);
+    // The call may have ended meanwhile; the engine then no longer waits for this answer.
+    if (engine) await engine.toolResult(callId, result.ok, result.text, result.image);
+    if (generation !== this.generation || this.disposed) return;
+    this.opts.dispatch({
+      type: 'tool-summary',
+      id: `app-tool-${callId}`,
+      tool: toolName,
+      label: toolLabel(toolName),
+      ok: result.ok,
+      summary: result.summary || (result.ok ? t('chat.toolDone') : t('chat.toolFailed')),
+      at: this.opts.now(),
+    });
+  }
+
   private onEngineMessage(message: EngineMessage): void {
     const { dispatch } = this.opts;
     const now = this.opts.now();
     switch (message.type) {
       case 'jarvis-activity':
-        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), at: now });
+        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, at: now });
         else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false });
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
         else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });
@@ -413,9 +452,7 @@ export class VoiceSession {
         dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.voiceFallback'), at: now });
         break;
       case 'jarvis-tool-call':
-        // App-side tools (memory, notes, screenshots…) are not wired into this interface yet: answer
-        // at once so the brain does not wait 90 s, and tell it plainly.
-        void this.engine?.toolResult(message.id, false, `${message.name} is not available in this interface yet. Tell the user it did not run.`);
+        void this.runTool(message.id, message.name, message.args);
         break;
       default:
         break;

@@ -44,6 +44,8 @@ export interface Jarvis {
   openChat: (id: string) => void;
   dismissProblem: () => void;
   setSpeakReplies: (on: boolean) => void;
+  /** Settings changed how Jarvis listens (push-to-talk or open mic). */
+  setListenMode: (mode: 'conversation' | 'ptt') => void;
 }
 
 export function useJarvis(): Jarvis {
@@ -137,6 +139,7 @@ export function useJarvis(): Jarvis {
   }, []);
 
   const levels = useCallback(() => session.levels(), [session]);
+  const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode };
 }

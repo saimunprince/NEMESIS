@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { Message } from '../../state/chatMachine';
+import { displayText } from '../../state/displayText';
 
 function Row({ message }: { message: Message }) {
   switch (message.role) {
@@ -23,7 +24,7 @@ function Row({ message }: { message: Message }) {
             {message.stopped && <span className="nx-msg-flag"> · {t('chat.stopped')}</span>}
           </span>
           <p className="nx-msg-text">
-            {message.text}
+            {displayText(message.text)}
             {message.live && <span className="nx-caret" aria-hidden="true" />}
           </p>
         </li>
@@ -34,7 +35,10 @@ function Row({ message }: { message: Message }) {
           <span className="nx-tool-mark" aria-hidden="true">
             {message.live ? <span className="nx-spinner" /> : <Icon name={message.failed ? 'close' : 'check'} size={13} />}
           </span>
-          <span className="nx-tool-label">{message.text}</span>
+          <span className="nx-tool-text">
+            <span className="nx-tool-label">{message.text}</span>
+            {message.detail && <span className="nx-tool-detail">{message.detail}</span>}
+          </span>
           <span className="nx-micro nx-tool-state">{message.live ? t('chat.toolRunning') : message.failed ? t('chat.toolFailed') : t('chat.toolDone')}</span>
         </li>
       );

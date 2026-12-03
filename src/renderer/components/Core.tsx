@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Presence } from '../state/chatMachine';
+import { MOTION_EVENT, motionPreference } from '../services/motion';
 
 /**
  * The centrepiece: a reactor drawn on a canvas, alive in every state.
@@ -99,6 +100,7 @@ export function Core({ presence, levels, label }: Props) {
     let bot = 0;
     let hue: [number, number, number] = [...CYAN];
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const isReduced = () => Boolean(reduced?.matches) || motionPreference();
 
     const resize = () => {
       const box = el.getBoundingClientRect();
@@ -248,7 +250,7 @@ export function Core({ presence, levels, label }: Props) {
     };
 
     resize();
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { resize(); if (reduced?.matches) draw(performance.now(), true); }) : null;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { resize(); if (isReduced()) draw(performance.now(), true); }) : null;
     observer?.observe(el);
 
     const loop = (now: number) => {
@@ -260,7 +262,7 @@ export function Core({ presence, levels, label }: Props) {
       cancelAnimationFrame(frame);
       if (stillTimer) clearInterval(stillTimer);
       stillTimer = null;
-      if (reduced?.matches) {
+      if (isReduced()) {
         // No animation: redraw a still frame when the state changes.
         let shown = '';
         const paint = () => {
@@ -277,7 +279,9 @@ export function Core({ presence, levels, label }: Props) {
     };
     start();
     reduced?.addEventListener?.('change', start);
+    window.addEventListener(MOTION_EVENT, start);
     return () => {
+      window.removeEventListener(MOTION_EVENT, start);
       cancelAnimationFrame(frame);
       if (stillTimer) clearInterval(stillTimer);
       observer?.disconnect();

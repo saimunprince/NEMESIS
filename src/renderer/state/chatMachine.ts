@@ -12,6 +12,7 @@
  *   botSpeaking / userSpeaking   live flags while voice is on
  */
 import type { EngineState } from '../types/ipc';
+import { displayText, sameReply } from './displayText';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
 
@@ -27,8 +28,10 @@ export interface Message {
   failed?: boolean;
   /** assistant: the user stopped it. */
   stopped?: boolean;
-  /** notice / error: a longer technical line under the message. */
+  /** notice / error: a longer technical line under the message · tool: the result in one line. */
   detail?: string;
+  /** tool: the app tool's name (memory, notes…), so its result can find its line. */
+  tool?: string;
   at: number;
 }
 
@@ -98,8 +101,10 @@ export type ChatAction =
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
-  | { type: 'tool-start'; id: string; label: string; at: number }
+  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string }
   | { type: 'tool-done'; id: string; ok: boolean }
+  /** An app tool this page ran finished: its one-line result goes under the tool's line. */
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }
@@ -134,6 +139,21 @@ function settle(messages: Message[], stopped = false): Message[] {
     if (m.role === 'tool') return { ...m, live: false, ...(stopped ? { failed: true } : null) };
     return { ...m, live: false };
   });
+}
+
+/** Index of the first message of the current turn (just after the latest user message). */
+function turnStart(messages: Message[]): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1) if (messages[i].role === 'user') return i + 1;
+  return 0;
+}
+
+/** Did an assistant message of this turn (other than `exceptId`) already say this? */
+function saidThisTurn(messages: Message[], text: string, exceptId?: string): boolean {
+  for (let i = turnStart(messages); i < messages.length; i += 1) {
+    const m = messages[i];
+    if (m.role === 'assistant' && m.id !== exceptId && sameReply(m.text, text)) return true;
+  }
+  return false;
 }
 
 function endTurn(state: ChatState, stopped = false): ChatState {
@@ -223,8 +243,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'reply-end': {
       const id = state.streamingId;
       // An empty bubble (the brain opened a reply and said nothing) is dropped.
+      // A repeat of a line already said this turn (brains often say the line they spoke before a
+      // tool call once more after it) is dropped too.
       const messages = id
-        ? state.messages.flatMap((m) => (m.id !== id ? [m] : m.text.trim() ? [{ ...m, live: false }] : []))
+        ? state.messages.flatMap((m) => (m.id !== id ? [m] : displayText(m.text) && !saidThisTurn(state.messages, m.text, id) ? [{ ...m, live: false }] : []))
         : state.messages;
       const next = { ...state, streamingId: null, messages };
       // A plain brain's turn is over when its reply ends; an agent's continues until "idle".
@@ -237,19 +259,54 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (state.muted || !action.text.trim()) return state;
       const last = state.messages[state.messages.length - 1];
       if (last && last.role === 'assistant' && (last.live || last.text)) return state;
+      // The aggregated copy of a line that already streamed in (it can arrive after a tool line).
+      if (saidThisTurn(state.messages, action.text)) return state;
       const message: Message = { id: action.id, role: 'assistant', text: action.text, at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
 
     case 'tool-start': {
       if (state.muted) return state;
-      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at };
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
       const exists = state.messages.some((m) => m.id === action.id);
+      if (!exists && action.tool) {
+        // The engine can hand a tool call back once ("say something first") and run it right after:
+        // one row per tool and turn while it has no result yet, so the retry reuses that row.
+        const from = turnStart(state.messages);
+        for (let i = state.messages.length - 1; i >= from; i -= 1) {
+          const m = state.messages[i];
+          if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
+            const messages = state.messages.slice();
+            messages[i] = { ...m, id: action.id, text: action.label, live: true, failed: undefined };
+            return { ...state, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
+          }
+        }
+      }
       return { ...state, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
     }
 
     case 'tool-done':
       return { ...state, messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+
+    case 'tool-summary': {
+      if (state.muted) return state;
+      // The engine's own activity line for this tool (latest one without a result yet).
+      let index = -1;
+      for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+        const m = state.messages[i];
+        if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
+          index = i;
+          break;
+        }
+      }
+      if (index >= 0) {
+        const messages = state.messages.slice();
+        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true }) };
+        return { ...state, messages };
+      }
+      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true }), at: action.at };
+      return { ...state, messages: [...state.messages, message] };
+    }
 
     case 'turn-idle':
       return { ...endTurn(state), muted: false };

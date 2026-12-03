@@ -184,4 +184,58 @@ describe('chat state machine', () => {
     expect(h).toHaveLength(40);
     expect(h[0]).toEqual({ role: 'user', text: 'm10' });
   });
+
+  it('puts an app tool result under its activity line, or adds a line when there was none', () => {
+    let s = run([{ type: 'user-typed', id: 'u', text: 'x', at: 1 }, { type: 'tool-start', id: 'tool-a', label: 'Saving to memory', tool: 'remember', at: 2 }], online);
+    s = chatReducer(s, { type: 'tool-summary', id: 'app-1', tool: 'remember', label: 'Saving to memory', ok: true, summary: 'Saved: teal', at: 3 });
+    expect(s.messages.filter((m) => m.role === 'tool')).toEqual([expect.objectContaining({ id: 'tool-a', detail: 'Saved: teal', tool: 'remember' })]);
+    s = chatReducer(s, { type: 'tool-summary', id: 'app-2', tool: 'recall', label: 'Checking memory', ok: false, summary: 'Memory search failed', at: 4 });
+    expect(s.messages.at(-1)).toMatchObject({ id: 'app-2', role: 'tool', text: 'Checking memory', detail: 'Memory search failed', failed: true, live: false });
+  });
+
+  it('one row per tool when the engine hands a call back and runs it again', () => {
+    let s = run([
+      { type: 'user-typed', id: 'u', text: 'remember teal', at: 1 },
+      { type: 'tool-start', id: 'tool-a', label: 'Saving to memory', tool: 'remember', at: 2 },
+      { type: 'tool-done', id: 'tool-a', ok: false },
+      { type: 'tool-start', id: 'tool-b', label: 'Saving to memory', tool: 'remember', at: 3 },
+      { type: 'tool-done', id: 'tool-b', ok: true },
+    ], online);
+    s = chatReducer(s, { type: 'tool-summary', id: 'app-1', tool: 'remember', label: 'Saving to memory', ok: true, summary: 'Saved: teal', at: 4 });
+    const tools = s.messages.filter((m) => m.role === 'tool');
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({ id: 'tool-b', detail: 'Saved: teal', live: false });
+    expect(tools[0].failed).toBeFalsy();
+    // A new turn gets its own row again.
+    s = run([{ type: 'turn-idle' }, { type: 'user-typed', id: 'u2', text: 'again', at: 5 }, { type: 'tool-start', id: 'tool-c', label: 'Saving to memory', tool: 'remember', at: 6 }], s);
+    expect(s.messages.filter((m) => m.role === 'tool')).toHaveLength(2);
+  });
+
+  it('a line said before a tool call is not shown again after it', () => {
+    const agentOnline = run([{ type: 'connect-start' }, { type: 'connect-webrtc', agent: true }, { type: 'connected' }]);
+    let s = run([
+      { type: 'user-typed', id: 'u', text: 'remember teal', at: 1 },
+      { type: 'reply-start', id: 'r1', at: 2 },
+      { type: 'reply-text', id: 'r1', text: '[warm] Sure, I will remember it.', at: 2 },
+      { type: 'reply-end' },
+      { type: 'tool-start', id: 'tool-a', label: 'Saving to memory', tool: 'remember', at: 3 },
+      { type: 'tool-done', id: 'tool-a', ok: true },
+      // The aggregated copy of the first line arrives after the tool line…
+      { type: 'bot-output', id: 'o1', text: 'Sure, I will remember it.', at: 4 },
+      // …and the brain repeats it in a new reply.
+      { type: 'reply-start', id: 'r2', at: 5 },
+      { type: 'reply-text', id: 'r2', text: 'Sure, I will  remember it.', at: 5 },
+      { type: 'reply-end' },
+      { type: 'reply-start', id: 'r3', at: 6 },
+      { type: 'reply-text', id: 'r3', text: '[smiling] Done, sir.', at: 6 },
+      { type: 'reply-end' },
+      { type: 'turn-idle' },
+    ], agentOnline);
+    const said = s.messages.filter((m) => m.role === 'assistant').map((m) => m.id);
+    expect(said).toEqual(['r1', 'r3']);
+    // A reply that is only a direction leaves no empty bubble.
+    s = run([{ type: 'user-typed', id: 'u2', text: 'hm', at: 7 }, { type: 'reply-start', id: 'r4', at: 8 }, { type: 'reply-text', id: 'r4', text: '[sigh]', at: 8 }, { type: 'reply-end' }], s);
+    expect(s.messages.some((m) => m.id === 'r4')).toBe(false);
+  });
 });
+

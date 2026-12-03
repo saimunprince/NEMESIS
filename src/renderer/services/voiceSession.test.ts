@@ -92,4 +92,53 @@ describe('voice session', () => {
     expect(actions.at(-1)).toMatchObject({ type: 'connect-failed' });
     expect(session.isOnline).toBe(false);
   });
+
+  it('offers the app tools to the engine with every new session', async () => {
+    const { ipc, session } = make();
+    await session.send('hello');
+    const start = ipc.invoke.mock.calls.find(([c]) => c === 'voice-beta:start')!;
+    const tools = (start[1] as { agent: { tools: { name: string }[] } }).agent.tools.map((t) => t.name);
+    expect(tools).toContain('remember');
+    expect(tools).toContain('manage_tasks');
+    expect(tools).not.toContain('show_visual');
+  });
+
+  it('runs a tool the engine asks for, answers /beta/tool-result and shows the result line', async () => {
+    const ipc = fakeBridge({ 'memory:remember': { ok: true, id: 1, message: 'Saved.' } });
+    const rtc = fakeRtc();
+    const actions: ChatAction[] = [];
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"ok":true,"delivered":true}'));
+    const session = new VoiceSession({
+      ipc: createIpcClient(ipc.bridge),
+      dispatch: (a) => actions.push(a),
+      history: () => [],
+      createClient: rtc.factory,
+      fetchImpl,
+      newId: () => 'x',
+      now: () => 1,
+    });
+    await session.send('remember teal');
+    rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'working', id: 'a1', tool: 'mcp__jarvis__remember', label: 'Saving to memory' });
+    rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-tool-call', id: 'call-1', name: 'remember', args: { text: 'Favourite colour is teal.' } });
+    await vi.waitFor(() => expect(actions.some((a) => a.type === 'tool-summary')).toBe(true));
+    expect(ipc.invoke).toHaveBeenCalledWith('memory:remember', { text: 'Favourite colour is teal.', source: 'voice' });
+    const post = fetchImpl.mock.calls.find(([url]) => String(url).endsWith('/beta/tool-result'))!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({ id: 'call-1', ok: true, text: 'Saved.' });
+    expect((post[1]?.headers as Record<string, string>)['x-jarvis-voice-token']).toBe('tok');
+    expect(actions.find((a) => a.type === 'tool-start')).toMatchObject({ tool: 'remember' });
+    expect(actions.find((a) => a.type === 'tool-summary')).toMatchObject({ tool: 'remember', ok: true, summary: 'Saved: Favourite colour is teal.' });
+  });
+
+  it('a tool call with bad arguments is answered as a failure, without touching memory', async () => {
+    const ipc = fakeBridge();
+    const rtc = fakeRtc();
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}'));
+    const session = new VoiceSession({ ipc: createIpcClient(ipc.bridge), dispatch: () => {}, history: () => [], createClient: rtc.factory, fetchImpl, newId: () => 'x', now: () => 1 });
+    await session.send('hi');
+    rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-tool-call', id: 'call-2', name: 'remember', args: { text: '' } });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.some(([url]) => String(url).endsWith('/beta/tool-result'))).toBe(true));
+    const post = fetchImpl.mock.calls.find(([url]) => String(url).endsWith('/beta/tool-result'))!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({ id: 'call-2', ok: false });
+    expect(ipc.invoke.mock.calls.some(([c]) => c === 'memory:remember')).toBe(false);
+  });
 });

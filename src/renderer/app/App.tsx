@@ -1,7 +1,8 @@
 import { useContext, useState } from 'react';
 import { t } from '../i18n';
 import { TopBar } from '../components/TopBar';
-import { SettingsSheet } from '../components/SettingsSheet';
+import { SettingsView } from '../features/settings/SettingsView';
+import { ipc as sharedIpc } from '../services/ipc';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
@@ -42,8 +43,14 @@ export function App() {
         <Stage jarvis={jarvis} brain={dashboard.brain} />
         <ChatPanel jarvis={jarvis} />
       </div>
-      <SettingsSheet
+      <SettingsView
+        ipc={deps.ipc ?? sharedIpc()}
         open={settingsOpen}
+        conversationLive={jarvis.state.connection === 'online'}
+        onListenMode={(mode) => {
+          // An open conversation keeps the way it listens; the next one reads it again.
+          if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
+        }}
         onClose={() => setSettingsOpen(false)}
         onClassic={toClassic}
         switching={ui.switching}

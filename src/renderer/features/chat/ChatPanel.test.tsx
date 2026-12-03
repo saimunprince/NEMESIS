@@ -159,7 +159,7 @@ describe('chat panel', () => {
     expect(screen.getByText('Not connected')).toBeTruthy();
   });
 
-  it('settings sheet: opens, traps Escape, and switches back to classic', async () => {
+  it('settings page: opens, closes on Escape, and switches back to classic', async () => {
     const { ipc, user } = setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
@@ -167,7 +167,8 @@ describe('chat panel', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: 'Back to classic interface' }));
+    await user.click(screen.getByRole('button', { name: /^Interface/ }));
+    await user.click(screen.getByRole('button', { name: 'Switch to the classic interface' }));
     expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
   });
 
@@ -176,6 +177,7 @@ describe('chat panel', () => {
     await user.click(screen.getByRole('button', { name: /Classic interface/ }));
     expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /^Interface/ }));
     expect(screen.getByText('Could not switch: disk full')).toBeTruthy();
   });
 
