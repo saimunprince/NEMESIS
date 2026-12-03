@@ -32,7 +32,7 @@ export const manageTasks: ToolSpec = {
     properties: {
       action: { type: 'string', enum: ['list', 'add', 'complete', 'reopen', 'delete'], description: 'What to do.' },
       id: { type: 'string', description: 'The to-do id (complete, reopen, delete).', maxLength: 64 },
-      title: { type: 'string', description: 'What to do (add).', maxLength: 300 },
+      title: { type: 'string', description: 'What to do (add) — always in English; translate if the user spoke Bangla or another language.', maxLength: 300 },
       due: { type: 'string', description: 'Optional due date (add): "YYYY-MM-DD" or an ISO date-time.', maxLength: 40 },
       status: { type: 'string', enum: ['open', 'done'], description: 'Which to-dos to list (default open).' },
     },
