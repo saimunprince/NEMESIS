@@ -793,8 +793,11 @@ function startWakeWord() {
 function registerClipboardActions() {
   const clipActions = require('./services/clipboard-actions');
   const windowVisible = () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+  // Electron 45's clipboard.readText() is async; the watcher polls synchronously, so it reads the
+  // value fetched on the previous poll (its two-poll debounce absorbs the one-poll delay).
+  let clipText = '';
   const watcher = clipActions.createWatcher({
-    readText: () => clipboard.readText(),
+    readText: () => { clipboard.readText().then((t) => { clipText = String(t || ''); }).catch(() => {}); return clipText; },
     isActive: () => windowVisible() && !services.faceLock?.isLocked?.(),
     onText: (text) => { try { if (windowVisible()) mainWindow.webContents.send('clipboard-actions:offer', { text }); } catch { /* window gone */ } },
   });
@@ -821,7 +824,7 @@ function registerClipboardActions() {
     const text = typeof arg === 'object' && arg !== null ? arg.text : arg;
     if (typeof text !== 'string' || !text || text.length > 50000) return { success: false };
     watcher.markHandled(text);
-    clipboard.writeText(text);
+    clipboard.writeText(text).catch(() => {});
     return OK;
   });
 }
@@ -1201,7 +1204,7 @@ function buildServices() {
   ipcIndex.setFileMemoryService(services.fileMemory);
 
   services.visualMemory = new VisualMemoryService({
-    fileMemory: services.fileMemory, nativeImage, clipboard,
+    fileMemory: services.fileMemory, nativeImage, clipboard: require('./services/clipboard-compat').createClipboard(require('electron')),
     facesRoot: facesRootFor(app.getPath('appData')), ownerProvider: owner, log,
   });
   ipcIndex.setVisualMemoryService(services.visualMemory);

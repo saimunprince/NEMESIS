@@ -101,11 +101,11 @@ class VisualMemoryService {
    * @param {{ data?: string, path?: string, clipboard?: boolean }} image
    * @returns {{ ok: true, bytes: Buffer } | { ok: false, text: string }}
    */
-  _picture(image) {
+  async _picture(image) {
     const src = image && typeof image === 'object' ? image : {};
     if (src.clipboard === true) {
       let img = null;
-      try { img = this.clipboard ? this.clipboard.readImage() : null; } catch { img = null; }
+      try { img = this.clipboard ? await this.clipboard.readImage() : null; } catch { img = null; }
       if (!img || img.isEmpty()) return { ok: false, text: 'There is no picture on the clipboard. Copy a picture first.' };
       return { ok: true, bytes: img.toPNG() };
     }
@@ -133,7 +133,7 @@ class VisualMemoryService {
   async savePhoto({ image, title, story, people, feeling, source } = {}) {
     const store = await this._readyStore();
     if (!store) return { ok: false, text: 'Memory is not available until they sign in to Jarvis.' };
-    const picture = this._picture(image);
+    const picture = await this._picture(image);
     if (!picture.ok) return picture;
     return this.photos.save(store, { image: picture.bytes, title, story, people, feeling, source });
   }

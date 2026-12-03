@@ -605,12 +605,15 @@ function registerSystemHandlers() {
     return results;
   });
 
+  const clip = require('../../services/clipboard-compat').createClipboard(require('electron'));
   ipcMain.handle('clipboard-read', async () => {
     try {
+      // Electron 45: the clipboard is async and has no readHTML / readImage (clipboard-compat.js).
+      const image = await clip.readImage();
       return {
-        text: clipboard.readText(),
-        html: clipboard.readHTML(),
-        image: clipboard.readImage().isEmpty() ? null : clipboard.readImage().toDataURL(),
+        text: await clip.readText(),
+        html: await clip.readHTML(),
+        image: image.isEmpty() ? null : image.toDataURL(),
       };
     } catch (error) {
       return { error: error.message };
@@ -620,12 +623,9 @@ function registerSystemHandlers() {
   ipcMain.handle('clipboard-write', async (_event, payload) => {
     try {
       const { text, html, image } = checks.clipboardArgs(payload);
-      if (text) clipboard.writeText(text);
-      if (html) clipboard.writeHTML(html);
-      if (image) {
-        const img = nativeImage.createFromDataURL(image);
-        clipboard.writeImage(img);
-      }
+      const png = image ? nativeImage.createFromDataURL(image).toPNG() : null;
+      if (html || png) await clip.writeRich({ text, html, png });
+      else if (text) await clip.writeText(text);
       return { success: true };
     } catch (error) {
       return { error: error.message };
