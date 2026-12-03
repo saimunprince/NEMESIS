@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { WorldFeed, WorldFeedItem, WorldSource } from '../../types/ipc';
 import { PageShell } from '../../components/PageShell';
@@ -17,7 +18,7 @@ const newRunId = () => `world-${Date.now().toString(36)}-${(++runCounter).toStri
  */
 export function WorldPage({ ipc, onClose, onTalk }: { ipc: IpcClient; onClose: () => void; onTalk: () => void }) {
   return (
-    <PageShell id="nx-world" title="Your world" icon="globe" onClose={onClose}>
+    <PageShell id="nx-world" title={t('world.title')} icon="globe" onClose={onClose}>
       <div className="nx-page-body nx-world">
         <BriefColumn ipc={ipc} onTalk={onTalk} />
         <HeadlinesColumn ipc={ipc} />
@@ -76,15 +77,15 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
     <section className="nx-world-brief" aria-labelledby="nx-world-brief-title" aria-busy={run.phase === 'running'}>
       <header className="nx-world-head">
         <h3 id="nx-world-brief-title" className="nx-set-section-title">
-          Today’s brief
+          {t('world.brief')}
         </h3>
         {run.phase === 'running' ? (
           <button type="button" className="nx-btn nx-btn-small nx-btn-danger" onClick={() => void stop()}>
-            <Icon name="stop" size={13} /> Stop
+            <Icon name="stop" size={13} /> {t('composer.stop')}
           </button>
         ) : (
           <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void start()}>
-            <Icon name="spark" size={13} /> {run.phase === 'done' ? 'Write it again' : 'Write my brief'}
+            <Icon name="spark" size={13} /> {run.phase === 'done' ? t('world.writeAgain') : t('world.write')}
           </button>
         )}
       </header>
@@ -94,21 +95,21 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
           <Icon name="person" size={16} />
           <div>
             <p>
-              <strong>Tell Jarvis about yourself.</strong> Your brief follows what Jarvis knows about you — your work, your city, what you follow. Right now that is little or nothing, so the brief stays general.
+              <strong>{t('world.tellTitle')}</strong> {t('world.tellBody')}
             </p>
             <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onTalk}>
-              <Icon name="chat" size={13} /> Talk to Jarvis
+              <Icon name="chat" size={13} /> {t('world.talk')}
             </button>
           </div>
         </div>
       )}
 
-      {run.phase === 'idle' && <p className="nx-set-empty">No brief yet today. “Write my brief” asks your brain to read what it knows about you, search the web a few times and write a short brief. It takes a minute or two and uses your brain’s quota.</p>}
+      {run.phase === 'idle' && <p className="nx-set-empty">{t('world.idle')}</p>}
 
       {run.phase === 'running' && (
         <div className="nx-world-progress" role="status" aria-live="polite">
           <p className="nx-set-loading">
-            <span className="nx-spinner" aria-hidden="true" /> Writing your brief…
+            <span className="nx-spinner" aria-hidden="true" /> {t('world.writing')}
           </p>
           {run.steps.length > 0 && (
             <ol className="nx-world-steps">
@@ -122,10 +123,10 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
 
       {run.phase === 'failed' && (
         <p className="nx-set-hint" data-kind="error" role="alert">
-          The brief could not be written. {run.error}
+          {t('world.failed')} {run.error}
         </p>
       )}
-      {run.phase === 'stopped' && <p className="nx-set-empty">Stopped. Nothing was written.</p>}
+      {run.phase === 'stopped' && <p className="nx-set-empty">{t('world.stopped')}</p>}
       {run.phase === 'done' && <BriefView ipc={ipc} brief={run.brief} at={run.at} />}
     </section>
   );
@@ -136,11 +137,11 @@ function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: numbe
   const open = async (s: WorldSource) => {
     setLinkError('');
     const res = await ipc.invoke('open-external-link', s.uri);
-    if (!res || res.ok === false || res.success === false) setLinkError('That link could not be opened.');
+    if (!res || res.ok === false || res.success === false) setLinkError(t('world.linkError'));
   };
   return (
     <div className="nx-world-briefbody">
-      <p className="nx-micro nx-world-when">Written {relativeTime(at, Date.now())}</p>
+      <p className="nx-micro nx-world-when">{t('world.written', { when: relativeTime(at, Date.now()) })}</p>
       {brief.greeting && <p className="nx-world-greeting">{brief.greeting}</p>}
       {linkError && (
         <p className="nx-set-hint" data-kind="error" role="alert">
@@ -155,7 +156,7 @@ function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: numbe
               {item.summary && <p>{item.summary}</p>}
               {item.why && <p className="nx-world-why">{item.why}</p>}
               {item.sources.length > 0 && (
-                <ul className="nx-world-sources" aria-label="Sources">
+                <ul className="nx-world-sources" aria-label={t('world.sources')}>
                   {item.sources.map((s) => (
                     <li key={s.uri}>
                       <button type="button" className="nx-chip" onClick={() => void open(s)} title={s.uri}>
@@ -173,7 +174,7 @@ function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: numbe
       )}
       {brief.sources.length > 0 && (
         <details className="nx-world-all">
-          <summary className="nx-micro">All sources the brief found ({brief.sources.length})</summary>
+          <summary className="nx-micro">{t('world.allSources', { count: brief.sources.length })}</summary>
           <ul className="nx-world-sources">
             {brief.sources.map((s) => (
               <li key={s.uri}>
@@ -214,7 +215,7 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
   const open = async (item: WorldFeedItem) => {
     setLinkError('');
     const res = await ipc.invoke('world-feed:open', item.url);
-    if (!res || res.ok === false) setLinkError('That headline could not be opened. The list may have changed: refresh it.');
+    if (!res || res.ok === false) setLinkError(t('world.headlineError'));
   };
 
   const feed: WorldFeed | null = view.kind === 'ready' ? view.feed : null;
@@ -223,15 +224,15 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
     <section className="nx-world-feed" aria-labelledby="nx-world-feed-title" aria-busy={busy}>
       <header className="nx-world-head">
         <h3 id="nx-world-feed-title" className="nx-set-section-title">
-          Headlines
+          {t('world.headlines')}
         </h3>
         <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void load(true)} disabled={busy}>
-          <Icon name="refresh" size={13} /> {busy ? 'Refreshing…' : 'Refresh'}
+          <Icon name="refresh" size={13} /> {busy ? t('world.refreshing') : t('world.refresh')}
         </button>
       </header>
       {view.kind === 'loading' && (
         <p className="nx-set-loading" role="status">
-          <span className="nx-spinner" aria-hidden="true" /> Loading headlines…
+          <span className="nx-spinner" aria-hidden="true" /> {t('world.loading')}
         </p>
       )}
       {view.kind === 'error' && (
@@ -242,9 +243,9 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
       {feed && (
         <>
           <p className="nx-micro nx-world-when">
-            {feed.fetchedAt ? `Updated ${relativeTime(feed.fetchedAt, Date.now())}` : 'Not updated yet'}
-            {feed.refreshing ? ' · refreshing' : ''}
-            {feed.stale && !feed.refreshing ? ' · may be out of date' : ''}
+            {feed.fetchedAt ? t('world.updated', { when: relativeTime(feed.fetchedAt, Date.now()) }) : t('world.notUpdated')}
+            {feed.refreshing ? ` · ${t('world.refreshingLower')}` : ''}
+            {feed.stale && !feed.refreshing ? ` · ${t('world.stale')}` : ''}
           </p>
           {linkError && (
             <p className="nx-set-hint" data-kind="error" role="alert">
@@ -254,10 +255,10 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
           {!feed.items.length ? (
             feed.refreshing ? (
               <p className="nx-set-loading" role="status">
-                <span className="nx-spinner" aria-hidden="true" /> Fetching today’s headlines — this can take a minute…
+                <span className="nx-spinner" aria-hidden="true" /> {t('world.fetching')}
               </p>
             ) : (
-              <p className="nx-set-empty">{feed.error ? 'Headlines could not be loaded right now. Try Refresh in a minute.' : 'No headlines yet.'}</p>
+              <p className="nx-set-empty">{feed.error ? t('world.feedErrorNow') : t('world.noHeadlines')}</p>
             )
           ) : (
             <ul className="nx-world-headlines">
@@ -277,7 +278,7 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
               ))}
             </ul>
           )}
-          {feed.attribution && <p className="nx-micro nx-world-credit">Headlines via {feed.attribution}</p>}
+          {feed.attribution && <p className="nx-micro nx-world-credit">{t('world.via', { source: feed.attribution })}</p>}
         </>
       )}
     </section>

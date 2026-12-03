@@ -128,7 +128,7 @@ describe('chat panel', () => {
     const { rtc, user } = setup();
     const getUserMedia = vi.fn(async () => ({ getAudioTracks: () => [{ enabled: true, stop: vi.fn() }], getTracks: () => [{ stop: vi.fn() }] }));
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, enumerateDevices: async () => [] }, configurable: true });
-    await user.click(screen.getByRole('button', { name: 'Start voice' }));
+    await user.click(await screen.findByRole('button', { name: 'Start voice' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'End voice' })).toBeTruthy());
     expect(getUserMedia).toHaveBeenCalled();
     expect(rtc.state.micEnabled).toEqual([true]);
@@ -144,7 +144,7 @@ describe('chat panel', () => {
     const { user } = setup();
     const denied = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn().mockRejectedValue(denied) }, configurable: true });
-    await user.click(screen.getByRole('button', { name: 'Start voice' }));
+    await user.click(await screen.findByRole('button', { name: 'Start voice' }));
     expect(await screen.findByText('Microphone access was refused.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start voice' })).toBeTruthy();
   });
@@ -161,7 +161,7 @@ describe('chat panel', () => {
 
   it('settings page: opens, closes on Escape, and switches back to classic', async () => {
     const { ipc, user } = setup();
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     expect(dialog).toBeTruthy();
     await user.keyboard('{Escape}');
@@ -174,7 +174,7 @@ describe('chat panel', () => {
 
   it('the top bar classic button switches too, and a failure is shown', async () => {
     const { ipc, user } = setup({ 'ui:set': { ok: false, code: 'not_saved', message: 'disk full' } });
-    await user.click(screen.getByRole('button', { name: /Classic interface/ }));
+    await user.click(await screen.findByRole('button', { name: /Classic interface/ }));
     expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByRole('button', { name: /^Interface/ }));

@@ -1,0 +1,61 @@
+import type { MessageKey } from '../../i18n';
+import type { IpcClient } from '../../services/ipc';
+import type { TaskCommand, TaskSummary } from '../../types/ipc';
+
+/** Work the brain started in the background (jarvis_voice/tasks), and what the user can do with it. */
+
+export type TaskAction = 'pause' | 'resume' | 'cancel';
+
+export const OPEN_STATES = new Set(['queued', 'running', 'waiting', 'blocked', 'paused', 'needs_input']);
+
+/** The buttons a task offers in its state. */
+export function actionsFor(task: Pick<TaskSummary, 'status'>): TaskAction[] {
+  const out: TaskAction[] = [];
+  if (task.status === 'running' || task.status === 'queued') out.push('pause');
+  if (task.status === 'paused') out.push('resume');
+  if (OPEN_STATES.has(task.status)) out.push('cancel');
+  return out;
+}
+
+export const ACTION_LABEL: Record<TaskAction, MessageKey> = { pause: 'task.pause', resume: 'task.resume', cancel: 'task.stop' };
+
+export const STATUS_LABEL: Record<string, MessageKey> = {
+  queued: 'task.queued',
+  running: 'task.running',
+  waiting: 'task.queued',
+  blocked: 'task.paused',
+  paused: 'task.paused',
+  needs_input: 'task.needsInput',
+  done: 'task.done',
+  failed: 'task.failed',
+  cancelled: 'task.cancelled',
+  stopped: 'task.cancelled',
+};
+
+/** The one line under the goal: the question, the progress, or how it ended. */
+export function taskLine(task: TaskSummary): string {
+  if (task.status === 'needs_input') return task.question || '';
+  if (OPEN_STATES.has(task.status)) return task.progress || '';
+  return task.result || task.reason || '';
+}
+
+export type StepMark = 'done' | 'now' | 'check' | 'failed' | 'todo';
+
+export function stepMark(status: string): StepMark {
+  if (status === 'done') return 'done';
+  if (status === 'started') return 'now';
+  if (status === 'needs_verify') return 'check';
+  if (status === 'failed') return 'failed';
+  return 'todo';
+}
+
+/** Send one command. Answers `{ ok, task?, error? }`; never throws. */
+export async function runTaskCommand(ipc: IpcClient, command: TaskCommand): Promise<{ ok: boolean; task?: TaskSummary; error?: string }> {
+  if (command.action === 'steer' && !command.note.trim()) return { ok: false, error: 'empty' };
+  const args: TaskCommand = command.action === 'steer' ? { ...command, note: command.note.trim().slice(0, 2000) } : command;
+  const res = await ipc.invoke('voice-beta:tasks', args);
+  const task = res && typeof res === 'object' && 'task' in res && res.task && typeof res.task === 'object' ? (res.task as TaskSummary) : undefined;
+  if (res && res.ok) return { ok: true, task };
+  const r = (res || {}) as { code?: string; message?: string };
+  return { ok: false, task, error: r.code === 'engine_off' ? 'engine_off' : r.message || r.code || 'failed' };
+}

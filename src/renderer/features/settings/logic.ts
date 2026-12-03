@@ -3,6 +3,7 @@
  * key masking, which IPC call saves which key, the AI brain rules, and error wording.
  */
 import type { ConfigPatch, KeyName, KeyState, VoiceConfig } from '../../types/ipc';
+import { t } from '../../i18n';
 
 // ── keys ────────────────────────────────────────────────────────────────────
 
@@ -13,11 +14,11 @@ export interface KeySlot {
 }
 
 export const KEY_SLOTS: readonly KeySlot[] = [
-  { name: 'gemini', label: 'Gemini', hint: 'Ears, voice and the Gemini brain. A free key works.' },
-  { name: 'geminiBackup', label: 'Gemini (backup)', hint: 'Used when the main Gemini key hits its limit.' },
-  { name: 'anthropic', label: 'Anthropic (Claude)', hint: 'The Claude brain on your own key.' },
-  { name: 'openrouter', label: 'OpenRouter', hint: 'Claude models through OpenRouter.' },
-  { name: 'groq', label: 'Groq', hint: 'Optional.' },
+  { name: 'gemini', label: 'Gemini', get hint() { return t('settings.keys.gemini.hint'); } },
+  { name: 'geminiBackup', get label() { return t('settings.keys.geminiBackup.label'); }, get hint() { return t('settings.keys.geminiBackup.hint'); } },
+  { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); } },
+  { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); } },
+  { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); } },
 ];
 
 /**
@@ -26,18 +27,18 @@ export const KEY_SLOTS: readonly KeySlot[] = [
  * characters of whatever hint it is given.
  */
 export function maskHint(state: KeyState | undefined): string {
-  if (!state || state.set !== true) return 'Not set';
+  if (!state || state.set !== true) return t('settings.keys.notSet');
   const tail = String(state.hint ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(-4);
-  return tail ? `Saved · ends in ${tail}` : 'Saved';
+  return tail ? t('settings.keys.savedTail', { tail }) : t('settings.keys.saved');
 }
 
 /** A key as typed: trimmed, one word, a sensible length. */
 export function checkKey(raw: string): { ok: true; key: string } | { ok: false; error: string } {
   const key = String(raw ?? '').trim();
-  if (!key) return { ok: false, error: 'Paste the key first.' };
-  if (/\s/.test(key)) return { ok: false, error: 'A key has no spaces in it.' };
-  if (key.length < 10) return { ok: false, error: 'That is too short to be a key.' };
-  if (key.length > 400) return { ok: false, error: 'That is too long to be a key.' };
+  if (!key) return { ok: false, error: t('settings.keys.paste') };
+  if (/\s/.test(key)) return { ok: false, error: t('settings.keys.spaces') };
+  if (key.length < 10) return { ok: false, error: t('settings.keys.short') };
+  if (key.length > 400) return { ok: false, error: t('settings.keys.long') };
   return { ok: true, key };
 }
 
@@ -65,7 +66,9 @@ export const BRAIN_NAMES: Record<string, string> = {
   gemini: 'Gemini',
   openrouter: 'OpenRouter (Claude)',
   groq: 'Groq',
-  ollama: 'Ollama (own server)',
+  get ollama() {
+    return t('settings.brain.ollamaName');
+  },
 };
 export const MAX_LADDER = 3;
 export const MODEL_NAME = /^[A-Za-z0-9._:/@-]{1,120}$/;
@@ -135,9 +138,9 @@ export function moveItem<T>(list: T[], index: number, delta: number): T[] {
 export function brainPatch(input: { main: string; url: string; model: string; ladder: string[] }): { patch: ConfigPatch } | { error: string } {
   const url = cleanServerUrl(input.url);
   const usesOllama = input.main === 'ollama' || input.ladder.includes('ollama');
-  if (url === null) return { error: 'That is not a plain server address (like http://192.168.1.20:11434).' };
-  if (usesOllama && !url) return { error: 'Enter the Ollama server address first.' };
-  if (usesOllama && !MODEL_NAME.test(input.model)) return { error: 'Pick an Ollama model (press Check).' };
+  if (url === null) return { error: t('settings.brain.badUrl') };
+  if (usesOllama && !url) return { error: t('settings.err.ollama_url_missing') };
+  if (usesOllama && !MODEL_NAME.test(input.model)) return { error: t('settings.brain.pickModel') };
   const patch: ConfigPatch = { mode: 'custom', provider: input.main, fallback: cleanLadder(input.ladder, input.main) };
   if (url) patch.ollamaUrl = url;
   if (usesOllama) patch.models = { ollama: input.model };
@@ -147,37 +150,75 @@ export function brainPatch(input: { main: string; url: string; model: string; la
 // ── wording ─────────────────────────────────────────────────────────────────
 
 const ERRORS: Record<string, string> = {
-  ollama_bad_url: 'That is not a plain server address.',
-  ollama_url_missing: 'Enter the Ollama server address first.',
-  ollama_timeout: 'No answer within 3 seconds. Is the server on and reachable from this PC?',
-  ollama_unreachable: 'Could not reach that address.',
-  ollama_not_ollama: 'That address did not answer like an Ollama server.',
-  ollama_http: 'The server refused the request.',
-  bad_ollama_url: 'That is not a plain server address.',
-  bad_fallback: 'One of the spare brains cannot be used.',
-  bad_provider: 'That brain cannot be chosen.',
-  bad_model: 'That model name is not valid.',
-  bad_speech: 'That speech mode is not known.',
-  bad_offline_ears: 'That listening model is not known.',
-  bad_voice: 'That voice is not known.',
-  no_access: 'Jarvis is locked on this PC.',
-  save_failed: 'Could not save the settings file.',
-  no_bridge: 'This page is not running inside the Jarvis app.',
-  not_allowed: 'This setting cannot be changed from here.',
-  unsupported: 'Not supported on this system.',
-  system: 'Windows did not accept the change.',
+  get ollama_bad_url() {
+    return t('settings.err.ollama_bad_url');
+  },
+  get ollama_url_missing() {
+    return t('settings.err.ollama_url_missing');
+  },
+  get ollama_timeout() {
+    return t('settings.err.ollama_timeout');
+  },
+  get ollama_unreachable() {
+    return t('settings.err.ollama_unreachable');
+  },
+  get ollama_not_ollama() {
+    return t('settings.err.ollama_not_ollama');
+  },
+  get ollama_http() {
+    return t('settings.err.ollama_http');
+  },
+  get bad_ollama_url() {
+    return t('settings.err.bad_ollama_url');
+  },
+  get bad_fallback() {
+    return t('settings.err.bad_fallback');
+  },
+  get bad_provider() {
+    return t('settings.err.bad_provider');
+  },
+  get bad_model() {
+    return t('settings.err.bad_model');
+  },
+  get bad_speech() {
+    return t('settings.err.bad_speech');
+  },
+  get bad_offline_ears() {
+    return t('settings.err.bad_offline_ears');
+  },
+  get bad_voice() {
+    return t('settings.err.bad_voice');
+  },
+  get no_access() {
+    return t('settings.err.no_access');
+  },
+  get save_failed() {
+    return t('settings.err.save_failed');
+  },
+  get no_bridge() {
+    return t('settings.err.no_bridge');
+  },
+  get not_allowed() {
+    return t('settings.err.not_allowed');
+  },
+  get unsupported() {
+    return t('settings.err.unsupported');
+  },
+  get system() {
+    return t('settings.err.system');
+  },
 };
 
 export function errorText(result: unknown): string {
   const r = (result && typeof result === 'object' ? result : {}) as { code?: string; message?: string; error?: string };
   if (r.code && ERRORS[r.code]) return ERRORS[r.code];
   const text = r.message || r.error;
-  return text ? String(text).slice(0, 200) : 'Something went wrong. Try again.';
+  return text ? String(text).slice(0, 200) : t('settings.wrong');
 }
 
 /** Engine settings are read when a conversation starts: say so. */
 export function savedNote(conversationLive: boolean): string {
   return conversationLive
-    ? 'Saved. The conversation that is open now keeps the old setting; it applies from the next conversation.'
-    : 'Saved. It applies from the next conversation.';
+    ? t('settings.savedLive')
+    : t('settings.savedNext');
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { errorText, savedNote } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
@@ -40,23 +41,23 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
     const result = await ipc.invoke('clipboard-actions:set', { enabled: on });
     if (result && result.success === true) {
       setClipOn(result.enabled === true);
-      clip.saved('Saved. Works right away.');
+      clip.saved(t('settings.savedNow'));
     } else clip.failed(errorText(result));
   };
 
   const config = voice.config;
   return (
-    <Section id="nx-set-safety" title="Safety" intro="How careful Jarvis is with things that cannot be undone.">
+    <Section id="nx-set-safety" title={t('safety.title')} intro={t('safety.intro')}>
       <Group>
         {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading />)}
         {config && (
           <>
             <Toggle
-              label="Ask before irreversible actions"
+              label={t('safety.approval')}
               checked={config.askBeforeIrreversible === true}
               onChange={(on) => void setApproval(on)}
               disabled={approval.busy}
-              hint="Before Jarvis deletes, sends, buys or changes something that cannot be undone, it shows the action and waits for your OK."
+              hint={t('safety.approvalHint')}
             />
             <SaveStatus state={approval.state} />
           </>
@@ -68,11 +69,11 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
         {clipOn !== null && (
           <>
             <Toggle
-              label="Clipboard quick actions"
+              label={t('safety.clip')}
               checked={clipOn}
               onChange={(on) => void setClip(on)}
               disabled={clip.busy}
-              hint="When you copy text while Jarvis is open, it offers quick actions like translate or summarise. Nothing is read while this is off."
+              hint={t('safety.clipHint')}
             />
             <SaveStatus state={clip.state} />
           </>

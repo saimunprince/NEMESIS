@@ -166,6 +166,11 @@ export interface PttFullState extends PttState {
 
 export type ScreenshotResult = { success: true; data: string; mimeType?: string; resolution?: { width: number; height: number } } | { success: false; error?: string } | Failure;
 
+export interface TaskStep {
+  text: string;
+  status: string;
+}
+
 /** One background task (voice-beta-manager `taskSummary`). */
 export interface TaskSummary {
   id: string;
@@ -175,10 +180,122 @@ export interface TaskSummary {
   progress: string;
   question: string;
   result: string;
+  reason?: string;
+  priority?: 'low' | 'normal' | 'high';
+  rounds?: number | null;
+  maxRounds?: number | null;
+  minutes?: number | null;
+  steps?: TaskStep[];
 }
 
 /** voice-beta:tasks { action: 'list' } */
 export type TasksResult = { ok: true; tasks: TaskSummary[]; offline?: boolean } | Failure;
+
+/** voice-beta:tasks commands on one task (VoiceBetaManager.tasksCommand). */
+export type TaskCommand = { action: 'pause' | 'resume' | 'cancel'; id: string } | { action: 'steer'; id: string; note: string };
+export type TaskCommandResult = { ok: boolean; task?: TaskSummary | null; message?: string; code?: string };
+
+// ── Face Lock (electron/main/ipc/facelock-handlers.js, services/facelock-manager.js) ──
+
+/** facelock:status — never the PIN or the face prints. */
+export interface FaceLockStatusRaw {
+  supported?: boolean;
+  enabled?: boolean;
+  locked?: boolean;
+  templateCount?: number;
+  enrolledAt?: number;
+  attemptsLeft?: number;
+  maxAttempts?: number;
+  lockoutMs?: number;
+  pinLength?: number;
+}
+
+export interface FaceLockReply {
+  ok: boolean;
+  reason?: string;
+  ticket?: string;
+  status?: FaceLockStatusRaw;
+}
+
+export interface FaceLockEvent {
+  type: 'locked' | 'unlocked' | 'changed';
+  reason?: string;
+  status?: FaceLockStatusRaw;
+}
+
+// ── Approvals (voice-beta-manager _onApprove, services/approval-requests.js) ──
+
+export interface ApprovalAsk {
+  id: string;
+  summary: string;
+  timeoutSecs?: number;
+}
+
+// ── Jarvis status (voice-beta:usage, sidecars:status, notify:recent, phone:*, security:recent) ──
+
+export interface ProviderHealth {
+  state?: string;
+  avg_latency_ms?: number;
+  latency_ms?: number;
+  calls?: number;
+  fail?: number;
+  last_error?: string;
+  retry_in?: number;
+  last_ts?: number | string;
+}
+
+export interface BrainHealth {
+  providers?: Record<string, ProviderHealth>;
+  [key: string]: unknown;
+}
+
+export interface UsageTotals {
+  calls?: number;
+  ok?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number | null;
+  by_provider?: Record<string, { calls?: number; input_tokens?: number; output_tokens?: number; cost_usd?: number | null }>;
+}
+
+export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth } | Failure;
+
+export interface SidecarStatus {
+  name?: string;
+  state?: string;
+  restarts?: number;
+  since?: number | string;
+  lastError?: string;
+}
+
+export interface RecentNotification {
+  title?: string;
+  body?: string;
+  status?: string;
+  urgent?: boolean;
+  ts?: number | string;
+}
+
+export interface PhoneDevice {
+  id: string;
+  name?: string;
+  label?: string;
+  addedAt?: number | string;
+  lastSeenAt?: number | string;
+}
+
+export type SecurityEntry = { kind?: string; ts?: number | string; [key: string]: unknown };
+
+// ── Info panel window (electron/main.js open-info-panel / get-info-panel-data) ──
+
+export interface InfoPanelData {
+  panelId: string;
+  title?: string;
+  content?: string;
+  theme?: string;
+  updatedAt?: number;
+  [key: string]: unknown;
+}
 
 /** Where the to-dos live: the local store (services/local-data.js) or the signed-in account's project. */
 export interface DataConfig {
@@ -439,7 +556,7 @@ export interface InvokeMap {
   'voice-beta:leave': [undefined, OkResult];
   'ptt:get-state': [undefined, PttFullState];
   'voice-beta:get-config': [undefined, ConfigResult];
-  'voice-beta:tasks': [{ action: 'list' }, TasksResult];
+  'voice-beta:tasks': [{ action: 'list' } | TaskCommand, TasksResult & TaskCommandResult];
   'jarvis-cloud-supabase-config': [undefined, DataConfig];
   'jarvis-cloud-token': [undefined, TokenResult];
   'ui:get': [undefined, UiResult];
@@ -516,6 +633,38 @@ export interface InvokeMap {
   'voice-beta:world-run': [{ run: string; system: string; prompt: string }, { ok: true; run: string; route?: string; memory?: boolean } | Failure];
   'voice-beta:world-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
   'open-external-link': [string, Loose];
+
+  // First run (features/onboarding)
+  'language:get': [undefined, { mode?: string }];
+  'language:set': [{ mode: 'auto' | 'en' | 'bn' }, { success: boolean; mode?: string; changed?: boolean; error?: string }];
+  'load-user-profile': [undefined, Record<string, unknown> | null];
+  'save-user-profile': [Record<string, unknown>, Loose];
+
+  // Face Lock (features/facelock)
+  'facelock:status': [undefined, FaceLockStatusRaw];
+  'facelock:verify-pin': [{ pin: string; purpose: 'unlock' | 'manage' }, FaceLockReply];
+  'facelock:change-pin': [{ pin: string; ticket: string }, FaceLockReply];
+  'facelock:disable': [{ ticket: string }, FaceLockReply];
+  'facelock:lock-now': [undefined, FaceLockReply];
+
+  // Approvals, clipboard quick actions (features/approval, features/clipboard)
+  'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];
+  'clipboard-actions:run': [{ action: string; text: string }, { ok: boolean; text?: string; direction?: string; message?: string; code?: string }];
+  'clipboard-actions:copy': [{ text: string }, Loose];
+
+  // Jarvis status (features/status)
+  'voice-beta:usage': [{ days: number }, UsageResult];
+  'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
+  'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
+  'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
+  'phone:revoke': [string, { ok: boolean; code?: string }];
+  'security:recent': [number, { ok: true; entries: SecurityEntry[] } | Failure];
+
+  // Extra windows (features/windows)
+  'get-info-panel-data': [string, InfoPanelData | null];
+  'close-info-panel': [{ panelId: string }, Loose];
+  'close-window': [undefined, Loose];
+  'minimize-window': [undefined, Loose];
 }
 
 export type InvokeChannel = keyof InvokeMap;
@@ -535,6 +684,16 @@ export interface EventMap {
   'voice-beta:world': WorldEvent;
   /** The headlines were refreshed in the background (world-feed-handlers.js). */
   'world-feed:updated': WorldFeed & { changed?: boolean };
+  /** Face Lock locked, unlocked or changed (facelock-manager `_emit`). */
+  'facelock:event': FaceLockEvent;
+  /** The engine asks before an irreversible action (voice-beta-manager `_onApprove`). */
+  'voice-beta:approve': ApprovalAsk;
+  /** A question was answered elsewhere, timed out or the engine went away (id null = all). */
+  'voice-beta:approve-closed': { id?: string | null };
+  /** New copied text, offered while clipboard quick actions are on (main.js clipboard watcher). */
+  'clipboard-actions:offer': { text?: string };
+  /** The info panel's content changed (main.js open-info-panel). */
+  'info-panel-updated': InfoPanelData;
 }
 
 export type EventChannel = keyof EventMap;

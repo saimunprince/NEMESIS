@@ -1,44 +1,96 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { IpcClient } from '../../services/ipc';
 import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
-import { Group, Section, Toggle } from './ui';
+import { t } from '../../i18n';
+import { Group, SaveStatus, Section, Segmented, Toggle, useSaveState } from './ui';
 
 interface Props {
+  ipc: IpcClient;
   onClassic: () => void;
   switching: boolean;
   switchError: string | null;
+  onRerunSetup?: () => void;
 }
 
-/** Which interface to use, and calmer motion. */
-export function InterfaceSection({ onClassic, switching, switchError }: Props) {
+type Mode = 'auto' | 'en' | 'bn';
+
+/** Which interface to use, its language, calmer motion, and the first-time setup again. */
+export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
+  const [lang, setLang] = useState<Mode | undefined>(undefined);
+  const save = useSaveState();
   const system = systemReducedMotion();
+
+  useEffect(() => {
+    let live = true;
+    void ipc.invoke('language:get').then((r) => {
+      if (live) setLang(r && (r.mode === 'en' || r.mode === 'bn' || r.mode === 'auto') ? (r.mode as Mode) : 'auto');
+    });
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
+
+  const pickLanguage = async (mode: Mode) => {
+    const before = lang;
+    setLang(mode);
+    save.saving();
+    const r = await ipc.invoke('language:set', { mode });
+    if (!r || r.success !== true) {
+      setLang(before);
+      return save.failed(t('iface.langNotSaved'));
+    }
+    save.saved(r.changed ? t('iface.langReloading') : t('common.saved'));
+  };
+
   return (
-    <Section id="nx-set-interface" title="Interface" intro="How Jarvis looks on this PC.">
-      <Group title="Interface" hint="Everything you set up stays the same in both interfaces.">
+    <Section id="nx-set-interface" title={t('iface.title')} intro={t('iface.intro')}>
+      <Group title={t('iface.title')} hint={t('iface.sameHint')}>
         <p className="nx-set-current">
-          <span className="nx-micro">In use</span> New interface <span className="nx-tag">Preview</span>
+          <span className="nx-micro">{t('iface.inUse')}</span> {t('iface.newUi')} <span className="nx-tag">{t('app.preview')}</span>
         </p>
         <button type="button" className="nx-btn" onClick={onClassic} disabled={switching}>
-          {switching ? 'Switching…' : 'Switch to the classic interface'}
+          {switching ? t('iface.switching') : t('iface.toClassic')}
         </button>
         {switchError && (
           <p className="nx-set-status" data-kind="error" role="alert">
-            Could not switch: {switchError}
+            {t('iface.switchFailed', { error: switchError })}
           </p>
         )}
       </Group>
-      <Group title="Motion">
+      <Group title={t('iface.language')} hint={t('iface.languageHint')}>
+        <Segmented
+          label={t('iface.languageLabel')}
+          value={lang}
+          disabled={lang === undefined || save.busy}
+          onChange={(v) => void pickLanguage(v)}
+          choices={[
+            { value: 'en', label: t('onb.langEn'), hint: t('onb.langEnHint') },
+            { value: 'bn', label: t('onb.langBn'), hint: t('onb.langBnHint') },
+            { value: 'auto', label: t('onb.langAuto'), hint: t('onb.langAutoHint') },
+          ]}
+        />
+        <SaveStatus state={save.state} />
+      </Group>
+      <Group title={t('iface.motion')}>
         <Toggle
-          label="Reduce motion"
+          label={t('iface.reduceMotion')}
           checked={reduce || system}
           disabled={system}
           onChange={(on) => {
             setReduce(on);
             setMotionPreference(on);
           }}
-          hint={system ? 'Windows already asks apps for less animation, so motion stays reduced.' : 'The core holds still and panels stop sliding. Works right away.'}
+          hint={system ? t('iface.motionSystem') : t('iface.motionHint')}
         />
       </Group>
+      {onRerunSetup && (
+        <Group title={t('iface.setup')} hint={t('iface.setupHint')}>
+          <button type="button" className="nx-btn" onClick={onRerunSetup}>
+            {t('iface.setupRun')}
+          </button>
+        </Group>
+      )}
     </Section>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import { extractHtml, guardHtml } from '../../services/visual/html';
 
 /** While a page is being written the frame is redrawn at most this often (a redraw restarts it). */
@@ -38,5 +39,5 @@ export function VisualFrame({ raw, live, title }: { raw: string; live: boolean; 
   );
 
   if (!doc) return null;
-  return <iframe className="nx-visual-frame" title={title || 'Visual'} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" />;
+  return <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" />;
 }

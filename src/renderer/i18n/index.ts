@@ -1,13 +1,53 @@
-import { en, type MessageKey } from './en';
+import { en } from './en';
+import { enScreens } from './en-screens';
+import { bn } from './bn';
+import { bnScreens } from './bn-screens';
 
-/** The string table in use. Only English for now; Bangla gets its own file with the same keys. */
-const table: Record<MessageKey, string> = en;
+/**
+ * The string tables. English is the source; Bangla has exactly the same keys (the types make a
+ * missing Bangla string a build error, and i18n.test.ts checks it again at run time).
+ *
+ * Which one is used follows the app's language setting (electron/main.js `language:get` /
+ * `language:set`: auto | en | bn). The preload hands that setting to the page before any of its
+ * code runs (`window.jarvisConfig.language`), so strings read while modules load are already right.
+ * Changing the language reloads the window.
+ */
+export const english = { ...en, ...enScreens };
+export type MessageKey = keyof typeof english;
+export type Table = Record<MessageKey, string>;
+export type UiLanguage = 'en' | 'bn';
+
+export const bangla: Table = { ...bn, ...bnScreens };
+
+const TABLES: Record<UiLanguage, Table> = { en: english, bn: bangla };
+
+/** The app's language setting → the interface language. "auto" and English both show English. */
+export function uiLanguageFor(mode: unknown): UiLanguage {
+  return mode === 'bn' ? 'bn' : 'en';
+}
+
+declare global {
+  interface Window {
+    jarvisConfig?: { language?: string; [key: string]: unknown };
+  }
+}
+
+let current: UiLanguage = uiLanguageFor(typeof window !== 'undefined' ? window.jarvisConfig?.language : undefined);
+if (typeof document !== 'undefined') document.documentElement.lang = current;
+
+export function language(): UiLanguage {
+  return current;
+}
+
+/** Switch the table (tests, and the first-run screen's preview). Components re-render on their own. */
+export function setLanguage(next: UiLanguage): void {
+  current = next;
+  if (typeof document !== 'undefined') document.documentElement.lang = next;
+}
 
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = table[key] ?? key;
+  const text = TABLES[current][key] ?? english[key] ?? key;
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }
-
-export type { MessageKey };

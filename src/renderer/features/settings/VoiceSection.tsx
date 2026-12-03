@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { ConfigPatch, PttFullState, SpeechMode } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
@@ -15,24 +16,24 @@ interface Props {
 }
 
 const SPEECH: readonly Choice<SpeechMode>[] = [
-  { value: 'cloud', label: 'Cloud', hint: 'Best quality. Listening and the voice run on Google with your Gemini key.' },
-  { value: 'auto', label: 'Auto', hint: 'Cloud while the internet works, this PC when it does not.' },
-  { value: 'offline', label: 'Offline', hint: 'Listening and the voice run on this PC only. No internet needed for speech.' },
+  { value: 'cloud', get label() { return t('voice.opt.cloud'); }, get hint() { return t('voice.opt.cloudHint'); } },
+  { value: 'auto', get label() { return t('voice.opt.auto'); }, get hint() { return t('voice.opt.autoHint'); } },
+  { value: 'offline', get label() { return t('voice.opt.offline'); }, get hint() { return t('voice.opt.offlineHint'); } },
 ];
 
 const EARS: readonly Choice<'base' | 'small'>[] = [
-  { value: 'base', label: 'Base', hint: 'Faster, a little less accurate.' },
-  { value: 'small', label: 'Small', hint: 'More accurate, slower on older PCs.' },
+  { value: 'base', get label() { return t('voice.opt.base'); }, get hint() { return t('voice.opt.baseHint'); } },
+  { value: 'small', get label() { return t('voice.opt.small'); }, get hint() { return t('voice.opt.smallHint'); } },
 ];
 
 const VOICES: readonly Choice<'live' | 'tts'>[] = [
-  { value: 'live', label: 'Live', hint: 'Quick replies; works well on a free key.' },
-  { value: 'tts', label: 'Expressive', hint: 'A richer voice; a free key reaches its limit sooner.' },
+  { value: 'live', get label() { return t('voice.opt.live'); }, get hint() { return t('voice.opt.liveHint'); } },
+  { value: 'tts', get label() { return t('voice.opt.tts'); }, get hint() { return t('voice.opt.ttsHint'); } },
 ];
 
 const LISTEN: readonly Choice<'conversation' | 'ptt'>[] = [
-  { value: 'conversation', label: 'Open mic', hint: 'Jarvis listens while voice is on and answers when you speak to it.' },
-  { value: 'ptt', label: 'Push to talk', hint: 'Jarvis listens only while you hold the talk button or the shortcut.' },
+  { value: 'conversation', get label() { return t('voice.opt.conversation'); }, get hint() { return t('voice.opt.conversationHint'); } },
+  { value: 'ptt', get label() { return t('voice.opt.ptt'); }, get hint() { return t('voice.opt.pttHint'); } },
 ];
 
 /** Speech path, offline listening model, character voice, how Jarvis listens, spoken replies. */
@@ -76,32 +77,32 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
   };
 
   return (
-    <Section id="nx-set-voice" title="Voice" intro="How Jarvis hears you and how it sounds.">
-      {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what="voice settings" />)}
+    <Section id="nx-set-voice" title={t('voice.title')} intro={t('voice.intro')}>
+      {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what={t('load.voice')} />)}
       {config && (
-        <Group title="Speech and voice">
-          <Segmented label="Speech" value={config.speech ?? 'cloud'} choices={SPEECH} onChange={(v) => void apply({ speech: v })} disabled={save.busy} />
+        <Group title={t('voice.speechAndVoice')}>
+          <Segmented label={t('voice.speech')} value={config.speech ?? 'cloud'} choices={SPEECH} onChange={(v) => void apply({ speech: v })} disabled={save.busy} />
           <hr className="nx-set-divider" />
-          <Segmented label="Offline listening model" value={config.offlineEars ?? 'base'} choices={EARS} onChange={(v) => void apply({ offlineEars: v })} disabled={save.busy} />
+          <Segmented label={t('voice.ears')} value={config.offlineEars ?? 'base'} choices={EARS} onChange={(v) => void apply({ offlineEars: v })} disabled={save.busy} />
           <hr className="nx-set-divider" />
-          <Segmented label="Character voice" value={config.voice ?? 'live'} choices={VOICES} onChange={(v) => void apply({ voice: v })} disabled={save.busy} />
+          <Segmented label={t('voice.characterVoice')} value={config.voice ?? 'live'} choices={VOICES} onChange={(v) => void apply({ voice: v })} disabled={save.busy} />
           <SaveStatus state={save.state} />
         </Group>
       )}
 
-      <Group title="Listening">
-        {!ptt && !pttError && <Loading what="listening settings" />}
+      <Group title={t('voice.listening')}>
+        {!ptt && !pttError && <Loading what={t('load.listening')} />}
         {pttError && !ptt && <LoadError text={pttError} onRetry={() => void loadPtt()} />}
         {ptt && (
           <>
-            <Segmented label="How Jarvis listens" value={ptt.mode} choices={LISTEN} onChange={(v) => void setListen({ mode: v })} disabled={listen.busy} />
+            <Segmented label={t('voice.howListens')} value={ptt.mode} choices={LISTEN} onChange={(v) => void setListen({ mode: v })} disabled={listen.busy} />
             {ptt.supported?.shortcut !== false && (
               <div className="nx-set-inline nx-set-shortcut">
-                <span className="nx-set-label">Talk shortcut</span>
-                <kbd className="nx-kbd">{ptt.shortcut?.label || ptt.defaultLabel || 'Not set'}</kbd>
+                <span className="nx-set-label">{t('voice.shortcut')}</span>
+                <kbd className="nx-kbd">{ptt.shortcut?.label || ptt.defaultLabel || t('settings.keys.notSet')}</kbd>
                 {ptt.defaultLabel && ptt.shortcut?.label !== ptt.defaultLabel && (
                   <button type="button" className="nx-btn nx-btn-small" onClick={() => void setListen({ shortcut: 'default' })} disabled={listen.busy}>
-                    Use default ({ptt.defaultLabel})
+                    {t('voice.useDefault', { key: ptt.defaultLabel })}
                   </button>
                 )}
               </div>
@@ -111,8 +112,8 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
         )}
       </Group>
 
-      <Group title="Typed messages">
-        <Toggle label="Speak replies to typed messages" checked={speakReplies} onChange={onSpeakReplies} hint="When off, typed messages get text answers only. Voice conversations always speak." />
+      <Group title={t('voice.typed')}>
+        <Toggle label={t('voice.speakTyped')} checked={speakReplies} onChange={onSpeakReplies} hint={t('voice.speakTypedHint')} />
       </Group>
     </Section>
   );

@@ -4,6 +4,7 @@
  * save-chats without the one chat, after reading the file again so nothing newer is lost.
  */
 import type { IpcClient } from '../../services/ipc';
+import { t } from '../../i18n';
 import type { StoredChat } from '../../types/ipc';
 
 export interface PastMessage {
@@ -56,16 +57,16 @@ export async function loadPastChats(ipc: IpcClient): Promise<PastResult> {
   if (Array.isArray(res)) return { ok: true, chats: normalizeChats(res) };
   // No file yet: load-chats answers null, which the client reports as `empty`.
   if (res && (res as { code?: string }).code === 'empty') return { ok: true, chats: [] };
-  return { ok: false, text: (res as { message?: string })?.message || 'Could not read earlier chats.' };
+  return { ok: false, text: (res as { message?: string })?.message || t('history.earlierError') };
 }
 
 /** Remove one chat from the file. Reads the file again first; refuses when it cannot. */
 export async function deletePastChat(ipc: IpcClient, id: string): Promise<{ ok: true } | { ok: false; text: string }> {
   const res = await ipc.invoke('load-chats');
-  if (!Array.isArray(res)) return { ok: false, text: 'Could not read the chat file, so nothing was deleted.' };
+  if (!Array.isArray(res)) return { ok: false, text: t('pastChat.readFileError') };
   const kept = res.filter((c) => !(c && typeof c === 'object' && (c as StoredChat).id === id));
   if (kept.length === res.length) return { ok: true };
   const saved = await ipc.invoke('save-chats', kept);
-  if (saved && (saved as { ok?: boolean; success?: boolean }).ok === false) return { ok: false, text: (saved as { message?: string }).message || 'Could not delete it.' };
+  if (saved && (saved as { ok?: boolean; success?: boolean }).ok === false) return { ok: false, text: (saved as { message?: string }).message || t('pastChat.deleteError') };
   return { ok: true };
 }

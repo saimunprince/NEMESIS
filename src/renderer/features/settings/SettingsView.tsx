@@ -10,18 +10,21 @@ import { NotifySection } from './NotifySection';
 import { StartupSection } from './StartupSection';
 import { InterfaceSection } from './InterfaceSection';
 import { AccountSection } from './AccountSection';
+import { FaceLockSection } from '../facelock/FaceLockSection';
+import { t } from '../../i18n';
 
-export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'notify' | 'startup' | 'interface' | 'account';
+export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'account';
 
-export const SECTIONS: readonly { id: SectionId; label: string; note: string }[] = [
-  { id: 'keys', label: 'AI keys', note: 'Gemini, Claude, OpenRouter' },
-  { id: 'brain', label: 'AI brain', note: 'Main brain and spares' },
-  { id: 'voice', label: 'Voice', note: 'Speech, listening, voice' },
-  { id: 'safety', label: 'Safety', note: 'Approvals, clipboard' },
-  { id: 'notify', label: 'Notifications', note: 'Quiet hours, alerts' },
-  { id: 'startup', label: 'Startup', note: 'Start with Windows' },
-  { id: 'interface', label: 'Interface', note: 'Classic or new, motion' },
-  { id: 'account', label: 'Account', note: 'Sign in, sync' },
+export const SECTIONS: readonly { id: SectionId; label: () => string; note: () => string }[] = [
+  { id: 'keys', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
+  { id: 'brain', label: () => t('settings.nav.brain'), note: () => t('settings.nav.brainNote') },
+  { id: 'voice', label: () => t('settings.nav.voice'), note: () => t('settings.nav.voiceNote') },
+  { id: 'safety', label: () => t('settings.nav.safety'), note: () => t('settings.nav.safetyNote') },
+  { id: 'facelock', label: () => t('settings.nav.facelock'), note: () => t('settings.nav.facelockNote') },
+  { id: 'notify', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
+  { id: 'startup', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
+  { id: 'interface', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
+  { id: 'account', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
 ];
 
 export interface SettingsViewProps {
@@ -37,6 +40,8 @@ export interface SettingsViewProps {
   /** A conversation is open: engine settings then apply from the next one. */
   conversationLive: boolean;
   initialSection?: SectionId;
+  /** Settings → Interface → Run first-time setup again. */
+  onRerunSetup?: () => void;
 }
 
 /** Settings as a full-height page over the app: sections on the left, one section at a time on the right. */
@@ -45,7 +50,7 @@ export function SettingsView(props: SettingsViewProps) {
   return <SettingsPage {...props} />;
 }
 
-function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys' }: SettingsViewProps) {
+function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
@@ -99,15 +104,15 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
       <div className="nx-settings-head">
         <h2 id="nx-settings-title" className="nx-settings-title">
           <Icon name="gear" size={18} />
-          Settings
+          {t('header.settings')}
         </h2>
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
           <Icon name="close" size={16} />
-          Close
+          {t('common.close')}
         </button>
       </div>
       <div className="nx-settings-body">
-        <nav className="nx-settings-nav" aria-label="Settings sections">
+        <nav className="nx-settings-nav" aria-label={t('settings.nav.label')}>
           <ul>
             {SECTIONS.map((s, i) => (
               <li key={s.id}>
@@ -119,8 +124,8 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
                   onClick={() => setCurrent(s.id)}
                   onKeyDown={(e) => onNavKey(e, i)}
                 >
-                  <span className="nx-settings-tab-label">{s.label}</span>
-                  <span className="nx-settings-tab-note">{s.note}</span>
+                  <span className="nx-settings-tab-label">{s.label()}</span>
+                  <span className="nx-settings-tab-note">{s.note()}</span>
                 </button>
               </li>
             ))}
@@ -133,9 +138,10 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
             <VoiceSection ipc={ipc} voice={voice} conversationLive={conversationLive} speakReplies={speakReplies} onSpeakReplies={onSpeakReplies} onListenMode={onListenMode} />
           )}
           {current === 'safety' && <SafetySection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
+          {current === 'facelock' && <FaceLockSection ipc={ipc} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
-          {current === 'interface' && <InterfaceSection onClassic={onClassic} switching={switching} switchError={switchError} />}
+          {current === 'interface' && <InterfaceSection ipc={ipc} onClassic={onClassic} switching={switching} switchError={switchError} onRerunSetup={onRerunSetup} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
         </div>
       </div>

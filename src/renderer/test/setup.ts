@@ -1,4 +1,4 @@
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
 // jsdom has no layout: scrolling and media elements need small stand-ins.
@@ -14,6 +14,11 @@ if (typeof window !== 'undefined') {
     };
   }
 }
+
+// The app shows first-run setup until this flag is set; tests that need setup remove it.
+beforeEach(() => {
+  localStorage.setItem('jarvis_onboarding_seen', 'true');
+});
 
 afterEach(() => {
   cleanup();

@@ -1,4 +1,5 @@
 import type { CharacterPayload } from '../types/ipc';
+import { t } from '../i18n';
 import type { IpcClient } from './ipc';
 
 /**
@@ -116,8 +117,8 @@ export function choiceFromId(id: string | null | undefined): ChoiceId {
 
 /** A custom character can only be used once it has a name and a personality. */
 export function customProblem(prefs: CharacterPrefs): string {
-  if (!prefs.custom.name.trim()) return 'Give your character a name.';
-  if (prefs.custom.personality.trim().length < 20) return 'Describe the personality in a sentence or two (at least 20 characters).';
+  if (!prefs.custom.name.trim()) return t('character.needName');
+  if (prefs.custom.personality.trim().length < 20) return t('character.needPersonality');
   return '';
 }
 

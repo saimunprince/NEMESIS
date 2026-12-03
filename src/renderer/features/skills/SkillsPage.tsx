@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { SkillSummary } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -24,7 +25,7 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   const load = useCallback(async () => {
     const res = await ipc.invoke('skills-get-all');
     if (res && 'success' in res && res.success === true) setList({ kind: 'ready', skills: res.skills });
-    else setList({ kind: 'error', text: errorText(res, 'Could not load skills.') });
+    else setList({ kind: 'error', text: errorText(res, t('skills.loadError')) });
   }, [ipc]);
 
   useEffect(() => {
@@ -34,39 +35,39 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   const toggle = async (s: SkillSummary, enabled: boolean) => {
     setRowError('');
     const res = await ipc.invoke('skills-toggle', { name: s.name, enabled });
-    if (!(res && 'success' in res && res.success)) setRowError(errorText(res, `Could not turn ${s.name} ${enabled ? 'on' : 'off'}.`));
+    if (!(res && 'success' in res && res.success)) setRowError(errorText(res, t(enabled ? 'skills.turnOnError' : 'skills.turnOffError', { name: s.name })));
     await load();
   };
 
   const openFolder = async () => {
     const res = await ipc.invoke('skills-open-folder', {});
-    if (!(res && 'success' in res && res.success)) setRowError(errorText(res, 'Could not open the folder.'));
+    if (!(res && 'success' in res && res.success)) setRowError(errorText(res, t('skills.folderError')));
   };
 
   return (
     <PageShell
       id="nx-skills"
-      title="Skills"
+      title={t('nav.skills')}
       icon="skill"
       onClose={onClose}
       actions={
         <>
-          <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void openFolder()} title="Open the skills folder in Explorer">
-            <Icon name="folder" size={16} /> Folder
+          <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void openFolder()} title={t('skills.folderHint')}>
+            <Icon name="folder" size={16} /> {t('skills.folder')}
           </button>
           <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={() => show({ kind: 'new' })}>
-            <Icon name="plus" size={14} /> New skill
+            <Icon name="plus" size={14} /> {t('skills.new')}
           </button>
         </>
       }
     >
       <div className="nx-page-body nx-skills">
-        <section className="nx-skills-list" aria-label="Your skills">
-          <p className="nx-set-intro">Skills are instructions you write once; the assistant follows them when a request matches. Each lives in its own folder on this PC.</p>
-          {list.kind === 'loading' && <Loading what="skills" />}
+        <section className="nx-skills-list" aria-label={t('skills.yours')}>
+          <p className="nx-set-intro">{t('skills.intro')}</p>
+          {list.kind === 'loading' && <Loading what={t('load.skills')} />}
           {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
           {rowError && <p className="nx-set-hint" data-kind="error" role="alert">{rowError}</p>}
-          {list.kind === 'ready' && !list.skills.length && <p className="nx-set-empty">No skills yet. Press “New skill” to write your first one.</p>}
+          {list.kind === 'ready' && !list.skills.length && <p className="nx-set-empty">{t('skills.empty')}</p>}
           {list.kind === 'ready' && list.skills.length > 0 && (
             <ul className="nx-skill-rows">
               {list.skills.map((s) => (
@@ -75,14 +76,14 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
             </ul>
           )}
         </section>
-        <section className="nx-skills-editor" aria-label="Skill editor">
+        <section className="nx-skills-editor" aria-label={t('skills.editor')}>
           {notice && (
             <p className="nx-set-status" data-kind="saved" role="status">
               {notice}
             </p>
           )}
           {open == null ? (
-            <p className="nx-set-empty">Pick a skill to read or change it, or start a new one.</p>
+            <p className="nx-set-empty">{t('skills.pick')}</p>
           ) : (
             <SkillEditor
               key={open.kind === 'new' ? 'new' : open.name}
@@ -91,11 +92,11 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
               onSaved={(name) => {
                 void load();
                 setOpen({ kind: 'skill', name });
-                setNotice(`Saved ${name}. The assistant can use it from the next request.`);
+                setNotice(t('skills.saved', { name }));
               }}
               onDeleted={(name) => {
                 setOpen(null);
-                setNotice(`Deleted ${name}. It is in the Recycle Bin if you need it back.`);
+                setNotice(t('skills.deleted', { name }));
                 void load();
               }}
               onCancel={() => show(null)}
@@ -113,7 +114,7 @@ function SkillRow({ skill, current, onOpen, onToggle }: { skill: SkillSummary; c
     <li className="nx-skill-row" aria-current={current ? 'true' : undefined}>
       <button type="button" className="nx-skill-open" onClick={onOpen}>
         <span className="nx-skill-name">{skill.name}</span>
-        <span className="nx-skill-desc">{skill.description || 'No description'}</span>
+        <span className="nx-skill-desc">{skill.description || t('skills.noDescription')}</span>
         <span className="nx-mem-meta">
           <span className="nx-badge" data-tone={state.tone}>
             {state.label}
@@ -124,24 +125,24 @@ function SkillRow({ skill, current, onOpen, onToggle }: { skill: SkillSummary; c
             </span>
           )}
           {skill.needsConfirmation && (
-            <span className="nx-badge" data-tone="warn" title="It can run commands or change files">
-              Powerful
+            <span className="nx-badge" data-tone="warn" title={t('skills.powerfulHint')}>
+              {t('skills.powerful')}
             </span>
           )}
           {(skill.permissions?.length ?? 0) > 0 && (
             <span className="nx-badge" data-tone="plain">
-              {skill.permissions!.length} permission{skill.permissions!.length === 1 ? '' : 's'}
+              {skill.permissions!.length === 1 ? t('skills.onePermission') : t('skills.permissions', { count: skill.permissions!.length })}
             </span>
           )}
           {(skill.warnings?.length ?? 0) > 0 && (
             <span className="nx-badge" data-tone="warn">
-              {skill.warnings!.length} warning{skill.warnings!.length === 1 ? '' : 's'}
+              {skill.warnings!.length === 1 ? t('skills.oneWarning') : t('skills.warnings', { count: skill.warnings!.length })}
             </span>
           )}
         </span>
       </button>
-      <label className="nx-switch nx-skill-switch" title={skill.enabled ? 'Turn off' : 'Turn on'}>
-        <input type="checkbox" checked={skill.enabled} onChange={(e) => onToggle(e.target.checked)} aria-label={`${skill.name} on`} />
+      <label className="nx-switch nx-skill-switch" title={skill.enabled ? t('skills.turnOff') : t('skills.turnOn')}>
+        <input type="checkbox" checked={skill.enabled} onChange={(e) => onToggle(e.target.checked)} aria-label={t('skills.onLabel', { name: skill.name })} />
         <span className="nx-switch-track" aria-hidden="true" />
       </label>
     </li>
@@ -164,7 +165,7 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
       setLoaded({ form: f, problems: res.problems || [], warnings: res.warnings || [] });
       setForm(f);
       setLoadError('');
-    } else setLoadError(errorText(res, 'Could not open this skill.'));
+    } else setLoadError(errorText(res, t('skills.openError')));
   }, [ipc, name]);
 
   useEffect(() => {
@@ -172,7 +173,7 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
   }, [load]);
 
   if (loadError) return <LoadError text={loadError} onRetry={() => void load()} />;
-  if (!loaded) return <Loading what="skill" />;
+  if (!loaded) return <Loading what={t('load.skill')} />;
 
   const set = <K extends keyof SkillForm>(key: K, value: SkillForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -185,14 +186,14 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
     e.preventDefault();
     const found = checkForm(form);
     setErrors(found);
-    if (Object.keys(found).length) return save.failed('Fix the marked fields first.');
+    if (Object.keys(found).length) return save.failed(t('skills.fixFields'));
     save.saving();
     const res = await ipc.invoke('skills-save', saveArgs(form, name));
     if (res && 'success' in res && res.success === true) {
       save.reset();
       onSaved(res.folderName || res.skill?.name || slug);
-    } else if (res && 'cancelled' in res && res.cancelled) save.failed('Not saved: you cancelled in the confirmation window.');
-    else save.failed(errorText(res, 'Not saved.'));
+    } else if (res && 'cancelled' in res && res.cancelled) save.failed(t('skills.cancelled'));
+    else save.failed(errorText(res, t('common.notSavedPlain')));
   };
 
   const remove = async () => {
@@ -200,7 +201,7 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
     save.saving();
     const res = await ipc.invoke('skills-delete', { name });
     if (res && 'success' in res && res.success === true) onDeleted(name);
-    else save.failed(errorText(res, 'Could not delete it.'));
+    else save.failed(errorText(res, t('pastChat.deleteError')));
   };
 
   const field = (key: keyof SkillForm) => ({ id: `${ids}-${key}`, 'aria-invalid': errors[key] ? true : undefined, 'aria-describedby': errors[key] ? `${ids}-${key}-err` : undefined });
@@ -213,10 +214,10 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
 
   return (
     <form className="nx-skill-form" onSubmit={(e) => void submit(e)} noValidate>
-      <h3 className="nx-set-section-title">{name ? `Edit ${name}` : 'New skill'}</h3>
+      <h3 className="nx-set-section-title">{name ? t('skills.edit', { name }) : t('skills.new')}</h3>
       {loaded.problems.length > 0 && (
         <div className="nx-skill-notes" data-kind="bad" role="alert">
-          <h4 className="nx-micro">Needs a fix before the assistant can use it</h4>
+          <h4 className="nx-micro">{t('skills.needsFix')}</h4>
           <ul>
             {loaded.problems.map((p) => (
               <li key={p}>{p}</li>
@@ -226,7 +227,7 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
       )}
       {loaded.warnings.length > 0 && (
         <div className="nx-skill-notes" data-kind="warn">
-          <h4 className="nx-micro">Warnings</h4>
+          <h4 className="nx-micro">{t('skills.warningsTitle')}</h4>
           <ul>
             {loaded.warnings.map((p) => (
               <li key={p}>{p}</li>
@@ -238,14 +239,14 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
       <div className="nx-skill-grid">
         <div className="nx-field">
           <label className="nx-set-label" htmlFor={`${ids}-name`}>
-            Name
+            {t('character.name')}
           </label>
           <input {...field('name')} className="nx-input" value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} placeholder="weekly-report" spellCheck={false} />
-          {err('name') || <p className="nx-set-hint">{slug ? `Saved as ${slug}` : 'Lowercase letters, numbers and hyphens.'}</p>}
+          {err('name') || <p className="nx-set-hint">{slug ? t('skills.savedAs', { slug }) : t('skills.slugHint')}</p>}
         </div>
         <div className="nx-field">
           <label className="nx-set-label" htmlFor={`${ids}-version`}>
-            Version
+            {t('skills.version')}
           </label>
           <input {...field('version')} className="nx-input" value={form.version} maxLength={40} onChange={(e) => set('version', e.target.value)} placeholder="1.0.0" spellCheck={false} />
           {err('version')}
@@ -254,44 +255,44 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
 
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-description`}>
-          Description
+          {t('skills.description')}
         </label>
-        <input {...field('description')} className="nx-input" value={form.description} maxLength={1024} onChange={(e) => set('description', e.target.value)} placeholder="What it does, in one line" />
+        <input {...field('description')} className="nx-input" value={form.description} maxLength={1024} onChange={(e) => set('description', e.target.value)} placeholder={t('skills.descriptionPlaceholder')} />
         {err('description')}
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-whenToUse`}>
-          When to use <span className="nx-optional">(optional)</span>
+          {t('skills.whenToUse')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
-        <input {...field('whenToUse')} className="nx-input" value={form.whenToUse} maxLength={1024} onChange={(e) => set('whenToUse', e.target.value)} placeholder="e.g. when I ask for my weekly summary" />
+        <input {...field('whenToUse')} className="nx-input" value={form.whenToUse} maxLength={1024} onChange={(e) => set('whenToUse', e.target.value)} placeholder={t('skills.whenPlaceholder')} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-content`}>
-          Instructions
+          {t('skills.instructions')}
         </label>
-        <textarea {...field('content')} className="nx-input nx-textarea nx-skill-body" rows={12} value={form.content} onChange={(e) => set('content', e.target.value)} placeholder={'Step by step, what the assistant should do.\n\n1. …\n2. …'} spellCheck={false} />
+        <textarea {...field('content')} className="nx-input nx-textarea nx-skill-body" rows={12} value={form.content} onChange={(e) => set('content', e.target.value)} placeholder={t('skills.instructionsPlaceholder')} spellCheck={false} />
         {err('content')}
       </div>
 
       <fieldset className="nx-skill-fieldset">
-        <legend className="nx-set-label">What it may do</legend>
+        <legend className="nx-set-label">{t('skills.mayDo')}</legend>
         <div className="nx-skill-checks">
           {PERMISSIONS.map((p) => (
             <label key={p.id} className="nx-check" data-risky={p.risky ? 'true' : undefined}>
               <input type="checkbox" checked={form.permissions.includes(p.id)} onChange={(e) => set('permissions', toggled(form.permissions, p.id, e.target.checked))} />
               <span>
                 {p.label}
-                {p.risky && <em> · powerful</em>}
+                {p.risky && <em> · {t('skills.powerfulLower')}</em>}
               </span>
             </label>
           ))}
         </div>
-        <p className="nx-set-hint">Leave all unticked if it only talks. Giving a skill new permissions asks you again in a separate window.</p>
+        <p className="nx-set-hint">{t('skills.permHint')}</p>
       </fieldset>
 
       <div className="nx-skill-grid">
         <fieldset className="nx-skill-fieldset">
-          <legend className="nx-set-label">Works on</legend>
+          <legend className="nx-set-label">{t('skills.worksOn')}</legend>
           <div className="nx-skill-checks nx-skill-checks-row">
             {PLATFORMS.map((p) => (
               <label key={p.id} className="nx-check">
@@ -300,11 +301,11 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
               </label>
             ))}
           </div>
-          <p className="nx-set-hint">None ticked: every system.</p>
+          <p className="nx-set-hint">{t('skills.everySystem')}</p>
         </fieldset>
         <div className="nx-field">
           <label className="nx-set-label" htmlFor={`${ids}-minApp`}>
-            Needs Jarvis version <span className="nx-optional">(optional)</span>
+            {t('skills.needsVersion')} <span className="nx-optional">{t('common.optional')}</span>
           </label>
           <input {...field('minApp')} className="nx-input" value={form.minApp} maxLength={40} onChange={(e) => set('minApp', e.target.value)} placeholder="1.0.0" spellCheck={false} />
           {err('minApp')}
@@ -313,14 +314,14 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
 
       <div className="nx-set-actions nx-skill-actions">
         <button type="submit" className="nx-btn nx-btn-primary" disabled={save.busy || (!dirty && !!name)}>
-          Save…
+          {t('skills.saveDots')}
         </button>
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onCancel}>
-          {dirty ? 'Discard' : 'Close'}
+          {dirty ? t('common.discard') : t('common.close')}
         </button>
-        {name && <ConfirmButton small={false} label={<><Icon name="trash" size={14} /> Delete</>} question={`Delete ${name}? It goes to the Recycle Bin.`} yes="Delete" disabled={save.busy} onConfirm={() => void remove()} />}
+        {name && <ConfirmButton small={false} label={<><Icon name="trash" size={14} /> {t('common.delete')}</>} question={t('skills.deleteQ', { name })} yes={t('common.delete')} disabled={save.busy} onConfirm={() => void remove()} />}
       </div>
-      <p className="nx-set-hint">Saving opens a confirmation window from Jarvis itself, so a page can never save a skill on its own.</p>
+      <p className="nx-set-hint">{t('skills.saveHint')}</p>
       <SaveStatus state={save.state} />
     </form>
   );

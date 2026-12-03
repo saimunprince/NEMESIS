@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -30,7 +31,7 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
 
   const load = useCallback(async () => {
     const res = await listNotes(ipc, fetchImpl);
-    setList(res.ok ? { kind: 'ready', notes: res.value } : { kind: 'error', text: `Notes could not be loaded: ${res.error}` });
+    setList(res.ok ? { kind: 'ready', notes: res.value } : { kind: 'error', text: t('notes.loadError', { error: res.error }) });
   }, [ipc, fetchImpl]);
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
   return (
     <PageShell
       id="nx-notes"
-      title="Notes"
+      title={t('nav.notes')}
       icon="note"
       onClose={onClose}
       actions={
@@ -55,20 +56,20 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
             setOpen({ kind: 'new' });
           }}
         >
-          <Icon name="plus" size={14} /> New note
+          <Icon name="plus" size={14} /> {t('notes.new')}
         </button>
       }
     >
       <div className="nx-page-body nx-skills nx-notes">
-        <section className="nx-skills-list" aria-label="Your notes">
+        <section className="nx-skills-list" aria-label={t('notes.yours')}>
           <label className="nx-visually-hidden" htmlFor="nx-notes-search">
-            Search notes
+            {t('notes.search')}
           </label>
-          <input id="nx-notes-search" className="nx-input" type="search" placeholder="Search notes" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {list.kind === 'loading' && <Loading what="notes" />}
+          <input id="nx-notes-search" className="nx-input" type="search" placeholder={t('notes.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          {list.kind === 'loading' && <Loading what={t('load.notes')} />}
           {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
-          {list.kind === 'ready' && !list.notes.length && <p className="nx-set-empty">No notes yet. Press “New note”, or ask Jarvis to note something down.</p>}
-          {list.kind === 'ready' && list.notes.length > 0 && !notes.length && <p className="nx-set-empty">No note contains “{query.trim()}”.</p>}
+          {list.kind === 'ready' && !list.notes.length && <p className="nx-set-empty">{t('notes.empty')}</p>}
+          {list.kind === 'ready' && list.notes.length > 0 && !notes.length && <p className="nx-set-empty">{t('notes.noMatch', { query: query.trim() })}</p>}
           {notes.length > 0 && (
             <ul className="nx-skill-rows">
               {notes.map((n) => (
@@ -82,7 +83,7 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
                     }}
                   >
                     <span className="nx-skill-name">
-                      {n.pinned && <Icon name="pin" size={12} />} {n.title || 'Untitled'}
+                      {n.pinned && <Icon name="pin" size={12} />} {n.title || t('visual.untitled')}
                     </span>
                     {n.body && <span className="nx-skill-desc">{n.body}</span>}
                     {n.updatedAt && <span className="nx-micro nx-rail-item-meta">{dayFmt.format(new Date(n.updatedAt))}</span>}
@@ -92,14 +93,14 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
             </ul>
           )}
         </section>
-        <section className="nx-skills-editor" aria-label="Note editor">
+        <section className="nx-skills-editor" aria-label={t('notes.editor')}>
           {notice && (
             <p className="nx-set-status" data-kind="saved" role="status">
               {notice}
             </p>
           )}
           {open === null || (open.kind === 'note' && !current) ? (
-            <p className="nx-set-empty">{open ? 'That note is no longer there.' : 'Pick a note to read or change it, or start a new one.'}</p>
+            <p className="nx-set-empty">{open ? t('notes.gone') : t('notes.pick')}</p>
           ) : (
             <NoteEditor
               key={open.kind === 'new' ? 'new' : open.id}
@@ -108,12 +109,12 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
               note={current}
               onSaved={(saved) => {
                 setOpen({ kind: 'note', id: saved.id });
-                setNotice('Saved.');
+                setNotice(t('common.saved'));
                 void load();
               }}
               onDeleted={() => {
                 setOpen(null);
-                setNotice('Note deleted.');
+                setNotice(t('notes.deleted'));
                 void load();
               }}
               onCancel={() => setOpen(null)}
@@ -134,13 +135,13 @@ export function NoteEditor({ ipc, fetchImpl, note, onSaved, onDeleted, onCancel 
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() && !body.trim()) return save.failed('Write a title or some text first.');
+    if (!title.trim() && !body.trim()) return save.failed(t('notes.writeFirst'));
     save.saving();
     const res = await saveNote(ipc, { id: note?.id, title, body }, fetchImpl);
     if (res.ok) {
       save.reset();
       onSaved(res.value);
-    } else save.failed(`Not saved: ${res.error}`);
+    } else save.failed(t('common.notSaved', { error: res.error }));
   };
 
   const remove = async () => {
@@ -148,32 +149,32 @@ export function NoteEditor({ ipc, fetchImpl, note, onSaved, onDeleted, onCancel 
     save.saving();
     const res = await deleteNote(ipc, note.id, fetchImpl);
     if (res.ok) onDeleted();
-    else save.failed(`Not deleted: ${res.error}`);
+    else save.failed(t('common.notDeleted', { error: res.error }));
   };
 
   return (
     <form className="nx-skill-form" onSubmit={(e) => void submit(e)} noValidate>
-      <h3 className="nx-set-section-title">{note ? 'Edit note' : 'New note'}</h3>
+      <h3 className="nx-set-section-title">{note ? t('notes.edit') : t('notes.new')}</h3>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-title`}>
-          Title
+          {t('notes.title')}
         </label>
-        <input id={`${ids}-title`} className="nx-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Shopping list" />
+        <input id={`${ids}-title`} className="nx-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={t('notes.titlePlaceholder')} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-body`}>
-          Text
+          {t('notes.text')}
         </label>
         <textarea id={`${ids}-body`} className="nx-input nx-textarea nx-note-body" rows={14} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} />
       </div>
       <div className="nx-set-actions nx-skill-actions">
         <button type="submit" className="nx-btn nx-btn-primary" disabled={save.busy || !dirty}>
-          Save
+          {t('common.save')}
         </button>
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onCancel}>
-          {dirty ? 'Discard' : 'Close'}
+          {dirty ? t('common.discard') : t('common.close')}
         </button>
-        {note && <ConfirmButton label={<><Icon name="trash" size={13} /> Delete</>} question="Delete this note?" yes="Delete" onConfirm={() => void remove()} disabled={save.busy} />}
+        {note && <ConfirmButton label={<><Icon name="trash" size={13} /> {t('common.delete')}</>} question={t('notes.deleteQ')} yes={t('common.delete')} onConfirm={() => void remove()} disabled={save.busy} />}
       </div>
       <SaveStatus state={save.state} />
     </form>

@@ -1,5 +1,6 @@
 import { useCallback, useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { t } from '../../i18n';
 
 /** idle → saving → saved | error. `note` says what the save means (e.g. "next conversation"). */
 export type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; note: string } | { kind: 'error'; text: string };
@@ -7,7 +8,7 @@ export type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved';
 export function useSaveState() {
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const saving = useCallback(() => setState({ kind: 'saving' }), []);
-  const saved = useCallback((note = 'Saved.') => setState({ kind: 'saved', note }), []);
+  const saved = useCallback((note: string = t('common.saved')) => setState({ kind: 'saved', note }), []);
   const failed = useCallback((text: string) => setState({ kind: 'error', text }), []);
   const reset = useCallback(() => setState({ kind: 'idle' }), []);
   return { state, saving, saved, failed, reset, busy: state.kind === 'saving' };
@@ -18,7 +19,7 @@ export function SaveStatus({ state }: { state: SaveState }) {
   if (state.kind === 'saving')
     return (
       <p className="nx-set-status" role="status" aria-live="polite">
-        <span className="nx-spinner" aria-hidden="true" /> Saving…
+        <span className="nx-spinner" aria-hidden="true" /> {t('common.saving')}
       </p>
     );
   if (state.kind === 'saved')
@@ -58,10 +59,10 @@ export function Group({ title, children, hint }: { title?: string; hint?: ReactN
   );
 }
 
-export function Loading({ what = 'settings' }: { what?: string }) {
+export function Loading({ what }: { what?: string }) {
   return (
     <p className="nx-set-loading" role="status">
-      <span className="nx-spinner" aria-hidden="true" /> Loading {what}…
+      <span className="nx-spinner" aria-hidden="true" /> {t('common.loadingWhat', { what: what ?? t('load.settings') })}
     </p>
   );
 }
@@ -71,7 +72,7 @@ export function LoadError({ text, onRetry }: { text: string; onRetry: () => void
     <div className="nx-set-loaderror" role="alert">
       <p>{text}</p>
       <button type="button" className="nx-btn nx-btn-small" onClick={onRetry}>
-        Try again
+        {t('common.tryAgain')}
       </button>
     </div>
   );

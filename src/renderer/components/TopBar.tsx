@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { t } from '../i18n';
+import { language, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
 
-const clockFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const clockFmt = new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** The local time, refreshed every 20 s. */
 function Clock() {
@@ -18,7 +18,7 @@ function Clock() {
   );
 }
 
-export type PageId = 'visual' | 'world' | 'notes' | 'todos' | 'memory' | 'skills' | 'character';
+export type PageId = 'visual' | 'world' | 'notes' | 'todos' | 'memory' | 'skills' | 'character' | 'status';
 
 const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'visual', icon: 'visual', label: () => t('nav.visual') },
@@ -28,6 +28,7 @@ const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'memory', icon: 'memory', label: () => t('nav.memory') },
   { id: 'skills', icon: 'skill', label: () => t('nav.skills') },
   { id: 'character', icon: 'person', label: () => t('nav.character') },
+  { id: 'status', icon: 'pulse', label: () => t('nav.status') },
 ];
 
 export function TopBar({ onSettings, onClassic, switching, page, onPage }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void }) {

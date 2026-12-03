@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
+import { t } from '../i18n';
 import { ipc as sharedIpc } from '../services/ipc';
 import { loadOpenTodos, type Todo } from '../services/todos';
 import { setTodoDone } from '../services/personalData';
@@ -44,7 +45,7 @@ export function useDashboard(engineState: string, connection = 'offline') {
       setTodoError('');
       setTodos((current) => (current.status === 'ready' ? { status: 'ready', value: current.value.filter((t) => t.id !== id) } : current));
       const res = await setTodoDone(client, id, true, fetchImpl);
-      if (!res.ok) setTodoError(`Not ticked off: ${res.error}`);
+      if (!res.ok) setTodoError(t('todo.notTicked', { error: res.error }));
       await refreshTodos();
     },
     [client, fetchImpl, refreshTodos],
@@ -55,6 +56,15 @@ export function useDashboard(engineState: string, connection = 'offline') {
     if (result.ok) setTasks({ status: 'ready', value: (result.tasks ?? []).filter((t) => t && ACTIVE.has(t.status)) });
     else setTasks({ status: 'unavailable', reason: result.code || 'unknown' });
   }, [client]);
+
+  /** One task changed (an event, or the answer to a Pause / Resume / Stop / reply). */
+  const applyTask = useCallback((task: TaskSummary) => {
+    if (!task || typeof task.id !== 'string') return;
+    setTasks((current) => {
+      const list = current.status === 'ready' ? current.value.filter((t) => t.id !== task.id) : [];
+      return { status: 'ready', value: ACTIVE.has(task.status) ? [task, ...list] : list };
+    });
+  }, []);
 
   const refreshBrain = useCallback(async () => {
     const result = await client.invoke('voice-beta:get-config');
@@ -72,18 +82,13 @@ export function useDashboard(engineState: string, connection = 'offline') {
       void refreshBrain();
     };
     window.addEventListener('focus', onFocus);
-    const offTask = client.on('voice-beta:task', (task) => {
-      setTasks((current) => {
-        const list = current.status === 'ready' ? current.value.filter((t) => t.id !== task.id) : [];
-        return { status: 'ready', value: ACTIVE.has(task.status) ? [task, ...list] : list };
-      });
-    });
+    const offTask = client.on('voice-beta:task', applyTask);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       offTask();
     };
-  }, [client, refreshTodos, refreshTasks, refreshBrain]);
+  }, [client, refreshTodos, refreshTasks, refreshBrain, applyTask]);
 
   // A new conversation uses the brain as saved now: show that one.
   useEffect(() => {
@@ -95,5 +100,5 @@ export function useDashboard(engineState: string, connection = 'offline') {
     if (engineState === 'ready') void refreshTasks();
   }, [engineState, refreshTasks]);
 
-  return { todos, tasks, brain, refreshTodos, completeTodo, todoError };
+  return { todos, tasks, brain, refreshTodos, refreshTasks, applyTask, completeTodo, todoError };
 }

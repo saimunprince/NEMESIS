@@ -4,15 +4,16 @@
  * skills-save arguments.
  */
 import type { SkillContent, SkillPermission, SkillPlatform, SkillSaveArgs, SkillSummary } from '../../types/ipc';
+import { t } from '../../i18n';
 
 export const PERMISSIONS: readonly { id: SkillPermission; label: string; risky?: boolean }[] = [
-  { id: 'read_files', label: 'Read your files' },
-  { id: 'write_files', label: 'Change or create files', risky: true },
-  { id: 'shell', label: 'Run commands on this PC', risky: true },
-  { id: 'web', label: 'Use the internet' },
-  { id: 'screen', label: 'See your screen' },
-  { id: 'memory', label: 'Use what Jarvis remembers about you' },
-  { id: 'messages', label: 'Read or send messages' },
+  { id: 'read_files', get label() { return t('skills.perm.read_files'); } },
+  { id: 'write_files', get label() { return t('skills.perm.write_files'); }, risky: true },
+  { id: 'shell', get label() { return t('skills.perm.shell'); }, risky: true },
+  { id: 'web', get label() { return t('skills.perm.web'); } },
+  { id: 'screen', get label() { return t('skills.perm.screen'); } },
+  { id: 'memory', get label() { return t('skills.perm.memory'); } },
+  { id: 'messages', get label() { return t('skills.perm.messages'); } },
 ];
 
 export const PLATFORMS: readonly { id: SkillPlatform; label: string }[] = [
@@ -68,13 +69,13 @@ export type FormErrors = Partial<Record<keyof SkillForm, string>>;
 
 export function checkForm(f: SkillForm): FormErrors {
   const errors: FormErrors = {};
-  if (!f.name.trim()) errors.name = 'Give the skill a name.';
-  else if (!slugOf(f.name)) errors.name = 'Use letters or numbers in the name.';
-  if (!f.description.trim()) errors.description = 'Add a description, so the assistant knows when to use it.';
-  if (!f.content.trim()) errors.content = 'Add instructions: the steps the assistant should follow.';
-  else if (new TextEncoder().encode(f.content).length > 200 * 1024) errors.content = 'The instructions are too long (over 200 KB).';
-  if (f.version.trim() && !SEMVER.test(f.version.trim())) errors.version = 'The version must look like 1.2.0.';
-  if (f.minApp.trim() && !SEMVER.test(f.minApp.trim().replace(/^>=\s*/, ''))) errors.minApp = 'The minimum Jarvis version must look like 1.2.0.';
+  if (!f.name.trim()) errors.name = t('skills.err.name');
+  else if (!slugOf(f.name)) errors.name = t('skills.err.nameChars');
+  if (!f.description.trim()) errors.description = t('skills.err.description');
+  if (!f.content.trim()) errors.content = t('skills.err.content');
+  else if (new TextEncoder().encode(f.content).length > 200 * 1024) errors.content = t('skills.err.contentLong');
+  if (f.version.trim() && !SEMVER.test(f.version.trim())) errors.version = t('skills.err.version');
+  if (f.minApp.trim() && !SEMVER.test(f.minApp.trim().replace(/^>=\s*/, ''))) errors.minApp = t('skills.err.minApp');
   return errors;
 }
 
@@ -102,9 +103,9 @@ export function toggled<T>(list: readonly T[], item: T, on: boolean): T[] {
 
 /** The short state shown on each skill in the list. */
 export function skillState(s: Pick<SkillSummary, 'enabled' | 'usable' | 'problems'>): { label: string; tone: 'good' | 'warn' | 'bad' | 'plain' } {
-  if (!s.enabled) return { label: 'Off', tone: 'plain' };
-  if (!s.usable || (s.problems && s.problems.length)) return { label: 'Needs a fix', tone: 'bad' };
-  return { label: 'On', tone: 'good' };
+  if (!s.enabled) return { label: t('skills.state.off'), tone: 'plain' };
+  if (!s.usable || (s.problems && s.problems.length)) return { label: t('skills.state.fix'), tone: 'bad' };
+  return { label: t('skills.state.on'), tone: 'good' };
 }
 
 export function errorText(res: unknown, fallback: string): string {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { MemoryStatusOn, MemoryStatusResult } from '../../types/ipc';
 import { applyFilter, errorOf, fromRecall, fromRow, listArgs, type Filter, type MemoryView } from './logic';
@@ -39,7 +40,7 @@ export function useMemory(ipc: IpcClient) {
     else {
       const r = s as { enabled?: boolean; reason?: string };
       if (r.enabled === false) setState({ kind: 'off', reason: String(r.reason || '') });
-      else setState({ kind: 'error', text: errorOf(s, 'Could not read memory.') });
+      else setState({ kind: 'error', text: errorOf(s, t('memory.readError')) });
     }
     return s;
   }, [ipc]);
@@ -52,7 +53,7 @@ export function useMemory(ipc: IpcClient) {
         setListError('');
       } else {
         setItems([]);
-        setListError(errorOf(res, 'Could not load memories.'));
+        setListError(errorOf(res, t('memory.listError')));
       }
     },
     [ipc],
@@ -87,7 +88,7 @@ export function useMemory(ipc: IpcClient) {
         } else {
           setItems([]);
           setSearch({ query: q, semantic: false, local: false });
-          setListError(errorOf(res, 'Search did not work.'));
+          setListError(errorOf(res, t('memory.searchError')));
         }
       } finally {
         setSearching(false);

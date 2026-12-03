@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -17,7 +18,7 @@ export function dueLabel(item: Pick<TodoItem, 'dueAt' | 'allDay'>, now = new Dat
   const at = new Date(item.dueAt);
   if (Number.isNaN(at.getTime())) return '';
   const kind = dueKind({ id: '', title: '', focus: false, dueAt: item.dueAt, allDay: item.allDay }, now);
-  const day = kind === 'today' ? 'Today' : dayFmt.format(at);
+  const day = kind === 'today' ? t('todos.today') : dayFmt.format(at);
   return item.allDay ? day : `${day}, ${timeFmt.format(at)}`;
 }
 
@@ -30,7 +31,7 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
 
   const load = useCallback(async () => {
     const res = await listTodoItems(ipc, show, fetchImpl);
-    setList(res.ok ? { kind: 'ready', items: res.value } : { kind: 'error', text: `To-dos could not be loaded: ${res.error}` });
+    setList(res.ok ? { kind: 'ready', items: res.value } : { kind: 'error', text: t('todos.loadError', { error: res.error }) });
   }, [ipc, show, fetchImpl]);
 
   useEffect(() => {
@@ -48,28 +49,28 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
     // Off the list at once; back if the store refuses.
     setList((l) => (l.kind === 'ready' ? { kind: 'ready', items: l.items.filter((i) => i.id !== item.id) } : l));
     const res = await setTodoDone(ipc, item.id, done, fetchImpl);
-    if (!res.ok) setRowError(`“${item.title}” was not changed: ${res.error}`);
+    if (!res.ok) setRowError(t('todos.notChanged', { title: item.title, error: res.error }));
     await changed();
   };
 
   const remove = async (item: TodoItem) => {
     setRowError('');
     const res = await deleteTodo(ipc, item.id, fetchImpl);
-    if (!res.ok) setRowError(`“${item.title}” was not deleted: ${res.error}`);
+    if (!res.ok) setRowError(t('todos.notDeleted', { title: item.title, error: res.error }));
     await changed();
   };
 
   return (
-    <PageShell id="nx-todos" title="To-dos" icon="todo" onClose={onClose}>
+    <PageShell id="nx-todos" title={t('nav.todos')} icon="todo" onClose={onClose}>
       <div className="nx-page-body nx-page-pad nx-todos">
         <AddTodo ipc={ipc} fetchImpl={fetchImpl} onAdded={() => (show === 'open' ? void changed() : setShow('open'))} />
         <div className="nx-todos-bar">
           <Segmented
-            label="Show"
+            label={t('todos.show')}
             value={show}
             choices={[
-              { value: 'open', label: 'Open' },
-              { value: 'done', label: 'Done' },
+              { value: 'open', label: t('todos.open') },
+              { value: 'done', label: t('todos.done') },
             ]}
             onChange={(v) => {
               setEditing(null);
@@ -82,21 +83,21 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
             {rowError}
           </p>
         )}
-        {list.kind === 'loading' && <Loading what="to-dos" />}
+        {list.kind === 'loading' && <Loading what={t('load.todos')} />}
         {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
-        {list.kind === 'ready' && !list.items.length && <p className="nx-set-empty">{show === 'open' ? 'Nothing open. Add one above, or ask Jarvis.' : 'Nothing finished yet.'}</p>}
+        {list.kind === 'ready' && !list.items.length && <p className="nx-set-empty">{show === 'open' ? t('todos.emptyOpen') : t('todos.emptyDone')}</p>}
         {list.kind === 'ready' && list.items.length > 0 && (
-          <ul className="nx-todo-rows" aria-label={show === 'open' ? 'Open to-dos' : 'Finished to-dos'}>
+          <ul className="nx-todo-rows" aria-label={show === 'open' ? t('todos.openList') : t('todos.doneList')}>
             {list.items.map((item) =>
               editing === item.id ? (
                 <li key={item.id} className="nx-todo-row" data-editing="true">
                   <TodoForm
                     initial={{ title: item.title, ...dueToForm(item.dueAt, item.allDay) }}
-                    submitLabel="Save"
+                    submitLabel={t('common.save')}
                     onCancel={() => setEditing(null)}
                     onSubmit={async (fields) => {
                       const res = await updateTodo(ipc, item.id, fields, fetchImpl);
-                      if (!res.ok) return `Not saved: ${res.error}`;
+                      if (!res.ok) return t('common.notSaved', { error: res.error });
                       setEditing(null);
                       await changed();
                       return '';
@@ -106,7 +107,7 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
               ) : (
                 <li key={item.id} className="nx-todo-row" data-due={item.done ? undefined : dueKind({ ...item, focus: item.focus })}>
                   <label className="nx-check nx-todo-check">
-                    <input type="checkbox" checked={item.done} onChange={(e) => void toggle(item, e.target.checked)} aria-label={`${item.done ? 'Open again' : 'Done'}: ${item.title}`} />
+                    <input type="checkbox" checked={item.done} onChange={(e) => void toggle(item, e.target.checked)} aria-label={t(item.done ? 'todos.reopenItem' : 'todos.doneItem', { title: item.title })} />
                     <span className="nx-todo-row-title" data-done={item.done ? 'true' : undefined}>
                       {item.title}
                     </span>
@@ -114,7 +115,7 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
                   {item.dueAt && <span className="nx-micro nx-todo-row-due">{dueLabel(item)}</span>}
                   <span className="nx-todo-row-actions">
                     {!item.done && (
-                      <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={() => setEditing(item.id)} aria-label={`Edit ${item.title}`} title="Edit">
+                      <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={() => setEditing(item.id)} aria-label={t('todos.editItem', { title: item.title })} title={t('common.edit')}>
                         <Icon name="edit" size={14} />
                       </button>
                     )}
@@ -122,11 +123,11 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
                       label={
                         <>
                           <Icon name="trash" size={13} />
-                          <span className="nx-visually-hidden">Delete {item.title}</span>
+                          <span className="nx-visually-hidden">{t('todos.deleteItem', { title: item.title })}</span>
                         </>
                       }
-                      question="Delete it?"
-                      yes="Delete"
+                      question={t('todos.deleteQ')}
+                      yes={t('common.delete')}
                       onConfirm={() => void remove(item)}
                     />
                   </span>
@@ -143,14 +144,14 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
 function AddTodo({ ipc, fetchImpl, onAdded }: { ipc: IpcClient; fetchImpl?: FetchLike; onAdded: () => void }) {
   const [round, setRound] = useState(0);
   return (
-    <section className="nx-set-group nx-todo-add" aria-label="Add a to-do">
+    <section className="nx-set-group nx-todo-add" aria-label={t('todos.add')}>
       <TodoForm
         key={round}
         initial={{ title: '', date: '', time: '' }}
-        submitLabel="Add"
+        submitLabel={t('common.add')}
         onSubmit={async (fields) => {
           const res = await addTodo(ipc, fields, fetchImpl);
-          if (!res.ok) return `Not added: ${res.error}`;
+          if (!res.ok) return t('todos.notAdded', { error: res.error });
           setRound((r) => r + 1);
           onAdded();
           return '';
@@ -181,7 +182,7 @@ export function TodoForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return setError('Write what to do first.');
+    if (!title.trim()) return setError(t('todos.writeFirst'));
     const due = dueFromForm(date, time);
     if (!due.ok) return setError(due.error);
     setBusy(true);
@@ -195,19 +196,19 @@ export function TodoForm({
     <form className="nx-todo-form" onSubmit={(e) => void submit(e)} noValidate>
       <div className="nx-field nx-todo-form-title">
         <label className="nx-set-label" htmlFor={`${ids}-title`}>
-          To-do
+          {t('todo.title')}
         </label>
-        <input id={`${ids}-title`} className="nx-input" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} placeholder="Call the bank" aria-invalid={error && !title.trim() ? true : undefined} />
+        <input id={`${ids}-title`} className="nx-input" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} placeholder={t('todos.placeholder')} aria-invalid={error && !title.trim() ? true : undefined} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-date`}>
-          Due <span className="nx-optional">(optional)</span>
+          {t('todos.due')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
         <input id={`${ids}-date`} className="nx-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-time`}>
-          Time <span className="nx-optional">(optional)</span>
+          {t('todos.time')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
         <input id={`${ids}-time`} className="nx-input nx-input-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
       </div>
@@ -217,7 +218,7 @@ export function TodoForm({
         </button>
         {onCancel && (
           <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
         )}
       </div>

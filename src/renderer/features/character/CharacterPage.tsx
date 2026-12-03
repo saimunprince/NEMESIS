@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
+import { t } from '../../i18n';
 import { Group, LoadError, Loading, SaveStatus, Segmented, useSaveState } from '../settings/ui';
 import { BUILT_INS, MAX_NAME, MAX_PERSONALITY, characterIdFor, choiceFromId, customProblem, loadPrefs, resolveCharacter, savePrefs, type CharacterPrefs, type ChoiceId, type Gender } from '../../services/persona';
 
@@ -21,7 +22,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
       const id = config.characterId ?? null;
       setLoad({ kind: 'ready', savedId: id });
       setChoice(choiceFromId(id));
-    } else setLoad({ kind: 'error', text: (config as { message?: string }).message || 'Could not read the voice settings.' });
+    } else setLoad({ kind: 'error', text: (config as { message?: string }).message || t('character.readError') });
   };
 
   useEffect(() => {
@@ -31,15 +32,15 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
 
   if (load.kind === 'loading')
     return (
-      <PageShell id="nx-character" title="Character" icon="person" onClose={onClose}>
+      <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
         <div className="nx-page-pad">
-          <Loading what="characters" />
+          <Loading what={t('load.characters')} />
         </div>
       </PageShell>
     );
   if (load.kind === 'error')
     return (
-      <PageShell id="nx-character" title="Character" icon="person" onClose={onClose}>
+      <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
         <div className="nx-page-pad">
           <LoadError text={load.text} onRetry={() => void read()} />
         </div>
@@ -56,30 +57,30 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
   const submit = async () => {
     if (problem) return save.failed(problem);
     save.saving();
-    if (!savePrefs(prefs, storage === undefined ? undefined : storage)) return save.failed('Could not keep the name and personality on this PC.');
+    if (!savePrefs(prefs, storage === undefined ? undefined : storage)) return save.failed(t('character.keepError'));
     const id = characterIdFor(choice, prefs);
     const res = await ipc.invoke('voice-beta:save-config', { characterId: id });
     if (res && res.ok === true) {
       setLoad({ kind: 'ready', savedId: res.characterId ?? id });
       setSavedPrefs(prefs);
-      save.saved(conversationLive ? `Saved. ${preview.name || 'The new character'} takes over from the next conversation; this one keeps its voice.` : `Saved. ${preview.name || 'The new character'} answers from the next conversation.`);
-    } else save.failed((res as { message?: string; code?: string }).message || `Not saved (${(res as { code?: string }).code || 'unknown'}).`);
+      save.saved(t(conversationLive ? 'character.savedLive' : 'character.savedIdle', { name: preview.name || t('character.theNew') }));
+    } else save.failed((res as { message?: string; code?: string }).message || t('common.notSavedCode', { code: (res as { code?: string }).code || 'unknown' }));
   };
 
   return (
-    <PageShell id="nx-character" title="Character" icon="person" onClose={onClose}>
+    <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
       <div className="nx-page-body nx-char">
         <div className="nx-char-main">
-          <p className="nx-set-intro">Who answers you: their personality, name and voice. The choice applies from the next conversation.</p>
-          <div className="nx-char-cards" role="radiogroup" aria-label="Character">
+          <p className="nx-set-intro">{t('character.intro')}</p>
+          <div className="nx-char-cards" role="radiogroup" aria-label={t('nav.character')}>
             {BUILT_INS.map((b) => (
-              <CharacterCard key={b.id} id={b.id} title={b.title} gender={b.gender} blurb={b.blurb} checked={choice === b.id} saved={savedChoice === b.id} onPick={() => setChoice(b.id)} />
+              <CharacterCard key={b.id} id={b.id} title={b.id === 'female_soulmate' ? t('character.companion') : b.title} gender={b.gender} blurb={t(b.id === 'female_soulmate' ? 'character.companionBlurb' : 'character.jarvisBlurb')} checked={choice === b.id} saved={savedChoice === b.id} onPick={() => setChoice(b.id)} />
             ))}
             <CharacterCard
               id="custom"
-              title={prefs.custom.name || 'Your own'}
+              title={prefs.custom.name || t('character.yourOwn')}
               gender={prefs.custom.gender}
-              blurb="Write the personality yourself and choose the voice."
+              blurb={t('character.customBlurb')}
               checked={choice === 'custom'}
               saved={savedChoice === 'custom'}
               onPick={() => setChoice('custom')}
@@ -87,34 +88,34 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
           </div>
 
           {choice === 'female_soulmate' && (
-            <Group title="Her name" hint="Leave it empty and she chooses a name for herself in your first conversation.">
+            <Group title={t('character.herName')} hint={t('character.herNameHint')}>
               <label className="nx-visually-hidden" htmlFor={`${ids}-cname`}>
-                Name
+                {t('character.name')}
               </label>
-              <input id={`${ids}-cname`} className="nx-input nx-char-name" value={prefs.companionName} maxLength={MAX_NAME} onChange={(e) => setPrefs((p) => ({ ...p, companionName: e.target.value }))} placeholder="Her own choice" />
+              <input id={`${ids}-cname`} className="nx-input nx-char-name" value={prefs.companionName} maxLength={MAX_NAME} onChange={(e) => setPrefs((p) => ({ ...p, companionName: e.target.value }))} placeholder={t('character.herChoice')} />
             </Group>
           )}
 
           {choice === 'custom' && (
-            <Group title="Your character">
+            <Group title={t('character.yours')}>
               <div className="nx-field">
                 <label className="nx-set-label" htmlFor={`${ids}-name`}>
-                  Name
+                  {t('character.name')}
                 </label>
-                <input id={`${ids}-name`} className="nx-input nx-char-name" value={prefs.custom.name} maxLength={MAX_NAME} onChange={(e) => setCustom({ name: e.target.value })} placeholder="e.g. Friday" />
+                <input id={`${ids}-name`} className="nx-input nx-char-name" value={prefs.custom.name} maxLength={MAX_NAME} onChange={(e) => setCustom({ name: e.target.value })} placeholder={t('character.namePlaceholder')} />
               </div>
               <Segmented<Gender>
-                label="Voice"
+                label={t('character.voice')}
                 value={prefs.custom.gender}
                 choices={[
-                  { value: 'male', label: 'Male voice' },
-                  { value: 'female', label: 'Female voice' },
+                  { value: 'male', label: t('character.maleVoice') },
+                  { value: 'female', label: t('character.femaleVoice') },
                 ]}
                 onChange={(g) => setCustom({ gender: g })}
               />
               <div className="nx-field">
                 <label className="nx-set-label" htmlFor={`${ids}-p`}>
-                  Personality
+                  {t('character.personality')}
                 </label>
                 <textarea
                   id={`${ids}-p`}
@@ -123,7 +124,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                   value={prefs.custom.personality}
                   maxLength={MAX_PERSONALITY}
                   onChange={(e) => setCustom({ personality: e.target.value })}
-                  placeholder="How they talk and behave. e.g. Cheerful and quick, teases a little, always encouraging."
+                  placeholder={t('character.personalityPlaceholder')}
                 />
                 <p className="nx-set-hint">
                   {prefs.custom.personality.length}/{MAX_PERSONALITY}
@@ -134,7 +135,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
 
           <div className="nx-set-actions">
             <button type="button" className="nx-btn nx-btn-primary" onClick={() => void submit()} disabled={save.busy || !dirty}>
-              Use this character
+              {t('character.use')}
             </button>
             {dirty && (
               <button
@@ -146,7 +147,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                   save.reset();
                 }}
               >
-                Undo changes
+                {t('common.undoChanges')}
               </button>
             )}
           </div>
@@ -154,23 +155,23 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
           <SaveStatus state={save.state} />
         </div>
 
-        <aside className="nx-char-side" aria-label="Summary">
-          <Group title="Next conversation">
+        <aside className="nx-char-side" aria-label={t('character.summary')}>
+          <Group title={t('character.next')}>
             <dl className="nx-mem-facts">
               <div>
-                <dt>Name</dt>
-                <dd>{preview.name || 'Chosen by her in the first conversation'}</dd>
+                <dt>{t('character.name')}</dt>
+                <dd>{preview.name || t('character.chosenByHer')}</dd>
               </div>
               <div>
-                <dt>Voice</dt>
-                <dd>{preview.gender === 'female' ? 'Female' : 'Male'}</dd>
+                <dt>{t('character.voice')}</dt>
+                <dd>{preview.gender === 'female' ? t('character.female') : t('character.male')}</dd>
               </div>
               <div>
-                <dt>Saved choice</dt>
-                <dd>{savedChoice === 'custom' ? savedPrefs.custom.name || 'Your own' : BUILT_INS.find((b) => b.id === savedChoice)?.title}</dd>
+                <dt>{t('character.savedChoice')}</dt>
+                <dd>{savedChoice === 'custom' ? savedPrefs.custom.name || t('character.yourOwn') : savedChoice === 'female_soulmate' ? t('character.companion') : BUILT_INS.find((b) => b.id === savedChoice)?.title}</dd>
               </div>
             </dl>
-            <p className="nx-set-hint">How replies sound (live voice or text-to-speech) is in Settings → Voice. The language follows the app's Language setting.</p>
+            <p className="nx-set-hint">{t('character.soundHint')}</p>
           </Group>
         </aside>
       </div>
@@ -189,11 +190,11 @@ function CharacterCard({ id, title, gender, blurb, checked, saved, onPick }: { i
       <span className="nx-char-blurb">{blurb}</span>
       <span className="nx-mem-meta">
         <span className="nx-badge" data-tone="plain">
-          {gender === 'female' ? 'Female voice' : 'Male voice'}
+          {gender === 'female' ? t('character.femaleVoice') : t('character.maleVoice')}
         </span>
         {saved && (
           <span className="nx-badge" data-tone="accent">
-            In use
+            {t('character.inUse')}
           </span>
         )}
       </span>

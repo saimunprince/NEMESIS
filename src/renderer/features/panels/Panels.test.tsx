@@ -83,7 +83,7 @@ describe('side panels and readouts', () => {
 
   it('suggestion chips send a message', async () => {
     renderApp({});
-    const chip = screen.getByRole('button', { name: 'What can you help me with?' });
+    const chip = await screen.findByRole('button', { name: 'What can you help me with?' });
     act(() => chip.click());
     expect(await within(screen.getByRole('log')).findByText('What can you help me with?')).toBeTruthy();
   });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
+import { t } from '../i18n';
 
 /**
  * A full-height page over the app (Memory, Skills, Character), the same frame as Settings:
@@ -50,7 +51,7 @@ export function PageShell({ id, title, icon, actions, onClose, children }: { id:
           {actions}
           <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose} data-autofocus>
             <Icon name="close" size={16} />
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>
@@ -91,7 +92,7 @@ export function ConfirmButton({ label, question, yes, onConfirm, disabled, small
         {yes}
       </button>
       <button type="button" className={`nx-btn nx-btn-ghost${size}`} onClick={() => setAsking(false)}>
-        Cancel
+        {t('common.cancel')}
       </button>
     </span>
   );

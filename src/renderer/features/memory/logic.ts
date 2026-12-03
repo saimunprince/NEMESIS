@@ -4,6 +4,7 @@
  * contradicted), and the service's reason codes into plain sentences.
  */
 import type { EmbeddingStatus, MemoryEvent, MemoryRow, MemorySource, MemoryStatus, RecallItem } from '../../types/ipc';
+import { t } from '../../i18n';
 
 export interface MemoryView {
   id: number;
@@ -23,10 +24,10 @@ export interface MemoryView {
 export type Filter = 'current' | 'pinned' | 'maybe' | 'replaced';
 
 export const FILTERS: readonly { id: Filter; label: string }[] = [
-  { id: 'current', label: 'All current' },
-  { id: 'pinned', label: 'Always remembered' },
-  { id: 'maybe', label: 'Maybe' },
-  { id: 'replaced', label: 'Replaced' },
+  { id: 'current', get label() { return t('memory.filter.current'); } },
+  { id: 'pinned', get label() { return t('memory.filter.pinned'); } },
+  { id: 'maybe', get label() { return t('memory.filter.maybe'); } },
+  { id: 'replaced', get label() { return t('memory.filter.replaced'); } },
 ];
 
 /** memory:list arguments for a filter. "Maybe" is filtered here (the service has no source filter). */
@@ -101,31 +102,69 @@ export function applyFilter(items: MemoryView[], filter: Filter): MemoryView[] {
 }
 
 export const SOURCE_LABELS: Record<MemorySource, string> = {
-  user_said: 'You said',
-  inferred: 'Inferred (maybe)',
-  imported: 'Imported',
-  tool: 'Noted by Jarvis',
-  legacy: 'Earlier version',
+  get user_said() {
+    return t('memory.source.user_said');
+  },
+  get inferred() {
+    return t('memory.source.inferred');
+  },
+  get imported() {
+    return t('memory.source.imported');
+  },
+  get tool() {
+    return t('memory.source.tool');
+  },
+  get legacy() {
+    return t('memory.source.legacy');
+  },
 };
 
 export const SOURCE_HINTS: Record<MemorySource, string> = {
-  user_said: 'You told Jarvis this, or wrote it yourself.',
-  inferred: 'Jarvis worked this out from your conversations. It is treated as a maybe until you confirm it.',
-  imported: 'Came in from a memory file you imported.',
-  tool: 'Jarvis saved this during a conversation.',
-  legacy: 'Saved by an older version of the app.',
+  get user_said() {
+    return t('memory.sourceHint.user_said');
+  },
+  get inferred() {
+    return t('memory.sourceHint.inferred');
+  },
+  get imported() {
+    return t('memory.sourceHint.imported');
+  },
+  get tool() {
+    return t('memory.sourceHint.tool');
+  },
+  get legacy() {
+    return t('memory.sourceHint.legacy');
+  },
 };
 
 export const TYPE_LABELS: Record<string, string> = {
-  identity: 'About you',
-  preference: 'Preference',
-  relationship: 'People',
-  project: 'Project',
-  routine: 'Routine',
-  event: 'Event',
-  opinion: 'Opinion',
-  instruction: 'Instruction',
-  other: 'Other',
+  get identity() {
+    return t('memory.type.identity');
+  },
+  get preference() {
+    return t('memory.type.preference');
+  },
+  get relationship() {
+    return t('memory.type.relationship');
+  },
+  get project() {
+    return t('memory.type.project');
+  },
+  get routine() {
+    return t('memory.type.routine');
+  },
+  get event() {
+    return t('memory.type.event');
+  },
+  get opinion() {
+    return t('memory.type.opinion');
+  },
+  get instruction() {
+    return t('memory.type.instruction');
+  },
+  get other() {
+    return t('memory.type.other');
+  },
 };
 
 export const typeLabel = (type: string) => TYPE_LABELS[type] ?? type;
@@ -145,30 +184,30 @@ export function dateText(ms: number | null | undefined, withTime = false): strin
 
 /** One line per change in a memory's history. */
 export function describeEvent(e: MemoryEvent): string {
-  const who = e.actor === 'user' ? 'You' : e.actor === 'system' || e.actor === 'digest' ? 'Jarvis' : e.actor === 'voice' ? 'Jarvis (in a conversation)' : 'Jarvis';
+  const who = e.actor === 'user' ? t('chat.you') : e.actor === 'voice' ? t('memory.who.voice') : t('chat.jarvis');
   switch (e.op) {
     case 'add':
-      return `${who} saved it`;
+      return t('memory.ev.add', { who });
     case 'update':
-      return `${who} edited it`;
+      return t('memory.ev.update', { who });
     case 'pin':
-      return `${who} set it to always remember`;
+      return t('memory.ev.pin', { who });
     case 'unpin':
-      return `${who} stopped always remembering it`;
+      return t('memory.ev.unpin', { who });
     case 'forget':
-      return `${who} forgot it`;
+      return t('memory.ev.forget', { who });
     case 'supersede':
-      return 'Replaced by a newer memory';
+      return t('memory.ev.supersede');
     case 'contradiction':
-      return 'A newer memory says something different';
+      return t('memory.ev.contradiction');
     case 'weaken':
-      return 'Jarvis became less sure of it';
+      return t('memory.ev.weaken');
     case 'confirm':
-      return 'You confirmed it';
+      return t('memory.ev.confirm');
     case 'promote':
-      return 'Heard again, so Jarvis is now sure of it';
+      return t('memory.ev.promote');
     case 'import':
-      return 'Imported';
+      return t('memory.source.imported');
     default:
       return `${who}: ${e.op.replace(/_/g, ' ')}`;
   }
@@ -183,32 +222,32 @@ export function marksFrom(history: MemoryEvent[], m: Pick<MemoryView, 'status' |
 }
 
 /** The service's reason codes, as sentences. */
-export function reasonText(reason: string | undefined, fallback = 'That did not work.'): string {
+export function reasonText(reason: string | undefined, fallback: string = t('memory.r.fallback')): string {
   const r = String(reason || '');
-  if (r.startsWith('pin_limit_count')) return `The always-remember list is full (${r.split(':')[1] || 'the most'} memories). Unpin one first.`;
-  if (r.startsWith('pin_limit_chars')) return 'The always-remember list is full (too much text). Unpin one first.';
+  if (r.startsWith('pin_limit_count')) return r.split(':')[1] ? t('memory.r.pinCount', { count: r.split(':')[1] }) : t('memory.r.pinCountMost');
+  if (r.startsWith('pin_limit_chars')) return t('memory.r.pinChars');
   switch (r) {
     case 'paused':
-      return 'Memory is paused. Turn it back on to save or change memories.';
+      return t('memory.r.paused');
     case 'not_initialised':
     case 'off':
-      return 'Memory is not running in this app.';
+      return t('memory.r.off');
     case 'not_active':
-      return 'Only current memories can be set to always remember.';
+      return t('memory.r.notActive');
     case 'too_long':
-      return 'Too long for one memory. Split it into two.';
+      return t('memory.r.tooLong');
     case 'empty':
-      return 'Write something first.';
+      return t('memory.r.empty');
     case 'secret_only':
-      return 'That looks like a password or code, which is never stored.';
+      return t('memory.r.secret');
     case 'not_found':
-      return 'That memory is no longer there.';
+      return t('memory.r.notFound');
     case 'bad_model':
-      return 'That model name is not valid.';
+      return t('memory.r.badModel');
     case 'cancelled':
-      return 'Cancelled.';
+      return t('memory.r.cancelled');
     case 'bad_file':
-      return 'That file is not a memory export.';
+      return t('memory.r.badFile');
     default:
       return fallback;
   }
@@ -216,27 +255,37 @@ export function reasonText(reason: string | undefined, fallback = 'That did not 
 
 /** Any memory:* answer → error text, or '' when it worked. */
 export function errorOf(result: unknown, fallback?: string): string {
-  if (!result || typeof result !== 'object') return fallback ?? 'No answer.';
+  if (!result || typeof result !== 'object') return fallback ?? t('memory.r.noAnswer');
   const r = result as { ok?: boolean; reason?: string; code?: string; message?: string; error?: string };
   if (r.ok !== false) return '';
-  if (r.code === 'no_bridge' || r.code === 'not_allowed' || r.code === 'ipc_failed') return r.message || 'The app did not answer.';
-  if (r.reason === 'error') return r.error || fallback || 'Something went wrong.';
+  if (r.code === 'no_bridge' || r.code === 'not_allowed' || r.code === 'ipc_failed') return r.message || t('memory.r.appSilent');
+  if (r.reason === 'error') return r.error || fallback || t('memory.r.wrong');
   return reasonText(r.reason, r.message || fallback);
 }
 
 export const EMBED_STATES: Record<string, string> = {
-  off: 'Off: no Ollama server set',
-  ready: 'Ready',
-  indexing: 'Indexing…',
-  down: 'Ollama is not answering',
-  model_missing: 'Model not found on the Ollama server',
+  get off() {
+    return t('memory.embed.off');
+  },
+  get ready() {
+    return t('memory.embed.ready');
+  },
+  get indexing() {
+    return t('memory.embed.indexing');
+  },
+  get down() {
+    return t('memory.embed.down');
+  },
+  get model_missing() {
+    return t('memory.embed.model_missing');
+  },
 };
 
 export function embeddingLine(e: EmbeddingStatus | undefined): string {
-  if (!e) return 'Unknown';
+  if (!e) return t('memory.embedUnknown');
   const state = EMBED_STATES[e.state] ?? e.state;
   if (!e.enabled) return state;
-  return `${state} · ${e.indexed} of ${e.total} indexed`;
+  return t('memory.embedLine', { state, indexed: e.indexed, total: e.total });
 }
 
 /** 0..100 for the progress bar. */

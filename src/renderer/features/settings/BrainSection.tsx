@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
@@ -38,8 +39,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
 
   if (!config) {
     return (
-      <Section id="nx-set-brain" title="AI brain">
-        {voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what="the AI brain" />}
+      <Section id="nx-set-brain" title={t('settings.brain.title')}>
+        {voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what={t('load.brain')} />}
       </Section>
     );
   }
@@ -56,7 +57,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const runCheck = async () => {
     const cleaned = cleanServerUrl(url);
     if (cleaned === null) {
-      setCheck({ kind: 'error', text: 'That is not a plain server address (like http://192.168.1.20:11434).' });
+      setCheck({ kind: 'error', text: t('settings.brain.badUrl') });
       return;
     }
     setCheck({ kind: 'checking' });
@@ -70,7 +71,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       setModel(result.models[0]);
       edit();
     }
-    setCheck({ kind: 'ok', text: result.models.length ? `Found ${result.models.length} model${result.models.length === 1 ? '' : 's'} on that server.` : 'The server answered but has no chat models.' });
+    setCheck({ kind: 'ok', text: result.models.length === 1 ? t('settings.brain.foundOne') : result.models.length ? t('settings.brain.found', { count: result.models.length }) : t('settings.brain.noModels') });
   };
 
   const onSave = async () => {
@@ -88,10 +89,10 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   };
 
   return (
-    <Section id="nx-set-brain" title="AI brain" intro="Which brain answers, and which ones take over when it fails. Keys for the key-based brains are under AI keys.">
-      <Group title="Main brain">
+    <Section id="nx-set-brain" title={t('settings.brain.title')} intro={t('settings.brain.intro')}>
+      <Group title={t('settings.brain.main')}>
         <label className="nx-set-label" htmlFor="nx-brain-main">
-          Main brain
+          {t('settings.brain.main')}
         </label>
         <select
           id="nx-brain-main"
@@ -109,12 +110,12 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             </option>
           ))}
         </select>
-        {config.mode === 'cloud' && <p className="nx-set-hint">Jarvis is set to the cloud account right now; saving here switches it to your own keys and server.</p>}
+        {config.mode === 'cloud' && <p className="nx-set-hint">{t('settings.brain.cloudNote')}</p>}
       </Group>
 
-      <Group title="Ollama server" hint={usesOllama ? undefined : 'Only needed when Ollama is the main brain or a spare.'}>
+      <Group title={t('settings.brain.server')} hint={usesOllama ? undefined : t('settings.brain.serverHint')}>
         <label className="nx-set-label" htmlFor="nx-brain-url">
-          Server address
+          {t('settings.brain.address')}
         </label>
         <div className="nx-set-inline">
           <input
@@ -132,14 +133,14 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             }}
           />
           <button type="button" className="nx-btn nx-btn-small" onClick={() => void runCheck()} disabled={check.kind === 'checking' || !url.trim()}>
-            {check.kind === 'checking' ? 'Checking…' : 'Check'}
+            {check.kind === 'checking' ? t('settings.brain.checking') : t('settings.brain.check')}
           </button>
         </div>
         <p className="nx-set-hint" role="status" aria-live="polite" data-kind={check.kind === 'error' ? 'error' : undefined}>
           {check.kind === 'ok' || check.kind === 'error' ? check.text : ''}
         </p>
         <label className="nx-set-label" htmlFor="nx-brain-model">
-          Model
+          {t('settings.brain.model')}
         </label>
         <select
           id="nx-brain-model"
@@ -151,7 +152,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
           }}
           disabled={!models.length}
         >
-          {!models.length && <option value="">Press Check to list the models</option>}
+          {!models.length && <option value="">{t('settings.brain.pressCheck')}</option>}
           {models.map((name) => (
             <option key={name} value={name}>
               {name}
@@ -160,22 +161,22 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         </select>
       </Group>
 
-      <Group title="If it fails, try next" hint={`Up to ${MAX_LADDER} spare brains, tried in this order.`}>
-        {ladder.length === 0 && <p className="nx-set-empty">No spare brains.</p>}
+      <Group title={t('settings.brain.ladder')} hint={t('settings.brain.ladderHint', { max: MAX_LADDER })}>
+        {ladder.length === 0 && <p className="nx-set-empty">{t('settings.brain.noSpares')}</p>}
         {ladder.length > 0 && (
-          <ol className="nx-ladder" aria-label="Spare brains, in order">
+          <ol className="nx-ladder" aria-label={t('settings.brain.sparesLabel')}>
             {ladder.map((name, i) => (
               <li key={name} className="nx-ladder-item">
                 <span className="nx-micro nx-ladder-n">{i + 1}</span>
                 <span className="nx-ladder-name">{brainLabel(name)}</span>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, -1)); edit(); }} disabled={i === 0} aria-label={`Move ${brainLabel(name)} up`}>
-                  Up
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, -1)); edit(); }} disabled={i === 0} aria-label={t('settings.brain.moveUp', { name: brainLabel(name) })}>
+                  {t('settings.brain.up')}
                 </button>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, 1)); edit(); }} disabled={i === ladder.length - 1} aria-label={`Move ${brainLabel(name)} down`}>
-                  Down
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, 1)); edit(); }} disabled={i === ladder.length - 1} aria-label={t('settings.brain.moveDown', { name: brainLabel(name) })}>
+                  {t('settings.brain.down')}
                 </button>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(ladder.filter((n) => n !== name)); edit(); }} aria-label={`Remove ${brainLabel(name)}`}>
-                  Remove
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(ladder.filter((n) => n !== name)); edit(); }} aria-label={t('settings.brain.removeOne', { name: brainLabel(name) })}>
+                  {t('settings.keys.remove')}
                 </button>
               </li>
             ))}
@@ -184,7 +185,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         {ladder.length < MAX_LADDER && spares.length > 0 && (
           <div className="nx-set-inline">
             <label className="nx-visually-hidden" htmlFor="nx-brain-spare">
-              Spare brain to add
+              {t('settings.brain.spareToAdd')}
             </label>
             <select id="nx-brain-spare" className="nx-input" value={spare || spares[0]} onChange={(e) => setSpare(e.target.value)}>
               {spares.map((name) => (
@@ -203,7 +204,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
                 edit();
               }}
             >
-              Add
+              {t('common.add')}
             </button>
           </div>
         )}
@@ -211,11 +212,11 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
 
       <div className="nx-set-actions">
         <button type="button" className="nx-btn nx-btn-primary" onClick={() => void onSave()} disabled={save.busy || !main}>
-          Save AI brain
+          {t('settings.brain.save')}
         </button>
         {dirty && (
           <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDirty(false); save.reset(); setCheck({ kind: 'idle' }); }}>
-            Undo changes
+            {t('common.undoChanges')}
           </button>
         )}
       </div>

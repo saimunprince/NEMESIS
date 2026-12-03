@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { StartupState } from '../../types/ipc';
 import { errorText } from './logic';
@@ -27,26 +28,26 @@ export function StartupSection({ ipc }: { ipc: IpcClient }) {
     save.saving();
     const result = await ipc.invoke('startup:set-enabled', on);
     if (result && isState(result.state)) setState(result.state);
-    if (result && result.ok) save.saved(result.state?.dev ? 'Saved for this development copy (Windows itself is not changed).' : 'Saved.');
+    if (result && result.ok) save.saved(result.state?.dev ? t('startup.savedDev') : t('common.saved'));
     else save.failed(errorText(result));
   };
 
   return (
-    <Section id="nx-set-startup" title="Startup" intro="Whether Jarvis is ready when you sign in to Windows.">
+    <Section id="nx-set-startup" title={t('startup.title')} intro={t('startup.intro')}>
       {!state && !loadError && <Loading />}
       {loadError && !state && <LoadError text={loadError} onRetry={() => void load()} />}
-      {state && !state.supported && <p className="nx-set-empty">Starting with the system is not supported here.</p>}
+      {state && !state.supported && <p className="nx-set-empty">{t('startup.unsupported')}</p>}
       {state && state.supported && (
         <Group>
           <Toggle
-            label="Start Jarvis with Windows"
+            label={t('startup.label')}
             checked={state.enabled}
             onChange={(on) => void set(on)}
             disabled={save.busy}
-            hint="Jarvis starts quietly in the background when you sign in."
+            hint={t('startup.hint')}
           />
-          {state.blockedBySystem && <p className="nx-set-hint" data-kind="error">Windows has switched this off (Task Manager → Startup apps). Switch it on there, or here again.</p>}
-          {state.error === 'read' && <p className="nx-set-hint" data-kind="error">Windows did not say whether Jarvis starts with it.</p>}
+          {state.blockedBySystem && <p className="nx-set-hint" data-kind="error">{t('startup.blocked')}</p>}
+          {state.error === 'read' && <p className="nx-set-hint" data-kind="error">{t('startup.readError')}</p>}
           <SaveStatus state={save.state} />
         </Group>
       )}

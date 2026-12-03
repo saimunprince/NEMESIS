@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { NotifySettings } from '../../types/ipc';
 import { errorText } from './logic';
@@ -38,43 +39,43 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
       setSettings(result.settings);
       setStart(result.settings.quietHours.start);
       setEnd(result.settings.quietHours.end);
-      save.saved('Saved. Works right away.');
+      save.saved(t('settings.savedNow'));
     } else save.failed(errorText(result));
   };
 
   const saveTimes = () => {
     if (!TIME.test(start) || !TIME.test(end)) {
-      save.failed('Times are written like 22:00.');
+      save.failed(t('notify.timeFormat'));
       return;
     }
     void apply({ quietHours: { start, end } });
   };
 
   return (
-    <Section id="nx-set-notify" title="Notifications" intro="When Jarvis may interrupt you, and where its alerts go.">
-      {!settings && !loadError && <Loading what="notification settings" />}
+    <Section id="nx-set-notify" title={t('notify.title')} intro={t('notify.intro')}>
+      {!settings && !loadError && <Loading what={t('load.notify')} />}
       {loadError && !settings && <LoadError text={loadError} onRetry={() => void load()} />}
       {settings && (
         <>
-          <Group title="Quiet hours" hint="During quiet hours alerts wait and arrive together when the quiet hours end.">
-            <Toggle label="Quiet hours" checked={settings.quietHours.enabled} onChange={(on) => void apply({ quietHours: { enabled: on } })} disabled={save.busy} />
+          <Group title={t('notify.quiet')} hint={t('notify.quietHint')}>
+            <Toggle label={t('notify.quiet')} checked={settings.quietHours.enabled} onChange={(on) => void apply({ quietHours: { enabled: on } })} disabled={save.busy} />
             <div className="nx-set-inline">
               <label className="nx-set-label" htmlFor="nx-quiet-start">
-                From
+                {t('notify.from')}
               </label>
               <input id="nx-quiet-start" className="nx-input nx-input-time" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
               <label className="nx-set-label" htmlFor="nx-quiet-end">
-                to
+                {t('notify.to')}
               </label>
               <input id="nx-quiet-end" className="nx-input nx-input-time" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
               <button type="button" className="nx-btn nx-btn-small" onClick={saveTimes} disabled={save.busy || (start === settings.quietHours.start && end === settings.quietHours.end)}>
-                Save times
+                {t('notify.saveTimes')}
               </button>
             </div>
           </Group>
-          <Group title="Alerts">
-            <Toggle label="Send alerts to my phone too" checked={settings.phoneAlerts} onChange={(on) => void apply({ phoneAlerts: on })} disabled={save.busy} hint="Needs a signed-in account and a linked phone." />
-            <Toggle label="PC health alerts" checked={settings.hardwareAlerts} onChange={(on) => void apply({ hardwareAlerts: on })} disabled={save.busy} hint="Heat, disk space and memory." />
+          <Group title={t('notify.alerts')}>
+            <Toggle label={t('notify.phone')} checked={settings.phoneAlerts} onChange={(on) => void apply({ phoneAlerts: on })} disabled={save.busy} hint={t('notify.phoneHint')} />
+            <Toggle label={t('notify.health')} checked={settings.hardwareAlerts} onChange={(on) => void apply({ hardwareAlerts: on })} disabled={save.busy} hint={t('notify.healthHint')} />
           </Group>
           <SaveStatus state={save.state} />
         </>

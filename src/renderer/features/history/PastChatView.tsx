@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
@@ -23,24 +24,24 @@ export function PastChatView({ ipc, chat, onClose, onDeleted }: { ipc: IpcClient
       title={chat.title}
       icon="chat"
       onClose={onClose}
-      actions={<ConfirmButton label={<><Icon name="trash" size={14} /> Delete chat</>} question="Delete this chat for good?" yes="Delete" disabled={busy} onConfirm={() => void remove()} />}
+      actions={<ConfirmButton label={<><Icon name="trash" size={14} /> {t('pastChat.delete')}</>} question={t('pastChat.deleteQ')} yes={t('common.delete')} disabled={busy} onConfirm={() => void remove()} />}
     >
       <div className="nx-page-body nx-pastchat">
         <p className="nx-set-hint">
-          {chat.at ? `Last message ${fmt.format(new Date(chat.at))} · ` : ''}
-          {chat.messages.length} messages · read-only
+          {chat.at ? `${t('pastChat.lastMessage', { when: fmt.format(new Date(chat.at)) })} · ` : ''}
+          {t('pastChat.countReadOnly', { count: chat.messages.length })}
         </p>
         {error && (
           <p className="nx-set-hint" data-kind="error" role="alert">
             {error}
           </p>
         )}
-        <ol className="nx-pastchat-list" aria-label="Messages">
+        <ol className="nx-pastchat-list" aria-label={t('pastChat.messages')}>
           {chat.messages.map((m, i) => (
             <li key={i} className="nx-pastchat-msg" data-role={m.role}>
               <span className="nx-micro">
-                {m.role === 'user' ? 'You' : 'Jarvis'}
-                {m.voice ? ' · spoken' : ''}
+                {m.role === 'user' ? t('chat.you') : t('chat.jarvis')}
+                {m.voice ? ` · ${t('chat.spoken')}` : ''}
                 {m.at ? ` · ${fmt.format(new Date(m.at))}` : ''}
               </span>
               <p>{m.text}</p>

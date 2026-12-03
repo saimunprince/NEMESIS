@@ -1,4 +1,5 @@
 import type { MemoryStatusResult, WorldFeed } from '../../types/ipc';
+import { language, t } from '../../i18n';
 
 export type FeedView = { kind: 'loading' } | { kind: 'ready'; feed: WorldFeed } | { kind: 'error'; text: string };
 
@@ -14,7 +15,7 @@ export function feedView(res: unknown, current: FeedView): FeedView {
   }
   if (current.kind === 'ready') return { kind: 'ready', feed: { ...current.feed, stale: true, refreshing: false } };
   const why = (r && (r.error || r.message)) || '';
-  return { kind: 'error', text: `Headlines could not be loaded${why ? `: ${String(why).slice(0, 160)}` : '.'}` };
+  return { kind: 'error', text: why ? t('world.feedErrorWhy', { why: String(why).slice(0, 160) }) : t('world.feedError') };
 }
 
 /** True when Jarvis knows nothing about the user yet (memory off, or no memories). null = unknown. */
@@ -26,13 +27,14 @@ export function profileIsEmpty(status: MemoryStatusResult | unknown): boolean | 
   return null;
 }
 
-const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const rtfFor = () => new Intl.RelativeTimeFormat(language() === 'bn' ? 'bn' : 'en', { numeric: 'auto' });
 
 /** "5 minutes ago", "yesterday"… */
 export function relativeTime(at: number, now: number): string {
   const diff = Math.round((at - now) / 1000);
   const abs = Math.abs(diff);
-  if (abs < 45) return 'just now';
+  if (abs < 45) return t('world.justNow');
+  const rtf = rtfFor();
   if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
   if (abs < 86_400) return rtf.format(Math.round(diff / 3600), 'hour');
   return rtf.format(Math.round(diff / 86_400), 'day');

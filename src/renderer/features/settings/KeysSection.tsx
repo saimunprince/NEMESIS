@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
 import { checkKey, errorText, KEY_SLOTS, keyCalls, maskHint, savedNote, type KeySlot } from './logic';
@@ -33,7 +34,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
     // The field is emptied either way: a typed key never stays on screen.
     setDraft('');
     await voice.reload();
-    if (done.ok) save.saved(value ? savedNote(conversationLive) : 'Removed.');
+    if (done.ok) save.saved(value ? savedNote(conversationLive) : t('settings.keys.removed'));
     else save.failed(done.error);
   };
 
@@ -64,7 +65,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
           type="password"
           autoComplete="off"
           spellCheck={false}
-          placeholder={state?.set ? 'Paste a new key to replace it' : 'Paste the key'}
+          placeholder={state?.set ? t('settings.keys.replace') : t('settings.keys.pastePlaceholder')}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -75,11 +76,11 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
           }}
         />
         <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={onSave} disabled={save.busy || !draft.trim()}>
-          Save
+          {t('common.save')}
         </button>
         {state?.set && (
-          <button type="button" className="nx-btn nx-btn-small" onClick={() => void run('')} disabled={save.busy} aria-label={`Remove the ${slot.label} key`}>
-            Remove
+          <button type="button" className="nx-btn nx-btn-small" onClick={() => void run('')} disabled={save.busy} aria-label={t('settings.keys.removeLabel', { name: slot.label })}>
+            {t('settings.keys.remove')}
           </button>
         )}
       </div>
@@ -91,8 +92,8 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
 export function KeysSection(props: Props) {
   const { voice } = props;
   return (
-    <Section id="nx-set-keys" title="AI keys" intro="Your own keys, kept encrypted on this PC. Jarvis never shows a saved key again — at most its last 4 characters.">
-      {!voice.config && !voice.error && <Loading what="keys" />}
+    <Section id="nx-set-keys" title={t('settings.keys.title')} intro={t('settings.keys.intro')}>
+      {!voice.config && !voice.error && <Loading what={t('load.keys')} />}
       {voice.error && !voice.config && <LoadError text={voice.error} onRetry={() => void voice.reload()} />}
       {voice.config && (
         <div className="nx-key-list">

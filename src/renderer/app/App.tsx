@@ -20,6 +20,23 @@ import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
 import { useUiSwitch } from '../hooks/useUiSwitch';
+import { StatusPage } from '../features/status/StatusPage';
+import { ApprovalBanner } from '../features/approval/ApprovalBanner';
+import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
+import { LockScreen } from '../features/facelock/LockScreen';
+import { useFaceLock } from '../features/facelock/useFaceLock';
+import { Onboarding } from '../features/onboarding/Onboarding';
+import { needsOnboarding } from '../features/onboarding/logic';
+import { watchBrainHealth } from '../services/brainHealth';
+import type { SectionId } from '../features/settings/SettingsView';
+
+const pageStorage = (): Storage | null => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * The app shell, three zones:
@@ -42,6 +59,23 @@ export function App() {
   const hub = useMemo(() => visualHubFor(ipc), [ipc]);
   const hubState = useVisualHub(hub);
   const [visualOpen, setVisualOpen] = useState(false);
+  const lock = useFaceLock(ipc);
+  const [setup, setSetup] = useState<'first' | 'rerun' | null>(() => (needsOnboarding(pageStorage()) ? 'first' : null));
+  const [settingsSection, setSettingsSection] = useState<SectionId>('keys');
+  const [settingsRound, setSettingsRound] = useState(0);
+
+  useEffect(() => watchBrainHealth(ipc), [ipc]);
+
+  const openSettings = (section: SectionId = 'keys') => {
+    setPage(null);
+    setPastOpen(null);
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  };
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    if (setup) setSettingsRound((n) => n + 1);
+  };
 
   // A new visual (asked by the brain or on the hub) brings the hub into the middle.
   useEffect(() => {
@@ -77,18 +111,18 @@ export function App() {
   const sessionIds = new Set(jarvis.chats.map((c) => c.id).concat(jarvis.activeChatId));
   const earlier = Array.isArray(past) ? past.filter((c) => !sessionIds.has(c.id)) : past;
 
+  const locked = lock.status === null || lock.status.locked;
+
   return (
-    <div className="nx-app">
+    <>
+    {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
+    <div className="nx-app" hidden={locked} aria-hidden={locked || undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
       <a className="nx-skip" href="#nx-input">
         {t('app.skip')}
       </a>
       <TopBar
-        onSettings={() => {
-          setPage(null);
-          setPastOpen(null);
-          setSettingsOpen(true);
-        }}
+        onSettings={() => openSettings('keys')}
         onClassic={toClassic}
         switching={ui.switching}
         page={settingsOpen ? null : page ?? (visualOpen ? 'visual' : null)}
@@ -97,7 +131,7 @@ export function App() {
       <div className="nx-body">
         <aside className="nx-left" aria-label={t('app.sideLabel')}>
           <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
-          <TasksPanel tasks={dashboard.tasks} />
+          <TasksPanel tasks={dashboard.tasks} ipc={ipc} onTask={dashboard.applyTask} />
           <Panel id="nx-history-title" title={t('history.panel')}>
             <HistoryRail
               chats={jarvis.chats}
@@ -125,7 +159,12 @@ export function App() {
           // An open conversation keeps the way it listens; the next one reads it again.
           if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
         }}
-        onClose={() => setSettingsOpen(false)}
+        onClose={closeSettings}
+        initialSection={settingsSection}
+        onRerunSetup={() => {
+          setSettingsOpen(false);
+          setSetup('rerun');
+        }}
         onClassic={toClassic}
         switching={ui.switching}
         switchError={ui.error}
@@ -137,6 +176,7 @@ export function App() {
       {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
       {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
+      {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
       {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
       {pastOpen && (
         <PastChatView
@@ -149,6 +189,12 @@ export function App() {
           }}
         />
       )}
+      {setup && (
+        <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => setSetup(null)} onOpenSettings={(section) => openSettings(section)} />
+      )}
+      <ApprovalBanner ipc={ipc} />
+      <ClipboardOffer ipc={ipc} />
     </div>
+    </>
   );
 }

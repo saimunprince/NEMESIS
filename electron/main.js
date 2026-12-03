@@ -331,7 +331,8 @@ function appUrl(query = '', hash = '') {
 // ─── Which interface the main window shows ───────────────────────────────────────────────────
 // 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
 // into dist/next. Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
-// the user switches. Other windows (info panel, browser, presence) stay on the classic page.
+// the user switches. The info panel and browser windows follow the choice (auxPageUrl); the
+// presence, wallpaper and gesture windows stay on the classic page.
 const UI_CHOICES = ['classic', 'next'];
 const uiFile = () => path.join(USER_DATA, 'ui.json');
 let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS_UI : null;
@@ -344,6 +345,11 @@ function readUi() {
 function mainPageUrl() {
   if (readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return `${serverUrl}/next/index.html`;
   return appUrl();
+}
+/** The info panel and browser windows: the new interface's page when it is in use, else the classic one. */
+function auxPageUrl(query = '', hash = '') {
+  if (readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return `${serverUrl}/next/index.html${query}${hash}`;
+  return appUrl(query, hash);
 }
 // Exact origin of the local page server (url-guard.js); a prefix test let "http://127.0.0.1:port@evil.com" through.
 function isLocalAppUrl(url) {
@@ -510,7 +516,7 @@ function infoPanelWindow(panelId) {
   infoPanels.set(panelId, entry);
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => infoPanels.delete(panelId));
-  win.loadURL(appUrl(`?mode=info&panelId=${encodeURIComponent(panelId)}`)).catch(() => {});
+  win.loadURL(auxPageUrl(`?mode=info&panelId=${encodeURIComponent(panelId)}`)).catch(() => {});
   return entry;
 }
 
@@ -523,7 +529,7 @@ function openNeuralBrowser(url) {
     browserWindow.once('ready-to-show', () => browserWindow.show());
     browserWindow.on('closed', () => { browserWindow = null; });
   }
-  browserWindow.loadURL(appUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
+  browserWindow.loadURL(auxPageUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
   return { success: true };
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { AccountState } from '../../types/ipc';
 import { errorText } from './logic';
@@ -31,24 +32,24 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
     const r = (result ?? {}) as { ok?: boolean; needsConfirmation?: boolean };
     if (r.ok) {
       if (isAccount(result)) setAccount(result);
-      act.saved(r.needsConfirmation ? 'Check your email to confirm the account, then sign in.' : done);
+      act.saved(r.needsConfirmation ? t('account.confirmEmail') : done);
     } else act.failed(errorText(result));
   };
 
   const signIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      act.failed('Enter your email address.');
+      act.failed(t('account.enterEmail'));
       return;
     }
     if (password.length < 6) {
-      act.failed('The password needs at least 6 characters.');
+      act.failed(t('account.shortPassword'));
       return;
     }
     act.saving();
     const result = await ipc.invoke('cloud-account:sign-in', { email: email.trim(), password });
     setPassword('');
-    after(result, 'Signed in. Jarvis reloads to use your account…');
+    after(result, t('account.signedInNote'));
   };
 
   const signInGoogle = async () => {
@@ -56,27 +57,27 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
     act.reset();
     const result = await ipc.invoke('cloud-account:google');
     setGoogle(false);
-    after(result, 'Signed in with Google. Jarvis reloads to use your account…');
+    after(result, t('account.googleNote'));
   };
 
   const signOut = async () => {
     act.saving();
-    after(await ipc.invoke('cloud-account:sign-out'), 'Signed out. Jarvis reloads…');
+    after(await ipc.invoke('cloud-account:sign-out'), t('account.signedOutNote'));
   };
 
   return (
-    <Section id="nx-set-account" title="Account" intro="With an account your notes and to-dos sync and your phone can reach this PC. Without one everything stays on this PC.">
-      {!account && !loadError && <Loading what="the account" />}
+    <Section id="nx-set-account" title={t('account.title')} intro={t('account.intro')}>
+      {!account && !loadError && <Loading what={t('load.account')} />}
       {loadError && !account && <LoadError text={loadError} onRetry={() => void load()} />}
-      {account && !account.configured && <p className="nx-set-empty">Accounts are not set up in this build. Everything stays on this PC.</p>}
+      {account && !account.configured && <p className="nx-set-empty">{t('account.notSetUp')}</p>}
       {account && account.configured && account.signedIn && (
         <div className="nx-set-group">
           <p className="nx-set-current">
-            <span className="nx-micro">Signed in</span> {account.email || 'Your account'}
+            <span className="nx-micro">{t('account.signedIn')}</span> {account.email || t('account.yours')}
           </p>
           <div className="nx-set-actions">
             <button type="button" className="nx-btn" onClick={() => void signOut()} disabled={act.busy}>
-              Sign out
+              {t('account.signOut')}
             </button>
           </div>
         </div>
@@ -84,23 +85,23 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
       {account && account.configured && !account.signedIn && (
         <div className="nx-set-group">
           <p className="nx-set-current">
-            <span className="nx-micro">Not signed in</span>
+            <span className="nx-micro">{t('account.notSignedIn')}</span>
           </p>
           <form className="nx-set-form" onSubmit={(e) => void signIn(e)} noValidate>
             <label className="nx-set-label" htmlFor="nx-acc-email">
-              Email
+              {t('account.email')}
             </label>
             <input id="nx-acc-email" className="nx-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
             <label className="nx-set-label" htmlFor="nx-acc-password">
-              Password
+              {t('account.password')}
             </label>
             <input id="nx-acc-password" className="nx-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             <div className="nx-set-actions">
               <button type="submit" className="nx-btn nx-btn-primary" disabled={act.busy || google}>
-                Sign in
+                {t('account.signIn')}
               </button>
               <button type="button" className="nx-btn" onClick={() => void signInGoogle()} disabled={act.busy || google}>
-                {google ? 'Waiting for Google in your browser…' : 'Continue with Google'}
+                {google ? t('account.googleWaiting') : t('account.google')}
               </button>
             </div>
           </form>

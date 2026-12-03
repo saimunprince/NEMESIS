@@ -655,6 +655,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 // files, emptying the Recycle Bin, uninstalling an app or turning off the network. The question
 // arrives here as `voice-beta:approve` and is answered with Approve / Deny. No answer in time = Deny.
 (() => {
+    // The new interface (/next/) draws its own version of this panel.
+    if (location.pathname.startsWith('/next/')) return;
     const BAR_ID = 'jv-approve-bar';
     const SWITCH_ID = 'jv-approve-switch';
     const el = (tag, props = {}, kids = []) => {
@@ -781,6 +783,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 //      writing. The text is held in memory only, and goes to the user's model only on a click.
 //      Untouched, the panel hides itself after 12 s.
 (() => {
+    // The new interface (/next/) draws its own version of this panel.
+    if (location.pathname.startsWith('/next/')) return;
     const PANEL_ID = 'jv-clip-panel';
     const TOGGLE_ID = 'jv-clip-toggle';
     const AUTO_HIDE_MS = 12000;
@@ -955,6 +959,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 // Stop, plus an answer box when a task needs input. Events: `voice-beta:task`; commands:
 // `voice-beta:tasks` (VoiceBetaManager.tasksCommand).
 (() => {
+    // The new interface (/next/) draws its own version of this panel.
+    if (location.pathname.startsWith('/next/')) return;
     const PILL_ID = 'jv-task-pill';
     const PANEL_ID = 'jv-task-panel';
     const OPEN = new Set(['queued', 'running', 'paused', 'needs_input']);
@@ -1095,6 +1101,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 //   Security       the last 50 entries of the security log (`security:recent`), newest first.
 // Any IPC failure shows "Not available"; nothing here may break the page.
 (() => {
+    // The new interface (/next/) draws its own version of this panel.
+    if (location.pathname.startsWith('/next/')) return;
     const ENTRY_ID = 'jv-status-entry';
     const OPEN_ID = 'jv-status-open';
     const PANEL_ID = 'jv-status-panel';

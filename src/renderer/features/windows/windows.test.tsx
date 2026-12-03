@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createIpcClient } from '../../services/ipc';
+import { fakeBridge } from '../../test/fakes';
+import { readRoute } from './route';
+import { parseBlocks } from './markdown';
+import { InfoPanelWindow } from './InfoPanelWindow';
+import { BrowserWindowPage, cleanAddress } from './BrowserWindowPage';
+import { ClipboardOffer, AUTO_HIDE_MS } from '../clipboard/ClipboardOffer';
+import { StatusPage } from '../status/StatusPage';
+import { ago, kindBadge, providerRows, securityDetails, toMs } from '../status/logic';
+
+describe('window routes', () => {
+  it('reads the mode main.js puts in the address', () => {
+    expect(readRoute({ search: '', hash: '' })).toEqual({ kind: 'main' });
+    expect(readRoute({ search: '?mode=info&panelId=recipe', hash: '' })).toEqual({ kind: 'info', panelId: 'recipe' });
+    expect(readRoute({ search: '?mode=info', hash: '' })).toEqual({ kind: 'main' });
+    expect(readRoute({ search: '', hash: '#mode=browser&url=https%3A%2F%2Fexample.com' })).toEqual({ kind: 'browser', url: 'https://example.com' });
+  });
+
+  it('browser addresses: https only, bare names get https', () => {
+    expect(cleanAddress('example.com')).toBe('https://example.com/');
+    expect(cleanAddress('http://example.com/a')).toBe('https://example.com/a');
+    expect(cleanAddress('javascript:alert(1)')).toBeNull();
+    expect(cleanAddress('file:///c:/x')).toBeNull();
+    expect(cleanAddress('two words')).toBeNull();
+  });
+});
+
+describe('markdown', () => {
+  it('parses headings, lists, tables and code', () => {
+    const blocks = parseBlocks('# Title\n\nSome **bold** text\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```');
+    expect(blocks.map((b) => b.type)).toEqual(['heading', 'para', 'list', 'table', 'code']);
+  });
+});
+
+describe('info panel window', () => {
+  it('shows the title and Markdown; links go out through the app; updates in place', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({
+      'get-info-panel-data': { panelId: 'recipe', title: 'Dal', content: '## Steps\n\n1. Wash\n2. Boil\n\n[More](https://example.com) <script>bad()</script>' },
+      'open-external-link': { success: true },
+    });
+    render(<InfoPanelWindow ipc={createIpcClient(ipc.bridge)} panelId="recipe" />);
+    expect(await screen.findByRole('heading', { name: 'Dal' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Steps' })).toBeTruthy();
+    expect(document.querySelector('script')).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'More' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com');
+    act(() => ipc.emit('info-panel-updated', { panelId: 'other', title: 'Nope', content: 'x' }));
+    act(() => ipc.emit('info-panel-updated', { panelId: 'recipe', title: 'Dal v2', content: 'New' }));
+    expect(screen.getByRole('heading', { name: 'Dal v2' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('close-info-panel', { panelId: 'recipe' });
+  });
+
+  it('says so when the panel has no data', async () => {
+    render(<InfoPanelWindow ipc={createIpcClient(fakeBridge({ 'get-info-panel-data': null }).bridge)} panelId="x" />);
+    expect(await screen.findByText(/nothing to show/)).toBeTruthy();
+  });
+});
+
+describe('browser window', () => {
+  it('opens the asked page in the user\'s browser', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({ 'open-external-link': { success: true } });
+    render(<BrowserWindowPage ipc={createIpcClient(ipc.bridge)} url="https://example.com/news" />);
+    expect(screen.getByText('https://example.com/news')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Open in my browser' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com/news');
+    expect(await screen.findByText('Opened in your browser.')).toBeTruthy();
+  });
+});
+
+describe('clipboard quick actions', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('offers actions, runs one, copies the answer', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({ 'clipboard-actions:run': { ok: true, text: 'Short version', direction: 'en-bn' }, 'clipboard-actions:copy': { success: true } });
+    render(<ClipboardOffer ipc={createIpcClient(ipc.bridge)} />);
+    act(() => ipc.emit('clipboard-actions:offer', { text: 'A long paragraph' }));
+    await user.click(screen.getByRole('button', { name: 'Summarise' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('clipboard-actions:run', { action: 'summarise', text: 'A long paragraph' });
+    expect(await screen.findByText('Short version')).toBeTruthy();
+    act(() => ipc.emit('clipboard-actions:offer', { text: 'Something else' }));
+    expect(screen.getByText('Short version')).toBeTruthy(); // an answer on screen is not replaced
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('clipboard-actions:copy', { text: 'Short version' });
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+  });
+
+  it('an untouched offer goes away by itself', () => {
+    vi.useFakeTimers();
+    const ipc = fakeBridge({});
+    render(<ClipboardOffer ipc={createIpcClient(ipc.bridge)} />);
+    act(() => ipc.emit('clipboard-actions:offer', { text: 'hello' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(AUTO_HIDE_MS + 10);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('status page', () => {
+  it('helpers: times, providers, security entries', () => {
+    expect(toMs(1_700_000_000)).toBe(1_700_000_000_000);
+    expect(ago(Date.now() - 5 * 60_000)).toBe('5 min ago');
+    const rows = providerRows({ providers: { groq: { state: 'open', calls: 3, fail: 1, last_error: 'rate_limit', retry_in: 20 }, gemini: { state: 'closed', avg_latency_ms: 1500, calls: 1 } } });
+    expect(rows.map((r) => [r.name, r.label, r.latency, r.retryIn])).toEqual([
+      ['gemini', 'OK', '1.5 s', 0],
+      ['groq', 'Resting', '—', 20],
+    ]);
+    expect(kindBadge('ipc_refused').label).toBe('Blocked request');
+    expect(securityDetails({ kind: 'nav_blocked', ts: 1, url: 'https://x.com', allowed: false })).toBe('address: https://x.com · allowed: no');
+  });
+
+  it('shows real data on each tab and honest "not available"', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({
+      'voice-beta:usage': { ok: false, code: 'engine_off' },
+      'sidecars:status': { ok: true, sidecars: [{ name: 'voice-engine', state: 'running', restarts: 2 }] },
+      'notify:get-settings': { quietHours: { enabled: true, start: '22:00', end: '07:00' }, phoneAlerts: false, hardwareAlerts: true },
+      'notify:recent': { ok: true, items: [] },
+      'phone:devices': { ok: false, code: 'signed_out' },
+      'security:recent': { ok: true, entries: [{ kind: 'key_saved', ts: Date.now(), provider: 'gemini' }] },
+    });
+    render(<StatusPage ipc={createIpcClient(ipc.bridge)} onClose={vi.fn()} />);
+    expect(await screen.findByText('Voice engine')).toBeTruthy();
+    expect(screen.getByText('2 restarts')).toBeTruthy();
+    expect(screen.getByText('Not available — the voice engine is not running.')).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: 'Alerts and phones' }));
+    expect(await screen.findByText(/From 22:00 to 07:00/)).toBeTruthy();
+    expect(screen.getByText('Sign in to see your phones.')).toBeTruthy();
+    expect(screen.getByText('No notifications yet.')).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: 'Security' }));
+    expect(await screen.findByText('Key saved')).toBeTruthy();
+    expect(screen.getByText('provider: gemini')).toBeTruthy();
+  });
+});

@@ -1,0 +1,150 @@
+import type { IpcClient } from '../../services/ipc';
+import type { VoiceConfig } from '../../types/ipc';
+
+/**
+ * First run: name, language, character, memory, the AI brain, a microphone check.
+ *
+ * "Done" is the same flag the classic interface uses (`jarvis_onboarding_seen` in this page's
+ * storage, which both interfaces share), so finishing in one counts for the other. The name also
+ * goes into the user profile (load-user-profile / save-user-profile), as the classic one does.
+ */
+export const SEEN_KEY = 'jarvis_onboarding_seen';
+export const NAME_KEY = 'jarvis_onboarding_name';
+export const MAX_NAME = 40;
+
+export const STEPS = ['name', 'language', 'character', 'memory', 'brain', 'mic', 'done'] as const;
+export type Step = (typeof STEPS)[number];
+
+export type LanguageMode = 'auto' | 'en' | 'bn';
+export type CharacterChoice = 'male_jarvis' | 'female_soulmate';
+
+export interface Answers {
+  name: string;
+  language: LanguageMode;
+  character: CharacterChoice;
+  memoryOn: boolean;
+}
+
+export interface FlowState {
+  step: Step;
+  answers: Answers;
+}
+
+export type FlowAction =
+  | { type: 'next' }
+  | { type: 'back' }
+  | { type: 'go'; step: Step }
+  | { type: 'set'; patch: Partial<Answers> };
+
+export function needsOnboarding(storage: Pick<Storage, 'getItem'> | null | undefined): boolean {
+  try {
+    return storage?.getItem(SEEN_KEY) !== 'true';
+  } catch {
+    return false; // no storage: never trap the user in setup
+  }
+}
+
+export function cleanName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+}
+
+/** Can the user move on from this step? Only the name step asks for something. */
+export function canContinue(state: FlowState): boolean {
+  if (state.step === 'name') return cleanName(state.answers.name).length > 0;
+  return true;
+}
+
+export function initialState(answers?: Partial<Answers>): FlowState {
+  return { step: 'name', answers: { name: '', language: 'auto', character: 'male_jarvis', memoryOn: true, ...answers } };
+}
+
+export function flowReducer(state: FlowState, action: FlowAction): FlowState {
+  const i = STEPS.indexOf(state.step);
+  switch (action.type) {
+    case 'next':
+      if (!canContinue(state) || i >= STEPS.length - 1) return state;
+      return { ...state, step: STEPS[i + 1] };
+    case 'back':
+      return i > 0 ? { ...state, step: STEPS[i - 1] } : state;
+    case 'go':
+      return STEPS.includes(action.step) ? { ...state, step: action.step } : state;
+    case 'set':
+      return { ...state, answers: { ...state.answers, ...action.patch } };
+    default:
+      return state;
+  }
+}
+
+export type BrainState = { kind: 'ready'; provider: string; local: boolean } | { kind: 'missing'; missing: string[] } | { kind: 'unknown' };
+
+/** What the brain step says: ready (with which provider), or what is missing. */
+export function brainState(config: VoiceConfig | { ok: false } | null | undefined): BrainState {
+  if (!config || config.ok !== true) return { kind: 'unknown' };
+  if (config.ready) return { kind: 'ready', provider: config.provider || '', local: config.provider === 'ollama' };
+  return { kind: 'missing', missing: Array.isArray(config.missing) ? config.missing : [] };
+}
+
+export interface FinishResult {
+  ok: boolean;
+  failed: ('profile' | 'character' | 'memory' | 'language')[];
+  /** The language changed: main reloads the window in a moment. */
+  reloading: boolean;
+}
+
+/**
+ * Save everything. The language goes last: changing it makes main reload the window.
+ * The "done" flag is set even when a part fails (the user can change each thing later).
+ */
+export async function finishOnboarding(ipc: IpcClient, answers: Answers, storage: Pick<Storage, 'setItem'> | null, currentLanguage: LanguageMode): Promise<FinishResult> {
+  const failed: FinishResult['failed'] = [];
+  const name = cleanName(answers.name);
+
+  const profile = await ipc.invoke('load-user-profile');
+  const base = profile && typeof profile === 'object' && (profile as { ok?: boolean }).ok !== false ? (profile as Record<string, unknown>) : {};
+  const saved = await ipc.invoke('save-user-profile', { location: '', ...base, name: name || base.name || '' });
+  if (!saved || saved.ok === false || saved.success === false) failed.push('profile');
+
+  const character = await ipc.invoke('voice-beta:save-config', { characterId: answers.character });
+  if (!character || character.ok !== true) failed.push('character');
+
+  const memory = await ipc.invoke('memory:set-paused', { paused: !answers.memoryOn });
+  // Memory switched off for the whole app answers enabled:false; there is nothing to pause then.
+  if (!memory || (memory.ok !== true && (memory as { enabled?: boolean }).enabled !== false)) failed.push('memory');
+
+  try {
+    storage?.setItem(SEEN_KEY, 'true');
+    if (name) storage?.setItem(NAME_KEY, name);
+  } catch {
+    /* storage full or blocked: the profile still has the name */
+  }
+
+  let reloading = false;
+  if (answers.language !== currentLanguage) {
+    const lang = await ipc.invoke('language:set', { mode: answers.language });
+    if (!lang || lang.success !== true) failed.push('language');
+    else reloading = lang.changed === true;
+  }
+  return { ok: failed.length === 0, failed, reloading };
+}
+
+/** Skip: mark setup as seen without changing anything. */
+export function skipOnboarding(storage: Pick<Storage, 'setItem'> | null): void {
+  try {
+    storage?.setItem(SEEN_KEY, 'true');
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Microphone level 0..1 from time-domain samples (RMS, scaled so normal speech reads ~0.3–0.8). */
+export function micLevel(samples: ArrayLike<number>): number {
+  if (!samples.length) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const v = (samples[i] - 128) / 128;
+    sum += v * v;
+  }
+  return Math.min(1, Math.sqrt(sum / samples.length) * 4);
+}
+
+export const HEARD_LEVEL = 0.12;
