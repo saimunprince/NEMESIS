@@ -191,6 +191,30 @@ const CODE = [
     find: 'float halo = exp(-out1 * 24.0) * (0.07 + 0.25 * sunSide);',
     replace: 'float halo = exp(-out1 * 24.0) * (0.12 + 0.22 * sunSide);/*jv:globe-halo*/',
     done: '/*jv:globe-halo*/' },
+  // Home screen (dist/jv-home.js): what the brain is doing right now, shown at the avatar. Every
+  // app tool the page runs (classic voice, typed chat, Jarvis Voice's app tools) passes through
+  // the tool runner `ide`; it now goes through globalThis.__jvTool when jv-home.js is loaded
+  // (that hook calls the real runner and returns its promise unchanged). Jarvis Voice's own
+  // engine steps (search, files, commands) reach the chat as transcript steps; those report to
+  // globalThis.__jvStep. Without jv-home.js both are skipped and everything is as before.
+  { name: 'tool runner reports to the home screen',
+    find: 'remember_face:L$},ide=async(x,t,e)=>{',
+    replace: 'remember_face:L$},ide=(x,t,e)=>globalThis.__jvTool?globalThis.__jvTool(x,t,e,jvIde):jvIde(x,t,e),jvIde=async(x,t,e)=>{/*jv:tool-hook*/',
+    done: '/*jv:tool-hook*/' },
+  { name: 'voice steps report to the home screen (start)',
+    find: '[K0(460)](t,e,n,a){const s=K0;if(this[s(427)]||!t)return;',
+    replace: '[K0(460)](t,e,n,a){const s=K0;if(this[s(427)]||!t)return;try{globalThis.__jvStep&&globalThis.__jvStep(1,t,e,n)}catch{}/*jv:step-hook*/',
+    done: '/*jv:step-hook*/' },
+  { name: 'voice steps report to the home screen (end)',
+    find: '[K0(418)](t,e,n,a){const s=K0,c=this[s(466)][s(486)](t);if(!c)return;',
+    replace: '[K0(418)](t,e,n,a){const s=K0,c=this[s(466)][s(486)](t);if(!c)return;try{globalThis.__jvStep&&globalThis.__jvStep(0,t,c.tool,c.label,e)}catch{}/*jv:step-end-hook*/',
+    done: '/*jv:step-end-hook*/' },
+  // Jarvis Voice: a local brain whose context is smaller than one request (Ollama's default 8k vs a
+  // ~15k request) showed only "Something went wrong. Try again." Now it says what to change.
+  { name: 'brain context too small: a clear message',
+    find: 'function yu(x,t={}){',
+    replace: 'function yu(x,t={}){/*jv:ctx-small*/if(/context (size|length|window)/i.test(String(x&&x.detail||""))&&/exceed|too (long|large|small)|maximum/i.test(String(x&&x.detail||"")))return{title:/^ollama_/.test(String(x.code||""))?"Your Ollama model\'s context is too small":"That request was too long for this brain",body:/^ollama_/.test(String(x.code||""))?"Jarvis needs about 16k tokens of room; the model allows less. Raise its context in Ollama (num_ctx 16384 or more), or pick another brain in Settings.":"Pick a model with a larger context in Settings, or start a new chat.",action:"settings"};',
+    done: '/*jv:ctx-small*/' },
   // play_media takes a title and artist only: a model that starts writing lyrics into the call
   // (or the reply) can trip Google's filter on a harmless "play this song".
   { name: 'play_media query: title and artist, never lyrics',

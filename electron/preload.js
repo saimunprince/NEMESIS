@@ -988,7 +988,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const MONO = 'font:600 10.5px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.1em;text-transform:uppercase';
     const COLORS = { running: '#22d3ee', queued: '#94a3b8', paused: '#fbbf24', needs_input: '#f472b6', done: '#4ade80', failed: '#f87171', cancelled: '#94a3b8', stopped: '#94a3b8' };
     const LABELS = { running: 'Working', queued: 'Waiting', paused: 'Paused', needs_input: 'Needs you', done: 'Done', failed: 'Failed', cancelled: 'Cancelled', stopped: 'Stopped' };
-    const BTN = 'padding:5px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e2e8f0;font:600 12px Inter,"Segoe UI",sans-serif;cursor:pointer';
+    // Same secondary button as the app's windows (dist/jv-polish.css I2): glass with a cyan hairline.
+    const BTN = 'padding:5px 10px;border-radius:7px;border:1px solid rgba(34,211,238,.26);background:rgba(34,211,238,.06);color:#e6f7fb;font:600 12px Inter,"Segoe UI",sans-serif;cursor:pointer';
 
     const visible = () => [...tasks.values()]
         .filter((t) => OPEN.has(t.status) || Date.now() - (seenAt.get(t.id) || 0) < RECENT_MS)

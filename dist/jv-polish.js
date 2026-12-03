@@ -516,7 +516,7 @@
   }
 
   function flattenBangla() {
-    for (const node of document.querySelectorAll('[class*="tracking-"], .uppercase, .font-mono, #jv-todo h4, #jv-brief h4, #jv-recent h4')) {
+    for (const node of document.querySelectorAll('[class*="tracking-"], .uppercase, .font-mono, #jv-todo h4, #jv-brief h4, #jv-recent h4, #jv-act span, .jv-win-title')) {
       const bn = BENGALI.test(node.textContent || '');
       if (bn !== node.classList.contains('jv-bn-flat')) node.classList.toggle('jv-bn-flat', bn);
     }
@@ -662,6 +662,43 @@
     });
   }
 
+  // ── I. one window style ───────────────────────────────────────────────────────────────────────
+  // The app's windows were drawn by different hands (Memory grey, Skills black, Settings with a
+  // green light, Characters in the HUD style). They are tagged here and jv-polish.css section I
+  // gives them all the Characters look. Runs inside the mutation callback, so a window never
+  // paints in its old style first.
+  const WINDOWS = ['Memory', 'Skills', 'Thoughts', 'Characters', 'Face Lock', 'Edit to-do', 'Choose her look'];
+  const SECONDARY = /^(close|change|customize a copy)$/i;
+
+  /** "Face Lock" → "face-lock" (the data-jv-win value). */
+  const windowKey = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, '-');
+
+  function tagWindow(win, key) {
+    if (win.dataset.jvWin !== key) win.dataset.jvWin = key;
+    const title = win.querySelector('h2');
+    if (title && !title.classList.contains('jv-win-title')) title.classList.add('jv-win-title');
+    for (const b of win.querySelectorAll('button')) {
+      if (b.classList.contains('jv-win-x') || b.classList.contains('jv-btn2')) continue;
+      const icon = b.firstElementChild;
+      // The close button: an X icon alone, in the window's top strip.
+      if (b.childElementCount === 1 && icon && icon.matches('svg.lucide-x') && !b.textContent.trim() && b.getBoundingClientRect().top - win.getBoundingClientRect().top < 110) b.classList.add('jv-win-x');
+      else if (SECONDARY.test(b.textContent.trim()) && /\bborder\b/.test(b.className) && !/(^|\s)(bg-white|bg-j-cyan)(\s|$)/.test(b.className)) b.classList.add('jv-btn2');
+    }
+  }
+
+  function tagWindows() {
+    for (const win of document.querySelectorAll('[role="dialog"][aria-label]')) {
+      const name = win.getAttribute('aria-label');
+      if (WINDOWS.includes(name)) tagWindow(win, windowKey(name));
+    }
+    // Settings is not marked as a dialog: found by its heading.
+    for (const h of document.querySelectorAll('h2')) {
+      if (h.textContent.trim() !== 'Settings') continue;
+      const win = h.closest('[class*="max-w-[98vw]"]');
+      if (win) tagWindow(win, 'settings');
+    }
+  }
+
   // ── keep it all in place while the app redraws itself ─────────────────────────────────────────
   let queued = 0;
   const refresh = () => {
@@ -669,7 +706,7 @@
     try { drawIdeas(); drawTasks(); drawState(); } catch { /* never break the page */ }
     try { drawSkillPerms(); } catch { /* never break the page */ }
     try { markBangla(); } catch { /* never break the page */ }
-    try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); } catch { /* never break the page */ }
+    try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); tagWindows(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -678,8 +715,10 @@
     new MutationObserver((records) => {
       // Bubbles are cleaned at once (before the next paint), not on the 250 ms round.
       try { cleanRecords(records); } catch { /* never break the page */ }
+      // New windows get the one window style before they paint (section I).
+      try { if (records.some((r) => r.addedNodes.length)) tagWindows(); } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
@@ -699,7 +738,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
+    module.exports = { windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

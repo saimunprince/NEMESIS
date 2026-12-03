@@ -247,7 +247,71 @@
     return out;
   }
 
-  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints };
+  // What a tool is doing, in plain words (the app's own tools and Jarvis Voice's engine tools).
+  const TOOL_WORDS = {
+    web_search: 'Searching the web', recall: 'Checking memory', memory_recall: 'Checking memory', memory: 'Checking memory',
+    Grep: 'Checking memory', remember: 'Saving to memory', memory_remember: 'Saving to memory', memory_forget: 'Forgetting a memory',
+    follow_up: 'Noting a follow-up', remember_photo: 'Saving a photo memory', remember_face: 'Learning your face',
+    take_screenshot: 'Reading your screen', look_at_camera: 'Looking through the camera',
+    clipboard_read: 'Reading the clipboard', clipboard_write: 'Copying to the clipboard', send_notification: 'Sending a notification',
+    manage_notes: 'Working on your notes', manage_tasks: 'Working on your to-dos',
+    play_media: 'Finding the video', play_youtube_video: 'Finding the video', media_control: 'Controlling playback',
+    show_visual: 'Drawing on the Visual Hub', generate_diagram: 'Drawing a diagram',
+    load_skill: 'Loading a skill', Skill: 'Loading a skill',
+    agent_task: 'Starting a background task', agent_task_status: 'Checking a background task', agent_task_stop: 'Stopping a background task',
+    query_user_profile: 'Reading your profile', update_user_profile: 'Updating your profile', query_recent_chat: 'Looking back at our chats',
+    ask_user: 'Waiting for your answer', open_info_panel: 'Opening a panel', today_headline_print_tool: "Getting today's headlines",
+    PowerShell: 'Running a command', Bash: 'Running a command', shell: 'Running a command', run_command: 'Running a command',
+    Read: 'Reading a file', Write: 'Writing a file', Edit: 'Editing a file', Glob: 'Looking for files', WebSearch: 'Searching the web', WebFetch: 'Reading a web page',
+    TaskStop: 'Stopping a background job', compact: 'Tidying up our conversation',
+  };
+  // Steps that are over in a blink or say nothing a person needs: never shown.
+  const TOOL_QUIET = new Set(['end_session', 'close_panel']);
+
+  /** A tool step → one short line in plain words ('' = show nothing). `label` is the engine's own line. */
+  function activityText(tool, label) {
+    const name = String(tool || '').trim();
+    if (TOOL_QUIET.has(name)) return '';
+    const own = String(label || '').replace(/\s+/g, ' ').trim();
+    // The engine's own line is plain words and often more exact ("Reading notes.md"); a bare tool
+    // name is not. The long "summarizing older messages" line keeps its short form.
+    const said = own && own !== name && !/^[a-z]+(_[a-z]+)+$/.test(own) && name !== 'compact' ? own : '';
+    const text = said || TOOL_WORDS[name] || (/^browse_/.test(name) ? 'Using the browser' : '')
+      || (name ? `Using ${name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()}` : '');
+    return text.length > 46 ? `${text.slice(0, 45).replace(/\s+\S*$/, '')}…` : text;
+  }
+
+  /** Which menu node a tool belongs to ('memory' | 'skills' | ''). */
+  function nodeForTool(tool) {
+    const name = String(tool || '').trim();
+    if (/^(recall|remember|follow_up|memory|Grep|memory_(remember|recall|forget)|remember_(photo|face))$/.test(name)) return 'memory';
+    if (name === 'load_skill' || name === 'Skill') return 'skills';
+    return '';
+  }
+
+  const TASK_OPEN = new Set(['queued', 'running', 'paused', 'needs_input']);
+
+  /** Background tasks (`voice-beta:tasks` list / `voice-beta:task` events) → what the avatar frame shows, or null. */
+  function taskSummary(list) {
+    const open = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === 'string' && TASK_OPEN.has(t.status));
+    if (!open.length) return null;
+    const rank = { needs_input: 0, running: 1, queued: 2, paused: 3 };
+    const top = [...open].sort((a, b) => rank[a.status] - rank[b.status])[0];
+    const steps = Array.isArray(top.steps) ? top.steps.filter((s) => s && typeof s === 'object') : [];
+    let progress = null;
+    if (steps.length) progress = steps.filter((s) => s.status === 'done').length / steps.length;
+    else if (Number(top.maxRounds) > 0 && Number.isFinite(Number(top.rounds))) progress = Math.min(1, Number(top.rounds) / Number(top.maxRounds));
+    const needs = open.some((t) => t.status === 'needs_input');
+    const running = open.filter((t) => t.status === 'running' || t.status === 'queued').length;
+    const label = needs ? 'Task needs you' : running ? (open.length > 1 ? `${open.length} tasks running` : 'Task running') : 'Task paused';
+    const goal = String(top.goal || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return { count: open.length, needs, paused: !running && !needs, progress, label, goal, status: top.status };
+  }
+
+  /** The line a headline puts into the chat box. */
+  const askLine = (title) => `Tell me more about: ${String(title || '').replace(/\s+/g, ' ').trim()}`;
+
+  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine };
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (typeof document === 'undefined') return;
 
@@ -258,7 +322,7 @@
   const el = (tag, props = {}, kids = []) => { const node = document.createElement(tag); Object.assign(node, props); node.append(...kids); return node; };
   const visible = (node) => Boolean(node && node.isConnected && node.getClientRects().length);
   const reduced = (() => { try { return window.matchMedia('(prefers-reduced-motion: reduce)'); } catch { return { matches: false, addEventListener() {} }; } })();
-  const OWN = '#jv-bg, #jv-av-fx, #jv-links-fx, #jv-globe-fx, .jv-node-sub, #jv-brief, #jv-recent';
+  const OWN = '#jv-bg, #jv-av-fx, #jv-links-fx, #jv-globe-fx, .jv-node-sub, #jv-brief, #jv-recent, #jv-presence, #jv-task-line';
 
   // Shared with the avatar renderer (bundle patch): it writes level / wake / form / rot / cy /
   // vh / aspect each frame and reads yaw / tilt.
@@ -509,11 +573,24 @@
     const card = avatarCard();
     const state = card ? card.getAttribute('data-jv-state') || '' : '';
     const busy = state === 'speaking' || state === 'thinking' ? 1.45 : 1;
+    const covered = homeCovered();
+    if (!covered && flashLater.size) { for (const key of flashLater) flashAt[key] = performance.now(); flashLater.clear(); }
     linesOf(menu).forEach((line, i) => {
       if (!line) return;
       const hover = menu.buttons[i] && menu.buttons[i].matches(':hover');
-      const speed = (0.34 + i * 0.03) * busy * (hover ? 2 : 1);
-      const bright = hover ? 1.6 : 1;
+      // A node that was just used (memory saved, skill loaded, character or settings changed)
+      // lights up with its whole line. While a window covers the home screen the light waits.
+      const hot = covered ? holdHeat(NODE_KEYS[i]) : heat(NODE_KEYS[i]);
+      if (menu.buttons[i]) menu.buttons[i].classList.toggle('jv-node-hot', hot > 0.05);
+      if (hot > 0.01) {
+        ctx.strokeStyle = rgba(line.rgb, 0.55 * hot);
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let s = 0; s <= 24; s++) { const p = line.sampler.at(s / 24); if (s) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }
+        ctx.stroke();
+      }
+      const speed = (0.34 + i * 0.03) * busy * (hover ? 2 : 1) * (1 + hot * 2.2);
+      const bright = (hover ? 1.6 : 1) * (1 + hot * 1.4);
       for (let k = 0; k < 2; k++) {
         const u = reduced.matches ? 0.62 + k * 0.2 : (t * speed + i * 0.29 + k * 0.5) % 1;
         // Tail: short segments fading out behind the head.
@@ -714,9 +791,13 @@
         ]));
       }
       for (const item of brief.news) {
-        const row = el('button', { type: 'button', className: 'jv-news', title: item.title }, [el('span', { textContent: item.title }), el('small', { textContent: item.source })]);
-        row.addEventListener('click', () => { invoke('world-feed:open', item.url).catch(() => {}); });
-        kids.push(row);
+        // The headline opens the story; "Ask" puts a question about it into the chat box.
+        const open = el('button', { type: 'button', className: 'jv-news-open', title: `${item.title}\nOpens the story in your browser` }, [el('span', { textContent: item.title }), el('small', { textContent: item.source })]);
+        open.addEventListener('click', () => { invoke('world-feed:open', item.url).catch(() => {}); });
+        const ask = el('button', { type: 'button', className: 'jv-news-ask', textContent: 'Ask', title: 'Put "Tell me more about…" in the chat box' });
+        ask.setAttribute('aria-label', `Ask Jarvis about: ${item.title}`);
+        ask.addEventListener('click', () => { if (!fillChat(askLine(item.title))) ask.title = 'Open the chat panel first'; });
+        kids.push(el('div', { className: 'jv-news' }, [open, ask]));
       }
       card.replaceChildren(...kids);
     }
@@ -783,6 +864,195 @@
     );
   }
 
+  // ── G. live activity at the avatar, nodes that react, background work ────────────────────────
+
+  /** Puts text into the chat box without sending it, focused, cursor at the end. True when done. */
+  function fillChat(text) {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    const box = panel && [...panel.querySelectorAll('textarea, input[type="text"], input:not([type])')].find(visible);
+    if (!box) return false;
+    const proto = box.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(box, text);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+    try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text field */ }
+    return true;
+  }
+
+  // G1. Node light: flash(key) lights a node and its line for FLASH_MS.
+  const FLASH_MS = 2000;
+  const flashAt = {};
+  const flashLater = new Set(); // lit while a window covered the home screen: shown when it closes
+  function flash(key) {
+    if (!NODE_KEYS.includes(key)) return;
+    if (homeCovered()) flashLater.add(key); else flashAt[key] = performance.now();
+    run();
+  }
+  function heat(key) {
+    const at = flashAt[key];
+    if (!at) return 0;
+    const k = 1 - (performance.now() - at) / FLASH_MS;
+    if (k <= 0) { delete flashAt[key]; return 0; }
+    return Math.min(1, k * 1.6); // full for the first part, then fades
+  }
+  /** A window covers the home screen: the light keeps waiting (shown once the window closes). */
+  function holdHeat(key) { if (flashAt[key]) flashAt[key] = performance.now(); return 0; }
+  function homeCovered() {
+    for (const node of document.querySelectorAll('[role="dialog"]:not(#jv-task-panel), [data-jv-win]')) {
+      if (visible(node) && node.getBoundingClientRect().width > 400) return true;
+    }
+    return false;
+  }
+
+  // G2. What the brain is doing right now, in plain words, at the top of the avatar's frame.
+  const acts = new Map(); // id → { text, tool, at }
+  let actLast = null; // the step that ended last: { text, ok, at }
+  let actSeq = 0;
+  const ACT_MAX_MS = 120000; // a step that never reported its end is dropped after this
+
+  function actStart(id, tool, label) {
+    const node = nodeForTool(tool);
+    if (node) flash(node);
+    const text = activityText(tool, label);
+    if (!text) return;
+    acts.set(id, { text, tool, at: Date.now() });
+    drawActivity();
+  }
+
+  function actEnd(id, ok) {
+    const step = acts.get(id);
+    if (!step) return;
+    acts.delete(id);
+    // A step that failed a moment ago stays on show even when another one then ends well.
+    const failShowing = actLast && !actLast.ok && Date.now() - actLast.at < 2600;
+    if (ok === false || !failShowing) actLast = { text: step.text, ok: ok !== false, at: Date.now() };
+    // Memory or skills changed: their node lines show the new count.
+    if (nodeForTool(step.tool)) setTimeout(() => loadNodeData(true), 1500);
+    drawActivity();
+    setTimeout(drawActivity, 1300);
+    setTimeout(drawActivity, 2700);
+  }
+
+  /** The bundle's tool runner calls this (tools/patch-bundle.js); its result is passed on untouched. */
+  function toolHook(name, args, ctx, runTool) {
+    const id = `t${++actSeq}`;
+    try { actStart(id, name, ''); } catch { /* never in the tool's way */ }
+    let result;
+    try { result = runTool(name, args, ctx); } catch (err) { try { actEnd(id, false); } catch { /* ignore */ } throw err; }
+    Promise.resolve(result).then(
+      (r) => { try { actEnd(id, !(r && r.trace && r.trace.success === false)); } catch { /* ignore */ } },
+      () => { try { actEnd(id, false); } catch { /* ignore */ } },
+    );
+    return result;
+  }
+
+  /** Jarvis Voice's steps as the chat shows them: phase 1 = started, 0 = ended. */
+  function stepHook(phase, id, tool, label, ok) {
+    try { if (phase) actStart(`s${id}`, tool, label); else actEnd(`s${id}`, ok); } catch { /* never break the chat */ }
+  }
+
+  function drawActivity() {
+    const card = avatarCard();
+    const box = presenceBox(card);
+    let hud = document.getElementById('jv-act');
+    const now = Date.now();
+    for (const [id, step] of acts) if (now - step.at > ACT_MAX_MS) acts.delete(id);
+    const live = [...new Set([...acts.values()].map((s) => s.text))];
+    let text = '';
+    let mode = '';
+    if (live.length) { text = live[live.length - 1]; mode = 'busy'; }
+    else if (actLast && now - actLast.at < (actLast.ok ? 1200 : 2600)) { text = actLast.text; mode = actLast.ok ? 'done' : 'fail'; }
+    if (!box || !text) { if (hud) hud.remove(); return; }
+    if (!hud || hud.parentElement !== box) {
+      if (hud) hud.remove();
+      hud = el('div', { id: 'jv-act' }, [el('i'), el('span'), el('small')]);
+      hud.setAttribute('role', 'status');
+      hud.setAttribute('aria-live', 'polite');
+      box.prepend(hud);
+    }
+    hud.dataset.mode = mode;
+    hud.querySelector('span').textContent = text;
+    hud.querySelector('small').textContent = mode === 'fail' ? 'did not work' : live.length > 1 ? `+${live.length - 1}` : '';
+    hud.title = mode === 'busy' && live.length > 1 ? live.join('\n') : '';
+  }
+
+  /** The corner of the avatar's frame that holds the activity line and the task chip. */
+  function presenceBox(card) {
+    let box = document.getElementById('jv-presence');
+    if (!card) { if (box) box.remove(); return null; }
+    if (!box || box.parentElement !== card) {
+      if (box) box.remove();
+      box = el('div', { id: 'jv-presence' });
+      card.append(box);
+    }
+    return box;
+  }
+
+  // G3. Background work: a slim progress line along the bottom of the avatar's frame and a chip
+  // with the task's goal; a click opens the Task panel (preload's app-drawn block).
+  const taskMap = new Map();
+  let tasksAt = 0;
+  function rememberTask(task) { if (task && typeof task.id === 'string') taskMap.set(task.id, task); }
+  async function loadTasks(force) {
+    if (!force && Date.now() - tasksAt < 60000) return;
+    tasksAt = Date.now();
+    const res = await invoke('voice-beta:tasks', { action: 'list' }).catch(() => null);
+    if (res && Array.isArray(res.tasks)) { taskMap.clear(); res.tasks.forEach(rememberTask); }
+    drawTasks();
+  }
+
+  /** One `voice-beta:task` event. Also on globalThis.__jvHome.task, so a scripted check (smoke run) can show a task. */
+  function onTask(task) { rememberTask(task); drawTasks(); }
+  globalThis.__jvHome = { task: onTask };
+
+  function openTaskPanel() {
+    if (document.getElementById('jv-task-panel')) return;
+    const pill = document.getElementById('jv-task-pill');
+    if (pill) pill.click();
+  }
+
+  function drawTasks() {
+    const card = avatarCard();
+    const sum = taskSummary([...taskMap.values()]);
+    let chip = document.getElementById('jv-task-chip');
+    let line = document.getElementById('jv-task-line');
+    if (!card || !sum) { if (chip) chip.remove(); if (line) line.remove(); return; }
+    const box = presenceBox(card);
+    if (!chip || chip.parentElement !== box) {
+      if (chip) chip.remove();
+      chip = el('button', { type: 'button', id: 'jv-task-chip' }, [el('i'), el('b'), el('span')]);
+      chip.addEventListener('click', openTaskPanel);
+      box.append(chip);
+    }
+    if (!line || line.parentElement !== card) {
+      if (line) line.remove();
+      line = el('button', { type: 'button', id: 'jv-task-line' }, [el('i')]);
+      line.addEventListener('click', openTaskPanel);
+      card.append(line);
+    }
+    const state = sum.needs ? 'needs' : sum.paused ? 'paused' : 'running';
+    const pct = sum.progress == null ? null : Math.round(sum.progress * 100);
+    const kicker = sum.needs ? 'Needs you' : sum.paused ? 'Paused' : sum.count > 1 ? `${sum.count} tasks` : 'Task';
+    const tip = `${sum.label}${pct != null ? ` (${pct}% done)` : ''}${sum.goal ? `\n${sum.goal}` : ''}\nClick to open your tasks`;
+    for (const node of [chip, line]) { node.dataset.state = state; node.title = tip; node.toggleAttribute('data-indet', pct == null); }
+    chip.setAttribute('aria-label', tip.replace(/\n/g, '. '));
+    line.setAttribute('aria-label', tip.replace(/\n/g, '. '));
+    chip.querySelector('b').textContent = pct != null ? `${kicker} · ${pct}%` : kicker;
+    chip.querySelector('span').textContent = sum.goal || sum.label;
+    line.firstChild.style.width = pct != null ? `${Math.max(4, pct)}%` : '';
+  }
+
+  // G4. Settings: a save that worked lights the SETTINGS node (once the window is closed).
+  function watchSettingsSave() {
+    const until = Date.now() + 12000;
+    const look = () => {
+      const ok = [...document.querySelectorAll('.bg-emerald-500\\/10.text-emerald-400')].some(visible);
+      if (ok) { flash('settings'); loadNodeData(true); return; }
+      if (Date.now() < until) setTimeout(look, 300);
+    };
+    setTimeout(look, 300);
+  }
+
   // ── E. background ──────────────────────────────────────────────────────────────────────────
 
   function drawBackground() {
@@ -844,6 +1114,7 @@
     try { drawBrief(); } catch { /* never break the page */ }
     try { drawRecent(); } catch { /* never break the page */ }
     try { placeThought(); } catch { /* never break the page */ }
+    try { drawActivity(); drawTasks(); } catch { /* never break the page */ }
   }
   // After jv-polish (250 ms), so the to-do card and the chat chips are already in place.
   function queue() { if (!queued) queued = setTimeout(refresh, 420); }
@@ -869,12 +1140,23 @@
       setInterval(watch, 3000);
     }
     window.addEventListener('focus', () => { loadNodeData(true); loadRecent(true); });
-    window.addEventListener('jarvis:character-changed', () => loadNodeData(true));
+    window.addEventListener('jarvis:character-changed', () => { flash('character'); loadNodeData(true); });
+    // G. The tool runner and Jarvis Voice's steps report here (tools/patch-bundle.js).
+    globalThis.__jvTool = toolHook;
+    globalThis.__jvStep = stepHook;
+    try {
+      api().on('voice-beta:task', onTask);
+      api().on('voice-beta:state', (st) => { if (st && st.state === 'ready') setTimeout(() => loadTasks(true), 600); });
+    } catch { /* no events: the list is read every minute */ }
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('button');
+      if (b && /^save & apply$/i.test(b.textContent.trim())) watchSettingsSave();
+    }, true);
     document.addEventListener('visibilitychange', () => {
       document.documentElement.classList.toggle('jv-hidden', document.hidden);
       if (document.hidden) halt(); else { run(); queue(); }
     });
-    const tick = () => { if (document.hidden) return; loadNodeData(false); loadBrief(false); loadRecent(false); queue(); };
+    const tick = () => { if (document.hidden) return; loadNodeData(false); loadBrief(false); loadRecent(false); loadTasks(false); queue(); };
     tick();
     setInterval(tick, 5000);
     queue();

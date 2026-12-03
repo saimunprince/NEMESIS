@@ -47,12 +47,19 @@ button[data-jv-node="settings"] .jv-node-sub { color: rgba(203, 213, 225, .6); }
 #jv-brief .jv-wx { display: flex; align-items: baseline; gap: 10px; padding: 0 0 8px; }
 #jv-brief .jv-wx b { font: 600 22px/1 Inter, "Segoe UI", system-ui, sans-serif; color: #fff; }
 #jv-brief .jv-wx span { color: rgba(255, 255, 255, .62); font-size: 12.5px; }
-#jv-brief .jv-news { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 0; padding: 7px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, .06);
+#jv-brief .jv-news { display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid rgba(255, 255, 255, .06); }
+#jv-brief .jv-news-open { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; margin: 0; padding: 7px 0; border: 0;
   background: none; text-align: left; color: inherit; cursor: pointer; font: inherit; transition: color .15s; }
-#jv-brief .jv-news span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
-#jv-brief .jv-news small { font-size: 11px; color: rgba(255, 255, 255, .45); }
-#jv-brief .jv-news:hover span { color: #fff; }
-#jv-brief .jv-news:hover small { color: rgba(0, 229, 255, .8); }
+#jv-brief .jv-news-open span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
+#jv-brief .jv-news-open small { font-size: 11px; color: rgba(255, 255, 255, .45); }
+#jv-brief .jv-news-open:hover span { color: #fff; }
+#jv-brief .jv-news-open:hover small { color: rgba(0, 229, 255, .8); }
+/* Ask: puts "Tell me more about…" in the chat box. Quiet until the row is hovered or focused. */
+#jv-brief .jv-news-ask { flex: none; margin-top: 8px; padding: 3px 8px; border-radius: 7px; border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .22);
+  background: rgb(var(--j-cyan-rgb, 0 229 255) / .05); color: rgb(var(--j-cyan-rgb, 0 229 255) / .8); cursor: pointer;
+  font: 700 10px/1.3 "JetBrains Mono", Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; opacity: .55; transition: opacity .15s, background-color .15s, border-color .15s; }
+#jv-brief .jv-news:hover .jv-news-ask, #jv-brief .jv-news-ask:focus-visible { opacity: 1; }
+#jv-brief .jv-news-ask:hover { background: rgb(var(--j-cyan-rgb, 0 229 255) / .14); border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .55); color: #e6fbff; }
 
 /* Chat, when empty: the last few conversations under the chips. */
 #jv-recent { width: 100%; max-width: 380px; margin: 26px auto 0; text-align: left; }
@@ -81,3 +88,76 @@ button[data-jv-node="settings"] .jv-node-sub { color: rgba(203, 213, 225, .6); }
 .thought.jv-th .thought-bubble-mini { top: 18px; }
 .thought.jv-th .thought-text { -webkit-line-clamp: 4; font-size: 12px; line-height: 17px; }
 .thought.jv-th .thought-content { padding: 10px 14px 11px; }
+
+/* G. At the avatar: what Jarvis is doing right now and background work (jv-home.js section G). */
+#jv-presence { position: absolute; top: 12px; right: 12px; z-index: 31; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 58%; pointer-events: none; }
+#jv-presence:empty { display: none; }
+#jv-act { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 10px 5px 9px; border-radius: 8px; border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .28);
+  background: rgba(3, 12, 18, .78); box-shadow: 0 0 18px -6px rgb(var(--j-cyan-rgb, 0 229 255) / .5); backdrop-filter: blur(6px);
+  font: 600 10.5px/1.3 "JetBrains Mono", Consolas, monospace; letter-spacing: .1em; text-transform: uppercase; color: #dffaff; animation: jvActIn .22s ease-out; }
+#jv-act span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#jv-act small { flex: none; font: inherit; color: rgb(var(--j-cyan-rgb, 0 229 255) / .75); letter-spacing: .06em; }
+#jv-act small:empty { display: none; }
+#jv-act i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--j-cyan-rgb, 0 229 255)); box-shadow: 0 0 8px rgb(var(--j-cyan-rgb, 0 229 255) / .9); animation: jvActDot 1s ease-in-out infinite; }
+#jv-act[data-mode="done"] { border-color: rgba(74, 222, 128, .35); color: rgba(220, 252, 231, .9); animation: jvActOut 1.2s ease-in forwards; }
+#jv-act[data-mode="done"] i { background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, .8); animation: none; }
+#jv-act[data-mode="fail"] { border-color: rgba(248, 113, 113, .45); color: #fecaca; }
+#jv-act[data-mode="fail"] i { background: #f87171; box-shadow: 0 0 8px rgba(248, 113, 113, .8); animation: none; }
+#jv-act[data-mode="fail"] small { color: #fca5a5; }
+@keyframes jvActIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes jvActOut { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes jvActDot { 50% { opacity: .35; transform: scale(.7); } }
+
+#jv-task-chip { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; max-width: 100%; padding: 5px 10px; border-radius: 8px; border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .22);
+  background: rgba(3, 12, 18, .72); color: rgba(230, 246, 250, .88); cursor: pointer; pointer-events: auto; text-align: right; backdrop-filter: blur(6px); transition: border-color .15s, background-color .15s; }
+#jv-task-chip:hover { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .55); background: rgba(4, 22, 30, .88); }
+#jv-task-chip b { font: 700 10px/1.3 "JetBrains Mono", Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--j-cyan-rgb, 0 229 255)); }
+#jv-task-chip span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 12px/1.35 Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; }
+#jv-task-chip i { display: none; }
+#jv-task-chip[data-state="needs"] { border-color: rgba(244, 114, 182, .55); }
+#jv-task-chip[data-state="needs"] b { color: #f9a8d4; }
+#jv-task-chip[data-state="paused"] b { color: #fcd34d; }
+
+/* The progress line: 2px along the bottom edge of the frame, on a taller invisible strip to click. */
+#jv-task-line { position: absolute; left: 14px; right: 14px; bottom: 3px; z-index: 31; height: 10px; padding: 0; border: 0; background: none; cursor: pointer; }
+#jv-task-line::before { content: ""; position: absolute; left: 0; right: 0; bottom: 3px; height: 2px; border-radius: 2px; background: rgb(var(--j-cyan-rgb, 0 229 255) / .12); }
+#jv-task-line i { position: absolute; left: 0; bottom: 3px; height: 2px; width: 0; border-radius: 2px; background: rgb(var(--j-cyan-rgb, 0 229 255)); box-shadow: 0 0 8px rgb(var(--j-cyan-rgb, 0 229 255) / .8); transition: width .6s ease; }
+#jv-task-line[data-indet] i { width: 22%; animation: jvTaskScan 2.4s ease-in-out infinite alternate; }
+#jv-task-line[data-state="needs"] i { background: #f472b6; box-shadow: 0 0 8px rgba(244, 114, 182, .8); }
+#jv-task-line[data-state="paused"] i { background: #fbbf24; box-shadow: none; animation: none; }
+#jv-task-line:hover::before { background: rgb(var(--j-cyan-rgb, 0 229 255) / .25); }
+@keyframes jvTaskScan { from { left: 0; } to { left: 78%; } }
+.jv-hidden #jv-act, .jv-hidden #jv-act i, .jv-hidden #jv-task-line i { animation-play-state: paused; }
+
+/* A node that was just used: a short glow on the button (its line lights up on the canvas). */
+button[data-jv-node].jv-node-hot { transform: translateY(-1px); }
+button[data-jv-node="memory"].jv-node-hot { filter: drop-shadow(0 0 16px rgba(0, 229, 255, .7)) brightness(1.25) !important; }
+button[data-jv-node="skills"].jv-node-hot { filter: drop-shadow(0 0 16px rgba(34, 197, 94, .7)) brightness(1.25) !important; }
+button[data-jv-node="character"].jv-node-hot { filter: drop-shadow(0 0 16px rgba(239, 68, 68, .7)) brightness(1.25) !important; }
+button[data-jv-node="settings"].jv-node-hot { filter: drop-shadow(0 0 16px rgba(203, 213, 225, .7)) brightness(1.25) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  #jv-act, #jv-act i, #jv-task-line i { animation: none !important; transition: none !important; }
+  #jv-task-line[data-indet] i { left: 0; width: 100%; opacity: .5; }
+  button[data-jv-node].jv-node-hot { transform: none; }
+}
+
+/* H. Rounded shapes everywhere (owner: the cut corners looked jagged). The app cuts its panels,
+   the avatar frame and the menu plates with clip-path polygons; the same clip-path now draws a
+   rounded rectangle, so the glowing edge (a 1px ring between two clipped layers) and any
+   drop-shadow glow follow the round shape. Radius scale: panels 14px, frame 16px, plates and
+   cards 10px, chips 8px. */
+.hud-clip { clip-path: inset(0 round 14px) !important; }
+.hud-clip.inset-\[1\.2px\] { clip-path: inset(0 round 12.8px) !important; }
+.hud-clip-rail { clip-path: inset(0 round 10px) !important; }
+.hud-clip-rail.inset-\[1\.2px\] { clip-path: inset(0 round 8.8px) !important; }
+/* Menu plates (MEMORY / SKILLS / CHARACTER / SETTINGS). */
+[style*="polygon(12px"] { clip-path: inset(0 round 10px) !important; }
+.inset-\[1px\][style*="polygon(12px"] { clip-path: inset(0 round 9px) !important; }
+/* The avatar's frame. */
+[style*="polygon(26px"] { clip-path: inset(0 round 16px) !important; }
+.inset-\[1px\][style*="polygon(26px"] { clip-path: inset(0 round 15px) !important; }
+/* Our own cards on the home screen. */
+#jv-todo, #jv-brief { border-radius: 10px; }
+/* One even, soft border round each panel (the app's edge was brighter at two corners). */
+.hud-frame { background: rgb(var(--j-cyan-rgb, 0 229 255) / .17) !important; }

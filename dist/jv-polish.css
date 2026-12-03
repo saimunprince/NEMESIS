@@ -126,7 +126,8 @@
 
 /* H3. Keyboard focus: one visible cyan ring everywhere (zero specificity, the app's own rings win). */
 :where(button, a, [role="tab"], [role="button"], summary):focus-visible { outline: 2px solid rgb(var(--j-cyan-rgb, 0 229 255) / .6); outline-offset: 2px; }
-:where(input, textarea, select):focus-visible { outline: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .45); outline-offset: 0; }
+/* Fields get no ring of their own: their shape glows instead (section J). */
+:is(input, textarea, select):focus, :is(input, textarea, select):focus-visible { outline: none !important; }
 
 /* H4. Bangla in spaced-out HUD labels: letter-spacing pulls Bengali letters apart and breaks the
    joined letters, so Bangla text keeps normal spacing (and Nirmala UI) wherever it shows. */
@@ -161,3 +162,102 @@
 /* H9. Chat: when each message was said, beside "You" / "Jarvis" (jv-polish.js). Quiet until hover. */
 .jv-time { margin-left: 2px; font: 500 11.5px "JetBrains Mono", Consolas, monospace; letter-spacing: 0; text-transform: none; color: rgba(255, 255, 255, .45); white-space: nowrap; }
 .group:hover .jv-time { color: rgba(255, 255, 255, .7); }
+
+/* I. One button system and one window style, in the home screen's language: dark glass, cyan
+   accent, HUD corner ticks, mono micro-labels. jv-polish.js section I tags the windows
+   (data-jv-win), their title (.jv-win-title) and their close button (.jv-win-x). Only looks change. */
+
+/* I1. Primary button: solid cyan with dark text everywhere (the white "Save & Apply", "New Skill",
+   "Save Skill" … and the app's own cyan ones now look the same). Size and shape stay the app's. */
+button:is(.bg-white, .bg-j-cyan, .bg-j-cyan\/90):is(.text-black, .text-black\/90) {
+  background: rgb(var(--j-cyan-rgb, 0 229 255)) !important; color: #02141a !important; font-weight: 600;
+  box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .55), 0 8px 24px -10px rgb(var(--j-cyan-rgb, 0 229 255) / .75) !important;
+  transition: filter .15s, box-shadow .15s, transform .1s, opacity .15s !important; }
+button:is(.bg-white, .bg-j-cyan, .bg-j-cyan\/90):is(.text-black, .text-black\/90):hover:not(:disabled) {
+  filter: brightness(1.1); box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .8), 0 10px 30px -8px rgb(var(--j-cyan-rgb, 0 229 255) / .9) !important; }
+button:is(.bg-white, .bg-j-cyan, .bg-j-cyan\/90):is(.text-black, .text-black\/90):disabled {
+  background: rgb(var(--j-cyan-rgb, 0 229 255) / .16) !important; color: rgb(var(--j-cyan-rgb, 0 229 255) / .55) !important; box-shadow: inset 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .25) !important; opacity: 1 !important; }
+button:is(.bg-white, .bg-j-cyan, .bg-j-cyan\/90):is(.text-black, .text-black\/90) :is(.border-black\/30) { border-color: rgba(2, 20, 26, .3); }
+
+/* I2. Secondary button: glass with a hairline, cyan on hover (our own buttons and the windows'
+   bordered buttons such as "Change" and the Characters "Close"). */
+.jv-sp-save, #jv-mem-start, [data-jv-win] button.jv-btn2 {
+  border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .24) !important; background: rgb(var(--j-cyan-rgb, 0 229 255) / .06) !important; color: #e6f7fb !important;
+  transition: background-color .15s, border-color .15s, color .15s; }
+.jv-sp-save:hover:not(:disabled), #jv-mem-start:hover, [data-jv-win] button.jv-btn2:hover:not(:disabled) {
+  border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .55) !important; background: rgb(var(--j-cyan-rgb, 0 229 255) / .13) !important; color: #fff !important; }
+
+/* I3. Windows: Memory, Skills, Thoughts, Characters, Face Lock, Edit to-do, Choose her look, Settings. */
+[data-jv-win] {
+  background: linear-gradient(180deg, rgba(9, 18, 25, .94), rgba(4, 9, 14, .95)) !important;
+  border: 1px solid rgb(var(--j-cyan-rgb, 0 229 255) / .16) !important; border-radius: 16px !important;
+  box-shadow: 0 40px 90px -20px rgba(0, 0, 0, .9), 0 0 60px -30px rgb(var(--j-cyan-rgb, 0 229 255) / .35), inset 0 1px 0 rgba(255, 255, 255, .04) !important;
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+/* Inside: dark panels become the same glass, borders the same hairline. */
+[data-jv-win] :is(.bg-\[\#090b0f\], .bg-\[\#090b0f\]\/95, .bg-\[\#0a0a0a\], .bg-\[\#0d1017\]) { background-color: rgba(3, 9, 13, .45) !important; }
+[data-jv-win] :is(.border-white\/5, .border-white\/6, .border-white\/\[0\.07\], .border-white\/\[0\.06\]) { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .09) !important; }
+[data-jv-win] .h-px.bg-white\/6 { background-color: rgb(var(--j-cyan-rgb, 0 229 255) / .09) !important; }
+/* Settings' side bar: its green top light is cyan like the rest; the open section is cyan too. */
+[data-jv-win="settings"] .bg-emerald-400\/10.rounded-full { background-color: rgb(var(--j-cyan-rgb, 0 229 255) / .08) !important; }
+[data-jv-win="settings"] button.group.bg-white\/10.border-white\/20 { background-color: rgb(var(--j-cyan-rgb, 0 229 255) / .09) !important; border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .35) !important;
+  box-shadow: 0 0 18px -8px rgb(var(--j-cyan-rgb, 0 229 255) / .6) !important; }
+/* Fields: one dark well with a cyan focus edge. */
+[data-jv-win] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea).bg-\[\#111\] { background-color: rgba(1, 6, 10, .6) !important; border-color: rgba(255, 255, 255, .08) !important; }
+[data-jv-win] :is(input, textarea).bg-\[\#111\]:focus { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .45) !important; }
+
+/* I4. Window title: the Characters header style (mono, upper case, wide tracking). */
+[data-jv-win] .jv-win-title { font-family: "JetBrains Mono", Consolas, monospace !important; font-size: 17.5px !important; font-weight: 700 !important; letter-spacing: .18em !important;
+  text-transform: uppercase; color: rgba(255, 255, 255, .92) !important; }
+[data-jv-win] .jv-win-title.jv-bn-flat { text-transform: none; }
+/* Small labels above fields and sections (Skills "SKILL NAME", Settings "API keys") as mono micro-labels. */
+[data-jv-win] label.uppercase.tracking-wider, [data-jv-win] .jv-win-label { font-family: "JetBrains Mono", Consolas, monospace !important; font-weight: 700 !important; letter-spacing: .14em !important;
+  color: rgb(var(--j-cyan-rgb, 0 229 255) / .78) !important; }
+
+/* I5. Close button: one square glass button, cyan on hover. */
+[data-jv-win] .jv-win-x { display: inline-flex !important; align-items: center; justify-content: center; width: 34px !important; height: 34px !important; padding: 0 !important;
+  border-radius: 10px !important; border: 1px solid rgba(255, 255, 255, .09) !important; background: rgba(255, 255, 255, .03) !important; color: rgba(255, 255, 255, .62) !important;
+  transition: background-color .15s, border-color .15s, color .15s !important; }
+[data-jv-win] .jv-win-x:hover { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .5) !important; background: rgb(var(--j-cyan-rgb, 0 229 255) / .09) !important; color: rgb(var(--j-cyan-rgb, 0 229 255)) !important; }
+
+/* J. One border per element (owner: no boxes inside boxes, no square ring inside a round box).
+   A text field inside a card or window is a filled well with no outline; when it has focus its
+   own rounded shape glows softly. A field without a fill of its own (the chat box) leaves the
+   glow to the rounded box around it. */
+:is([data-jv-win], .jv-pm, #jv-skill-perms, [data-tour="right-panel"], [data-tour="your-world"])
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, select):not(.bg-transparent) {
+  border-color: transparent !important; background-color: rgba(0, 6, 10, .55) !important; box-shadow: none !important; outline: none !important;
+  transition: box-shadow .15s, background-color .15s; }
+:is([data-jv-win], .jv-pm, #jv-skill-perms, [data-tour="right-panel"], [data-tour="your-world"])
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, select):not(.bg-transparent):hover { background-color: rgba(0, 8, 13, .7) !important; }
+:is([data-jv-win], .jv-pm, #jv-skill-perms, [data-tour="right-panel"], [data-tour="your-world"])
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, select):not(.bg-transparent):focus {
+  background-color: rgba(0, 10, 16, .78) !important; box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .42), 0 0 18px -4px rgb(var(--j-cyan-rgb, 0 229 255) / .45) !important; }
+
+/* The chat box: dark glass like the panels; focus is a soft glow on its rounded shape only. */
+[data-tour="right-panel"] div.rounded-2xl:has(> textarea.bg-transparent) { background-color: rgba(8, 20, 28, .88) !important; border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .16) !important;
+  transition: box-shadow .2s, border-color .2s !important; }
+[data-tour="right-panel"] div.rounded-2xl:has(> textarea.bg-transparent):focus-within { border-color: rgb(var(--j-cyan-rgb, 0 229 255) / .5) !important;
+  box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .18), 0 0 22px -6px rgb(var(--j-cyan-rgb, 0 229 255) / .55) !important; }
+/* Any other box that wraps a see-through field glows the same way. */
+:is(div, label):has(> :is(input, textarea).bg-transparent):focus-within:not([data-tour]) { outline: none; }
+
+/* Our own parts: chips and items inside a bordered card are fills, not boxes. */
+#jv-brief .jv-news-ask { border-color: transparent !important; background: rgb(var(--j-cyan-rgb, 0 229 255) / .1) !important; }
+#jv-brief .jv-news-ask:hover { background: rgb(var(--j-cyan-rgb, 0 229 255) / .2) !important; }
+.jv-sp-perm { border-color: transparent !important; background: rgba(255, 255, 255, .035) !important; }
+.jv-sp-perm:hover { background: rgba(255, 255, 255, .06) !important; }
+.jv-sp-perm:has(input:checked) { background: rgba(52, 211, 153, .1) !important; }
+.jv-sp-field input { border-color: transparent !important; }
+.jv-sp-chip { border-color: transparent !important; background: rgba(255, 255, 255, .05); }
+.jv-sp-chip.on { background: rgba(52, 211, 153, .16); }
+.jv-pm-card button:hover:not(:disabled) { border-color: transparent !important; background-color: rgb(var(--j-cyan-rgb, 0 229 255) / .12) !important; }
+
+/* K. No corner brackets, corner ticks or decorative strips along an edge (owner). Clean rounded
+   shapes with one soft border; glow only for focus and active states. These are the marks the
+   app draws itself. */
+.vhub-frame, .agentwork-corner,
+.absolute.top-0.left-1\/4.w-1\/2.h-\[2px\], .absolute.bottom-0.left-1\/3.w-1\/3.h-\[2px\],
+.absolute.top-0.left-\[26px\].w-10.h-\[2px\], .absolute.bottom-0.right-\[26px\].w-10.h-\[2px\],
+.absolute.top-0.left-0.w-full.h-\[1px\].via-emerald-400\/50, .absolute.-top-10.left-1\/4.bg-emerald-400\/10,
+[data-jv-win] > .absolute.inset-x-10.top-0.h-px,
+.absolute.w-3.h-3.border-t.border-l.border-\[\#FF3B30\], .absolute.w-3.h-3.border-b.border-r.border-\[\#FF3B30\] { display: none !important; }
