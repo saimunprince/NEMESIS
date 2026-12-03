@@ -1,0 +1,3 @@
+# Benchmark audio is made on demand (make_audio.py) or recorded (record.py); never committed.
+*
+!.gitignore
