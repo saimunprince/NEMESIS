@@ -6,13 +6,16 @@ How Jarvis is tested today, and what each layer can and cannot prove.
 
 | Layer | Command | What it covers | Count (2 Dec 2026) |
 |---|---|---|---|
-| Node unit tests | `pnpm test` (`node --test tests/node/`) | Electron main services: URL/path guards, command policy, key store, bridge, security log, supervisor, memory (migrations, provenance; SQLite through a `node:sqlite` test stand-in), skills manifest and save confirmation, phone server/push/devices, notify centre, cron, clipboard, status-panel helpers | 314 pass |
-| Python engine tests | `pnpm run test:py` | Voice engine: safety policy (incl. 93 reviewed bypass strings), approval, undo, research (+ PDF/local sources, tables, history), safe fetch, tasks (lifecycle, guards, routing), brain ladder, provider health, usage, audit, capabilities, config | 389 pass, 1 skipped (symlinks not allowed on this PC) |
-| Computer sidecar tests | `computer-runtime/venv/Scripts/python.exe -m unittest discover -s jarvis-computer/tests` | Planner action allow-list, stale-screen check, no-progress stop, emergency stop between every low-level input | 52 pass |
-| IPC contract | `node tools/check-ipc.js` | Every preload-allowlisted channel has a handler and vice versa | 288 / 288 |
+| New UI tests | `pnpm ui:test` (Vitest + Testing Library, jsdom) + `npx tsc -p src/renderer/tsconfig.json` | Own React renderer in `src/renderer`: chat state machine, IPC client, voice session, tool bridge, Settings, Memory, Skills, Character, Visual Hub, World, Notes/To-dos, chat persistence | 184+ pass |
+| Node unit tests | `pnpm test` (`node --test tests/node/`) | Electron main services: URL/path guards, command policy, key store, bridge, security log, supervisor, memory (migrations, provenance; SQLite through a `node:sqlite` test stand-in), skills manifest and save confirmation, phone server/push/devices, notify centre, cron, clipboard, status-panel helpers | 504 pass (3 Dec 2026) |
+| Python engine tests | `pnpm test:py` (`node tools/run-py-tests.js voice`) | Voice engine: safety policy (incl. 93 reviewed bypass strings), approval, undo, research (+ PDF/local sources, tables, history), safe fetch, tasks (lifecycle, guards, routing), brain ladder, provider health, usage, audit, capabilities, config | 587 pass, 2 skipped (3 Dec 2026) |
+| Computer sidecar tests | `pnpm test:computer` | Planner action allow-list, stale-screen check, no-progress stop, emergency stop between every low-level input | 91 pass |
+| IPC contract | `node tools/check-ipc.js` | Every preload-allowlisted channel has a handler and vice versa | 291 / 291 |
 | Smoke runs | `AXE_SMOKE=1 AXE_PROFILE=axe-smoke npx electron .` with `AXE_SMOKE_STEPS` (scripted page JS + screenshots), `AXE_SMOKE_VOICE=1`, `AXE_SMOKE_TASK=<text>` | Boots the real app in a separate profile, runs page scripts, takes screenshots to `%APPDATA%/axe-smoke/logs/`, can start the engine and run a real brain turn | used for every UI and security change |
 
 Python tests run with `JARVIS_DATA_DIR` pointed at a temp folder (`jarvis-voice/tests/__init__.py`), so they never write into the user's `Documents/Jarvis Data`.
+
+All of it in one go: `pnpm test:all` (plus `pnpm ui:test`). CI: `.github/workflows/ci.yml` runs the same on every pull request and push to main, plus a gitleaks secret scan.
 
 ## Rules
 
