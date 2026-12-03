@@ -1,0 +1,174 @@
+/**
+ * Microphone handling for the SmallWebRTC transport.
+ *
+ * The transport's default media manager is built on daily-js, whose call object downloads code from
+ * Daily's CDN at run time. This page loads nothing remote, so this small manager takes its place:
+ * it captures the microphone with getUserMedia (echo cancellation on) and hands the track to the
+ * peer connection. The bot's voice arrives as a remote track (see voiceSession.ts), not through here.
+ *
+ * The session starts without a microphone (typed chat needs none). Voice is switched on later with
+ * `acquire()` + the `onTrack` hook, which swaps the track into the already-negotiated audio sender.
+ */
+type Callbacks = {
+  onMicUpdated?: (mic: MediaDeviceInfo | Record<string, never>) => void;
+  onLocalAudioLevel?: (level: number) => void;
+  onDeviceError?: (error: unknown) => void;
+};
+
+export class MicManager {
+  private stream: MediaStream | null = null;
+  private micEnabled = false;
+  private callbacks: Callbacks = {};
+  private levelTimer: ReturnType<typeof setInterval> | null = null;
+  private audioContext: AudioContext | null = null;
+  /** Latest input level, 0–1 (the core visual reads it every frame). */
+  level = 0;
+  /** Wired by the session to `sender.replaceTrack` once the peer connection exists. */
+  onTrack: ((track: MediaStreamTrack | null) => Promise<void> | void) | null = null;
+
+  // ── the part the transport calls ──────────────────────────────────────────
+
+  setUserAudioCallback(): void {}
+
+  setClientOptions(options: { callbacks?: Callbacks; enableMic?: boolean }): void {
+    this.callbacks = options?.callbacks ?? {};
+    this.micEnabled = options?.enableMic ?? false;
+  }
+
+  get supportsScreenShare(): boolean {
+    return false;
+  }
+
+  get mediaSupport() {
+    return { screenShare: false, video: false };
+  }
+
+  async initialize(): Promise<void> {}
+
+  async connect(): Promise<void> {}
+
+  async disconnect(): Promise<void> {
+    this.release();
+  }
+
+  enableMic(enable: boolean): void {
+    this.micEnabled = enable;
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = enable;
+  }
+
+  enableCam(): void {}
+
+  enableScreenShare(): void {}
+
+  get isMicEnabled(): boolean {
+    return this.micEnabled && Boolean(this.stream);
+  }
+
+  get isCamEnabled(): boolean {
+    return false;
+  }
+
+  get isSharingScreen(): boolean {
+    return false;
+  }
+
+  tracks() {
+    const audio = this.stream?.getAudioTracks()[0];
+    return { local: audio ? { audio } : {} };
+  }
+
+  async getAllMics(): Promise<MediaDeviceInfo[]> {
+    return this.devices('audioinput');
+  }
+
+  async getAllCams(): Promise<MediaDeviceInfo[]> {
+    return [];
+  }
+
+  async getAllSpeakers(): Promise<MediaDeviceInfo[]> {
+    return this.devices('audiooutput');
+  }
+
+  async updateMic(): Promise<void> {}
+
+  updateCam(): void {}
+
+  updateSpeaker(): void {}
+
+  get selectedMic(): Record<string, never> {
+    return {};
+  }
+
+  get selectedCam(): Record<string, never> {
+    return {};
+  }
+
+  get selectedSpeaker(): Record<string, never> {
+    return {};
+  }
+
+  // ── the part the session calls ────────────────────────────────────────────
+
+  /** Ask for the microphone and put it on the call. Throws the browser's error (NotAllowedError, …). */
+  async acquire(): Promise<void> {
+    if (!this.stream) {
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('No microphone access in this window.'), { name: 'NotFoundError' });
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      this.watchLevel(this.stream);
+    }
+    this.enableMic(true);
+    await this.onTrack?.(this.stream.getAudioTracks()[0] ?? null);
+  }
+
+  /** Take the microphone off the call and stop it (the system's "mic in use" light goes out). */
+  release(): void {
+    if (this.levelTimer) clearInterval(this.levelTimer);
+    this.levelTimer = null;
+    this.audioContext?.close().catch(() => {});
+    this.audioContext = null;
+    this.level = 0;
+    const stream = this.stream;
+    this.stream = null;
+    this.micEnabled = false;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      Promise.resolve(this.onTrack?.(null)).catch(() => {});
+    }
+  }
+
+  private async devices(kind: MediaDeviceKind): Promise<MediaDeviceInfo[]> {
+    try {
+      return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === kind);
+    } catch {
+      return [];
+    }
+  }
+
+  /** A rough input level (0–1) ten times a second, for the voice indicator. */
+  private watchLevel(stream: MediaStream): void {
+    const report = (value: number) => {
+      this.level = value;
+      this.callbacks.onLocalAudioLevel?.(value);
+    };
+    if (typeof AudioContext === 'undefined') return;
+    try {
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      this.audioContext = context;
+      this.levelTimer = setInterval(() => {
+        analyser.getByteTimeDomainData(data);
+        let peak = 0;
+        for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
+        report(this.micEnabled ? peak / 128 : 0);
+      }, 100);
+    } catch {
+      /* the level is decoration only */
+    }
+  }
+}

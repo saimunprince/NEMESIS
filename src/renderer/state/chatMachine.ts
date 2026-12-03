@@ -1,0 +1,339 @@
+/**
+ * The conversation as a pure state machine: every event from the engine, the WebRTC client and the
+ * user is an action; the reducer is the only place state changes. No I/O here, so every transition
+ * is unit-tested (state/chatMachine.test.ts).
+ *
+ *   connection   offline → starting (voice-beta:start) → connecting (WebRTC) → online
+ *                any → error (with a message) · any → offline (hang up / engine closed it)
+ *   turn         idle → waiting (sent, nothing back yet) → replying (text streaming) → idle
+ *                Agent brains run several replies and tools in one turn; the turn ends on the
+ *                engine's "idle" activity. Plain brains end it when the reply stops.
+ *   voice        off → starting (mic permission) → on · on → off
+ *   botSpeaking / userSpeaking   live flags while voice is on
+ */
+import type { EngineState } from '../types/ipc';
+
+export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
+
+export interface Message {
+  id: string;
+  role: Role;
+  text: string;
+  /** user: typed or spoken. */
+  via?: 'typed' | 'voice';
+  /** assistant: still streaming · tool: still running. */
+  live?: boolean;
+  /** tool: finished without success. */
+  failed?: boolean;
+  /** assistant: the user stopped it. */
+  stopped?: boolean;
+  /** notice / error: a longer technical line under the message. */
+  detail?: string;
+  at: number;
+}
+
+export type Connection = 'offline' | 'starting' | 'connecting' | 'online' | 'error';
+export type Turn = 'idle' | 'waiting' | 'replying';
+export type Voice = 'off' | 'starting' | 'on';
+
+export interface ChatState {
+  connection: Connection;
+  engine: EngineState | 'unknown';
+  engineError: string | null;
+  turn: Turn;
+  voice: Voice;
+  /** Push-to-talk: the user is holding the talk button. */
+  holding: boolean;
+  listenMode: 'conversation' | 'ptt';
+  botSpeaking: boolean;
+  userSpeaking: boolean;
+  /** Agent brain: a turn ends on the engine's idle activity, not when one reply stops. */
+  agent: boolean;
+  /** The brain's latest visible thought, shown next to the "thinking" state. */
+  thought: string;
+  /** Background jobs the brain is running (jarvis-activity background). */
+  background: { count: number; label: string };
+  messages: Message[];
+  /** Typed messages waiting for the connection. */
+  queue: string[];
+  /** Id of the assistant message text is streaming into, if any. */
+  streamingId: string | null;
+  /** Replies of a turn the user stopped are dropped until the next turn starts. */
+  muted: boolean;
+  /** Banner-level problem (connection or engine). */
+  problem: { title: string; detail?: string } | null;
+}
+
+export const initialChatState: ChatState = {
+  connection: 'offline',
+  engine: 'unknown',
+  engineError: null,
+  turn: 'idle',
+  voice: 'off',
+  holding: false,
+  listenMode: 'conversation',
+  botSpeaking: false,
+  userSpeaking: false,
+  agent: false,
+  thought: '',
+  background: { count: 0, label: '' },
+  messages: [],
+  queue: [],
+  streamingId: null,
+  muted: false,
+  problem: null,
+};
+
+export type ChatAction =
+  | { type: 'engine'; state: EngineState; error?: string | null }
+  | { type: 'listen-mode'; mode: 'conversation' | 'ptt' }
+  | { type: 'connect-start' }
+  | { type: 'connect-webrtc'; agent: boolean }
+  | { type: 'connected' }
+  | { type: 'connect-failed'; title: string; detail?: string }
+  | { type: 'disconnected'; reason?: string }
+  | { type: 'user-typed'; id: string; text: string; at: number }
+  | { type: 'queue-flushed' }
+  | { type: 'reply-start'; id: string; at: number }
+  | { type: 'reply-text'; id: string; text: string; at: number }
+  | { type: 'reply-end' }
+  | { type: 'bot-output'; id: string; text: string; at: number }
+  | { type: 'tool-start'; id: string; label: string; at: number }
+  | { type: 'tool-done'; id: string; ok: boolean }
+  | { type: 'turn-idle' }
+  | { type: 'floor-quiet' }
+  | { type: 'thinking'; text: string }
+  | { type: 'background'; count: number; label: string }
+  | { type: 'user-transcript'; id: string; text: string; at: number }
+  | { type: 'user-speaking'; on: boolean }
+  | { type: 'bot-speaking'; on: boolean }
+  | { type: 'voice'; state: Voice }
+  | { type: 'holding'; on: boolean }
+  | { type: 'stop' }
+  | { type: 'notice'; id: string; text: string; detail?: string; at: number }
+  | { type: 'error'; id: string; text: string; detail?: string; fatal?: boolean; at: number }
+  | { type: 'dismiss-problem' }
+  | { type: 'load'; messages: Message[] }
+  | { type: 'clear' };
+
+function patchMessage(messages: Message[], id: string, patch: Partial<Message>): Message[] {
+  let found = false;
+  const next = messages.map((m) => {
+    if (m.id !== id) return m;
+    found = true;
+    return { ...m, ...patch };
+  });
+  return found ? next : messages;
+}
+
+/** Close whatever is still streaming or running (turn over, stopped, or the line dropped). */
+function settle(messages: Message[], stopped = false): Message[] {
+  return messages.map((m) => {
+    if (!m.live) return m;
+    if (m.role === 'assistant') return { ...m, live: false, ...(stopped ? { stopped: true } : null) };
+    if (m.role === 'tool') return { ...m, live: false, ...(stopped ? { failed: true } : null) };
+    return { ...m, live: false };
+  });
+}
+
+function endTurn(state: ChatState, stopped = false): ChatState {
+  return { ...state, turn: 'idle', streamingId: null, thought: '', messages: settle(state.messages, stopped) };
+}
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  switch (action.type) {
+    case 'engine': {
+      const next = { ...state, engine: action.state, engineError: action.state === 'error' ? action.error || null : null };
+      // The engine process went away under a live conversation: the line is gone too.
+      if ((action.state === 'stopped' || action.state === 'error') && (state.connection === 'online' || state.connection === 'connecting')) {
+        return { ...endTurn(next), connection: action.state === 'error' ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false };
+      }
+      return next;
+    }
+
+    case 'listen-mode':
+      return { ...state, listenMode: action.mode };
+
+    case 'connect-start':
+      return { ...state, connection: 'starting', problem: null };
+
+    case 'connect-webrtc':
+      return { ...state, connection: 'connecting', agent: action.agent };
+
+    case 'connected':
+      return { ...state, connection: 'online', problem: null };
+
+    case 'connect-failed':
+      return {
+        ...endTurn(state),
+        connection: 'error',
+        voice: 'off',
+        holding: false,
+        queue: [],
+        problem: { title: action.title, detail: action.detail },
+      };
+
+    case 'disconnected':
+      return {
+        ...endTurn(state),
+        connection: state.connection === 'error' ? 'error' : 'offline',
+        voice: 'off',
+        holding: false,
+        botSpeaking: false,
+        userSpeaking: false,
+        queue: [],
+      };
+
+    case 'user-typed': {
+      const text = action.text.trim();
+      if (!text) return state;
+      const message: Message = { id: action.id, role: 'user', text, via: 'typed', at: action.at };
+      // A new message while the last reply still runs replaces it (the engine interrupts it too).
+      const base = state.turn === 'idle' ? state : endTurn(state, true);
+      return {
+        ...base,
+        messages: [...base.messages, message],
+        turn: 'waiting',
+        muted: false,
+        queue: state.connection === 'online' ? state.queue : [...state.queue, text],
+      };
+    }
+
+    case 'queue-flushed':
+      return { ...state, queue: [] };
+
+    case 'reply-start': {
+      if (state.muted) return state;
+      // Agent brains open several replies per turn; each gets its own bubble.
+      const message: Message = { id: action.id, role: 'assistant', text: '', live: true, at: action.at };
+      return { ...state, turn: 'replying', streamingId: action.id, messages: [...settle(state.messages.filter((m) => !(m.role === 'assistant' && m.live && !m.text))), message] };
+    }
+
+    case 'reply-text': {
+      if (state.muted || !action.text) return state;
+      if (!state.streamingId) {
+        // Text without a start (some brains skip it): open a bubble now.
+        const message: Message = { id: action.id, role: 'assistant', text: action.text, live: true, at: action.at };
+        return { ...state, turn: 'replying', streamingId: action.id, messages: [...state.messages, message] };
+      }
+      const id = state.streamingId;
+      return { ...state, turn: 'replying', messages: state.messages.map((m) => (m.id === id ? { ...m, text: m.text + action.text } : m)) };
+    }
+
+    case 'reply-end': {
+      const id = state.streamingId;
+      // An empty bubble (the brain opened a reply and said nothing) is dropped.
+      const messages = id
+        ? state.messages.flatMap((m) => (m.id !== id ? [m] : m.text.trim() ? [{ ...m, live: false }] : []))
+        : state.messages;
+      const next = { ...state, streamingId: null, messages };
+      // A plain brain's turn is over when its reply ends; an agent's continues until "idle".
+      if (state.agent && !state.muted) return { ...next, turn: 'waiting' };
+      return endTurn(next);
+    }
+
+    case 'bot-output': {
+      // Fallback for engines that send only the aggregated output: used when no text streamed in.
+      if (state.muted || !action.text.trim()) return state;
+      const last = state.messages[state.messages.length - 1];
+      if (last && last.role === 'assistant' && (last.live || last.text)) return state;
+      const message: Message = { id: action.id, role: 'assistant', text: action.text, at: action.at };
+      return { ...state, messages: [...state.messages, message] };
+    }
+
+    case 'tool-start': {
+      if (state.muted) return state;
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at };
+      const exists = state.messages.some((m) => m.id === action.id);
+      return { ...state, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
+    }
+
+    case 'tool-done':
+      return { ...state, messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+
+    case 'turn-idle':
+      return { ...endTurn(state), muted: false };
+
+    case 'floor-quiet':
+      // The brain chose not to answer (it heard someone else): the turn is over, nothing to show.
+      return endTurn(state);
+
+    case 'thinking':
+      return state.turn === 'idle' ? state : { ...state, thought: action.text.slice(0, 280) };
+
+    case 'background':
+      return { ...state, background: { count: Math.max(0, action.count), label: action.label } };
+
+    case 'user-transcript': {
+      const text = action.text.trim();
+      if (!text) return state;
+      const message: Message = { id: action.id, role: 'user', text, via: 'voice', at: action.at };
+      const base = state.turn === 'idle' ? state : endTurn(state, true);
+      return { ...base, messages: [...base.messages, message], turn: 'waiting', muted: false };
+    }
+
+    case 'user-speaking':
+      return { ...state, userSpeaking: action.on };
+
+    case 'bot-speaking':
+      return { ...state, botSpeaking: action.on };
+
+    case 'voice':
+      return { ...state, voice: action.state, ...(action.state === 'off' ? { userSpeaking: false, holding: false } : null) };
+
+    case 'holding':
+      return { ...state, holding: action.on };
+
+    case 'stop':
+      if (state.turn === 'idle' && !state.botSpeaking) return state;
+      return { ...endTurn(state, true), muted: true, botSpeaking: false };
+
+    case 'notice':
+      return { ...state, messages: [...state.messages, { id: action.id, role: 'notice', text: action.text, detail: action.detail, at: action.at }] };
+
+    case 'error': {
+      const message: Message = { id: action.id, role: 'error', text: action.text, detail: action.detail, at: action.at };
+      const settled = settle(state.messages);
+      const last = settled[settled.length - 1];
+      // The same problem twice in a row (one per spoken sentence, say) is one line with the latest detail.
+      const messages = last && last.role === 'error' && last.text === action.text ? [...settled.slice(0, -1), { ...last, detail: action.detail ?? last.detail }] : [...settled, message];
+      const next = { ...endTurn(state), messages };
+      return action.fatal ? { ...next, connection: 'error', voice: 'off', holding: false, problem: { title: action.text, detail: action.detail } } : next;
+    }
+
+    case 'dismiss-problem':
+      return { ...state, problem: null, connection: state.connection === 'error' ? 'offline' : state.connection };
+
+    case 'load':
+      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '' };
+
+    case 'clear':
+      return { ...state, messages: [], turn: 'idle', streamingId: null, muted: false, thought: '', queue: [] };
+
+    default:
+      return state;
+  }
+}
+
+/** One word for what Jarvis is doing right now (the presence indicator). */
+export type Presence = 'offline' | 'connecting' | 'ready' | 'listening' | 'hearing' | 'thinking' | 'working' | 'speaking' | 'error';
+
+export function presenceOf(state: ChatState): Presence {
+  if (state.connection === 'error') return 'error';
+  if (state.connection === 'starting' || state.connection === 'connecting') return 'connecting';
+  if (state.connection === 'offline') return state.turn === 'waiting' ? 'connecting' : 'offline';
+  if (state.botSpeaking) return 'speaking';
+  if (state.voice === 'on' && (state.userSpeaking || state.holding)) return 'hearing';
+  if (state.turn === 'waiting') return state.messages.some((m) => m.role === 'tool' && m.live) ? 'working' : 'thinking';
+  if (state.turn === 'replying') return 'thinking';
+  if (state.voice === 'on') return 'listening';
+  return 'ready';
+}
+
+/** The turns worth handing to a new session as history (the engine keeps at most the last 40). */
+export function historyOf(messages: Message[]): { role: 'user' | 'assistant'; text: string }[] {
+  return messages
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text.trim())
+    .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
+    .slice(-40);
+}

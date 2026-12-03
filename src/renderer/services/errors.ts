@@ -1,0 +1,67 @@
+/**
+ * Turns failures from the main process, the WebRTC client, the microphone and the engine into one
+ * short sentence for the user plus an optional technical detail line.
+ */
+import { t } from '../i18n';
+import type { Failure } from '../types/ipc';
+import type { EngineErrorMessage } from '../types/engine';
+
+export interface Problem {
+  title: string;
+  detail?: string;
+}
+
+const KEY_NAMES: Record<string, string> = { gemini: 'Gemini', anthropic: 'Claude', groq: 'Groq', openrouter: 'OpenRouter', ollama: 'Ollama' };
+
+export function describeStartFailure(result: Failure): Problem {
+  const detail = result.message || undefined;
+  switch (result.code) {
+    case 'no_bridge':
+      return { title: t('error.notInApp'), detail: t('error.notInAppDetail') };
+    case 'no_access':
+      return { title: t('error.noAccess') };
+    case 'key_missing': {
+      const missing = (result.missing ?? []).map((k) => KEY_NAMES[k] || k).join(', ') || '?';
+      return { title: t('error.keyMissing', { missing }), detail: t('error.keyMissingDetail') };
+    }
+    case 'engine_unreachable':
+    case 'engine_stopped':
+      return { title: t('error.engineUnreachable'), detail };
+    default:
+      return { title: t('error.engineFailed'), detail: detail || result.code };
+  }
+}
+
+/** The offer can be refused with a JSON body (`{code, missing}`, server.py `refuse`). */
+export async function describeConnectError(err: unknown): Promise<Problem> {
+  const cause = (err as { cause?: unknown })?.cause ?? err;
+  if (typeof Response !== 'undefined' && cause instanceof Response) {
+    let body: { code?: string; missing?: string[]; message?: string } = {};
+    try {
+      body = await cause.clone().json();
+    } catch {
+      /* not JSON */
+    }
+    if (body.code === 'key_missing') return describeStartFailure({ ok: false, code: 'key_missing', missing: body.missing });
+    return { title: t('error.offerRefused', { status: cause.status }), detail: body.code || body.message || undefined };
+  }
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  if (/timed out/i.test(message)) return { title: t('error.timeout') };
+  return { title: t('error.connect'), detail: message || undefined };
+}
+
+export function describeMicError(err: unknown): Problem {
+  const name = (err as { name?: string })?.name || '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return { title: t('error.micDenied'), detail: t('error.micDeniedDetail') };
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return { title: t('error.micMissing') };
+  if (name === 'NotReadableError') return { title: t('error.micBusy') };
+  return { title: t('error.mic'), detail: err instanceof Error ? err.message : undefined };
+}
+
+export function describeEngineError(message: EngineErrorMessage): Problem {
+  if (message.code === 'network') return { title: t('error.network'), detail: message.detail };
+  const part = message.part === 'ears' || message.part === 'brain' || message.part === 'voice' ? message.part : 'session';
+  const title = t(`error.part.${part}` as const);
+  const detail = [message.provider, message.detail].filter(Boolean).join(' · ') || message.code;
+  return { title, detail };
+}

@@ -1,0 +1,28 @@
+/** Line icons drawn for this interface (24-unit grid, 1.8 stroke, currentColor). */
+const PATHS = {
+  mic: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3Z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5V21 M8.5 21h7',
+  micOff: 'M15 10V6.5a3 3 0 0 0-5.6-1.5 M9 9v2.5a3 3 0 0 0 4.9 2.3 M5.5 11a6.5 6.5 0 0 0 10.4 5.2 M18.5 11c0 .8-.1 1.5-.4 2.2 M12 17.5V21 M8.5 21h7 M4 4l16 16',
+  send: 'M4.5 12 19.5 4.5 15 19.5l-3.2-6.3L4.5 12Z M11.8 13.2 19.5 4.5',
+  stop: 'M7 7h10v10H7z',
+  gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z M12 2.8v2.4 M12 18.8v2.4 M2.8 12h2.4 M18.8 12h2.4 M5.5 5.5l1.7 1.7 M16.8 16.8l1.7 1.7 M5.5 18.5l1.7-1.7 M16.8 7.2l1.7-1.7',
+  plus: 'M12 5v14 M5 12h14',
+  hangup: 'M3.5 14.5c4.8-4.6 12.2-4.6 17 0l-2.2 2.6-3.3-1.4v-2.3a9.6 9.6 0 0 0-6 0v2.3l-3.3 1.4-2.2-2.6Z',
+  back: 'M10 6l-6 6 6 6 M4 12h16',
+  close: 'M6 6l12 12 M18 6 6 18',
+  chat: 'M5 5h14v10H9.5L5 19V5Z',
+  pulse: 'M3 12h4l2-5 4 10 2-5h6',
+  check: 'M5 12.5 10 17.5 19 7',
+  alert: 'M12 4 21 19H3L12 4Z M12 10v4 M12 16.8v.2',
+  refresh: 'M19 12a7 7 0 1 1-2.1-5 M19 4.5V8h-3.5',
+  spark: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5 18 18 M6 18l2.5-2.5 M15.5 8.5 18 6',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

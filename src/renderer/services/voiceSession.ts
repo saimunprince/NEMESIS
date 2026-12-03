@@ -1,0 +1,424 @@
+/**
+ * One conversation with Jarvis Voice (the engine in jarvis-voice/), typed or spoken.
+ *
+ *   1. `voice-beta:start` (main process) starts the engine if needed, hands it the settings and
+ *      persona, and returns the engine's loopback address + a one-time token.
+ *   2. A Pipecat client connects to the engine's SmallWebRTC endpoint (`/api/offer`, token header).
+ *      The data channel carries typed messages (`sendText`) and the engine's events back.
+ *   3. Voice = the microphone track swapped into that same connection; the bot's voice comes back as
+ *      a remote audio track played by a hidden <audio> element.
+ *   4. `voice-beta:hangup` ends it.
+ *
+ * Everything that changes what the user sees goes through `dispatch` (state/chatMachine.ts).
+ * The WebRTC client is created by an injectable factory so tests run without a browser stack.
+ */
+import { PipecatClient, type PipecatClientOptions, type RTVIEventCallbacks } from '@pipecat-ai/client-js';
+import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport';
+import type { ChatAction } from '../state/chatMachine';
+import type { AgentPayload, HistoryTurn } from '../types/ipc';
+import { asEngineMessage, type EngineMessage } from '../types/engine';
+import type { IpcClient } from './ipc';
+import { createEngineClient, type EngineClient, type FetchLike } from './engine';
+import { MicManager } from './micManager';
+import { CHARACTER } from './persona';
+import { describeEngineError, describeStartFailure, describeConnectError, describeMicError } from './errors';
+import { t } from '../i18n';
+
+/** The slice of PipecatClient this session uses (and tests fake). */
+export interface RtcClient {
+  connect(params: unknown): Promise<unknown>;
+  disconnect(): Promise<void>;
+  sendText(text: string, options?: { run_immediately?: boolean; audio_response?: boolean }): Promise<unknown>;
+  enableMic(enable: boolean): void;
+}
+
+export type RtcCallbacks = Partial<RTVIEventCallbacks>;
+
+export type ClientFactory = (callbacks: RtcCallbacks, mic: MicManager) => RtcClient;
+
+export interface SessionOptions {
+  ipc: IpcClient;
+  dispatch: (action: ChatAction) => void;
+  /** Turns of the current chat to hand to a new engine session. */
+  history: () => HistoryTurn[];
+  createClient?: ClientFactory;
+  fetchImpl?: FetchLike;
+  newId?: () => string;
+  now?: () => number;
+  /** Speak replies to typed messages too. */
+  speakReplies?: () => boolean;
+  /** Where the bot's voice plays (tests pass nothing). */
+  audioElement?: () => HTMLAudioElement | null;
+}
+
+let counter = 0;
+const defaultId = () => {
+  counter += 1;
+  return `${Date.now().toString(36)}-${counter}`;
+};
+
+/** The real client: Pipecat over SmallWebRTC, with our own microphone manager (no daily-js). */
+export const pipecatClientFactory: ClientFactory = (callbacks, mic) => {
+  const transport = new SmallWebRTCTransport({ mediaManager: mic as never });
+  // Voice is switched on after the call is up: swap the mic track into the negotiated audio sender.
+  mic.onTrack = async (track) => {
+    const sender = (transport as unknown as { getAudioTransceiver?: () => RTCRtpTransceiver | undefined }).getAudioTransceiver?.()?.sender;
+    if (sender) await sender.replaceTrack(track);
+  };
+  const options: PipecatClientOptions = { transport, enableMic: false, enableCam: false, callbacks };
+  return new PipecatClient(options) as unknown as RtcClient;
+};
+
+export class VoiceSession {
+  private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl'>;
+  private client: RtcClient | null = null;
+  private mic: MicManager | null = null;
+  private engine: EngineClient | null = null;
+  private connecting: Promise<boolean> | null = null;
+  private online = false;
+  private replyId: string | null = null;
+  private voiceOn = false;
+  private disposed = false;
+  private unsubscribe: (() => void) | null = null;
+  /** Bumped on every hang-up so late callbacks of an old call are ignored. */
+  private generation = 0;
+
+  constructor(options: SessionOptions) {
+    this.opts = {
+      createClient: pipecatClientFactory,
+      newId: defaultId,
+      now: () => Date.now(),
+      speakReplies: () => true,
+      // An option given as `undefined` keeps the default.
+      ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)),
+    } as VoiceSession['opts'];
+  }
+
+  get isOnline(): boolean {
+    return this.online;
+  }
+
+  /** Follow the engine's state and read the listen mode. */
+  async init(): Promise<void> {
+    const { ipc, dispatch } = this.opts;
+    this.disposed = false;
+    this.unsubscribe?.();
+    this.unsubscribe = ipc.on('voice-beta:state', (payload) => {
+      if (this.disposed) return;
+      dispatch({ type: 'engine', state: payload.state, error: payload.error?.message || payload.error?.code || null });
+      if ((payload.state === 'stopped' || payload.state === 'error') && this.online) this.dropCall();
+    });
+    const status = await ipc.invoke('voice-beta:status');
+    if (status.ok) dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
+    const ptt = await ipc.invoke('ptt:get-state');
+    if (ptt && typeof ptt === 'object' && 'mode' in ptt && (ptt.mode === 'ptt' || ptt.mode === 'conversation')) dispatch({ type: 'listen-mode', mode: ptt.mode });
+  }
+
+  /** A typed message: shown at once, sent when the line is up. */
+  async send(text: string): Promise<void> {
+    const clean = text.trim();
+    if (!clean) return;
+    const history = this.opts.history();
+    this.opts.dispatch({ type: 'user-typed', id: this.opts.newId(), text: clean, at: this.opts.now() });
+    this.replyId = null;
+    if (!(await this.ensureConnected({ history, greet: false }))) return;
+    this.opts.dispatch({ type: 'queue-flushed' });
+    await this.deliver(clean);
+  }
+
+  /** Voice on: connect if needed, then ask for the microphone and put it on the call. */
+  async startVoice(): Promise<void> {
+    if (this.voiceOn) return;
+    const { dispatch } = this.opts;
+    dispatch({ type: 'voice', state: 'starting' });
+    const fresh = !this.online;
+    if (!(await this.ensureConnected({ history: this.opts.history(), greet: fresh && this.opts.history().length === 0 }))) {
+      dispatch({ type: 'voice', state: 'off' });
+      return;
+    }
+    try {
+      await this.mic!.acquire();
+      this.client!.enableMic(true);
+      this.voiceOn = true;
+      dispatch({ type: 'voice', state: 'on' });
+    } catch (err) {
+      this.mic?.release();
+      dispatch({ type: 'voice', state: 'off' });
+      const problem = describeMicError(err);
+      dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, at: this.opts.now() });
+    }
+  }
+
+  /** Voice off: the microphone leaves the call; typed chat goes on. */
+  stopVoice(): void {
+    if (!this.voiceOn && !this.mic) return;
+    this.voiceOn = false;
+    try {
+      this.client?.enableMic(false);
+    } catch {
+      /* call already gone */
+    }
+    this.mic?.release();
+    this.opts.dispatch({ type: 'voice', state: 'off' });
+  }
+
+  /** Push-to-talk: the user holds / lets go of the talk button. */
+  async talk(holding: boolean): Promise<void> {
+    if (!this.voiceOn || !this.engine) return;
+    this.opts.dispatch({ type: 'holding', on: holding });
+    await this.engine.turn(holding ? 'start' : 'end');
+  }
+
+  /** Stop: drop the rest of this reply, stop the brain's work, silence the voice. */
+  async stop(): Promise<void> {
+    this.opts.dispatch({ type: 'stop' });
+    const audio = this.opts.audioElement?.();
+    if (audio) {
+      audio.muted = true;
+      setTimeout(() => {
+        audio.muted = false;
+      }, 1200);
+    }
+    await this.engine?.interrupt();
+  }
+
+  /** End the conversation (the engine keeps running for a while, warm). */
+  async hangup(): Promise<void> {
+    this.dropCall();
+    this.opts.dispatch({ type: 'disconnected' });
+    await this.opts.ipc.invoke('voice-beta:hangup');
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (this.online || this.client) {
+      this.dropCall();
+      void this.opts.ipc.invoke('voice-beta:hangup');
+    }
+  }
+
+  /** Microphone and bot voice levels (0–1) for the core visual; read every animation frame. */
+  levels(): { mic: number; bot: number } {
+    let bot = 0;
+    if (this.botAnalyser && this.botData) {
+      this.botAnalyser.getByteTimeDomainData(this.botData);
+      let peak = 0;
+      for (const v of this.botData) peak = Math.max(peak, Math.abs(v - 128));
+      bot = peak / 128;
+    }
+    return { mic: this.voiceOn ? this.mic?.level ?? 0 : 0, bot };
+  }
+
+  // ── internals ─────────────────────────────────────────────────────────────
+
+  private botContext: AudioContext | null = null;
+  private botAnalyser: AnalyserNode | null = null;
+  private botData: Uint8Array<ArrayBuffer> | null = null;
+
+  /** Listen to the bot's voice for the visual only (the <audio> element plays it). */
+  private watchBot(stream: MediaStream): void {
+    this.stopBotWatch();
+    if (typeof AudioContext === 'undefined') return;
+    try {
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaStreamSource(stream).connect(analyser);
+      this.botContext = context;
+      this.botAnalyser = analyser;
+      this.botData = new Uint8Array(analyser.fftSize);
+    } catch {
+      /* decoration only */
+    }
+  }
+
+  private stopBotWatch(): void {
+    this.botContext?.close().catch(() => {});
+    this.botContext = null;
+    this.botAnalyser = null;
+    this.botData = null;
+  }
+
+  private dropCall(): void {
+    this.generation += 1;
+    this.online = false;
+    this.voiceOn = false;
+    this.replyId = null;
+    const client = this.client;
+    this.client = null;
+    this.engine = null;
+    this.mic?.release();
+    this.mic = null;
+    this.connecting = null;
+    if (client) client.disconnect().catch(() => {});
+    this.stopBotWatch();
+    const audio = this.opts.audioElement?.();
+    if (audio) audio.srcObject = null;
+  }
+
+  private async deliver(text: string): Promise<void> {
+    if (!this.client) return;
+    try {
+      await this.client.sendText(text, { run_immediately: true, audio_response: this.voiceOn || this.opts.speakReplies() });
+    } catch (err) {
+      this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.sendFailed'), detail: err instanceof Error ? err.message : String(err), at: this.opts.now() });
+    }
+  }
+
+  private ensureConnected(agent: { history: HistoryTurn[]; greet: boolean }): Promise<boolean> {
+    if (this.online && this.client) return Promise.resolve(true);
+    if (!this.connecting) this.connecting = this.connect(agent).finally(() => { this.connecting = null; });
+    return this.connecting;
+  }
+
+  private async connect({ history, greet }: { history: HistoryTurn[]; greet: boolean }): Promise<boolean> {
+    const { ipc, dispatch } = this.opts;
+    const generation = ++this.generation;
+    dispatch({ type: 'connect-start' });
+    const agent: AgentPayload = { greet, ...(history.length ? { history } : null) };
+    const started = await ipc.invoke('voice-beta:start', { character: CHARACTER, agent, startedAt: this.opts.now() });
+    if (generation !== this.generation || this.disposed) return false;
+    if (!started.ok) {
+      const problem = describeStartFailure(started);
+      dispatch({ type: 'connect-failed', title: problem.title, detail: problem.detail });
+      return false;
+    }
+    dispatch({ type: 'connect-webrtc', agent: started.agent === true });
+    const endpoint = { url: started.url, token: started.token };
+    this.engine = createEngineClient(endpoint, this.opts.fetchImpl);
+    const mic = new MicManager();
+    this.mic = mic;
+    try {
+      const client = this.opts.createClient(this.callbacks(generation), mic);
+      this.client = client;
+      await client.connect({
+        webrtcRequestParams: {
+          endpoint: `${endpoint.url}/api/offer`,
+          headers: new Headers({ 'x-jarvis-voice-token': endpoint.token }),
+          timeout: 20_000,
+        },
+      });
+    } catch (err) {
+      if (generation !== this.generation) return false;
+      const problem = await describeConnectError(err);
+      this.dropCall();
+      dispatch({ type: 'connect-failed', title: problem.title, detail: problem.detail });
+      return false;
+    }
+    if (generation !== this.generation || this.disposed) return false;
+    this.online = true;
+    dispatch({ type: 'connected' });
+    return true;
+  }
+
+  private callbacks(generation: number): RtcCallbacks {
+    const live = () => generation === this.generation && !this.disposed;
+    const { dispatch } = this.opts;
+    const id = () => this.opts.newId();
+    const now = () => this.opts.now();
+    return {
+      onDisconnected: () => {
+        if (!live()) return;
+        const wasOnline = this.online;
+        this.dropCall();
+        if (wasOnline) dispatch({ type: 'disconnected' });
+      },
+      onBotLlmStarted: () => {
+        if (!live()) return;
+        this.replyId = id();
+        dispatch({ type: 'reply-start', id: this.replyId, at: now() });
+      },
+      onBotLlmText: (data) => {
+        if (!live()) return;
+        const text = (data as { text?: unknown })?.text;
+        if (typeof text !== 'string') return;
+        if (!this.replyId) this.replyId = id();
+        dispatch({ type: 'reply-text', id: this.replyId, text, at: now() });
+      },
+      onBotLlmStopped: () => {
+        if (!live()) return;
+        this.replyId = null;
+        dispatch({ type: 'reply-end' });
+      },
+      onBotOutput: (data) => {
+        if (!live()) return;
+        const text = (data as { text?: unknown })?.text;
+        if (typeof text === 'string') dispatch({ type: 'bot-output', id: id(), text, at: now() });
+      },
+      onUserTranscript: (data) => {
+        if (!live()) return;
+        const { text, final } = (data ?? {}) as { text?: unknown; final?: unknown };
+        if (final === true && typeof text === 'string') dispatch({ type: 'user-transcript', id: id(), text, at: now() });
+      },
+      onUserStartedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: true }),
+      onUserStoppedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: false }),
+      onBotStartedSpeaking: () => live() && dispatch({ type: 'bot-speaking', on: true }),
+      onBotStoppedSpeaking: () => live() && dispatch({ type: 'bot-speaking', on: false }),
+      onTrackStarted: (track, participant) => {
+        if (!live() || track.kind !== 'audio' || participant?.local) return;
+        const audio = this.opts.audioElement?.();
+        if (!audio) return;
+        const stream = new MediaStream([track]);
+        audio.srcObject = stream;
+        audio.play().catch(() => {});
+        this.watchBot(stream);
+      },
+      onServerMessage: (data) => {
+        if (!live()) return;
+        const message = asEngineMessage(data);
+        if (message) this.onEngineMessage(message);
+      },
+      onError: (message) => {
+        // The engine's own `jarvis-error` carries the useful description; the generic RTVI error is
+        // shown only when it ends the conversation.
+        const data = (message as { data?: { message?: string; error?: string; fatal?: boolean } })?.data;
+        if (!live() || data?.fatal !== true) return;
+        dispatch({ type: 'error', id: id(), text: t('error.engine'), detail: data?.message || data?.error || undefined, fatal: true, at: now() });
+        this.dropCall();
+      },
+    };
+  }
+
+  private onEngineMessage(message: EngineMessage): void {
+    const { dispatch } = this.opts;
+    const now = this.opts.now();
+    switch (message.type) {
+      case 'jarvis-activity':
+        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), at: now });
+        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false });
+        else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
+        else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });
+        break;
+      case 'jarvis-thinking':
+        dispatch({ type: 'thinking', text: String(message.text || '') });
+        break;
+      case 'jarvis-floor':
+        dispatch({ type: 'floor-quiet' });
+        break;
+      case 'jarvis-error': {
+        const problem = describeEngineError(message);
+        dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, fatal: message.fatal === true, at: now });
+        if (message.fatal) this.dropCall();
+        break;
+      }
+      case 'jarvis-idle':
+        dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.idleClosed'), at: now });
+        break;
+      case 'jarvis-unheard':
+        dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.unheard'), at: now });
+        break;
+      case 'jarvis-voice':
+        dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.voiceFallback'), at: now });
+        break;
+      case 'jarvis-tool-call':
+        // App-side tools (memory, notes, screenshots…) are not wired into this interface yet: answer
+        // at once so the brain does not wait 90 s, and tell it plainly.
+        void this.engine?.toolResult(message.id, false, `${message.name} is not available in this interface yet. Tell the user it did not run.`);
+        break;
+      default:
+        break;
+    }
+  }
+}

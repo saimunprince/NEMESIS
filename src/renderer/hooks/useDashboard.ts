@@ -1,0 +1,84 @@
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { ipc as sharedIpc } from '../services/ipc';
+import { loadOpenTodos, type Todo } from '../services/todos';
+import type { TaskSummary } from '../types/ipc';
+import { SessionDepsContext } from './useJarvis';
+
+export type Loadable<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'unavailable'; reason: string };
+
+export interface Brain {
+  provider: string;
+  model: string;
+  mode: 'cloud' | 'custom';
+}
+
+const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', gemini: 'Gemini', openrouter: 'OpenRouter', groq: 'Groq', ollama: 'Ollama' };
+
+export const providerName = (id: string) => PROVIDER_NAMES[id] || id;
+
+const ACTIVE = new Set(['queued', 'running', 'waiting', 'blocked', 'paused', 'needs_input']);
+
+/**
+ * Real data for the side panels: open to-dos, background tasks and the configured brain.
+ * Each panel shows "loading", the data, or an honest "not available" — never made-up content.
+ */
+export function useDashboard(engineState: string, connection = 'offline') {
+  const deps = useContext(SessionDepsContext);
+  const client = deps.ipc ?? sharedIpc();
+  const fetchImpl = deps.fetchImpl;
+  const [todos, setTodos] = useState<Loadable<Todo[]>>({ status: 'loading' });
+  const [tasks, setTasks] = useState<Loadable<TaskSummary[]>>({ status: 'loading' });
+  const [brain, setBrain] = useState<Loadable<Brain>>({ status: 'loading' });
+
+  const refreshTodos = useCallback(async () => {
+    const result = await loadOpenTodos(client, fetchImpl);
+    setTodos(result.ok ? { status: 'ready', value: result.todos } : { status: 'unavailable', reason: result.reason });
+  }, [client, fetchImpl]);
+
+  const refreshTasks = useCallback(async () => {
+    const result = await client.invoke('voice-beta:tasks', { action: 'list' });
+    if (result.ok) setTasks({ status: 'ready', value: (result.tasks ?? []).filter((t) => t && ACTIVE.has(t.status)) });
+    else setTasks({ status: 'unavailable', reason: result.code || 'unknown' });
+  }, [client]);
+
+  const refreshBrain = useCallback(async () => {
+    const result = await client.invoke('voice-beta:get-config');
+    if (result.ok) setBrain({ status: 'ready', value: { provider: result.provider, model: result.models?.[result.provider] || '', mode: result.mode } });
+    else setBrain({ status: 'unavailable', reason: result.code || 'unknown' });
+  }, [client]);
+
+  useEffect(() => {
+    void refreshTodos();
+    void refreshTasks();
+    void refreshBrain();
+    const timer = setInterval(() => void refreshTodos(), 60_000);
+    const onFocus = () => {
+      void refreshTodos();
+      void refreshBrain();
+    };
+    window.addEventListener('focus', onFocus);
+    const offTask = client.on('voice-beta:task', (task) => {
+      setTasks((current) => {
+        const list = current.status === 'ready' ? current.value.filter((t) => t.id !== task.id) : [];
+        return { status: 'ready', value: ACTIVE.has(task.status) ? [task, ...list] : list };
+      });
+    });
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      offTask();
+    };
+  }, [client, refreshTodos, refreshTasks, refreshBrain]);
+
+  // A new conversation uses the brain as saved now: show that one.
+  useEffect(() => {
+    if (connection === 'online') void refreshBrain();
+  }, [connection, refreshBrain]);
+
+  // The task list comes from the engine: ask again once it is up.
+  useEffect(() => {
+    if (engineState === 'ready') void refreshTasks();
+  }, [engineState, refreshTasks]);
+
+  return { todos, tasks, brain, refreshTodos };
+}

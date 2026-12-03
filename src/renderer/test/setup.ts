@@ -1,0 +1,23 @@
+import { afterEach } from 'vitest';
+import { cleanup } from '@testing-library/react';
+
+// jsdom has no layout: scrolling and media elements need small stand-ins.
+if (typeof window !== 'undefined') {
+  // No canvas in jsdom: the core visual simply draws nothing.
+  window.HTMLCanvasElement.prototype.getContext = (() => null) as never;
+  window.HTMLMediaElement.prototype.play = function play() {
+    return Promise.resolve();
+  };
+  if (typeof window.MediaStream === 'undefined') {
+    (window as unknown as { MediaStream: unknown }).MediaStream = class {
+      constructor(public tracks: unknown[] = []) {}
+    };
+  }
+}
+
+afterEach(() => {
+  cleanup();
+  delete window.electronAPI;
+  sessionStorage.clear();
+  localStorage.clear();
+});

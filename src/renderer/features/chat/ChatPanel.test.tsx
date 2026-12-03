@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { App } from '../../app/App';
+import { SessionDepsContext } from '../../hooks/useJarvis';
+import { createIpcClient } from '../../services/ipc';
+import { fakeBridge, fakeRtc } from '../../test/fakes';
+
+function setup(answers: Record<string, unknown> = {}, rtcOptions: Parameters<typeof fakeRtc>[0] = {}) {
+  const ipc = fakeBridge(answers);
+  const rtc = fakeRtc(rtcOptions);
+  const fetchImpl = vi.fn(async () => new Response('{"ok":true}'));
+  const user = userEvent.setup();
+  render(
+    <SessionDepsContext.Provider value={{ ipc: createIpcClient(ipc.bridge), createClient: rtc.factory, fetchImpl }}>
+      <App />
+    </SessionDepsContext.Provider>,
+  );
+  return { ipc, rtc, fetchImpl, user };
+}
+
+const input = () => screen.getByLabelText('Message to Jarvis');
+const log = () => screen.getByRole('log');
+
+describe('chat panel', () => {
+  it('shows the empty state and the engine status from voice-beta:status', async () => {
+    setup({ 'voice-beta:status': { ok: true, state: 'ready', error: null, running: true } });
+    expect(screen.getByText('What can I do for you?')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy());
+    expect(screen.getByText('Not connected')).toBeTruthy();
+  });
+
+  it('sends a typed message: start → connect → sendText, then streams the reply', async () => {
+    const { ipc, rtc, user } = setup();
+    await user.type(input(), 'What is 6 times 7?{Enter}');
+
+    expect(within(log()).getByText('What is 6 times 7?')).toBeTruthy();
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    const start = ipc.invoke.mock.calls.find(([channel]) => channel === 'voice-beta:start')!;
+    expect(start[1]).toMatchObject({ character: { id: 'male_jarvis', name: 'Jarvis' }, agent: { greet: false } });
+    const params = rtc.state.connectParams as { webrtcRequestParams: { endpoint: string; headers: Headers } };
+    expect(params.webrtcRequestParams.endpoint).toBe('http://127.0.0.1:7777/api/offer');
+    expect(params.webrtcRequestParams.headers.get('x-jarvis-voice-token')).toBe('tok');
+    expect(rtc.state.sent[0]).toEqual({ text: 'What is 6 times 7?', options: { run_immediately: true, audio_response: true } });
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect((input() as HTMLTextAreaElement).value).toBe('');
+
+    act(() => {
+      rtc.state.callbacks.onBotLlmStarted?.();
+      rtc.state.callbacks.onBotLlmText?.({ text: '4' } as never);
+      rtc.state.callbacks.onBotLlmText?.({ text: '2' } as never);
+    });
+    expect(within(log()).getByText('42')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    act(() => rtc.state.callbacks.onBotLlmStopped?.());
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    // The finished chat is listed in the History rail.
+    expect(within(screen.getByRole('list', { name: 'This session' })).getByText('What is 6 times 7?')).toBeTruthy();
+  });
+
+  it('shows tool activity lines and errors from the engine', async () => {
+    const { rtc, user } = setup({ 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: true, clip: false } });
+    await user.type(input(), 'Search the news{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'working', id: '7', tool: 'web_search', label: 'Searching the web' }));
+    expect(within(log()).getByText('Searching the web')).toBeTruthy();
+    expect(screen.getByText('Working')).toBeTruthy();
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'step_done', id: '7', ok: false }));
+    expect(within(log()).getByText('did not finish')).toBeTruthy();
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-error', code: 'ollama_timeout', part: 'brain', provider: 'ollama', detail: 'no answer in 60 s', fatal: false }));
+    expect(within(log()).getByRole('alert').textContent).toContain('The brain did not answer');
+    expect(within(log()).getByRole('alert').textContent).toContain('ollama · no answer in 60 s');
+  });
+
+  it('answers app tool calls at once (not wired here yet)', async () => {
+    const { rtc, user, fetchImpl } = setup();
+    await user.type(input(), 'hi{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-tool-call', id: 'c1', name: 'save_note', args: {} }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:7777/beta/tool-result');
+    expect(JSON.parse(String(init.body))).toMatchObject({ id: 'c1', ok: false });
+  });
+
+  it('Stop drops the rest of the reply and interrupts the engine', async () => {
+    const { rtc, user, fetchImpl } = setup();
+    await user.type(input(), 'Tell me a long story{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => {
+      rtc.state.callbacks.onBotLlmStarted?.();
+      rtc.state.callbacks.onBotLlmText?.({ text: 'Once upon' } as never);
+    });
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    act(() => rtc.state.callbacks.onBotLlmText?.({ text: ' a time' } as never));
+    expect(within(log()).getByText('Once upon')).toBeTruthy();
+    expect(within(log()).getByText(/stopped/)).toBeTruthy();
+    expect((fetchImpl.mock.calls as unknown as [string][]).some(([url]) => String(url).endsWith('/beta/interrupt'))).toBe(true);
+  });
+
+  it('a missing key shows a clear banner', async () => {
+    const { user } = setup({ 'voice-beta:start': { ok: false, code: 'key_missing', missing: ['gemini'] } });
+    await user.type(input(), 'hello{Enter}');
+    const banner = await screen.findByText('A key is missing: Gemini.');
+    expect(banner).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('A key is missing: Gemini.')).toBeNull();
+  });
+
+  it('a refused WebRTC offer is explained', async () => {
+    const refused = new Response(JSON.stringify({ ok: false, code: 'key_missing', missing: ['gemini'] }), { status: 409 });
+    const { user } = setup({}, { failConnect: Object.assign(new Error('WebRTC offer rejected with status 409'), { cause: refused }) });
+    await user.type(input(), 'hello{Enter}');
+    expect(await screen.findByText('A key is missing: Gemini.')).toBeTruthy();
+  });
+
+  it('follows voice-beta:state events', async () => {
+    const { ipc } = setup();
+    await waitFor(() => expect(screen.getByText('Asleep')).toBeTruthy());
+    act(() => ipc.emit('voice-beta:state', { state: 'starting', error: null }));
+    expect(screen.getByText('Waking up')).toBeTruthy();
+    act(() => ipc.emit('voice-beta:state', { state: 'error', error: { code: 'engine_exited', message: 'Engine exited' } }));
+    expect(screen.getByText('Problem')).toBeTruthy();
+  });
+
+  it('voice: asks for the mic, shows listening, and ends cleanly', async () => {
+    const { rtc, user } = setup();
+    const getUserMedia = vi.fn(async () => ({ getAudioTracks: () => [{ enabled: true, stop: vi.fn() }], getTracks: () => [{ stop: vi.fn() }] }));
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, enumerateDevices: async () => [] }, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Start voice' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'End voice' })).toBeTruthy());
+    expect(getUserMedia).toHaveBeenCalled();
+    expect(rtc.state.micEnabled).toEqual([true]);
+    expect(screen.getByText('Listening')).toBeTruthy();
+    act(() => rtc.state.callbacks.onUserTranscript?.({ text: 'hello jarvis', final: true } as never));
+    expect(within(log()).getByText('hello jarvis')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'End voice' }));
+    expect(rtc.state.micEnabled).toEqual([true, false]);
+    expect(screen.getByRole('button', { name: 'Start voice' })).toBeTruthy();
+  });
+
+  it('voice: a refused microphone is explained', async () => {
+    const { user } = setup();
+    const denied = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn().mockRejectedValue(denied) }, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Start voice' }));
+    expect(await screen.findByText('Microphone access was refused.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start voice' })).toBeTruthy();
+  });
+
+  it('Hang up ends the line through voice-beta:hangup', async () => {
+    const { ipc, rtc, user } = setup();
+    await user.type(input(), 'hi{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: /Hang up/ }));
+    expect(ipc.invoke.mock.calls.some(([channel]) => channel === 'voice-beta:hangup')).toBe(true);
+    expect(rtc.state.disconnected).toBe(1);
+    expect(screen.getByText('Not connected')).toBeTruthy();
+  });
+
+  it('settings sheet: opens, traps Escape, and switches back to classic', async () => {
+    const { ipc, user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Back to classic interface' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
+  });
+
+  it('the top bar classic button switches too, and a failure is shown', async () => {
+    const { ipc, user } = setup({ 'ui:set': { ok: false, code: 'not_saved', message: 'disk full' } });
+    await user.click(screen.getByRole('button', { name: /Classic interface/ }));
+    expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByText('Could not switch: disk full')).toBeTruthy();
+  });
+
+  it('New chat starts over and keeps the old chat in the rail', async () => {
+    const { rtc, user } = setup();
+    await user.type(input(), 'first question{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => {
+      rtc.state.callbacks.onBotLlmText?.({ text: 'first answer' } as never);
+      rtc.state.callbacks.onBotLlmStopped?.();
+    });
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.getByText('What can I do for you?')).toBeTruthy();
+    const rail = screen.getByRole('list', { name: 'This session' });
+    await user.click(within(rail).getByText('first question'));
+    expect(within(log()).getByText('first answer')).toBeTruthy();
+  });
+});

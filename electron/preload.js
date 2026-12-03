@@ -247,6 +247,8 @@ const INVOKE_CHANNELS = new Set([
     'app-config:get',
     'language:get',
     'language:set',
+    'ui:get',
+    'ui:set',
     'app-config:sync',
     'cloud-account:status',
     'phone-link:info',
@@ -2102,6 +2104,83 @@ contextBridge.exposeInMainWorld('electronAPI', {
                         }
                     } catch { /* never break the page */ }
                 }, 250);
+            }).observe(document.documentElement, { childList: true, subtree: true });
+        } catch { /* ignore */ }
+    };
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+})();
+
+// ---- Try the new interface (UI rewrite, round 1) ----------------------------------------------
+// One small card under "AI brain" in the profile menu: switches the main window to the new
+// interface built from src/renderer (dist/next) through `ui:set`. The new interface has its own
+// "Back to classic interface" button. Shown only when this build has the new interface.
+(() => {
+    const CARD_ID = 'jv-next-ui-card';
+    const call = (channel, args) => {
+        if (!INVOKE_CHANNELS.has(channel)) return Promise.resolve({ ok: false, code: 'missing' });
+        try { return ipcRenderer.invoke(channel, args).catch((err) => ({ ok: false, message: String(err?.message || err) })); } catch (err) { return Promise.resolve({ ok: false, message: String(err?.message || err) }); }
+    };
+    // Asked once per page: is the new interface in this build (main.js `ui:get`)?
+    let available = null;
+    const checkAvailable = () => {
+        if (available !== null) return Promise.resolve(available);
+        return call('ui:get').then((result) => { available = result?.ok === true && result.available === true; return available; });
+    };
+
+    function card() {
+        const box = document.createElement('div');
+        box.id = CARD_ID;
+        box.setAttribute('role', 'group');
+        box.setAttribute('aria-labelledby', 'jv-next-ui-title');
+        box.style.cssText = 'margin:10px 12px 12px;padding:11px 12px;border:1px solid rgba(56,189,248,.22);border-radius:12px;background:rgba(8,20,28,.72);font:13px/1.4 Inter,"Segoe UI",sans-serif;color:#dbeafe;white-space:normal;text-align:left';
+        for (const type of ['mousedown', 'click', 'keydown', 'keyup', 'keypress']) box.addEventListener(type, (e) => e.stopPropagation());
+        const title = document.createElement('h4');
+        title.id = 'jv-next-ui-title';
+        title.style.cssText = 'margin:0 0 2px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc';
+        title.textContent = 'New interface';
+        const hint = document.createElement('p');
+        hint.style.cssText = 'margin:0;color:rgba(219,234,254,.62);font-size:12px';
+        hint.textContent = 'A preview of the redesigned Jarvis: chat and voice. You can come back here any time.';
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.id = 'jv-next-ui-try';
+        go.textContent = 'Try the new interface';
+        go.style.cssText = 'width:100%;margin-top:10px;padding:7px 6px;border-radius:8px;border:1px solid #22d3ee;background:#22d3ee;color:#04222b;font:600 12.5px Inter,"Segoe UI",sans-serif;cursor:pointer';
+        const note = document.createElement('p');
+        note.style.cssText = 'margin:6px 0 0;font-size:12px;color:#fca5a5';
+        note.setAttribute('role', 'status');
+        note.setAttribute('aria-live', 'polite');
+        go.addEventListener('click', async () => {
+            go.disabled = true;
+            go.textContent = 'Switching…';
+            note.textContent = '';
+            const result = await call('ui:set', { ui: 'next' });
+            if (!result?.ok) {
+                go.disabled = false;
+                go.textContent = 'Try the new interface';
+                note.textContent = `Could not switch: ${result?.message || result?.code || 'unknown error'}`;
+            }
+        });
+        box.append(title, hint, go, note);
+        return box;
+    }
+    const start = () => {
+        try {
+            let queued = false;
+            new MutationObserver(() => {
+                if (queued) return;
+                queued = true;
+                setTimeout(() => {
+                    queued = false;
+                    try {
+                        const anchor = document.getElementById('jv-brain-card');
+                        if (!anchor || document.getElementById(CARD_ID)) return;
+                        checkAvailable().then((ok) => {
+                            if (ok && anchor.isConnected && !document.getElementById(CARD_ID)) anchor.after(card());
+                        });
+                    } catch { /* never break the page */ }
+                }, 300);
             }).observe(document.documentElement, { childList: true, subtree: true });
         } catch { /* ignore */ }
     };

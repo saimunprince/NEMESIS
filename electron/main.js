@@ -324,6 +324,24 @@ function baseWebPreferences(extraArgs = []) {
 function appUrl(query = '', hash = '') {
   return `${serverUrl}/index.html${query}${hash}`;
 }
+
+// ─── Which interface the main window shows ───────────────────────────────────────────────────
+// 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
+// into dist/next. Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
+// the user switches. Other windows (info panel, browser, presence) stay on the classic page.
+const UI_CHOICES = ['classic', 'next'];
+const uiFile = () => path.join(USER_DATA, 'ui.json');
+let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS_UI : null;
+function readUi() {
+  if (uiOverride) return uiOverride;
+  try { const ui = JSON.parse(fs.readFileSync(uiFile(), 'utf8')).ui; if (UI_CHOICES.includes(ui)) return ui; } catch { /* default */ }
+  return 'classic';
+}
+/** The main window's page. The new interface only when it was built; otherwise the classic one. */
+function mainPageUrl() {
+  if (readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return `${serverUrl}/next/index.html`;
+  return appUrl();
+}
 // Exact origin of the local page server (url-guard.js); a prefix test let "http://127.0.0.1:port@evil.com" through.
 function isLocalAppUrl(url) {
   return isAppUrl(url, serverUrl);
@@ -463,7 +481,7 @@ async function loadMainWindow() {
     const r = await waitForQuietMoment({ log: console });
     console.log('[Startup] Quiet start: loading now', r);
   }
-  mainWindow.loadURL(appUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
+  mainWindow.loadURL(mainPageUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
 }
 
 function revealMain() {
@@ -1051,6 +1069,24 @@ function registerMainHandlers() {
     try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
     setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* gone */ } }, 500);
     return { success: true, mode, changed: true };
+  });
+
+  // Classic or new interface (see mainPageUrl): saved, then the main window reloads with it. The
+  // voice conversation ends first; the engine itself keeps running.
+  handle('ui:get', () => ({ ok: true, ui: readUi(), available: fs.existsSync(path.join(DIST_DIR, 'next', 'index.html')) }));
+  handle('ui:set', (arg) => {
+    const ui = typeof arg === 'object' ? arg?.ui : arg;
+    if (!UI_CHOICES.includes(ui)) return { ok: false, code: 'bad_ui', message: 'ui: classic | next' };
+    if (ui === 'next' && !fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return { ok: false, code: 'not_built', message: 'The new interface is not in this build.' };
+    const changed = ui !== readUi();
+    try { fs.writeFileSync(uiFile(), JSON.stringify({ ui })); } catch (err) { return { ok: false, code: 'not_saved', message: err?.message || 'not saved' }; }
+    uiOverride = null;
+    console.log(`[Main] interface switch → ${ui}`);
+    try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
+    setTimeout(() => {
+      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(mainPageUrl()).catch((err) => console.warn('[Main] interface switch failed:', err?.message || err)); } catch { /* gone */ }
+    }, 300);
+    return { ok: true, ui, changed };
   });
 
   // Clipboard quick actions (W10), opt-in: see services/clipboard-actions.js for the rules

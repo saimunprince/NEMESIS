@@ -11,3 +11,6 @@ tools/setup-runtimes.log
 .env
 .env.*
 phone.local.json
+
+# New UI build output (pnpm ui:build; pnpm dist builds it)
+dist/next/
