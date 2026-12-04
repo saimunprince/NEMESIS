@@ -664,8 +664,16 @@ function setupSession() {
   // E-10: the same listener swaps the placeholder provider keys in x-goog-api-key and
   // Authorization: Bearer for requests whose Origin is the app page (a sandboxed Visual Hub page
   // sends "Origin: null" and keeps the placeholder, which the provider rejects).
-  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'https://generativelanguage.googleapis.com/*', 'https://openrouter.ai/*', 'http://127.0.0.1/__api/*'] }, (details, callback) => {
+  // The voice engine's token stays in main too: the page gets a placeholder from voice-beta:start
+  // and the real token is put in here, only on the engine's own port and only for the app page
+  // (engine-auth.js). The 127.0.0.1 filters cover every port, HTTP and the WebSocket handshake.
+  const engineAuth = require('./services/engine-auth');
+  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'https://generativelanguage.googleapis.com/*', 'https://openrouter.ai/*', 'http://127.0.0.1/__api/*', ...engineAuth.ENGINE_URL_FILTERS] }, (details, callback) => {
     let requestHeaders = { ...details.requestHeaders };
+    try {
+      const engine = services.voiceBeta?.engineAuth?.() || {};
+      if (engine.port) requestHeaders = engineAuth.injectEngineToken(details.url, requestHeaders, { ...engine, appOrigin: appOrigin() }).headers;
+    } catch (err) { console.error('[Main] engine token (headers) failed:', err?.message || err); }
     if (details.url.startsWith('wss:')) {
       if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
     } else if (serverUrl && details.url.startsWith(`${serverUrl}/__api/`)) {
@@ -1410,6 +1418,47 @@ app.on('second-instance', (_e, argv) => {
   revealMain();
 });
 
+/** Service status, side-effect free: printed by the smoke run and put in the diagnostics export. */
+function statusProbes() {
+  return {
+    'voice-beta': () => services.voiceBeta.getStatus(),
+    memory: () => services.memory.status(),
+    'file-memory': () => services.fileMemory.status(),
+    'visual-memory': () => services.visualMemory.status(),
+    awareness: () => services.awareness.status(),
+    facelock: () => services.faceLock.status(),
+    ptt: () => ({ mode: services.ptt.mode(), status: services.ptt.status }),
+    gesture: () => services.gesture.getState(),
+    computer: () => services.computer.getStatus(),
+    keys: () => ({ gemini: Boolean(keys.gemini()), geminiBackup: Boolean(keys.geminiBackup()), openrouter: Boolean(keys.openrouter()), anthropic: false }),
+    'key-file-fields': () => {
+      const o = keyStore.readObject(paths.getSecretKeyPath());
+      return o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? `str(${v.length})` : typeof v])) : null;
+    },
+  };
+}
+
+/** Everything the diagnostics export collects (services/diagnostics.js redacts all of it). */
+function diagnosticSources() {
+  const engine = (() => { try { return services.voiceBeta?.engineAuth?.() || {}; } catch { return {}; } })();
+  return {
+    versions: {
+      app: app.getVersion(), name: APP_NAME, packaged: app.isPackaged, ui: (() => { try { return readUi(); } catch { return null; } })(),
+      electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
+      os: `${os.type()} ${os.release()}`, platform: process.platform, arch: process.arch, locale: app.getLocale(),
+    },
+    // Plain settings files only. Never: secret_key.json, auth.json, chats, memories, contacts, notes.
+    settingsFiles: Object.fromEntries(['app-config.json', 'ui.json', 'wake_word_settings.json', 'push-to-talk.json', 'voice_assistant_mode.json', 'sub_agent_config.json', 'desktop-presence.json']
+      .map((name) => [name, settingsFile(name)])),
+    settingsLive: { 'voice-beta (config)': () => services.voiceBeta?.getConfig?.() ?? null },
+    logFiles: { app: path.join(LOG_DIR, 'axe-main.log'), engine: path.join(LOG_DIR, 'voice-beta.log'), security: path.join(LOG_DIR, 'security.log') },
+    engineHealth: () => services.voiceBeta?.health?.() ?? null,
+    probes: statusProbes(),
+    knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN, currentVertexToken],
+    home: os.homedir(),
+  };
+}
+
 app.whenReady().then(async () => {
   console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
   nativeTheme.themeSource = 'dark';
@@ -1429,6 +1478,9 @@ app.whenReady().then(async () => {
   registerMainHandlers();
   registerDesktopHandlers();
   ipcIndex.registerDomainHandlers({ getMediaDir: () => MEDIA_DIR });
+  require('./main/ipc/diagnostics-handlers').registerDiagnosticsHandlers({
+    getSources: diagnosticSources, getWindow: () => mainWindow, getDownloadsDir: () => app.getPath('downloads'),
+  });
   buildServices();
 
   await startStaticServer();
@@ -1498,20 +1550,7 @@ app.whenReady().then(async () => {
     }
     setTimeout(async () => {
       const probe = (label, fn) => { try { const v = fn(); console.log(`[Smoke] ${label}:`, JSON.stringify(v)?.slice(0, 400)); } catch (err) { console.log(`[Smoke] ${label}: ERR ${err?.message || err}`); } };
-      probe('voice-beta', () => services.voiceBeta.getStatus());
-      probe('memory', () => services.memory.status());
-      probe('file-memory', () => services.fileMemory.status());
-      probe('visual-memory', () => services.visualMemory.status());
-      probe('awareness', () => services.awareness.status());
-      probe('facelock', () => services.faceLock.status());
-      probe('ptt', () => ({ mode: services.ptt.mode(), status: services.ptt.status }));
-      probe('gesture', () => services.gesture.getState());
-      probe('computer', () => services.computer.getStatus());
-      probe('keys', () => ({ gemini: Boolean(keys.gemini()), geminiBackup: Boolean(keys.geminiBackup()), openrouter: Boolean(keys.openrouter()), anthropic: false }));
-      probe('key-file-fields', () => {
-        const o = keyStore.readObject(paths.getSecretKeyPath());
-        return o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? `str(${v.length})` : typeof v])) : null;
-      });
+      for (const [label, fn] of Object.entries(statusProbes())) probe(label, fn);
       const vb = (() => { try { return services.voiceBeta.getStatus(); } catch { return null; } })();
       console.log('[Smoke] renderer url:', mainWindow?.webContents.getURL(), '| voice-beta:', JSON.stringify(vb)?.slice(0, 300));
       try {

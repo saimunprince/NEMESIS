@@ -55,9 +55,11 @@
 //     hai → admin ka Product Insights. User ka koi matn is raaste se nahi jata.
 //
 //  Engine sirf 127.0.0.1 par sunta hai aur har request par ek token maangta
-//  hai jo har dafa naya banta hai. Renderer ko wohi token milta hai taake wo
-//  WebRTC ka offer seedha engine ko de sake (awaaz ka raasta main process se
-//  nahi guzarta).
+//  hai jo har dafa naya banta hai. Renderer ko sirf ek placeholder milta hai;
+//  asal token main process session ke onBeforeSendHeaders mein, sirf engine ke
+//  port aur app ke page ki requests par, lagata hai (engine-auth.js). Page
+//  WebRTC ka offer phir bhi seedha engine ko deta hai (awaaz ka raasta main
+//  process se nahi guzarta).
 // ═══════════════════════════════════════════════════════════════
 
 const { spawn } = require('child_process');
@@ -70,6 +72,7 @@ const voiceRuntime = require('./voice-runtime');
 const { killProcessTree } = require('./computer-runtime');
 const { pythonSpawnEnv } = require('./python-runtime');
 const webSearch = require('./web-search');
+const engineAuth = require('./engine-auth');
 const { createApprovalRequests, answerBody } = require('./approval-requests');
 const { createSupervisor } = require('./supervisor');
 
@@ -1044,6 +1047,27 @@ class VoiceBetaManager {
 
   getStatus() {
     return { ok: true, state: this.state, error: this.error, running: Boolean(this.child) };
+  }
+
+  /**
+   * Port and token of the running engine, for main's header step only (engine-auth.js).
+   * Never sent to the page. Both null while no engine is up.
+   */
+  engineAuth() {
+    if (!this.child || !this.port || !this.token) return { port: null, token: null };
+    return { port: this.port, token: this.token };
+  }
+
+  /** Engine health for the diagnostics export: state plus GET /beta/health when it is up. Never throws. */
+  async health() {
+    const base = { state: this.state, running: Boolean(this.child), error: this.error || null };
+    if (!this.child || this.state !== 'ready') return base;
+    try {
+      const res = await this._request('GET', '/beta/health');
+      return { ...base, httpStatus: res.status, health: res.data };
+    } catch (err) {
+      return { ...base, health: { error: err?.code || err?.message || String(err) } };
+    }
   }
 
   /**
@@ -2379,7 +2403,8 @@ class VoiceBetaManager {
         await this._pushMouse();
       }
       // `clip`: is baat-cheet ke kaan clip wale hain — renderer ise "tayyar" (standby) rakh sakta hai.
-      return { ok: true, url: `http://127.0.0.1:${this.port}`, token: this.token, missing, agent: agentOn, clip: starting && payload.clip === true };
+      // `token` is a placeholder (engine-auth.js): main adds the real one on the way out.
+      return { ok: true, url: `http://127.0.0.1:${this.port}`, token: engineAuth.pageToken(this.token), missing, agent: agentOn, clip: starting && payload.clip === true };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err), missing };
     }

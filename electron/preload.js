@@ -61,6 +61,7 @@ const INVOKE_CHANNELS = new Set([
     'desktop-open-application',
     'desktop-screenshot',
     'desktop-scroll',
+    'diagnostics:export',
     'download-update',
     'facelock:change-pin',
     'facelock:disable',

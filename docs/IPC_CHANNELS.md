@@ -41,7 +41,7 @@ Column meanings:
 | Channel | Why |
 |---|---|
 | `system-exec-command` | Runs a shell command. Only a deny list (`services/command-policy.js`) stands between the renderer and the shell; there is no dialog. No caller in the current bundle, but the channel is live. |
-| `voice-beta:work-task`, `voice-beta:start` | Hand a prompt to the engine brain, which has PowerShell and file tools. `start` also returns the engine's per-launch token to the page. |
+| `voice-beta:work-task`, `voice-beta:start` | Hand a prompt to the engine brain, which has PowerShell and file tools. `start` returns the engine URL and a placeholder token; main adds the real per-launch token to engine requests from the app page (`services/engine-auth.js`). |
 | `voice-beta:approve-answer` | The answer to "Ask before irreversible actions" comes from the page. A script in the page can approve (it can also read the id from the `voice-beta:approve` event). |
 | `computer:run`, `desktop-mouse-*`, `keyboard-type`, `keyboard-press`, `gesture:hud` | Mouse and keyboard control of the whole desktop. |
 | `desktop-screenshot`, `awareness:screenshot` | Full-screen capture returned to the page. |
@@ -144,7 +144,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `voice-beta:soul-stop` | invoke | main/ipc/voice-beta-handlers.js:86 | Stop a soul run | partial (run id) | UI only |
 | `voice-beta:soul-think` | invoke | main/ipc/voice-beta-handlers.js:85 | Run the soul (reflection) brain | yes (channel-checks.js VOICE_BETA: strings and image list capped; prompts clipped and memory folder pinned in the manager) | uses secrets, network, writes memory notes |
 | `voice-beta:stage-files` | invoke | main/ipc/voice-beta-handlers.js:48 | Copy chat attachments into a temp folder for the brain | yes (channel-checks.js VOICE_BETA: at most 5 files of string data; safeFileName and 50 MB cap in the manager) | writes files (userData attachments) |
-| `voice-beta:start` | invoke | main/ipc/voice-beta-handlers.js:44 | Start / reuse the engine, push config, RETURN the engine URL + per-launch token | yes (channel-checks.js VOICE_BETA: character / agent must be objects, 4 MB total, no prototype keys; prompts clipped in the manager) | STARTS A PROCESS; returns the engine token; keys sent to the engine |
+| `voice-beta:start` | invoke | main/ipc/voice-beta-handlers.js:44 | Start / reuse the engine, push config, return the engine URL + a placeholder token (the real token is added by main in `onBeforeSendHeaders`, engine port + app origin only) | yes (channel-checks.js VOICE_BETA: character / agent must be objects, 4 MB total, no prototype keys; prompts clipped in the manager) | STARTS A PROCESS; keys sent to the engine (the engine token stays in main) |
 | `voice-beta:status` | invoke | main/ipc/voice-beta-handlers.js:39 | Engine state | yes (no args) | UI only |
 | `voice-beta:tasks` | invoke | main/ipc/voice-beta-handlers.js:68 | Background tasks: list / cancel / pause / resume / steer / priority / answer | yes (action set, id regex, note <= 2000) | controls background agents |
 | `voice-beta:usage` | invoke | main/ipc/voice-beta-handlers.js:69 | Usage totals from the engine | partial (days number) | reads user data (usage) |
@@ -165,6 +165,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
+| `diagnostics:export` | invoke | main/ipc/diagnostics-handlers.js | Save a diagnostics bundle (versions, settings, last log lines, engine health, service status) to a file the user picks in a save dialog | yes (no args; the path comes from the dialog, never the page) | reads settings and logs, writes one file; every secret, email, phone number and home path is redacted (`services/diagnostics.js`) |
 | `clipboard-actions:copy` | invoke | main.js:814 | Copy the panel's answer to the clipboard | yes (string, <= 50 000 chars) | writes clipboard |
 | `clipboard-actions:get` | invoke | main.js:798 | Clipboard quick-actions setting + action list | yes (no args) | UI only |
 | `clipboard-actions:run` | invoke | main.js:806 | Summarise / translate / explain / fix clipboard text with the user's model | partial (action enum and text cap in clipboard-actions.js) | uses secrets, network (model provider), clipboard text leaves the PC |
