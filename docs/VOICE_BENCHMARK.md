@@ -1,9 +1,10 @@
 # Offline speech benchmark (roadmap 7.2) — Whisper base vs small
 
-Status: **PARTIAL.** The tooling is built and tested; the full run (61 lines x 4 audio
-variants x 2 models) was stopped when the session ended. The numbers below come from a
-**5-line pilot** (bn01, bn07, en01, mx01, nu02; clean + 15 dB noise). They are too few to
-decide on; run the full set (below) before changing the default.
+Status: **PARTIAL.** The full run (61 lines x 4 audio variants x 2 models, ~25 min) was
+started and stopped for time. The numbers below come from a **21-line subset on clean
+audio** (every third line of each category: bn01/04/07/10, en01/04/07/10, mx01/04/07/10,
+nm01/04/07, nu01/04/07, cm01/04/07), run 2026-12-04 after the hex-token fix. Run the full
+set (below) before treating the numbers as final.
 
 ## What it measures
 
@@ -19,38 +20,57 @@ decide on; run the full set (below) before changing the default.
   Latin letters: did it hear the right sounds, whatever script it wrote), language-ID
   accuracy (auto), real-time factor, per-clip latency. Output: `tools/voice-bench/results/<set>-latest.md/.json`.
 
-## Pilot results (5 lines, TTS audio — PARTIAL)
+## Subset results (21 lines, clean TTS audio — PARTIAL)
 
-| model | language | clips | EN WER | BN CER | BN roman CER | Banglish WER | Banglish roman CER | lang-ID | RTF | latency mean s |
-|---|---|---|---|---|---|---|---|---|---|---|
-| base | auto | 10 | 0.0% | 145.5% | 79.6% | 62.5% | 27.3% | 80% | 0.20 | 0.52 |
-| base | bn | 6 | - | 145.5% | 80.6% | 87.5% | 36.4% | - | 0.23 | 0.64 |
-| base | en | 6 | 0.0% | - | - | 62.5% | 27.3% | - | 0.18 | 0.51 |
-| small | auto | 10 | 0.0% | 100.0% | 59.2% | 87.5% | 34.1% | 80% | 0.78 | 2.05 |
-| small | bn | 6 | - | 100.0% | 68.4% | 100.0% | 100.0% | - | 0.76 | 2.06 |
-| small | en | 6 | 0.0% | - | - | 87.5% | 34.1% | - | 0.58 | 1.61 |
+| model | language | clips | EN WER | BN CER | BN roman CER | Banglish WER | Banglish roman CER | lang-ID | RTF | latency mean s | p90 s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base | auto | 21 | 1.5% | 126.3% | 69.4% | 82.4% | 61.2% | 81.0% | 0.49 | 1.40 | 1.95 |
+| base | bn | 11 | - | 126.3% | 70.2% | 79.4% | 34.0% | - | 0.50 | 1.60 | 2.55 |
+| base | en | 16 | 1.5% | - | - | 76.5% | 42.9% | - | 0.37 | 1.10 | 1.62 |
+| small | auto | 21 | 0.0% | 100.0% | 83.9% | 70.6% | 45.6% | 95.2% | 1.55 | 4.45 | 7.19 |
+| small | bn | 11 | - | 100.0% | 83.9% | 94.1% | 85.0% | - | 1.64 | 5.23 | 7.18 |
+| small | en | 16 | 0.0% | - | - | 70.6% | 45.6% | - | 0.97 | 2.87 | 4.16 |
 
-(Error rates can pass 100% when Whisper invents extra words, e.g. base repeating "very".)
+By category (Language = Auto): English 0% WER on both; commands 19.0% (base) vs 14.3%
+(small) WER; names/terms 27.8% both; numbers 35.3% both (base roman CER 19% vs small 45%).
+Model load: base ~3.5 s, small ~7.5 s. (Error rates can pass 100% when Whisper invents
+words, e.g. base repeating "very" on bn01.) Speeds are slower than the pilot (RTF 0.49 vs
+0.20 for base) because other work was running on the PC; the base/small ratio (~3x) holds.
 
-What the pilot shows:
-- **English:** both perfect on clean TTS English; base is ~4x faster (0.5 s vs 2 s per line).
-- **Bangla:** neither writes Bengali script (0% of letters). Base writes Urdu/Latin, small
-  writes Devanagari — but the *sounds* are often right ("दा कोरे लाइता" for "দয়া করে লাইটটা").
-  On roman CER small is better (59% vs 80%) but both are far from usable.
-- **Banglish:** base did as well or better; small with Language = Bangla returned empty text.
-- **Speed:** small is ~4x slower (RTF ~0.8 on this AMD 16-core PC at 4 threads).
+What it shows:
+- **English:** both near perfect (base 1 error: "8" for "eight"); base ~3x faster.
+- **Bangla:** neither writes Bengali script (0%). Base writes Urdu/Latin, small writes
+  Devanagari, Telugu, or loops of Tibetan "ༀ" (a hallucination). Roman CER 70% (base) vs
+  84% (small): neither is usable.
+- **Banglish:** best is base with Language = Bangla (34% roman CER). Small with Language =
+  Bangla breaks down (85%, Tibetan loops). With Language = Auto/English small is a bit
+  better than base (46% vs 43-61%) but 3x slower.
+- **Language ID (auto):** small 95% vs base 81%.
 
-Provisional recommendation (to confirm on the full set and on a real voice):
-**English and Banglish: Base** (same or better accuracy, 4x faster). **Bangla: Small hears
-more, but neither is usable offline for Bengali script** — keep the cloud ears for Bangla.
+### Recommendation (provisional, per language)
 
-## Finding: the app loses Bengali letters (engine bug, not fixed here)
+| language | pick | why |
+|---|---|---|
+| English | **Base** | same accuracy, ~3x faster, half the load time and memory |
+| Banglish | **Base**, Language = Bangla or Auto | small is not better enough to pay 3x latency; small + forced Bangla fails |
+| Bangla (Bengali script) | **Neither — keep the cloud ears** | no Bengali script from either; sounds only partly right |
 
-Whisper's tokens are byte pieces; one Bengali letter (3 UTF-8 bytes) is often split across
-two tokens. sherpa-onnx 1.13.8 turns each token into text alone, so `result.text` drops the
-split letters. The bench works around it (`benchlib.hex_tokens_file`: a tokens file whose
-tokens read as hex, joined to bytes before decoding) and records the app's text too
-(`BN CER app` column / `hyp_app`). The same fix can go into `offline_voice.py` (lead's call).
+Keep **Base as the default**; Small is not worth its latency on this data. Confirm on a
+real voice (`--set mine`) — TTS audio may flatter or punish either model.
+
+## The hex-token fix (done in the engine)
+
+Whisper's tokens are byte pieces; one non-Latin letter (3 UTF-8 bytes) is often split across
+two tokens. sherpa-onnx 1.13.8 turns each token into text alone, so `result.text` dropped
+the split letters. Fixed in `jarvis_voice/whisper_tokens.py` (shared with the bench):
+Whisper is loaded with a hex copy of its tokens file (cached in the temp folder, remade when
+the source changes) and the tokens' bytes are joined before decoding. English is unchanged.
+
+Effect on this subset: 16 of 96 results changed, all non-Latin output (small's Devanagari /
+Telugu / Tibetan, one base Japanese line). Before the fix, e.g. "आजके आबहाँ" came out as
+"के हा" and several lines came out empty. **Bangla scores did not change** (BN CER and the
+old-decode BN CER are equal) because neither model wrote Bengali script on this audio; the
+fix matters as soon as a model or voice does produce Bengali script.
 
 ## Caveats
 
@@ -58,6 +78,7 @@ tokens read as hex, joined to bytes before decoding) and records the app's text 
   The Mimic3 Bangla voice is low quality and may sound Hindi-like to Whisper. Treat results
   as a lower bound and a relative base-vs-small comparison only.
 - Whisper decoding is not fully deterministic across runs (seen in probes).
+- The subset is 21 lines on clean audio only: slow/fast/noise variants were not run.
 - Roman CER uses a rough rule-based transliteration; it is approximate on purpose.
 
 ## How to run

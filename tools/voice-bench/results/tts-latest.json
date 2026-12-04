@@ -1,0 +1,3041 @@
+{
+ "set": "tts",
+ "when": "2026-12-04T15:32:23",
+ "threads": 4,
+ "machine": "Windows AMD64 AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+ "models": [
+  "base",
+  "small"
+ ],
+ "variants": [
+  "clean"
+ ],
+ "load_secs": {
+  "base/auto": 3.79,
+  "base/bn": 3.66,
+  "base/en": 3.29,
+  "small/auto": 7.26,
+  "small/bn": 7.65,
+  "small/en": 7.83
+ },
+ "rows": [
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "bn01",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আজকে আবহাওয়া কেমন থাকবে?",
+   "hyp": "Today we will make a very very very very very very very very very",
+   "hyp_app": "Today we will make a very very very very very very very very very",
+   "detected": "bn",
+   "audio_secs": 2.355,
+   "decode_secs": 1.9456,
+   "app_cer": [
+    52,
+    21
+   ],
+   "wer": [
+    14,
+    4
+   ],
+   "cer": [
+    52,
+    21
+   ],
+   "roman_cer": [
+    42,
+    23
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "bn04",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আমাকে একটা ভালো গান শোনাও।",
+   "hyp": "اما کی ایک تب حلوگ دان ش",
+   "hyp_app": "اما کی ایک تب حلوگ دان ش",
+   "detected": "bn",
+   "audio_secs": 2.482,
+   "decode_secs": 1.5523,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    7,
+    5
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    11,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "bn07",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "দয়া করে লাইটটা বন্ধ করে দাও।",
+   "hyp": "d'o a core l'aica bondo core d'o",
+   "hyp_app": "d'o a core l'aica bondo core d'o",
+   "detected": "la",
+   "audio_secs": 2.585,
+   "decode_secs": 1.1378,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    10,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    8,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": false
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "bn10",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "এই কাজটা শেষ হলে আমাকে জানাবে।",
+   "hyp": "1/4th shishwalehama ki janan.",
+   "hyp_app": "1/4th shishwalehama ki janan.",
+   "detected": "bn",
+   "audio_secs": 2.881,
+   "decode_secs": 1.4249,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    13,
+    25
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "en01",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is the weather like today?",
+   "hyp": "What is the weather like today?",
+   "hyp_app": "What is the weather like today?",
+   "detected": "en",
+   "audio_secs": 2.183,
+   "decode_secs": 1.7264,
+   "app_cer": [
+    0,
+    25
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    25
+   ],
+   "roman_cer": [
+    0,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "en04",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Tell me a short story about a brave cat.",
+   "hyp": "Tell me a short story about a brave cat.",
+   "hyp_app": "Tell me a short story about a brave cat.",
+   "detected": "en",
+   "audio_secs": 2.729,
+   "decode_secs": 1.4704,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    9
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    29
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "en07",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What should I cook for dinner tonight?",
+   "hyp": "What should I cook for dinner tonight?",
+   "hyp_app": "What should I cook for dinner tonight?",
+   "detected": "en",
+   "audio_secs": 2.288,
+   "decode_secs": 0.9336,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "en10",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Explain how solar panels make electricity.",
+   "hyp": "Explain how solar panels make electricity.",
+   "hyp_app": "Explain how solar panels make electricity.",
+   "detected": "en",
+   "audio_secs": 3.379,
+   "decode_secs": 0.9416,
+   "app_cer": [
+    0,
+    36
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    36
+   ],
+   "roman_cer": [
+    0,
+    35
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "Jarvis, Agki, Weather, Gem",
+   "hyp_app": "Jarvis, Agki, Weather, Gem",
+   "detected": "en",
+   "audio_secs": 3.245,
+   "decode_secs": 1.3715,
+   "app_cer": [
+    8,
+    21
+   ],
+   "wer": [
+    2,
+    4
+   ],
+   "cer": [
+    8,
+    21
+   ],
+   "roman_cer": [
+    6,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "あまり、フォームで、バタリー、コトハチ。",
+   "hyp_app": "あまり、フームで、バタリー、コトハチ。",
+   "detected": "ja",
+   "audio_secs": 3.972,
+   "decode_secs": 2.3264,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    22,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": false
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "ラプトップ タイヤック スロー 超チェ",
+   "hyp_app": "ラプトップ タイヤック スロー 超チェ",
+   "detected": "ja",
+   "audio_secs": 3.715,
+   "decode_secs": 1.8628,
+   "app_cer": [
+    20,
+    20
+   ],
+   "wer": [
+    5,
+    5
+   ],
+   "cer": [
+    20,
+    20
+   ],
+   "roman_cer": [
+    23,
+    23
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": false
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "あら、キャランダル。キキアチアチ。",
+   "hyp_app": "あら、キャランダル。キキアチアチ。",
+   "detected": "ja",
+   "audio_secs": 3.034,
+   "decode_secs": 1.1302,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    7,
+    7
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    25,
+    25
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": false
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nm01",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Open Visual Studio Code.",
+   "hyp": "Open Visual Studio Code.",
+   "hyp_app": "Open Visual Studio Code.",
+   "detected": "en",
+   "audio_secs": 2.381,
+   "decode_secs": 0.9081,
+   "app_cer": [
+    0,
+    20
+   ],
+   "wer": [
+    0,
+    4
+   ],
+   "cer": [
+    0,
+    20
+   ],
+   "roman_cer": [
+    0,
+    20
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nm04",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Restart the Docker container for the database.",
+   "hyp": "Restart the Docker container for the database.",
+   "hyp_app": "Restart the Docker container for the database.",
+   "detected": "en",
+   "audio_secs": 2.915,
+   "decode_secs": 1.7801,
+   "app_cer": [
+    0,
+    39
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    39
+   ],
+   "roman_cer": [
+    0,
+    37
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "Fatemoth, Gmail, reply, fatau",
+   "hyp_app": "Fatemoth, Gmail, reply, fatau",
+   "detected": "en",
+   "audio_secs": 4.505,
+   "decode_secs": 1.339,
+   "app_cer": [
+    13,
+    28
+   ],
+   "wer": [
+    5,
+    7
+   ],
+   "cer": [
+    13,
+    28
+   ],
+   "roman_cer": [
+    11,
+    29
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nu01",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Set a timer for 10 minutes.",
+   "hyp": "Set a timer for 10 minutes.",
+   "hyp_app": "Set a timer for 10 minutes.",
+   "detected": "en",
+   "audio_secs": 2.091,
+   "decode_secs": 1.0491,
+   "app_cer": [
+    0,
+    21
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    21
+   ],
+   "roman_cer": [
+    0,
+    21
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nu04",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is 25 times 4?",
+   "hyp": "What is 25 times 4?",
+   "hyp_app": "What is 25 times 4?",
+   "detected": "en",
+   "audio_secs": 2.146,
+   "decode_secs": 0.7333,
+   "app_cer": [
+    0,
+    14
+   ],
+   "wer": [
+    0,
+    5
+   ],
+   "cer": [
+    0,
+    14
+   ],
+   "roman_cer": [
+    0,
+    13
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "nu07",
+   "category": "numbers",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "সাড়ে সাতটায় আমাকে মনে করিয়ে দিও।",
+   "hyp": "شاہے شاہتا ہے اما کے مونے",
+   "hyp_app": "شاہے شاہتا ہے اما کے مونے",
+   "detected": "bn",
+   "audio_secs": 2.683,
+   "decode_secs": 1.4606,
+   "app_cer": [
+    29,
+    29
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    29,
+    29
+   ],
+   "roman_cer": [
+    12,
+    28
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "cm01",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Remind me to call my mother at eight.",
+   "hyp": "Remind me to call my mother at 8.",
+   "hyp_app": "Remind me to call my mother at 8.",
+   "detected": "en",
+   "audio_secs": 2.485,
+   "decode_secs": 0.9388,
+   "app_cer": [
+    5,
+    29
+   ],
+   "wer": [
+    1,
+    8
+   ],
+   "cer": [
+    5,
+    29
+   ],
+   "roman_cer": [
+    4,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "cm04",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Add milk and eggs to my shopping list.",
+   "hyp": "Add milk and eggs to my shopping list.",
+   "hyp_app": "Add milk and eggs to my shopping list.",
+   "detected": "en",
+   "audio_secs": 2.787,
+   "decode_secs": 1.1444,
+   "app_cer": [
+    0,
+    30
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    30
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "auto",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "Spotify. Dehama. Playlist. Jalao.",
+   "hyp_app": "Spotify. Dehama. Playlist. Jalao.",
+   "detected": "en",
+   "audio_secs": 3.611,
+   "decode_secs": 2.1855,
+   "app_cer": [
+    11,
+    26
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    26
+   ],
+   "roman_cer": [
+    3,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "bn01",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আজকে আবহাওয়া কেমন থাকবে?",
+   "hyp": "Today we will make a very very very very very very very very very",
+   "hyp_app": "Today we will make a very very very very very very very very very",
+   "detected": "bn",
+   "audio_secs": 2.355,
+   "decode_secs": 1.2074,
+   "app_cer": [
+    52,
+    21
+   ],
+   "wer": [
+    14,
+    4
+   ],
+   "cer": [
+    52,
+    21
+   ],
+   "roman_cer": [
+    42,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "bn04",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আমাকে একটা ভালো গান শোনাও।",
+   "hyp": "اما کی ایک تب حلوگ دان ش",
+   "hyp_app": "اما کی ایک تب حلوگ دان ش",
+   "detected": "bn",
+   "audio_secs": 2.482,
+   "decode_secs": 1.1645,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    7,
+    5
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    11,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "bn07",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "দয়া করে লাইটটা বন্ধ করে দাও।",
+   "hyp": "دا کوری لائتا بند کوری د",
+   "hyp_app": "دا کوری لائتا بند کوری د",
+   "detected": "bn",
+   "audio_secs": 2.585,
+   "decode_secs": 1.5169,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    9,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "bn10",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "এই কাজটা শেষ হলে আমাকে জানাবে।",
+   "hyp": "1/4th shishwalehama ki janan.",
+   "hyp_app": "1/4th shishwalehama ki janan.",
+   "detected": "bn",
+   "audio_secs": 2.881,
+   "decode_secs": 1.7884,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    13,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "Jorviz, adjk, withr, kem",
+   "hyp_app": "Jorviz, adjk, withr, kem",
+   "detected": "bn",
+   "audio_secs": 3.245,
+   "decode_secs": 1.2248,
+   "app_cer": [
+    13,
+    21
+   ],
+   "wer": [
+    4,
+    4
+   ],
+   "cer": [
+    13,
+    21
+   ],
+   "roman_cer": [
+    10,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "Ama, phone, battery, kotohachi",
+   "hyp_app": "Ama, phone, battery, kotohachi",
+   "detected": "bn",
+   "audio_secs": 3.972,
+   "decode_secs": 1.2054,
+   "app_cer": [
+    15,
+    23
+   ],
+   "wer": [
+    4,
+    6
+   ],
+   "cer": [
+    15,
+    23
+   ],
+   "roman_cer": [
+    5,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "Laptop, Tayatku, Slow, Cholce",
+   "hyp_app": "Laptop, Tayatku, Slow, Cholce",
+   "detected": "bn",
+   "audio_secs": 3.715,
+   "decode_secs": 1.2467,
+   "app_cer": [
+    13,
+    20
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    13,
+    20
+   ],
+   "roman_cer": [
+    5,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "cologne, kiki acha acha",
+   "hyp_app": "cologne, kiki acha acha",
+   "detected": "bn",
+   "audio_secs": 3.034,
+   "decode_secs": 2.8588,
+   "app_cer": [
+    22,
+    24
+   ],
+   "wer": [
+    7,
+    7
+   ],
+   "cer": [
+    22,
+    24
+   ],
+   "roman_cer": [
+    15,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "Fatemoth G-Mail Reply Fatal",
+   "hyp_app": "Fatemoth G-Mail Reply Fatal",
+   "detected": "bn",
+   "audio_secs": 4.505,
+   "decode_secs": 1.1936,
+   "app_cer": [
+    13,
+    28
+   ],
+   "wer": [
+    6,
+    7
+   ],
+   "cer": [
+    13,
+    28
+   ],
+   "roman_cer": [
+    11,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "nu07",
+   "category": "numbers",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "সাড়ে সাতটায় আমাকে মনে করিয়ে দিও।",
+   "hyp": "شاہے شاہتا ہے اما کے مونے",
+   "hyp_app": "شاہے شاہتا ہے اما کے مونے",
+   "detected": "bn",
+   "audio_secs": 2.683,
+   "decode_secs": 1.5972,
+   "app_cer": [
+    29,
+    29
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    29,
+    29
+   ],
+   "roman_cer": [
+    12,
+    28
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "bn",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "Spotify, Teleama, Playlist, Jalao",
+   "hyp_app": "Spotify, Teleama, Playlist, Jalao",
+   "detected": "bn",
+   "audio_secs": 3.611,
+   "decode_secs": 2.55,
+   "app_cer": [
+    12,
+    26
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    12,
+    26
+   ],
+   "roman_cer": [
+    4,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "en01",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is the weather like today?",
+   "hyp": "What is the weather like today?",
+   "hyp_app": "What is the weather like today?",
+   "detected": "en",
+   "audio_secs": 2.183,
+   "decode_secs": 0.964,
+   "app_cer": [
+    0,
+    25
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    25
+   ],
+   "roman_cer": [
+    0,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "en04",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Tell me a short story about a brave cat.",
+   "hyp": "Tell me a short story about a brave cat.",
+   "hyp_app": "Tell me a short story about a brave cat.",
+   "detected": "en",
+   "audio_secs": 2.729,
+   "decode_secs": 1.4402,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    9
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "en07",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What should I cook for dinner tonight?",
+   "hyp": "What should I cook for dinner tonight?",
+   "hyp_app": "What should I cook for dinner tonight?",
+   "detected": "en",
+   "audio_secs": 2.288,
+   "decode_secs": 0.9736,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "en10",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Explain how solar panels make electricity.",
+   "hyp": "Explain how solar panels make electricity.",
+   "hyp_app": "Explain how solar panels make electricity.",
+   "detected": "en",
+   "audio_secs": 3.379,
+   "decode_secs": 1.1421,
+   "app_cer": [
+    0,
+    36
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    36
+   ],
+   "roman_cer": [
+    0,
+    35
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "Jarvis, Agki, Weather, Gem",
+   "hyp_app": "Jarvis, Agki, Weather, Gem",
+   "detected": "en",
+   "audio_secs": 3.245,
+   "decode_secs": 1.0239,
+   "app_cer": [
+    8,
+    21
+   ],
+   "wer": [
+    2,
+    4
+   ],
+   "cer": [
+    8,
+    21
+   ],
+   "roman_cer": [
+    6,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "A-ma-fum-te-bettery kotohachi",
+   "hyp_app": "A-ma-fum-te-bettery kotohachi",
+   "detected": "en",
+   "audio_secs": 3.972,
+   "decode_secs": 1.4805,
+   "app_cer": [
+    20,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    20,
+    23
+   ],
+   "roman_cer": [
+    9,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "laptop",
+   "hyp_app": "laptop",
+   "detected": "en",
+   "audio_secs": 3.715,
+   "decode_secs": 0.7474,
+   "app_cer": [
+    14,
+    20
+   ],
+   "wer": [
+    4,
+    5
+   ],
+   "cer": [
+    14,
+    20
+   ],
+   "roman_cer": [
+    17,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "Hello, Calendar.",
+   "hyp_app": "Hello, Calendar.",
+   "detected": "en",
+   "audio_secs": 3.034,
+   "decode_secs": 0.8103,
+   "app_cer": [
+    17,
+    24
+   ],
+   "wer": [
+    6,
+    7
+   ],
+   "cer": [
+    17,
+    24
+   ],
+   "roman_cer": [
+    17,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "nm01",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Open Visual Studio Code.",
+   "hyp": "Open Visual Studio Code.",
+   "hyp_app": "Open Visual Studio Code.",
+   "detected": "en",
+   "audio_secs": 2.381,
+   "decode_secs": 0.6326,
+   "app_cer": [
+    0,
+    20
+   ],
+   "wer": [
+    0,
+    4
+   ],
+   "cer": [
+    0,
+    20
+   ],
+   "roman_cer": [
+    0,
+    20
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "nm04",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Restart the Docker container for the database.",
+   "hyp": "Restart the Docker container for the database.",
+   "hyp_app": "Restart the Docker container for the database.",
+   "detected": "en",
+   "audio_secs": 2.915,
+   "decode_secs": 1.053,
+   "app_cer": [
+    0,
+    39
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    39
+   ],
+   "roman_cer": [
+    0,
+    37
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "Fatemoth, Gmail, reply, fatau",
+   "hyp_app": "Fatemoth, Gmail, reply, fatau",
+   "detected": "en",
+   "audio_secs": 4.505,
+   "decode_secs": 1.3771,
+   "app_cer": [
+    13,
+    28
+   ],
+   "wer": [
+    5,
+    7
+   ],
+   "cer": [
+    13,
+    28
+   ],
+   "roman_cer": [
+    11,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "nu01",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Set a timer for 10 minutes.",
+   "hyp": "Set a timer for 10 minutes.",
+   "hyp_app": "Set a timer for 10 minutes.",
+   "detected": "en",
+   "audio_secs": 2.091,
+   "decode_secs": 0.906,
+   "app_cer": [
+    0,
+    21
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    21
+   ],
+   "roman_cer": [
+    0,
+    21
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "nu04",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is 25 times 4?",
+   "hyp": "What is 25 times 4?",
+   "hyp_app": "What is 25 times 4?",
+   "detected": "en",
+   "audio_secs": 2.146,
+   "decode_secs": 0.4896,
+   "app_cer": [
+    0,
+    14
+   ],
+   "wer": [
+    0,
+    5
+   ],
+   "cer": [
+    0,
+    14
+   ],
+   "roman_cer": [
+    0,
+    13
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "cm01",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Remind me to call my mother at eight.",
+   "hyp": "Remind me to call my mother at 8.",
+   "hyp_app": "Remind me to call my mother at 8.",
+   "detected": "en",
+   "audio_secs": 2.485,
+   "decode_secs": 1.2697,
+   "app_cer": [
+    5,
+    29
+   ],
+   "wer": [
+    1,
+    8
+   ],
+   "cer": [
+    5,
+    29
+   ],
+   "roman_cer": [
+    4,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "cm04",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Add milk and eggs to my shopping list.",
+   "hyp": "Add milk and eggs to my shopping list.",
+   "hyp_app": "Add milk and eggs to my shopping list.",
+   "detected": "en",
+   "audio_secs": 2.787,
+   "decode_secs": 1.6228,
+   "app_cer": [
+    0,
+    30
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    30
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "base",
+   "mode": "en",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "Spotify. Dehama. Playlist. Jalao.",
+   "hyp_app": "Spotify. Dehama. Playlist. Jalao.",
+   "detected": "en",
+   "audio_secs": 3.611,
+   "decode_secs": 1.6981,
+   "app_cer": [
+    11,
+    26
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    26
+   ],
+   "roman_cer": [
+    3,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "bn01",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আজকে আবহাওয়া কেমন থাকবে?",
+   "hyp": "आजके आबहाँ",
+   "hyp_app": "के हा",
+   "detected": "hi",
+   "audio_secs": 2.355,
+   "decode_secs": 4.5758,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    4,
+    4
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    14,
+    23
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": false
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "bn04",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আমাকে একটা ভালো গান শোনাও।",
+   "hyp": "వార్లు",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.482,
+   "decode_secs": 4.077,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    5,
+    5
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    22,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "bn07",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "দয়া করে লাইটটা বন্ধ করে দাও।",
+   "hyp": "दा कोरे लाइता �",
+   "hyp_app": "ा कोरे ाता",
+   "detected": "bn",
+   "audio_secs": 2.585,
+   "decode_secs": 5.3941,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    15,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "bn10",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "এই কাজটা শেষ হলে আমাকে জানাবে।",
+   "hyp": "ༀༀༀༀༀ�",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.881,
+   "decode_secs": 5.8604,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    25,
+    25
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "en01",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is the weather like today?",
+   "hyp": "What is the weather like today?",
+   "hyp_app": "What is the weather like today?",
+   "detected": "en",
+   "audio_secs": 2.183,
+   "decode_secs": 4.8508,
+   "app_cer": [
+    0,
+    25
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    25
+   ],
+   "roman_cer": [
+    0,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "en04",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Tell me a short story about a brave cat.",
+   "hyp": "Tell me a short story about a brave cat.",
+   "hyp_app": "Tell me a short story about a brave cat.",
+   "detected": "en",
+   "audio_secs": 2.729,
+   "decode_secs": 8.0774,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    9
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    29
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "en07",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What should I cook for dinner tonight?",
+   "hyp": "What should I cook for dinner tonight?",
+   "hyp_app": "What should I cook for dinner tonight?",
+   "detected": "en",
+   "audio_secs": 2.288,
+   "decode_secs": 3.7555,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "en10",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Explain how solar panels make electricity.",
+   "hyp": "Explain how solar panels make electricity.",
+   "hyp_app": "Explain how solar panels make electricity.",
+   "detected": "en",
+   "audio_secs": 3.379,
+   "decode_secs": 3.0062,
+   "app_cer": [
+    0,
+    36
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    36
+   ],
+   "roman_cer": [
+    0,
+    35
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "Jarvis, Ajki, Wither, Temm,",
+   "hyp_app": "Jarvis, Ajki, Wither, Temm,",
+   "detected": "en",
+   "audio_secs": 3.245,
+   "decode_secs": 4.0779,
+   "app_cer": [
+    10,
+    21
+   ],
+   "wer": [
+    3,
+    4
+   ],
+   "cer": [
+    10,
+    21
+   ],
+   "roman_cer": [
+    7,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "Phone Battery",
+   "hyp_app": "Phone Battery",
+   "detected": "en",
+   "audio_secs": 3.972,
+   "decode_secs": 1.8372,
+   "app_cer": [
+    11,
+    23
+   ],
+   "wer": [
+    4,
+    6
+   ],
+   "cer": [
+    11,
+    23
+   ],
+   "roman_cer": [
+    12,
+    22
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "Laptop, Diac, Slow, Dolce",
+   "hyp_app": "Laptop, Diac, Slow, Dolce",
+   "detected": "en",
+   "audio_secs": 3.715,
+   "decode_secs": 3.5851,
+   "app_cer": [
+    11,
+    20
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    20
+   ],
+   "roman_cer": [
+    9,
+    23
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "Calendar",
+   "hyp_app": "Calendar",
+   "detected": "en",
+   "audio_secs": 3.034,
+   "decode_secs": 1.8045,
+   "app_cer": [
+    16,
+    24
+   ],
+   "wer": [
+    6,
+    7
+   ],
+   "cer": [
+    16,
+    24
+   ],
+   "roman_cer": [
+    17,
+    25
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nm01",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Open Visual Studio Code.",
+   "hyp": "Open Visual Studio Code",
+   "hyp_app": "Open Visual Studio Code",
+   "detected": "en",
+   "audio_secs": 2.381,
+   "decode_secs": 2.0797,
+   "app_cer": [
+    0,
+    20
+   ],
+   "wer": [
+    0,
+    4
+   ],
+   "cer": [
+    0,
+    20
+   ],
+   "roman_cer": [
+    0,
+    20
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nm04",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Restart the Docker container for the database.",
+   "hyp": "Restart the Docker container for the database.",
+   "hyp_app": "Restart the Docker container for the database.",
+   "detected": "en",
+   "audio_secs": 2.915,
+   "decode_secs": 3.4873,
+   "app_cer": [
+    0,
+    39
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    39
+   ],
+   "roman_cer": [
+    0,
+    37
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "Theta, Gmail, Reply, Butthole.",
+   "hyp_app": "Theta, Gmail, Reply, Butthole.",
+   "detected": "en",
+   "audio_secs": 4.505,
+   "decode_secs": 5.3978,
+   "app_cer": [
+    19,
+    28
+   ],
+   "wer": [
+    5,
+    7
+   ],
+   "cer": [
+    19,
+    28
+   ],
+   "roman_cer": [
+    16,
+    29
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nu01",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Set a timer for 10 minutes.",
+   "hyp": "Set a timer for 10 minutes.",
+   "hyp_app": "Set a timer for 10 minutes.",
+   "detected": "en",
+   "audio_secs": 2.091,
+   "decode_secs": 7.1947,
+   "app_cer": [
+    0,
+    21
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    21
+   ],
+   "roman_cer": [
+    0,
+    21
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nu04",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is 25 times 4?",
+   "hyp": "What is 25 times 4?",
+   "hyp_app": "What is 25 times 4?",
+   "detected": "en",
+   "audio_secs": 2.146,
+   "decode_secs": 4.5593,
+   "app_cer": [
+    0,
+    14
+   ],
+   "wer": [
+    0,
+    5
+   ],
+   "cer": [
+    0,
+    14
+   ],
+   "roman_cer": [
+    0,
+    13
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "nu07",
+   "category": "numbers",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "সাড়ে সাতটায় আমাকে মনে করিয়ে দিও।",
+   "hyp": "ༀༀༀༀༀ",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.683,
+   "decode_secs": 8.9333,
+   "app_cer": [
+    29,
+    29
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    29,
+    29
+   ],
+   "roman_cer": [
+    28,
+    28
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "cm01",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Remind me to call my mother at eight.",
+   "hyp": "Remind me to call my mother at eight.",
+   "hyp_app": "Remind me to call my mother at eight.",
+   "detected": "en",
+   "audio_secs": 2.485,
+   "decode_secs": 3.2327,
+   "app_cer": [
+    0,
+    29
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    29
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "cm04",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Add milk and eggs to my shopping list.",
+   "hyp": "Add milk and eggs to my shopping list.",
+   "hyp_app": "Add milk and eggs to my shopping list.",
+   "detected": "en",
+   "audio_secs": 2.787,
+   "decode_secs": 3.6949,
+   "app_cer": [
+    0,
+    30
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    30
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "auto",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "Spotify, Dama, Playlist, Jalow",
+   "hyp_app": "Spotify, Dama, Playlist, Jalow",
+   "detected": "en",
+   "audio_secs": 3.611,
+   "decode_secs": 3.9578,
+   "app_cer": [
+    11,
+    26
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    26
+   ],
+   "roman_cer": [
+    6,
+    26
+   ],
+   "bengali_share": 0.0,
+   "lang_ok": true
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "bn01",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আজকে আবহাওয়া কেমন থাকবে?",
+   "hyp": "आजके आबहाँ",
+   "hyp_app": "के हा",
+   "detected": "bn",
+   "audio_secs": 2.355,
+   "decode_secs": 3.3169,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    4,
+    4
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    14,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "bn04",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "আমাকে একটা ভালো গান শোনাও।",
+   "hyp": "వార్లు",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.482,
+   "decode_secs": 4.282,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    5,
+    5
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    22,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "bn07",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "দয়া করে লাইটটা বন্ধ করে দাও।",
+   "hyp": "दा कोरे लाइता �",
+   "hyp_app": "ा कोरे ाता",
+   "detected": "bn",
+   "audio_secs": 2.585,
+   "decode_secs": 3.8791,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    15,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "bn10",
+   "category": "bangla",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "এই কাজটা শেষ হলে আমাকে জানাবে।",
+   "hyp": "ༀༀༀༀༀ�",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.881,
+   "decode_secs": 5.1659,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    25,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "ༀༀༀༀༀༀ",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 3.245,
+   "decode_secs": 5.4079,
+   "app_cer": [
+    21,
+    21
+   ],
+   "wer": [
+    4,
+    4
+   ],
+   "cer": [
+    21,
+    21
+   ],
+   "roman_cer": [
+    22,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "ༀༀ ༀༀ ༀༀ �",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 3.972,
+   "decode_secs": 7.1845,
+   "app_cer": [
+    23,
+    23
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    23,
+    23
+   ],
+   "roman_cer": [
+    22,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "Laptop, Dayakku, Slow, Chouche",
+   "hyp_app": "Laptop, Dayakku, Slow, Chouche",
+   "detected": "bn",
+   "audio_secs": 3.715,
+   "decode_secs": 4.328,
+   "app_cer": [
+    14,
+    20
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    14,
+    20
+   ],
+   "roman_cer": [
+    7,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "༼ ༼ ༼ ༼ �",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 3.034,
+   "decode_secs": 5.7812,
+   "app_cer": [
+    24,
+    24
+   ],
+   "wer": [
+    7,
+    7
+   ],
+   "cer": [
+    24,
+    24
+   ],
+   "roman_cer": [
+    25,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "अखा अखा अखा अखा अखा अ",
+   "hyp_app": "ा ा ा ा ा",
+   "detected": "bn",
+   "audio_secs": 4.505,
+   "decode_secs": 8.663,
+   "app_cer": [
+    28,
+    28
+   ],
+   "wer": [
+    7,
+    7
+   ],
+   "cer": [
+    28,
+    28
+   ],
+   "roman_cer": [
+    23,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "nu07",
+   "category": "numbers",
+   "lang": "bn",
+   "variant": "clean",
+   "ref": "সাড়ে সাতটায় আমাকে মনে করিয়ে দিও।",
+   "hyp": "ༀༀༀༀༀ",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 2.683,
+   "decode_secs": 3.5989,
+   "app_cer": [
+    29,
+    29
+   ],
+   "wer": [
+    6,
+    6
+   ],
+   "cer": [
+    29,
+    29
+   ],
+   "roman_cer": [
+    28,
+    28
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "bn",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "ༀༀༀༀༀༀ�",
+   "hyp_app": "",
+   "detected": "bn",
+   "audio_secs": 3.611,
+   "decode_secs": 5.92,
+   "app_cer": [
+    26,
+    26
+   ],
+   "wer": [
+    5,
+    5
+   ],
+   "cer": [
+    26,
+    26
+   ],
+   "roman_cer": [
+    26,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "en01",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is the weather like today?",
+   "hyp": "What is the weather like today?",
+   "hyp_app": "What is the weather like today?",
+   "detected": "en",
+   "audio_secs": 2.183,
+   "decode_secs": 1.8581,
+   "app_cer": [
+    0,
+    25
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    25
+   ],
+   "roman_cer": [
+    0,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "en04",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Tell me a short story about a brave cat.",
+   "hyp": "Tell me a short story about a brave cat.",
+   "hyp_app": "Tell me a short story about a brave cat.",
+   "detected": "en",
+   "audio_secs": 2.729,
+   "decode_secs": 3.0137,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    9
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "en07",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What should I cook for dinner tonight?",
+   "hyp": "What should I cook for dinner tonight?",
+   "hyp_app": "What should I cook for dinner tonight?",
+   "detected": "en",
+   "audio_secs": 2.288,
+   "decode_secs": 3.0378,
+   "app_cer": [
+    0,
+    31
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    31
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "en10",
+   "category": "english",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Explain how solar panels make electricity.",
+   "hyp": "Explain how solar panels make electricity.",
+   "hyp_app": "Explain how solar panels make electricity.",
+   "detected": "en",
+   "audio_secs": 3.379,
+   "decode_secs": 1.882,
+   "app_cer": [
+    0,
+    36
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    36
+   ],
+   "roman_cer": [
+    0,
+    35
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "mx01",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Jarvis, আজকে weather কেমন?",
+   "hyp": "Jarvis, Ajki, Wither, Temm,",
+   "hyp_app": "Jarvis, Ajki, Wither, Temm,",
+   "detected": "en",
+   "audio_secs": 3.245,
+   "decode_secs": 4.1568,
+   "app_cer": [
+    10,
+    21
+   ],
+   "wer": [
+    3,
+    4
+   ],
+   "cer": [
+    10,
+    21
+   ],
+   "roman_cer": [
+    7,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "mx04",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার phone এর battery কত আছে?",
+   "hyp": "Phone Battery",
+   "hyp_app": "Phone Battery",
+   "detected": "en",
+   "audio_secs": 3.972,
+   "decode_secs": 1.4943,
+   "app_cer": [
+    11,
+    23
+   ],
+   "wer": [
+    4,
+    6
+   ],
+   "cer": [
+    11,
+    23
+   ],
+   "roman_cer": [
+    12,
+    22
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "mx07",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Laptop টা একটু slow চলছে।",
+   "hyp": "Laptop, Diac, Slow, Dolce",
+   "hyp_app": "Laptop, Diac, Slow, Dolce",
+   "detected": "en",
+   "audio_secs": 3.715,
+   "decode_secs": 3.6912,
+   "app_cer": [
+    11,
+    20
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    20
+   ],
+   "roman_cer": [
+    9,
+    23
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "mx10",
+   "category": "banglish",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "আমার calendar এ কী কী আছে আজকে?",
+   "hyp": "Calendar",
+   "hyp_app": "Calendar",
+   "detected": "en",
+   "audio_secs": 3.034,
+   "decode_secs": 1.3743,
+   "app_cer": [
+    16,
+    24
+   ],
+   "wer": [
+    6,
+    7
+   ],
+   "cer": [
+    16,
+    24
+   ],
+   "roman_cer": [
+    17,
+    25
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "nm01",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Open Visual Studio Code.",
+   "hyp": "Open Visual Studio Code",
+   "hyp_app": "Open Visual Studio Code",
+   "detected": "en",
+   "audio_secs": 2.381,
+   "decode_secs": 1.6546,
+   "app_cer": [
+    0,
+    20
+   ],
+   "wer": [
+    0,
+    4
+   ],
+   "cer": [
+    0,
+    20
+   ],
+   "roman_cer": [
+    0,
+    20
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "nm04",
+   "category": "names_terms",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Restart the Docker container for the database.",
+   "hyp": "Restart the Docker container for the database.",
+   "hyp_app": "Restart the Docker container for the database.",
+   "detected": "en",
+   "audio_secs": 2.915,
+   "decode_secs": 3.5555,
+   "app_cer": [
+    0,
+    39
+   ],
+   "wer": [
+    0,
+    7
+   ],
+   "cer": [
+    0,
+    39
+   ],
+   "roman_cer": [
+    0,
+    37
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "nm07",
+   "category": "names_terms",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Fatema কে Gmail এ একটা reply পাঠাও।",
+   "hyp": "Theta, Gmail, Reply, Butthole.",
+   "hyp_app": "Theta, Gmail, Reply, Butthole.",
+   "detected": "en",
+   "audio_secs": 4.505,
+   "decode_secs": 4.689,
+   "app_cer": [
+    19,
+    28
+   ],
+   "wer": [
+    5,
+    7
+   ],
+   "cer": [
+    19,
+    28
+   ],
+   "roman_cer": [
+    16,
+    29
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "nu01",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Set a timer for 10 minutes.",
+   "hyp": "Set a timer for 10 minutes.",
+   "hyp_app": "Set a timer for 10 minutes.",
+   "detected": "en",
+   "audio_secs": 2.091,
+   "decode_secs": 2.3538,
+   "app_cer": [
+    0,
+    21
+   ],
+   "wer": [
+    0,
+    6
+   ],
+   "cer": [
+    0,
+    21
+   ],
+   "roman_cer": [
+    0,
+    21
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "nu04",
+   "category": "numbers",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "What is 25 times 4?",
+   "hyp": "What is 25 times 4?",
+   "hyp_app": "What is 25 times 4?",
+   "detected": "en",
+   "audio_secs": 2.146,
+   "decode_secs": 2.5661,
+   "app_cer": [
+    0,
+    14
+   ],
+   "wer": [
+    0,
+    5
+   ],
+   "cer": [
+    0,
+    14
+   ],
+   "roman_cer": [
+    0,
+    13
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "cm01",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Remind me to call my mother at eight.",
+   "hyp": "Remind me to call my mother at eight.",
+   "hyp_app": "Remind me to call my mother at eight.",
+   "detected": "en",
+   "audio_secs": 2.485,
+   "decode_secs": 2.7522,
+   "app_cer": [
+    0,
+    29
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    29
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "cm04",
+   "category": "commands",
+   "lang": "en",
+   "variant": "clean",
+   "ref": "Add milk and eggs to my shopping list.",
+   "hyp": "Add milk and eggs to my shopping list.",
+   "hyp_app": "Add milk and eggs to my shopping list.",
+   "detected": "en",
+   "audio_secs": 2.787,
+   "decode_secs": 3.8064,
+   "app_cer": [
+    0,
+    30
+   ],
+   "wer": [
+    0,
+    8
+   ],
+   "cer": [
+    0,
+    30
+   ],
+   "roman_cer": [
+    0,
+    26
+   ],
+   "bengali_share": 0.0
+  },
+  {
+   "model": "small",
+   "mode": "en",
+   "id": "cm07",
+   "category": "commands",
+   "lang": "mixed",
+   "variant": "clean",
+   "ref": "Spotify তে আমার playlist চালাও।",
+   "hyp": "Spotify, Dama, Playlist, Jalow",
+   "hyp_app": "Spotify, Dama, Playlist, Jalow",
+   "detected": "en",
+   "audio_secs": 3.611,
+   "decode_secs": 4.0362,
+   "app_cer": [
+    11,
+    26
+   ],
+   "wer": [
+    3,
+    5
+   ],
+   "cer": [
+    11,
+    26
+   ],
+   "roman_cer": [
+    6,
+    26
+   ],
+   "bengali_share": 0.0
+  }
+ ]
+}
