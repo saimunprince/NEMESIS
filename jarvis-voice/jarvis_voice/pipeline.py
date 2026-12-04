@@ -268,7 +268,18 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     # (~16k tokens a turn) — a short prompt, the most-used tools, the latest chat lines.
     from jarvis_voice import lean
 
-    plan = lean.plan_for(settings, full_prompt=agent_system_prompt(settings), builtin_tools=builtin_tools)
+    # Every Ollama brain on the fallback ladder gets its own plan: a cloud main brain's Ollama
+    # spare would otherwise get the full ~16k setup and overflow (agent.py switches on fallback).
+    full_prompt = agent_system_prompt(settings)
+    brains = [brain, *settings.fallback] if ladder else [brain]
+    lean_rungs = {}
+    for index, rung_brain in enumerate(brains):
+        rung_plan = lean.plan_for(settings, full_prompt=full_prompt, builtin_tools=builtin_tools, brain=rung_brain)
+        if rung_plan is not None:
+            lean_rungs[index] = rung_plan
+            if index != rung:
+                logger.info(f"Agent: fallback brain {index + 1} gets the lean setup if it is needed — {rung_plan.summary()}")
+    plan = lean_rungs.get(rung)
     if plan is not None:
         logger.info(f"Agent: lean mode — {plan.summary()}")
         system_prompt, builtin_tools, resume = plan.prompt, plan.builtin_tools, False
@@ -318,6 +329,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         # Optional on-screen approval before irreversible actions (off by default).
         approve_irreversible=getattr(settings, "approve_irreversible", False),
         lean=plan,
+        lean_rungs=lean_rungs,
         language=getattr(settings, "language", "auto"),
     )
     # Background tasks route between the same brains (brain_ladder.route("background_task")).

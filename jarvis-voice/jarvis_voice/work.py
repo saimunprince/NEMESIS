@@ -233,6 +233,10 @@ class Desk:
             if intent == "resume":
                 self._stopped = None
             if brain is None:
+                # Lean mode (lean.py): how big the user's Ollama model's window is — asked once, 2 s at most.
+                from jarvis_voice import lean
+
+                await asyncio.to_thread(lean.prepare, settings)
                 brain = self._new_brain(settings)
                 self.brain = brain
                 self._route = route
@@ -275,19 +279,33 @@ class Desk:
             await self._on_event("error", {"detail": f"{type(error).__name__}: {error}", "fatal": True})
 
     def _new_brain(self, settings: Settings) -> Any:
-        from jarvis_voice import brain_ladder
+        from jarvis_voice import app_memory, brain_ladder, hostos, lean
         from jarvis_voice.agent import AgentBrain, AgentConfig
+        from jarvis_voice.config import pc_facts
         from jarvis_voice.pipeline import agent_env, build_screen
 
         brain_settings = settings.brain
+        system_prompt = work_system_prompt(settings)
+        builtin_tools = list(settings.agent_limits.tools)
+        # Lean mode (lean.py): on a small-context Ollama model the full desk (~7k tokens without
+        # the screen, ~9k with it) leaves no room for the work — a short prompt, the shell while
+        # it fits, no screen / Glob / Grep / skills / undo, and command output kept short.
+        plan = lean.work_plan_for(
+            settings, full_prompt=system_prompt, builtin_tools=builtin_tools, shell=hostos.SHELL_TOOL,
+            facts=pc_facts(settings), screen=settings.uses_screen, undo=True, app_memory=app_memory.available(),
+        )
+        if plan is not None:
+            logger.info(f"Work[{self.id}]: lean mode — {plan.summary()}")
+            system_prompt, builtin_tools = plan.prompt, list(plan.builtin_tools)
+        skills_on = settings.skills.on and plan is None
         config = AgentConfig(
             model=brain_settings.model,
-            system_prompt=work_system_prompt(settings),
+            system_prompt=system_prompt,
             env=agent_env(settings, agent_home()),
             cwd=agent_workspace(),
             effort=brain_settings.thinking,
             thinking=agent_thinking(brain_settings.model, brain_settings.thinking),
-            builtin_tools=list(settings.agent_limits.tools),
+            builtin_tools=builtin_tools,
             max_turns=settings.agent_limits.max_steps,
             brain_label=brain_ladder.rung_label(brain_settings.provider, brain_settings.model),
             # Classic: Gemini bolta hai, yaadash bhi wohi rakhta hai (`memory` tool).
@@ -296,15 +314,16 @@ class Desk:
             # The app's memory (app_memory.py): "remember that…" goes to Jarvis's memory, never a file.
             app_memory=True,
             # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
-            skills_plugin=settings.skills.plugin if settings.skills.on else "",
-            skills=settings.skills.qualified,
-            skill_permissions=settings.skills.permissions if settings.skills.on else {},
+            skills_plugin=settings.skills.plugin if skills_on else "",
+            skills=settings.skills.qualified if plan is None else [],
+            skill_permissions=settings.skills.permissions if skills_on else {},
             # Optional on-screen approval before irreversible actions (off by default).
             approve_irreversible=getattr(settings, "approve_irreversible", False),
+            lean=plan,
         )
         self._free = not settings.is_cloud and brain_settings.provider == "gemini"
         logger.info(f"Work[{self.id}]: naya dimagh — {brain_settings.model} ({settings.mode}{', Gemini pul' if self._free else ''})")
-        return AgentBrain(config, listener=self._on_event, screen=build_screen(settings))
+        return AgentBrain(config, listener=self._on_event, screen=build_screen(settings) if plan is None else None)
 
     def _begin(self, task_id: str, origin: str) -> None:
         self._task = task_id

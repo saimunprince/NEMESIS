@@ -590,6 +590,9 @@ class AgentConfig:
     approve_irreversible: bool = False
     # Lean mode (lean.py): a small-context local model gets a short setup. None = the full one.
     lean: Any = None
+    # Lean plans for fallback ladder rungs (index -> plan): falling back to a small-context
+    # Ollama brain switches this session to that plan (`_go_lean`) instead of the full setup.
+    lean_rungs: dict[int, Any] = field(default_factory=dict)
     # The app's Language switch (auto / en / bn) — the lean notice is told in it.
     language: str = "auto"
 
@@ -1105,11 +1108,18 @@ class AgentBrain:
         self._tried: set[int] = {config.rung}
         # Lean mode (lean.py): this session's own record of the talk (their line, the spoken
         # reply), so a fresh notebook can carry the newest of it when the window fills up.
-        self._lean_turns: list[Any] = list(getattr(config.lean, "history", None) or [])
+        # Kept from the start when a fallback rung may go lean, so the switch can carry the talk.
+        first_plan = config.lean if config.lean is not None else next(iter(config.lean_rungs.values()), None)
+        self._lean_track = first_plan is not None
+        self._lean_turns: list[Any] = list(getattr(first_plan, "history", None) or [])
         self._lean_reply: list[str] = []
         self._lean_told = False
         self._lean_shrink = False   # a turn overflowed: the next notebook carries fewer lines
         self._rotating: asyncio.Task[None] | None = None
+        # Tool results handed back since the last model call (lean.result_room): (ctx_used then, tokens).
+        self._lean_spent: tuple[int, int] = (0, 0)
+        # Switched to a lean fallback brain mid-session: the floor's own cue turns stay off.
+        self._lean_switched = False
 
     # ── Zindagi ─────────────────────────────────────────────────────────────
 
@@ -1195,7 +1205,8 @@ class AgentBrain:
             cwd=config.cwd,
             effort=config.effort,
             max_turns=config.max_turns,
-            env={**config.env, **memory_env},
+            # Lean mode: the CLI's own big answers (a whole file Read) are kept small too.
+            env={**config.env, **memory_env, **(lean.CLI_ENV if config.lean is not None else {})},
             # Baat-cheet SDK ki apni notebook mein (CLAUDE_CONFIG_DIR/projects,
             # sirf is PC par) — Claude Code jaisi: chat dobara khule to wahin se.
             stderr=lambda line: logger.debug(f"claude: {line.rstrip()[:400]}"),
@@ -1210,6 +1221,9 @@ class AgentBrain:
         if config.thinking is not None:
             kwargs["thinking"] = config.thinking
         flag_settings: dict[str, Any] = json.loads(memory_settings) if memory_settings else {}
+        if config.lean is not None:
+            # Lean mode: a command's inline output stays short (the rest goes to a file).
+            flag_settings.update(lean.CLI_SETTINGS)
         skills = skill_options(config.skills_plugin, config.skills)
         if skills:
             # User ki skills: Claude Code ka Skill tool + plugin folder + sirf chalu skills.
@@ -1677,9 +1691,10 @@ class AgentBrain:
         self._job_steps = 0
         self._working = True
         self._user_pending = True
-        if self._config.lean is not None and not is_opening_cue(line):
+        if self._lean_track and not is_opening_cue(line):
             self._lean_turns.append(lean.Turn("user", line))
-            await self._lean_notice(line)
+            if self._config.lean is not None:
+                await self._lean_notice(line)
         # Kaam ke beech jumla: wohi turn (hisaab chalta rehta hai), naya nahi.
         self._run_begin("user")
         try:
@@ -1714,6 +1729,8 @@ class AgentBrain:
         client = self._client
         if client is None or self._closed or self._working:
             return False
+        if self._lean_switched and not is_opening_cue(text):
+            return False  # the lean prompt has no floor rules: the floor's own moments stay off
         self._awaiting = True
         self._may_continue = False
         self._quiet_turn = False
@@ -2091,6 +2108,8 @@ class AgentBrain:
             if isinstance(image, dict) and image.get("data"):
                 content.append({"type": "image", "data": str(image["data"]), "mimeType": str(image.get("mimeType") or "image/jpeg")})
             text = str(result.get("text") or ("Done." if result.get("ok") else "It did not work."))
+            # Lean mode: a big result (web_search, a long note list) would not fit the small window.
+            text = self._fit_result(text)
             if untrusted and result.get("ok") and result.get("text"):
                 text = wrap_untrusted(spec.name, text)
             content.append({"type": "text", "text": text})
@@ -2516,7 +2535,7 @@ class AgentBrain:
         """Text awaaz ko (aur app ki chat mein jawab ki tarah)."""
         self._turn_spoken += len(text)
         self._spoken_tail = (self._spoken_tail + text)[-600:]
-        if self._config.lean is not None:
+        if self._lean_track:
             self._lean_reply.append(text)
         if self._cut or self._user_speaking:
             self._unheard = True
@@ -2609,6 +2628,9 @@ class AgentBrain:
         config.rung = index
         config.model, config.env, config.thinking = rung.model, rung.env, rung.thinking
         self._ctx_window, self._ctx_limit = compact_point(rung.model)
+        plan = config.lean_rungs.get(index)
+        if plan is not None and config.lean is None:
+            self._go_lean(plan)
         if config.persist and config.session_id:
             home = str(config.env.get("CLAUDE_CONFIG_DIR") or "")
             config.resume = await asyncio.to_thread(saved_session, home, config.session_id)
@@ -2714,6 +2736,8 @@ class AgentBrain:
         await self._emit("turn_end", {"aborted": aborted, "steps": message.num_turns, "cost_usd": message.total_cost_usd})
         if self._config.lean is not None:
             self._lean_turn_over(message)
+        elif self._lean_track:
+            self._lean_keep_reply()
 
     # ── Lean mode (lean.py): a small-context local model ────────────────────
 
@@ -2728,20 +2752,24 @@ class AgentBrain:
 
     async def _lean_notice(self, line: str) -> None:
         """Once per session, in their language: the short setup is on (shown with the reply)."""
-        if self._lean_told:
+        if self._lean_told or getattr(self._config.lean, "kind", "chat") != "chat":
             return
         self._lean_told = True
         text = lean.notice(self._config.language, speaks_bangla(line))
         logger.info("Agent: lean mode notice shown")
         await self._emit("thinking", {"text": text})
 
-    def _lean_turn_over(self, message: ResultMessage) -> None:
-        """Turn done: keep the spoken reply in the record; start a fresh notebook when this one is full."""
-        plan = self._config.lean
+    def _lean_keep_reply(self) -> None:
+        """Turn done: the spoken reply goes into the session's own record of the talk."""
         reply, self._lean_reply = "".join(self._lean_reply).strip(), []
         if reply:
             self._lean_turns.append(lean.Turn("assistant", reply))
         del self._lean_turns[:-lean.MAX_KEPT_TURNS]
+
+    def _lean_turn_over(self, message: ResultMessage) -> None:
+        """Turn done: keep the spoken reply in the record; start a fresh notebook when this one is full."""
+        plan = self._config.lean
+        self._lean_keep_reply()
         full = self._ctx_used > plan.rotate_at
         if not (full or self._lean_shrink) or self._closed or self._rotating is not None:
             return
@@ -2782,6 +2810,48 @@ class AgentBrain:
         finally:
             self._rotating = None
             self._ready.set()
+
+    def _go_lean(self, plan: Any) -> None:
+        """Falling back to a small-context Ollama brain (lean_rungs): switch this session to its
+        lean plan before that brain's process starts — otherwise it gets the full ~16k setup
+        and refuses every turn. The talk so far rides along in the prompt (newest lines that
+        fit), not in the notebook; the line being retried is sent again by the caller."""
+        config = self._config
+        turns = list(self._lean_turns)
+        if turns and turns[-1].role == "user" and turns[-1].text == self._turn_line:
+            turns.pop()  # the line that failed goes again as the query itself
+        lines = lean.trim_history(turns, plan.history_budget, plan.who)
+        config.lean = plan
+        config.system_prompt = plan.prompt_with(lines)
+        config.builtin_tools = list(plan.builtin_tools)
+        config.app_tools = [AppTool(name=tool.name, description=tool.description, schema=tool.schema) for tool in plan.app_tools]
+        config.resume = False
+        config.persist = False      # this notebook lives in the process; the saved one stays as it was
+        config.floor = False        # the "who is talking to you" rules are not in the lean prompt
+        config.capabilities = []
+        config.tasks = False
+        config.skills_plugin, config.skills, config.skill_permissions = "", [], {}
+        self._screen = None         # screen tools do not fit (the shared hands are untouched)
+        self._undo = None
+        self._lean_switched = True
+        self._lean_track = True
+        self._lean_spent = (0, 0)
+        logger.info(f"Agent: fallback brain is small — switched to the lean setup ({len(lines)} earlier lines): {plan.summary()}")
+
+    def _fit_result(self, text: str) -> str:
+        """Lean mode: a tool's text answer cut to what is left of the window (lean.fit_tool_result)."""
+        plan = self._config.lean
+        if plan is None:
+            return text
+        at, spent = self._lean_spent
+        if at != self._ctx_used:
+            spent = 0  # a model call happened since: its context already counts the earlier results
+        room = lean.result_room(plan, self._ctx_used, spent)
+        fitted = lean.fit_tool_result(text, room)
+        if fitted is not text:
+            logger.info(f"Agent: lean — tool result cut to ~{room} tokens ({len(text)} -> {len(fitted)} characters)")
+        self._lean_spent = (self._ctx_used, spent + lean.estimate_tokens(fitted))
+        return fitted
 
     async def _retry_handed_back(self) -> bool:
         """The reply ended but the asked-for action never happened: ask the brain once more.
