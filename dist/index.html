@@ -42,19 +42,19 @@
        Sequence: a line of light opens the dark → HUD corners draw in → light particles gather into
        the emblem → reactor rings lock on → a shine passes over the emblem → the name → the app, by
        flying through the emblem. -->
-  <style>
+  <style id="jv-boot-css">
     #jv-boot{position:fixed;inset:0;z-index:2147483000;background:#000;overflow:hidden;color:#e6f7ff;contain:strict;
       font-family:Inter,"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;transition:opacity .7s ease .45s,visibility 0s linear 1.2s}
     #jv-boot.jv-out{opacity:0;visibility:hidden;pointer-events:none}
     #jv-boot *{will-change:transform,opacity;box-sizing:border-box}
     :root{--jv-s:min(54vh,440px)}
     /* the room */
-    .jv-bg{position:absolute;inset:0;opacity:0;animation:jvFade 1.6s ease .55s forwards;
+    #jv-boot .jv-bg{position:absolute;inset:0;opacity:0;animation:jvFade 1.6s ease .55s forwards;
       background:radial-gradient(ellipse 55% 50% at 50% 45%,#0b4f70 0%,#04202f 38%,#010a10 70%,#000 100%)}
     .jv-vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 40%,rgba(0,0,0,.85) 100%)}
     .jv-gridwrap{position:absolute;left:-30%;right:-30%;top:52%;height:80%;perspective:620px;opacity:0;animation:jvFade 1.8s ease 1.1s forwards;
       -webkit-mask-image:linear-gradient(transparent,#000 30%,#000 60%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 60%,transparent)}
-    .jv-grid{position:absolute;left:0;right:0;top:-64px;bottom:0;transform-origin:50% 0;transform:rotateX(68deg);
+    #jv-boot .jv-grid{position:absolute;left:0;right:0;top:-64px;bottom:0;transform-origin:50% 0;transform:rotateX(68deg);
       background-image:linear-gradient(rgba(56,189,248,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.13) 1px,transparent 1px);background-size:64px 64px;
       animation:jvSlide 3s linear infinite}
     /* 1. the dark opens along a line of light */
@@ -220,7 +220,13 @@
         done = true;
         paint(100);
         setTimeout(function () { boot.classList.add('jv-out'); }, 650);
-        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 2200);
+        // The boot layer and its styles leave together: its rules (and endless animations such as
+        // the floor grid's slide) must not keep running, or reach the home screen's own layer.
+        setTimeout(function () {
+          if (boot.parentNode) boot.parentNode.removeChild(boot);
+          var css = document.getElementById('jv-boot-css');
+          if (css && css.parentNode) css.parentNode.removeChild(css);
+        }, 2200);
       }
       var timer = setInterval(function () {
         look();

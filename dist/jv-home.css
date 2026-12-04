@@ -156,3 +156,10 @@ button[data-jv-node="settings"].jv-node-hot { filter: drop-shadow(0 0 16px rgba(
 #jv-todo, #jv-brief { border-radius: 10px; }
 /* One even, soft border round each panel (the app's edge was brighter at two corners). */
 .hud-frame { background: rgb(var(--j-cyan-rgb, 0 229 255) / .17) !important; }
+
+/* Round 10: while nobody can see the menu's flowing lights (a window covers the home screen,
+   another app has the focus, or nobody has touched Jarvis for a while), they stand still
+   (jv-home.js "stillness"); the window over the home screen drops its glass blur, which had to
+   be redone for every moving frame behind it (its own background is nearly opaque). */
+html.jv-still svg[style*="tc-flow-"] { animation-play-state: paused !important; }
+html.jv-covered [data-jv-win] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

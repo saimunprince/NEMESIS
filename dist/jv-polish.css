@@ -366,3 +366,35 @@ kbd { border-color: transparent !important; background-color: rgba(255, 255, 255
   font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; letter-spacing: normal !important; text-transform: none !important; }
 .jv-lang-bn :is(#jv-act, #jv-task-chip b) { font-size: 11.5px; }
 .jv-lang-bn .jv-node-sub { font-size: 10.5px; }
+
+/* N. Chat messages (round 10): Copy under each of Jarvis's replies, Retry under the last one.
+   Quiet until the message is hovered (like the "Jarvis" label above it); the last reply keeps
+   them in sight. No border: a soft fill on hover, a round glow for keyboard focus. */
+.jv-msg-acts { display: flex; gap: 2px; margin-top: -4px; padding-left: 2px; opacity: 0; transition: opacity .2s; }
+.group:hover > div > .jv-msg-acts, .jv-msg-acts:focus-within { opacity: 1; }
+.jv-msg-acts.is-last { opacity: .62; }
+.jv-msg-acts button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: transparent;
+  font: 700 11px/1 Inter, "Segoe UI", system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .55); cursor: pointer;
+  transition: background-color .15s, color .15s; }
+.jv-msg-acts button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.jv-msg-acts button:hover:not(:disabled) { background: rgb(var(--j-cyan-rgb, 0 229 255) / .1); color: #fff; }
+.jv-msg-acts button:focus-visible { outline: none; box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .5), 0 0 14px -4px rgb(var(--j-cyan-rgb, 0 229 255) / .6); }
+.jv-msg-acts button.done { color: #6ee7b7; }
+.jv-msg-acts button:disabled { opacity: .4; cursor: default; }
+.jv-lang-bn .jv-msg-acts button { font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; letter-spacing: normal; text-transform: none; font-size: 12px; }
+
+/* O. Visual Hub library (the app's own list of past visuals, under the hub): rounded chips with
+   their one soft border, a round remove mark and a round focus glow. */
+.vhub-chip { border-radius: 999px; padding-left: 11px; }
+.vhub-chip-x { border-radius: 50%; }
+.vhub-chip:focus-visible { outline: none; box-shadow: 0 0 0 1px rgb(var(--vh-accent-rgb, 0 229 255) / .5); }
+
+/* P. Settings: Export diagnostics, beside the version line at the window's foot (a quiet pill,
+   like Discard on the other side; a soft fill, no border). */
+#jv-diag { height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .045); color: rgba(255, 255, 255, .7);
+  font: 600 13.5px Inter, "Segoe UI", system-ui, sans-serif; cursor: pointer; white-space: nowrap; transition: background-color .15s, color .15s; }
+#jv-diag:hover:not(:disabled) { background: rgb(var(--j-cyan-rgb, 0 229 255) / .12); color: #fff; }
+#jv-diag:focus-visible { outline: none; box-shadow: 0 0 0 1px rgb(var(--j-cyan-rgb, 0 229 255) / .5), 0 0 14px -4px rgb(var(--j-cyan-rgb, 0 229 255) / .6); }
+#jv-diag:disabled { cursor: default; }
+#jv-diag.done { color: #6ee7b7; }
+#jv-diag.bad { color: #fca5a5; }

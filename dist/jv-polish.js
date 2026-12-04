@@ -11,6 +11,9 @@
 // index.html to switch it off.
 //   L. Chat answers: code blocks with a working Copy button, inline code inside the line, links
 //      that open in the browser and show their site, tables that scroll sideways.
+//   N. Chat messages: Copy under each reply, Retry under the last one, "Jump to latest" on the
+//      chat's own scrolled-up pill.
+//   P. Settings: "Export diagnostics" beside the version line.
 //   M. Bangla: our own words (chips, to-do card, profile-menu cards, Copy) follow the app's
 //      language (Settings → Language: Bangla).
 (() => {
@@ -32,12 +35,13 @@
   function sendToChat(text) {
     const panel = document.querySelector('[data-tour="right-panel"]');
     const box = panel && [...panel.querySelectorAll('textarea, input[type="text"], input:not([type])')].find(visible);
-    if (!box) return;
+    if (!box) return false;
     const proto = box.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(box, text);
     box.dispatchEvent(new Event('input', { bubbles: true }));
     box.focus();
     setTimeout(() => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })), 60);
+    return true;
   }
 
   function drawIdeas() {
@@ -776,6 +780,177 @@
     invoke('open-external-link', href).catch(() => {});
   }
 
+  // ── N. chat message actions ───────────────────────────────────────────────────────────────────
+  //   N1. Copy under each of Jarvis's replies (the words as shown, without markdown marks).
+  //   N2. Retry under the last reply: your last message goes again through the chat's own box and
+  //       Enter, exactly as if you had typed it (hidden when that message carried a file).
+  //   N3. The chat's own pill for a chat scrolled up says what it does: "Jump to latest".
+
+  // Messages the app saves but never shows as yours (the same prefixes it skips itself).
+  const NOT_SHOWN = /^\[(RECOVERY|DELEGATION_COMPLETE|SYSTEM_DATA_LOAD|Attached )/;
+
+  /** The text of the last user message the chat shows, from the saved chat ('' when none). */
+  function lastUserText(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (!m || m.role !== 'user' || m.isHidden || m.isStreaming || typeof m.text !== 'string') continue;
+      const text = m.text.trim();
+      if (text && !NOT_SHOWN.test(text)) return text;
+    }
+    return '';
+  }
+
+  /** What Retry sends: the saved words (markdown kept) when they are the bubble's, else the bubble. */
+  function retryText(bubble, saved) {
+    const shown = String(bubble || '').trim();
+    const kept = String(saved || '').trim();
+    if (kept && (!shown || bubbleKey(kept).startsWith(bubbleKey(shown).slice(0, 24)))) return kept;
+    return shown;
+  }
+
+  /** A bubble's words as shown, without our code-block Copy buttons. */
+  function shownText(bubble) {
+    const box = bubble.querySelector('.markdown-container') || bubble;
+    const ours = [...box.querySelectorAll('.jv-copy')];
+    ours.forEach((b) => { b.style.display = 'none'; });
+    try { return (box.innerText || box.textContent || '').trim(); } finally { ours.forEach((b) => { b.style.display = ''; }); }
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICONS = {
+    copy: ['M9 9h10v12H9z', 'M5 15V3h10'],
+    retry: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
+    done: ['M5 12.5l4.5 4.5L19 7.5'],
+  };
+  function icon(name) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of ICONS[name]) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.append(p); }
+    return svg;
+  }
+  function actButton(kind, label, title, onClick) {
+    const b = el('button', { type: 'button', className: `jv-act-${kind}`, title }, [icon(kind), el('span', { textContent: label })]);
+    b.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); onClick(b); });
+    return b;
+  }
+  function flashButton(b, kind, label, ok) {
+    const span = b.querySelector('span');
+    const old = span.textContent;
+    span.textContent = label;
+    b.classList.toggle('done', ok);
+    b.replaceChild(icon(ok ? 'done' : kind), b.firstChild);
+    clearTimeout(b.jvT);
+    b.jvT = setTimeout(() => { span.textContent = old; b.classList.remove('done'); b.replaceChild(icon(kind), b.firstChild); }, 1600);
+  }
+
+  /** The chat's message groups, in screen order: { node, mine, bubble, streaming }. */
+  function chatGroups(panel) {
+    const out = [];
+    for (const node of panel.querySelectorAll('.group.flex-col')) {
+      const mine = node.classList.contains('items-end');
+      if (!mine && !node.classList.contains('items-start')) continue;
+      const box = node.querySelector('.markdown-container');
+      const bubble = box && box.closest('.rounded-2xl');
+      out.push({ node, mine, bubble: bubble && node.contains(bubble) ? bubble : null, streaming: Boolean(bubble && bubble.classList.contains('italic')) });
+    }
+    return out;
+  }
+
+  function retryLast(button) {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    const groups = panel ? chatGroups(panel) : [];
+    const mine = [...groups].reverse().find((g) => g.mine && g.bubble);
+    const id = localStorage.getItem('jarvis_active_chat_id');
+    const chat = chatsCache.list && chatsCache.list.find((c) => c && String(c.id) === String(id));
+    const shown = mine ? shownText(mine.bubble) : '';
+    const text = retryText(shown, chat ? lastUserText(chat.messages) : '');
+    if (!text || !sendToChat(text)) { flashButton(button, 'retry', say('Could not retry', 'আবার পাঠানো গেল না'), false); return; }
+    button.disabled = true;
+  }
+
+  function drawMessageActions() {
+    const panel = document.querySelector('[data-tour="right-panel"]');
+    if (!panel) return;
+    const groups = chatGroups(panel);
+    const last = groups[groups.length - 1];
+    const prevMine = (i) => { for (let j = i - 1; j >= 0; j--) if (groups[j].mine) return groups[j]; return null; };
+    groups.forEach((g, i) => {
+      const column = g.bubble && g.bubble.parentElement;
+      let row = g.node.querySelector('.jv-msg-acts');
+      if (g.mine || !column || g.streaming) { if (row) row.remove(); return; }
+      const user = g === last ? prevMine(i) : null;
+      // Retry only when the message before it was plain words (a file would not go again).
+      const canRetry = Boolean(user && user.bubble && !user.bubble.querySelector('img, .flex-wrap'));
+      if (!row || row.parentElement !== column) {
+        if (row) row.remove();
+        row = el('div', { className: 'jv-msg-acts' });
+        row.append(actButton('copy', say('Copy', 'কপি'), say('Copy this reply', 'উত্তরটা কপি করুন'), async (b) => {
+          const ok = await copyText(shownText(g.bubble));
+          flashButton(b, 'copy', ok ? say('Copied', 'কপি হয়েছে') : say('Could not copy', 'কপি হয়নি'), ok);
+        }));
+      }
+      let retry = row.querySelector('.jv-act-retry');
+      if (canRetry && !retry) row.append(retry = actButton('retry', say('Retry', 'আবার'), say('Send your last message again', 'আপনার শেষ বার্তাটা আবার পাঠান'), retryLast));
+      if (!canRetry && retry) retry.remove();
+      row.classList.toggle('is-last', g === last);
+      if (column.lastElementChild !== row) column.append(row);
+    });
+  }
+
+  /** The app's pill for a chat scrolled up: named for what it does. */
+  function nameJumpPill(node) {
+    if (!node || node.nodeType !== 1 || node.tagName !== 'BUTTON' || node.dataset.jvJump) return;
+    if (!/^new messages$/i.test(node.textContent.trim())) return;
+    node.dataset.jvJump = '1';
+    node.title = say('Jump to the latest message', 'সর্বশেষ বার্তায় যান');
+    for (const t of node.childNodes) if (t.nodeType === 3 && /new messages/i.test(t.nodeValue)) t.nodeValue = say('Jump to latest', 'সর্বশেষে যান');
+  }
+
+
+  // ── P. Settings: Export diagnostics ───────────────────────────────────────────────────────────
+  // Beside the version line at the foot of Settings (its "about" corner): saves versions, settings
+  // and recent logs to a file the person picks (main: diagnostics:export, with a save dialog).
+  const DIAG_TIP = 'Saves versions, settings and recent logs to a file. Keys, emails, phone numbers and personal folders are removed.';
+  const DIAG_LABEL = 'Export diagnostics';
+
+  /** The label after an export: { text, ok } ('' text means back to normal at once). */
+  function diagnosticsOutcome(res) {
+    if (res && res.ok) return { text: 'Saved', ok: true };
+    if (res && res.code === 'canceled') return { text: '', ok: false };
+    return { text: 'Export failed', ok: false };
+  }
+
+  async function exportDiagnostics(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Exporting…';
+    let res = null;
+    try { res = await invoke('diagnostics:export'); } catch { res = null; }
+    const out = diagnosticsOutcome(res);
+    if (!out.text) { button.textContent = DIAG_LABEL; button.disabled = false; return; }
+    button.textContent = out.text;
+    button.classList.toggle('done', out.ok);
+    button.classList.toggle('bad', !out.ok);
+    setTimeout(() => { button.textContent = DIAG_LABEL; button.classList.remove('done', 'bad'); button.disabled = false; }, 2500);
+  }
+
+  function drawDiagnostics() {
+    const modal = document.querySelector('[data-tour="settings-modal"]');
+    let button = document.getElementById('jv-diag');
+    if (!modal) { if (button) button.remove(); return; }
+    const version = [...modal.querySelectorAll('span.font-mono')].find((n) => /^jarvis os\b/i.test(n.textContent.trim()) && visible(n));
+    const host = version ? version.parentElement : button && modal.contains(button) ? button.parentElement : null;
+    if (!host) return;
+    if (!button) {
+      button = el('button', { type: 'button', id: 'jv-diag', textContent: DIAG_LABEL, title: DIAG_TIP });
+      button.setAttribute('aria-label', `${DIAG_LABEL}. ${DIAG_TIP}`);
+      button.addEventListener('click', () => { exportDiagnostics(button); });
+    }
+    if (button.parentElement !== host || host.lastElementChild !== button) host.append(button);
+  }
+
   // ── M. Bangla for the profile-menu cards drawn by this app (preload.js) ───────────────────────
   const PM_BN = new Map([
     ['Language', 'ভাষা'], ['English first; Bangla when you speak Bangla.', 'শুরুতে ইংরেজি; আপনি বাংলা বললে বাংলা।'],
@@ -814,11 +989,17 @@
     ['Sign out', 'সাইন আউট'], ['Email', 'ইমেইল'], ['Password', 'পাসওয়ার্ড'],
     ['Finish signing in in your browser…', 'ব্রাউজারে সাইন ইন শেষ করুন…'], ['Done — reloading…', 'হয়ে গেছে — আবার লোড হচ্ছে…'],
     ['Google sign-in did not work.', 'Google দিয়ে সাইন ইন হয়নি।'],
+    // What a card says after you press something (round 10).
+    ['Signing in…', 'সাইন ইন হচ্ছে…'], ['Signing out…', 'সাইন আউট হচ্ছে…'], ['Creating your account…', 'আপনার অ্যাকাউন্ট খোলা হচ্ছে…'],
+    ['That did not work. Try again.', 'হয়নি। আবার চেষ্টা করুন।'],
+    ['That is not a plain server address (like http://192.168.1.20:11434).', 'এটা সাধারণ সার্ভার ঠিকানা নয় (যেমন http://192.168.1.20:11434)।'],
   ]);
   const PM_BN_PATTERNS = [
     [/^Now: (.+?)\. Keys stay in Settings → AI Engine\.$/, (m) => `এখন: ${m[1]}। কী থাকে Settings → AI Engine-এ।`],
     [/^Reached\. (\d+) models? on this server\.$/, (m) => `পৌঁছানো গেছে। এই সার্ভারে ${m[1]}টি মডেল।`],
     [/^Not saved: (.+)$/, (m) => `সেভ হয়নি: ${m[1]}`],
+    [/^Could not save \((.+)\)\.$/, (m) => `সেভ হয়নি (${m[1]})।`],
+    [/^Could not switch: (.+)$/, (m) => `বদলানো গেল না: ${m[1]}`],
   ];
 
   /** One of our profile-card lines in Bangla (unknown lines stay as they are). */
@@ -855,6 +1036,8 @@
     try { markBangla(); } catch { /* never break the page */ }
     try { loadProfileName(); polishProfileMenu(); polishIdentity(); polishHistory(); flattenBangla(); drawMemoryStart(); drawTimes(); tagWindows(); tagHelpWindow(); } catch { /* never break the page */ }
     try { polishAnswers(); translateCards(); } catch { /* never break the page */ }
+    try { drawMessageActions(); } catch { /* never break the page */ }
+    try { drawDiagnostics(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -865,8 +1048,10 @@
       try { cleanRecords(records); } catch { /* never break the page */ }
       // New windows get the one window style before they paint (section I).
       try { if (records.some((r) => r.addedNodes.length)) { tagWindows(); tagHelpWindow(); } } catch { /* never break the page */ }
+      // The chat's scrolled-up pill gets its name before it paints (section N3).
+      try { for (const r of records) for (const n of r.addedNodes) nameJumpPill(n); } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('#jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, .jv-copy, #jv-act, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('.jv-msg-acts, #jv-diag, #jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, .jv-copy, #jv-act, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
@@ -888,7 +1073,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS };
+    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

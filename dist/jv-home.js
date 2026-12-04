@@ -389,6 +389,16 @@
     return { skip: false, at: now };
   }
 
+  /** No input for this long (and no voice) counts as idle for the menu's flowing lights. */
+  const STILL_IDLE_MS = 90000;
+  /** Whether the menu's flowing lights stand still (round 10): while the window is hidden, a window
+   *  covers the home screen or another app has the focus; also after STILL_IDLE_MS without input,
+   *  unless Jarvis is talking or listening. */
+  function stillState({ hidden, covered, focused, idleMs, talking }) {
+    if (hidden || covered || !focused) return true;
+    return idleMs >= STILL_IDLE_MS && !talking;
+  }
+
   /** CSS ease-in-out (cubic-bezier(.42, 0, .58, 1)) at progress p (0..1). */
   function easeInOut(p) {
     const x1 = 0.42, x2 = 0.58;
@@ -413,7 +423,7 @@
     };
   }
 
-  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine, bnNum, idleFrameMs, probePoints, boxCovered, layoutGate, easeInOut, bgPose };
+  const helpers = { brainLabel, brainTitle, shortModel, memoryLabel, skillsLabel, characterLabel, placeOf, skyText, weatherNow, headlines, recentChats, ago, projectAvatarPoint, polylineSampler, pathPoints, activityText, nodeForTool, taskSummary, askLine, bnNum, idleFrameMs, probePoints, boxCovered, layoutGate, easeInOut, bgPose, stillState, STILL_IDLE_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (typeof document === 'undefined') return;
 
@@ -1253,6 +1263,35 @@
     return res.skip;
   }
 
+  // ── stillness (round 10): the menu's flowing lights and the windows' glass ───────────────────
+  // The menu's lights are the app's own CSS and SVG animations (the dots ride `tc-flow-*`
+  // keyframes, the dashes an SVG <animate>); they kept the compositor busy at the screen's full
+  // rate even when nobody could see them. `html.jv-still` pauses the CSS ones (jv-home.css) and
+  // the SVG clock is paused here. `html.jv-covered` drops the glass blur of a window that covers
+  // the home screen: its own background is nearly opaque, and the blur had to be redone for
+  // every frame of anything moving behind it.
+  let touchedAt = performance.now();
+  let talkAt = -1e9;
+  let stillWas = null;
+  function applyStill() {
+    const now = performance.now();
+    if (av && (Number(av.level) > 0.04 || Number(av.wake) > 0.3)) talkAt = now;
+    const covered = homeCovered();
+    const still = stillState({ hidden: document.hidden, covered, focused: document.hasFocus(), idleMs: now - touchedAt, talking: now - talkAt < 5000 });
+    const root = document.documentElement;
+    if (root.classList.contains('jv-covered') !== covered) root.classList.toggle('jv-covered', covered);
+    if (still !== stillWas) { stillWas = still; root.classList.toggle('jv-still', still); }
+    for (const path of document.querySelectorAll('path[id^="tc-path-"]')) {
+      const svg = path.ownerSVGElement;
+      if (!svg || typeof svg.pauseAnimations !== 'function') continue;
+      if (still !== svg.animationsPaused()) { if (still) svg.pauseAnimations(); else svg.unpauseAnimations(); }
+    }
+  }
+  function touched() {
+    touchedAt = performance.now();
+    if (stillWas) applyStill();
+  }
+
   // ── loop and upkeep ────────────────────────────────────────────────────────────────────────
 
   const FRAME_MS = 1000 / 30;
@@ -1351,6 +1390,11 @@
     globalThis.__jvIdleMs = idleMs;
     globalThis.__jvLinesSkip = linesSkip;
     window.addEventListener('resize', layoutMoved);
+    // Round 10: the menu's lights stand still while nobody can see them move (see "stillness").
+    for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(type, touched, { passive: true, capture: true });
+    window.addEventListener('focus', applyStill);
+    window.addEventListener('blur', applyStill);
+    setInterval(() => { try { applyStill(); } catch { /* never break the page */ } }, 500);
     for (const type of ['transitionrun', 'transitionend', 'animationstart', 'animationend']) document.addEventListener(type, layoutMoved, true);
     try {
       api().on('voice-beta:task', onTask);
@@ -1363,6 +1407,7 @@
     document.addEventListener('visibilitychange', () => {
       document.documentElement.classList.toggle('jv-hidden', document.hidden);
       if (document.hidden) halt(); else { run(); queue(); }
+      try { applyStill(); } catch { /* never break the page */ }
     });
     const tick = () => { if (document.hidden) return; loadNodeData(false); loadBrief(false); loadRecent(false); loadTasks(false); queue(); };
     tick();
