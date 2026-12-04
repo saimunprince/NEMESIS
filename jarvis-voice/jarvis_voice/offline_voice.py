@@ -19,6 +19,8 @@ tools/fetch-offline-models.js downloads and checks them.
 Known limits: Whisper base writes Bangla in Latin letters and is weaker than the cloud
 ears on Bangla; text in Latin letters is always read with the English voice (so Bangla
 written in Latin letters sounds English); no expressive directions ("[sigh]" is dropped).
+Whisper is loaded with a hex copy of its tokens file (whisper_tokens) so Bengali letters
+split across two tokens are not lost.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ from jarvis_voice.config import (
     offline_speech_problem,
 )
 from jarvis_voice.tts_gemini import ReplyChunkAggregator, split_reply
+from jarvis_voice.whisper_tokens import hex_tokens_file, text_from_result
 
 # The cloud speech we probe in "auto" (custom mode: the user's Gemini key talks to Google).
 GOOGLE_SPEECH_HOST = ("generativelanguage.googleapis.com", 443)
@@ -172,6 +175,8 @@ def choose_speech(settings: Settings, probe: Callable[[Settings], bool] = speech
 # ── Models (once per process) ────────────────────────────────────────────────
 
 _models: dict[tuple[str, str], Any] = {}
+# Recognizer keys loaded with the hex tokens file (their results are read with text_from_result).
+_hex_models: set[tuple[str, str, str]] = set()
 _model_locks: dict[tuple[str, str], threading.Lock] = {}
 _models_lock = threading.Lock()
 
@@ -190,8 +195,17 @@ def recognizer(language: str = "") -> Any:
 
             paths = model_paths()["stt"]
             logger.info(f"Offline ears: loading Whisper {_ears} (language '{language or 'auto'}')")
+            # Hex tokens keep Bengali letters whose bytes are split over two tokens
+            # (whisper_tokens). If the copy cannot be made, the plain tokens still work.
+            tokens = paths["tokens"]
+            try:
+                tokens = str(hex_tokens_file(paths["tokens"]))
+                _hex_models.add(key)
+            except OSError as error:
+                logger.warning(f"Offline ears: hex tokens not available ({error}); Bengali letters may be dropped")
+                _hex_models.discard(key)
             _models[key] = sherpa_onnx.OfflineRecognizer.from_whisper(
-                encoder=paths["encoder"], decoder=paths["decoder"], tokens=paths["tokens"],
+                encoder=paths["encoder"], decoder=paths["decoder"], tokens=tokens,
                 language=language, task="transcribe", num_threads=_threads(),
             )
         return _models[key]
@@ -230,6 +244,7 @@ def transcribe(pcm16: bytes, sample_rate: int, language: str = "") -> str:
     if samples.size == 0:
         return ""
     model = recognizer(language)
+    hex_tokens = ("stt", _ears, language) in _hex_models
     window = int(WHISPER_WINDOW_SECS * sample_rate)
     texts = []
     with _lock_for(("stt", language)):
@@ -237,7 +252,7 @@ def transcribe(pcm16: bytes, sample_rate: int, language: str = "") -> str:
             stream = model.create_stream()
             stream.accept_waveform(sample_rate, samples[start : start + window])
             model.decode_stream(stream)
-            text = " ".join(stream.result.text.split())
+            text = text_from_result(stream.result, hex_tokens)
             if text and not _NON_SPEECH.match(text):
                 texts.append(text)
     return " ".join(texts)

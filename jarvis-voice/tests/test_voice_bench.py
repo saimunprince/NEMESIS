@@ -72,6 +72,19 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(real, "বা")
         self.assertNotEqual(app, "বা")  # what sherpa's per-token decoding leaves
 
+    def test_hex_tokens_file_uses_shared_helper(self):
+        import base64
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models"
+            folder, _enc, _dec, tokens = bl.WHISPER["base"]
+            (root / folder).mkdir(parents=True)
+            (root / folder / tokens).write_text(base64.b64encode(" বা".encode()).decode() + " 0\n", encoding="utf-8")
+            path = bl.hex_tokens_file("base", root, Path(tmp) / "cache")
+            token = base64.b64decode(path.read_text(encoding="utf-8").split()[0]).decode()
+            self.assertEqual(bytes.fromhex(token).decode(), " বা")
+            self.assertEqual(path.parent, Path(tmp) / "cache")
+
 
 class TestDataset(unittest.TestCase):
     def test_dataset_is_valid(self):

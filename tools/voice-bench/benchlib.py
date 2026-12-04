@@ -14,9 +14,9 @@ Metrics
 
 from __future__ import annotations
 
-import base64
 import json
 import re
+import sys
 import unicodedata
 import wave
 from pathlib import Path
@@ -25,6 +25,12 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+# The hex-token helpers are shared with the engine (jarvis_voice.whisper_tokens, stdlib only).
+if str(REPO / "jarvis-voice") not in sys.path:
+    sys.path.insert(0, str(REPO / "jarvis-voice"))
+
+from jarvis_voice import whisper_tokens  # noqa: E402
+
 DATASET = HERE / "dataset.json"
 AUDIO_DIR = HERE / "audio"
 RESULTS_DIR = HERE / "results"
@@ -341,27 +347,12 @@ def voices_installed(root: Path = MODELS_DIR) -> bool:
 def hex_tokens_file(name: str, root: Path = MODELS_DIR, cache: Path = AUDIO_DIR / "_tokens") -> Path:
     """A copy of Whisper's tokens.txt whose every token reads as the hex of its bytes.
 
-    Whisper's tokens are byte pieces: one Bengali letter (3 UTF-8 bytes) is often split over
-    two tokens. sherpa-onnx turns each token into text on its own, so a split letter is lost
-    (result.text drops it). With hex tokens, decode() joins the bytes first and gets the
-    model's real output. The cache lives under audio/ (not committed).
+    Same fix as the app (jarvis_voice.whisper_tokens): sherpa-onnx turns each token into
+    text on its own, so a Bengali letter split over two tokens is lost from result.text.
+    The bench keeps its copies under audio/ (not committed).
     """
     folder, _encoder, _decoder, tokens = WHISPER[name]
-    source = root / folder / tokens
-    target = cache / f"{name}-hex-tokens.txt"
-    if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
-        return target
-    lines = []
-    for line in source.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            raw = base64.b64decode(parts[0])
-            lines.append(base64.b64encode(raw.hex().encode()).decode() + " " + parts[1])
-        else:
-            lines.append(line)
-    cache.mkdir(parents=True, exist_ok=True)
-    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return target
+    return whisper_tokens.hex_tokens_file(root / folder / tokens, cache)
 
 
 def load_whisper(name: str, language: str = "", threads: int = 4, root: Path = MODELS_DIR):
@@ -377,16 +368,11 @@ def load_whisper(name: str, language: str = "", threads: int = 4, root: Path = M
 
 
 def texts_from_hex_tokens(tokens: list[str]) -> tuple[str, str]:
-    """(real text: bytes joined then decoded, app text: each token decoded on its own as sherpa does)."""
-    pieces = []
-    for token in tokens:
-        try:
-            pieces.append(bytes.fromhex(token))
-        except ValueError:
-            pieces.append(token.encode("utf-8"))
-    real = b"".join(pieces).decode("utf-8", errors="replace")
-    app = "".join(piece.decode("utf-8", errors="ignore") for piece in pieces)
-    return " ".join(real.split()), " ".join(app.split())
+    """(real text: bytes joined then decoded, text the old app got: each token decoded on its own)."""
+    real = whisper_tokens.text_from_hex_tokens(tokens)
+    if real is None:  # not hex tokens: nothing to rejoin
+        real = " ".join("".join(tokens).split())
+    return real, whisper_tokens.per_token_text(tokens)
 
 
 def load_voice(language: str, threads: int = 4, root: Path = MODELS_DIR):
@@ -404,7 +390,7 @@ def load_voice(language: str, threads: int = 4, root: Path = MODELS_DIR):
 
 
 def decode(recognizer, samples: np.ndarray, rate: int) -> tuple[str, str, str]:
-    """One clip -> (real text, text the app gets today, detected language).
+    """One clip -> (real text, text the app got before the hex-token fix, detected language).
 
     Same call the app makes (one window; benchmark clips are short). Needs a recognizer
     from load_whisper (hex tokens)."""
