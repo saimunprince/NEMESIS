@@ -2,7 +2,7 @@
 
 Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
-- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` reports `allowlist 291 · handled 291 · owed 0 · unreachable 0`.
+- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` reports `allowlist 294 · handled 294 · owed 0 · unreachable 0`.
 - **How this file was made:** a script mapped each allowlisted channel to the file and line that registers its handler (`ipcMain.handle`, `ipcMain.on`, main.js `handle()` and `jsonPair()`); purpose, validation and sensitivity were then filled in by reading each handler. Line numbers are those of 3 Dec 2026 and will drift.
 - Related: [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) (boundary 1), [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -24,11 +24,11 @@ Things the allowlist does **not** do:
 
 | | Count |
 |---|---|
-| Allowlisted channels | 291 |
-| `invoke` handler registrations (`ipcMain.handle`) | 280 |
+| Allowlisted channels (`check-ipc.js`, 4 Dec 2026) | 294 |
+| `invoke` handler registrations (`ipcMain.handle`) | 283 |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
-| Validation: yes | 245 |
-| Validation: partial | 46 |
+| Validation: yes | 246 |
+| Validation: partial | 48 (incl. `memory:entities` / `memory:entity`, not yet in the table below) |
 | Validation: no | 0 |
 
 Column meanings:
@@ -239,6 +239,8 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `memory:character-events` | invoke | main/ipc/memory-handlers.js:109 | List character events | partial (in service) | reads user data |
 | `memory:context` | invoke | main/ipc/memory-handlers.js:69 | Memory block for the system prompt | partial (in service) | reads user data |
 | `memory:detail` | invoke | main/ipc/memory-handlers.js:74 | One memory with evidence | partial (id coerced to number) | reads user data |
+| `memory:entities` | invoke | main/ipc/memory-handlers.js | People, projects, places and things memories are linked to, with counts (`{kind?, limit?}`) | partial | reads user data |
+| `memory:entity` | invoke | main/ipc/memory-handlers.js | Memories linked to one entity (`{id? \| name?, includePast?, limit?}`) | partial | reads user data |
 | `memory:due` | invoke | main/ipc/memory-handlers.js:70 | Intentions that are due | partial (in service) | reads user data |
 | `memory:embed-model` | invoke | main/ipc/memory-handlers.js:62 | Choose the Ollama embedding model | partial (in service) | settings |
 | `memory:embed-reindex` | invoke | main/ipc/memory-handlers.js:63 | Re-embed all memories | yes (no args) | memory text goes to the user's Ollama |

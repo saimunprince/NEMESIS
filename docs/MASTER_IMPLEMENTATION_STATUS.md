@@ -7,8 +7,8 @@ IMPLEMENTED ≠ TESTED ≠ VERIFIED.
 
 ## Standing constraints (from the owner and the codebase)
 
-1. **No commit / push / publish without the owner's approval.** Work stays uncommitted until he says so.
-2. **The renderer has no source.** `dist/assets/index-*.js` is a prebuilt, obfuscated bundle. New screens cannot be written in React; they are drawn by the app itself (`electron/preload.js`, `dist/jv-polish.js/.css`) or by small patches in `tools/patch-bundle.js`. Every "UI" item below is planned that way.
+1. **No commit / push / publish without the owner's approval.** Work is committed locally after each round; pushing to GitHub waits for his go-ahead.
+2. **Two renderers.** The classic UI (`dist/assets/index-*.js`) is a prebuilt, obfuscated bundle with no source; classic screens are drawn by the app itself (`electron/preload.js`, `dist/jv-polish.js/.css`) or by small patches in `tools/patch-bundle.js`. Since 3 Dec 2026 there is also an own React + Vite UI in `src/renderer` (switch `ui:get` / `ui:set`, classic is still the default). Items before round 8 were planned for the classic UI only.
 3. **No code from the four reference repositories** (CC BY-NC or no licence). Ideas only.
 4. **Confirmations:** the owner decided (3 Nov 2026) that clear commands run without asking; the hard-deny list stays. The brief asks for risk-based approval → built as a setting. **Open decision for the owner:** default ON or OFF for irreversible actions (currently planned OFF).
 5. Shelved by the owner, do not start: payment, community channel, auto-update, support contact, Jarvis Cloud.
@@ -113,10 +113,10 @@ States: NOT_STARTED · IN_PROGRESS · TESTED · VERIFIED · BLOCKED · NOT_VERIF
 | A0.2 | Licensing | BLOCKED (owner + legal) | `docs/LICENSING_AND_ATTRIBUTION.md`, `docs/THIRD_PARTY_NOTICES.md` (489 packages). No LICENSE chosen. Risks: ported vendor material, bundled `claude.exe`, Piper lessac voice (research-only data), espeak-ng GPL data, GPL codecs in PyAV, SpeechRecognition's FLAC + default Google key, GigaSpeech wake model, Bangla voice licence unknown |
 | A0.3 | Architecture baseline | VERIFIED (docs vs code) | `ARCHITECTURE_MAP.md` (rewritten), `SYSTEM_BOUNDARIES.md`, `DATA_FLOW.md`, `THREAT_MODEL.md`, `IPC_CHANNELS.md` (289 channels: validation yes 192 / partial 75 / no 22) |
 | A0.4 | Doc conflict (DECISIONS vs external audit) | VERIFIED | `DECISIONS.md` 0005 |
-| A4.1 | Renderer source architecture | BLOCKED | the UI is the vendor's compiled bundle; an own React source tree is a rewrite and is also the fix for the largest provenance item. Needs the owner's go-ahead (large) |
+| A4.1 | Renderer source architecture | IN_PROGRESS (TESTED) | own React + Vite UI in `src/renderer`, rounds 1-5 (see round 8+ below). Classic bundle is still the default and still ships |
 | A4.2 | Runtime portability | TESTED | hardcoded Python path removed (`tools/run-py-tests.js`, `pnpm test:py`, `test:computer`, `test:all`); clean-machine install NOT_VERIFIED |
-| A4.3 | CI | NOT_VERIFIED | `.github/workflows/ci.yml` (Node tests, IPC contract, Python tests, gitleaks) + `.gitleaks.toml`; never run (not pushed) |
-| A5 | Security review reconciliation | IN_PROGRESS | found by reading code against the reviews and fixed: `phone:revoke` never received its id; `safety.py` allowed scheduled-task/service creation that `command-policy.js` denied; `security.log` now records sign-in/out and key saves. Open: Agent S3 sidecar may be unreachable from the UI (`setByokProvider` never called — needs a live check); engine token returned to the renderer by `voice-beta:start`; E-26; 22 channels without validation; top residual risk = prompt injection reaching the shell while approval/taint gate are OFF by default |
+| A4.3 | CI | NOT_VERIFIED | `.github/workflows/ci.yml` (Node tests, IPC contract, new UI typecheck / tests / build, Python tests, Linux job, gitleaks) + `.gitleaks.toml`. `main` is pushed; a CI run result was not checked for this update |
+| A5 | Security review reconciliation | IN_PROGRESS | found by reading code against the reviews and fixed: `phone:revoke` never received its id; `safety.py` allowed scheduled-task/service creation that `command-policy.js` denied; `security.log` now records sign-in/out and key saves. Closed since (3-4 Dec): `setByokProvider` wired, E-26, 0 channels without validation, engine token kept in main (5fba613). Open: top residual risk = prompt injection reaching the shell while approval/taint gate are OFF by default |
 
 Release blockers (commercial or open source): (1) repo is public with vendor material at HEAD and in pushed history; (2) no independent UI source; (3) most of `electron/services`, `electron/main`, preload and 27 of 50 engine modules are reference code; (4) vendor media (videos, sounds, avatars, narration script); (5) no project licence, no notices shipped.
 
@@ -132,6 +132,30 @@ Checks after this batch: Node 466/466 · Python 543/543 (2 skipped) · computer 
 - **Offline wake word** (gap #16, owner approved the 17.6 MB model): sherpa-onnx keyword spotter for "Hey Jarvis" / "OK Jarvis" / "Jarvis" (+ the character's name when 5+ letters), online path kept as fallback. TESTED on synthetic speech (45/45, no false triggers in the sweep; ~3% of one core); real microphone NOT_VERIFIED; offline mode does not capture the command after the wake word.
 
 Checks: Node 466/466 · Python 543/543 (2 skipped) · computer 91/91 · IPC 289/289.
+
+## Rounds 8+ (3-4 Dec 2026): new UI, platform follow-ups, benchmarks, Linux
+
+Labels: TESTED = unit tests pass · VERIFIED = seen working in the app (smoke run, owner's own use, or a live run named in the commit) · NOT_VERIFIED = needs a live check. Evidence is the commit message or the named doc.
+
+| Item | Commit(s) | State | Evidence / limits |
+|---|---|---|---|
+| New UI with own source (`src/renderer`, React + Vite), rounds 1-5 | 4c6f068, 8b3c445, 9493db9, 7810ebe, 6731edc | TESTED | Vitest + typecheck (`pnpm ui:test`); switch `ui:get` / `ui:set`, classic stays default. Screens checked in smoke screenshots while built; not the default yet, so no daily use. Face Lock PIN and first-run setup NOT_VERIFIED on a clean profile |
+| Classic UI rounds 7-10 (home screen, chat markdown, Copy / Retry, Bangla strings, animations pause when covered) | 3db15d7, bbcbe7b, 663f220, 3ffe47e, e191de4 | VERIFIED (smoke screenshots) | Round 10 measured GPU 83-97% -> 3-31% with Settings open. Round 9 is marked "part" in its commit |
+| Security: E-26 (`.env` / env keys dev only), argument checks on every channel, Agent S3 BYOK configure | 50e081b | TESTED; BYOK configure VERIFIED in a smoke run | IPC_CHANNELS.md: 0 unchecked |
+| No writes into `~/.claude` / `~/.claude.json` (engine and renderer command gate) | b65fbc8, 3037d35 | TESTED | |
+| Engine quick tools without hand-back, retry once if a save never ran; Classic desk saves to app memory | acbdd3b, 440eaff | TESTED | live NOT_VERIFIED |
+| Electron 45 follow-ups: async clipboard (`clipboard-compat.js`), navigation guards read the new event object, guard test against removed APIs | c2a1736, 896ad08 | TESTED | clipboard HTML / picture paste in the app NOT_VERIFIED |
+| Skill developer kit (`tools/skill-dev`, 3 examples, `SKILLS_DEVELOPER_GUIDE.md`) and permission `none` | d800ed0, 060ace2 | TESTED | permission map kept in sync with the engine by a test. Installing a kit-made skill into the running app and using it in a conversation NOT_VERIFIED |
+| Memory 2.0 (schema v4: fact validity, link roles, entities; `memory:entities` / `memory:entity`) + memory benchmark | 99cb19c | TESTED | benchmark is a unit test on a fixed fixture (`tests/node/memory-bench.test.js`). Migration v3 -> v4 on the owner's real memory file NOT_VERIFIED |
+| Lean mode for small-context Ollama (+ fallback brains, Classic desk, tool results cut to fit) | 2421e86, 99e595c, 2802f4d | TESTED; VERIFIED per commit (8k `hunter-fast` answers, 15.5k -> 3.8k tokens) | follow-up savings (17.1k -> 4.5k, 9.1k -> 4.1k) are prompt measurements; a live turn on a fallback brain NOT_VERIFIED |
+| Screen-control benchmark + `type_into` focus check | bcc10f3 | TESTED (bookkeeping tests); 6 of 7 scenarios run live once | `docs/COMPUTER_BENCHMARK.md`: `calc_moved` NOT RUN, 3-run pass not done, estop 2/6 PASS before the focus fix. The focus check in `uia.py` has not been re-run live |
+| Voice benchmark (Bangla / English / Banglish, Whisper base vs small) | 345756a | partial | TTS-made audio only; the owner's own recordings not run yet. See `docs/VOICE_BENCHMARK.md` |
+| Offline Whisper keeps Bengali letters (byte-level token join) | 7b57211 | TESTED | did not change Bangla scores on the TTS subset (neither model wrote Bengali script there); real Bangla speech NOT_VERIFIED |
+| Engine token stays in main (placeholder in the page, header added by main) | 5fba613 | TESTED | closes ARCHITECTURE_MAP discrepancy #10; a live voice session after this change NOT_VERIFIED here |
+| Diagnostics export (Settings, `diagnostics:export`, redacted) | 5fba613, e191de4 | TESTED | |
+| Linux support (runtimes, Bash brain, policies, portal screenshots, `.desktop` apps, playerctl, autostart, wake-word mic, CI job) | 4aaea35, c1099ba | VERIFIED on the owner's Linux PC (Ubuntu 26.04, GNOME on Wayland; README) | Not on Linux yet: mouse / keyboard outside XWayland, Face Lock, push-to-talk, wallpaper, computer HUD, reminders while closed, installer (CHANGELOG) |
+
+Checks (4 Dec 2026): Node 643/645 (2 skipped) · Python 713/724 (11 skipped, mostly Linux-only) · computer 118/118 · new UI 233/233 · IPC 294/294.
 
 ## Round 6 (2 Dec 2026, evening)
 
@@ -182,4 +206,8 @@ The brief describes many months of work for a team. The order above delivers the
 
 ## Next task
 
-All planned waves are done. Owner to try on real hardware: a voice session (cloud and offline), the browse tools in a conversation, the taint banner with the Approval setting on, Visual Hub reading a file from D:.
+All planned waves are done. Open work, in order:
+1. Owner to try on real hardware: a voice session (cloud and offline, Bangla with his own voice via `tools/voice-bench` record mode), the browse tools in a conversation, the taint banner with Approval on, Visual Hub reading a file from D:.
+2. Screen-control benchmark: run `calc_moved`, then the 3-run pass, with the new `type_into` focus check (`docs/COMPUTER_BENCHMARK.md`).
+3. New UI: finish the screens still only in the classic UI, then decide when it becomes the default.
+4. Licensing and the release blockers listed under Milestone A.

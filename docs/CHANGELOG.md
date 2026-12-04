@@ -1,5 +1,37 @@
 # Changelog
 
+All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
+
+## Unreleased (3-4 December 2026)
+
+### Added
+- **New UI with its own source** (`src/renderer`, React + Vite): chat, full Settings, Memory, Skills and Character pages, earlier-chat history, Visual Hub, Your World brief and headlines, Notes and To-dos, first-run setup, Face Lock (PIN), info and browser windows, approval / task / status / clipboard panels, full Bangla strings. Switch between Classic and New in the app (`ui:get` / `ui:set`); Classic stays the default.
+- **Classic UI rounds 7-10**: living avatar and globe on the home screen, Today headlines and Recent chats, live tool activity at the avatar, rounded one-border style, chat markdown (code with Copy, links, tables, quotes), Copy and Retry under replies, "Jump to latest", Bangla for the app's own pieces.
+- **Export diagnostics** (Settings): saves versions, settings and recent logs to a file you pick; keys, tokens, emails, phone numbers and home paths are removed first.
+- **Memory 2.0** (memory schema v4): facts carry when they were true; recall prefers current facts and marks old ones as past; people and things named in a question pull their linked memories first. New `memory:entities` / `memory:entity` channels.
+- **Lean mode for small-context Ollama models**: the model's context size is checked, and a short prompt (safety rules kept) with up to 11 key tools is used when it is small. Fallback brains and the Classic work desk use it too. An 8k model that used to fail now answers (prompt 15.5k -> 3.8k tokens).
+- **Skill developer kit**: `tools/skill-dev` (new, validate, inspect, test, install / remove), three example skills in `examples/skills/`, `docs/SKILLS_DEVELOPER_GUIDE.md`. New skill permission `none` for skills that only talk.
+- **Benchmarks**: memory recall (`tests/node/memory-bench.test.js`), screen control on Notepad / Calculator (`jarvis-computer/bench`, `docs/COMPUTER_BENCHMARK.md`), offline listening in Bangla / English / Banglish (`tools/voice-bench`, `docs/VOICE_BENCHMARK.md`, partial).
+- Classic work desk saves to the app's memory instead of writing files.
+
+### Changed
+- Quick tools (memory, notes, to-dos, notifications, media, clipboard) run without the speak-first hand-back, with one automatic retry if a save never ran.
+- To-dos are always saved in English.
+- An Ollama context-window overflow is reported as "context too small" and not retried.
+- Home-screen animations pause while a window covers them and slow down when idle (GPU 83-97% -> 3-31% with Settings open).
+
+### Fixed
+- Offline Whisper dropped Bengali letters that were split across two tokens; tokens are now joined as bytes before decoding.
+- Screen control: `type_into` checks the field still has focus every 4 characters and before Enter, so typing stops when another window comes to the front (found by the screen-control benchmark).
+- Electron 45: clipboard read / write with HTML and pictures moved to the async API; navigation guards read the new event object. A test keeps removed Electron APIs from coming back.
+- Tool calls written as plain text no longer reach chat or voice.
+
+### Security
+- The voice engine token stays in main. The page gets a placeholder; main adds the real header only for requests to the engine port from the app page.
+- `.env` and environment-variable keys are used only in development builds (E-26).
+- Every IPC channel checks its arguments (0 unchecked).
+- Neither the brain nor the page's command channel can write into `~/.claude` or `~/.claude.json`.
+
 ## Unreleased (3 December 2026): Linux
 
 ### New

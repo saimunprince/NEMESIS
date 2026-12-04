@@ -1,12 +1,12 @@
 # Jarvis (NEMESIS) — Architecture Map
 
-For an engineer new to the codebase. Rewritten 3 Dec 2026 from the code on `main` (commit `e64eab8` plus the uncommitted working tree). Paths are repo-relative. Line numbers are avoided on purpose; function names are given instead.
+For an engineer new to the codebase. Rewritten 3 Dec 2026 from the code on `main` (commit `e64eab8` plus the uncommitted working tree); corrected 4 Dec 2026 for the changes up to `7b57211` (new UI source, memory schema v4, engine token, Linux). Paths are repo-relative. Line numbers are avoided on purpose; function names are given instead.
 
 Companion documents: [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) · [DATA_FLOW.md](DATA_FLOW.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [IPC_CHANNELS.md](IPC_CHANNELS.md).
 
 Three things to know before reading anything else:
 
-1. **The renderer has no source.** `dist/assets/index-jctDx1f9.js` is a prebuilt, obfuscated React bundle. It is changed only by string / code patches in `tools/patch-bundle.js`. New UI is drawn by `electron/preload.js` and `dist/jv-polish.js` on top of the bundle. A readable copy for study lives in `dist-src/`.
+1. **Two renderers.** The *classic* UI is `dist/assets/index-jctDx1f9.js`, a prebuilt, obfuscated React bundle with no source. It is changed only by string / code patches in `tools/patch-bundle.js`, and new classic UI is drawn by `electron/preload.js` and `dist/jv-polish.js` on top of it (a readable copy for study lives in `dist-src/`). The *new* UI has its own source: React + Vite + TypeScript in `src/renderer/`, built to `dist/next/` (not in git). `ui:get` / `ui:set` choose which one the main window loads (`main.js` `readUi`); the classic UI is still the default.
 2. **Two assistants share one app.** The *Classic* lane runs Gemini Live inside the renderer and calls main through IPC tools. The *New* lane runs in the Python voice engine (Pipecat + Claude Agent SDK). Classic hands PC work to the same engine brain through `voice-beta:work-task`.
 3. **Many source comments are in Roman Urdu / Hindi.** Identifier names are English; this document uses the code's own names.
 
@@ -28,7 +28,7 @@ Three things to know before reading anything else:
  │ sandbox + preload    │ │  └ Claude Code CLI   │ │ runner.py     │ │              │ │ no preload│ │              │
  └───┬──────────────────┘ │    child processes   │ │ + HUD, Esc    │ └──────────────┘ └───────────┘ └──────┬───────┘
      │ WebRTC + HTTP      └──────────▲───────────┘ │   guard       │                                       │
-     │ (engine URL + token from main)│             └───────────────┘        Supabase realtime "remote-<uid>"│
+     │ (engine URL; main adds token) │             └───────────────┘        Supabase realtime "remote-<uid>"│
      └───────────────────────────────┘                                      WebRTC audio  ◄────────────────┘
      │ wss / https to Gemini and OpenRouter (Classic lane; main swaps placeholder keys for real ones)
 ```
@@ -41,6 +41,7 @@ Trust levels: **T0** full user privilege, our code · **T1** our code, but drive
 |---|---|---|---|---|
 | Electron main | Windows, IPC, session policy, key store, services, child supervision, logs | `electron/main.js` | everything below | T0 |
 | Preload | IPC allowlist (`electronAPI`), app-drawn UI (account card, language, phone link, approval banner, clipboard panel, Task panel, status panel, AI brain card, offline-voice settings) | `electron/preload.js` | main (IPC) | T0 code running beside T2 page |
+| New renderer | Own React UI (chat, Settings, Memory, Skills, Character, Visual Hub, Your World, Notes / To-dos, first-run setup, Face Lock, panels) | `src/renderer/` → `dist/next/index.html` | main (IPC), voice engine | T2 |
 | Renderer bundle | All original UI; Classic lane (Gemini Live, tool calls); WebRTC peer for the New lane and the phone | `dist/index.html`, `dist/assets/index-jctDx1f9.js`, `dist/jv-polish.js` | main (IPC), voice engine (HTTP + WebRTC with token), Gemini / OpenRouter (through the key proxy), Supabase | T2 |
 | Visual Hub page | Model-written HTML shown in a `sandbox="allow-scripts"` srcdoc iframe | generated at run time | nothing (frame navigation blocked by `services/frame-guard.js`) | T3 |
 | Voice engine | Speech pipeline, the agent brain, tools, tasks, research, browser tools, offline voice, model catalogue | `jarvis-voice/server.py` | main (HTTP in, stdout events out), model providers, Claude Code CLI children, web (safe_fetch) | T1 |
@@ -48,7 +49,7 @@ Trust levels: **T0** full user privilege, our code · **T1** our code, but drive
 | Computer sidecar | Agent S3 screen control: screenshot → plan → mouse / keyboard; UI Automation first | `jarvis-computer/runner.py` (+ `uia.py`, `action_guard.py`, `action_safety.py`, `esc_guard.py`, `overlay_hud.py`) | main (NDJSON), OpenRouter (BYOK) or a gateway URL | T1 |
 | Wake word | Listens for "Hey Jarvis"; offline keyword spotter, online fallback | `wake_word_bg.py` | main (stdout JSON); Google speech only in online mode | T0 code, hears T3 audio |
 | Web agent | Hidden browser the brain drives through `browse_*` tools | `electron/services/web-agent.js` | public web only | T2 (shows T3) |
-| Memory Core | SQLite FTS5 + optional embeddings; secrets redaction; backups | `electron/services/memory/service.js` | user's Ollama (`/api/embed`), renderer model (`memory:llm-request`) | T0 |
+| Memory Core | SQLite FTS5 + optional embeddings; facts with valid-from / valid-to and entity links (schema v4); secrets redaction; backups | `electron/services/memory/service.js` | user's Ollama (`/api/embed`), renderer model (`memory:llm-request`) | T0 |
 | File memory | Markdown notes per account; also the SDK's auto-memory folder | `electron/services/file-memory/service.js` | engine (folder path) | T0 |
 | Visual memory / faces | Photo memories; face recognition templates | `electron/services/visual-memory/service.js`, `faces.js` | — | T0 |
 | Face Lock | App lock by face or PIN | `electron/services/facelock-manager.js`, `facelock-core.js` | — | T0 |
@@ -60,7 +61,7 @@ Trust levels: **T0** full user privilege, our code · **T1** our code, but drive
 | Phone PWA | Remote microphone, to-dos, notes, notifications | `phone/app.js`, `phone/sw.js` | Supabase (auth, realtime, tables), WebRTC to the PC | T2 (other device) |
 | Reminders | In-app watcher + Windows scheduled tasks | `electron/services/reminder-watch.js`, `os-reminders.js`, `voice-reminders.js`, `cron.js` | Task Scheduler (`schtasks.exe`) | T0 |
 | Notify centre, hardware monitor | One alert path with quiet hours; battery / disk / CPU alerts | `electron/services/notify-center.js`, `hardware-monitor.js` | OS notifications, phone push | T0 |
-| Awareness | Focused-app timeline, away / back, optional screenshot | `electron/services/awareness-manager.js` | PowerShell focus watcher | T0 |
+| Awareness | Focused-app timeline, away / back, optional screenshot | `electron/services/awareness-manager.js` | PowerShell focus watcher (Windows); accessibility-service watcher (Linux) | T0 |
 | Desktop control | Mouse, keyboard, screenshots, open app (Classic lane tools) | `electron/services/desktop-manager.js`, `main/ipc/whatsapp-handlers.js` | robotjs, `screenshot-desktop` | T1 (model-driven) |
 | Presence, gestures, push-to-talk | Floating orb / wallpaper, hand-gesture mouse, global shortcut | `electron/services/desktop-presence.js`, `gesture-control.js`, `push-to-talk.js` | own windows, PowerShell helpers | T0 |
 | Policies | Path, command, process, URL, fetch rules shared by handlers | `electron/services/fs-policy.js`, `command-policy.js`, `process-policy.js`, `url-guard.js`, `path-guard.js`, `safe-fetch.js`, `frame-guard.js` | — | T0 |
@@ -101,7 +102,7 @@ Start-up order in `app.whenReady()`: key store init (async decrypt into a cache)
 
 ## 5. Data stores
 
-`<userData>` = `%APPDATA%\jarvis` (or the name in `AXE_PROFILE`). "Encrypted" = Electron `safeStorage` envelope `{enc:"jarvis-dpapi-v1"}` written by `key-store.js`.
+`<userData>` = `%APPDATA%\jarvis` on Windows, `~/.config/jarvis` on Linux (or the name in `AXE_PROFILE`). "Encrypted" = Electron `safeStorage` envelope `{enc:"jarvis-dpapi-v1"}` written by `key-store.js`.
 
 | Path | Holds | Encrypted | Owner |
 |---|---|---|---|
@@ -111,7 +112,7 @@ Start-up order in `app.whenReady()`: key store init (async decrypt into a cache)
 | `<userData>/auth.json` | Local account (email, flags) | envelope when available; plain allowed (no secret field) | `main.js` |
 | `<userData>/face_lock.json` | Face Lock templates + scrypt PIN hash | yes | `facelock-manager.js` |
 | `%APPDATA%\Jarvis\Faces\<account>.json` and `-<id>.jpg` | Face-recognition templates and the photo they came from | **no (by design)** | `visual-memory/faces.js` |
-| `<userData>/memory/<account>/memory.db` (+ `backups/`, `.bak-v<n>`) | Memory Core: sessions, verbatim turns, memories, evidence, entities, intentions, vectors (schema v3), FTS5 | no (secrets redacted before write by `memory/secrets.js`) | `memory/db.js`, `store.js` |
+| `<userData>/memory/<account>/memory.db` (+ `backups/`, `.bak-v<n>`) | Memory Core: sessions, verbatim turns, memories, evidence, entities, intentions, vectors, entity links and fact validity (schema v4), FTS5 | no (secrets redacted before write by `memory/secrets.js`) | `memory/db.js`, `store.js` |
 | `%APPDATA%\Jarvis\Memory\<account>\` (real profile) or `<userData>/Memory` | File memory: Markdown notes, `MEMORY.md`, photo memories | no | `file-memory/service.js` |
 | `<userData>/voice-beta-agent/` | The engine SDK's home (`CLAUDE_CONFIG_DIR`): session transcripts under `projects/`, `undo/` snapshots (signed, last 10 changes) | no | engine |
 | `<userData>/chats.json`, `history.json`, `memories.json`, `notes.json`, `tasks.json`, `contacts.json`, `user_profile.json`, other small settings JSON | Chats, Classic history, legacy data, settings | no | `main.js` `jsonPair`, `chat-store.js` |
@@ -150,8 +151,8 @@ Start-up order in `app.whenReady()`: key store init (async decrypt into a cache)
 | Area | Files (`jarvis-voice/jarvis_voice/`) |
 |---|---|
 | HTTP surface | `../server.py`: `/beta/*` (config, models, turn, tool-result, approve, mouse, cue, interrupt, compact, hangup, forget), `/work/*`, `/tasks/command`, `/usage`, `/visual/*`, `/world/*`, `/soul/*`, `/browser/result`, `/api/offer` (WebRTC), `/relay/gemini/*` |
-| Speech pipeline | `pipeline.py`, `ears.py`, `clip_ears.py`, `turns.py`, `floor.py`, `tts_gemini.py`, `offline_voice.py` (sherpa-onnx Whisper + Piper / Mimic3) |
-| Brain | `agent.py` (`AgentBrain`, hooks, in-process MCP servers), `agent_service.py`, `config.py`, `brain_ladder.py`, `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py`, `cloud.py` |
+| Speech pipeline | `pipeline.py`, `ears.py`, `clip_ears.py`, `turns.py`, `floor.py`, `tts_gemini.py`, `offline_voice.py` (sherpa-onnx Whisper + Piper / Mimic3), `whisper_tokens.py` (joins Whisper tokens as bytes so Bengali letters survive) |
+| Brain | `agent.py` (`AgentBrain`, hooks, in-process MCP servers), `lean.py` (small-context Ollama: compact prompt, key tools only), `hostos.py` (OS and shell names for prompts), `agent_service.py`, `config.py`, `brain_ladder.py`, `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py`, `cloud.py` |
 | Safety | `safety.py` (deny list + normaliser), `approval.py`, `taint.py`, `skill_perms.py`, `undo.py`, `audit.py` |
 | Tools | `bridge.py` (app tools run in the renderer), `screen.py` + `hands.py` + `aim.py` (the brain's own mouse / keyboard), `browser.py`, `research.py` + `safe_fetch.py` + `research_sources.py` + `research_history.py`, `tasks/` (`store`, `agents`, `guard`, `runner`, `tools`), `schedules.py`, `capabilities.py` |
 | Other brains | `work.py` (Classic desk), `visual.py`, `world.py`, `soul.py` |
@@ -177,15 +178,14 @@ Fuses and ASAR integrity cover `app.asar` only. The Python sources and venvs in 
 
 ## 9. Tests
 
-| Suite | Command | Last recorded result (status doc, round 7) |
+| Suite | Command | Last recorded result (4 Dec 2026, `docs/TESTING_STRATEGY.md`) |
 |---|---|---|
-| Node | `pnpm test` (`node --test tests/node/`, 43 test files) | 466 pass |
-| Python engine | `pnpm test:py` | 543 pass, 2 skipped |
-| Computer sidecar | `pnpm test:computer` | 91 pass |
-| IPC contract | `pnpm ipc:check` | 289 / 289 (re-run for this document) |
+| Node | `pnpm test` (`node --test tests/node/`, 65 test files) | 643 pass, 2 skipped |
+| Python engine | `pnpm test:py` | 713 pass, 11 skipped |
+| Computer sidecar | `pnpm test:computer` | 118 pass |
+| New UI | `pnpm ui:test` | 233 pass |
+| IPC contract | `pnpm ipc:check` | 294 / 294 |
 | Smoke | `pnpm smoke` (`AXE_SMOKE=1`, `AXE_PROFILE=jarvis-smoke`, `AXE_SMOKE_STEPS`, `AXE_SMOKE_TASK`, `AXE_SMOKE_VOICE`) | manual |
-
-The suites were not re-run for this document (documentation-only change); only `tools/check-ipc.js` was.
 
 ## 10. Known structural issues
 
@@ -216,4 +216,4 @@ Where a document and the code disagree, the code is described above. The stale s
 | 11 | Status doc rounds 3 and 7: screen control through the Agent S3 sidecar (E1, "accessibility tree first") is TESTED / VERIFIED on Notepad | The sidecar code and its tests exist, but `main.js` never calls `ComputerManager.setByokProvider()`. The page (own-keys mode) sends `computer:configure {mode:"byok"}`, which then fails with "custom API is only available on a Lifetime licence", so by code reading the sidecar cannot be started from the packaged UI. Needs a live check. The engine brain's own screen tools (`screen.py`) are a separate path and are not affected. |
 | 12 | `SECURITY_REVIEW_ELECTRON.md` "Fixed E-08": `command-policy.js` is a "port of safety.py"; engine review "Fixed E-08": persistence locations denied | The two lists are not the same. `command-policy.js` has a `scheduled-task` rule (`schtasks /create`, `Register-ScheduledTask`, `sc create`, `New-Service`); `safety.py` has none. Calling `safety.review_tool("PowerShell", …)` with `schtasks /create …` or `Register-ScheduledTask …` returns `allow`. Writing `~/.claude/scheduled_tasks.json` with the Write tool is also allowed (engine review E-15 fix "deny writes to `.claude`" was not made). |
 
-**Resolved since this list was written (3 Dec 2026):** #2 every channel now has argument checks (`channel-checks.js`, IPC_CHANNELS.md: 245 yes / 46 partial / 0 no); #3 sign-in, sign-out and key saves are recorded and `key_proxy_refused` is a known kind; #4 `phone:revoke` / `security:recent` read the right argument; #7 E-26 fixed (`dev-env.js`: `.env` and env-var keys in dev only); #11 `setByokProvider` is wired (configure checked in a smoke run; key stays in main); #12 `safety.py` now denies scheduled-task / service creation like `command-policy.js`. #6 fixed (`world.py` uses `config.confined_memory_dir`) and the `.claude` write rule from #12 / E-15 added to `safety.py` (file tools and shell). Still open: #10 (engine token held by the page); `command-policy.js` (renderer exec) has no `.claude` rule.
+**Resolved since this list was written (3 Dec 2026):** #2 every channel now has argument checks (`channel-checks.js`, IPC_CHANNELS.md: 245 yes / 46 partial / 0 no); #3 sign-in, sign-out and key saves are recorded and `key_proxy_refused` is a known kind; #4 `phone:revoke` / `security:recent` read the right argument; #7 E-26 fixed (`dev-env.js`: `.env` and env-var keys in dev only); #11 `setByokProvider` is wired (configure checked in a smoke run; key stays in main); #12 `safety.py` now denies scheduled-task / service creation like `command-policy.js`. #6 fixed (`world.py` uses `config.confined_memory_dir`) and the `.claude` write rule from #12 / E-15 added to `safety.py` (file tools and shell). Later (3-4 Dec 2026): `command-policy.js` (renderer exec) refuses writes into `~/.claude` too (3037d35); #10 fixed: the page gets a placeholder token and main adds the real `x-jarvis-voice-token` header only to requests for the engine port from the app origin (`services/engine-auth.js`, 5fba613).
