@@ -122,12 +122,18 @@ CRON_TOOLS = ("CronCreate", "CronList", "CronDelete")
 
 LEAN_PROMPT_FILE = Path(__file__).resolve().parent.parent / "lean_prompt.md"
 
+# Small models (hunter-fast, live 7 Dec) answered "I've noted it in MEMORY.md" in words and never
+# called Write with the softer wording; saying that only the Write call saves, with a full example
+# path, got the call every time. MEMORY.md may not exist yet in a new folder: Write it then.
 LEAN_MEMORY_RULE = (
     "## Memory\n\n"
     "Your memory is the folder {dir} — MEMORY.md there lists one short line per note, and you see it at the start. "
-    "When they ask you to remember something, or tell you something worth keeping, Write a small note file in that folder "
-    "(a short English name like `user_name.md`, one or two English sentences inside), then Edit MEMORY.md to add one line "
-    "`- [Title](file.md) — what it is`. When they ask what you remember, Read the matching note first, then answer. "
+    "Saying \"I'll remember\" saves nothing: only the Write tool saves. "
+    "When they ask you to remember something, or tell you something worth keeping, call Write in that same reply "
+    "with file_path `{dir}<short_english_name>.md` (for example `{dir}favourite_food.md`) and one or two English "
+    "sentences about them in the third person as the content (\"Their favourite food is biryani.\"). "
+    "Then add one line `- [Title](file.md) — what it is` to `{dir}MEMORY.md` (Edit it, or Write it if it is not there yet). "
+    "When they ask what you remember, Read the matching note first, then answer. "
     "Never save passwords, codes or card numbers."
 )
 LEAN_APP_MEMORY_RULE = (
