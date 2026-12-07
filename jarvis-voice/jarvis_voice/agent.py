@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, brain_ladder, browser, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, brain_ladder, browser, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -1092,6 +1092,9 @@ class AgentBrain:
         self._tags = SpeakTagScrubber()
         # Tool calls a model wrote as text (`<default_api:Read .../>`, `print(...)`) never reach chat or voice.
         self._pseudo = pseudo_calls.PseudoCalls()
+        # Claims of done work no tool did ("I've noted it in MEMORY.md") are held back (honesty.py).
+        self._claims = honesty.ClaimGuard()
+        self._claim_tools: dict[str, frozenset[str]] = {}  # tool id -> kinds its success makes true
         self._awaiting = False     # user ke jumle / moqe ka faisla abhi baqi
         self._may_continue = False  # wo jumla kaam ke beech aaya: chup ke baad bhi kaam jari
         self._quiet_turn = False   # is turn ka faisla "chup": koi tool nahi, koi lafz nahi
@@ -1211,7 +1214,8 @@ class AgentBrain:
         if self._undo is not None:
             # Undo (undo.py): note each changed file's new state, or drop the snapshot of a failed call.
             hooks["PostToolUse"] = [HookMatcher(hooks=[self._post_tool_use])]
-            hooks["PostToolUseFailure"] = [HookMatcher(hooks=[self._post_tool_use])]
+        # A failed tool: undo drops its snapshot, and the brain gets a note not to make up the result.
+        hooks["PostToolUseFailure"] = [HookMatcher(hooks=[self._post_tool_use])]
         if config.voice:
             # Compact ki summary ko hamari hidayat (COMPACT_INSTRUCTIONS). Hook gire to CLI
             # use khali maan kar apni summary banata hai — compact kabhi nahi rukta.
@@ -1722,8 +1726,12 @@ class AgentBrain:
         self._handed_back = []
         self._speak_retried = False
         self._turn_line = line
+        asked = bool(REMEMBER_ASK.search(line or ""))
         if not mid_job:
             self._memory_saved = False
+            self._claims = honesty.ClaimGuard(asked_to_remember=asked)
+        else:
+            self._claims.asked_to_remember = self._claims.asked_to_remember or asked
         # Naya jumla (kaam ke beech bhi): agla jawab usi ka hai, foran bola jata hai.
         self._job_steps = 0
         self._working = True
@@ -1786,6 +1794,7 @@ class AgentBrain:
         self._handed_back = []
         self._speak_retried = True  # nothing is handed back in a cue turn; never retry here
         self._turn_line = ""
+        self._claims = honesty.ClaimGuard()
         self._job_steps = 0
         self._working = True
         self._run_begin("cue")
@@ -1874,8 +1883,15 @@ class AgentBrain:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._run_tool(key, name)
+        kinds = honesty.kinds_for_tool(name)
         if self._memory_save(name, args):
             self._memory_saved = True
+            kinds = kinds | {honesty.MEMORY, honesty.TODO, honesty.REMINDER}
+        if kinds:
+            if tool_id:
+                self._claim_tools[tool_id] = kinds  # made true when its result comes back fine
+            else:
+                await self._claims_made_true(kinds)  # no id to match a result with: counts now
         if not self._talk_tool(name, args):
             self._job_steps += 1
         self._hush_after(name, args)
@@ -1968,7 +1984,8 @@ class AgentBrain:
             logger.warning(f"Agent: undo snapshot failed for {name} — {error}")
 
     async def _post_tool_use(self, input_data: Any, tool_use_id: str | None, _context: Any) -> dict[str, Any]:
-        """Undo: after a file change ran (or failed), settle its snapshot. Always returns {} (no opinion)."""
+        """Undo: after a file change ran (or failed), settle its snapshot. A failed tool also gets
+        a note for the brain (`_failure_context`); otherwise {} (no opinion)."""
         try:
             call_id = tool_use_id or str(input_data.get("tool_use_id") or "")
             if self._undo is not None and call_id:
@@ -1976,7 +1993,25 @@ class AgentBrain:
                 await asyncio.to_thread(self._undo.finish, call_id, ok)
         except Exception as error:  # noqa: BLE001
             logger.warning(f"Agent: undo finish failed — {error}")
-        return {}
+        return self._failure_context(input_data)
+
+    def _failure_context(self, input_data: Any) -> dict[str, Any]:
+        """PostToolUseFailure: tell the brain, for this turn, that the tool failed and not to guess.
+
+        The app's own tools (`_bridge_tool`) already carry the note in their error text; a call the
+        user stopped (`is_interrupt`) needs none."""
+        try:
+            if not isinstance(input_data, dict) or input_data.get("hook_event_name") != "PostToolUseFailure":
+                return {}
+            name = str(input_data.get("tool_name") or "")
+            if input_data.get("is_interrupt") or name.startswith(MCP_PREFIX):
+                return {}
+            note = honesty.failure_note(name, str(input_data.get("error") or ""))
+            logger.info(f"Agent: {name or 'a tool'} failed — the brain is told not to make up its result")
+            return {"hookSpecificOutput": {"hookEventName": "PostToolUseFailure", "additionalContext": note}}
+        except Exception as error:  # noqa: BLE001 — a note must never break the hook
+            logger.debug(f"Agent: failure note skipped — {error}")
+            return {}
 
     def _note_taint(self, name: str, args: dict[str, Any]) -> None:
         """Taint gate: this allowed call brings untrusted content into the turn (its result comes back anyway)."""
@@ -2154,6 +2189,9 @@ class AgentBrain:
             text = self._fit_result(text)
             if untrusted and result.get("ok") and result.get("text"):
                 text = wrap_untrusted(spec.name, text)
+            if not result.get("ok", False):
+                # The brain must not fill the gap with a made-up result (live: web_search quota, invented headline).
+                text = f"{text}\n\n{honesty.failure_note(spec.name)}"
             content.append({"type": "text", "text": text})
             return {"content": content, "is_error": not result.get("ok", False)}
 
@@ -2243,6 +2281,11 @@ class AgentBrain:
                 self._run_result(block, ran)
                 if not ran:
                     continue  # pehre ne lautaya (chala hi nahi): chat mein koi qadam nahi
+                kinds = self._claim_tools.pop(block.tool_use_id, None)
+                if block.is_error:
+                    logger.info(f"Agent: tool failed this turn — {_clip(tool_output(block.content), 200)}")
+                elif kinds:
+                    await self._claims_made_true(kinds)
                 self._tools.pop(block.tool_use_id, None)
                 started = self._tool_started.pop(block.tool_use_id, None)
                 await self._emit("tool_end", {
@@ -2444,6 +2487,7 @@ class AgentBrain:
                 self._notice_due = False
                 self._spoke = True
                 self._job_steps = 0
+                self._claims = honesty.ClaimGuard()
             self._user_pending = False
             self._working = True
             self._cut = False
@@ -2546,9 +2590,16 @@ class AgentBrain:
     async def _flush_pseudo(self) -> None:
         """End of a text block: let through any held text that turned out not to be a pseudo call."""
         rest, _ = self._pseudo.finish()
+        actions = self._pseudo.actions
         self._pseudo = pseudo_calls.PseudoCalls()
+        if actions:
+            logger.info(f"Agent: 'Action:' line(s) taken out of the reply (nothing ran) — {_clip(' | '.join(actions), 200)}")
         if rest:
             await self._speak(rest)
+        # The end of a text block also ends its last sentence: a claim in it is judged now.
+        tail = self._claims.end_block()
+        if tail:
+            await self._pass_on(tail)
 
     async def _speak(self, text: str) -> None:
         text = self._tags.feed(text)
@@ -2558,10 +2609,43 @@ class AgentBrain:
         if self._hush_rest:
             return  # naam bol chuki / jawab de kar note likh chuki — baqi (dohraya hua) hissa nahi
         self._spoke = True
+        # Sentence by sentence: a claim of done work no tool did is held (honesty.py).
+        text = self._claims.feed(text)
+        if text:
+            await self._pass_on(text)
+
+    async def _pass_on(self, text: str) -> None:
+        """Text that passed every filter: to the voice, or held while a long job runs."""
+        if self._hush_rest:
+            return
         if self._held_words is not None:
             self._held_words.append(text)  # lamba kaam: faisla tool / paigham ke khatam hone par
             return
         await self._voice(text)
+
+    async def _claims_made_true(self, kinds: frozenset[str]) -> None:
+        """A tool succeeded: held claims it makes true are said now."""
+        released = self._claims.tool_ran(kinds)
+        if released:
+            logger.debug(f"Agent: a held claim came true — {_clip(released)}")
+            await self._voice(released)
+
+    async def _settle_claims(self, *, silent: bool) -> None:
+        """Turn end: a claim no matching tool made true is not said; an honest line is said instead."""
+        held = self._claims.settle()
+        self._claims = honesty.ClaimGuard()
+        self._claim_tools.clear()
+        if held is None or not held.text.strip():
+            return
+        if silent:
+            logger.info(f"Agent: held claim dropped (turn stopped or failed) — {_clip(held.text, 200)}")
+            return
+        line = honesty.honest_line(honesty.first_kind(held), held.text)
+        logger.warning(
+            f"Agent: false claim held back — the reply said {sorted(held.kinds)} was done but no matching tool ran "
+            f"this turn: {_clip(held.text, 200)} → said instead: {line}"
+        )
+        await self._voice(line)
 
     async def _settle_held(self, *, spoken: bool) -> None:
         """Lamba kaam: is paigham ka roka hua text. `spoken` = nateeja / sawal (bolo); warna beech ki commentary."""
@@ -2808,6 +2892,7 @@ class AgentBrain:
             logger.debug(f"Agent: usage/health record skipped: {error}")
         if not message.is_error and not aborted and await self._retry_handed_back():
             return  # same turn carries on: the brain now makes the call it was handed back
+        await self._settle_claims(silent=aborted or message.is_error)
         self._drop_until = 0.0
         self._working = False
         self._used_tools = False

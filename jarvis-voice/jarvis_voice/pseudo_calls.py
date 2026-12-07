@@ -260,6 +260,83 @@ def _scan(buf: str, final: bool) -> tuple[str, str, list[Call]]:
     return "".join(out), "", calls
 
 
+# ReAct-style lines a small model writes instead of acting (live, hunter-fast, 7 Dec 2026):
+#     Action: Saving memory note …
+# Nothing runs. A line that starts with one of these heads (after spaces or markdown marks) is
+# taken out whole; text elsewhere in a line ("the action: …") is left alone.
+_ACTION_HEAD = re.compile(r"[ \t]*(?:[*_>#\-][ \t]*)*(?:action(?:[ \t]+input)?|observation)[ \t]*[*_]*[ \t]*:", re.IGNORECASE)
+def _prefixes(word: str) -> str:
+    """Regex for any prefix of `word` ("", "a", "ac", … "action")."""
+    return "".join(f"(?:{re.escape(char)}" for char in word) + ")?" * len(word)
+
+
+_ACTION_SO_FAR = re.compile(
+    r"[ \t]*(?:[*_>#\-][ \t]*)*(?:" + _prefixes("action") + r"(?:[ \t]+" + _prefixes("input") + r")?|"
+    + _prefixes("observation") + r")[ \t]*[*_]*[ \t]*",
+    re.IGNORECASE,
+)
+
+
+def _could_be_action(text: str) -> bool:
+    """A line start that may still grow into an action head ("Act", "**Action", "Action ")."""
+    return "\n" not in text and len(text) <= 40 and _ACTION_SO_FAR.fullmatch(text) is not None
+
+
+class ActionLines:
+    """Streaming: lines that start with "Action:" / "Action Input:" / "Observation:" are dropped."""
+
+    def __init__(self) -> None:
+        self._state = "start"  # "start" (at a line start) | "pass" | "drop"
+        self._buf = ""
+        self._dropped = ""
+        self.lines: list[str] = []
+
+    def _run(self, text: str, final: bool) -> str:
+        buf, self._buf = self._buf + (text or ""), ""
+        out: list[str] = []
+        i = 0
+        while i < len(buf):
+            if self._state == "pass":
+                end = buf.find("\n", i)
+                if end < 0:
+                    out.append(buf[i:])
+                    break
+                out.append(buf[i:end + 1])
+                i = end + 1
+                self._state = "start"
+            elif self._state == "drop":
+                end = buf.find("\n", i)
+                if end < 0:
+                    self._dropped += buf[i:]
+                    break
+                self.lines.append((self._dropped + buf[i:end]).strip())
+                self._dropped = ""
+                i = end + 1
+                self._state = "start"
+            else:
+                rest = buf[i:]
+                head = _ACTION_HEAD.match(rest)
+                if head:
+                    self._state = "drop"
+                    self._dropped = head.group(0)
+                    i += head.end()
+                elif not final and _could_be_action(rest):
+                    self._buf = rest
+                    break
+                else:
+                    self._state = "pass"
+        if final and self._state == "drop" and self._dropped:
+            self.lines.append(self._dropped.strip())
+            self._dropped = ""
+        return "".join(out)
+
+    def feed(self, text: str) -> str:
+        return self._run(text, final=False)
+
+    def finish(self) -> str:
+        return self._run("", final=True)
+
+
 def _tidy(text: str) -> str:
     """Spaces left where a call was taken out."""
     text = re.sub(r"[ \t]{2,}", " ", text)
@@ -267,28 +344,38 @@ def _tidy(text: str) -> str:
 
 
 class PseudoCalls:
-    """Streaming filter. feed() → text to pass on now; finish() → (rest of the text, calls found)."""
+    """Streaming filter. feed() → text to pass on now; finish() → (rest of the text, calls found).
+
+    "Action: …" lines (ActionLines) are taken out too; they are kept in `actions`, not `calls`
+    (nothing in them can be run)."""
 
     def __init__(self) -> None:
         self._held = ""
+        self._lines = ActionLines()
         self.calls: list[Call] = []
 
+    @property
+    def actions(self) -> list[str]:
+        return list(self._lines.lines)
+
     def feed(self, text: str) -> str:
-        clean, self._held, calls = _scan(self._held + (text or ""), final=False)
+        clean, self._held, calls = _scan(self._held + self._lines.feed(text), final=False)
         self.calls.extend(calls)
         return clean
 
     def finish(self) -> tuple[str, list[Call]]:
-        clean, _, calls = _scan(self._held, final=True)
+        clean, _, calls = _scan(self._held + self._lines.finish(), final=True)
         self._held = ""
         self.calls.extend(calls)
         return clean, list(self.calls)
 
 
 def strip(text: str) -> tuple[str, list[Call]]:
-    """A finished text without its pseudo calls, and the calls."""
-    clean, _, calls = _scan(text or "", final=True)
-    return (_tidy(clean) if calls else clean), calls
+    """A finished text without its pseudo calls (and "Action: …" lines), and the calls."""
+    lines = ActionLines()
+    kept = lines.feed(text or "") + lines.finish()
+    clean, _, calls = _scan(kept, final=True)
+    return (_tidy(clean) if calls or lines.lines else clean), calls
 
 
 def _coerce(value: Any, schema: dict[str, Any]) -> Any:

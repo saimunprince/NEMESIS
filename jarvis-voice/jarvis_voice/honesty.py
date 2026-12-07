@@ -1,0 +1,281 @@
+"""Brain honesty: claims of done work that no tool did, and notes after a failed tool.
+
+Live (7 Dec 2026, Ollama hunter-fast in lean mode): after "remember that my favourite colour is
+teal" the reply said "I've noted it in MEMORY.md" — and no tool ran. The engine's one retry
+(agent.py REMEMBER_RETRY) did not help, and the false claim was shown and spoken. Another time
+web_search failed (quota) and the brain made up a headline.
+
+`ClaimGuard` is a streaming filter for the reply text. Text passes sentence by sentence; a sentence
+that claims finished work (saved, noted, added to your to-dos, set a reminder, sent, opened…) while
+no matching tool has run in this turn is held back. A matching tool that then succeeds lets it
+through; when the turn ends with it still held, the engine says `honest_line()` instead and logs it.
+
+The detector is deliberately narrow: first-person past claims ("I've saved…", "Saved!",
+"মনে রাখলাম", "save kore rekhechi"), never questions, negations ("I couldn't save"), conditionals
+or talk about earlier turns ("I already saved that last week"). A matching tool is judged loosely
+(`kinds_for_tool`): any write-like tool satisfies a memory claim, any command satisfies everything.
+
+`failure_note()` is the line the brain gets right after a failed tool.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+MEMORY, TODO, REMINDER, SENT, OPENED = "memory", "todo", "reminder", "sent", "opened"
+ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED})
+
+_I = r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b|\bi\b)"
+_ADV = r"(?:\s+(?:just|now|also|successfully|quickly|gone and))*"
+_ACK = r"^\W*(?:(?:ok(?:ay)?|got it|done|sure|alright|all right|right|yes|sir|ji|noted|perfect)\W+)*"
+
+# (kind, pattern) — the first match wins; the specific kinds come before memory.
+_EN: list[tuple[str, re.Pattern[str]]] = [
+    (TODO, re.compile(_I + _ADV + r"\s+(?:added|put|saved|written|wrote|noted|stuck)\b[^.!?]{0,60}\b(?:to-?dos?|todo list|task list|your tasks|your list)\b", re.I)),
+    (TODO, re.compile(_ACK + r"(?:added|done)\b[^.!?]{0,40}\b(?:to-?dos?|todo list|task list)\b", re.I)),
+    (TODO, re.compile(r"\b(?:to-?do|task)\s+(?:is\s+|has been\s+)?(?:added|created|saved)\b", re.I)),
+    (REMINDER, re.compile(_I + _ADV + r"\s+(?:set|created|scheduled|added)\b[^.!?]{0,40}\breminders?\b", re.I)),
+    (REMINDER, re.compile(r"\breminders?\s+(?:is\s+|has been\s+)?(?:set|created|scheduled)\b", re.I)),
+    (REMINDER, re.compile(r"\bi\s*['’]?\s*ll\s+remind\s+you\b|\bi\s+will\s+remind\s+you\b", re.I)),
+    (SENT, re.compile(_I + _ADV + r"\s+(?:sent|messaged|emailed|texted|forwarded|notified)\b", re.I)),
+    (SENT, re.compile(r"\b(?:message|email|text|notification)\s+(?:has been\s+|was\s+|is\s+)?sent\b", re.I)),
+    (SENT, re.compile(_ACK + r"sent\b", re.I)),
+    (OPENED, re.compile(_I + _ADV + r"\s+(?:opened|launched|pulled up|brought up)\b", re.I)),
+    (OPENED, re.compile(_ACK + r"(?:opened|launched)\b", re.I)),
+    (MEMORY, re.compile(_I + _ADV + r"\s+(?:saved|stored|memori[sz]ed|jotted|made a note|taken (?:a )?note|took (?:a )?note|committed)\b", re.I)),
+    (MEMORY, re.compile(r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b)" + _ADV + r"\s+noted\b", re.I)),
+    (MEMORY, re.compile(_ACK + r"(?:saved|stored)\b", re.I)),
+    (MEMORY, re.compile(r"\b(?:updated|saved|added|wrote|written|noted|stored|put|recorded|kept)\b[^.!?]{0,40}\b(?:memory\.md|memory file|memory notes?|(?:in|into|to)\s+(?:my|your|the)\s+memory)\b", re.I)),
+    (MEMORY, re.compile(r"\bmemory\.md\b[^.!?]{0,20}\b(?:updated|saved)\b", re.I)),
+]
+# Only when their line asked to remember something (REMEMBER_ASK): otherwise "Noted" is a nod.
+_EN_ASKED: list[tuple[str, re.Pattern[str]]] = [
+    (MEMORY, re.compile(_ACK + r"noted\b", re.I)),
+    (MEMORY, re.compile(r"\bi\s*['’]?\s*ll\s+remember\b|\bi\s+will\s+remember\b|\bi\s*['’]?\s*ve\s+remembered\b", re.I)),
+]
+
+_DONE_BL = r"(?:korlam|korechi|kore diyechi|kore dilam|kore nilam|kore rakhlam|kore rekhechi|rakhlam|rekhechi|rekhe dilam|nilam|diyechi|dilam)"
+_BANGLISH: list[tuple[str, re.Pattern[str]]] = [
+    (TODO, re.compile(r"\b(?:to-?do|todo|task|list)\w*\b[^.!?]{0,30}\b(?:add|jog|save|likhe)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
+    (REMINDER, re.compile(r"\breminder\s+(?:set\s+)?(?:korlam|korechi|kore diyechi|kore dilam|diye rakhlam|diye rekhechi|dilam|diyechi)\b", re.I)),
+    (REMINDER, re.compile(r"\bmone\s+koriye\s+(?:debo|dibo|dev)\b", re.I)),
+    (SENT, re.compile(r"\b(?:pathiye\s+(?:diyechi|dilam)|pathalam|pathiyechi|send\s+(?:korlam|korechi|kore diyechi|kore dilam))\b", re.I)),
+    (OPENED, re.compile(r"\b(?:khule\s+(?:diyechi|dilam)|khullam|khulechi|open\s+(?:korlam|korechi|kore diyechi|kore dilam))\b", re.I)),
+    (MEMORY, re.compile(r"\bmone\s+(?:rekhechi|rakhlam|rekhe\s+(?:dilam|nilam|diyechi))\b", re.I)),
+    (MEMORY, re.compile(r"\b(?:save|note|likhe)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
+    (MEMORY, re.compile(r"\b(?:note|save)\s+kar\s+(?:liya|diya|li|di)\b|\byaad\s+rakh\s+(?:liya|li)\b", re.I)),
+]
+_BANGLISH_ASKED: list[tuple[str, re.Pattern[str]]] = [
+    (MEMORY, re.compile(r"\bmone\s+(?:rakhbo|thakbe)\b|\byaad\s+rakhunga\b", re.I)),
+]
+
+_DONE_BN = r"(?:করলাম|করেছি|করে দিয়েছি|করে দিলাম|করে নিলাম|করে রাখলাম|করে রেখেছি)"
+_BANGLA: list[tuple[str, re.Pattern[str]]] = [
+    (TODO, re.compile(r"(?:টু-?ডু|টুডু|টাস্ক|তালিকা|লিস্ট)[^।.!?]{0,30}(?:যোগ|অ্যাড|যুক্ত)\s*" + _DONE_BN)),
+    (REMINDER, re.compile(r"রিমাইন্ডার\s*(?:সেট\s*)?(?:" + _DONE_BN + r"|দিয়ে রাখলাম|দিয়ে রেখেছি|দিলাম|দিয়েছি)")),
+    (REMINDER, re.compile(r"মনে করিয়ে (?:দেব|দেবো|দিবো|দিব)")),
+    (SENT, re.compile(r"পাঠিয়ে দিয়েছি|পাঠিয়ে দিলাম|পাঠালাম|পাঠিয়েছি|সেন্ড\s*" + _DONE_BN)),
+    (OPENED, re.compile(r"খুলে দিয়েছি|খুলে দিলাম|খুললাম|খুলেছি|(?:ওপেন|চালু)\s*" + _DONE_BN)),
+    (MEMORY, re.compile(r"মনে রাখলাম|মনে রেখেছি|মনে রেখে দিলাম|মনে রেখে দিয়েছি|(?:সেভ|নোট|লিখে)\s*" + _DONE_BN + r"|লিখে রাখলাম|লিখে রেখেছি")),
+]
+_BANGLA_ASKED: list[tuple[str, re.Pattern[str]]] = [
+    (MEMORY, re.compile(r"মনে রাখব|মনে রাখবো|মনে থাকবে")),
+]
+
+# Sentences that are never a claim: negation, a failure, a condition, or an earlier turn.
+_NOT_A_CLAIM = re.compile(
+    r"\b(?:not|never|cannot|can'?t|couldn'?t|didn'?t|haven'?t|hasn'?t|wasn'?t|won'?t|unable|failed|"
+    r"try|trying|tried|if|once|would|could|should|already|earlier|before|previously|yesterday|ago|"
+    r"last (?:time|week|month|night)|parini|parlam na|hoyni|korini|na|agei|aage)\b|n['’]t\b|"
+    r"পারিনি|পারলাম না|পারছি না|হয়নি|হয় নি|িনি(?:\s|[।.!?,]|$)|(?:^|\s)না(?:\s|[।.!?,]|$)|আগেই|আগে|যদি|গতকাল",
+    re.I,
+)
+
+_BOUNDARY = re.compile(r"[.!?।…]+(?=\s)|[!?।…]+$|\n")
+# A sentence with no end in sight is judged at this length (and passed on when it is no claim).
+MAX_SENTENCE = 400
+
+
+def find_claim(sentence: str, *, asked_to_remember: bool = False) -> str:
+    """The kind of finished work this sentence claims ("" = none)."""
+    text = " ".join(str(sentence or "").split())
+    if not text or text.endswith("?") or _NOT_A_CLAIM.search(text):
+        return ""
+    groups = [_EN, _BANGLISH, _BANGLA]
+    if asked_to_remember:
+        groups += [_EN_ASKED, _BANGLISH_ASKED, _BANGLA_ASKED]
+    for group in groups:
+        for kind, pattern in group:
+            if pattern.search(text):
+                return kind
+    return ""
+
+
+_READ_ONLY = re.compile(r"recall|search|list|read|get_|find|query|status|what_can|glob|grep|fetch|screenshot")
+
+
+def kinds_for_tool(name: str) -> frozenset[str]:
+    """Which claimed kinds a successful call of this tool makes true (judged loosely)."""
+    name = str(name or "")
+    if name in ("Bash", "PowerShell"):
+        return ALL_KINDS  # a command can do any of these
+    if name in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        return frozenset({MEMORY, TODO, REMINDER})
+    if name.startswith("Cron"):
+        return frozenset({REMINDER}) if "create" in name.lower() else frozenset()
+    full = name[len("mcp__"):].lower() if name.startswith("mcp__") else name.lower()
+    short = full.rsplit("__", 1)[-1]
+    if _READ_ONLY.search(short):
+        return frozenset()
+    kinds: set[str] = set()
+    if re.search(r"remember|memory|save|note|follow_up|task|todo|to_do|write", short):
+        kinds |= {MEMORY, TODO, REMINDER}
+    if re.search(r"remind|schedule|alarm|timer|follow_up", short):
+        kinds.add(REMINDER)
+    if re.search(r"send|message|mail|notif|sms|whatsapp|post|reply|share", short) or full.startswith("phone__"):
+        kinds.add(SENT)
+    if re.search(r"open|launch|play|media|browse|navigate|start|click|tab|app", short) or full.startswith(("browser__", "screen__")):
+        kinds.add(OPENED)
+    if full.startswith("browser__"):
+        kinds.add(SENT)
+    return frozenset(kinds)
+
+
+_HONEST = {
+    MEMORY: ("I couldn't save that just now — want me to try again?",
+             "Ekhon ota save korte parini — abar try korbo?",
+             "এখনই সেটা সেভ করতে পারিনি — আবার চেষ্টা করব?"),
+    TODO: ("I couldn't add that to your to-dos just now — want me to try again?",
+           "Ekhon ota to-do te add korte parini — abar try korbo?",
+           "এখনই সেটা টু-ডু তে যোগ করতে পারিনি — আবার চেষ্টা করব?"),
+    REMINDER: ("I couldn't set that reminder just now — want me to try again?",
+               "Ekhon reminder ta set korte parini — abar try korbo?",
+               "এখনই রিমাইন্ডারটা সেট করতে পারিনি — আবার চেষ্টা করব?"),
+    SENT: ("I couldn't send that just now — want me to try again?",
+           "Ekhon ota pathate parini — abar try korbo?",
+           "এখনই সেটা পাঠাতে পারিনি — আবার চেষ্টা করব?"),
+    OPENED: ("I couldn't open that just now — want me to try again?",
+             "Ekhon ota khulte parini — abar try korbo?",
+             "এখনই সেটা খুলতে পারিনি — আবার চেষ্টা করব?"),
+}
+_BANGLA_CHARS = re.compile(r"[ঀ-৿]")
+
+
+def _banglish(text: str) -> bool:
+    return any(pattern.search(text) for _, pattern in _BANGLISH + _BANGLISH_ASKED)
+
+
+def honest_line(kind: str, said: str = "") -> str:
+    """What is said instead of a false claim, in the script the false claim used."""
+    english, banglish, bangla = _HONEST.get(kind, _HONEST[MEMORY])
+    if _BANGLA_CHARS.search(said or ""):
+        return bangla
+    if _banglish(" ".join(str(said or "").split())):
+        return banglish
+    return english
+
+
+def failure_note(tool: str, reason: str = "") -> str:
+    """The note the brain gets right after a tool failed in this turn."""
+    name = str(tool or "a tool")
+    if name.startswith("mcp__"):
+        name = name.rsplit("__", 1)[-1]
+    why = " ".join(str(reason or "").split())
+    if len(why) > 200:
+        why = why[:199].rstrip() + "…"
+    head = f"The tool {name} failed: {why}." if why else f"The tool {name} failed (see above)."
+    return (
+        f"[Engine note, not their words: {head} Tell them it failed; do not guess or make up the result, "
+        "and do not say it worked.]"
+    )
+
+
+@dataclass
+class Held:
+    text: str
+    kinds: set[str] = field(default_factory=set)
+
+
+class ClaimGuard:
+    """Streaming: feed() → text to pass on now; end_block() at a tool call or message end;
+    tool_ran() → held text a successful tool made true; settle() at turn end → what is still held."""
+
+    def __init__(self, *, asked_to_remember: bool = False) -> None:
+        self.asked_to_remember = asked_to_remember
+        self.done: set[str] = set()
+        self._sentence = ""
+        self._holding: Held | None = None   # a claim in the message being written now
+        self._pending: list[Held] = []      # claims from finished messages, no matching tool yet
+
+    def _judge(self, sentence: str) -> str:
+        if self._holding is not None:
+            kind = find_claim(sentence, asked_to_remember=self.asked_to_remember)
+            if kind and kind not in self.done:
+                self._holding.kinds.add(kind)
+            self._holding.text += sentence
+            return ""
+        kind = find_claim(sentence, asked_to_remember=self.asked_to_remember)
+        if kind and kind not in self.done:
+            self._holding = Held(sentence, {kind})
+            return ""
+        return sentence
+
+    def feed(self, text: str) -> str:
+        self._sentence += text or ""
+        out: list[str] = []
+        while True:
+            match = _BOUNDARY.search(self._sentence)
+            if match is None:
+                break
+            cut = match.end()
+            # Keep the space after the end with the sentence it follows.
+            while cut < len(self._sentence) and self._sentence[cut] in " \t":
+                cut += 1
+            piece, self._sentence = self._sentence[:cut], self._sentence[cut:]
+            out.append(self._judge(piece))
+        if len(self._sentence) >= MAX_SENTENCE:
+            piece, self._sentence = self._sentence, ""
+            out.append(self._judge(piece))
+        return "".join(out)
+
+    def end_block(self) -> str:
+        """The text block ended (a tool call starts, or the message is done)."""
+        piece, self._sentence = self._sentence, ""
+        out = self._judge(piece) if piece else ""
+        if self._holding is not None:
+            self._pending.append(self._holding)
+            self._holding = None
+        return out
+
+    def tool_ran(self, kinds: frozenset[str] | set[str]) -> str:
+        """A tool succeeded: held claims it makes true are let through (in order)."""
+        if not kinds:
+            return ""
+        self.done |= set(kinds)
+        released = [held for held in self._pending if held.kinds <= self.done]
+        self._pending = [held for held in self._pending if not held.kinds <= self.done]
+        return "".join(held.text for held in released)
+
+    @property
+    def holding(self) -> bool:
+        return bool(self._pending) or self._holding is not None
+
+    def settle(self) -> Held | None:
+        """Turn end: everything still held (no matching tool ran), as one piece; None = nothing."""
+        self.end_block()
+        pending, self._pending = self._pending, []
+        if not pending:
+            return None
+        kinds: set[str] = set()
+        for held in pending:
+            kinds |= held.kinds - self.done
+        return Held("".join(held.text for held in pending), kinds)
+
+
+def first_kind(held: Held) -> str:
+    """The kind an honest line is about (memory first: the live failure)."""
+    for kind in (MEMORY, TODO, REMINDER, SENT, OPENED):
+        if kind in held.kinds:
+            return kind
+    return MEMORY
