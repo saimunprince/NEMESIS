@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, brain_ladder, browser, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, brain_ladder, browser, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -1098,6 +1098,9 @@ class AgentBrain:
         self._pseudo = pseudo_calls.PseudoCalls()
         # Lean mode: `remember(fact="…")` typed as text is taken out and saved by the engine (lean.TypedRemember).
         self._typed = lean.TypedRemember()
+        # Lean mode: setup text a small model reads back into its reply is cut (echo_guard.py).
+        self._echo: echo_guard.EchoGuard | None = None
+        self._echo_cache: tuple[Any, echo_guard.EchoIndex] | None = None  # (lean plan, its index)
         # Claims of done work no tool did ("I've noted it in MEMORY.md") are held back (honesty.py).
         self._claims = honesty.ClaimGuard()
         self._claim_tools: dict[str, frozenset[str]] = {}  # tool id -> kinds its success makes true
@@ -1760,6 +1763,7 @@ class AgentBrain:
             self._screen.user_spoke(line)
         self._spoke = False
         self._hush_rest = False
+        self._echo = None
         self._turn_spoken = 0
         self._nudged_seq = -1
         self._handed_back = []
@@ -2648,6 +2652,7 @@ class AgentBrain:
             logger.info(f"Agent: 'Action:' line(s) taken out of the reply (nothing ran) — {_clip(' | '.join(actions), 200)}")
         if rest:
             await self._speak(rest)
+        await self._flush_echo()
         # The end of a text block also ends its last sentence: a claim in it is judged now.
         tail = self._claims.end_block()
         if tail:
@@ -2678,6 +2683,13 @@ class AgentBrain:
             if self._typed.facts:
                 await self._save_typed()
         text = self._pseudo.feed(text)
+        echo = self._echo_filter()
+        if echo is not None:
+            text = echo.feed(text)
+        await self._say(text)
+
+    async def _say(self, text: str) -> None:
+        """Text past the tag, typed-call, pseudo-call and echo filters: on to the claim guard."""
         if not text:
             return  # sirf `<for-me>` aaya, lafz abhi nahi — "pehle bolo" ka pehra abhi bhi khula
         if self._hush_rest:
@@ -2687,6 +2699,32 @@ class AgentBrain:
         text = self._claims.feed(text)
         if text:
             await self._pass_on(text)
+
+    def _echo_filter(self) -> echo_guard.EchoGuard | None:
+        """Lean mode only: this text block's echo guard, its index built once per lean plan."""
+        plan = self._config.lean
+        if plan is None:
+            return None
+        if self._echo is None:
+            cached = self._echo_cache
+            if cached is None or cached[0] is not plan:
+                # The setup without the earlier chat lines: a reply may repeat what was said before.
+                prompt = str(getattr(plan, "base_prompt", "") or "")
+                sources = [prompt, *(lean.history_section(["…"], kind) for kind in ("chat", "work"))]
+                examples = echo_guard.quoted_examples(echo_guard.character_section(prompt))
+                cached = self._echo_cache = (plan, echo_guard.EchoIndex(sources, examples))
+            self._echo = echo_guard.EchoGuard(cached[1])
+        return self._echo
+
+    async def _flush_echo(self) -> None:
+        """End of a text block: the echo guard's held words, and a log line for what it cut."""
+        echo, self._echo = self._echo, None
+        if echo is None:
+            return
+        tail = echo.finish()
+        if echo.dropped:
+            logger.warning(f"Agent: lean — setup text read back in the reply was cut — {_clip(' | '.join(echo.dropped), 200)}")
+        await self._say(tail)
 
     async def _pass_on(self, text: str) -> None:
         """Text that passed every filter: to the voice, or held while a long job runs."""
