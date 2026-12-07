@@ -222,6 +222,11 @@ const CODE = [
     find: '/*jv:ctx-small*/',
     replace: '/*jv:ctx-small*/if(x&&(x.code==="ollama_unreachable"||x.code==="brain_no_answer"))return x.code==="ollama_unreachable"?{title:"Your local model server isn\'t answering",body:String(x.detail||"")||"Check it\'s on, or switch the brain in Settings.",action:"settings"}:{title:"The brain gave no answer",body:String(x.detail||"")||"Try again, or switch the brain in Settings.",action:"retry"};/*jv:brain-down*/',
     done: '/*jv:brain-down*/' },
+  // Jarvis Voice: no brain could be started (agent.py brain_start_failed); the detail is the plain sentence.
+  { name: 'brain could not start: a clear message',
+    find: '/*jv:brain-down*/',
+    replace: '/*jv:brain-down*/if(x&&x.code==="brain_start_failed")return{title:"The brain couldn\'t start",body:String(x.detail||"")||"Try again, or switch the brain in Settings.",action:"retry"};/*jv:brain-start*/',
+    done: '/*jv:brain-start*/' },
   // A saved chat whose last turn never finished (app closed mid-turn, brain hung) opened on
   // "Thinking…" forever with no Retry. Each saved chat now passes through dist/jv-polish.js
   // section O (globalThis.__jvSettleChat) before the app reads it; without jv-polish nothing changes.

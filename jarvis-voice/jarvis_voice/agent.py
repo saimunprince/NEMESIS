@@ -393,6 +393,8 @@ GIVE_UP_WAIT_SECS = 8.0
 # Plain words for the user (chat line + the error card's detail).
 UNREACHABLE_MESSAGE = "Your local model server at {host} isn't answering. Check it's on, or switch the brain in Settings."
 NO_ANSWER_MESSAGE = "The brain gave no answer in {secs} seconds, so I stopped waiting. Try again, or switch the brain in Settings."
+# No brain process could be started (every fallback rung failed to start): `brain_start_failed`.
+START_FAILED_MESSAGE = "The brain couldn't start, so I can't answer right now. Try again, or switch the brain in Settings."
 
 # "Pehle bolo, phir karo" — pehra, sirf hidayat nahi.
 #
@@ -1142,6 +1144,10 @@ class AgentBrain:
         # This turn was given up (code, e.g. "ollama_unreachable"): its late result is a failure, not a stop.
         self._gave_up = ""
         self._giving_up = False
+        # No brain process since a fallback brain failed to start (why, for the log). A later
+        # line tries to start one again (_revive) or fails plainly (`brain_start_failed`).
+        self._lost = ""
+        self._revive_lock = asyncio.Lock()
 
     # ── Zindagi ─────────────────────────────────────────────────────────────
 
@@ -1324,6 +1330,7 @@ class AgentBrain:
                 self._ready.set()
                 return
             logger.error(f"Agent ka dimagh uth na saka: {type(error).__name__}: {error}")
+            self._lost = self._lost or f"{type(error).__name__}: {error}"  # a later line tries again (_revive)
             self._ready.set()
             await self._emit("error", {"detail": f"agent_start_failed: {type(error).__name__}: {error}", "fatal": True})
             return
@@ -1416,6 +1423,7 @@ class AgentBrain:
             await client.connect()
         except Exception as error:  # noqa: BLE001
             logger.error(f"Agent: nayi notebook bhi na khul saki: {type(error).__name__}: {error}")
+            self._lost = f"{type(error).__name__}: {error}"  # the next line tries again (_revive)
             return False
         if self._closed:
             await self._disconnect(client)
@@ -1659,7 +1667,10 @@ class AgentBrain:
             return
         await self._ready.wait()
         client = self._client
-        if client is None or self._closed:
+        if client is None and self._lost and not self._closed:
+            # An earlier start failed (no process): try again; still none = this line fails plainly.
+            client = await self._revive()
+        if self._closed or (client is None and not self._lost):
             return
         if not is_opening_cue(text):
             # User waqai bola (raasta khulne ka ishara nahi): ye asli baat-cheet hai.
@@ -1689,8 +1700,10 @@ class AgentBrain:
         await self._send_turn(client, UNHEARD_RETRY, line=line, mid_job=False)
         return True
 
-    async def _send_turn(self, client: ClaudeSDKClient, query: str, *, line: str, mid_job: bool) -> None:
-        """User ki taraf se ek turn dimagh ko (`say` / `retry`). `line` = user ke apne lafz."""
+    async def _send_turn(self, client: ClaudeSDKClient | None, query: str, *, line: str, mid_job: bool) -> None:
+        """User ki taraf se ek turn dimagh ko (`say` / `retry`). `line` = user ke apne lafz.
+
+        `client` None = no brain process could be started (`_lost`): the turn fails plainly."""
         if self._config.floor:
             # Ye baat Jarvis se hai ya kisi aur se — dimagh ka faisla abhi aana
             # hai. Ijazat ("haan, kar do") aur screen ka taala tab, jab baat Jarvis
@@ -1724,6 +1737,9 @@ class AgentBrain:
         try:
             with logcid.bind(self._cid):
                 logger.debug(f"Agent: turn {self._cid} ({'mid job' if mid_job else 'user'})")
+                if client is None:
+                    await self._fail_turn("brain_start_failed", START_FAILED_MESSAGE, f"no brain process: {self._lost}")
+                    return
                 if not mid_job and await self._server_down(query):
                     return
                 await self._query(client, query)
@@ -2649,41 +2665,43 @@ class AgentBrain:
             return False
         failed = ladder[config.rung]
         secs = brain_ladder.cool(failed.label, kind)
-        index = brain_ladder.next_rung(ladder, self._tried)
-        while index is not None and self._rung_down(ladder[index]):
-            # Its server did not answer a moment ago: no point starting a CLI on it.
-            logger.warning(f"Agent: fallback brain '{ladder[index].label}' skipped — its server is not answering")
-            brain_ladder.cool(ladder[index].label, "unreachable")
+        not_started: list[str] = []
+        client: ClaudeSDKClient | None = None
+        while client is None and not self._closed:
+            index = self._next_rung()
+            if index is None:
+                break
+            rung = ladder[index]
             self._tried.add(index)
-            index = brain_ladder.next_rung(ladder, self._tried)
-        if index is None:
-            logger.warning(f"Agent: brain '{failed.label}' failed ({kind}, rests {secs} s) — no fallback left")
-            return False
-        rung = ladder[index]
-        self._tried.add(index)
-        logger.warning(f"Agent: brain '{failed.label}' failed ({kind}: {_clip(detail, 160)}; rests {secs} s) — falling back to '{rung.label}'")
-        config.rung = index
-        config.model, config.env, config.thinking = rung.model, rung.env, rung.thinking
-        self._ctx_window, self._ctx_limit = compact_point(rung.model)
-        plan = config.lean_rungs.get(index)
-        if plan is not None and config.lean is None:
-            self._go_lean(plan)
-        if config.persist and config.session_id:
-            home = str(config.env.get("CLAUDE_CONFIG_DIR") or "")
-            config.resume = await asyncio.to_thread(saved_session, home, config.session_id)
-        old, self._client = self._client, None
-        if old is not None:
-            await self._disconnect(old)
-        try:
-            client = ClaudeSDKClient(options=self._options())
-            await client.connect()
-        except Exception as error:  # noqa: BLE001
-            logger.error(f"Agent: fallback brain '{rung.label}' did not start: {type(error).__name__}: {error}")
-            return False
+            if not_started:
+                logger.warning(f"Agent: trying the next fallback brain '{rung.label}'")
+            else:
+                logger.warning(f"Agent: brain '{failed.label}' failed ({kind}: {_clip(detail, 160)}; rests {secs} s) — falling back to '{rung.label}'")
+            self._use_rung(index)
+            old, self._client = self._client, None
+            if old is not None:
+                await self._disconnect(old)
+            client = await self._connect_brain(f"fallback brain '{rung.label}'")
+            if client is None:
+                not_started.append(rung.label)
+        if client is None:
+            if self._closed:
+                return True
+            if not not_started:
+                logger.warning(f"Agent: brain '{failed.label}' failed ({kind}, rests {secs} s) — no fallback left")
+                return False
+            # The old process is gone and no fallback started: without this every later line
+            # would find no process and vanish. This turn fails plainly; the next line tries again.
+            self._lost = f"{', '.join(not_started)} did not start"
+            logger.error(f"Agent: no brain left — {self._lost}; this line fails, the next one tries to start a brain again")
+            await self._fail_turn("brain_start_failed", START_FAILED_MESSAGE, f"{detail}; {self._lost}")
+            return True
+        rung = ladder[config.rung]
         if self._closed:
             await self._disconnect(client)
             return True
         self._client = client
+        self._lost = ""
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
         self._working = True
         self._arm_watchdog()
@@ -2693,6 +2711,74 @@ class AgentBrain:
             logger.error(f"Agent: fallback brain '{rung.label}' did not take the line: {error}")
             return False
         return True
+
+    def _next_rung(self) -> int | None:
+        """The next fallback rung for this line: not tried, not resting, its server not known down."""
+        ladder = self._config.ladder
+        index = brain_ladder.next_rung(ladder, self._tried)
+        while index is not None and self._rung_down(ladder[index]):
+            # Its server did not answer a moment ago: no point starting a CLI on it.
+            logger.warning(f"Agent: fallback brain '{ladder[index].label}' skipped — its server is not answering")
+            brain_ladder.cool(ladder[index].label, "unreachable")
+            self._tried.add(index)
+            index = brain_ladder.next_rung(ladder, self._tried)
+        return index
+
+    def _use_rung(self, index: int) -> None:
+        """This session's brain is now ladder rung `index` (model, keys, thinking; lean plan if small)."""
+        config = self._config
+        rung = config.ladder[index]
+        config.rung = index
+        config.model, config.env, config.thinking = rung.model, rung.env, rung.thinking
+        self._ctx_window, self._ctx_limit = compact_point(rung.model)
+        plan = config.lean_rungs.get(index)
+        if plan is not None and config.lean is None:
+            self._go_lean(plan)
+
+    async def _connect_brain(self, what: str) -> ClaudeSDKClient | None:
+        """Start a CLI process for the current brain. None = it did not start (the reason is logged)."""
+        config = self._config
+        try:
+            if config.persist and config.session_id:
+                home = str(config.env.get("CLAUDE_CONFIG_DIR") or "")
+                config.resume = await asyncio.to_thread(saved_session, home, config.session_id)
+            client = ClaudeSDKClient(options=self._options())
+            await client.connect()
+        except Exception as error:  # noqa: BLE001
+            logger.error(f"Agent: {what} did not start: {type(error).__name__}: {error}")
+            return None
+        return client
+
+    async def _revive(self) -> ClaudeSDKClient | None:
+        """No brain process since a failed start (`_lost`): a new line tries to start one again —
+        the current brain first, then the other rungs that are not resting. None = still none
+        (the caller fails the line with `brain_start_failed`)."""
+        async with self._revive_lock:
+            if self._client is not None or self._closed:
+                return self._client
+            config = self._config
+            ladder = config.ladder
+            order = [config.rung]
+            if len(ladder) > 1:
+                order += [i for i, rung in enumerate(ladder) if i != config.rung and not brain_ladder.cooling(rung.label)]
+            for index in order:
+                if index != config.rung:
+                    self._use_rung(index)
+                label = ladder[index].label if len(ladder) > 1 else (config.brain_label or config.model)
+                client = await self._connect_brain(f"brain '{label}' (starting again after '{self._lost}')")
+                if client is None:
+                    continue
+                if self._closed:
+                    await self._disconnect(client)
+                    return None
+                self._client = client
+                self._lost = ""
+                self._tried = {config.rung}
+                self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+                logger.info(f"Agent: brain '{label}' started again")
+                return client
+            logger.error(f"Agent: still no brain — {self._lost}")
+            return None
 
     async def _on_result(self, message: ResultMessage) -> None:
         if message.is_error:
@@ -2933,6 +3019,7 @@ class AgentBrain:
                 await client.connect()
             except Exception as error:  # noqa: BLE001
                 logger.error(f"Agent: the brain did not restart: {type(error).__name__}: {error}")
+                self._lost = f"{type(error).__name__}: {error}"  # a later line tries again (_revive)
                 await self._emit("error", {"detail": f"agent_restart_failed: {type(error).__name__}: {error}", "fatal": True})
                 return
             if self._closed:
@@ -3010,6 +3097,7 @@ class AgentBrain:
             logger.info(f"Agent: lean — fresh notebook with {len(lines)} earlier lines (~{lean.estimate_tokens(config.system_prompt)} prompt tokens)")
         except Exception as error:  # noqa: BLE001
             logger.error(f"Agent: lean — the fresh notebook did not start: {type(error).__name__}: {error}")
+            self._lost = f"{type(error).__name__}: {error}"  # a later line tries again (_revive)
             await self._emit("error", {"detail": f"agent_start_failed: {type(error).__name__}: {error}", "fatal": True})
         finally:
             self._rotating = None
