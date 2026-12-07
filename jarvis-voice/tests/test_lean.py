@@ -275,13 +275,15 @@ class TestPlan(ClearCache):
         self.assertNotIn("PowerShell", plan.base_prompt)
         self.assertNotIn("<for-me>", plan.base_prompt)
 
-    def test_memory_folder_keeps_file_tools(self) -> None:
+    def test_memory_folder_uses_engine_memory_tools(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         Path(folder, "MEMORY.md").write_text("- [Name](name.md) — they are Prince\n", encoding="utf-8")
         plan = self._plan(_settings(memory_dir=folder, memory="# Memory\n\nofficial text " * 100))
-        self.assertEqual(plan.builtin_tools, ["Read", "Write", "Edit"])
-        self.assertIn(folder, plan.base_prompt)
+        # No CLI file tools: the engine's `remember` / `recall` stand in (the app's are not sent twice).
+        self.assertEqual(plan.builtin_tools, [])
+        self.assertNotIn("remember", [t.name for t in plan.app_tools])
+        self.assertIn("`remember` (save a memory)", plan.base_prompt)
         self.assertNotIn("official text", plan.base_prompt)
         self.assertGreater(plan.breakdown["memory_index"], 0)
 

@@ -889,6 +889,10 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return browser.label_for(name)
     if name.startswith(APP_MEMORY_PREFIX):
         return app_memory.label_for(name)
+    if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:
+        return "Saving to memory"
+    if name == lean.LEAN_PREFIX + lean.RECALL_TOOL:
+        return "Checking memory"
     if name.startswith(MCP_PREFIX):
         short = name[len(MCP_PREFIX):]
         if short == "memory":
@@ -1092,6 +1096,8 @@ class AgentBrain:
         self._tags = SpeakTagScrubber()
         # Tool calls a model wrote as text (`<default_api:Read .../>`, `print(...)`) never reach chat or voice.
         self._pseudo = pseudo_calls.PseudoCalls()
+        # Lean mode: `remember(fact="…")` typed as text is taken out and saved by the engine (lean.TypedRemember).
+        self._typed = lean.TypedRemember()
         # Claims of done work no tool did ("I've noted it in MEMORY.md") are held back (honesty.py).
         self._claims = honesty.ClaimGuard()
         self._claim_tools: dict[str, frozenset[str]] = {}  # tool id -> kinds its success makes true
@@ -1268,6 +1274,12 @@ class AgentBrain:
             # `setting_sources=[]` ke bawajood (user ki apni settings phir bhi nahi aatin).
             kwargs["settings"] = json.dumps(flag_settings)
         servers: dict[str, Any] = {}
+        if config.lean is not None:
+            # Lean mode: PowerShell does not fit, so a small `open` (apps and web pages) instead. With a
+            # memory folder also one-argument `remember` / `recall`, listed first: a 4B model (hunter-fast)
+            # typed a Write call out as text, and skipped `remember` when other tools came before it.
+            memory = [self._remember_tool(), self._recall_tool()] if config.memory_dir else []
+            servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[*memory, self._open_tool()])
         if config.app_tools and self._call_app is not None:
             servers[MCP_SERVER] = create_sdk_mcp_server(name=MCP_SERVER, version="1.0.0", tools=[self._bridge_tool(spec) for spec in config.app_tools])
         if self._screen is not None:
@@ -1281,9 +1293,6 @@ class AgentBrain:
             servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=[self._capabilities_tool()])
         if self._undo is not None:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
-        if config.lean is not None:
-            # Lean mode: PowerShell does not fit, so a small `open` (apps and web pages) instead.
-            servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[self._open_tool()])
         if config.voice and research.available() and config.lean is None:
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
@@ -1600,6 +1609,36 @@ class AgentBrain:
 
         return handler
 
+    def _remember_tool(self) -> Any:
+        """Lean mode's `remember`: one fact in, a note + its MEMORY.md line in the memory folder (lean.save_memory)."""
+        memory_dir = self._config.memory_dir
+
+        @tool(lean.REMEMBER_TOOL, lean.REMEMBER_DESCRIPTION, lean.REMEMBER_SCHEMA)
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            try:
+                ok, text = await asyncio.to_thread(lean.save_memory, memory_dir, (args or {}).get("fact"))
+            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
+                ok, text = False, f"Nothing was saved ({type(error).__name__})."
+            logger.info(f"Agent: remember — {'saved' if ok else 'not saved'}")
+            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+
+        return handler
+
+    def _recall_tool(self) -> Any:
+        """Lean mode's `recall`: the memory folder's notes that match a few words (lean.recall_memory)."""
+        memory_dir = self._config.memory_dir
+
+        @tool(lean.RECALL_TOOL, lean.RECALL_DESCRIPTION, lean.RECALL_SCHEMA)
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            try:
+                ok, text = await asyncio.to_thread(lean.recall_memory, memory_dir, (args or {}).get("query"))
+            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
+                ok, text = False, f"Memory could not be read ({type(error).__name__})."
+            logger.info(f"Agent: recall — {'ok' if ok else 'failed'}")
+            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+
+        return handler
+
     def _research_tool(self) -> Any:
         """`deep_research`: plan → search → fetch → cited report, quotes checked in code (research.py)."""
         config = self._config
@@ -1905,6 +1944,8 @@ class AgentBrain:
             return True
         if app_memory.is_tool(name):
             return True
+        if name in (lean.LEAN_PREFIX + lean.REMEMBER_TOOL, lean.LEAN_PREFIX + lean.RECALL_TOOL):
+            return True
         if name in _MEMORY_FILE_TOOLS and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
         return False
@@ -1914,6 +1955,8 @@ class AgentBrain:
         if name.startswith(MCP_PREFIX) and name[len(MCP_PREFIX):] in _MEMORY_SAVE_TOOLS | {"remember_photo", "remember_face"}:
             return True
         if app_memory.is_save(name):
+            return True
+        if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:
             return True
         if name in ("Write", "Edit", "MultiEdit") and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
@@ -1954,6 +1997,10 @@ class AgentBrain:
         hai, wo bola jata hai. Yaadash ke ilawa koi aur tool chale to baad ka text phir khula.
         """
         target = args.get("file_path") or args.get("path") or ""
+        if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:
+            if self._turn_spoken >= MEMORY_HUSH_CHARS:
+                self._hush_rest = True
+            return
         if name in _FILE_VERBS or name in ("Glob", "Grep"):
             if in_memory_dir(target, self._config.memory_dir):
                 if name in ("Write", "Edit") and self._turn_spoken >= MEMORY_HUSH_CHARS:
@@ -2589,7 +2636,12 @@ class AgentBrain:
 
     async def _flush_pseudo(self) -> None:
         """End of a text block: let through any held text that turned out not to be a pseudo call."""
+        typed_rest = self._typed.finish()
+        await self._save_typed()
+        self._typed = lean.TypedRemember()
+        passed = self._pseudo.feed(typed_rest) if typed_rest else ""
         rest, _ = self._pseudo.finish()
+        rest = passed + rest
         actions = self._pseudo.actions
         self._pseudo = pseudo_calls.PseudoCalls()
         if actions:
@@ -2601,8 +2653,30 @@ class AgentBrain:
         if tail:
             await self._pass_on(tail)
 
+    def _typed_on(self) -> bool:
+        """Lean chat with a memory folder: a typed `remember(...)` is run by the engine."""
+        return self._config.lean is not None and bool(self._config.memory_dir)
+
+    async def _save_typed(self) -> None:
+        """Run the saves a model typed as text (`remember(fact="…")`), as the `remember` tool would."""
+        facts, self._typed.facts = list(self._typed.facts), []
+        for fact in facts:
+            try:
+                ok, _ = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
+            except Exception as error:  # noqa: BLE001 — a failed save is logged; the retry may still save it
+                ok = False
+                logger.warning(f"Agent: typed remember failed — {type(error).__name__}: {error}")
+            logger.info(f"Agent: remember typed as text — {'saved by the engine' if ok else 'not saved'}")
+            if ok:
+                self._memory_saved = True
+                await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))
+
     async def _speak(self, text: str) -> None:
         text = self._tags.feed(text)
+        if self._typed_on():
+            text = self._typed.feed(text)
+            if self._typed.facts:
+                await self._save_typed()
         text = self._pseudo.feed(text)
         if not text:
             return  # sirf `<for-me>` aaya, lafz abhi nahi — "pehle bolo" ka pehra abhi bhi khula

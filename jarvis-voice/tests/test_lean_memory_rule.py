@@ -1,8 +1,8 @@
-"""Lean mode's memory rule (lean.LEAN_MEMORY_RULE): a small model must be told plainly that
-only the Write call saves, with a full example path, and what to do when MEMORY.md is missing.
+"""Lean mode's memory rule (lean.LEAN_MEMORY_RULE) with a memory folder.
 
-Live on 7 Dec, hunter-fast (8k window) answered "remember that my favourite colour is teal" with
-"I've noted it in MEMORY.md" in words and never called Write; with this wording it calls Write.
+Live on 7 Dec, hunter-fast (8k window) answered "remember that my favourite colour is teal" in
+words and never called Write, most of all when that was the session's first line. Lean mode now
+gives it a one-argument `remember` (and `recall`), and the rule shows the call written out.
 
 Run from jarvis-voice/ with the engine's venv:
 
@@ -37,32 +37,24 @@ class TestLeanMemoryRule(ClearCache):
         self.addCleanup(shutil.rmtree, folder, True)
         return folder
 
-    def test_rule_says_only_write_saves_with_a_full_example_path(self) -> None:
-        settings = _settings(memory_dir=self._folder())
-        memory_dir = settings.agent.memory_dir
-        plan = self._plan(settings)
+    def test_rule_shows_the_call_and_keeps_todos_out(self) -> None:
+        plan = self._plan(_settings(memory_dir=self._folder()))
         self.assertIsNotNone(plan)
-        self.assertIn("only the Write tool saves", plan.base_prompt)
-        self.assertIn(f"`{memory_dir}favourite_food.md`", plan.base_prompt)
-        self.assertIn(f"`{memory_dir}<short_english_name>.md`", plan.base_prompt)
-        self.assertIn("in that same reply", plan.base_prompt)
-
-    def test_missing_memory_index_is_written(self) -> None:
-        settings = _settings(memory_dir=self._folder())
-        plan = self._plan(settings)
-        self.assertIn(f"`{settings.agent.memory_dir}MEMORY.md`", plan.base_prompt)
-        self.assertIn("Write it if it is not there yet", plan.base_prompt)
+        self.assertIn('remember(fact="Their favourite food is biryani.")', plan.base_prompt)
+        self.assertIn("words alone save nothing", plan.base_prompt)
+        self.assertIn("A to-do or a reminder is not a memory", plan.base_prompt)
+        self.assertIn("call `recall` first", plan.base_prompt)
+        self.assertNotIn("Write", plan.base_prompt.split("## Memory", 1)[1])
 
     def test_rule_formats_cleanly(self) -> None:
-        text = lean.LEAN_MEMORY_RULE.format(dir="C:\\m\\")
+        text = lean.LEAN_MEMORY_RULE.format(dir="C:\m\\", tool="remember", recall="recall")
         self.assertNotIn("{", text)
-        self.assertIn("`C:\\m\\MEMORY.md`", text)
         self.assertIn("Never save passwords", text)
         self.assertTrue(text.startswith("## Memory\n\n"))
 
     def test_no_memory_folder_keeps_rule_out(self) -> None:
         plan = self._plan(_settings())
-        self.assertNotIn("only the Write tool saves", plan.base_prompt)
+        self.assertNotIn("words alone save nothing", plan.base_prompt)
         self.assertEqual(plan.builtin_tools, [])
 
     def test_still_fits_the_window(self) -> None:
