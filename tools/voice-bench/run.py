@@ -2,6 +2,7 @@
 
     voice-runtime/venv/Scripts/python.exe tools/voice-bench/run.py [--set tts|mine]
         [--models base,small] [--threads 4] [--only bn01,en02] [--variants clean,noise]
+        [--resume] [--report-only]
 
 For each model it decodes every clip with:
     auto        Whisper picks the language (the app's Language = Auto)
@@ -9,6 +10,11 @@ For each model it decodes every clip with:
     forced en   for English and Banglish lines (Language = English)
 and scores WER (English, Banglish), CER (Bangla), roman CER (Bangla, Banglish: script-blind),
 language-ID accuracy (auto only), real-time factor and per-clip latency.
+
+Each decoded clip is appended at once to tools/voice-bench/results/<set>-partial.jsonl, so a
+stopped run keeps what it did. --resume skips clips already in that file (a model whose clips are
+all done is not even loaded); without --resume the file is started fresh. --report-only builds the
+tables from the file without decoding anything.
 
 Writes tools/voice-bench/results/<set>-<timestamp>.json and .md, plus <set>-latest.json/.md.
 """
@@ -58,35 +64,99 @@ def collect_clips(items: list[dict], audio_set: str, variants: list[str], root=N
     return clips
 
 
-def run(items: list[dict], audio_set: str, models: list[str], variants: list[str], threads: int, log=print, root=None) -> dict:
+def row_key(row: dict) -> tuple:
+    return (row["model"], row["mode"], row["id"], row["variant"])
+
+
+def read_partial(path) -> tuple[list[dict], dict]:
+    """Rows and model load times saved so far in a partial .jsonl (a torn last line is ignored)."""
+    rows, loads = [], {}
+    path = bl.Path(path)
+    if not path.exists():
+        return rows, loads
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # the run was stopped mid-write
+        if "load" in record:
+            loads[record["load"]] = record["secs"]
+        elif "model" in record:
+            rows.append(record)
+    # A clip decoded twice (e.g. a resumed run overlapping) keeps its latest result.
+    latest = {row_key(r): r for r in rows}
+    return list(latest.values()), loads
+
+
+def _append(path, record: dict) -> None:
+    if path is None:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        handle.flush()
+
+
+def report_from(audio_set: str, threads: int, models: list[str], variants: list[str], rows: list[dict], loads: dict) -> dict:
+    return {
+        "set": audio_set, "when": datetime.now().isoformat(timespec="seconds"), "threads": threads,
+        "machine": f"{platform.system()} {platform.machine()} {platform.processor()}".strip(),
+        "models": models, "variants": variants, "load_secs": loads, "rows": rows,
+    }
+
+
+def run(items: list[dict], audio_set: str, models: list[str], variants: list[str], threads: int, log=print, root=None,
+        partial=None, resume: bool = False) -> dict:
+    """Decode every clip. With `partial` (a .jsonl path) each result is appended as it is made;
+    with `resume` too, clips already in that file are skipped and kept in the report."""
     clips = collect_clips(items, audio_set, variants, root)
     if not clips:
         raise SystemExit(f"No audio in {bl.AUDIO_DIR / audio_set}. Make it first (make_audio.py or record.py).")
+    rows, loads = [], {}
+    if partial is not None:
+        partial = bl.Path(partial)
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        if resume:
+            rows, loads = read_partial(partial)
+            wanted = {(model, mode, item["id"], variant) for model in models for mode in MODES for item, variant, _ in clips}
+            rows = [r for r in rows if row_key(r) in wanted]
+            if rows:
+                log(f"Resuming: {len(rows)} results already in {partial.name}")
+        else:
+            partial.write_text("", encoding="utf-8")
+    done = {row_key(r) for r in rows}
     audio = {}
-    for item, variant, path in clips:
-        samples, rate = bl.read_wav(path)
-        if rate != bl.SAMPLE_RATE:
-            import soxr
 
-            samples, rate = soxr.resample(samples, rate, bl.SAMPLE_RATE).astype("float32"), bl.SAMPLE_RATE
-        audio[(item["id"], variant)] = samples
-    rows = []
-    loads = {}
+    def samples_for(item, variant, path):
+        key = (item["id"], variant)
+        if key not in audio:
+            samples, rate = bl.read_wav(path)
+            if rate != bl.SAMPLE_RATE:
+                import soxr
+
+                samples = soxr.resample(samples, rate, bl.SAMPLE_RATE).astype("float32")
+            audio[key] = samples
+        return audio[key]
+
     for model in models:
         if not bl.whisper_installed(model):
             log(f"Whisper {model} is not installed; skipped")
             continue
         for mode in MODES:
-            todo = [(item, variant) for item, variant, _ in clips if mode in modes_for(item["lang"])]
+            todo = [(item, variant, path) for item, variant, path in clips
+                    if mode in modes_for(item["lang"]) and (model, mode, item["id"], variant) not in done]
             if not todo:
                 continue
             started = time.perf_counter()
             recognizer = bl.load_whisper(model, "" if mode == "auto" else mode, threads)
             loads[f"{model}/{mode}"] = round(time.perf_counter() - started, 2)
+            _append(partial, {"load": f"{model}/{mode}", "secs": loads[f"{model}/{mode}"]})
             # Warm-up so the first clip's latency is not the model's first-run cost.
-            bl.decode(recognizer, audio[(todo[0][0]["id"], todo[0][1])][: bl.SAMPLE_RATE], bl.SAMPLE_RATE)
-            for item, variant in todo:
-                samples = audio[(item["id"], variant)]
+            bl.decode(recognizer, samples_for(*todo[0])[: bl.SAMPLE_RATE], bl.SAMPLE_RATE)
+            for count, (item, variant, path) in enumerate(todo, 1):
+                samples = samples_for(item, variant, path)
                 started = time.perf_counter()
                 text, app_text, detected = bl.decode(recognizer, samples, bl.SAMPLE_RATE)
                 seconds = time.perf_counter() - started
@@ -97,14 +167,13 @@ def run(items: list[dict], audio_set: str, models: list[str], variants: list[str
                 }
                 row.update(score(item, text, detected, mode, app_text))
                 rows.append(row)
+                _append(partial, row)
+                if count % 50 == 0:
+                    log(f"  {model:5} {mode:4} {count}/{len(todo)}")
             log(f"  {model:5} {mode:4} {len(todo)} clips done")
             del recognizer
             gc.collect()  # one Whisper in memory at a time
-    return {
-        "set": audio_set, "when": datetime.now().isoformat(timespec="seconds"), "threads": threads,
-        "machine": f"{platform.system()} {platform.machine()} {platform.processor()}".strip(),
-        "models": models, "variants": variants, "load_secs": loads, "rows": rows,
-    }
+    return report_from(audio_set, threads, models, variants, rows, loads)
 
 
 # ── Summaries ────────────────────────────────────────────────────────────────
@@ -187,6 +256,16 @@ def markdown(report: dict) -> str:
             mx = summarize([r for r in sub if r["mode"] == "bn" and r["lang"] == "mixed"])
             cells += [_pct(en.get("en_wer")), _pct(bn.get("bn_roman_cer")), _pct(mx.get("mixed_roman_cer"))]
         lines.append(f"| {variant} | " + " | ".join(cells) + " |")
+    lines += ["", "## By audio variant, Language = Auto", "",
+              "| variant | " + " | ".join(f"{m} EN WER | {m} BN roman CER | {m} Banglish roman CER | {m} lang-ID | {m} RTF" for m in models) + " |",
+              "|---|" + "---|" * (5 * len(models))]
+    for variant in report["variants"]:
+        cells = []
+        for model in models:
+            s = summarize([r for r in rows if r["model"] == model and r["variant"] == variant and r["mode"] == "auto"])
+            cells += [_pct(s.get("en_wer")), _pct(s.get("bn_roman_cer")), _pct(s.get("mixed_roman_cer")), _pct(s.get("lang_id")),
+                      f"{s['rtf']:.3f}" if s else "-"]
+        lines.append(f"| {variant} | " + " | ".join(cells) + " |")
     lines += ["", "## By category (Language = Auto, clean audio)", "",
               "| category | " + " | ".join(f"{m} WER | {m} roman CER" for m in models) + " |",
               "|---|" + "---|" * (2 * len(models))]
@@ -218,13 +297,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", default="", help="comma-separated item ids")
     parser.add_argument("--variants", default=",".join(bl.VARIANTS))
     parser.add_argument("--out", default=str(bl.RESULTS_DIR))
+    parser.add_argument("--resume", action="store_true", help="skip clips already in <set>-partial.jsonl")
+    parser.add_argument("--report-only", action="store_true", help="only build the tables from <set>-partial.jsonl")
     args = parser.parse_args(argv)
 
     items = bl.load_dataset()
     if args.only:
         wanted = set(args.only.split(","))
         items = [item for item in items if item["id"] in wanted]
-    report = run(items, args.set, args.models.split(","), args.variants.split(","), args.threads)
+    models, variants = args.models.split(","), args.variants.split(",")
+    partial = bl.Path(args.out) / f"{args.set}-partial.jsonl"
+    if args.report_only:
+        rows, loads = read_partial(partial)
+        ids = {item["id"] for item in items}
+        rows = [r for r in rows if r["model"] in models and r["variant"] in variants and r["id"] in ids]
+        if not rows:
+            raise SystemExit(f"No results in {partial}")
+        report = report_from(args.set, args.threads, models, variants, rows, loads)
+    else:
+        report = run(items, args.set, models, variants, args.threads, partial=partial, resume=args.resume)
     out = bl.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
