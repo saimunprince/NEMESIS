@@ -308,6 +308,52 @@ kbd { border-color: transparent !important; background-color: rgba(255, 255, 255
 .fl-keys button { clip-path: none !important; border: 0 !important; border-radius: 12px; }
 .fl-light, .fl-pips i, .fl-cells span.is-filled::after { border-radius: 50%; }
 
+/* Q. Face Lock unlock screen (round 11). Same layout; it reads like the rest of Jarvis.
+   Q1. The status line (jv-polish.js section Q): one rounded pill under the explanation; its dot
+   says the state (cyan looking, green recognised, amber passcode, red not recognised / locked). */
+/* Q0. The lock screen covers the app completely (never the see-through window glass of I3). */
+.fl-root[data-jv-win] { background: #02060a !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+#jv-fl-status { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: .7em; margin: calc(var(--u) * 1) 0 0; padding: .62em 1.05em .62em .9em;
+  border: 1px solid rgb(var(--fl-a) / .22); border-radius: 999px; background: rgb(var(--fl-a) / .07);
+  font: 500 calc(var(--u) * .95) / 1.35 Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; text-transform: none; color: rgb(var(--fl-hot) / .94);
+  animation: fl-settle .42s var(--fl-ease) both; }
+#jv-fl-status > i { flex: none; width: .55em; height: .55em; border-radius: 50%; background: rgb(var(--fl-a)); box-shadow: 0 0 .7em rgb(var(--fl-a) / .8); }
+#jv-fl-status.is-live > i { animation: jv-fl-breathe 1.6s ease-in-out infinite; }
+#jv-fl-status.is-ok { border-color: rgb(var(--fl-green) / .4); background: rgb(var(--fl-green) / .08); }
+#jv-fl-status.is-ok > i { background: rgb(var(--fl-green)); box-shadow: 0 0 .7em rgb(var(--fl-green) / .8); }
+#jv-fl-status.is-warn { border-color: rgb(var(--fl-amber) / .38); background: rgb(var(--fl-amber) / .07); }
+#jv-fl-status.is-warn > i { background: rgb(var(--fl-amber)); box-shadow: 0 0 .7em rgb(var(--fl-amber) / .8); }
+#jv-fl-status.is-bad { border-color: rgb(var(--fl-red) / .45); background: rgb(var(--fl-red) / .1); color: #ffe1e3; }
+#jv-fl-status.is-bad > i { background: rgb(var(--fl-red)); box-shadow: 0 0 .7em rgb(var(--fl-red) / .85); }
+@keyframes jv-fl-breathe { 50% { opacity: .35; } }
+/* Q2. Readable words: the explanation in sentence case at a comfortable size and contrast; when
+   access is denied or locked, the heading turns red instead of a hard red block. */
+.fl-sub { font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; font-size: calc(var(--u) * 1.02) !important; line-height: 1.5 !important; letter-spacing: 0 !important; color: rgb(var(--fl-hot) / .74) !important; }
+.fl-sub em { color: rgb(var(--fl-hot)) !important; font-weight: 600; }
+.fl-root.is-alert .fl-headline b { margin-left: 0 !important; padding: 0 !important; background: none !important; color: rgb(var(--fl-red)) !important; text-shadow: 0 0 calc(var(--u) * 1.4) rgb(var(--fl-red) / .45) !important; }
+.fl-root.is-alert .fl-sub { color: #ffd6d9 !important; }
+/* Q3. The camera dial: a round, softly filled lens (the scan itself is drawn by the app; the
+   corner brackets, ticks and degree ruler are left out in tools/patch-bundle.js). */
+.fl-hero::before { content: ""; position: absolute; inset: 12.9%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgb(var(--fl-a) / .06), rgb(0 4 8 / .5) 70%); }
+.fl-hero canvas { position: relative; }
+/* Q4. The passcode: rounded wells like the app's other fields (a fill, no underline); the next
+   digit glows softly; a wrong code shakes and turns the wells red. Keys are soft round fills. */
+.fl-pin-label { font-family: Inter, "Nirmala UI", "Segoe UI", system-ui, sans-serif !important; letter-spacing: .12em !important; }
+.fl-cells span { border: 0 !important; border-radius: 12px; background: rgba(0, 6, 10, .55); box-shadow: inset 0 0 0 1px rgb(var(--fl-a) / .14); transition: box-shadow .16s, background-color .16s; }
+.fl-cells span.is-filled { background: rgba(0, 10, 16, .72); box-shadow: inset 0 0 0 1px rgb(var(--fl-a) / .38); }
+.fl-cells span.is-caret { animation: jv-fl-caret 1.1s steps(1) infinite !important; }
+.fl-cells.is-wrong span { box-shadow: inset 0 0 0 1px rgb(var(--fl-red) / .85), 0 0 14px -4px rgb(var(--fl-red) / .8) !important; background: rgb(var(--fl-red) / .08); }
+@keyframes jv-fl-caret { 0%, 55% { box-shadow: inset 0 0 0 1px rgb(var(--fl-a) / .7), 0 0 16px -5px rgb(var(--fl-a) / .8); } 56%, 100% { box-shadow: inset 0 0 0 1px rgb(var(--fl-a) / .14); } }
+.fl-keys button { background: rgb(var(--fl-a) / .07) !important; font-family: Inter, "Segoe UI", system-ui, sans-serif !important; font-weight: 500 !important; }
+.fl-keys button:hover { background: rgb(var(--fl-a) / .15) !important; }
+.fl-keys button:active { background: rgb(var(--fl-a) / .26) !important; }
+/* Q5. Leftover readouts: the made-up ID, tile codes (L-01…), frame rate and mesh timing go; the
+   camera's name, the attempts and the clock stay. The log keeps its values without dotted leaders. */
+.fl-top code, .fl-tile header code, .fl-bottom > .fl-wide ~ .fl-wide, .fl-bottom > .fl-wide + span:not([class]) { display: none !important; }
+.fl-log li > i { border-bottom-color: transparent !important; }
+@media (prefers-reduced-motion: reduce) { #jv-fl-status, #jv-fl-status > i { animation: none !important; } }
+
 /* L6. Choose her look: no lines beside the small heading. */
 .hb-kicker::before, .hb-kicker::after { display: none !important; }
 

@@ -14,7 +14,8 @@ test('an empty unfinished reply says Interrupted and stops streaming', () => {
   assert.strictEqual(out.isStreaming, false);
   assert.strictEqual(out.interrupted, true);
   assert.strictEqual(out.text, polish.INTERRUPTED);
-  assert.strictEqual(out.steps.length, 1, 'no second note: the text already says it');
+  // Drawn from its steps: the answer bubble says Interrupted (no second note under it).
+  assert.deepStrictEqual(out.steps.map((s) => [s.type, s.content]), [['thinking', 'Your local model has a small memory…'], ['response', polish.INTERRUPTED]]);
   assert.strictEqual(m.isStreaming, true, 'the original is not changed');
 });
 
@@ -25,7 +26,15 @@ test('a reply cut mid-way keeps its words and gets a short note; running steps s
   });
   assert.strictEqual(out.text, 'Checking now');
   assert.strictEqual(out.steps[0].isActive, false);
-  assert.deepStrictEqual(out.steps[1], { id: 'jv-int-a2', type: 'status', content: polish.INTERRUPTED, timestamp: 5 });
+  // The words go in as the answer (a reply with steps shows only its steps), then the note.
+  assert.deepStrictEqual(out.steps[1], { id: 'jv-said-a2', type: 'response', content: 'Checking now', timestamp: 5 });
+  assert.deepStrictEqual(out.steps[2], { id: 'jv-int-a2', type: 'status', content: polish.INTERRUPTED, timestamp: 5 });
+});
+
+test('a cut reply whose words already sit in a response step gets only the note', () => {
+  const out = polish.settleMessage({ id: 'a3', role: 'assistant', text: 'Hello Sir', isStreaming: true, timestamp: 7,
+    steps: [{ id: 'r', type: 'response', content: 'Hello Sir' }] });
+  assert.deepStrictEqual(out.steps.map((s) => s.type), ['response', 'status']);
 });
 
 test('a Gemini Live reply without steps just stops streaming', () => {

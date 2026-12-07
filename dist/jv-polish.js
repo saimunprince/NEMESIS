@@ -14,6 +14,7 @@
 //   N. Chat messages: Copy under each reply, Retry under the last one, "Jump to latest" on the
 //      chat's own scrolled-up pill.
 //   P. Settings: "Export diagnostics" beside the version line.
+//   Q. Face Lock: one plain status line (looking, not recognised, attempts left, locked out).
 //   O. A saved chat whose last turn never finished (the app closed mid-turn, the brain hung) opens
 //      as "Interrupted" with Retry, not as "Thinking…" forever.
 //   M. Bangla: our own words (chips, to-do card, profile-menu cards, Copy) follow the app's
@@ -706,6 +707,9 @@
   function tagWindows() {
     for (const win of document.querySelectorAll('[role="dialog"][aria-label]')) {
       const name = win.getAttribute('aria-label');
+      // The Face Lock screen is a full-screen cover, not a window: the window glass would let the
+      // app show through behind the lock.
+      if (win.classList.contains('fl-root')) { if (win.dataset.jvWin) delete win.dataset.jvWin; continue; }
       if (WINDOWS.includes(name)) tagWindow(win, windowKey(name));
     }
     // Settings is not marked as a dialog: found by its heading.
@@ -847,15 +851,26 @@
     b.jvT = setTimeout(() => { span.textContent = old; b.classList.remove('done'); b.replaceChild(icon(kind), b.firstChild); }, 1600);
   }
 
+  // Still being written: the answer's cursor, a running tool's dot, active reasoning (all pulse).
+  // A status line's small dot (w-1) pulses always, so it does not count.
+  const STEP_BUSY = '.animate-pulse:not(.w-1), .animate-spin';
+
   /** The chat's message groups, in screen order: { node, mine, bubble, streaming }. */
   function chatGroups(panel) {
     const out = [];
     for (const node of panel.querySelectorAll('.group.flex-col')) {
       const mine = node.classList.contains('items-end');
       if (!mine && !node.classList.contains('items-start')) continue;
-      const box = node.querySelector('.markdown-container');
-      const bubble = box && box.closest('.rounded-2xl');
-      out.push({ node, mine, bubble: bubble && node.contains(bubble) ? bubble : null, streaming: Boolean(bubble && bubble.classList.contains('italic')) });
+      // A Jarvis Voice reply is drawn as steps: its answer is the last 'response' step, a rounded-xl
+      // card (still being written while a step pulses).
+      const boxes = node.querySelectorAll('.markdown-container');
+      const box = mine ? boxes[0] : boxes[boxes.length - 1];
+      let bubble = box && box.closest('.rounded-2xl');
+      if (box && (!bubble || !node.contains(bubble))) bubble = box.closest('.rounded-xl');
+      if (bubble && !node.contains(bubble)) bubble = null;
+      const steps = Boolean(bubble && !bubble.classList.contains('rounded-2xl'));
+      const streaming = Boolean(bubble && (bubble.classList.contains('italic') || (steps && node.querySelector(STEP_BUSY))));
+      out.push({ node, mine, bubble, streaming });
     }
     return out;
   }
@@ -929,7 +944,13 @@
     if (Array.isArray(m.steps)) {
       // Steps still marked as running stop running; a reply cut mid-way gets a short note.
       out.steps = m.steps.map((st) => (st && st.isActive ? { ...st, isActive: false } : st));
-      if (text.trim()) out.steps.push({ id: `jv-int-${m.id || Date.now()}`, type: 'status', content: INTERRUPTED, timestamp: Number(m.timestamp) || Date.now() });
+      // A reply with steps is drawn from its steps alone (its text is not shown). Words that no
+      // 'response' step holds yet go in as one, so they show; an empty reply gets "Interrupted" as
+      // its answer. Either way there is an answer bubble, and so Copy / Retry under it.
+      const stamp = Number(m.timestamp) || Date.now();
+      const said = out.steps.some((st) => st && st.type === 'response' && String(st.content ?? '').trim());
+      if (!said) out.steps.push({ id: `jv-said-${m.id || stamp}`, type: 'response', content: text.trim() ? text : INTERRUPTED, timestamp: stamp });
+      if (text.trim() || said) out.steps.push({ id: `jv-int-${m.id || stamp}`, type: 'status', content: INTERRUPTED, timestamp: stamp });
     }
     // Words written so far stay; an empty reply says it was interrupted (and so gets Copy / Retry).
     if (!text.trim()) out.text = INTERRUPTED;
@@ -985,6 +1006,72 @@
       button.addEventListener('click', () => { exportDiagnostics(button); });
     }
     if (button.parentElement !== host || host.lastElementChild !== button) host.append(button);
+  }
+
+  // ── Q. Face Lock: one plain status line ───────────────────────────────────────────────────────
+  // The lock screen says what is happening in big two-word headings ("Awaiting operator", "Access
+  // denied") with the attempts as small pips at the foot and the lock-out timer inside the dial.
+  // One line under the explanation now says it plainly: looking / not recognised / attempts left /
+  // locked out and for how long. Read from the screen only: Face Lock itself is not touched.
+  const FL_STATES = [
+    [/^awaiting operator$/, 'live', 'Looking for your face…', 'আপনার মুখ খোঁজা হচ্ছে…'],
+    [/^hold steady$/, 'live', 'Face found. Hold still.', 'মুখ পাওয়া গেছে। স্থির থাকুন।'],
+    [/^blink to confirm$/, 'live', 'Blink once to show it is really you.', 'আপনিই কি না বোঝাতে একবার চোখ পলক দিন।'],
+    [/^(reading|matching) face print$/, 'live', 'Checking…', 'মিলিয়ে দেখা হচ্ছে…'],
+    [/^identity confirmed$/, 'ok', 'Recognised. Unlocking…', 'চেনা গেছে। খোলা হচ্ছে…'],
+    [/^access denied$/, 'bad', 'Not recognised.', 'চেনা যায়নি।'],
+    [/^security hold$/, 'bad', 'Locked out.', 'আপাতত বন্ধ।'],
+    [/^passcode override$/, 'warn', 'Unlocking with your passcode.', 'পাসকোড দিয়ে খোলা হচ্ছে।'],
+    [/^optics offline$/, 'warn', 'Camera not available. Use your passcode.', 'ক্যামেরা পাওয়া যাচ্ছে না। পাসকোড ব্যবহার করুন।'],
+  ];
+
+  /** What the Face Lock screen shows → { tone, text } for the status line (null: say nothing). */
+  function faceLockStatus({ headline, left, max, hold, bn = BN_UI } = {}) {
+    const key = String(headline || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const hit = FL_STATES.find(([re]) => re.test(key));
+    if (!hit) return null;
+    const [, tone, en, bnText] = hit;
+    const words = (e, b) => (bn ? b : e);
+    let text = words(en, bnText);
+    if (/^security hold$/.test(key)) {
+      if (hold && /^\d+:\d\d$/.test(String(hold).trim())) text += words(` Try again in ${String(hold).trim()}.`, ` ${String(hold).trim()} পরে আবার চেষ্টা করুন।`);
+      return { tone, text };
+    }
+    // Attempts: said once some are used (a calm first look stays short), and always when denied.
+    const l = Number(left); const m = Number(max);
+    if (tone !== 'ok' && Number.isFinite(l) && Number.isFinite(m) && m > 0 && l >= 0 && (l < m || tone === 'bad')) {
+      text += words(l === 1 ? ' 1 attempt left.' : ` ${l} of ${m} attempts left.`,` ${m}টির মধ্যে ${l}টি চেষ্টা বাকি।`);
+    }
+    return { tone, text };
+  }
+
+  function drawFaceLock() {
+    const root = document.querySelector('[data-facelock-host] .fl-root');
+    const left = root && root.querySelector('.fl-left');
+    const sub = left && left.querySelector(':scope > .fl-sub');
+    let line = document.getElementById('jv-fl-status');
+    if (!sub) { if (line) line.remove(); return; }
+    const head = left.querySelector(':scope > .fl-headline');
+    const pips = [...root.querySelectorAll('.fl-bottom .fl-pips > i')];
+    const hold = root.querySelector('.fl-core .fl-hold > b');
+    const status = faceLockStatus({
+      headline: head ? [...head.children].map((n) => n.textContent).join(' ') : '',
+      left: pips.length ? pips.filter((p) => p.classList.contains('is-on')).length : NaN,
+      max: pips.length || NaN,
+      hold: hold ? hold.textContent : '',
+    });
+    if (!status) { if (line) line.remove(); return; }
+    if (!line) {
+      line = el('div', { id: 'jv-fl-status' }, [el('i'), el('span')]);
+      line.setAttribute('role', 'status');
+      line.setAttribute('aria-live', 'polite');
+    }
+    // Right after the explanation (the app never puts anything of its own between it and the log).
+    if (sub.nextElementSibling !== line) sub.after(line);
+    const cls = `is-${status.tone}`;
+    if (line.className !== cls) line.className = cls;
+    const span = line.lastElementChild;
+    if (span.textContent !== status.text) span.textContent = status.text;
   }
 
   // ── M. Bangla for the profile-menu cards drawn by this app (preload.js) ───────────────────────
@@ -1074,6 +1161,7 @@
     try { polishAnswers(); translateCards(); } catch { /* never break the page */ }
     try { drawMessageActions(); } catch { /* never break the page */ }
     try { drawDiagnostics(); } catch { /* never break the page */ }
+    try { drawFaceLock(); } catch { /* never break the page */ }
   };
   const queue = () => { if (!queued) queued = setTimeout(refresh, 250); };
 
@@ -1087,7 +1175,7 @@
       // The chat's scrolled-up pill gets its name before it paints (section N3).
       try { for (const r of records) for (const n of r.addedNodes) nameJumpPill(n); } catch { /* never break the page */ }
       // Our own nodes changing must not start another round.
-      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('.jv-msg-acts, #jv-diag, #jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, .jv-copy, #jv-act, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
+      if (records.every((r) => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; return t && t.closest && t.closest('.jv-msg-acts, #jv-diag, #jv-fl-status, #jv-ideas, #jv-todo, #jv-skill-perms, #jv-mem-start, .jv-time, .jv-copy, #jv-act, #jv-brief, #jv-recent, #jv-bg, .jv-node-sub, #jv-av-fx, #jv-links-fx, #jv-globe-fx, #jv-presence, #jv-task-line'); })) return;
       queue();
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', queue);
@@ -1109,7 +1197,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP, settleMessage, settleChat, INTERRUPTED };
+    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP, settleMessage, settleChat, INTERRUPTED, faceLockStatus };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

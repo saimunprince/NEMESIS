@@ -234,6 +234,26 @@ const CODE = [
     find: 'const j0=(Array.isArray(a0)?a0:[])[d0(186)](RCe)',
     replace: 'const j0=(Array.isArray(a0)?a0:[]).map(Ba=>globalThis.__jvSettleChat?globalThis.__jvSettleChat(Ba):Ba)/*jv:stale-stream*/[d0(186)](RCe)',
     done: '/*jv:stale-stream*/' },
+  // Face Lock dial (owner: rounded shapes, no corner brackets or HUD ticks). Drawing only: the
+  // checks, thresholds and states are untouched. The face is framed by one soft rounded outline
+  // instead of four corner brackets (and their lock-on ticks); the degree ruler, the four ticks on
+  // the dial and the crosshair shown with no face are left out. The stage ring and mesh stay.
+  { name: 'face lock: soft rounded face outline, no corner brackets',
+    find: 'for(const[U,A]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const L=w+U*H,T=R+A*S;x.moveTo(L-U*J,T),x[n(201)](L,T),x[n(201)](L,T-A*J)}if(e.lock>.95)for(const[U,A]of[[-1,0],[1,0],[0,-1],[0,1]]){const L=w+U*H,T=R+A*S;x[n(200)](L,T),x[n(201)](L-U*J*.4,T-A*J*.4)}',
+    replace: '/*jv:fl-soft-box*/x.roundRect?x.roundRect(w-H,R-S,2*H,2*S,Math.min(H,S)*.42):x.rect(w-H,R-S,2*H,2*S);',
+    done: '/*jv:fl-soft-box*/' },
+  { name: 'face lock: no ticks on the dial',
+    find: 'for(let U=0;U<4;U+=1){const A=U*Math.PI/2;x[n(200)](a+Math[n(179)](A)*s*Io,a+Math[n(245)](A)*s*Io),x[n(201)](a+Math[n(179)](A)*s*(Io+.03),a+Math.sin(A)*s*(Io+.03))}',
+    replace: '/*jv:fl-no-ticks*/',
+    done: '/*jv:fl-no-ticks*/' },
+  { name: 'face lock: no degree ruler around the dial',
+    find: 'function MOe(x,t,e,n,a,s){const c=ms,',
+    replace: 'function MOe(x,t,e,n,a,s){return;/*jv:fl-no-ruler*/const c=ms,',
+    done: '/*jv:fl-no-ruler*/' },
+  { name: 'face lock: no crosshair while looking for a face',
+    find: 'x[s(230)]([]),x[s(216)]=Gn(n,.34*a),x.beginPath();for(const[i,o]of[[1,0],[-1,0],[0,1],[0,-1]])x[s(200)](t+i*c*.82,t+o*c*.82),x[s(201)](t+i*c*1.18,t+o*c*1.18);x[s(200)](t-5,t),x[s(201)](t+5,t),x[s(200)](t,t-5),x[s(201)](t,t+5),x[s(210)]()}',
+    replace: 'x[s(230)]([])/*jv:fl-no-cross*/}',
+    done: '/*jv:fl-no-cross*/' },
   // play_media takes a title and artist only: a model that starts writing lyrics into the call
   // (or the reply) can trip Google's filter on a harmless "play this song".
   { name: 'play_media query: title and artist, never lyrics',
