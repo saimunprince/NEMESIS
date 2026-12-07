@@ -234,6 +234,15 @@ const CODE = [
     find: 'const j0=(Array.isArray(a0)?a0:[])[d0(186)](RCe)',
     replace: 'const j0=(Array.isArray(a0)?a0:[]).map(Ba=>globalThis.__jvSettleChat?globalThis.__jvSettleChat(Ba):Ba)/*jv:stale-stream*/[d0(186)](RCe)',
     done: '/*jv:stale-stream*/' },
+  // Jarvis Voice: every engine message of the live session also goes to dist/jv-polish.js section R
+  // (globalThis.__jvBetaMsg) before the app handles it. When a turn ends and the newest line has no
+  // answer (an error with 0 tokens, a turn cut by push-to-talk), it puts a short card on that
+  // message instead of leaving it bare, and Retry waits while Jarvis is still speaking (7 Dec 2026).
+  // Without jv-polish nothing changes.
+  { name: 'voice turn with no answer: a card on its message',
+    find: '[n0(209)](t){const e=n0,n=t&&typeof t===e(308)?t:{};',
+    replace: '[n0(209)](t){const e=n0,n=t&&typeof t===e(308)?t:{};try{globalThis.__jvBetaMsg&&globalThis.__jvBetaMsg(this,n)}catch{}/*jv:turn-card*/',
+    done: '/*jv:turn-card*/' },
   // Face Lock dial (owner: rounded shapes, no corner brackets or HUD ticks). Drawing only: the
   // checks, thresholds and states are untouched. The face is framed by one soft rounded outline
   // instead of four corner brackets (and their lock-on ticks); the degree ruler, the four ticks on

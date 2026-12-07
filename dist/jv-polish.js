@@ -15,6 +15,8 @@
 //      chat's own scrolled-up pill.
 //   P. Settings: "Export diagnostics" beside the version line.
 //   Q. Face Lock: one plain status line (looking, not recognised, attempts left, locked out).
+//   R. Jarvis Voice: a turn that ends with no answer gets a short card on its message; Retry waits
+//      while Jarvis is still speaking.
 //   O. A saved chat whose last turn never finished (the app closed mid-turn, the brain hung) opens
 //      as "Interrupted" with Retry, not as "Thinking…" forever.
 //   M. Bangla: our own words (chips, to-do card, profile-menu cards, Copy) follow the app's
@@ -876,6 +878,8 @@
   }
 
   function retryLast(button) {
+    // While Jarvis is still speaking or working, Retry would cut that answer and send the line again.
+    if (voiceBusy(betaSession)) { flashButton(button, 'retry', say('Still answering…', 'এখনও উত্তর দিচ্ছে…'), false); return; }
     const panel = document.querySelector('[data-tour="right-panel"]');
     const groups = panel ? chatGroups(panel) : [];
     const mine = [...groups].reverse().find((g) => g.mine && g.bubble);
@@ -885,6 +889,7 @@
     const text = retryText(shown, chat ? lastUserText(chat.messages) : '');
     if (!text || !sendToChat(text)) { flashButton(button, 'retry', say('Could not retry', 'আবার পাঠানো গেল না'), false); return; }
     button.disabled = true;
+    button.dataset.jvSent = '1';
   }
 
   function drawMessageActions() {
@@ -911,6 +916,11 @@
       let retry = row.querySelector('.jv-act-retry');
       if (canRetry && !retry) row.append(retry = actButton('retry', say('Retry', 'আবার'), say('Send your last message again', 'আপনার শেষ বার্তাটা আবার পাঠান'), retryLast));
       if (!canRetry && retry) retry.remove();
+      if (retry && !retry.dataset.jvSent) {
+        const wait = voiceBusy(betaSession);
+        retry.disabled = wait;
+        retry.title = wait ? say('Wait until Jarvis finishes answering', 'জার্ভিস উত্তর শেষ করা পর্যন্ত অপেক্ষা করুন') : say('Send your last message again', 'আপনার শেষ বার্তাটা আবার পাঠান');
+      }
       row.classList.toggle('is-last', g === last);
       if (column.lastElementChild !== row) column.append(row);
     });
@@ -964,6 +974,111 @@
     return { ...chat, messages: chat.messages.map(settleMessage).filter(Boolean) };
   }
   if (typeof window !== 'undefined') window.__jvSettleChat = (chat) => { try { return settleChat(chat); } catch { return chat; } };
+
+
+  // ── R. Jarvis Voice: a turn that ends without an answer says so on its bubble ─────────────────
+  // Seen live 7 Dec 2026: a line went to the brain, the turn ended (an error with 0 tokens, or cut
+  // by a push-to-talk press) and the message stayed bare: no reply, no card, the voice pill stuck
+  // on "Jarvis is thinking". The app's voice session hands every engine message to
+  // globalThis.__jvBetaMsg (tools/patch-bundle.js, 'turn card'). When a turn ends and the newest
+  // line has no answer after it, a short card goes under it (error / stopped / no answer), which
+  // also gets Copy and Retry. The session is also kept for Retry (section N2): Retry waits while
+  // Jarvis is still speaking or working, so it cannot cut a live answer and fire the line twice.
+  const TURN_CARD = {
+    error: { say: say("I couldn't answer that — something went wrong on my side.", 'উত্তর দিতে পারিনি — আমার দিকে একটা সমস্যা হয়েছে।'), note: say('No answer · it stopped with an error. Try again.', 'উত্তর আসেনি · একটা ত্রুটিতে থেমে গেছে। আবার চেষ্টা করুন।') },
+    stopped: { say: say('Stopped before I could answer.', 'উত্তর দেওয়ার আগেই থেমে গেছে।'), note: say('No answer · the turn was stopped. Try again.', 'উত্তর আসেনি · মাঝপথে থামানো হয়েছে। আবার চেষ্টা করুন।') },
+    empty: { say: say('No answer came back for that.', 'এর কোনো উত্তর আসেনি।'), note: say('No answer · try again.', 'উত্তর আসেনি · আবার চেষ্টা করুন।') },
+  };
+  // A line sent this recently is the one that cut the turn (barge-in): its own turn is still to come.
+  const TURN_CARD_FRESH_MS = 1500;
+
+  /** The messages a transcript owns, in the order it added them ([] when it has none). */
+  function ownedList(transcript) {
+    const owned = transcript && transcript.owned;
+    return owned && typeof owned.values === 'function' ? [...owned.values()] : [];
+  }
+
+  /** True when an assistant message has words for the person (an answer step or its text). */
+  function hasAnswer(m) {
+    if (!m || m.role !== 'assistant') return false;
+    if (m.betaQuiet || m.betaVoice) return true; // its own card already says what happened
+    if (Array.isArray(m.steps) && m.steps.length) return m.steps.some((st) => st && st.type !== 'thinking' && String(st.content ?? '').trim());
+    return Boolean(String(m.text || '').trim());
+  }
+
+  /**
+   * What to do when a turn ends, from the transcript's own messages (pure: the caller applies it).
+   *   { kind, line, into }  kind: 'error' | 'stopped' | 'empty'; into: an assistant message of this
+   *                         turn that holds no answer (the card's steps go into it), else null
+   *   null                  the newest line was answered, or it was sent just now (its turn is next)
+   */
+  function turnCardPlan(messages, end, err, now = Date.now()) {
+    const list = Array.isArray(messages) ? messages : [];
+    let at = -1;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].role === 'user' && !list[i].isStreaming) { at = i; break; }
+    if (at < 0) return null;
+    const after = list.slice(at + 1).filter((m) => m && m.role === 'assistant');
+    if (after.some(hasAnswer)) return null;
+    const aborted = Boolean(end && end.aborted === true);
+    const line = list[at];
+    const fresh = now - (Number(line.timestamp) || 0) < TURN_CARD_FRESH_MS;
+    if (fresh && (aborted || !err)) return null;
+    const kind = err && !aborted ? 'error' : aborted ? 'stopped' : 'empty';
+    const into = after.length ? after[after.length - 1] : null;
+    return { kind, line, into };
+  }
+
+  /** The card for a plan: a new assistant message, or the steps that go into `into`. */
+  function turnCardSteps(kind, stamp, seq) {
+    const card = TURN_CARD[kind] || TURN_CARD.empty;
+    return [
+      { id: `jv-turn-say-${stamp}-${seq}`, type: 'response', content: card.say, timestamp: stamp },
+      { id: `jv-turn-note-${stamp}-${seq}`, type: 'status', content: card.note, timestamp: stamp },
+    ];
+  }
+  let turnCardSeq = 0;
+  function turnCardMessage(kind, stamp) {
+    const steps = turnCardSteps(kind, stamp, ++turnCardSeq);
+    return { id: `beta-jvc-${stamp.toString(36)}-${turnCardSeq}`, role: 'assistant', text: steps[0].content, timestamp: stamp, isStreaming: false, source: 'voice', voiceLane: 'beta', jvTurnCard: kind, steps };
+  }
+
+  /** True while Jarvis Voice is still answering out loud or working (Retry waits then). */
+  function voiceBusy(session) {
+    if (!session || !session.active) return false;
+    const snap = session.snapshot || {};
+    return Boolean(session.botSpeaking || session.replyOpen || snap.activity || snap.phase === 'speaking' || snap.phase === 'thinking');
+  }
+
+  /** Every engine message of the live voice session passes here (before the app handles it). */
+  function onBetaMessage(session, msg, now = Date.now()) {
+    if (!session || !msg || typeof msg !== 'object') return null;
+    betaSession = session;
+    if (msg.type === 'jarvis-error' && typeof msg.code === 'string') {
+      session.__jvTurnErr = { code: msg.code, detail: typeof msg.detail === 'string' ? msg.detail : '' };
+      return null;
+    }
+    if (msg.type !== 'jarvis-activity' || msg.state !== 'idle') return null;
+    const err = session.__jvTurnErr || null;
+    session.__jvTurnErr = null;
+    const transcript = session.transcript;
+    let plan = null;
+    if (transcript && !transcript.closed && typeof transcript.add === 'function') {
+      plan = turnCardPlan(ownedList(transcript), msg, err, now);
+      if (plan) {
+        if (plan.into && typeof transcript.pushStep === 'function') {
+          for (const st of turnCardSteps(plan.kind, now, ++turnCardSeq)) transcript.pushStep(plan.into, st);
+        } else {
+          transcript.add(turnCardMessage(plan.kind, now));
+        }
+      }
+    }
+    // A turn that ended with nothing to say left the pill on "Jarvis is thinking": back to listening.
+    const snap = session.snapshot || {};
+    if (plan && snap.phase === 'thinking' && !session.replyOpen && !session.botSpeaking && typeof session.set === 'function') session.set({ phase: 'listening' });
+    return plan;
+  }
+  let betaSession = null;
+  if (typeof window !== 'undefined') window.__jvBetaMsg = (session, msg) => { try { onBetaMessage(session, msg); } catch { /* never break the voice session */ } };
 
 
   // ── P. Settings: Export diagnostics ───────────────────────────────────────────────────────────
@@ -1197,7 +1312,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP, settleMessage, settleChat, INTERRUPTED, faceLockStatus };
+    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP, settleMessage, settleChat, INTERRUPTED, faceLockStatus, turnCardPlan, turnCardMessage, onBetaMessage, voiceBusy, hasAnswer, TURN_CARD };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
