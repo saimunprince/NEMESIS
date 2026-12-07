@@ -384,6 +384,16 @@ def notebook_last_words(home: str, session_id: str) -> str:
 # jata hai — warna agla jawab bhi nigal liya jata.
 DROP_FAILSAFE_SECS = 12.0
 
+# A turn whose brain sends nothing at all (no stream event, no reply, no tool) is given up after
+# this long — nothing may say "Thinking…" forever (7 Dec 2026: an Ollama host that was off made
+# the CLI wait and retry for minutes, silently). A big local model's cold load stays well under it.
+NO_OUTPUT_SECS = 90.0
+# After giving up: how long the CLI gets to stop (interrupt) before its process is replaced.
+GIVE_UP_WAIT_SECS = 8.0
+# Plain words for the user (chat line + the error card's detail).
+UNREACHABLE_MESSAGE = "Your local model server at {host} isn't answering. Check it's on, or switch the brain in Settings."
+NO_ANSWER_MESSAGE = "The brain gave no answer in {secs} seconds, so I stopped waiting. Try again, or switch the brain in Settings."
+
 # "Pehle bolo, phir karo" — pehra, sirf hidayat nahi.
 #
 # Naapa hua (13 Oct 2026, Haiku 5.5, 8 hukm ek hi baat-cheet mein): prompt ki
@@ -775,6 +785,12 @@ def ollama_env(base_url: str, model: str) -> dict[str, str]:
     }
 
 
+def ollama_base(env: dict[str, str] | None) -> str:
+    """The Ollama server this brain env talks to ("" = not an Ollama brain)."""
+    env = env or {}
+    return str(env.get("ANTHROPIC_BASE_URL") or "") if env.get("ANTHROPIC_AUTH_TOKEN") == "ollama" else ""
+
+
 def cloud_env(gateway_url: str, token: str, purpose: str) -> dict[str, str]:
     """Jarvis Cloud: Claude ki request hamare gateway se guzarti hai (`/v1/messages`).
 
@@ -1120,6 +1136,12 @@ class AgentBrain:
         self._lean_spent: tuple[int, int] = (0, 0)
         # Switched to a lean fallback brain mid-session: the floor's own cue turns stay off.
         self._lean_switched = False
+        # No-output watchdog (NO_OUTPUT_SECS): armed when a line goes to the CLI, off at its first output.
+        self._watchdog: asyncio.Task[None] | None = None
+        self._output_seen = False
+        # This turn was given up (code, e.g. "ollama_unreachable"): its late result is a failure, not a stop.
+        self._gave_up = ""
+        self._giving_up = False
 
     # ── Zindagi ─────────────────────────────────────────────────────────────
 
@@ -1366,6 +1388,7 @@ class AgentBrain:
         # Aakhri paigham yaad: resume nakaam ho to nayi notebook par yehi dobara jata hai.
         self._last_query = text
         self._tried = {self._config.rung}
+        self._arm_watchdog()
         await client.query(text)
 
     def _resume_lost(self, detail: str) -> bool:
@@ -1415,6 +1438,7 @@ class AgentBrain:
         chalayi hi nahi (pehle se utha dimagh jo istemal na hua)."""
         self._closed = True
         self._ready.set()
+        self._disarm_watchdog()
         if self._working:
             # Kaam ke beech band (call kati / desk band): turn ka natija kabhi nahi aayega — roka gaya.
             await self._run_end("stopped")
@@ -1700,6 +1724,8 @@ class AgentBrain:
         try:
             with logcid.bind(self._cid):
                 logger.debug(f"Agent: turn {self._cid} ({'mid job' if mid_job else 'user'})")
+                if not mid_job and await self._server_down(query):
+                    return
                 await self._query(client, query)
         except Exception as error:  # noqa: BLE001
             self._working = False
@@ -2164,6 +2190,8 @@ class AgentBrain:
                 await self._emit("error", {"detail": f"agent_exited: {type(error).__name__}: {error}", "fatal": True})
 
     async def _handle(self, message: Any) -> None:
+        if not (isinstance(message, SystemMessage) and message.subtype in ("init", "api_retry")):
+            self._saw_output()
         if isinstance(message, ResultMessage):
             await self._on_result(message)
             return
@@ -2336,6 +2364,9 @@ class AgentBrain:
     async def _on_system(self, message: SystemMessage) -> None:
         """CLI ke haal ke paigham: sirf compact wale kaam ke hain (baqi chup chaap chhor diye jate hain)."""
         data = message.data or {}
+        if message.subtype == "api_retry":
+            await self._on_api_retry(data)
+            return
         if message.subtype == "status":
             # CLI ki shakal (naapa, 18 Nov 2026, CLI 2.1.318): shuru `status: "compacting"`;
             # khatam `status: None` + `compact_result: "success"` (phir `compact_boundary`)
@@ -2619,6 +2650,12 @@ class AgentBrain:
         failed = ladder[config.rung]
         secs = brain_ladder.cool(failed.label, kind)
         index = brain_ladder.next_rung(ladder, self._tried)
+        while index is not None and self._rung_down(ladder[index]):
+            # Its server did not answer a moment ago: no point starting a CLI on it.
+            logger.warning(f"Agent: fallback brain '{ladder[index].label}' skipped — its server is not answering")
+            brain_ladder.cool(ladder[index].label, "unreachable")
+            self._tried.add(index)
+            index = brain_ladder.next_rung(ladder, self._tried)
         if index is None:
             logger.warning(f"Agent: brain '{failed.label}' failed ({kind}, rests {secs} s) — no fallback left")
             return False
@@ -2649,6 +2686,7 @@ class AgentBrain:
         self._client = client
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
         self._working = True
+        self._arm_watchdog()
         try:
             await client.query(self._last_query)
         except Exception as error:  # noqa: BLE001
@@ -2662,7 +2700,7 @@ class AgentBrain:
             self._lean_learn(detail)
             if self._resume_lost(detail) and await self._start_fresh(detail):
                 return
-            aborting = str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)
+            aborting = (str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)) and not self._gave_up
             if not aborting and not self._error_told and await self._fall_back(
                 brain_ladder.classify(None, getattr(message, "api_error_status", None), detail), detail
             ):
@@ -2676,7 +2714,8 @@ class AgentBrain:
             # SDK ne notebook ka naam badla (fork): app ko naya naam.
             self._config.session_id = sid
             await self._tell_session()
-        aborted = str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)
+        aborted = (str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)) and not self._gave_up
+        self._gave_up = ""
         try:
             await self._record_brain_use(message, aborted)
         except Exception as error:  # bookkeeping must never break a turn
@@ -2738,6 +2777,171 @@ class AgentBrain:
             self._lean_turn_over(message)
         elif self._lean_track:
             self._lean_keep_reply()
+
+    # ── A brain that does not answer (Ollama host off, a stuck request) ─────
+
+    def _arm_watchdog(self) -> None:
+        """A line went to the CLI: give it NO_OUTPUT_SECS to show any sign of life."""
+        self._disarm_watchdog()
+        self._output_seen = False
+        try:
+            self._watchdog = asyncio.get_running_loop().create_task(self._watch_output(), name="jarvis-agent-no-output")
+        except RuntimeError:
+            self._watchdog = None
+
+    def _disarm_watchdog(self) -> None:
+        task, self._watchdog = self._watchdog, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _saw_output(self) -> None:
+        self._output_seen = True
+        if self._watchdog is not None:
+            self._disarm_watchdog()
+
+    def _rung_down(self, rung: Any) -> bool:
+        """An Ollama rung whose server did not answer moment ago (cached answer only, no network)."""
+        url = ollama_base(getattr(rung, "env", None))
+        known = lean.known_reach(url) if url else None
+        return known is not None and not known[0]
+
+    async def _server_down(self, query: str) -> bool:
+        """Before a line goes to an Ollama brain: is its server there at all? (lean.check_reachable,
+        a few seconds at most; the session's probe answer is reused.) Down = the next rung takes
+        the line, or the turn fails at once with `ollama_unreachable`. True = the line is handled."""
+        url = ollama_base(self._config.env)
+        if not url:
+            return False
+        ok, why = await asyncio.to_thread(lean.check_reachable, url)
+        if ok:
+            return False
+        self._last_query = query
+        self._tried = {self._config.rung}
+        detail = f"Ollama at {lean.host_of(url)} is not answering ({why})"
+        if await self._fall_back("unreachable", detail):
+            return True
+        await self._fail_turn("ollama_unreachable", UNREACHABLE_MESSAGE.format(host=lean.host_of(url)), detail)
+        return True
+
+    async def _watch_output(self) -> None:
+        await asyncio.sleep(NO_OUTPUT_SECS)
+        if self._watchdog is asyncio.current_task():
+            self._watchdog = None
+        if self._closed or not self._working or self._output_seen or self._compacting:
+            return
+        url = ollama_base(self._config.env)
+        down = None
+        if url:
+            ok, why = await asyncio.to_thread(lean.check_reachable, url, fresh=0)
+            down = None if ok else why
+        if down is not None:
+            code, text = "ollama_unreachable", UNREACHABLE_MESSAGE.format(host=lean.host_of(url))
+            detail = f"Ollama at {lean.host_of(url)} is not answering ({down})"
+        else:
+            code, text = "brain_no_answer", NO_ANSWER_MESSAGE.format(secs=round(NO_OUTPUT_SECS))
+            detail = f"no output from the brain in {round(NO_OUTPUT_SECS)} s (request timed out)"
+        logger.warning(f"Agent: {detail}")
+        if await self._fall_back("unreachable", detail):
+            return
+        await self._fail_turn(code, text, detail, stuck=True)
+
+    async def _on_api_retry(self, data: dict[str, Any]) -> None:
+        """The CLI's own retry of a failed request: logged; on Ollama with no HTTP answer, the
+        server is checked — down = the turn is given up now, not after the CLI's many retries."""
+        status = data.get("error_status")
+        logger.warning(
+            f"Agent: the brain's request failed — the CLI retries (attempt {data.get('attempt')}/{data.get('max_retries')}, "
+            f"status {status}, {data.get('error')}, next in {data.get('retry_delay_ms')} ms)"
+        )
+        url = ollama_base(self._config.env)
+        if not url or status is not None or not self._working or self._giving_up:
+            return
+        ok, why = await asyncio.to_thread(lean.check_reachable, url, fresh=0)
+        if ok:
+            return
+        detail = f"Ollama at {lean.host_of(url)} is not answering ({why})"
+        # Its own task: giving up waits for the CLI's result, which this reader must deliver.
+        asyncio.get_running_loop().create_task(self._give_up_stuck("ollama_unreachable", UNREACHABLE_MESSAGE.format(host=lean.host_of(url)), detail))
+
+    async def _give_up_stuck(self, code: str, text: str, detail: str) -> None:
+        if self._closed or not self._working or self._giving_up:
+            return
+        if await self._fall_back("unreachable", detail):
+            return
+        await self._fail_turn(code, text, detail, stuck=True)
+
+    async def _fail_turn(self, code: str, text: str, detail: str, *, stuck: bool = False) -> None:
+        """The brain will not answer this line: say so plainly and end the turn.
+
+        `stuck`: the CLI already has the line (and may sit in its retries): it is interrupted,
+        and replaced when it does not stop. Otherwise it never got the line: the turn ends here.
+        The app gets a chat line (`thinking`), the coded error (errors.py: `jarvis:<code>: …`)
+        and the usual `turn_end`, so nothing stays on "Thinking…".
+        """
+        if self._giving_up:
+            return
+        self._giving_up = True
+        try:
+            logger.warning(f"Agent: turn given up — {code}: {detail}")
+            self._disarm_watchdog()
+            if self._run is not None:
+                self._run.error_kind = code
+            self._error_told = True
+            await self._close_reply()
+            # A paragraph of its own: the app joins this turn's thinking lines (the lean notice may be there).
+            await self._emit("thinking", {"text": "\n\n" + text})
+            await self._emit("error", {"detail": f"jarvis:{code}: {text}", "kind": code})
+            if stuck and self._client is not None:
+                self._gave_up = code
+                client = self._client
+                try:
+                    await asyncio.wait_for(client.interrupt(), timeout=GIVE_UP_WAIT_SECS)
+                except Exception as error:  # noqa: BLE001
+                    logger.debug(f"Agent: interrupt while giving up: {type(error).__name__}: {error}")
+                deadline = time.monotonic() + GIVE_UP_WAIT_SECS
+                while self._working and self._client is client and time.monotonic() < deadline:
+                    await asyncio.sleep(0.1)
+                if not self._working:
+                    return  # the CLI stopped and its result closed the turn (_on_result)
+                logger.warning("Agent: the brain's process did not stop — replacing it")
+                self._ready.clear()  # `say` waits for the new process instead of finding none
+                old, self._client = self._client, None
+                if old is not None:
+                    await self._disconnect(old)
+                asyncio.get_running_loop().create_task(self._restart_client(), name="jarvis-agent-restart")
+            settled = self._settled
+            self._gave_up = ""
+            await self._on_result(ResultMessage(
+                subtype="error_during_execution", duration_ms=0, duration_api_ms=0, is_error=True, num_turns=0,
+                session_id=str(self._config.session_id or ""), errors=[detail],
+            ))
+            self._settled = settled
+        finally:
+            self._giving_up = False
+
+    async def _restart_client(self) -> None:
+        """A fresh CLI process on the same brain and notebook (the old one would not stop)."""
+        config = self._config
+        try:
+            if self._closed:
+                return
+            if config.persist and config.session_id:
+                home = str(config.env.get("CLAUDE_CONFIG_DIR") or "")
+                config.resume = await asyncio.to_thread(saved_session, home, config.session_id)
+            try:
+                client = ClaudeSDKClient(options=self._options())
+                await client.connect()
+            except Exception as error:  # noqa: BLE001
+                logger.error(f"Agent: the brain did not restart: {type(error).__name__}: {error}")
+                await self._emit("error", {"detail": f"agent_restart_failed: {type(error).__name__}: {error}", "fatal": True})
+                return
+            if self._closed:
+                await self._disconnect(client)
+                return
+            self._client = client
+            self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+        finally:
+            self._ready.set()
 
     # ── Lean mode (lean.py): a small-context local model ────────────────────
 

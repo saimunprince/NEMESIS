@@ -14,6 +14,8 @@
 //   N. Chat messages: Copy under each reply, Retry under the last one, "Jump to latest" on the
 //      chat's own scrolled-up pill.
 //   P. Settings: "Export diagnostics" beside the version line.
+//   O. A saved chat whose last turn never finished (the app closed mid-turn, the brain hung) opens
+//      as "Interrupted" with Retry, not as "Thinking…" forever.
 //   M. Bangla: our own words (chips, to-do card, profile-menu cards, Copy) follow the app's
 //      language (Settings → Language: Bangla).
 (() => {
@@ -909,6 +911,40 @@
   }
 
 
+  // ── O. turns that never finished ──────────────────────────────────────────────────────────────
+  // The app saves a message while it is still being written (isStreaming). If the turn never ends
+  // (the app was closed, the brain never answered), the saved chat says "Thinking…" forever and its
+  // last reply gets no Retry. When the page loads there is no live turn yet, so every message still
+  // marked as streaming is one that was cut off: it is settled here. The app's chat loader calls
+  // globalThis.__jvSettleChat for each saved chat (tools/patch-bundle.js, 'stale streaming').
+  const INTERRUPTED = say('Interrupted', 'মাঝপথে থেমে গেছে');
+
+  /** One saved message, settled: null when nothing is left to show. */
+  function settleMessage(m) {
+    if (!m || typeof m !== 'object' || m.isStreaming !== true) return m;
+    const text = typeof m.text === 'string' ? m.text : '';
+    const out = { ...m, isStreaming: false };
+    if (m.role !== 'assistant') return text.trim() || (Array.isArray(m.attachments) && m.attachments.length) ? out : null;
+    out.interrupted = true;
+    if (Array.isArray(m.steps)) {
+      // Steps still marked as running stop running; a reply cut mid-way gets a short note.
+      out.steps = m.steps.map((st) => (st && st.isActive ? { ...st, isActive: false } : st));
+      if (text.trim()) out.steps.push({ id: `jv-int-${m.id || Date.now()}`, type: 'status', content: INTERRUPTED, timestamp: Number(m.timestamp) || Date.now() });
+    }
+    // Words written so far stay; an empty reply says it was interrupted (and so gets Copy / Retry).
+    if (!text.trim()) out.text = INTERRUPTED;
+    return out;
+  }
+
+  /** A saved chat with its unfinished messages settled (the same object when there are none). */
+  function settleChat(chat) {
+    if (!chat || typeof chat !== 'object' || !Array.isArray(chat.messages)) return chat;
+    if (!chat.messages.some((m) => m && m.isStreaming === true)) return chat;
+    return { ...chat, messages: chat.messages.map(settleMessage).filter(Boolean) };
+  }
+  if (typeof window !== 'undefined') window.__jvSettleChat = (chat) => { try { return settleChat(chat); } catch { return chat; } };
+
+
   // ── P. Settings: Export diagnostics ───────────────────────────────────────────────────────────
   // Beside the version line at the foot of Settings (its "about" corner): saves versions, settings
   // and recent logs to a file the person picks (main: diagnostics:export, with a save dialog).
@@ -1073,7 +1109,7 @@
   }
   // Under Node (tests) there is no page: only hand out the pure helpers.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP };
+    module.exports = { linkDomain, cardBangla, PM_BN, windowKey, cleanReply, NOTICE, samePreview, localName, friendlyIdentity, matchTimes, stampText, versionOk, manifestFromLoad, needsConfirmation, checkManifestForm, buildManifestSave, sameForm, PERMISSIONS, PLATFORMS, lastUserText, retryText, diagnosticsOutcome, DIAG_TIP, settleMessage, settleChat, INTERRUPTED };
   }
   if (typeof document === 'undefined') return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });

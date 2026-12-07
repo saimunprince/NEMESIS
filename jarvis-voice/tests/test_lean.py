@@ -69,6 +69,7 @@ class ClearCache(unittest.TestCase):
     def setUp(self) -> None:
         lean._cache.clear()
         lean._learned.clear()
+        lean._reach.clear()
         self._env = mock.patch.dict(os.environ, {"JARVIS_LEAN_MODE": ""})
         self._env.start()
 
@@ -76,6 +77,7 @@ class ClearCache(unittest.TestCase):
         self._env.stop()
         lean._cache.clear()
         lean._learned.clear()
+        lean._reach.clear()
 
 
 class TestEstimate(unittest.TestCase):

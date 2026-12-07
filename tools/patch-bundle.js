@@ -215,6 +215,20 @@ const CODE = [
     find: 'function yu(x,t={}){',
     replace: 'function yu(x,t={}){/*jv:ctx-small*/if(/context (size|length|window)/i.test(String(x&&x.detail||""))&&/exceed|too (long|large|small)|maximum/i.test(String(x&&x.detail||"")))return{title:/^ollama_/.test(String(x.code||""))?"Your Ollama model\'s context is too small":"That request was too long for this brain",body:/^ollama_/.test(String(x.code||""))?"Jarvis needs about 16k tokens of room; the model allows less. Raise its context in Ollama (num_ctx 16384 or more), or pick another brain in Settings.":"Pick a model with a larger context in Settings, or start a new chat.",action:"settings"};',
     done: '/*jv:ctx-small*/' },
+  // Jarvis Voice: the user's own model server (Ollama) did not answer, or a turn produced nothing
+  // at all (agent.py ollama_unreachable / brain_no_answer). The engine's detail is already the
+  // plain sentence ("Your local model server at 192.168.10.249:11434 isn't answering. …").
+  { name: 'brain not answering: a clear message',
+    find: '/*jv:ctx-small*/',
+    replace: '/*jv:ctx-small*/if(x&&(x.code==="ollama_unreachable"||x.code==="brain_no_answer"))return x.code==="ollama_unreachable"?{title:"Your local model server isn\'t answering",body:String(x.detail||"")||"Check it\'s on, or switch the brain in Settings.",action:"settings"}:{title:"The brain gave no answer",body:String(x.detail||"")||"Try again, or switch the brain in Settings.",action:"retry"};/*jv:brain-down*/',
+    done: '/*jv:brain-down*/' },
+  // A saved chat whose last turn never finished (app closed mid-turn, brain hung) opened on
+  // "Thinking…" forever with no Retry. Each saved chat now passes through dist/jv-polish.js
+  // section O (globalThis.__jvSettleChat) before the app reads it; without jv-polish nothing changes.
+  { name: 'stale streaming messages: settled when the chats load',
+    find: 'const j0=(Array.isArray(a0)?a0:[])[d0(186)](RCe)',
+    replace: 'const j0=(Array.isArray(a0)?a0:[]).map(Ba=>globalThis.__jvSettleChat?globalThis.__jvSettleChat(Ba):Ba)/*jv:stale-stream*/[d0(186)](RCe)',
+    done: '/*jv:stale-stream*/' },
   // play_media takes a title and artist only: a model that starts writing lyrics into the call
   // (or the reply) can trip Google's filter on a harmless "play this song".
   { name: 'play_media query: title and artist, never lyrics',

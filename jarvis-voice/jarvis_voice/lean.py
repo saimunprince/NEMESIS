@@ -55,6 +55,11 @@ TURN_ROOM = 1024
 # 15,944 — a little high, which is the safe side.
 CHARS_PER_TOKEN = 3.5
 PROBE_TIMEOUT_SECS = 2.0
+# Is the Ollama server there at all? A LAN box that is off never answers a connect: without a
+# short limit the CLI waits and retries for minutes while the chat says "Thinking…" (7 Dec 2026).
+REACH_TIMEOUT_SECS = 3.0
+# A reachability answer this recent (the session's probe, the last turn's check) is reused.
+REACH_FRESH_SECS = 15.0
 
 # Tool definitions the CLI adds itself (Python never sees their text). Measured from the
 # request body the CLI sent (CLI 2.1.318), chars / 3.5.
@@ -220,14 +225,94 @@ def learn_from_error(url: str, model: str, detail: Any) -> int | None:
 def _get_json(url: str, body: dict[str, Any] | None, timeout: float) -> Any:
     import httpx
 
-    with httpx.Client(timeout=timeout, trust_env=False) as client:
+    # The connect part never waits longer than REACH_TIMEOUT_SECS (an unreachable host).
+    limit = httpx.Timeout(timeout, connect=min(timeout, REACH_TIMEOUT_SECS))
+    with httpx.Client(timeout=limit, trust_env=False) as client:
         response = client.post(url, json=body) if body is not None else client.get(url)
         response.raise_for_status()
         return response.json()
 
 
+# ── Is the server there at all? ──────────────────────────────────────────────
+
+# base url (lower case) -> (when, reachable, why). Filled by the session's probe and `check_reachable`.
+_reach: dict[str, tuple[float, bool, str]] = {}
+
+
+def _base(url: Any) -> str:
+    return str(url or "").strip().rstrip("/")
+
+
+def host_of(url: Any) -> str:
+    """"http://192.168.10.249:11434" -> "192.168.10.249:11434" (what the user typed in Settings)."""
+    return urlsplit(_base(url)).netloc or _base(url)
+
+
+def no_answer(error: BaseException) -> bool:
+    """The server never answered (refused, host down, name not found, connect timed out) —
+    unlike an HTTP error or a slow reply, which mean somebody is there."""
+    import httpx
+
+    if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    return isinstance(error, OSError) and not isinstance(error, httpx.HTTPError)
+
+
+def _why(error: BaseException) -> str:
+    text = " ".join(str(error).split())[:160]
+    return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+
+def note_reach(url: str, ok: bool, why: str = "", now: float | None = None) -> None:
+    base = _base(url).lower()
+    if not base:
+        return
+    with _lock:
+        _reach[base] = (time.monotonic() if now is None else now, ok, why)
+
+
+def known_reach(url: str, *, fresh: float = REACH_FRESH_SECS, now: float | None = None) -> tuple[bool, str] | None:
+    """The last answer for this server if it is at most `fresh` seconds old, else None."""
+    with _lock:
+        found = _reach.get(_base(url).lower())
+    if found is None:
+        return None
+    at, ok, why = found
+    if (time.monotonic() if now is None else now) - at > fresh:
+        return None
+    return ok, why
+
+
+def check_reachable(url: str, *, timeout: float = REACH_TIMEOUT_SECS, fresh: float = REACH_FRESH_SECS) -> tuple[bool, str]:
+    """(reachable, why not): does the Ollama server answer at all? Any HTTP reply counts.
+
+    Blocking (call it in a thread). A recent answer (the session's probe) is reused, so the
+    first turn costs nothing; otherwise one tiny `GET /api/version` with a short connect limit.
+    """
+    base = _base(url)
+    if not base:
+        return True, ""
+    known = known_reach(base, fresh=fresh)
+    if known is not None:
+        return known
+    import httpx
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(timeout, connect=timeout), trust_env=False) as client:
+            client.get(f"{base}/api/version")
+        ok, why = True, ""
+    except Exception as error:  # noqa: BLE001 — only "nobody answered" counts as down
+        ok, why = (False, _why(error)) if no_answer(error) else (True, "")
+    note_reach(base, ok, why)
+    return ok, why
+
+
 def probe_context(url: str, model: str, *, timeout: float = PROBE_TIMEOUT_SECS) -> int | None:
-    """Ask the Ollama server (best effort, `timeout` in all). Cached per server + model."""
+    """Ask the Ollama server (best effort, `timeout` in all). Cached per server + model.
+
+    Also notes whether the server answered at all (`check_reachable` reuses it): a host that
+    is off gets one warning here instead of a silent "window 8192 (default)".
+    """
     key = _key(url, model)
     with _lock:
         if key in _cache:
@@ -239,7 +324,13 @@ def probe_context(url: str, model: str, *, timeout: float = PROBE_TIMEOUT_SECS) 
     show = ps = None
     try:
         show = _get_json(f"{base}/api/show", {"model": model}, timeout)
+        note_reach(base, True)
     except Exception as error:  # noqa: BLE001 — a probe never stops a session
+        if no_answer(error):
+            note_reach(base, False, _why(error))
+            logger.warning(f"Lean: the Ollama server at {host_of(base)} is not answering ({_why(error)}) — window unknown")
+            return None  # /api/ps would not answer either
+        note_reach(base, True)
         logger.debug(f"Lean: /api/show failed ({type(error).__name__}: {error})")
     left = timeout - (time.monotonic() - started)
     if left > 0.2:
@@ -266,6 +357,9 @@ def context_size(url: str, model: str) -> tuple[int, str]:
         return learned, "error"
     if probed:
         return probed, "server"
+    known = known_reach(url, fresh=float("inf"))
+    if known is not None and not known[0]:
+        return DEFAULT_CONTEXT, "default, server not answering"
     return DEFAULT_CONTEXT, "default"
 
 

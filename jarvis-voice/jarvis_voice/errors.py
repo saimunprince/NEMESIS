@@ -12,6 +12,9 @@ Jarvis Cloud par provider ka naam "cloud" hai aur ghaltiyan gateway ki apni hain
 
     cloud_signin    login qabool nahi          cloud_no_plan   plan nahi / khatam
     cloud_limit     plan ki hadd (khud reset)  cloud_unavailable   gateway ya Google ka masla
+
+The user's own Ollama server: `ollama_unreachable` (nothing answered at its address) and
+`brain_no_answer` (any brain: a turn with no output at all within agent.NO_OUTPUT_SECS).
 """
 
 from __future__ import annotations
@@ -79,8 +82,11 @@ _CATEGORY_SUFFIX = {
 
 # In par dobara koshish bekaar hai: user ko Settings mein kuch badalna hoga
 # (ya, Cloud ki hadd par, us ke khulne ka intezar).
+# "unreachable" (ollama_unreachable, agent.py): the user's own model server did not answer at
+# all — the turn fails at once instead of the CLI retrying for minutes; they turn it on or
+# switch the brain. Only ever sent coded ("jarvis:ollama_unreachable: …"), never guessed from text.
 PERMANENT = frozenset(
-    {"key_invalid", "key_missing", "no_credit", "model_not_found", "daily_quota", "signin", "no_plan", "limit", "context_too_small"}
+    {"key_invalid", "key_missing", "no_credit", "model_not_found", "daily_quota", "signin", "no_plan", "limit", "context_too_small", "unreachable"}
 )
 # Gateway ke alfaaz sirf Jarvis Cloud par maani rakhte hain.
 _CLOUD_ONLY = frozenset({"limit", "no_plan", "signin", "unavailable"})
