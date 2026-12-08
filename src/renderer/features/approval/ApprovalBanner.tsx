@@ -9,7 +9,7 @@ import { addAsk, dropAsk, expired, readAsk, secondsLeft, type OpenAsk } from './
  * Approve or Deny; when the time runs out the answer is Deny. A question answered elsewhere (or
  * dropped by the engine) closes here too.
  */
-export function ApprovalBanner({ ipc, now = () => Date.now() }: { ipc: IpcClient; now?: () => number }) {
+export function ApprovalBanner({ ipc, now = () => Date.now(), onCount }: { ipc: IpcClient; now?: () => number; onCount?: (open: number) => void }) {
   const [asks, setAsks] = useState<OpenAsk[]>([]);
   const [, tick] = useState(0);
   const answered = useRef(new Set<string>());
@@ -50,6 +50,11 @@ export function ApprovalBanner({ ipc, now = () => Date.now() }: { ipc: IpcClient
     }, 1000);
     return () => clearInterval(timer);
   }, [asks, answer, now]);
+
+  // The core and the command centre show that a question is waiting.
+  useEffect(() => {
+    onCount?.(asks.length);
+  }, [asks.length, onCount]);
 
   if (!asks.length) return null;
   return (

@@ -46,6 +46,18 @@ Rules carried over from the project (`MASTER_IMPLEMENTATION_STATUS.md`, standing
 | T-028 | S-4, S-5, S-6: engine file manifest check, encrypted face templates and phone key, phone pairing |
 | T-029 | Vision: region capture, change detection, a visible indicator while the screen is captured |
 
+### Interface brief (own UI as a command centre)
+
+| Task | What |
+|---|---|
+| T-030 | P1. Core state machine (13 states), real telemetry wings, live waveform, privacy flags, Stop all, three quality modes. First round done, see the tracker |
+| T-031 | P1. Boot sequence from real subsystem readiness (engine, line, model, memory, voice, wake word), skippable, off under reduced motion |
+| T-032 | P1. Spoken and typed interface commands ("show memory", "open settings") through one typed router; context panels that open on real events and close after |
+| T-033 | P2. Computer-use view: each real step (screenshot, click, type) with its target; live transcription in the command layer |
+| T-034 | P2. Memory graph and agent network views from stored data only |
+| T-035 | P2. Telemetry the OS can give but the app does not read yet: GPU load, network throughput |
+| T-036 | P3. Optional sound design; floating and ambient modes; a WebGL core (new dependency: owner decision) |
+
 ## P3 — ecosystem and distribution
 
 Linux installer and the missing Linux features; phone pairing and remote approvals; visual workflow builder; signed installer and a signed update feed (both need the owner: certificate, hosting, and auto-update is shelved); macOS.

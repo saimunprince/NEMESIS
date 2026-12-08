@@ -77,7 +77,7 @@ describe('side panels and readouts', () => {
     renderApp({ 'voice-beta:get-config': { ok: false, code: 'not_ready' }, 'voice-beta:tasks': { ok: false, code: 'not_ready' } }, []);
     expect(await screen.findByText('Nothing open. Ask Jarvis to add something.')).toBeTruthy();
     expect(await screen.findByText('Background work is not available right now.')).toBeTruthy();
-    const readouts = screen.getByRole('status', { name: 'System status' });
+    const readouts = screen.getByRole('complementary', { name: 'Intelligence' });
     await waitFor(() => expect(within(readouts).getByText('Not set')).toBeTruthy());
   });
 

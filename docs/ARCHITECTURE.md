@@ -9,7 +9,7 @@ State of 8 December 2026.
 | Process | Code | Talks to |
 |---|---|---|
 | Electron main | `electron/main.js`, `electron/main/`, `electron/services/` | everything below |
-| Renderer, classic (default) | `dist/` (compiled bundle, no source) + app-drawn pieces in `electron/preload.js`, `dist/jv-*.js` | main over IPC (294 allowlisted channels) |
+| Renderer, classic (default) | `dist/` (compiled bundle, no source) + app-drawn pieces in `electron/preload.js`, `dist/jv-*.js` | main over IPC (295 allowlisted channels) |
 | Renderer, own UI | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/` | same IPC |
 | Voice engine | `jarvis-voice/` (Python, FastAPI on 127.0.0.1, random port, per-launch token held by main) | model providers, main (stdout events) |
 | Agent brain | Claude Code CLI started by the Claude Agent SDK inside the engine | the chosen provider |

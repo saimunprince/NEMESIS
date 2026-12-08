@@ -1035,6 +1035,16 @@ function registerMainHandlers() {
     ok: true,
     sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
   }));
+  // Command centre telemetry: measured in this process, nothing estimated (services/system-metrics.js).
+  const systemMetrics = require('./services/system-metrics').createSystemMetrics({
+    os: require('os'),
+    statfs: (p) => fs.promises.statfs(p),
+    appMetrics: () => app.getAppMetrics(),
+    battery: () => require('systeminformation').battery(),
+    online: () => require('electron').net.isOnline(),
+    focus: () => services.awareness?.currentFocus?.() || null,
+  });
+  handle('system:metrics', () => systemMetrics.sample());
   handle('security:recent', (n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
   handle('phone-link:info', async () => {
     const state = services.account.status();

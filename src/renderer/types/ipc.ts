@@ -549,6 +549,24 @@ export interface WorldEvent {
 export type TokenResult = { success: true; token: string; local?: boolean } | { success: false; error?: string };
 
 /** Channel name → [argument, result]. */
+/** `system:metrics`: this PC's live numbers. A field main could not measure is null. */
+export interface SystemMetrics {
+  ok: true;
+  at: number;
+  cpu: { percent: number | null; cores: number | null };
+  memory: { totalBytes: number; usedBytes: number } | null;
+  /** The drive that holds the user's home folder. */
+  disk: { totalBytes: number; freeBytes: number } | null;
+  battery: { percent: number; charging: boolean } | null;
+  /** GPU load has no source yet: always null. */
+  gpu: null;
+  network: { online: boolean } | null;
+  /** The Jarvis app's own processes (not the Python engines). */
+  app: { cpuPercent: number; memoryBytes: number; processes: number } | null;
+  /** The focused app's name; never a window title, and null for a private window. */
+  activeApp: string | null;
+}
+
 export interface InvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
@@ -654,6 +672,8 @@ export interface InvokeMap {
 
   // Jarvis status (features/status)
   'voice-beta:usage': [{ days: number }, UsageResult];
+  'system:metrics': [undefined, SystemMetrics | Failure];
+  'get-wake-word-enabled': [undefined, boolean | Failure];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
@@ -671,6 +691,8 @@ export type InvokeChannel = keyof InvokeMap;
 
 /** Events main → this page. */
 export interface EventMap {
+  /** The wake word listener heard the name (main.js startWakeWord). */
+  'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
   'voice-beta:state': { state: EngineState; error: EngineError | null };
   /** A background task changed (voice-beta-manager `_onTask`). */
   'voice-beta:task': TaskSummary;

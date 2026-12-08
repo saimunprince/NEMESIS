@@ -5,6 +5,8 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 ## Unreleased (7-8 December 2026)
 
 ### Added
+- New UI: the stage is a command centre. The core shows 13 real states; a left wing shows this PC (CPU, memory, storage, battery, network, the app's own use; "Unavailable" where the machine gives no value); a right wing shows the engine, model, where processing happens, tools, memory, screen reading, tasks and approvals. The top bar always shows microphone, screen reading and local or cloud. A waveform follows the real audio. "Stop all" appears while Jarvis is working. Settings > Interface has three visual quality levels.
+- New IPC channel `system:metrics` (read-only machine numbers for the new UI).
 - Audit documents for the upgrade brief: `REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `IMPROVEMENT_ROADMAP.md`, `IMPLEMENTATION_STATUS.md`.
 - A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".
 - Lean mode (small Ollama models): saving and forgetting from the first message in English, Banglish and Bangla; a save made in the middle of a chat is known on the next turn.

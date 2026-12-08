@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
+import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
 import { t } from '../../i18n';
 import { Group, SaveStatus, Section, Segmented, Toggle, useSaveState } from './ui';
 
@@ -17,6 +18,7 @@ type Mode = 'auto' | 'en' | 'bn';
 /** Which interface to use, its language, calmer motion, and the first-time setup again. */
 export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
+  const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
   const [lang, setLang] = useState<Mode | undefined>(undefined);
   const save = useSaveState();
   const system = systemReducedMotion();
@@ -82,6 +84,22 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
             setMotionPreference(on);
           }}
           hint={system ? t('iface.motionSystem') : t('iface.motionHint')}
+        />
+      </Group>
+      <Group title={t('iface.quality')} hint={t('iface.qualityHint')}>
+        <Segmented
+          label={t('iface.qualityLabel')}
+          value={quality}
+          onChange={(v) => {
+            setQuality(v);
+            setQualityChoice(v);
+          }}
+          choices={[
+            { value: 'auto', label: t('iface.qualityAuto'), hint: t('iface.qualityAutoHint', { quality: currentQuality() }) },
+            { value: 'cinematic', label: t('iface.qualityCinematic'), hint: t('iface.qualityCinematicHint') },
+            { value: 'balanced', label: t('iface.qualityBalanced'), hint: t('iface.qualityBalancedHint') },
+            { value: 'lightweight', label: t('iface.qualityLightweight'), hint: t('iface.qualityLightweightHint') },
+          ]}
         />
       </Group>
       {onRerunSetup && (

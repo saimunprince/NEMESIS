@@ -20,6 +20,9 @@ import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
 import { useUiSwitch } from '../hooks/useUiSwitch';
+import { useCoreState } from '../hooks/useCoreState';
+import { PrivacyStrip } from '../features/command/PrivacyStrip';
+import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
@@ -42,7 +45,8 @@ const pageStorage = (): Storage | null => {
  * The app shell, three zones:
  *   left    real data: open to-dos, background work, this session's and earlier chats
  *   top     pages over the shell: World, Notes, To-dos, Memory, Skills, Character (and Settings)
- *   centre  the core, what Jarvis is doing, voice controls, system readouts — or the Visual Hub
+ *   centre  the command centre: the core, this PC's numbers, what the intelligence is doing,
+ *           voice controls and the live audio — or the Visual Hub
  *   right   the conversation
  */
 export function App() {
@@ -65,6 +69,15 @@ export function App() {
   const [settingsRound, setSettingsRound] = useState(0);
 
   useEffect(() => watchBrainHealth(ipc), [ipc]);
+
+  // The core shows real state: the chat machine, open approval questions, and the wake word event.
+  // Hearing the wake word opens the microphone, as saying the name is meant to.
+  const [approvals, setApprovals] = useState(0);
+  const wake = useCallback(() => {
+    if (jarvis.state.voice === 'off') jarvis.startVoice();
+  }, [jarvis]);
+  const { core, sub, wakeWord, wakeHeard } = useCoreState(jarvis.state, approvals, ipc, wake);
+  const place = processingPlace(dashboard.brain.status === 'ready' ? dashboard.brain.value.provider : undefined);
 
   const openSettings = (section: SectionId = 'keys') => {
     setPage(null);
@@ -127,6 +140,7 @@ export function App() {
         switching={ui.switching}
         page={settingsOpen ? null : page ?? (visualOpen ? 'visual' : null)}
         onPage={openPage}
+        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} />}
       />
       <div className="nx-body">
         <aside className="nx-left" aria-label={t('app.sideLabel')}>
@@ -148,7 +162,7 @@ export function App() {
             />
           </Panel>
         </aside>
-        {visualOpen ? <VisualHubView hub={hub} onClose={() => setVisualOpen(false)} /> : <Stage jarvis={jarvis} brain={dashboard.brain} />}
+        {visualOpen ? <VisualHubView hub={hub} onClose={() => setVisualOpen(false)} /> : <Stage jarvis={jarvis} ipc={ipc} core={core} sub={sub} brain={dashboard.brain} tasks={dashboard.tasks} wakeWord={wakeWord} wakeHeard={wakeHeard} />}
         <ChatPanel jarvis={jarvis} />
       </div>
       <SettingsView
@@ -192,7 +206,7 @@ export function App() {
       {setup && (
         <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => setSetup(null)} onOpenSettings={(section) => openSettings(section)} />
       )}
-      <ApprovalBanner ipc={ipc} />
+      <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <ClipboardOffer ipc={ipc} />
     </div>
     </>

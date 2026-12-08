@@ -24,10 +24,10 @@ Things the allowlist does **not** do:
 
 | | Count |
 |---|---|
-| Allowlisted channels (`check-ipc.js`, 4 Dec 2026) | 294 |
-| `invoke` handler registrations (`ipcMain.handle`) | 283 |
+| Allowlisted channels (`check-ipc.js`, 8 Dec 2026) | 295 |
+| `invoke` handler registrations (`ipcMain.handle`) | 284 |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
-| Validation: yes | 246 |
+| Validation: yes | 247 |
 | Validation: partial | 48 (incl. `memory:entities` / `memory:entity`, not yet in the table below) |
 | Validation: no | 0 |
 
@@ -390,6 +390,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `set-wake-word-enabled` | invoke | main.js:916 | Turn the wake word on / off (starts or stops wake_word_bg.py) | yes (coerced to boolean) | starts a process (microphone listener) |
 | `set-wake-word-name` | invoke | main.js:923 | Set the extra wake name; restarts the listener | yes (channel-checks.js wakeName: 200 chars, no control characters; letters-only filter at spawn) | starts a process |
 | `sidecars:status` | invoke | main.js:1004 | Supervisor status of the voice engine and computer sidecar | yes (no args) | UI only |
+| `system:metrics` | invoke | main.js (`services/system-metrics.js`) | Command centre telemetry: CPU, memory, home-drive space, battery, online or not, the Jarvis app's own CPU and memory, the focused app's name (never a title; nothing for a private window). GPU load is always null (no source) | yes (no args) | UI only |
 
 ### Paths, vault, bootstrap files (8)
 

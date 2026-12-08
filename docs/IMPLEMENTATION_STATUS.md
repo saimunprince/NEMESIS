@@ -17,6 +17,8 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-004 | P0 | Fresh install, installer rebuild, install docs | Pending |
 | T-005 | P0 | CI run checked on GitHub | Blocked (needs a push) |
 | T-014 | P1 | Memory and idle cost: per-process numbers; own UI core animation frame rate | In progress (measurement done; frame-rate change Requires manual testing; fonts and memory work pending) |
+| T-030 | P1 | Own UI as a command centre: core state machine, real telemetry wings, privacy flags, quality modes | Implemented (tests pass; launched and seen at one window size; voice states not seen live) |
+| T-031 to T-036 | P1 / P2 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -24,8 +26,9 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 
 1. The owner's answer on T-003.
 2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision. Note for T-012: "local only" must also cover speech (offline ears and voice) and web tools, or it promises a privacy it does not give; it is not just a filter on the brain list.
-3. T-014: the live look at the core animation change (see its entry).
-4. T-014 (fonts, memory), T-015 (dependency override), T-004 (installer).
+3. T-030: a live voice session to see each core state; then T-031 (boot sequence) and T-032 (spoken interface commands).
+4. T-014: the live look at the core animation change (see its entry).
+5. T-014 (fonts, memory), T-015 (dependency override), T-004 (installer).
 
 ## Tasks
 
@@ -119,6 +122,31 @@ Known limitations: the calm core now moves at 30 fps instead of the display rate
 Next steps: the owner (or a session with the app in front on a quiet desktop) compares Task Manager's GPU and renderer rows with and without the change and looks at the idle core; revert the change if there is no gain. Then: find why the classic home screen starts the video capture and audio services; bundle the fonts.
 ```
 
+### T-030
+
+```text
+Task ID: T-030
+Priority: P1
+Feature: Own UI (src/renderer) as a command centre, first round (interface brief, phases A to C in part)
+Current status: Implemented. Launched and looked at in a 1280 x 820 window (offline and starting states). Requires manual testing for: listening, speaking, tool, approval and completed states with a real voice session; the wide three-column layout; the Balanced and Lightweight looks.
+Problem identified: the stage showed a core with six presence values taken from the chat state alone, four static readouts, no machine telemetry, no always-visible privacy state, and one visual quality level.
+Implementation:
+- state/coreState.ts: one pure function gives the core state out of 13 (offline, starting, idle, listening, transcribing, thinking, memory, vision, tool, speaking, approval, completed, error) from the chat state, the running tools and the open approvals. Nothing is timed or invented except the 1.8 s "completed" pulse after a real turn ends.
+- components/Core.tsx: canvas core redrawn per state in the brief's palette; reacts to the real microphone and voice levels only; stops when the window is hidden.
+- New channel system:metrics (electron/services/system-metrics.js): CPU, memory, disk, battery, network state, the app's own CPU and memory, the app in front (name only, never a title, nothing for private windows). A value the machine cannot give is null and is shown as "Unavailable" (GPU load always; battery on a desktop).
+- features/command/: left wing (this PC), right wing (engine, line, model, where processing happens, request, tool, memory, screen reading, tasks, approvals, wake word), a waveform drawn from the live audio levels, privacy flags in the top bar (microphone, screen reading, local or cloud) with a mute button while the microphone is live.
+- "Stop all" in the command layer (the existing interrupt), shown while a turn runs.
+- Three quality modes (Cinematic, Balanced, Lightweight) in Settings > Interface; default follows the machine's cores and memory; reduced motion still wins.
+- The wake word now also starts voice in the own UI.
+Files changed: electron/services/system-metrics.js (new), electron/main.js, electron/preload.js, electron/services/awareness-manager.js, docs/IPC_CHANNELS.md, src/renderer: state/coreState.ts, services/quality.ts, hooks/useCoreState.ts, hooks/useSystemMetrics.ts, features/command/* (new), components/Core.tsx, components/TopBar.tsx, features/stage/Stage.tsx, features/approval/ApprovalBanner.tsx, features/settings/InterfaceSection.tsx, app/App.tsx, main.tsx, types/ipc.ts, i18n/en.ts, i18n/bn.ts, styles/app.css
+Tests added: tests/node/system-metrics.test.js (7), state/coreState.test.ts (11), features/command/command.test.ts, Core.test.ts rewritten. Panels.test.tsx updated for the wing that replaced the readouts.
+Test results: Node 682 tests, 680 pass, 2 skipped. Own UI 256 pass (27 files). Typecheck clean. IPC 295 / 295. Build OK. Python suites not re-run (no Python changed).
+Security impact: one new read-only channel on the allowlist, no arguments. It returns no window titles, file names or user content. The privacy flags and the approval state are always on screen.
+Performance impact: not a controlled comparison. Two 70 s runs of the own UI, window visible but not in front: renderer 6.5 to 8.6 % of a thread, GPU process 1.6 to 16 %, app total 476 to 663 MB by the app's own metric (earlier own-UI figure: about 550 MB). The metrics poll runs every 2.5 s and stops while the window is hidden.
+Known limitations: Canvas 2D, not WebGL (a 3D library is a new heavy dependency and needs the owner). No GPU load, no network throughput. "Transcribing" appears only when the engine reports it. At widths under about 1500 px the wings sit under the core, and the long right wing leaves the core small. The classic UI (still the default) is unchanged.
+Next steps: T-031 to T-036; a live voice session to look at every state; a look at the wide layout.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -127,3 +155,4 @@ Next steps: the owner (or a session with the app in front on a quiet desktop) co
 | 8 Dec 2026 | `f1226bc` + T-001, T-002 | smoke boot (`jarvis-smoke` profile) | clean; all service probes answered |
 | 8 Dec 2026 | `f1226bc` + T-001, T-002 | Python engine (no variable set) · Node · IPC | 920 OK, 13 skipped · 673 pass, 2 skipped · 294 / 294. Computer sidecar and own UI not re-run (their code did not change) |
 | 8 Dec 2026 | `941cb0e` + T-014 | own UI · typecheck · build | 236 pass (25 files) · clean · OK |
+| 8 Dec 2026 | `2c0b7cf` + T-030 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 680 pass, 2 skipped · 256 pass (27 files) · clean · 295 / 295 · OK · booted, `system:metrics` answered with real values, screenshots taken. Python suites not re-run |

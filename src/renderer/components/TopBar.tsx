@@ -31,7 +31,7 @@ const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'status', icon: 'pulse', label: () => t('nav.status') },
 ];
 
-export function TopBar({ onSettings, onClassic, switching, page, onPage }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void }) {
+export function TopBar({ onSettings, onClassic, switching, page, onPage, status }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode }) {
   const [logoOk, setLogoOk] = useState(true);
   return (
     <header className="nx-topbar">
@@ -50,6 +50,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage }: { onS
           ))}
         </nav>
       )}
+      {status}
       <Clock />
       <div className="nx-topbar-actions">
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onClassic} disabled={switching} title={t('header.classicHint')}>

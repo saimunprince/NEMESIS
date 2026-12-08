@@ -513,6 +513,11 @@ class AwarenessManager {
 
   // ── Renderer ke liye ──────────────────────────────────────────────────────
 
+  /** The focused app right now (`{ app, title, private, own, since }`) or null. Cheap: no digest. */
+  currentFocus() {
+    return this._focus || null;
+  }
+
   snapshot() {
     const now = Date.now();
     let idle = 0;

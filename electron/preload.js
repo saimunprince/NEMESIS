@@ -266,6 +266,7 @@ const INVOKE_CHANNELS = new Set([
     'system-exec-command',
     'system-fs-op',
     'system-open',
+    'system:metrics',
     'tutorial-video:info',
     'tutorial-video:open-external',
     'visual-hub-capture',
