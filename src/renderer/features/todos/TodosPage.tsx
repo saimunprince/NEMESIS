@@ -1,3 +1,4 @@
+import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -85,7 +86,7 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
         )}
         {list.kind === 'loading' && <Loading what={t('load.todos')} />}
         {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
-        {list.kind === 'ready' && !list.items.length && <p className="nx-set-empty">{show === 'open' ? t('todos.emptyOpen') : t('todos.emptyDone')}</p>}
+        {list.kind === 'ready' && !list.items.length && <Blank icon="check">{show === 'open' ? t('todos.emptyOpen') : t('todos.emptyDone')}</Blank>}
         {list.kind === 'ready' && list.items.length > 0 && (
           <ul className="nx-todo-rows" aria-label={show === 'open' ? t('todos.openList') : t('todos.doneList')}>
             {list.items.map((item) =>
@@ -161,6 +162,13 @@ function AddTodo({ ipc, fetchImpl, onAdded }: { ipc: IpcClient; fetchImpl?: Fetc
   );
 }
 
+/** A day as the date field writes it (local time), `days` from today. */
+export function dayInput(days: number, now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** Title + optional due day and time. `onSubmit` answers '' when it worked, else the problem. */
 export function TodoForm({
   initial,
@@ -211,6 +219,16 @@ export function TodoForm({
           {t('todos.time')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
         <input id={`${ids}-time`} className="nx-input nx-input-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+      </div>
+      <div className="nx-todo-quick" role="group" aria-label={t('todos.quick')}>
+        {([['todos.today', 0], ['todos.tomorrow', 1]] as const).map(([key, days]) => {
+          const day = dayInput(days);
+          return (
+            <button key={key} type="button" className="nx-chip" aria-pressed={date === day} onClick={() => setDate(date === day ? '' : day)}>
+              {t(key)}
+            </button>
+          );
+        })}
       </div>
       <div className="nx-todo-form-actions">
         <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={busy}>

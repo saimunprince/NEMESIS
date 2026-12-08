@@ -1,3 +1,4 @@
+import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -68,8 +69,8 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
           <input id="nx-notes-search" className="nx-input" type="search" placeholder={t('notes.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           {list.kind === 'loading' && <Loading what={t('load.notes')} />}
           {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
-          {list.kind === 'ready' && !list.notes.length && <p className="nx-set-empty">{t('notes.empty')}</p>}
-          {list.kind === 'ready' && list.notes.length > 0 && !notes.length && <p className="nx-set-empty">{t('notes.noMatch', { query: query.trim() })}</p>}
+          {list.kind === 'ready' && !list.notes.length && <Blank icon="note" compact>{t('notes.empty')}</Blank>}
+          {list.kind === 'ready' && list.notes.length > 0 && !notes.length && <Blank icon="search" compact>{t('notes.noMatch', { query: query.trim() })}</Blank>}
           {notes.length > 0 && (
             <ul className="nx-skill-rows">
               {notes.map((n) => (
@@ -100,7 +101,7 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
             </p>
           )}
           {open === null || (open.kind === 'note' && !current) ? (
-            <p className="nx-set-empty">{open ? t('notes.gone') : t('notes.pick')}</p>
+            <Blank icon="note">{open ? t('notes.gone') : t('notes.pick')}</Blank>
           ) : (
             <NoteEditor
               key={open.kind === 'new' ? 'new' : open.id}

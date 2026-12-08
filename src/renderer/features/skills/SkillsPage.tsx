@@ -1,3 +1,4 @@
+import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -67,7 +68,7 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
           {list.kind === 'loading' && <Loading what={t('load.skills')} />}
           {list.kind === 'error' && <LoadError text={list.text} onRetry={() => void load()} />}
           {rowError && <p className="nx-set-hint" data-kind="error" role="alert">{rowError}</p>}
-          {list.kind === 'ready' && !list.skills.length && <p className="nx-set-empty">{t('skills.empty')}</p>}
+          {list.kind === 'ready' && !list.skills.length && <Blank icon="skill" compact>{t('skills.empty')}</Blank>}
           {list.kind === 'ready' && list.skills.length > 0 && (
             <ul className="nx-skill-rows">
               {list.skills.map((s) => (
@@ -83,7 +84,7 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
             </p>
           )}
           {open == null ? (
-            <p className="nx-set-empty">{t('skills.pick')}</p>
+            <Blank icon="skill">{t('skills.pick')}</Blank>
           ) : (
             <SkillEditor
               key={open.kind === 'new' ? 'new' : open.name}

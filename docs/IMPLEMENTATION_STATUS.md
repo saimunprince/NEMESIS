@@ -337,6 +337,7 @@ Tests added: features/settings/parity.test.tsx (13 tests: each new control calls
 Test results: Own UI 307 pass (36 files). Typecheck clean. Build OK. Node, Python and IPC suites not re-run (no main-process or engine code changed; no new channel).
 Verified in the app (smoke profile, offline): the Voice section with both device lists filled from this PC, the wake word and stay quiet switches, the empty reminders list, Jarvis Remote signed out.
 Not verified: changing the microphone or speaker during a live conversation; the speaker test tone by ear; Jarvis Remote signed in (code and address); a real diagnostics export from this screen; the wake word switch starting the listener.
+Design pass (owner, 8 Dec 2026, from a To-dos screenshot): empty places on Notes, Skills, Memory and To-dos now show a mark and one line (components/Blank.tsx); To-dos and Status sit in one centred column; the add form is larger and has Today / Tomorrow buttons (features/todos/quick.test.tsx, 2 tests; own UI then 309 pass, 37 files). Seen in the app at 1872 x 1080.
 Security impact: no new channel; every call was already in the allowlist. The device ids stay in the page's local storage.
 Known limitations: the wake word's extra name cannot be edited here (the main process has no channel to read it back).
 ```
@@ -359,3 +360,4 @@ Known limitations: the wake word's extra name cannot be edited here (the main pr
 | 8 Dec 2026 | `f1b3258` + T-038 | own UI · typecheck · build · smoke boots (own UI, 1280 x 820 and 1872 x 1080) | 288 pass (34 files) · clean · OK · start-up gathering, top bar and glow seen |
 | 8 Dec 2026 | `d8f4df1` + T-039 | Node · own UI · typecheck · IPC · build · smoke boot (own UI, floating on) | 681 pass, 2 skipped · 294 pass (35 files) · clean · 295 / 295 · OK · floating window loaded the new page and its resting notch was seen |
 | 8 Dec 2026 | `4b52649` + T-040 round 1 | own UI · typecheck · build · smoke boot (own UI) | 307 pass (36 files) · clean · OK · the new Settings sections seen. Node, Python and IPC suites not re-run (no main-process or engine code changed) |
+| 8 Dec 2026 | `594d601` + T-040 design pass | own UI · typecheck · build · smoke boot (own UI, 1872 x 1080) | 309 pass (37 files) · clean · OK · To-dos, Notes seen |

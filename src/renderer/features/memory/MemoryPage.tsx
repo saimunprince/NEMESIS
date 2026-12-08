@@ -1,3 +1,4 @@
+import { Blank } from '../../components/Blank';
 import { useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -94,7 +95,7 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
           </section>
           <section className="nx-mem-detail" aria-label={t('memory.details')}>
             {selected == null ? (
-              <p className="nx-set-empty">{t('memory.pick')}</p>
+              <Blank icon="memory">{t('memory.pick')}</Blank>
             ) : (
               <MemoryDetail key={selected} ipc={ipc} id={selected} paused={status.paused} onChanged={() => void mem.refresh()} onGone={() => setSelected(null)} />
             )}
@@ -322,7 +323,7 @@ function SourceBadge({ m }: { m: MemoryView }) {
 }
 
 function MemoryList({ items, selected, onSelect, empty }: { items: MemoryView[]; selected: number | null; onSelect: (id: number) => void; empty: string }) {
-  if (!items.length) return <p className="nx-set-empty">{empty}</p>;
+  if (!items.length) return <Blank icon="memory">{empty}</Blank>;
   return (
     <ul className="nx-mem-list">
       {items.map((m) => (

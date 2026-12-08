@@ -934,4 +934,6 @@ export const bn: Record<keyof typeof en, string> = {
   'about.exported': "{path}-এ সেভ হয়েছে",
   'about.exportBusy': "একটা এক্সপোর্ট আগে থেকেই চলছে।",
   'about.exportFailed': "ফাইল সেভ করা গেল না।",
+  'todos.tomorrow': "আগামীকাল",
+  'todos.quick': "দ্রুত তারিখ",
 };

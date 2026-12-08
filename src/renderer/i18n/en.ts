@@ -963,6 +963,8 @@ export const en = {
   'about.exported': "Saved to {path}",
   'about.exportBusy': "An export is already running.",
   'about.exportFailed': "The file could not be saved.",
+  'todos.tomorrow': "Tomorrow",
+  'todos.quick': "Quick due day",
 } as const;
 
 export type MessageKey = keyof typeof en;
