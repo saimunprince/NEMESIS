@@ -41,7 +41,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import host
+from jarvis_voice import bg_gate, host
 from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
 from jarvis_voice.visual import classify, route_missing
 from jarvis_voice.world import inside
@@ -400,6 +400,10 @@ async def think(payload: Any) -> dict[str, Any]:
         return {"ok": False, "code": "no_memory"}
     if run_id in _runs:
         return {"ok": False, "code": "duplicate"}
+    # Local (Ollama) brain: the user's turn comes first (bg_gate.py).
+    held = bg_gate.refuse(mode, settings)
+    if held:
+        return {"ok": False, "code": held}
     for other in list(_runs.values()):
         if other.mode == "sleep" or mode == "sleep":
             # Neend ke dauran naya lamha (ya lamhe ke dauran neend) nahi: ek waqt mein ek ruh.
@@ -410,6 +414,7 @@ async def think(payload: Any) -> dict[str, Any]:
     current = _Run(id=run_id, mode=mode, memory_dir=memory_dir)
     _runs[run_id] = current
     current.task = asyncio.create_task(_drive(current, settings, system, prompt, images), name=f"jarvis-soul-{run_id}")
+    bg_gate.job_started(mode, run_id, settings, lambda: stop(run_id))
     return {"ok": True, "run": run_id, "mode": mode}
 
 
@@ -478,6 +483,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
         logger.error(f"Soul[{current.id}]: {text}")
     finally:
         _runs.pop(current.id, None)
+        bg_gate.job_ended(current.mode, current.id)
         current.writes = confirmed_writes(current)
         ms = round((time.monotonic() - current.started) * 1000)
         fields: dict[str, Any] = dict(

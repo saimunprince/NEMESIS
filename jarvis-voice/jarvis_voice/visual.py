@@ -31,7 +31,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import host
+from jarvis_voice import bg_gate, host
 from jarvis_voice.config import ConfigError, Settings, agent_capable, agent_home, agent_thinking, brain_access, work_settings
 
 KINDS = frozenset({"page"})
@@ -312,6 +312,11 @@ async def run(payload: Any) -> dict[str, Any]:
         return {"ok": False, "code": missing}
     if run_id in _runs:
         return {"ok": False, "code": "duplicate"}
+    # Local (Ollama) brain: never while the user's turn holds it (bg_gate.py). The user asked
+    # for this page, so the idle wait does not apply — only the turn in flight.
+    held = bg_gate.refuse("visual", settings, asked=True)
+    if held:
+        return {"ok": False, "code": held}
     while len(_runs) >= MAX_RUNS:
         oldest = min(_runs.values(), key=lambda item: item.started)
         logger.info(f"Visual[{oldest.id}]: naya visual aaya — purana roka")
@@ -319,6 +324,7 @@ async def run(payload: Any) -> dict[str, Any]:
     current = _Run(id=run_id, kind=kind)
     _runs[run_id] = current
     current.task = asyncio.create_task(_drive(current, settings, system, prompt), name=f"jarvis-visual-{run_id}")
+    bg_gate.job_started("visual", run_id, settings, lambda: stop(run_id))
     return {"ok": True, "run": run_id}
 
 
@@ -401,6 +407,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
         if status != "stopped":
             flush()
         _runs.pop(current.id, None)
+        bg_gate.job_ended("visual", current.id)
         ms = round((time.monotonic() - current.started) * 1000)
         first_ms = round((first_at - current.started) * 1000) if first_at else 0
         _emit(

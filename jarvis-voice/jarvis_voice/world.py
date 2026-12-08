@@ -34,7 +34,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import host
+from jarvis_voice import bg_gate, host
 from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
 from jarvis_voice.visual import classify, route_missing
 
@@ -318,6 +318,10 @@ async def run(payload: Any) -> dict[str, Any]:
         return {"ok": False, "code": missing}
     if run_id in _runs:
         return {"ok": False, "code": "duplicate"}
+    # Local (Ollama) brain: the user's turn comes first (bg_gate.py).
+    held = bg_gate.refuse("world", settings)
+    if held:
+        return {"ok": False, "code": held}
     # Ek waqt mein ek hi brief: naya aaye (app dobara khuli) to purana rukta hai.
     for other in list(_runs):
         logger.info(f"World[{other}]: naya brief aaya — purana roka")
@@ -325,6 +329,7 @@ async def run(payload: Any) -> dict[str, Any]:
     current = _Run(id=run_id, memory_dir=memory_dir, max_searches=max_searches)
     _runs[run_id] = current
     current.task = asyncio.create_task(_drive(current, settings, system, prompt), name=f"jarvis-world-{run_id}")
+    bg_gate.job_started("world", run_id, settings, lambda: stop(run_id))
     return {"ok": True, "run": run_id, "memory": bool(memory_dir)}
 
 
@@ -377,6 +382,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
         logger.error(f"World[{current.id}]: {text}")
     finally:
         _runs.pop(current.id, None)
+        bg_gate.job_ended("world", current.id)
         for future in current.waiting.values():
             if not future.done():
                 future.set_result({"ok": False, "text": "The brief stopped before this search finished."})

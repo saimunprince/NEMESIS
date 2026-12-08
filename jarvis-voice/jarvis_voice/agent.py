@@ -61,7 +61,7 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, brain_ladder, browser, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -3548,6 +3548,7 @@ class AgentBrain:
         """Turn shuru — hisaab ek hi dafa khulta hai (kaam ke beech ka jumla wohi turn hai)."""
         if self._run is None:
             self._run = _Run(trigger=trigger, started=time.monotonic())
+            bg_gate.turn_started(id(self))   # local brain: stop background jobs, the user's turn comes first
             # New turn, new correlation id — or the caller's (a work task binds its own before `say`).
             inherited = logcid.current()
             self._cid = inherited if inherited and inherited != self._cid else logcid.new_cid("v")
@@ -3582,6 +3583,7 @@ class AgentBrain:
 
     async def _run_end(self, status: str, error_kind: str = "", *, steps: Any = 0) -> None:
         """Turn khatam: kaam hua ho (ya ghalti) to EK "run" paigham. Sirf baat / chup = kuch nahi."""
+        bg_gate.turn_ended(id(self))
         run, self._run = self._run, None
         if run is None:
             return

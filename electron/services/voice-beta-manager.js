@@ -195,6 +195,15 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,48}$/;
 // Classic ka kaam (engine work.py): desk / kaam ke naam aur hukm ki lambai.
 const WORK_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// Engine refusal codes for a background job on a local (Ollama) brain (engine bg_gate.py):
+// the user's turn comes first, so these are expected and logged as one plain "skipped" line.
+const LOCAL_BRAIN_HELD = new Set(['local_brain_busy', 'local_brain_off']);
+
+/** The one log line for a background job held back by the local brain (null = not held). */
+function localBrainSkipLine(job, code) {
+  if (!LOCAL_BRAIN_HELD.has(code)) return null;
+  return `[VoiceBeta] background ${job} skipped — local brain ${code === 'local_brain_busy' ? 'busy' : 'slow'} (the user's turn comes first)`;
+}
 const MAX_WORK_TEXT_CHARS = 8000;
 const WORK_EVENT_KINDS = new Set(['started', 'step', 'step_failed', 'job', 'done']);
 // Kaam kahan se aaya: Gemini ka diya / peeche ka command khatam / aakhir mein joda hukm (work.py).
@@ -1593,6 +1602,8 @@ class VoiceBetaManager {
         config: payload,
       });
       if (res.status !== 200 || !res.data?.ok) {
+        const held = localBrainSkipLine('visual page', res.data?.code);
+        if (held) console.log(held);
         return { ok: false, code: res.data?.code || 'visual_rejected', message: res.data?.message || '' };
       }
       this._visualRuns.add(runId);
@@ -1728,7 +1739,9 @@ class VoiceBetaManager {
     const route = this._workRoute(config);
     // Har nakaami log mein (jarvis_main.log): panel sirf "na ho saka" dikhata hai, wajah yahan.
     const refuse = (code, message = '') => {
-      console.warn(`[VoiceBeta] world brief shuru na ho saka: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
+      const held = localBrainSkipLine('world brief', code);
+      if (held) console.log(held);
+      else console.warn(`[VoiceBeta] world brief shuru na ho saka: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
       return { ok: false, code, ...(message ? { message } : null) };
     };
     if (!route.ok) return refuse(route.code);
@@ -1983,7 +1996,9 @@ class VoiceBetaManager {
     const route = this._workRoute(config);
     // Nakaami ki wajah log mein; renderer chupke se purane halke dimagh par soch leta hai.
     const refuse = (code, message = '') => {
-      if (code !== 'busy') console.warn(`[VoiceBeta] ruh ki soch shuru na ho saki: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
+      const held = localBrainSkipLine(`soul ${kind}`, code);
+      if (held) console.log(held);
+      else if (code !== 'busy') console.warn(`[VoiceBeta] ruh ki soch shuru na ho saki: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
       return { ok: false, code, ...(message ? { message } : null) };
     };
     if (!route.ok) return refuse(route.code);
@@ -2693,4 +2708,5 @@ class VoiceBetaManager {
 
 module.exports = {
   VoiceBetaManager, PROVIDERS, AVAILABLE_PROVIDERS, EXTRA_PROVIDERS, cleanOllamaUrl, cleanFallback, THINKING, MODES, VOICES, AIMS, DEFAULT_MODELS, engineLaunch, legacyBytecodeDir, startTiming,
+  localBrainSkipLine,
 };
