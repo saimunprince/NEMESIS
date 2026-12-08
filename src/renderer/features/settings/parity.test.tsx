@@ -180,3 +180,34 @@ describe('gesture control', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('gesture:set-prefs', { naturalScroll: false }));
   });
 });
+
+describe('feedback', () => {
+  it('sends the stars and the words to the app\'s own route, and nothing before Send', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    const feedbackFetch = async (url: string, init: { body: string }) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, json: async () => ({ success: true }) };
+    };
+    const user = userEvent.setup();
+    const bridge = fakeBridge({ 'voice-beta:get-config': CONFIG, 'get-app-version': '1.0.0' });
+    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
+    await user.click(await screen.findByRole('button', { name: 'Send feedback' }));
+    expect(await screen.findByText('Pick a rating or write a few words first.')).toBeTruthy();
+    expect(calls.length).toBe(0);
+    await user.click(screen.getByRole('radio', { name: '4 stars' }));
+    await user.type(screen.getByLabelText('Your words'), 'Works well');
+    await user.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(await screen.findByText('Sent. Thank you.')).toBeTruthy();
+    expect(calls).toEqual([{ url: '/__api/submit-feedback', body: { rating: 4, message: 'Works well', category: 'general', source: 'settings' } }]);
+  });
+
+  it('shows the server\'s reason when it is refused', async () => {
+    const feedbackFetch = async () => ({ ok: false, json: async () => ({ success: false, error: 'This build has no server set up.' }) });
+    const user = userEvent.setup();
+    const bridge = fakeBridge({ 'voice-beta:get-config': CONFIG, 'get-app-version': '1.0.0' });
+    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
+    await user.type(await screen.findByLabelText('Your words'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(await screen.findByText('This build has no server set up.')).toBeTruthy();
+  });
+});

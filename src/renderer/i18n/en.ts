@@ -888,7 +888,7 @@ export const en = {
   'settings.nav.phone': "Jarvis Remote",
   'settings.nav.phoneNote': "Your phone",
   'settings.nav.about': "About",
-  'settings.nav.aboutNote': "Version, diagnostics",
+  'settings.nav.aboutNote': "Version, diagnostics, feedback",
   'think.title': "Thinking",
   'think.label': "How long Jarvis thinks before it answers",
   'think.low': "Low",
@@ -989,6 +989,17 @@ export const en = {
   'gesture.largeHint': "Wide hand movements cross the screen.",
   'gesture.natural': "Natural scrolling",
   'gesture.naturalHint': "The page follows your hand, like a touch screen. Off: it moves like a mouse wheel.",
+  'feedback.title': "Feedback",
+  'feedback.hint': "Goes to the makers of Jarvis with this app's version. Only what you write here is sent, and only when you press Send.",
+  'feedback.rating': "How is Jarvis for you?",
+  'feedback.star': "{n} star",
+  'feedback.stars': "{n} stars",
+  'feedback.message': "Your words",
+  'feedback.placeholder': "What works, what does not, what you wish it did",
+  'feedback.send': "Send feedback",
+  'feedback.sent': "Sent. Thank you.",
+  'feedback.failed': "It could not be sent. Try again later.",
+  'feedback.empty': "Pick a rating or write a few words first.",
 } as const;
 
 export type MessageKey = keyof typeof en;

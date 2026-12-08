@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
+import { FeedbackGroup, type FeedbackFetch } from './FeedbackGroup';
 import { Group, SaveStatus, Section, useSaveState } from './ui';
 
 /** The app's version and the diagnostics file (settings, versions and recent logs with keys and personal paths removed). */
-export function AboutSection({ ipc }: { ipc: IpcClient }) {
+export function AboutSection({ ipc, feedbackFetch }: { ipc: IpcClient; feedbackFetch?: FeedbackFetch }) {
   const [version, setVersion] = useState<string | null | undefined>(undefined);
   const act = useSaveState();
 
@@ -40,6 +41,7 @@ export function AboutSection({ ipc }: { ipc: IpcClient }) {
         </div>
         <SaveStatus state={act.state} />
       </Group>
+      <FeedbackGroup fetchImpl={feedbackFetch} />
     </Section>
   );
 }
