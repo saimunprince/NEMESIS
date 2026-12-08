@@ -22,6 +22,17 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
   const [reduce, setReduce] = useState(motionPreference);
   const [boot, setBoot] = useState(bootEnabled);
   const [sounds, setSounds] = useState(sfxEnabled);
+  // Floating on the desktop: null until the main process has answered (or when it cannot).
+  const [floating, setFloating] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void ipc.invoke('presence:get-state').then((r) => {
+      if (live && r && 'prefs' in r) setFloating(r.prefs.enabled);
+    });
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
   const [lang, setLang] = useState<Mode | undefined>(undefined);
   const save = useSaveState();
@@ -117,6 +128,21 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
           hint={t('iface.bootHint')}
         />
       </Group>
+      {floating !== null && (
+        <Group title={t('iface.floating')}>
+          <Toggle
+            label={t('iface.floatingOn')}
+            checked={floating}
+            onChange={(on) => {
+              setFloating(on);
+              void ipc.invoke('presence:set-prefs', { enabled: on }).then((r) => {
+                if (r && 'prefs' in r) setFloating(r.prefs.enabled);
+              });
+            }}
+            hint={t('iface.floatingHint')}
+          />
+        </Group>
+      )}
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

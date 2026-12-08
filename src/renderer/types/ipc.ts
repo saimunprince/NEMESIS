@@ -611,6 +611,10 @@ export interface InvokeMap {
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
 
+  // The floating window (features/presence)
+  'presence:get-state': [undefined, import('../features/presence/protocol').PresenceState | Failure];
+  'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
+
   // Memory page (features/memory)
   'memory:status': [undefined, MemoryStatusResult];
   'memory:list': [{ status?: MemoryStatus[]; pinned?: boolean; limit?: number; order?: 'recent' | 'type' }, { ok: true; items: MemoryRow[] } | MemoryOff | Failure];
@@ -692,6 +696,13 @@ export type InvokeChannel = keyof InvokeMap;
 
 /** Events main → this page. */
 export interface EventMap {
+  // The floating window (features/presence, electron/services/desktop-presence.js).
+  'presence:host-config': { frames?: boolean };
+  'presence:command': { type: string; state?: 'down' | 'up'; held?: number; mode?: string; lane?: string };
+  'presence:snapshot': import('../features/presence/protocol').PresenceSnapshot;
+  'presence:frame': import('../features/presence/protocol').PresenceFrame;
+  'presence:state': import('../features/presence/protocol').PresenceState;
+  'presence:visible': { visible?: boolean };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
   'voice-beta:state': { state: EngineState; error: EngineError | null };

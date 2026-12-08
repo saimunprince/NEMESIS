@@ -45,6 +45,8 @@ import { Icon } from '../components/Icon';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
 import { SFX_EVENT, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
 import { QUALITIES, setQualityChoice } from '../services/quality';
+import { usePresenceHost } from '../features/presence/usePresenceHost';
+import { activityLine } from '../features/stage/Stage';
 
 const pageStorage = (): Storage | null => {
   try {
@@ -196,6 +198,9 @@ export function App() {
     const command = parseUiCommand(text);
     return command ? sendUiCommand(command) : false;
   };
+  // The floating window shows what the home shows while this window is minimised.
+  usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'));
+
   // Interface sounds (off unless switched on): one tone per real event.
   const [sounds, setSounds] = useState(sfxEnabled);
   useEffect(() => {

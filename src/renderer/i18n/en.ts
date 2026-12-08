@@ -867,6 +867,21 @@ export const en = {
   'iface.sounds': "Interface sounds",
   'iface.soundsOn': "Play short tones",
   'iface.soundsHint': "A quiet tone when the microphone opens, a tool starts, a turn finishes, Jarvis needs your approval, or something goes wrong.",
+  'pres.open': "Open Jarvis",
+  'pres.menu': "More",
+  'pres.listen': "How Jarvis listens",
+  'pres.conversation': "Conversation",
+  'pres.ptt': "Push-to-talk",
+  'pres.listenLocked': "Changes with the next conversation",
+  'pres.wallpaper': "Living wallpaper",
+  'pres.wallpaperHint': "Jarvis's space behind your icons",
+  'pres.settings': "Voice settings",
+  'pres.settingsHint': "Opens Jarvis",
+  'pres.off': "Turn off floating",
+  'pres.offHint': "Stays in the taskbar",
+  'iface.floating': "Floating window",
+  'iface.floatingOn': "Float on the desktop when minimised",
+  'iface.floatingHint': "A small Jarvis at the top of the screen while the window is minimised: state, microphone and a way back.",
 } as const;
 
 export type MessageKey = keyof typeof en;

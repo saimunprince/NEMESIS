@@ -83,7 +83,9 @@ const MIC_HIDE_AFTER_MS = 6_000;
 // Mouse overlay se hata: itni der baad hi chhupao (renderer ka menu band hone ka waqt) —
 // user ne abhi "When active" chuna ho to floating us ke haath ke neeche se gayab na ho.
 const POINTER_LEAVE_SYNC_MS = 650;
-const COMMANDS = new Set(['toggle', 'mute', 'lane', 'stop-work', 'settings', 'ptt']);
+const COMMANDS = new Set(['toggle', 'mute', 'lane', 'stop-work', 'settings', 'ptt', 'listen']);
+// 'listen' (new interface's floating window): how the next conversation listens.
+const LISTEN_MODES = new Set(['conversation', 'ptt']);
 const PTT_STATES = new Set(['down', 'up']);
 const LANES = new Set(['beta', 'standard']);
 const AGENT_BUSY = new Set(['starting', 'running', 'stopping']);
@@ -298,6 +300,11 @@ class DesktopPresence {
     ipcMain.on('presence:command', (event, command) => {
       if (!this._fromOverlay(event) || !command || !COMMANDS.has(command.type)) return;
       if (command.type === 'lane' && !LANES.has(command.lane)) return;
+      if (command.type === 'listen') {
+        if (!LISTEN_MODES.has(command.mode)) return;
+        this._sendTo(this.main, 'presence:command', { type: 'listen', mode: command.mode });
+        return;
+      }
       if (command.type === 'ptt') {
         // Floating ka mic daba ke bolna: sirf saaf down / up aur dabane ki muddat.
         if (!PTT_STATES.has(command.state)) return;

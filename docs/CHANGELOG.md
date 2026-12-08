@@ -12,6 +12,7 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - New UI: the Memory page has a Map view: memories grouped by type, with an arrow from a replaced memory to its replacement.
 - New UI: a command launcher (Ctrl + K, or the search button): type to find a page, a drawer tab, voice, "Stop all", visual quality and more.
 - New UI: optional interface sounds (Settings > Interface, off by default): a quiet tone when the microphone opens, a tool starts, a turn finishes, approval is needed, or something goes wrong.
+- New UI: its own floating window. With "Float on the desktop when minimised" on (Settings > Interface), a notch at the top of the screen shows Jarvis's state; under the pointer it opens to the core, the microphone, stop, "open Jarvis" and a small menu.
 - New IPC channel `system:metrics` (read-only machine numbers for the new UI).
 - Audit documents for the upgrade brief: `REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `IMPROVEMENT_ROADMAP.md`, `IMPLEMENTATION_STATUS.md`.
 - A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".

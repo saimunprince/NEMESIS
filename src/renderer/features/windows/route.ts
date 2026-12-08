@@ -1,8 +1,8 @@
 /**
  * Which page this window is. The main window has no mode; the extra windows main.js opens say
- * theirs in the address: `?mode=info&panelId=…` (info panel), `#mode=browser&url=…` (browser).
+ * theirs in the address: `?mode=info&panelId=…` (info panel), `#mode=browser&url=…` (browser), `?mode=presence` (the floating window).
  */
-export type Route = { kind: 'main' } | { kind: 'info'; panelId: string } | { kind: 'browser'; url: string };
+export type Route = { kind: 'main' } | { kind: 'info'; panelId: string } | { kind: 'browser'; url: string } | { kind: 'presence' };
 
 export function readRoute(loc: { search: string; hash: string }): Route {
   const query = new URLSearchParams(loc.search || '');
@@ -12,6 +12,7 @@ export function readRoute(loc: { search: string; hash: string }): Route {
     const panelId = (query.get('panelId') || hash.get('panelId') || '').trim().slice(0, 200);
     if (panelId) return { kind: 'info', panelId };
   }
+  if (mode === 'presence') return { kind: 'presence' };
   if (mode === 'browser') return { kind: 'browser', url: (hash.get('url') || query.get('url') || '').slice(0, 4096) };
   return { kind: 'main' };
 }

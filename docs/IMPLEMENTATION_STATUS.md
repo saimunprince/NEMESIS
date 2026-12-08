@@ -26,6 +26,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-036 | P3 | Interface sounds, command launcher; floating and ambient modes | Sounds and launcher: Implemented (launcher run in the app; the tones were not heard, see the entry). Floating and ambient modes: Pending (owner decision) |
 | T-037 | P1 | Own UI home rebuilt to the owner's design: 3D orb, readings round it, one bar, drawer | Implemented (tests pass; launched and seen offline at one window size; voice, thinking and tool states not seen live) |
 | T-038 | P1 | Home fixes from the owner's screenshots; start-up as the orb gathering from points | Implemented (seen offline at two window sizes; glow with a live microphone needs the owner's check) |
+| T-039 | P2 | The floating window in the new interface | Implemented (resting notch seen on the desktop; pointer, menu and commands need a manual check) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -301,6 +302,24 @@ Performance impact: not measured. The swarm is one draw call (2,000 to 9,000 poi
 Known limitations: the start-up takes about 2.4 s on a PC whose checks answer at once; the washed-out case still needs the owner's eye with a live microphone.
 ```
 
+### T-039
+
+```text
+Task ID: T-039
+Priority: P2
+Feature: the floating window in the new interface (asked for by the owner, 8 Dec 2026)
+Current status: Implemented. Seen: the resting notch in the real floating window on the desktop (smoke profile, floating switched on, main window minimised, then switched off again); the open notch, the menu, and the listening and thinking looks in a browser render of the built page with a stand-in for the main process. NOT seen in the real window: opening under the pointer, the menu, clicks passing through the empty part, and every command (microphone, stop, push-to-talk, listen mode, wallpaper switch, turn off). Requires manual testing.
+Problem identified: with the new interface in use, the floating window still loaded the classic page, and the new interface never told the main process it was ready, so the floating window could not appear on minimise and its buttons reached nothing.
+Implementation: the floating window's page is now chosen like the info and browser windows (main.js loadPage: the new interface's page when that interface is in use). src/renderer/features/presence holds the page (a notch at the top of the screen: a slim tab with the state at rest; under the pointer or while Jarvis is busy it opens to the core, the state, microphone, stop, "open Jarvis" and a menu with Conversation / Push-to-talk, Living wallpaper, Voice settings, Turn off floating) and the main window's side (ready signal, a snapshot of the real state on every change, real audio levels while wanted, and the commands). One new command, 'listen' (conversation or push-to-talk), is checked in desktop-presence.js. Settings > Interface has a "Float on the desktop when minimised" switch.
+Left out: the classic window's "New | Classic" voice switch (the new interface has one voice engine) and its "Listen" mode.
+Files changed: electron/main.js, electron/services/desktop-presence.js, src/renderer/features/presence/ (protocol.ts, usePresenceHost.ts, PresenceOverlay.tsx, presence.test.tsx), features/windows/route.ts, main.tsx, app/App.tsx, features/settings/InterfaceSection.tsx, types/ipc.ts, styles/app.css, i18n/en.ts, i18n/bn.ts
+Tests added: presence.test.tsx (6 tests: route, state and commands, pointer reporting, menu, push-to-talk, the snapshot).
+Test results: Own UI 294 pass (35 files). Node 683 tests, 681 pass, 2 skipped. IPC 295 / 295. Typecheck clean. Build OK.
+Security impact: no new channel. The new command carries one of two fixed words and is checked in the main process; it comes only from the floating window and goes only to the main window.
+Performance impact: audio levels are sent 20 times a second only while the main process asks for them (floating on screen).
+Known limitations: the living wallpaper window is still the classic page and now receives the new interface's snapshot, whose fields differ; how it behaves with the new interface as host was not tested. With the main window minimised the levels may arrive slowly (timers of a minimised window run slower). Switching the interface while the floating window exists keeps its old page until it is made again.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -317,3 +336,4 @@ Known limitations: the start-up takes about 2.4 s on a PC whose checks answer at
 | 8 Dec 2026 | `08d9426` + T-037 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 282 pass (33 files) · clean · 295 / 295 · OK · home, drawer and Visual Hub seen offline at 1280 x 820. Python suites not re-run (no Python changed) |
 | 8 Dec 2026 | `da1c908` + T-036 (sounds, launcher) | own UI · typecheck · build · smoke boot (own UI) | 287 pass (34 files) · clean · OK · launcher opened by Ctrl + K and a command run; tones not heard |
 | 8 Dec 2026 | `f1b3258` + T-038 | own UI · typecheck · build · smoke boots (own UI, 1280 x 820 and 1872 x 1080) | 288 pass (34 files) · clean · OK · start-up gathering, top bar and glow seen |
+| 8 Dec 2026 | `d8f4df1` + T-039 | Node · own UI · typecheck · IPC · build · smoke boot (own UI, floating on) | 681 pass, 2 skipped · 294 pass (35 files) · clean · 295 / 295 · OK · floating window loaded the new page and its resting notch was seen |
