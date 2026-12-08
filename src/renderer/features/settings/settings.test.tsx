@@ -119,7 +119,7 @@ describe('AI brain', () => {
     });
     expect(brainPatch({ main: 'ollama', url: '', model: 'x', ladder: [] })).toEqual({ error: 'Enter the Ollama server address first.' });
     expect(brainPatch({ main: 'gemini', url: 'ftp://x', model: '', ladder: [] })).toMatchObject({ error: expect.any(String) });
-    expect(brainPatch({ main: 'gemini', url: '', model: '', ladder: ['gemini', 'anthropic'] })).toEqual({ patch: { mode: 'custom', provider: 'gemini', fallback: ['anthropic'] } });
+    expect(brainPatch({ main: 'gemini', url: '', model: '', ladder: ['gemini', 'anthropic'] })).toEqual({ patch: { mode: 'custom', provider: 'gemini', fallback: ['anthropic'], ollamaUrl: '' } });
     expect(cleanLadder(['anthropic', 'anthropic', 'nope', 'gemini', 'openrouter', 'ollama'], 'x')).toEqual(['anthropic', 'gemini', 'openrouter']);
     expect(mainChoices(config(), 'http://h:1')).toEqual(['gemini', 'ollama']);
   });

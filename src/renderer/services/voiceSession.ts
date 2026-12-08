@@ -90,6 +90,7 @@ export class VoiceSession {
   private online = false;
   private replyId: string | null = null;
   private voiceOn = false;
+  private voiceStarting = false;
   private disposed = false;
   private unsubscribe: (() => void) | null = null;
   /** Bumped on every hang-up so late callbacks of an old call are ignored. */
@@ -146,24 +147,37 @@ export class VoiceSession {
 
   /** Voice on: connect if needed, then ask for the microphone and put it on the call. */
   async startVoice(): Promise<void> {
-    if (this.voiceOn) return;
+    if (this.voiceOn || this.voiceStarting) return;
+    this.voiceStarting = true;
     const { dispatch } = this.opts;
     dispatch({ type: 'voice', state: 'starting' });
     const fresh = !this.online;
     if (!(await this.ensureConnected({ history: this.opts.history(), greet: fresh && this.opts.history().length === 0 }))) {
+      this.voiceStarting = false;
       dispatch({ type: 'voice', state: 'off' });
       return;
     }
+    // The call can end while the microphone is still opening; this microphone is then let go, not kept.
+    const mic = this.mic;
+    const generation = this.generation;
     try {
-      await this.mic!.acquire();
+      await mic!.acquire();
+      if (generation !== this.generation) {
+        mic?.release();
+        dispatch({ type: 'voice', state: 'off' });
+        return;
+      }
       this.client!.enableMic(true);
       this.voiceOn = true;
       dispatch({ type: 'voice', state: 'on' });
     } catch (err) {
-      this.mic?.release();
+      mic?.release();
       dispatch({ type: 'voice', state: 'off' });
+      if (generation !== this.generation) return;
       const problem = describeMicError(err);
       dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, at: this.opts.now() });
+    } finally {
+      this.voiceStarting = false;
     }
   }
 
@@ -287,7 +301,12 @@ export class VoiceSession {
 
   private ensureConnected(agent: { history: HistoryTurn[]; greet: boolean }): Promise<boolean> {
     if (this.online && this.client) return Promise.resolve(true);
-    if (!this.connecting) this.connecting = this.connect(agent).finally(() => { this.connecting = null; });
+    if (!this.connecting) {
+      const mine: Promise<boolean> = this.connect(agent).finally(() => {
+        if (this.connecting === mine) this.connecting = null;
+      });
+      this.connecting = mine;
+    }
     return this.connecting;
   }
 
@@ -343,10 +362,10 @@ export class VoiceSession {
     const now = () => this.opts.now();
     return {
       onDisconnected: () => {
-        if (!live()) return;
-        const wasOnline = this.online;
+        // A call that never came up is reported by connect() itself, with the reason.
+        if (!live() || !this.online) return;
         this.dropCall();
-        if (wasOnline) dispatch({ type: 'disconnected' });
+        dispatch({ type: 'disconnected' });
       },
       onBotLlmStarted: () => {
         if (!live()) return;

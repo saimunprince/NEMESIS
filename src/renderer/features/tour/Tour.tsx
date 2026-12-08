@@ -60,6 +60,27 @@ export function Tour({ steps = TOUR_STEPS, onClose }: { steps?: readonly TourSte
     next.current?.focus();
   }, [at]);
 
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const stops = [...(shell.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+      if (!stops.length) return;
+      const here = stops.indexOf(document.activeElement as HTMLElement);
+      e.preventDefault();
+      stops[(here + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
   const place = cardPlace(box, { width: window.innerWidth, height: window.innerHeight }, cardHeight);
 
   return (
@@ -69,12 +90,7 @@ export function Tour({ steps = TOUR_STEPS, onClose }: { steps?: readonly TourSte
       aria-modal="true"
       aria-labelledby="nx-tour-title"
       aria-describedby="nx-tour-body"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
+      ref={shell}
     >
       {box ? (
         <div className="nx-tour-spot" style={{ top: box.top - PAD, left: box.left - PAD, width: box.width + PAD * 2, height: box.height + PAD * 2 }} aria-hidden="true" />

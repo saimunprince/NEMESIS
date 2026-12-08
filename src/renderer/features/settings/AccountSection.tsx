@@ -97,7 +97,7 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
             </label>
             <input id="nx-acc-password" className="nx-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             <div className="nx-set-actions">
-              <button type="submit" className="nx-btn nx-btn-primary" disabled={act.busy || google}>
+              <button type="submit" className="nx-btn nx-btn-primary" disabled={act.busy}>
                 {t('account.signIn')}
               </button>
               <button type="button" className="nx-btn" onClick={() => void signInGoogle()} disabled={act.busy || google}>

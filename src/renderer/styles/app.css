@@ -6375,3 +6375,135 @@ html:lang(bn) * {
   letter-spacing: 0;
   text-transform: none;
 }
+
+/* ── weather (World page) ───────────────────────────────────────────────── */
+
+.nx-weather {
+  flex: none;
+  padding: 14px 16px;
+  border: 1px solid var(--nx-line);
+  border-radius: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--nx-accent) 7%, transparent), transparent 60%);
+}
+
+.nx-weather-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.nx-weather-head h3 {
+  margin: 0;
+}
+
+.nx-weather-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.nx-weather-now > strong {
+  font: 300 44px/1 var(--nx-sans, inherit);
+  letter-spacing: -0.02em;
+  color: var(--nx-accent);
+}
+
+.nx-weather-now span,
+.nx-weather-now small {
+  display: block;
+}
+
+.nx-weather-now span {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nx-weather-now small,
+.nx-weather-detail,
+.nx-weather-credit {
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-weather-detail {
+  margin: 8px 0 0;
+}
+
+.nx-weather-later {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--nx-line);
+  list-style: none;
+}
+
+.nx-weather-later li {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-weather-later strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--nx-text, inherit);
+}
+
+.nx-weather-credit {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--nx-faint);
+}
+
+.nx-weather-form {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.nx-weather-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-weather-form .nx-set-hint,
+.nx-weather-actions {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.nx-weather-form .nx-set-hint[data-bad='true'] {
+  color: var(--nx-warn);
+}
+
+.nx-weather-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The top bar keeps its own items on one line; the pop-up's sentences must wrap. */
+.nx-desk-pop {
+  white-space: normal;
+  text-align: left;
+}
+
+.nx-desk-row > span:first-child,
+.nx-desk-foot small {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nx-desk-row .nx-switch {
+  flex: none;
+  margin-top: 2px;
+}

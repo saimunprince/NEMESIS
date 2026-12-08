@@ -28,11 +28,13 @@ export function ProfileSection({ ipc }: { ipc: IpcClient }) {
   const load = useCallback(async () => {
     setLoadError(null);
     const result = await ipc.invoke('load-user-profile');
-    if (result && typeof result === 'object' && (result as { ok?: boolean }).ok === false) {
+    // No profile file yet is an empty profile, not a failure.
+    const empty = Boolean(result && typeof result === 'object' && (result as { code?: string }).code === 'empty');
+    if (!empty && result && typeof result === 'object' && (result as { ok?: boolean }).ok === false) {
       setLoadError(errorText(result));
       return;
     }
-    const profile = result && typeof result === 'object' ? result : {};
+    const profile = !empty && result && typeof result === 'object' ? result : {};
     setBase(profile);
     setForm(profileForm(profile));
   }, [ipc]);

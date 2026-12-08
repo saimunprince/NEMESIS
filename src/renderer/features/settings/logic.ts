@@ -15,7 +15,6 @@ export interface KeySlot {
 
 export const KEY_SLOTS: readonly KeySlot[] = [
   { name: 'gemini', label: 'Gemini', get hint() { return t('settings.keys.gemini.hint'); } },
-  { name: 'geminiBackup', get label() { return t('settings.keys.geminiBackup.label'); }, get hint() { return t('settings.keys.geminiBackup.hint'); } },
   { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); } },
   { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); } },
   { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); } },
@@ -142,7 +141,8 @@ export function brainPatch(input: { main: string; url: string; model: string; la
   if (usesOllama && !url) return { error: t('settings.err.ollama_url_missing') };
   if (usesOllama && !MODEL_NAME.test(input.model)) return { error: t('settings.brain.pickModel') };
   const patch: ConfigPatch = { mode: 'custom', provider: input.main, fallback: cleanLadder(input.ladder, input.main) };
-  if (url) patch.ollamaUrl = url;
+  // An empty address is a real choice (it clears the saved one) when Ollama is not in use.
+  patch.ollamaUrl = url;
   if (usesOllama) patch.models = { ollama: input.model };
   return { patch };
 }

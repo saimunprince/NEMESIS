@@ -26,7 +26,7 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
   const url = info?.urls[0] ?? '';
   const copy = async () => {
     const result = await ipc.invoke('clipboard-write', { text: url });
-    setCopied(Boolean(result && result.ok !== false && result.success !== false));
+    setCopied(Boolean(result && (result as { success?: boolean }).success === true));
   };
 
   return (

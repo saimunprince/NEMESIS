@@ -32,6 +32,8 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
   }, [text]);
 
   const submit = () => {
+    // Files still being added would miss this message and ride on the next one.
+    if (attaching) return;
     if (!text.trim() && !files.length) return;
     onSend(withAttachments(text, files));
     setText('');

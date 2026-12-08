@@ -713,6 +713,7 @@ export interface InvokeMap {
   'open-info-panel': [{ panelId: string; title: string; content: string; theme?: string }, Loose];
 
   // Your world (features/world)
+  'weather:get': [{ lat: number; lon: number }, { ok: true; updatedAt: number | null; fetchedAt?: number; expires?: number; series: import('../services/weather/place').WeatherPoint[]; cached?: boolean; stale?: boolean } | { ok: false; error: string; retryAt?: number }];
   'world-feed:get': [{ force?: boolean }, WorldFeedResult];
   'world-feed:open': [string, Loose];
   'voice-beta:world-run': [{ run: string; system: string; prompt: string }, { ok: true; run: string; route?: string; memory?: boolean } | Failure];

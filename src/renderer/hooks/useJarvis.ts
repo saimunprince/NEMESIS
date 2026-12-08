@@ -135,7 +135,8 @@ export function useJarvis(): Jarvis {
         return next;
       });
       persist(activeChatId, stateRef.current.messages);
-      if (session.isOnline) void session.hangup();
+      // Also while a connect is still under way: its reply must not land in the chat being opened.
+      void session.hangup();
       setActiveChatId(id);
       dispatch({ type: 'load', messages });
     },

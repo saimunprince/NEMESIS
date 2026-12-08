@@ -23,7 +23,14 @@ export function MicCheck({ deviceId }: { deviceId?: string } = {}) {
   const [level, setLevel] = useState(0);
   const stop = useRef<() => void>(() => {});
 
-  useEffect(() => () => stop.current(), []);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      stop.current();
+    },
+    [],
+  );
 
   const start = async () => {
     stop.current();
@@ -35,10 +42,23 @@ export function MicCheck({ deviceId }: { deviceId?: string } = {}) {
       setState({ kind: 'error', text: micError(err) });
       return;
     }
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    ctx.createMediaStreamSource(stream).connect(analyser);
+    // Closed while the microphone was still opening: let it go at once.
+    if (!alive.current) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      return;
+    }
+    let ctx: AudioContext;
+    let analyser: AnalyserNode;
+    try {
+      ctx = new AudioContext();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+    } catch (err) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      setState({ kind: 'error', text: micError(err) });
+      return;
+    }
     const buf = new Uint8Array(analyser.fftSize);
     let frame = 0;
     let heard = false;

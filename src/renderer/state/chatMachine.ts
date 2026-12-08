@@ -11,6 +11,7 @@
  *   voice        off → starting (mic permission) → on · on → off
  *   botSpeaking / userSpeaking   live flags while voice is on
  */
+import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
 import { displayText, sameReply } from './displayText';
 import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
@@ -176,6 +177,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if ((action.state === 'stopped' || action.state === 'error') && (state.connection === 'online' || state.connection === 'connecting')) {
         return { ...endTurn(next), connection: action.state === 'error' ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false };
       }
+      // Seen with no conversation under way too: say what went wrong, with a way to dismiss it.
+      if (action.state === 'error' && state.engine !== 'error') return { ...next, problem: { title: t('error.engine'), detail: action.error || undefined } };
       return next;
     }
 
@@ -368,14 +371,14 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // The same problem twice in a row (one per spoken sentence, say) is one line with the latest detail.
       const messages = last && last.role === 'error' && last.text === action.text ? [...settled.slice(0, -1), { ...last, detail: action.detail ?? last.detail }] : [...settled, message];
       const next = { ...endTurn(state), messages };
-      return action.fatal ? { ...next, connection: 'error', voice: 'off', holding: false, problem: { title: action.text, detail: action.detail } } : next;
+      return action.fatal ? { ...next, connection: 'error', voice: 'off', holding: false, botSpeaking: false, userSpeaking: false, hearing: '', problem: { title: action.text, detail: action.detail } } : next;
     }
 
     case 'dismiss-problem':
       return { ...state, problem: null, connection: state.connection === 'error' ? 'offline' : state.connection };
 
     case 'load':
-      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '' };
+      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
 
     case 'clear':
       return { ...state, messages: [], turn: 'idle', streamingId: null, muted: false, thought: '', queue: [] };

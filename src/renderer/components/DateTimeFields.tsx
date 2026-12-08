@@ -42,7 +42,7 @@ const fullDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'n
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => weekdayFmt.format(new Date(2026, 0, 4 + i)));
 
 /** The field + its pop-up: opens from the button, closes on Escape, on a click outside, or when focus leaves. */
-function Popup({ open, onClose, field, children, label }: { open: boolean; onClose: () => void; field: ReactNode; children: ReactNode; label: string }) {
+function Popup({ open, onClose, onEscape, field, children, label }: { open: boolean; onClose: () => void; onEscape?: () => void; field: ReactNode; children: ReactNode; label: string }) {
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -59,7 +59,8 @@ function Popup({ open, onClose, field, children, label }: { open: boolean; onClo
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open) {
           e.stopPropagation();
-          onClose();
+          // Escape hands focus back to the button that opened it.
+          (onEscape ?? onClose)();
         }
       }}
       onBlur={(e) => {
@@ -142,6 +143,7 @@ export function DateField({ id, value, onChange, invalid }: FieldProps) {
     <Popup
       open={open}
       onClose={() => setOpen(false)}
+      onEscape={close}
       label={t('pick.calendar')}
       field={
         <div className="nx-pick-field">
@@ -222,8 +224,14 @@ export function TimeField({ id, value, onChange, invalid }: FieldProps) {
     for (const [col, el] of [[cols[0], hourEl], [cols[1], minuteEl]] as const) {
       if (col && el) col.scrollTop = el.offsetTop - col.offsetTop - col.clientHeight / 2 + el.offsetHeight / 2;
     }
-    if (!pop.current.contains(document.activeElement)) hourEl?.focus({ preventScroll: true });
   }, [open, value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Focus moves into the list only when it opens: typing in the box must not be interrupted.
+  useLayoutEffect(() => {
+    if (!open || !pop.current) return;
+    const col = pop.current.querySelector<HTMLElement>('.nx-time-col');
+    (col?.children[parts?.hour ?? new Date().getHours()] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (hour: number, minute: number) => onChange(`${pad(hour)}:${pad(minute)}`);
   const close = () => {
@@ -243,6 +251,7 @@ export function TimeField({ id, value, onChange, invalid }: FieldProps) {
     <Popup
       open={open}
       onClose={() => setOpen(false)}
+      onEscape={close}
       label={t('pick.clock')}
       field={
         <div className="nx-pick-field">

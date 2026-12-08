@@ -9,7 +9,9 @@ import { addAsk, dropAsk, expired, readAsk, secondsLeft, type OpenAsk } from './
  * Approve or Deny; when the time runs out the answer is Deny. A question answered elsewhere (or
  * dropped by the engine) closes here too.
  */
-export function ApprovalBanner({ ipc, now = () => Date.now(), onCount }: { ipc: IpcClient; now?: () => number; onCount?: (open: number) => void }) {
+const realNow = () => Date.now();
+
+export function ApprovalBanner({ ipc, now = realNow, onCount }: { ipc: IpcClient; now?: () => number; onCount?: (open: number) => void }) {
   const [asks, setAsks] = useState<OpenAsk[]>([]);
   const [, tick] = useState(0);
   const answered = useRef(new Set<string>());

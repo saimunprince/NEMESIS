@@ -38,8 +38,11 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
     const result = await ipc.invoke('notify:set-settings', partial as never);
     if (result && result.ok && isSettings(result.settings)) {
       setSettings(result.settings);
-      setStart(result.settings.quietHours.start);
-      setEnd(result.settings.quietHours.end);
+      // Times being typed stay as typed unless this save was the times themselves.
+      if ('quietHours' in partial && partial.quietHours && typeof partial.quietHours === 'object' && 'start' in partial.quietHours) {
+        setStart(result.settings.quietHours.start);
+        setEnd(result.settings.quietHours.end);
+      }
       save.saved(t('settings.savedNow'));
     } else save.failed(errorText(result));
   };

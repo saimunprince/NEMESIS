@@ -61,11 +61,12 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
   const [clap, setClap] = useState(clapEnabled);
   const wakeSave = useSaveState();
-  const [wake, setWake] = useState<boolean | null>(null);
+  // undefined while asked, null when the answer was not a yes or no.
+  const [wake, setWake] = useState<boolean | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     void ipc.invoke('get-wake-word-enabled').then((res) => {
-      if (alive && typeof res === 'boolean') setWake(res);
+      if (alive) setWake(typeof res === 'boolean' ? res : null);
     });
     return () => {
       alive = false;
@@ -139,7 +140,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       </Group>
 
       <Group title={t('wake.group')}>
-        {wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
+        {wake === undefined ? null : wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
         <SaveStatus state={wakeSave.state} />
         <hr className="nx-set-divider" />
         <Toggle label={t('clap.label')} checked={clap} onChange={(on) => { setClapEnabled(on); setClap(on); }} hint={t('clap.hint')} />

@@ -137,6 +137,7 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
               setFloating(on);
               void ipc.invoke('presence:set-prefs', { enabled: on }).then((r) => {
                 if (r && 'prefs' in r) setFloating(r.prefs.enabled);
+                else setFloating(!on);
               });
             }}
             hint={t('iface.floatingHint')}

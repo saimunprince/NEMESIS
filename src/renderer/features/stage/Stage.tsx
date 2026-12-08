@@ -190,6 +190,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
             }}
             onPointerUp={() => jarvis.talk(false)}
             onPointerCancel={() => state.holding && jarvis.talk(false)}
+            onBlur={() => state.holding && jarvis.talk(false)}
             onKeyDown={(e) => {
               if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !state.holding) {
                 e.preventDefault();

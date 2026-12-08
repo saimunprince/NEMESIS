@@ -127,9 +127,17 @@ export function App() {
   // The core shows real state: the chat machine, open approval questions, and the wake word event.
   // Hearing the wake word opens the microphone, as saying the name is meant to.
   const [approvals, setApprovals] = useState(0);
+  // Behind the lock screen nothing opens the microphone: not the wake word, not a clap.
+  const isLocked = lock.status === null || lock.status.locked;
   const wake = useCallback(() => {
-    if (jarvis.state.voice === 'off') jarvis.startVoice();
-  }, [jarvis]);
+    if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice();
+  }, [jarvis, isLocked]);
+  // Locking ends a conversation that is under way.
+  const hangupRef = useRef(jarvis.hangup);
+  hangupRef.current = jarvis.hangup;
+  useEffect(() => {
+    if (lock.status?.locked) hangupRef.current();
+  }, [lock.status?.locked]);
   const { core, sub, wakeWord, wakeHeard } = useCoreState(jarvis.state, approvals, ipc, wake);
   const place = processingPlace(dashboard.brain.status === 'ready' ? dashboard.brain.value.provider : undefined);
 
@@ -239,8 +247,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const voiceOn = jarvis.state.voice === 'on';
-  const clap = useDoubleClap(jarvis.state.voice === 'off', () => {
-    if (jarvis.state.voice === 'off') jarvis.startVoice();
+  const clap = useDoubleClap(!isLocked && jarvis.state.voice === 'off', () => {
+    if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice();
   });
   const startTour = () => {
     runCommand({ screen: 'home' });
@@ -417,8 +425,10 @@ export function App() {
           chat={pastOpen}
           onClose={() => setPastOpen(null)}
           onDeleted={() => {
+            // Taken off the list here: the file is written in the background, so reading it back now could still show it.
+            const goneId = pastOpen.id;
+            setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
             setPastOpen(null);
-            void refreshPast();
           }}
         />
       )}

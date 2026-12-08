@@ -6,6 +6,7 @@ import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { BRIEF_SYSTEM, briefPrompt, briefStep, loadBrief, saveBrief, sourceLabel, type Brief, type BriefRun } from '../../services/world/brief';
 import { brainErrorText } from '../../services/brainErrors';
+import { WeatherCard } from './WeatherCard';
 import { feedView, profileIsEmpty, relativeTime, type FeedView } from './logic';
 
 let runCounter = 0;
@@ -222,6 +223,7 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
 
   return (
     <section className="nx-world-feed" aria-labelledby="nx-world-feed-title" aria-busy={busy}>
+      <WeatherCard ipc={ipc} />
       <header className="nx-world-head">
         <h3 id="nx-world-feed-title" className="nx-set-section-title">
           {t('world.headlines')}
