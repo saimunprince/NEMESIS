@@ -57,7 +57,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status,
           <Icon name="back" size={16} />
           <span>{t('header.classic')}</span>
         </button>
-        <button type="button" className="nx-icon-btn" onClick={onSettings} aria-label={t('header.settings')} title={t('header.settings')}>
+        <button type="button" className="nx-icon-btn" data-tour="settings" onClick={onSettings} aria-label={t('header.settings')} title={t('header.settings')}>
           <Icon name="gear" />
         </button>
         {extra}

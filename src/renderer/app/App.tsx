@@ -1,3 +1,4 @@
+import { Tour } from '../features/tour/Tour';
 import { useDoubleClap } from '../hooks/useDoubleClap';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
@@ -223,6 +224,7 @@ export function App() {
 
   // The command launcher: Ctrl + K opens and closes it.
   const [launcher, setLauncher] = useState(false);
+  const [tour, setTour] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -237,6 +239,11 @@ export function App() {
   const clap = useDoubleClap(jarvis.state.voice === 'off', () => {
     if (jarvis.state.voice === 'off') jarvis.startVoice();
   });
+  const startTour = () => {
+    runCommand({ screen: 'home' });
+    setSettingsOpen(false);
+    setTour(true);
+  };
   const commands: LauncherCommand[] = launcher
     ? [
         { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
@@ -258,6 +265,7 @@ export function App() {
         { id: 'sounds', label: sounds ? t('launch.soundsOff') : t('launch.soundsOn'), group: t('launch.gPrefs'), run: () => setSfxEnabled(!sounds) },
         ...(['auto', ...QUALITIES] as const).map((q) => ({ id: `quality-${q}`, label: `${t('iface.quality')}: ${t(`iface.quality${q[0].toUpperCase()}${q.slice(1)}` as 'iface.qualityAuto')}`, group: t('launch.gPrefs'), run: () => setQualityChoice(q) })),
         { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
+        { id: 'tour', label: t('tour.start'), group: t('launch.gView'), run: () => startTour() },
         { id: 'classic', label: t('header.classic'), group: t('launch.gView'), run: toClassic },
       ]
     : [];
@@ -300,7 +308,7 @@ export function App() {
         status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} />}
         extra={
           <>
-          <button type="button" className="nx-icon-btn" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
+          <button type="button" className="nx-icon-btn" data-tour="launcher" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
             <Icon name="search" />
           </button>
           <button type="button" className="nx-icon-btn" aria-label={t('drawer.toggle')} title={t('drawer.toggle')} aria-expanded={drawer !== null} aria-controls="nx-drawer" onClick={() => setDrawer(drawer ? null : lastTab)}>
@@ -383,12 +391,14 @@ export function App() {
           setSettingsOpen(false);
           setSetup('rerun');
         }}
+        onTour={startTour}
         onClassic={toClassic}
         switching={ui.switching}
         switchError={ui.error}
         speakReplies={jarvis.speakReplies}
         onSpeakReplies={jarvis.setSpeakReplies}
       />
+      {tour && <Tour onClose={() => setTour(false)} />}
       {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} />}
       {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
       {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}

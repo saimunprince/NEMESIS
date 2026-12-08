@@ -5812,3 +5812,70 @@ html:lang(bn) * {
   height: 36px;
   border-radius: 50%;
 }
+
+/* Guided tour */
+.nx-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+}
+
+.nx-tour-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 6, 10, 0.72);
+}
+
+.nx-tour-spot {
+  position: absolute;
+  border: 1px solid var(--nx-accent);
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(0, 6, 10, 0.72), 0 0 24px rgba(0, 217, 255, 0.45);
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+  pointer-events: none;
+}
+
+.nx-tour-card {
+  position: absolute;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 14px;
+  background: rgba(4, 16, 23, 0.97);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  transition: top 0.25s ease, left 0.25s ease;
+}
+
+.nx-tour-count {
+  margin: 0 0 6px;
+  color: var(--nx-accent);
+}
+
+.nx-tour-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.nx-tour-body {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--nx-dim);
+}
+
+.nx-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-tour-gap {
+  flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-tour-spot,
+  .nx-tour-card {
+    transition: none;
+  }
+}

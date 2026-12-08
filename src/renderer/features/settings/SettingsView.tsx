@@ -50,6 +50,8 @@ export interface SettingsViewProps {
   initialSection?: SectionId;
   /** Settings → Interface → Run first-time setup again. */
   onRerunSetup?: () => void;
+  /** Settings > About > Take the tour. */
+  onTour?: () => void;
   /** Tests replace the request that carries feedback. */
   feedbackFetch?: import('./FeedbackGroup').FeedbackFetch;
 }
@@ -60,7 +62,7 @@ export function SettingsView(props: SettingsViewProps) {
   return <SettingsPage {...props} />;
 }
 
-function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, feedbackFetch }: SettingsViewProps) {
+function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
@@ -156,7 +158,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
           {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => setCurrent('account')} />}
-          {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} />}
+          {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} onTour={onTour} />}
         </div>
       </div>
     </div>

@@ -5,7 +5,7 @@ import { FeedbackGroup, type FeedbackFetch } from './FeedbackGroup';
 import { Group, SaveStatus, Section, useSaveState } from './ui';
 
 /** The app's version and the diagnostics file (settings, versions and recent logs with keys and personal paths removed). */
-export function AboutSection({ ipc, feedbackFetch }: { ipc: IpcClient; feedbackFetch?: FeedbackFetch }) {
+export function AboutSection({ ipc, feedbackFetch, onTour }: { ipc: IpcClient; feedbackFetch?: FeedbackFetch; onTour?: () => void }) {
   const [version, setVersion] = useState<string | null | undefined>(undefined);
   const act = useSaveState();
 
@@ -33,6 +33,15 @@ export function AboutSection({ ipc, feedbackFetch }: { ipc: IpcClient; feedbackF
       <Group title={t('about.version')}>
         <p className="nx-about-version">{version === undefined ? '…' : version ? `Jarvis ${version}` : t('about.unavailable')}</p>
       </Group>
+      {onTour && (
+        <Group title={t('tour.group')} hint={t('tour.groupHint')}>
+          <div className="nx-row-buttons">
+            <button type="button" className="nx-btn" onClick={onTour}>
+              {t('tour.start')}
+            </button>
+          </div>
+        </Group>
+      )}
       <Group title={t('about.diagnostics')} hint={t('about.diagnosticsHint')}>
         <div className="nx-row-buttons">
           <button type="button" className="nx-btn" onClick={() => void exportFile()} disabled={act.busy}>
