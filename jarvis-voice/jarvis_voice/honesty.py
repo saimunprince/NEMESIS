@@ -23,8 +23,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-MEMORY, TODO, REMINDER, SENT, OPENED = "memory", "todo", "reminder", "sent", "opened"
-ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED})
+MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT = "memory", "todo", "reminder", "sent", "opened", "forgot"
+ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT})
 
 _I = r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b|\bi\b)"
 _ADV = r"(?:\s+(?:just|now|also|successfully|quickly|gone and))*"
@@ -70,6 +70,21 @@ _BANGLISH_ASKED: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(r"\bmone\s+(?:rakhbo|thakbe)\b|\byaad\s+rakhunga\b", re.I)),
 ]
 
+# Only when their line asked to forget a memory (lean mode, lean.asks_to_forget): "I forgot" is
+# otherwise ordinary talk. Checked before the others: "removed it from memory" is no save.
+_FORGOT_ASKED: list[tuple[str, re.Pattern[str]]] = [
+    (FORGOT, re.compile(_I + _ADV + r"(?:\s+already)?\s+(?:forgotten|forgot|deleted|removed|erased|wiped|cleared|dropped)\b", re.I)),
+    (FORGOT, re.compile(_ACK + r"(?:forgotten|deleted|removed|erased|wiped|cleared|gone)\b", re.I)),
+    # A bare "Noted." / "Done." to a forget ask says it was done.
+    (FORGOT, re.compile(r"^\W*(?:(?:ok(?:ay)?|sure|alright|yes|sir|ji)\W+)*(?:noted|done)\W*(?:sir\W*)?$", re.I)),
+    (FORGOT, re.compile(r"\b(?:deleted|removed|erased|wiped|cleared|gone|forgotten)\b[^.!?]{0,40}\b(?:memory|memories|notes?)\b", re.I)),
+    (FORGOT, re.compile(r"\b(?:memory|note)\b[^.!?]{0,30}\b(?:deleted|removed|erased|wiped|cleared|gone)\b", re.I)),
+    (FORGOT, re.compile(r"\bi\s*['’]?\s*ll\s+forget\b|\bi\s+will\s+forget\b|\bconsider it forgotten\b", re.I)),
+    (FORGOT, re.compile(r"\bbhu+le\s+(?:gelam|gechi|giyechi|jabo|jacchi|jachhi)\b|\bmu+c?he\s+(?:dilam|diyechi|fellam|felechi|felchi)\b|"
+                        r"\b(?:delete|remove|erase)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
+    (FORGOT, re.compile(r"ভুলে\s*(?:গেলাম|গেছি|গিয়েছি|যাব|যাবো|যাচ্ছি)|মুছে\s*(?:দিলাম|দিয়েছি|ফেললাম|ফেলেছি)|ডিলিট\s*(?:করে দিয়েছি|করে দিলাম|করলাম|করেছি)")),
+]
+
 _DONE_BN = r"(?:করলাম|করেছি|করে দিয়েছি|করে দিলাম|করে নিলাম|করে রাখলাম|করে রেখেছি)"
 _BANGLA: list[tuple[str, re.Pattern[str]]] = [
     (TODO, re.compile(r"(?:টু-?ডু|টুডু|টাস্ক|তালিকা|লিস্ট)[^।.!?]{0,30}(?:যোগ|অ্যাড|যুক্ত)\s*" + _DONE_BN)),
@@ -92,15 +107,30 @@ _NOT_A_CLAIM = re.compile(
     re.I,
 )
 
+# After "forget …" a reply saying "I've already forgotten that" claims the deletion now (probe
+# 8 Dec, hunter-fast, with nothing deleted): only plain negations and conditions are no claim here.
+_NOT_A_FORGOT_CLAIM = re.compile(
+    r"\b(?:not|never|cannot|can'?t|couldn'?t|didn'?t|haven'?t|hasn'?t|wasn'?t|won'?t|unable|failed|"
+    r"try|trying|tried|if|would|could|should|parini|parlam na|hoyni|korini|na)\b|n['’]t\b|"
+    r"পারিনি|পারলাম না|পারছি না|হয়নি|হয় নি|িনি(?:\s|[।.!?,]|$)|(?:^|\s)না(?:\s|[।.!?,]|$)|যদি",
+    re.I,
+)
+
 _BOUNDARY = re.compile(r"[.!?।…]+(?=\s)|[!?।…]+$|\n")
 # A sentence with no end in sight is judged at this length (and passed on when it is no claim).
 MAX_SENTENCE = 400
 
 
-def find_claim(sentence: str, *, asked_to_remember: bool = False) -> str:
+def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forget: bool = False) -> str:
     """The kind of finished work this sentence claims ("" = none)."""
     text = " ".join(str(sentence or "").split())
-    if not text or text.endswith("?") or _NOT_A_CLAIM.search(text):
+    if not text or text.endswith("?"):
+        return ""
+    if asked_to_forget and not _NOT_A_FORGOT_CLAIM.search(text):
+        for kind, pattern in _FORGOT_ASKED:
+            if pattern.search(text):
+                return kind
+    if _NOT_A_CLAIM.search(text):
         return ""
     groups = [_EN, _BANGLISH, _BANGLA]
     if asked_to_remember:
@@ -146,6 +176,9 @@ _HONEST = {
     MEMORY: ("I couldn't save that just now — want me to try again?",
              "Ekhon ota save korte parini — abar try korbo?",
              "এখনই সেটা সেভ করতে পারিনি — আবার চেষ্টা করব?"),
+    FORGOT: ("I couldn't find one clear note for that, so nothing was deleted — which one do you mean?",
+             "Memory te ekta clear note khuje paini, tai kichu muchini — kon ta bolchen?",
+             "মেমোরিতে একটা নির্দিষ্ট নোট খুঁজে পাইনি, তাই কিছু মুছিনি — কোনটা বলছেন?"),
     TODO: ("I couldn't add that to your to-dos just now — want me to try again?",
            "Ekhon ota to-do te add korte parini — abar try korbo?",
            "এখনই সেটা টু-ডু তে যোগ করতে পারিনি — আবার চেষ্টা করব?"),
@@ -163,7 +196,7 @@ _BANGLA_CHARS = re.compile(r"[ঀ-৿]")
 
 
 def _banglish(text: str) -> bool:
-    return any(pattern.search(text) for _, pattern in _BANGLISH + _BANGLISH_ASKED)
+    return any(pattern.search(text) for _, pattern in _BANGLISH + _BANGLISH_ASKED + _FORGOT_ASKED[-2:-1])
 
 
 def honest_line(kind: str, said: str = "") -> str:
@@ -201,8 +234,9 @@ class ClaimGuard:
     """Streaming: feed() → text to pass on now; end_block() at a tool call or message end;
     tool_ran() → held text a successful tool made true; settle() at turn end → what is still held."""
 
-    def __init__(self, *, asked_to_remember: bool = False) -> None:
+    def __init__(self, *, asked_to_remember: bool = False, asked_to_forget: bool = False) -> None:
         self.asked_to_remember = asked_to_remember
+        self.asked_to_forget = asked_to_forget
         self.done: set[str] = set()
         self._sentence = ""
         self._holding: Held | None = None   # a claim in the message being written now
@@ -210,12 +244,12 @@ class ClaimGuard:
 
     def _judge(self, sentence: str) -> str:
         if self._holding is not None:
-            kind = find_claim(sentence, asked_to_remember=self.asked_to_remember)
+            kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget)
             if kind and kind not in self.done:
                 self._holding.kinds.add(kind)
             self._holding.text += sentence
             return ""
-        kind = find_claim(sentence, asked_to_remember=self.asked_to_remember)
+        kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget)
         if kind and kind not in self.done:
             self._holding = Held(sentence, {kind})
             return ""
@@ -275,7 +309,7 @@ class ClaimGuard:
 
 def first_kind(held: Held) -> str:
     """The kind an honest line is about (memory first: the live failure)."""
-    for kind in (MEMORY, TODO, REMINDER, SENT, OPENED):
+    for kind in (MEMORY, FORGOT, TODO, REMINDER, SENT, OPENED):
         if kind in held.kinds:
             return kind
     return MEMORY

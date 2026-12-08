@@ -1231,10 +1231,22 @@ def _note_body(raw: str) -> str:
     return " ".join(_FRONT.sub("", raw, count=1).split())
 
 
-def forget_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
-    """Delete the one note that best matches `query` and its MEMORY.md line. (deleted, text for the brain).
+FORGET_DONE = "Deleted from memory"
+# With `strict` (the engine's own forget from their line) these words do not pick a note: "my
+# favourite …" alone must not delete whichever favourite note happens to be the only one.
+_FORGET_GENERIC = frozenset({
+    "favourite", "amar", "amr", "priyo", "prio", "ta", "ti", "ke", "er", "re", "ki", "oi", "ei", "sob", "shob",
+    "kotha", "jinis", "thing", "things", "said", "please", "plz", "jarvis", "sir", "ami", "tumi", "apni", "amake",
+    "them", "this", "all", "everything", "something", "about", "dao", "den", "na",
+})
+
+
+def forget_memory(memory_dir: str, query: Any, *, strict: bool = False) -> tuple[bool, str]:
+    """Delete the one note that best matches `query` and its MEMORY.md line. (ok, text for the brain);
+    a deletion happened only when the text starts with FORGET_DONE.
 
     Several notes matching equally well: nothing is deleted and the brain is asked to check which.
+    `strict`: generic words ("favourite", "amar") are left out of the match first.
     """
     if not memory_dir:
         return False, "There is no memory folder in this session; nothing was deleted."
@@ -1256,7 +1268,7 @@ def forget_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
     named = asked.strip("`'\"() ").lower()
     picked = [(p, b) for p, b in notes if named in (p.name.lower(), p.stem.lower())]
     if not picked:
-        wanted = _words(asked) - _FORGET_SKIP
+        wanted = _words(asked) - _FORGET_SKIP - (_FORGET_GENERIC if strict else frozenset())
         scored = [(len(wanted & _words(f"{p.stem.replace('_', ' ').replace('-', ' ')} {b}")), p, b) for p, b in notes] if wanted else []
         scored = [item for item in scored if item[0]]
         if not scored:
@@ -1280,7 +1292,7 @@ def forget_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
     kept = [line for line in lines if link not in line]
     if len(kept) != len(lines):
         _write_atomic(index, "".join(kept))
-    return True, f"Deleted from memory: {body[:300] or path.name}"
+    return True, f"{FORGET_DONE}: {body[:300] or path.name}"
 
 
 # ── `remember(...)` typed into the reply ─────────────────────────────────────
@@ -1422,3 +1434,91 @@ def fact_from_line(line: Any) -> str:
         text = text[0].upper() + text[1:]
         return text if text[-1] in ".!?" else text + "."
     return f"They said: \"{text}\""
+
+
+# ── The engine's own forget, from their words ────────────────────────────────
+#
+# Probes 7-8 Dec (hunter-fast, 8k): "amar priyo rong bhule jao" got no forget call 0/4, and a
+# Banglish example in the rule made it worse. When their lean line plainly asks to forget and no
+# forget ran in the whole turn, the engine runs it itself with a query made from THEIR line (the
+# ask words taken off, Banglish / Bangla topic words given their English name, as notes are mostly
+# English). Generic words do not count (strict) and an unclear match deletes nothing.
+
+FORGET_ASK = re.compile(
+    # English only as an order ("Forget…", "Jarvis, forget…", "please forget…"), never "I forgot" / "don't forget".
+    r"(?:^|[.!,;:]\s*|\bplease\s+|\bjarvis\W*\s*|\b(?:can|could|would|will)\s+you\s+)forget\b|"
+    r"\b(?:delete|remove|erase|clear|wipe)\b[^.!?]{0,60}\b(?:from|in|out of)\s+(?:your|my|the)\s+memory\b|"
+    r"\bbhu+le\s+(?:jao|jaw|jaao|ja|jan|jaio|jaiyo)\b|\bbhu+le\s+(?:jaben|jabe|jabi)\b(?!\s+na\b)|"
+    r"\bmone\s+(?:rekho|rakho|rakhbe|rakhben|rakhis|rakhio|rekhona)\s+na\b|\bmone\s+rekhona\b|"
+    r"\bmu+c?he\s+(?:dao|felo|dio|den|fel|felun|diyo)\b|"
+    r"ভুলে\s*(?:যাও|যান|যা|যেও|যাবে|যাবেন)(?!\s*না)|মনে\s*(?:রেখো|রাখো|রাখবে|রাখবেন|রাখিস)\s*না|মুছে\s*(?:দাও|দিন|ফেলো|ফেলুন|দিও)",
+    re.I,
+)
+# The "please forget" part of their line, taken off to leave what is to be forgotten.
+_FORGET_PARTS = (
+    re.compile(r"\b(?:can|could|would|will)\s+you\s+", re.I),
+    re.compile(r"\b(?:please|plz|jarvis|ok|okay|hey)\b", re.I),
+    re.compile(r"\bforget\b(?:\s+(?:about|that|this))?", re.I),
+    re.compile(r"\b(?:delete|remove|erase|clear|wipe)\b|\b(?:from|in|out of)\s+(?:your|my|the)\s+memory\b", re.I),
+    re.compile(r"\bbhu+le\s+(?:jao|jaw|jaao|jaben|jabe|jabi|ja|jan|jaio|jaiyo)\b|\bmone\s+(?:rekho|rakho|rakhbe|rakhben|rakhis|rakhio)\s+na\b|\bmone\s+rekhona\b", re.I),
+    re.compile(r"\bmu+c?he\s+(?:dao|felo|dio|den|fel|felun|diyo)\b", re.I),
+    re.compile(r"ভুলে\s*(?:যাও|যান|যা|যেও|যাবে|যাবেন)|মনে\s*(?:রেখো|রাখো|রাখবে|রাখবেন|রাখিস)\s*না|মুছে\s*(?:দাও|দিন|ফেলো|ফেলুন|দিও)"),
+)
+# Topic words in Roman letters (Banglish) and Bengali script, with the English words a note uses.
+_FORGET_GLOSSARY = {
+    "rong": "colour", "rang": "colour", "phol": "fruit", "fol": "fruit", "phal": "fruit", "fal": "fruit",
+    "phul": "flower", "phool": "flower", "ful": "flower", "khabar": "food", "khana": "food", "gaan": "song", "gan": "song",
+    "boi": "book", "cinema": "movie film", "sinema": "movie film", "chobi": "movie film", "khela": "game sport",
+    "jonmodin": "birthday", "jonmodiner": "birthday", "janmadin": "birthday", "naam": "name", "nam": "name",
+    "bon": "sister", "bonu": "sister", "apu": "sister", "bhai": "brother", "bhaiya": "brother", "dada": "brother",
+    "ma": "mother mom", "amma": "mother mom", "ammu": "mother mom", "baba": "father dad", "abba": "father dad",
+    "abbu": "father dad", "bou": "wife", "stri": "wife", "swami": "husband", "bondhu": "friend", "chele": "son",
+    "meye": "daughter", "kukur": "dog", "biral": "cat", "beral": "cat", "pakhi": "bird", "shohor": "city",
+    "sohor": "city", "shahar": "city", "gram": "village", "desh": "country", "bari": "home house", "basa": "home house",
+    "basha": "home house", "thikana": "address", "gari": "car", "cha": "tea", "mishti": "sweet dessert",
+    "chakri": "job work", "kaj": "job work", "nombor": "number", "lekhok": "writer author", "gayok": "singer",
+    "রং": "colour", "রঙ": "colour", "ফল": "fruit", "ফুল": "flower", "খাবার": "food", "গান": "song", "বই": "book",
+    "সিনেমা": "movie film", "ছবি": "movie film", "খেলা": "game sport", "জন্মদিন": "birthday", "নাম": "name",
+    "বোন": "sister", "ভাই": "brother", "মা": "mother mom", "বাবা": "father dad", "বউ": "wife", "স্ত্রী": "wife",
+    "স্বামী": "husband", "বন্ধু": "friend", "ছেলে": "son", "মেয়ে": "daughter", "কুকুর": "dog", "বিড়াল": "cat",
+    "পাখি": "bird", "শহর": "city", "গ্রাম": "village", "দেশ": "country", "বাড়ি": "home house", "বাসা": "home house",
+    "ঠিকানা": "address", "গাড়ি": "car", "চা": "tea", "মিষ্টি": "sweet dessert", "চাকরি": "job work",
+}
+_ROMAN_ENDS = ("er", "ta", "ti", "ke", "r", "der", "gulo")
+_BENGALI_ENDS = ("ের", "টা", "টি", "কে", "র", "দের", "গুলো")
+
+
+def asks_to_forget(line: Any) -> bool:
+    """Their line plainly asks to forget a memory ("bhule jao", "ভুলে যাও", "forget my …")."""
+    return bool(FORGET_ASK.search(" ".join(str(line or "").split())))
+
+
+def _gloss(word: str) -> str:
+    lower = word.lower()
+    if lower in _FORGET_GLOSSARY:
+        return _FORGET_GLOSSARY[lower]
+    for end in (_BENGALI_ENDS if not lower.isascii() else _ROMAN_ENDS):
+        if lower.endswith(end) and len(lower) > len(end) and lower[: -len(end)] in _FORGET_GLOSSARY:
+            return _FORGET_GLOSSARY[lower[: -len(end)]]
+    return ""
+
+
+def forget_query(line: Any) -> str:
+    """What their "forget …" line names, for forget_memory: their own words minus the ask words,
+    plus the English for Banglish / Bangla topic words ("amar priyo phol" -> "… fruit")."""
+    text = " ".join(str(line or "").split())[:300]
+    for part in _FORGET_PARTS:
+        text = part.sub(" ", text)
+    words = [w for w in re.split(r"[\s,;:.!?।\"'()]+", text) if w]
+    extra = [g for g in (_gloss(w.strip("’'")) for w in words) if g]
+    return " ".join(words + extra).strip()
+
+
+def forget_from_line(memory_dir: str, line: Any) -> tuple[bool, str]:
+    """The engine's forget from their own line: (deleted, text for the log). Strict match, so only
+    one clear note is ever deleted; several or none delete nothing."""
+    query = forget_query(line)
+    if not query:
+        return False, "Their line names nothing to forget; nothing was deleted."
+    _, text = forget_memory(memory_dir, query, strict=True)
+    return text.startswith(FORGET_DONE), f"query {query!r}: {text}"

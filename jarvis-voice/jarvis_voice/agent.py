@@ -1065,6 +1065,7 @@ class AgentBrain:
         self._turn_line = ""         # the user's own words for this turn (REMEMBER_ASK)
         self._memory_saved = False   # a memory save ran in this turn
         self._lean_claimed = False   # lean: the reply said it saved (lean.SAVE_CLAIM) — _save_from_line
+        self._lean_forget_ran = False  # lean: a forget (tool or typed) ran this turn — _forget_from_line
         self._tools: dict[str, str] = {}
         self._tool_started: dict[str, float] = {}   # tool id -> kab chala (app ki chat mein waqt)
         # Chalte paigham ke tools, tarteeb se (screen.py: "ye is jawab ka aakhri kaam hai?").
@@ -1651,11 +1652,15 @@ class AgentBrain:
 
         @tool(lean.FORGET_TOOL, lean.FORGET_DESCRIPTION, lean.FORGET_SCHEMA)
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            self._lean_forget_ran = True
             try:
                 ok, text = await asyncio.to_thread(lean.forget_memory, memory_dir, (args or {}).get("query"))
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
                 ok, text = False, f"Nothing was deleted ({type(error).__name__})."
             logger.info(f"Agent: forget — {_clip(text, 120) if ok else 'failed'}")
+            if ok and text.startswith(lean.FORGET_DONE):
+                # Only a real deletion makes a "deleted" claim true (several / no matches delete nothing).
+                await self._claims_made_true(frozenset({honesty.FORGOT}))
             return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
 
         return handler
@@ -1787,13 +1792,18 @@ class AgentBrain:
         self._handed_back = []
         self._speak_retried = False
         self._turn_line = line
-        asked = bool(REMEMBER_ASK.search(line or ""))
+        # "mone rekho na" (do not remember) is a forget, not a save.
+        forget = lean.asks_to_forget(line)
+        asked = bool(REMEMBER_ASK.search(line or "")) and not forget
+        forget = forget and self._typed_on()  # a "deleted" claim is judged in lean mode only
         if not mid_job:
             self._memory_saved = False
             self._lean_claimed = False
-            self._claims = honesty.ClaimGuard(asked_to_remember=asked)
+            self._lean_forget_ran = False
+            self._claims = honesty.ClaimGuard(asked_to_remember=asked, asked_to_forget=forget)
         else:
             self._claims.asked_to_remember = self._claims.asked_to_remember or asked
+            self._claims.asked_to_forget = self._claims.asked_to_forget or forget
         # Naya jumla (kaam ke beech bhi): agla jawab usi ka hai, foran bola jata hai.
         self._job_steps = 0
         self._working = True
@@ -2701,6 +2711,8 @@ class AgentBrain:
         """Run a `forget(...)` the model typed as text, at the end of its text block. Two or more in
         one block (it guessed several) run none: deleting is not undone."""
         queries, self._typed.forgets = list(self._typed.forgets), []
+        if queries:
+            self._lean_forget_ran = True  # the model did try: the engine's own forget stays out of it
         if len(queries) != 1:
             if queries:
                 logger.warning(f"Agent: {len(queries)} forget(...) typed in one reply — none run")
@@ -2710,6 +2722,26 @@ class AgentBrain:
         except Exception as error:  # noqa: BLE001 — logged; nothing else depends on it
             ok, text = False, f"{type(error).__name__}: {error}"
         logger.info(f"Agent: forget typed as text — {_clip(text, 160)}")
+        if ok and text.startswith(lean.FORGET_DONE):
+            await self._claims_made_true(frozenset({honesty.FORGOT}))
+
+    async def _forget_from_line(self) -> bool:
+        """Lean: their line plainly asked to forget something and no forget ran in the whole turn
+        (hunter-fast never took "bhule jao" as forget, 0/4). The engine forgets from THEIR line
+        (lean.forget_from_line): one clear note is deleted, an unclear match deletes nothing — then
+        a "deleted" claim in the reply stays held and the honest line is said instead."""
+        if not self._typed_on() or getattr(self, "_lean_forget_ran", False) or not lean.asks_to_forget(self._turn_line):
+            return False
+        self._lean_forget_ran = True
+        try:
+            deleted, text = await asyncio.to_thread(lean.forget_from_line, self._config.memory_dir, self._turn_line)
+        except Exception as error:  # noqa: BLE001 — logged; nothing was deleted
+            logger.warning(f"Agent: forget from their line failed — {type(error).__name__}: {error}")
+            return False
+        logger.info(f"Agent: they asked to forget and no forget ran — from their line: {'deleted' if deleted else 'nothing deleted'} — {_clip(text, 200)}")
+        if deleted:
+            await self._claims_made_true(frozenset({honesty.FORGOT}))
+        return deleted
 
     async def _save_from_line(self) -> bool:
         """Lean: their line asked to remember something, the reply said it saved, and no save ran.
@@ -3056,6 +3088,11 @@ class AgentBrain:
             await self._record_brain_use(message, aborted)
         except Exception as error:  # bookkeeping must never break a turn
             logger.debug(f"Agent: usage/health record skipped: {error}")
+        if not message.is_error and not aborted:
+            try:
+                await self._forget_from_line()
+            except Exception as error:  # noqa: BLE001 — never breaks the turn end
+                logger.warning(f"Agent: forget from their line skipped — {type(error).__name__}: {error}")
         if not message.is_error and not aborted and await self._retry_handed_back():
             return  # same turn carries on: the brain now makes the call it was handed back
         await self._settle_claims(silent=aborted or message.is_error)
@@ -3416,7 +3453,8 @@ class AgentBrain:
                 shown = str(args)
             note = SPEAK_FIRST_RETRY.format(tool=name, args=_clip(shown, 600))
             logger.info(f"Agent: {name} was handed back and never called again — asking the brain once more")
-        elif not self._memory_saved and REMEMBER_ASK.search(self._turn_line or "") and self._can_save_memory():
+        elif (not self._memory_saved and REMEMBER_ASK.search(self._turn_line or "") and not lean.asks_to_forget(self._turn_line)
+              and self._can_save_memory()):
             # They asked to remember something and the reply ended without any save.
             if await self._save_from_line():
                 return False
