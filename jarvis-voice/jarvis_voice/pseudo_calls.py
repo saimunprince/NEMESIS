@@ -13,8 +13,10 @@ is complete), `finish()` returns the rest and every call it took out. `strip()` 
 finished text. `to_call()` turns a parsed call into a real one when the tool is declared.
 
 Only these shapes are touched: `<default_api:NAME …>` (also `default_api.NAME`), the block tags in
-BLOCK_TAGS, `default_api.NAME(...)` (with or without `print(`), and a ``` fence that holds one of
-them. Every other tag (`<for-me>`, `<quiet:aside>`, `<b>`) passes through unchanged.
+BLOCK_TAGS, `default_api.NAME(...)` (with or without `print(`), a ``` fence that holds one of
+them, and a markdown link whose target is arguments, `[NAME](key="value")` (hunter-fast, 8 Dec:
+`[recall](query="favourite fruit")`). Every other tag (`<for-me>`, `<quiet:aside>`, `<b>`), a real
+link (`[docs](https://…)`) and a bracket word (`[warm]`) pass through unchanged.
 """
 
 from __future__ import annotations
@@ -41,6 +43,11 @@ _ATTR = re.compile(r"([\w\-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s/>\"']+))")
 _PY_CALL = re.compile(r"(print\s*\(\s*)?default_api\s*\.\s*([A-Za-z_]\w*)\s*\(")
 _PY_PREFIXES = ("default_api", "print(default_api")
 _FENCE = "```"
+# `[NAME](key=…)`: the name, then the start of keyword arguments.
+_LINK_NAME = re.compile(r"\[\s*`?([A-Za-z_][\w.\-]{0,80})`?\s*\]")
+_LINK_NAME_SO_FAR = re.compile(r"\[\s*`?(?:[A-Za-z_][\w.\-]{0,80})?`?\s*")
+_LINK_ARGS = re.compile(r"\(\s*[A-Za-z_]\w*\s*=")
+_LINK_ARGS_SO_FAR = re.compile(r"\(\s*(?:[A-Za-z_]\w*)?\s*")
 
 
 @dataclass
@@ -131,7 +138,7 @@ def _close_paren(text: str, open_at: int) -> int:
 
 
 def _next_suspect(buf: str, start: int) -> int:
-    found = [index for index in (buf.find("<", start), buf.find(_FENCE, start), buf.find(_API, start), buf.find("print(", start)) if index >= 0]
+    found = [index for index in (buf.find("<", start), buf.find(_FENCE, start), buf.find(_API, start), buf.find("print(", start), buf.find("[", start)) if index >= 0]
     return min(found) if found else -1
 
 
@@ -147,6 +154,8 @@ def _partial_tail(buf: str, start: int) -> int:
 def _match_at(buf: str, i: int, final: bool) -> tuple[str, int, Call | None]:
     """At a suspect position: ("call", end, call) | ("text", end, None) | ("more", -1, None)."""
     rest = buf[i:]
+    if rest.startswith("["):
+        return _match_link(rest, i, final)
     if rest.startswith(_FENCE):
         close = buf.find(_FENCE, i + 3)
         if close < 0:
@@ -229,6 +238,33 @@ def _match_at(buf: str, i: int, final: bool) -> tuple[str, int, Call | None]:
         if any(prefix.startswith(compact) for prefix in _PY_PREFIXES) or re.fullmatch(r"(print\()?default_api(\.\w*)?", compact):
             return "more", -1, None
     return "text", i + 1, None
+
+
+def _match_link(rest: str, i: int, final: bool) -> tuple[str, int, Call | None]:
+    """`[NAME](key="value", …)` at `rest`: a call; a real link or a bracket word: text."""
+    head = _LINK_NAME.match(rest)
+    if not head:
+        if not final and len(rest) < 200 and _LINK_NAME_SO_FAR.fullmatch(rest):
+            return "more", -1, None  # the name is still arriving
+        return "text", i + 1, None
+    after = rest[head.end():]
+    if not after:
+        return ("text", i + head.end(), None) if final else ("more", -1, None)
+    if not after.startswith("("):
+        return "text", i + head.end(), None
+    if not _LINK_ARGS.match(after):
+        if not final and len(after) < 200 and _LINK_ARGS_SO_FAR.fullmatch(after):
+            return "more", -1, None
+        return "text", i + head.end(), None
+    end = _close_paren(rest, head.end())
+    if end < 0:
+        line_end = rest.find("\n")
+        if not final and line_end < 0 and len(rest) < MAX_HOLD:
+            return "more", -1, None
+        # Not closed by the end of its line: taken out up to there (a link is one line).
+        stop = line_end if line_end >= 0 else len(rest)
+        return "call", i + stop, Call(name=head.group(1), raw=rest[:stop], complete=False)
+    return "call", i + end, _py_call(head.group(1), rest[head.end() + 1:end - 1], rest[:end])
 
 
 def _scan(buf: str, final: bool) -> tuple[str, str, list[Call]]:

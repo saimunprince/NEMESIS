@@ -441,6 +441,12 @@ REMEMBER_ASK = re.compile(
     r"\bmone (rakh|rekh)|মনে (রাখ|রেখ)|ইয়াদ রাখ|याद (रख|रहे)",
     re.I,
 )
+# Lean: the model typed `[recall](query="…")` as text and said nothing else (probe 8 Dec). The
+# engine looked it up; the result goes back once so the answer is from memory, not a guess.
+TYPED_RECALL_NOTE = (
+    "[Engine note, not their words: you wrote recall({query!r}) as text, so nothing ran. The engine looked it up for you:\n"
+    "{found}\nAnswer their question now from this. Do not write tool calls as text.]"
+)
 REMEMBER_RETRY = (
     "[Engine note, not their words: they asked you to remember something, but nothing was saved — no memory tool ran. "
     "Save it now, the way your memory instructions say. Do not repeat what you already said.]"
@@ -1064,6 +1070,7 @@ class AgentBrain:
         self._speak_retried = False  # this user turn already got its one engine retry note
         self._turn_line = ""         # the user's own words for this turn (REMEMBER_ASK)
         self._memory_saved = False   # a memory save ran in this turn
+        self._typed_recall: tuple[str, str] | None = None  # lean: a recall typed as text, looked up (query, result)
         self._lean_claimed = False   # lean: the reply said it saved (lean.SAVE_CLAIM) — _save_from_line
         self._lean_forget_ran = False  # lean: a forget (tool or typed) ran this turn — _forget_from_line
         self._tools: dict[str, str] = {}
@@ -1810,6 +1817,7 @@ class AgentBrain:
         forget = forget and self._typed_on()  # a "deleted" claim is judged in lean mode only
         if not mid_job:
             self._memory_saved = False
+            self._typed_recall = None
             self._lean_claimed = False
             self._lean_forget_ran = False
             self._claims = honesty.ClaimGuard(asked_to_remember=asked, asked_to_forget=forget)
@@ -2684,13 +2692,16 @@ class AgentBrain:
         typed_rest = self._typed.finish()
         await self._save_typed()
         await self._forget_typed()
+        await self._recall_typed()
         self._lean_claimed = getattr(self, "_lean_claimed", False) or self._typed.claimed
         self._typed = lean.TypedRemember(forget=True)
         passed = self._pseudo.feed(typed_rest) if typed_rest else ""
-        rest, _ = self._pseudo.finish()
+        rest, fake = self._pseudo.finish()
         rest = passed + rest
         actions = self._pseudo.actions
         self._pseudo = pseudo_calls.PseudoCalls()
+        if fake:
+            logger.info(f"Agent: tool call(s) written as text taken out of the reply (nothing ran) — {_clip(', '.join(c.name or '?' for c in fake), 200)}")
         if actions:
             logger.info(f"Agent: 'Action:' line(s) taken out of the reply (nothing ran) — {_clip(' | '.join(actions), 200)}")
         if rest:
@@ -2756,6 +2767,21 @@ class AgentBrain:
         self._memory_changed(text)
         if ok and text.startswith(lean.FORGET_DONE):
             await self._claims_made_true(frozenset({honesty.FORGOT}))
+
+    async def _recall_typed(self) -> None:
+        """Look up a `recall(...)` / `[recall](…)` the model typed as text. The result is kept for the
+        turn's end (_retry_handed_back): handed back only when the reply said nothing else."""
+        queries, self._typed.recalls = list(self._typed.recalls), []
+        if not queries:
+            return
+        try:
+            ok, text = await asyncio.to_thread(lean.recall_memory, self._config.memory_dir, queries[0])
+        except Exception as error:  # noqa: BLE001 — logged; the reply stands as it is
+            logger.warning(f"Agent: typed recall failed — {type(error).__name__}: {error}")
+            return
+        logger.info(f"Agent: recall typed as text — looked up {queries[0]!r}")
+        if ok and getattr(self, "_typed_recall", None) is None:
+            self._typed_recall = (queries[0], text)
 
     async def _forget_from_line(self) -> bool:
         """Lean: their line plainly asked to forget something and no forget ran in the whole turn
@@ -3495,8 +3521,13 @@ class AgentBrain:
                 return False
             note = REMEMBER_RETRY
             logger.info("Agent: they asked to remember something and nothing was saved — asking the brain once more")
+        elif getattr(self, "_typed_recall", None) and not self._turn_spoken:
+            query, found = self._typed_recall
+            note = TYPED_RECALL_NOTE.format(query=_clip(query, 200), found=found)
+            logger.info("Agent: the reply was only a typed recall — handing the result back once")
         else:
             return False
+        self._typed_recall = None
         self._speak_retried = True
         await self._close_reply()
         # Past the spoken line now: the call must run, not be handed back again.

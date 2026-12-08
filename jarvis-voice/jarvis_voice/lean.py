@@ -1309,39 +1309,56 @@ def forget_memory(memory_dir: str, query: Any, *, strict: bool = False) -> tuple
 # such a line out of what is spoken and runs the save itself (agent.py), so the fact is kept on the
 # first reply instead of after the engine's "nothing was saved" retry.
 
+# Probe 8 Dec (two lines in one session): asked "What is my favourite fruit?", hunter-fast wrote
+# `[recall](query="favourite fruit")` — a markdown link — instead of calling recall (3/4 without
+# the memory note). That shape is taken out too: remember / forget run as above, a recall's query
+# goes to `recalls` (agent.py looks it up and, when nothing else was said, hands the result back).
+_TYPED_LINK = (
+    r"\[\s*`?(?:mcp__lean__)?(?P<lname>{names})`?\s*\]\(\s*(?:(?:fact|query)\s*=\s*)?"
+    r"(?:\"(?P<ld>[^\"\n]{{1,600}})\"|'(?P<ls>[^'\n]{{1,600}})'|“(?P<lc>[^”\n]{{1,600}})”|(?P<lb>[^)\"'“\n]{{1,300}}?))\s*\)[ \t]*\n?"
+)
 _TYPED_ARG = r"\s*\(\s*(?:(?:fact|query)\s*=\s*)?(?:\"(?P<d>[^\"\n]{1,600})\"|'(?P<s>[^'\n]{1,600})'|“(?P<c>[^”\n]{1,600})”)\s*\)`?[ \t]*\n?"
-_TYPED_CALL = re.compile(r"`?\b(?:mcp__lean__)?(?P<name>remember)" + _TYPED_ARG, re.I)
-_TYPED_OPEN = re.compile(r"`?\b(?:mcp__lean__)?remember\s*\([^)\n]{0,700}$", re.I)
+_TYPED_CALL = re.compile(r"`?\b(?:mcp__lean__)?(?P<name>remember)" + _TYPED_ARG + "|" + _TYPED_LINK.format(names="remember"), re.I)
+_TYPED_OPEN = re.compile(
+    r"`?\b(?:mcp__lean__)?remember\s*\([^)\n]{0,700}$|\[\s*`?(?:mcp__lean__)?remember`?\s*\](?:\([^)\n]{0,700})?$", re.I
+)
 # With `forget=True` a typed `forget(query="…")` is taken out too (agent.py runs it as the tool).
 # hunter-fast typed it with a bare note name, `forget(favourite_colour_teal)` (probe 7 Dec, 4/4):
 # that form is taken too, only with no space before "(" and none inside, so a sentence like
 # "I will never forget (that day)" is still spoken.
 _TYPED_CALL_F = re.compile(
-    r"`?\b(?:mcp__lean__)?(?:(?P<name>remember|forget)" + _TYPED_ARG
-    + r"|(?P<bare>forget)\((?P<b>[A-Za-z0-9_.\-]{1,100})\)`?[ \t]*\n?)",
+    r"`?\b(?:mcp__lean__)?(?:(?P<name>remember|forget|recall)" + _TYPED_ARG
+    + r"|(?P<bare>forget)\((?P<b>[A-Za-z0-9_.\-]{1,100})\)`?[ \t]*\n?)|" + _TYPED_LINK.format(names="remember|forget|recall"),
     re.I,
 )
-_TYPED_OPEN_F = re.compile(r"`?\b(?:mcp__lean__)?(?:remember|forget)\s*\([^)\n]{0,700}$", re.I)
-_TYPED_WORD = "remember("
-_TYPED_WORDS_F = ("remember(", "forget(")
+_TYPED_OPEN_F = re.compile(
+    r"`?\b(?:mcp__lean__)?(?:remember|forget|recall)\s*\([^)\n]{0,700}$"
+    r"|\[\s*`?(?:mcp__lean__)?(?:remember|forget|recall)`?\s*\](?:\([^)\n]{0,700})?$",
+    re.I,
+)
+_TYPED_WORD = ("remember(", "[remember](", "[mcp__lean__remember](")
+_TYPED_WORDS_F = _TYPED_WORD + ("forget(", "recall(", "[forget](", "[recall](", "[mcp__lean__forget](", "[mcp__lean__recall](")
 MAX_TYPED_HOLD = 800
 
 
 class TypedRemember:
     """Streaming filter: `feed()` returns text safe to speak now, holding back a possible typed
     `remember(...)` until it is complete; `finish()` returns the rest. `facts` collects each one.
-    With `forget=True` a typed `forget(...)` is taken out as well, its query in `forgets`.
+    With `forget=True` a typed `forget(...)` is taken out as well, its query in `forgets`, and a
+    typed `recall(...)` with its query in `recalls`. The markdown-link shape (`[recall](query="…")`)
+    counts the same; a link `[forget](…)` with spaces and no quotes is taken out but not run.
     `claimed`: the text passed on said a save happened ("Remembered", "Noted" — SAVE_CLAIM)."""
 
     def __init__(self, *, forget: bool = False) -> None:
         self._buf = ""
         self.facts: list[str] = []
         self.forgets: list[str] = []
+        self.recalls: list[str] = []
         self.claimed = False
         self._seen = ""
         self._call = _TYPED_CALL_F if forget else _TYPED_CALL
         self._open = _TYPED_OPEN_F if forget else _TYPED_OPEN
-        self._words = _TYPED_WORDS_F if forget else (_TYPED_WORD,)
+        self._words = _TYPED_WORDS_F if forget else _TYPED_WORD
 
     def _hold_from(self, text: str) -> int:
         """Where a call might be starting at the end of `text` (len(text) when nowhere)."""
@@ -1365,8 +1382,15 @@ class TypedRemember:
                 break
             out.append(self._buf[: match.start()])
             groups = match.groupdict()
-            value = (groups.get("d") or groups.get("s") or groups.get("c") or groups.get("b") or "").strip()
-            (self.forgets if (groups.get("name") or groups.get("bare") or "").lower() == "forget" else self.facts).append(value)
+            loose = (groups.get("lb") or "").strip()
+            value = (groups.get("d") or groups.get("s") or groups.get("c") or groups.get("b")
+                     or groups.get("ld") or groups.get("ls") or groups.get("lc") or loose).strip()
+            name = (groups.get("name") or groups.get("bare") or groups.get("lname") or "").lower()
+            if name == "forget":
+                if not (loose and " " in loose):  # deleting is not undone: an unclear link runs nothing
+                    self.forgets.append(value)
+            else:
+                (self.recalls if name == "recall" else self.facts).append(value)
             self._buf = self._buf[match.end():]
         cut = self._hold_from(self._buf)
         if len(self._buf) - cut > MAX_TYPED_HOLD:
