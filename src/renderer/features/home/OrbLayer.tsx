@@ -1,0 +1,121 @@
+import { useEffect, useRef, useState } from 'react';
+import { Core, frameInterval } from '../../components/Core';
+import type { CoreState } from '../../state/coreState';
+import { MOTION_EVENT, reducedMotion } from '../../services/motion';
+import { BUDGETS, QUALITY_EVENT, currentQuality } from '../../services/quality';
+import type { Orb } from './orbScene';
+
+interface Props {
+  state: CoreState;
+  /** Microphone and bot voice levels, 0-1. */
+  levels?: () => { mic: number; bot: number };
+  /** Tool calls in flight. */
+  agents: number;
+  /** Stored memories (the orb shows up to 40). */
+  memories: number;
+  label: string;
+  /** The live orb, or null while it loads or when this PC cannot draw it. */
+  onOrb?: (orb: Orb | null) => void;
+}
+
+const canWebGl = (): boolean => {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The orb behind the home screen. The 3D scene is loaded on its own (it is the heavy part of the
+ * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
+ */
+export function OrbLayer({ state, levels, agents, memories, label, onOrb }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const orb = useRef<Orb | null>(null);
+  const [flat, setFlat] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const levelsRef = useRef(levels);
+  levelsRef.current = levels;
+  const feed = useRef({ agents, memories });
+  feed.current = { agents, memories };
+  const onOrbRef = useRef(onOrb);
+  onOrbRef.current = onOrb;
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (!canWebGl()) {
+      setFlat(true);
+      return;
+    }
+    let gone = false;
+    const build = async () => {
+      try {
+        const { createOrb } = await import('./orbScene');
+        if (gone) return;
+        orb.current?.dispose();
+        const quality = currentQuality();
+        const made = createOrb(el, {
+          quality,
+          // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
+          level: () => {
+            const lv = levelsRef.current?.();
+            if (!lv) return 0;
+            const s = stateRef.current;
+            return s === 'speaking' ? lv.bot : s === 'listening' || s === 'transcribing' ? lv.mic : 0;
+          },
+          minInterval: () => frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality]),
+          reducedMotion,
+        });
+        made.setState(stateRef.current);
+        made.setAgents(feed.current.agents);
+        made.setMemories(feed.current.memories);
+        orb.current = made;
+        onOrbRef.current?.(made);
+      } catch (err) {
+        console.warn('[orb] the 3D scene could not start; using the flat core', err);
+        orb.current = null;
+        onOrbRef.current?.(null);
+        if (!gone) setFlat(true);
+      }
+    };
+    void build();
+    const rebuild = () => void build();
+    window.addEventListener(QUALITY_EVENT, rebuild);
+    window.addEventListener(MOTION_EVENT, rebuild);
+    return () => {
+      gone = true;
+      window.removeEventListener(QUALITY_EVENT, rebuild);
+      window.removeEventListener(MOTION_EVENT, rebuild);
+      orb.current?.dispose();
+      orb.current = null;
+      onOrbRef.current?.(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    orb.current?.setState(state);
+    // One ring outward when a turn's work is done.
+    if (state === 'completed') orb.current?.emitPulse();
+  }, [state]);
+  useEffect(() => orb.current?.setAgents(agents), [agents]);
+  useEffect(() => orb.current?.setMemories(memories), [memories]);
+
+  // Rings while Jarvis speaks, spaced by the real level of the voice. No sound, no ring.
+  useEffect(() => {
+    if (state !== 'speaking') return;
+    const timer = setInterval(() => {
+      if ((levelsRef.current?.().bot ?? 0) > 0.04) orb.current?.emitPulse();
+    }, 480);
+    return () => clearInterval(timer);
+  }, [state]);
+
+  return (
+    <div className="nx-orb" ref={box} data-flat={flat ? 'true' : undefined} role="img" aria-label={label} data-core-state={state}>
+      {flat && <Core state={state} levels={levels} label={label} />}
+    </div>
+  );
+}

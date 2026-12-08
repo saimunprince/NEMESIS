@@ -23,7 +23,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10_24
  * The Visual Hub, in the middle of the app where the core usually is: the page on screen (drawn as
  * it is written), a box to ask for one, and this session's last few visuals.
  */
-export function VisualHubView({ hub, onClose }: { hub: Hub; onClose: () => void }) {
+export function VisualHubView({ hub, onClose }: { hub: Hub; onClose?: () => void }) {
   const state = useVisualHub(hub);
   const shown = state.items.find((i) => i.id === state.shownId) ?? null;
   const [prompt, setPrompt] = useState('');
@@ -65,9 +65,11 @@ export function VisualHubView({ hub, onClose }: { hub: Hub; onClose: () => void 
               <Icon name="stop" size={13} /> {t('composer.stop')}
             </button>
           )}
-          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onClose} title={t('visual.backToCore')}>
-            <Icon name="close" size={13} /> {t('common.close')}
-          </button>
+          {onClose && (
+            <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onClose} title={t('visual.backToCore')}>
+              <Icon name="close" size={13} /> {t('common.close')}
+            </button>
+          )}
         </div>
       </header>
 

@@ -7,8 +7,8 @@ import { MessageList } from './MessageList';
 const SUGGESTIONS = ['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.suggest4'] as const;
 
 /** The conversation column: header, problem banner, messages (or suggestions), composer. */
-/** `onCommand` gets each typed line first; true = it was an interface command and is done. */
-export function ChatPanel({ jarvis, onCommand }: { jarvis: Jarvis; onCommand?: (text: string) => boolean }) {
+/** `onCommand` gets each typed line first; true = it was an interface command and is done. `dock={false}` leaves the text box out (the home screen has it in its own bar). */
+export function ChatPanel({ jarvis, onCommand, dock = true }: { jarvis: Jarvis; onCommand?: (text: string) => boolean; dock?: boolean }) {
   const { state } = jarvis;
   const empty = state.messages.length === 0;
   return (
@@ -42,24 +42,30 @@ export function ChatPanel({ jarvis, onCommand }: { jarvis: Jarvis; onCommand?: (
           <div className="nx-empty">
             <h3 className="nx-empty-title">{t('chat.emptyTitle')}</h3>
             <p className="nx-empty-body">{t('chat.emptyBody')}</p>
-            <p className="nx-micro nx-suggest-label">{t('chat.suggestLabel')}</p>
-            <div className="nx-suggest">
-              {SUGGESTIONS.map((key) => (
-                <button key={key} type="button" className="nx-chip" onClick={() => jarvis.send(t(key))}>
-                  <Icon name="spark" size={13} />
-                  {t(key)}
-                </button>
-              ))}
-            </div>
+{dock && (
+              <>
+              <p className="nx-micro nx-suggest-label">{t('chat.suggestLabel')}</p>
+              <div className="nx-suggest">
+                {SUGGESTIONS.map((key) => (
+                  <button key={key} type="button" className="nx-chip" onClick={() => jarvis.send(t(key))}>
+                    <Icon name="spark" size={13} />
+                    {t(key)}
+                  </button>
+                ))}
+              </div>
+              </>
+            )}
           </div>
         )}
       </MessageList>
 
-      <div className="nx-dock">
-        <Composer state={state} onSend={(text) => {
-          if (!onCommand?.(text)) jarvis.send(text);
-        }} onStop={jarvis.stop} />
-      </div>
+      {dock && (
+        <div className="nx-dock">
+          <Composer state={state} onSend={(text) => {
+            if (!onCommand?.(text)) jarvis.send(text);
+          }} onStop={jarvis.stop} />
+        </div>
+      )}
       {/* The bot's voice (remote WebRTC track). */}
       <audio ref={jarvis.audioRef} autoPlay hidden />
     </main>

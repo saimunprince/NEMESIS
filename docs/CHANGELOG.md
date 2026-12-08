@@ -17,6 +17,7 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - Voice benchmark: full run on TTS-made audio (61 lines, 4 audio variants, Whisper base and small). Base stays the default. See `docs/VOICE_BENCHMARK.md`.
 
 ### Changed
+- New UI: the home screen is rebuilt to the owner's design. A 3D orb fills the window and follows Jarvis's real state and the live audio; eight readings curve round it ("N/A" where this PC gives none); the state, your last words and the newest reply sit under it; one bar holds the microphone, the text box, send and "Stop all". The conversation, system readouts and work lists are in a drawer on the right. The Visual Hub opens over the orb. Without WebGL the flat core is drawn instead. New build dependency: three.js.
 - Local brain (Ollama): the user's turn comes first; background jobs wait or stop.
 - New UI: the core animation draws at 30 frames a second while nothing is happening and slower when the window is not in front (effect on GPU use not yet confirmed, see `docs/PERFORMANCE_BASELINE.md`).
 - Face Lock screen is fully opaque with one status pill; decorative marks removed from the dial.

@@ -7,7 +7,7 @@ import { CharacterPage } from '../features/character/CharacterPage';
 import { WorldPage } from '../features/world/WorldPage';
 import { NotesPage } from '../features/notes/NotesPage';
 import { TodosPage } from '../features/todos/TodosPage';
-import { VisualHubView, useVisualHub } from '../features/visual/VisualHub';
+import { useVisualHub } from '../features/visual/VisualHub';
 import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
@@ -37,6 +37,11 @@ import { Onboarding } from '../features/onboarding/Onboarding';
 import { needsOnboarding } from '../features/onboarding/logic';
 import { watchBrainHealth } from '../services/brainHealth';
 import type { SectionId } from '../features/settings/SettingsView';
+import { useSystemMetrics } from '../hooks/useSystemMetrics';
+import { SystemAwareness } from '../features/command/SystemAwareness';
+import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness';
+import { ActionTrail } from '../features/command/ActionTrail';
+import { Icon } from '../components/Icon';
 
 const pageStorage = (): Storage | null => {
   try {
@@ -46,13 +51,19 @@ const pageStorage = (): Storage | null => {
   }
 };
 
+/** The drawer's last state ('closed' or a tab) is kept for the next start. */
+const DRAWER_KEY = 'jarvis-next:drawer';
+const DRAWER_TABS = ['chat', 'system', 'work'] as const;
+type DrawerTab = (typeof DRAWER_TABS)[number];
+const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.work' } as const;
+
 /**
- * The app shell, three zones:
- *   left    real data: open to-dos, background work, this session's and earlier chats
- *   top     pages over the shell: World, Notes, To-dos, Memory, Skills, Character (and Settings)
- *   centre  the command centre: the core, this PC's numbers, what the intelligence is doing,
- *           voice controls and the live audio — or the Visual Hub
- *   right   the conversation
+ * The app shell:
+ *   top     brand, pages (World, Notes, To-dos, Memory, Skills, Character), the privacy flags
+ *   home    the orb with this PC's and Jarvis's readings round it, the words of the turn, and
+ *           one bar for speech and typing — or the Visual Hub over the orb
+ *   drawer  on the right, closed until asked for: the conversation, the system readouts, and
+ *           the work lists (to-dos, background work, chats)
  */
 export function App() {
   const deps = useContext(SessionDepsContext);
@@ -67,7 +78,37 @@ export function App() {
   const ipc = deps.ipc ?? sharedIpc();
   const hub = useMemo(() => visualHubFor(ipc), [ipc]);
   const hubState = useVisualHub(hub);
+  // The Visual Hub is drawn over the orb when asked for.
   const [visualOpen, setVisualOpen] = useState(false);
+  const [drawer, setDrawerState] = useState<DrawerTab | null>(() => {
+    const saved = pageStorage()?.getItem(DRAWER_KEY);
+    return (DRAWER_TABS as readonly string[]).includes(saved ?? '') ? (saved as DrawerTab) : null;
+  });
+  const [lastTab, setLastTab] = useState<DrawerTab>(drawer ?? 'chat');
+  const setDrawer = useCallback((next: DrawerTab | null) => {
+    setDrawerState(next);
+    if (next) setLastTab(next);
+    try {
+      pageStorage()?.setItem(DRAWER_KEY, next ?? 'closed');
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  }, []);
+  const system = useSystemMetrics(ipc);
+  // How many memories are stored: read as the app opens and again after the Memory page closes.
+  const [memories, setMemories] = useState<number | null>(null);
+  useEffect(() => {
+    if (page === 'memory') return undefined;
+    let live = true;
+    void Promise.resolve(ipc.invoke('memory:status'))
+      .then((s) => {
+        if (live) setMemories(s && s.ok === true && s.enabled === true ? s.stats.memories : null);
+      })
+      .catch(() => live && setMemories(null));
+    return () => {
+      live = false;
+    };
+  }, [ipc, page]);
   const lock = useFaceLock(ipc);
   const [setup, setSetup] = useState<'first' | 'rerun' | null>(() => (needsOnboarding(pageStorage()) ? 'first' : null));
   const [settingsSection, setSettingsSection] = useState<SectionId>('keys');
@@ -102,7 +143,7 @@ export function App() {
   // A new visual (asked by the brain or on the hub) brings the hub into the middle.
   useEffect(() => {
     if (hubState.requests > 0) setVisualOpen(true);
-  }, [hubState.requests]);
+  }, [hubState.requests, setVisualOpen]);
 
   const refreshPast = useCallback(async () => {
     const res = await loadPastChats(ipc);
@@ -119,7 +160,7 @@ export function App() {
     setPastOpen(null);
     if (next === 'visual') {
       setPage(null);
-      setVisualOpen((open) => !open || page !== null);
+      setVisualOpen(true);
       return;
     }
     setPage(next);
@@ -141,6 +182,10 @@ export function App() {
       setPage(null);
       setVisualOpen(true);
     } else setPage(command.screen);
+  };
+  const typedCommand = (text: string) => {
+    const command = parseUiCommand(text);
+    return command ? sendUiCommand(command) : false;
   };
   const runCommandRef = useRef(runCommand);
   runCommandRef.current = runCommand;
@@ -175,38 +220,72 @@ export function App() {
         onSettings={() => openSettings('keys')}
         onClassic={toClassic}
         switching={ui.switching}
-        page={settingsOpen ? null : page ?? (visualOpen ? 'visual' : null)}
+        page={settingsOpen ? null : page}
         onPage={openPage}
         status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} />}
+        extra={
+          <button type="button" className="nx-icon-btn" aria-label={t('drawer.toggle')} title={t('drawer.toggle')} aria-expanded={drawer !== null} aria-controls="nx-drawer" onClick={() => setDrawer(drawer ? null : lastTab)}>
+            <Icon name="chat" />
+          </button>
+        }
       />
       <div className="nx-body">
-        <aside className="nx-left" aria-label={t('app.sideLabel')}>
-          <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
-          <TasksPanel tasks={dashboard.tasks} ipc={ipc} onTask={dashboard.applyTask} />
-          <Panel id="nx-history-title" title={t('history.panel')}>
-            <HistoryRail
-              chats={jarvis.chats}
-              activeChatId={jarvis.activeChatId}
-              currentMessages={jarvis.state.messages}
-              onOpen={jarvis.openChat}
-              past={earlier}
-              saveError={jarvis.saveError}
-              onOpenPast={(chat) => {
-                setPage(null);
-                setSettingsOpen(false);
-                setPastOpen(chat);
-              }}
-            />
-          </Panel>
-        </aside>
-        {visualOpen ? <VisualHubView hub={hub} onClose={() => setVisualOpen(false)} /> : <Stage jarvis={jarvis} ipc={ipc} core={core} sub={sub} brain={dashboard.brain} tasks={dashboard.tasks} wakeWord={wakeWord} wakeHeard={wakeHeard} />}
-        <ChatPanel
+        <Stage
           jarvis={jarvis}
-          onCommand={(text) => {
-            const command = parseUiCommand(text);
-            return command ? sendUiCommand(command) : false;
-          }}
+          core={core}
+          sub={sub}
+          wakeHeard={wakeHeard}
+          metrics={system.metrics}
+          memories={memories}
+          hub={hub}
+          hubOpen={visualOpen}
+          onHubClose={() => setVisualOpen(false)}
+          onCommand={typedCommand}
+          onDetails={() => setDrawer('chat')}
+          drawerOpen={drawer !== null}
         />
+        {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}
+        <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>
+          <div className="nx-drawer-head">
+            <div className="nx-drawer-tabs" role="tablist" aria-label={t('drawer.label')}>
+              {DRAWER_TABS.map((id) => (
+                <button key={id} type="button" role="tab" id={`nx-drawer-tab-${id}`} className="nx-drawer-tab" aria-selected={drawer === id} aria-controls={`nx-drawer-${id}`} onClick={() => setDrawer(id)}>
+                  {t(TAB_LABEL[id])}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="nx-icon-btn" aria-label={t('drawer.close')} title={t('drawer.close')} onClick={() => setDrawer(null)}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+          <div id="nx-drawer-chat" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-chat" data-active={drawer === 'chat' ? 'true' : undefined}>
+            <ChatPanel jarvis={jarvis} onCommand={typedCommand} dock={false} />
+          </div>
+          <div id="nx-drawer-system" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-system" data-active={drawer === 'system' ? 'true' : undefined}>
+            <SystemAwareness metrics={system.metrics} error={system.error} />
+            <IntelligenceAwareness sub={sub} brain={dashboard.brain} tasks={dashboard.tasks} wakeWord={wakeWord} />
+            <ActionTrail steps={jarvis.state.steps} />
+          </div>
+          <div id="nx-drawer-work" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-work" data-active={drawer === 'work' ? 'true' : undefined}>
+            <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
+            <TasksPanel tasks={dashboard.tasks} ipc={ipc} onTask={dashboard.applyTask} />
+            <Panel id="nx-history-title" title={t('history.panel')}>
+              <HistoryRail
+                chats={jarvis.chats}
+                activeChatId={jarvis.activeChatId}
+                currentMessages={jarvis.state.messages}
+                onOpen={jarvis.openChat}
+                past={earlier}
+                saveError={jarvis.saveError}
+                onOpenPast={(chat) => {
+                  setPage(null);
+                  setSettingsOpen(false);
+                  setPastOpen(chat);
+                }}
+              />
+            </Panel>
+          </div>
+        </aside>
       </div>
       <SettingsView
         ipc={ipc}

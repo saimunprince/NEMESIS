@@ -4,19 +4,20 @@ import { MOTION_EVENT, motionPreference } from '../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality, type CoreBudget, type Quality } from '../services/quality';
 
 /**
- * The AI core: a procedural reactor drawn on one canvas. Every layer shows something real.
+ * The AI core: a sphere of points drawn on one canvas, turning slowly. Every change shows
+ * something real.
  *
  *   offline       grey, almost still
- *   starting      a dashed arc chases round the outside while the engine and the line come up
- *   idle          slow breathing, particles drifting in orbit
- *   listening     the inner rings and particles follow the microphone level
- *   transcribing  the same, with the voice ring riding the live level of the user's speech
- *   thinking      the arc rings spin up and counter-rotate, the tick ring sweeps
- *   memory        lines join neighbouring particles: the neural pattern (a memory tool is running)
- *   vision        a scan line sweeps the disc in electric blue (a tool is reading the screen)
- *   tool          fast, tight rotation with segment markers (a tool is running)
- *   speaking      rings of light ripple outward with the level of Jarvis's own voice
- *   approval      amber, held still: a question is waiting for the user
+ *   starting      a band of light climbs the sphere while the engine and the line come up
+ *   idle          slow turn, slow breathing
+ *   listening     the shell draws in with the microphone level
+ *   transcribing  the same, riding the live level of the user's speech
+ *   thinking      faster turn, a wave travels over the surface
+ *   memory        lines join neighbouring points (a memory tool is running)
+ *   vision        a scan line passes down the sphere (a tool is reading the screen)
+ *   tool          the fastest turn, with the wave (a tool is running)
+ *   speaking      the shell and the heart swell with the level of Jarvis's own voice
+ *   approval      amber, held inside a steady ring: a question is waiting for the user
  *   completed     one green pulse, then back to rest
  *   error         red and slow
  *
@@ -24,7 +25,7 @@ import { BUDGETS, QUALITY_EVENT, currentQuality, type CoreBudget, type Quality }
  * audio they are 0 and nothing pretends otherwise.
  *
  * Cost: `frameInterval` draws only as often as the state needs, the page being hidden stops the
- * loop, and the quality budget (services/quality.ts) bounds particles, glow and links.
+ * loop, and the quality budget (services/quality.ts) bounds points, glow and links.
  * Reduced motion: one still frame per state, no animation loop.
  */
 interface Props {
@@ -91,12 +92,16 @@ export function frameInterval(state: CoreState, focused: boolean, budget: CoreBu
 }
 
 interface Particle {
-  r: number;
-  a: number;
-  speed: number;
+  /** Position in the unit ball (the shell sits near radius 1). */
+  x: number;
+  y: number;
+  z: number;
+  shell: boolean;
   size: number;
   twinkle: number;
 }
+
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 export function makeParticles(n: number): Particle[] {
   // A fixed seed so the core looks the same on every start.
@@ -105,16 +110,23 @@ export function makeParticles(n: number): Particle[] {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
-  return Array.from({ length: n }, () => ({
-    r: 0.28 + rand() * 0.7,
-    a: rand() * Math.PI * 2,
-    speed: (0.04 + rand() * 0.16) * (rand() > 0.5 ? 1 : -1),
-    size: 0.6 + rand() * 1.6,
-    twinkle: rand() * Math.PI * 2,
-  }));
+  return Array.from({ length: n }, (_, i) => {
+    // Directions spread evenly over the sphere; about a quarter of the points fill the inside,
+    // denser towards the middle, so the sphere has a bright heart.
+    const u = 1 - (2 * (i + 0.5)) / n;
+    const ring = Math.sqrt(1 - u * u);
+    const phi = i * GOLDEN;
+    const shell = rand() > 0.26;
+    const rad = shell ? 0.95 + rand() * 0.07 : 0.1 + 0.6 * rand() ** 1.7;
+    return { x: ring * Math.cos(phi) * rad, y: u * rad, z: ring * Math.sin(phi) * rad, shell, size: 0.7 + rand() * 0.9, twinkle: rand() * Math.PI * 2 };
+  });
 }
 
 const rgba = ([r, g, b]: Rgb, a: number) => `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const TILT = 0.32;
+const TILT_COS = Math.cos(TILT);
+const TILT_SIN = Math.sin(TILT);
 
 export function Core({ state, levels, label }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -131,9 +143,7 @@ export function Core({ state, levels, label }: Props) {
     let quality: Quality = currentQuality();
     let budget = BUDGETS[quality];
     let particles = makeParticles(budget.particles);
-    const ripples: { born: number }[] = [];
     const points: { x: number; y: number }[] = [];
-    let lastRipple = 0;
     let pulseBorn = 0;
     let shown: CoreState | '' = '';
     let size = 0;
@@ -146,6 +156,7 @@ export function Core({ state, levels, label }: Props) {
     let dim = 0.9;
     let link = 0;
     let scan = 0;
+    let stir = 0;
     let mic = 0;
     let bot = 0;
     let hue: Rgb = [...CYAN];
@@ -174,19 +185,21 @@ export function Core({ state, levels, label }: Props) {
       spin += (target.spin - spin) * k;
       energy += (target.energy - energy) * k;
       dim += (target.dim - dim) * k;
-      link += ((s === 'memory' ? 1 : s === 'thinking' ? 0.25 : 0) - link) * k;
+      link += ((s === 'memory' ? 1 : 0) - link) * k;
       scan += ((s === 'vision' ? 1 : 0) - scan) * k;
+      stir += ((s === 'thinking' || s === 'tool' ? 1 : s === 'memory' ? 0.4 : 0) - stir) * k;
       hue = hue.map((c, i) => c + (target.hue[i] - c) * k) as Rgb;
       const lv = levelsRef.current?.() ?? { mic: 0, bot: 0 };
       mic += (Math.min(1, lv.mic * 2.2) - mic) * (still ? 1 : Math.min(1, dt * 12));
       bot += (Math.min(1, lv.bot * 2.2) - bot) * (still ? 1 : Math.min(1, dt * 14));
-      angle += dt * spin;
+      angle += dt * spin * 0.35;
       const t = still ? 1.3 : now / 1000;
       const speaking = s === 'speaking';
       const listening = s === 'listening' || s === 'transcribing';
-      // The voice ring rides the real level only. No level, no movement.
+      // The sphere moves with the real level only. No level, no movement.
       const voice = speaking ? bot : listening ? mic : 0;
       const breath = 0.5 + 0.5 * Math.sin(t * 1.4 * target.breathe);
+      const pulse = s === 'completed' && !still ? Math.max(0, 1 - (now - pulseBorn) / 1100) : 0;
 
       const box = el.getBoundingClientRect();
       const cx = box.width / 2;
@@ -194,147 +207,70 @@ export function Core({ state, levels, label }: Props) {
       const R = size * 0.46;
       ctx.clearRect(0, 0, box.width, box.height);
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1;
 
-      // 1. Glow behind everything.
-      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.15);
-      glow.addColorStop(0, rgba(hue, (0.26 + energy * 0.22 + voice * 0.25) * dim));
-      glow.addColorStop(0.35, rgba(hue, (0.08 + energy * 0.07) * dim));
-      glow.addColorStop(1, rgba(hue, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Tick ring: a slow sweep; ticks lengthen with the voice.
-      const ticks = quality === 'lightweight' ? 60 : 120;
-      for (let i = 0; i < ticks; i++) {
-        const a = (i / ticks) * Math.PI * 2 + angle * 0.15;
-        const major = i % (ticks / 12) === 0;
-        const wave = voice * (0.5 + 0.5 * Math.sin(i * 0.7 + t * 8)) * R * 0.08;
-        const r1 = R * 0.94;
-        const r2 = r1 - (major ? R * 0.06 : R * 0.025) - wave;
-        const sweep = 0.5 + 0.5 * Math.cos(a - angle * 1.6);
-        ctx.strokeStyle = rgba(hue, (0.16 + sweep * 0.45 * energy + (major ? 0.15 : 0)) * dim);
-        ctx.lineWidth = major ? 1.6 : 1;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-        ctx.stroke();
-      }
-
-      // 3. Arc rings with gaps, counter-rotating.
-      const rings = [
-        { r: 0.8, w: 2, segs: 3, gap: 0.5, dir: 1, alpha: 0.55 },
-        { r: 0.68, w: 5, segs: 6, gap: 0.35, dir: -1.4, alpha: 0.35 },
-        { r: 0.56, w: 1.5, segs: 2, gap: 0.9, dir: 2.1, alpha: 0.7 },
-      ];
+      // 1. A soft halo, kept low: the points carry the picture.
       if (budget.glow > 0) {
-        ctx.shadowColor = rgba(hue, 0.8);
-        ctx.shadowBlur = budget.glow;
-      }
-      for (const ring of rings) {
-        const rr = R * ring.r * (1 + voice * 0.04 + (listening ? mic * 0.05 : 0));
-        const span = (Math.PI * 2) / ring.segs;
-        ctx.lineWidth = ring.w;
-        ctx.strokeStyle = rgba(hue, ring.alpha * (0.55 + energy * 0.6) * dim);
-        for (let seg = 0; seg < ring.segs; seg++) {
-          const start = seg * span + angle * ring.dir;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rr, start, start + span - ring.gap);
-          ctx.stroke();
-        }
-      }
-      ctx.shadowBlur = 0;
-
-      // Starting: a short dashed arc chasing round the outside.
-      if (s === 'starting') {
-        ctx.setLineDash([4, 6]);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = rgba(hue, 0.8);
+        const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.2);
+        halo.addColorStop(0, rgba(hue, (0.07 + energy * 0.05 + voice * 0.08) * dim));
+        halo.addColorStop(1, rgba(hue, 0));
+        ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(cx, cy, R * 0.88, t * 3, t * 3 + Math.PI * 0.8);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // Approval: a closed, steady ring. Nothing moves on until the user answers.
-      if (s === 'approval') {
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = rgba(AMBER, 0.55 + breath * 0.4);
-        ctx.beginPath();
-        ctx.arc(cx, cy, R * 0.88, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Tool: four markers on the outer ring, turning with the work.
-      if (s === 'tool') {
-        ctx.fillStyle = rgba(SPARK, 0.85);
-        for (let i = 0; i < 4; i++) {
-          const a = angle * 0.9 + (i * Math.PI) / 2;
-          ctx.beginPath();
-          ctx.arc(cx + Math.cos(a) * R * 0.88, cy + Math.sin(a) * R * 0.88, 2.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 4. Ripples while speaking, spaced by the real voice level.
-      if (speaking && !still && bot > 0.04 && now - lastRipple > 420 - bot * 220) {
-        ripples.push({ born: now });
-        lastRipple = now;
-      }
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const age = (now - ripples[i].born) / 1600;
-        if (age >= 1 || !speaking) {
-          ripples.splice(i, 1);
-          continue;
-        }
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = rgba(hue, (1 - age) * 0.5);
-        ctx.beginPath();
-        ctx.arc(cx, cy, R * (0.3 + age * 0.75), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Completed: one pulse outward.
-      if (s === 'completed' && !still) {
-        const age = (now - pulseBorn) / 1100;
-        if (age < 1) {
-          ctx.lineWidth = 3 * (1 - age) + 0.5;
-          ctx.strokeStyle = rgba(GREEN, (1 - age) * 0.8);
-          ctx.beginPath();
-          ctx.arc(cx, cy, R * (0.25 + age * 0.8), 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-
-      // 5. Particles in orbit; listening pulls them in, speaking pushes them out.
-      points.length = 0;
-      for (const pt of particles) {
-        if (!still) pt.a += pt.speed * dt * (0.6 + spin * 0.5);
-        const pull = listening ? -mic * 0.12 : speaking ? voice * 0.08 : 0;
-        const r = R * (pt.r + pull + 0.015 * Math.sin(t * 1.3 + pt.twinkle));
-        const x = cx + Math.cos(pt.a) * r;
-        const y = cy + Math.sin(pt.a) * r;
-        if (link > 0.02) points.push({ x, y });
-        const tw = 0.45 + 0.55 * Math.sin(t * 2 + pt.twinkle);
-        ctx.fillStyle = rgba(SPARK, (0.22 + tw * 0.55) * dim);
-        ctx.beginPath();
-        ctx.arc(x, y, pt.size * (0.8 + energy * 0.4), 0, Math.PI * 2);
+        ctx.arc(cx, cy, R * 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Neural links: lines between particles that are close to each other (bounded by the budget).
+      // 2. The sphere of points: turning, tilted towards the viewer, far side dimmer.
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const scanY = cy - R + ((t * 0.5) % 1) * R * 2;
+      const startY = ((t * 0.7) % 1) * 2 - 1;
+      const shellColour = rgba(mix(SPARK, hue, 0.5), 1);
+      const heartColour = rgba(mix(SPARK, hue, 0.2), 1);
+      const scanColour = rgba(ICE, 1);
+      points.length = 0;
+      let n = 0;
+      for (const p of particles) {
+        n += 1;
+        // Thinking and tools send a wave over the surface; the voice makes the shell swell.
+        const wave = p.shell ? stir * 0.035 * Math.sin(p.y * 7 - t * 3.2 + p.twinkle * 0.3) : 0;
+        const swell = 1 + wave + pulse * 0.08 + (p.shell ? voice * 0.11 * (0.55 + 0.45 * Math.sin(p.twinkle + t * 9)) - (listening ? mic * 0.04 : 0) : voice * 0.25) + breath * 0.012 * target.breathe;
+        const x1 = p.x * cos + p.z * sin;
+        const z1 = -p.x * sin + p.z * cos;
+        const y2 = p.y * TILT_COS - z1 * TILT_SIN;
+        const z2 = p.y * TILT_SIN + z1 * TILT_COS;
+        const depth = (z2 + 1) / 2;
+        const scale = (0.86 + z2 * 0.14) * swell;
+        const px = cx + x1 * R * scale;
+        const py = cy + y2 * R * scale;
+        const tw = still ? 0.8 : 0.72 + 0.28 * Math.sin(t * 1.7 + p.twinkle);
+        let alpha = (p.shell ? 0.14 + depth * 0.7 : 0.3 + depth * 0.5) * tw * dim * (0.7 + energy * 0.45) + pulse * 0.25;
+        let colour = p.shell ? shellColour : heartColour;
+        if (scan > 0.02 && Math.abs(py - scanY) < R * 0.05) {
+          alpha = Math.min(1, alpha + 0.6 * scan);
+          colour = scanColour;
+        }
+        // Starting: a band of light climbs the sphere while the engine and the line come up.
+        if (s === 'starting') alpha *= 0.45 + 0.9 * Math.max(0, 1 - Math.abs(p.y - startY) * 3);
+        if (alpha < 0.02) continue;
+        const d = p.size * (0.7 + depth * 0.8);
+        ctx.globalAlpha = Math.min(1, alpha);
+        ctx.fillStyle = colour;
+        ctx.fillRect(px - d / 2, py - d / 2, d, d);
+        if (link > 0.02 && p.shell && z2 > 0.25 && n % 9 === 0) points.push({ x: px, y: py });
+      }
+      ctx.globalAlpha = 1;
+
+      // Memory: lines join neighbouring points on the near side (bounded by the budget).
       if (link > 0.02) {
-        const reach = R * 0.2;
+        const reach = R * 0.34;
         let drawn = 0;
-        ctx.lineWidth = 0.8;
+        ctx.lineWidth = 0.7;
         for (let i = 0; i < points.length && drawn < budget.links; i++) {
           for (let j = i + 1; j < points.length && drawn < budget.links; j++) {
-            const dx = points[i].x - points[j].x;
-            const dy = points[i].y - points[j].y;
-            const d = Math.hypot(dx, dy);
-            if (d > reach) continue;
-            ctx.strokeStyle = rgba(hue, (1 - d / reach) * 0.5 * link);
+            const dist = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y);
+            if (dist > reach) continue;
+            ctx.strokeStyle = rgba(hue, (1 - dist / reach) * 0.45 * link);
             ctx.beginPath();
             ctx.moveTo(points[i].x, points[i].y);
             ctx.lineTo(points[j].x, points[j].y);
@@ -344,39 +280,25 @@ export function Core({ state, levels, label }: Props) {
         }
       }
 
-      // Vision: a scan line travelling down the disc, clipped to it.
-      if (scan > 0.02) {
-        const y = cy - R * 0.9 + ((t * 0.55) % 1) * R * 1.8;
-        const half = Math.sqrt(Math.max(0, (R * 0.9) ** 2 - (y - cy) ** 2));
-        const band = ctx.createLinearGradient(0, y - R * 0.12, 0, y);
-        band.addColorStop(0, rgba(ELECTRIC, 0));
-        band.addColorStop(1, rgba(ELECTRIC, 0.28 * scan));
-        ctx.fillStyle = band;
-        ctx.fillRect(cx - half, y - R * 0.12, half * 2, R * 0.12);
+      // Approval: a closed, steady ring. Nothing moves on until the user answers.
+      if (s === 'approval') {
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = rgba(ICE, 0.9 * scan);
+        ctx.strokeStyle = rgba(AMBER, 0.45 + breath * 0.35);
         ctx.beginPath();
-        ctx.moveTo(cx - half, y);
-        ctx.lineTo(cx + half, y);
+        ctx.arc(cx, cy, R * 1.08, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // 6. The nucleus: a bright disc that breathes and swells with the voice.
-      const heart = R * (0.17 + breath * 0.025 * target.breathe + voice * 0.06 + (listening ? mic * 0.05 : 0));
-      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, heart * 2.2);
-      core.addColorStop(0, rgba([240, 253, 255], 0.95 * dim));
-      core.addColorStop(0.25, rgba(hue, 0.85 * dim));
-      core.addColorStop(0.55, rgba(hue, 0.25 * dim));
-      core.addColorStop(1, rgba(hue, 0));
-      ctx.fillStyle = core;
+      // 3. The heart: a small bright point that swells with the voice.
+      const heart = R * (0.2 + breath * 0.02 * target.breathe + voice * 0.12 + pulse * 0.06);
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, heart);
+      glow.addColorStop(0, rgba([245, 253, 255], (0.75 + voice * 0.25) * dim));
+      glow.addColorStop(0.3, rgba(mix(SPARK, hue, 0.45), 0.32 * dim));
+      glow.addColorStop(1, rgba(hue, 0));
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, heart * 2.2, 0, Math.PI * 2);
+      ctx.arc(cx, cy, heart, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = rgba(hue, 0.7 * dim);
-      ctx.beginPath();
-      ctx.arc(cx, cy, heart * 1.25, 0, Math.PI * 2);
-      ctx.stroke();
 
       ctx.globalCompositeOperation = 'source-over';
     };

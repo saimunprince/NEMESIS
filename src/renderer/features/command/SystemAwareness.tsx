@@ -1,6 +1,5 @@
 import { t } from '../../i18n';
-import type { IpcClient } from '../../services/ipc';
-import { useSystemMetrics } from '../../hooks/useSystemMetrics';
+import type { SystemMetrics } from '../../types/ipc';
 import { appUsage, batteryGauge, cpuGauge, diskGauge, memoryGauge, type Gauge } from './logic';
 
 function Meter({ label, gauge, title }: { label: string; gauge: Gauge; title?: string }) {
@@ -28,8 +27,7 @@ function Line({ label, value, tone, title }: { label: string; value: string | nu
 }
 
 /** Left wing: what this PC is doing, measured by the main process. Unmeasured values say so. */
-export function SystemAwareness({ ipc }: { ipc: IpcClient }) {
-  const { metrics, error } = useSystemMetrics(ipc);
+export function SystemAwareness({ metrics, error }: { metrics: SystemMetrics | null; error: string }) {
   const online = metrics?.network ? metrics.network.online : null;
   const gpu = metrics?.gpu ?? null;
   return (

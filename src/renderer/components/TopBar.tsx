@@ -31,7 +31,7 @@ const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'status', icon: 'pulse', label: () => t('nav.status') },
 ];
 
-export function TopBar({ onSettings, onClassic, switching, page, onPage, status }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode }) {
+export function TopBar({ onSettings, onClassic, switching, page, onPage, status, extra }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode; extra?: React.ReactNode }) {
   const [logoOk, setLogoOk] = useState(true);
   return (
     <header className="nx-topbar">
@@ -60,6 +60,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status 
         <button type="button" className="nx-icon-btn" onClick={onSettings} aria-label={t('header.settings')} title={t('header.settings')}>
           <Icon name="gear" />
         </button>
+        {extra}
       </div>
     </header>
   );

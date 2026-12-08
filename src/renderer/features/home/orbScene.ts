@@ -1,0 +1,611 @@
+/**
+ * The holographic orb: a three.js scene drawn behind the whole home screen.
+ *
+ * The scene is the owner's design (J.A.R.V.I.S.html), itself refactored from the "Ultron" orb by
+ * Sagar Tamang (MIT licence, see docs/THIRD_PARTY_NOTICES.md). What moves it here is real:
+ *   state      the core state machine (state/coreState.ts) recolours every layer and sets the speed
+ *   level      the live microphone / voice level swells the nucleus; with no audio it is 0
+ *   agents     one satellite per tool call in flight
+ *   memories   one node per stored memory (up to MEMORY_NODES)
+ * The glyphs drifting on the shells are decoration: hex and binary only, no words or readings.
+ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import type { CoreState } from '../../state/coreState';
+import type { Quality } from '../../services/quality';
+
+export const MEMORY_NODES = 40;
+export const AGENT_SLOTS = 6;
+
+interface OrbBudget {
+  dpr: number;
+  bloom: boolean;
+  text: number;
+  debris: number;
+  dust: number;
+  panels: number;
+}
+
+export const ORB_BUDGETS: Record<Quality, OrbBudget> = {
+  cinematic: { dpr: 2, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30 },
+  balanced: { dpr: 1.5, bloom: true, text: 420, debris: 120, dust: 900, panels: 18 },
+  lightweight: { dpr: 1, bloom: false, text: 140, debris: 50, dust: 350, panels: 8 },
+};
+
+/** Five colour tiers per state: bright line, mid line, dim line, faint line, nucleus. */
+export const PALETTES: Record<CoreState, readonly [number, number, number, number, number]> = {
+  offline: [0x7296a8, 0x4a6372, 0x2c3c46, 0x1a252c, 0xa8c4d2],
+  starting: [0x8ceaff, 0x2aa8d8, 0x125a78, 0x0a3346, 0xd5f5ff],
+  idle: [0x00d9ff, 0x0094c8, 0x045a7c, 0x033548, 0x8ceaff],
+  listening: [0x8ceaff, 0x22c4f0, 0x0a6890, 0x053c54, 0xe8fbff],
+  transcribing: [0xb4f2ff, 0x3ad2ff, 0x0d7aa6, 0x064562, 0xffffff],
+  thinking: [0x3aa8ff, 0x0088ff, 0x0a4c9a, 0x062a5a, 0x9fe2ff],
+  speaking: [0x33e4ff, 0x00b8f0, 0x05688c, 0x033a50, 0xc8f6ff],
+  completed: [0x39ffb6, 0x16c98a, 0x0a6e50, 0x053d2c, 0xb8ffe4],
+  memory: [0x5cffd0, 0x00c8c8, 0x06706e, 0x033f40, 0xc8fff0],
+  tool: [0x4fb4ff, 0x0088ff, 0x0a52b0, 0x062c66, 0xd0ecff],
+  vision: [0x7aa8ff, 0x3a6cff, 0x1a3aa8, 0x0c1f60, 0xdce6ff],
+  approval: [0xffb347, 0xd88420, 0x7a4a10, 0x452808, 0xffe0b0],
+  error: [0xff3b5c, 0xc8203e, 0x701426, 0x3e0a15, 0xff9aac],
+};
+
+export const MOTION: Record<CoreState, number> = {
+  offline: 0.25,
+  starting: 1.6,
+  idle: 1,
+  listening: 1.3,
+  transcribing: 1.6,
+  thinking: 3.2,
+  speaking: 1.8,
+  completed: 1.4,
+  error: 0.35,
+  memory: 2.2,
+  tool: 2.8,
+  vision: 2,
+  approval: 0.5,
+};
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  on: number;
+}
+
+export interface Orb {
+  setState(state: CoreState): void;
+  setAgents(count: number): void;
+  setMemories(count: number): void;
+  /** Where the orb sits in the container, in CSS pixels: its centre and the radius of the outer shell. */
+  screenInfo(): { x: number; y: number; r: number };
+  agentPoints(): ScreenPoint[];
+  emitPulse(): void;
+  reset(): void;
+  dispose(): void;
+  fps: { now: number };
+  gpu: string;
+}
+
+export interface OrbOptions {
+  quality: Quality;
+  /** The live audio level for the nucleus, 0-1, read every frame. */
+  level?: () => number;
+  /** The least time between frames, in ms (0 = every display frame). Read every frame. */
+  minInterval?: () => number;
+  reducedMotion?: () => boolean;
+}
+
+const GLYPHS = ['0x00D9FF', '01101001', '0x7F', '10110010', '0xA5E1', '00101101', '0x3C', '11010011', '0xFFEE', '01011010', '0x1B', '10001110', '0xC0DE', '0110', '1001', '0x00'];
+
+export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
+  const q = ORB_BUDGETS[options.quality];
+  const light = options.quality === 'lightweight';
+  const w = Math.max(1, container.clientWidth);
+  const h = Math.max(1, container.clientHeight);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, w / h, 0.1, 500);
+  const HOME = new THREE.Vector3(0, 0.4, 7.9);
+  camera.position.copy(HOME);
+  const renderer = new THREE.WebGLRenderer({ antialias: !light, powerPreference: light ? 'low-power' : 'high-performance' });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.85;
+  container.appendChild(renderer.domElement);
+
+  let composer: EffectComposer | null = null;
+  let bloom: UnrealBloomPass | null = null;
+  if (q.bloom) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 1.5, 0.45, 0.18);
+    composer.addPass(bloom);
+    // A slight colour fringe towards the edges and a cool grade.
+    composer.addPass(
+      new ShaderPass({
+        uniforms: { tDiffuse: { value: null }, uAb: { value: 0.0025 } },
+        vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+        fragmentShader:
+          'uniform sampler2D tDiffuse;uniform float uAb;varying vec2 vUv;void main(){vec2 d=vUv-.5;float o=uAb*length(d);vec4 r=texture2D(tDiffuse,vUv+d*o);vec4 g=texture2D(tDiffuse,vUv);vec4 b=texture2D(tDiffuse,vUv-d*o*.5);vec3 c=vec3(r.r*.9,g.g,b.b*1.08);c=mix(c,c*vec3(.75,1.0,1.12),.25);gl_FragColor=vec4(c,1.0);}',
+      }),
+    );
+  }
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+  controls.enablePan = false;
+  controls.minDistance = 1.2;
+  controls.maxDistance = 30;
+  controls.zoomSpeed = 1.2;
+
+  // Every material belongs to a colour tier, so a state change recolours the whole orb.
+  type Tinted = THREE.Material & { color: THREE.Color; opacity: number };
+  const tiers: Tinted[][] = [[], [], [], [], []];
+  const start = PALETTES.idle;
+  const mat = (tier: number, opacity: number) => {
+    const m = new THREE.LineBasicMaterial({ color: start[tier], transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+    tiers[tier].push(m);
+    return m;
+  };
+  const meshMat = (tier: number, opacity: number) => {
+    const m = new THREE.MeshBasicMaterial({ color: start[tier], transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+    tiers[tier].push(m);
+    return m;
+  };
+  const sph = (r: number, lat: number, lon: number) => new THREE.Vector3(r * Math.cos(lat) * Math.cos(lon), r * Math.sin(lat), r * Math.cos(lat) * Math.sin(lon));
+  const lineOf = (pts: THREE.Vector3[], m: THREE.Material) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m);
+  const latRing = (r: number, lat: number, segs = 120) => Array.from({ length: segs + 1 }, (_, i) => sph(r, lat, (i / segs) * Math.PI * 2));
+  const meridian = (r: number, lon: number, segs = 120) => Array.from({ length: segs + 1 }, (_, i) => sph(r, (i / segs) * Math.PI - Math.PI / 2, lon));
+  // A fixed seed: the orb is the same on every start.
+  let seed = 20240917;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  const root = new THREE.Group();
+  scene.add(root);
+  const R1 = 2.0;
+  const R2 = 2.12;
+  const R3 = 0.9;
+
+  // Layer 1: the outer shell: latitude rings, meridians, four bright bands and an equator.
+  const outer = new THREE.Group();
+  for (let i = -15; i <= 15; i++) {
+    const major = i % 3 === 0;
+    outer.add(lineOf(latRing(R1, ((i / 15) * Math.PI) / 2 * 0.95), mat(major ? 1 : 3, major ? 0.45 : 0.12)));
+  }
+  for (let i = 0; i < 24; i++) {
+    const major = i % 6 === 0;
+    outer.add(lineOf(meridian(R1, (i / 24) * Math.PI * 2), mat(major ? 1 : 3, major ? 0.55 : 0.1)));
+  }
+  const bandN = light ? 6 : 14;
+  for (let k = 0; k < 4; k++) {
+    for (let j = 0; j < bandN; j++) {
+      const t = (j / (bandN - 1)) * 2 - 1;
+      outer.add(lineOf(meridian(R1, (k / 4) * Math.PI * 2 + t * 0.12, 160), mat(Math.abs(t) < 0.3 ? 0 : 1, 0.8 * (1 - Math.abs(t) * 0.7))));
+    }
+  }
+  for (let j = 0; j < bandN + 4; j++) {
+    const t = (j / (bandN + 3)) * 2 - 1;
+    outer.add(lineOf(latRing(R1, t * 0.17, 160), mat(Math.abs(t) < 0.3 ? 0 : 1, 0.75 * (1 - Math.abs(t) * 0.65))));
+  }
+  for (let i = 0; i < 15; i++) {
+    const hex = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.CircleGeometry(0.03 + rnd() * 0.02, 6)), mat(1, 0.5));
+    hex.position.copy(sph(R1 + 0.02, (rnd() - 0.5) * Math.PI, rnd() * Math.PI * 2));
+    hex.lookAt(0, 0, 0);
+    outer.add(hex);
+  }
+  root.add(outer);
+
+  // Layer 2: grid panels on the shell, which flicker.
+  const panels = new THREE.Group();
+  for (let n = 0; n < q.panels; n++) {
+    const g = new THREE.Group();
+    const lat0 = (rnd() - 0.5) * Math.PI * 0.8;
+    const lon0 = rnd() * Math.PI * 2;
+    const sz = 0.15 + rnd() * 0.25;
+    const d = 3 + Math.floor(rnd() * 3);
+    const m = mat(2, 0.28);
+    for (let i = 0; i <= d; i++) {
+      g.add(lineOf(Array.from({ length: d * 4 + 1 }, (_, j) => sph(R1 + 0.01, lat0 - sz / 2 + (i / d) * sz, lon0 - sz / 2 + (j / (d * 4)) * sz)), m));
+      g.add(lineOf(Array.from({ length: d * 4 + 1 }, (_, j) => sph(R1 + 0.01, lat0 - sz / 2 + (j / (d * 4)) * sz, lon0 - sz / 2 + (i / d) * sz)), m));
+    }
+    panels.add(g);
+  }
+  root.add(panels);
+
+  // Layer 3: partial arcs just outside the shell.
+  const shell2 = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const lat = (rnd() - 0.5) * Math.PI * 0.85;
+    const s = rnd() * Math.PI * 2;
+    const len = 0.3 + rnd() * 1.2;
+    shell2.add(lineOf(Array.from({ length: 61 }, (_, j) => sph(R2, lat, s + (j / 60) * len)), mat(1, 0.2 + rnd() * 0.3)));
+  }
+  for (let i = 0; i < 12; i++) {
+    const lon = rnd() * Math.PI * 2;
+    const s = (rnd() - 0.5) * Math.PI * 0.8;
+    const len = 0.3 + rnd() * 0.8;
+    shell2.add(lineOf(Array.from({ length: 41 }, (_, j) => sph(R2, s + (j / 40) * len, lon)), mat(2, 0.15 + rnd() * 0.2)));
+  }
+  root.add(shell2);
+
+  // Layer 4: the inner spiral core.
+  const inner = new THREE.Group();
+  for (let s = 0; s < 8; s++) {
+    const turns = 3 + rnd() * 2;
+    const ph = (s / 8) * Math.PI * 2;
+    inner.add(
+      lineOf(
+        Array.from({ length: 301 }, (_, i) => {
+          const t = i / 300;
+          return sph(R3, t * Math.PI - Math.PI / 2, t * turns * Math.PI * 2 + ph);
+        }),
+        mat(0, 0.3 + rnd() * 0.2),
+      ),
+    );
+  }
+  for (let i = -6; i <= 6; i++) inner.add(lineOf(latRing(R3, ((i / 6) * Math.PI) / 2 * 0.9, 80), mat(2, 0.2)));
+  for (let i = 0; i < 12; i++) inner.add(lineOf(meridian(R3, (i / 12) * Math.PI * 2, 80), mat(2, 0.15)));
+  root.add(inner);
+
+  // Layer 5: the nucleus.
+  const icoMat = mat(4, 0.9);
+  const ico = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(0.25, 1)), icoMat);
+  const coreMat = meshMat(4, 0.15);
+  const glowMat = meshMat(1, 0.04);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), coreMat);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), glowMat);
+  root.add(ico, core, glow);
+
+  // Glyphs: one texture per string, shared; the groups turn, not each sprite.
+  const texMats = GLYPHS.map((text) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 32;
+    const x = c.getContext('2d');
+    if (x) {
+      x.font = "bold 15px 'JetBrains Mono', Consolas, monospace";
+      x.fillStyle = '#fff';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(text, 128, 16);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    const m = new THREE.SpriteMaterial({ map: tex, color: start[0], transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+    tiers[0].push(m);
+    return m;
+  });
+  const textGroup = (n: number, size: () => number, radius: () => number) => {
+    const g = new THREE.Group();
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(texMats[Math.floor(rnd() * texMats.length)]);
+      const sz = size();
+      s.scale.set(sz * 5, sz * 0.7, 1);
+      const phi = Math.acos(2 * rnd() - 1);
+      const th = rnd() * Math.PI * 2;
+      const r = radius();
+      s.position.set(r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th));
+      g.add(s);
+    }
+    return g;
+  };
+  const tOuter = textGroup(Math.round(q.text * 0.7), () => 0.04 + rnd() * 0.04, () => R1 + 0.03 + rnd() * 0.08);
+  const tInner = textGroup(Math.round(q.text * 0.08), () => 0.03 + rnd() * 0.03, () => R3 + 0.02);
+  const tAmb = textGroup(Math.round(q.text * 0.22), () => 0.03, () => R3 + 0.2 + rnd() * (R1 - R3 - 0.3));
+  root.add(tOuter, tInner, tAmb);
+
+  // Debris: instanced, one draw call.
+  const debris = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.018, 0), meshMat(1, 0.75), q.debris);
+  const orbits = Array.from({ length: q.debris }, () => ({
+    r: 1.2 + rnd() * 4,
+    sp: (0.08 + rnd() * 0.6) * (rnd() > 0.5 ? 1 : -1),
+    tx: (rnd() - 0.5) * Math.PI * 0.9,
+    tz: (rnd() - 0.5) * Math.PI * 0.5,
+    ph: rnd() * Math.PI * 2,
+    s: 0.4 + rnd() * 1.4,
+  }));
+  root.add(debris);
+  const dummy = new THREE.Object3D();
+
+  // Dust.
+  const dp = new Float32Array(q.dust * 3);
+  for (let i = 0; i < q.dust; i++) {
+    const rr = 0.5 + Math.pow(rnd(), 0.6) * 7;
+    const th = rnd() * Math.PI * 2;
+    const ph = Math.acos(2 * rnd() - 1);
+    dp[i * 3] = rr * Math.sin(ph) * Math.cos(th);
+    dp[i * 3 + 1] = rr * Math.cos(ph);
+    dp[i * 3 + 2] = rr * Math.sin(ph) * Math.sin(th);
+  }
+  const dotC = document.createElement('canvas');
+  dotC.width = dotC.height = 64;
+  const dx = dotC.getContext('2d');
+  if (dx) {
+    const gr = dx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.25, 'rgba(255,255,255,.5)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    dx.fillStyle = gr;
+    dx.fillRect(0, 0, 64, 64);
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
+  const dustMat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dotC), size: 0.04, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, color: start[0] });
+  tiers[0].push(dustMat);
+  const dust = new THREE.Points(dustGeo, dustMat);
+  root.add(dust);
+
+  // Scan rings travelling up and down the shells.
+  const ring = (r: number, th: number) => {
+    const material = meshMat(0, 0);
+    material.side = THREE.DoubleSide;
+    const m = new THREE.Mesh(new THREE.RingGeometry(r - th, r + th, 120), material);
+    m.rotation.x = Math.PI / 2;
+    root.add(m);
+    return { mesh: m, material };
+  };
+  const scan1 = ring(R1, 0.01);
+  const scan2 = ring(R1 * 0.7, 0.008);
+
+  // Pulse rings: sent outward by the caller on real activity.
+  const pulses = Array.from({ length: 4 }, () => {
+    const material = meshMat(0, 0);
+    material.side = THREE.DoubleSide;
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.98, 1, 96), material);
+    scene.add(mesh);
+    return { mesh, material, age: 1 };
+  });
+  let pulseIdx = 0;
+
+  // Satellites: one per tool call in flight, joined to the nucleus by a beam.
+  const agentGroup = new THREE.Group();
+  root.add(agentGroup);
+  const agents = Array.from({ length: AGENT_SLOTS }, (_, i) => {
+    const satMat = mat(4, 0);
+    const sat = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.09, 0)), satMat);
+    const beamMat = mat(0, 0);
+    const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), beamMat);
+    const haloMat = meshMat(0, 0);
+    haloMat.side = THREE.DoubleSide;
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.145, 32), haloMat);
+    agentGroup.add(sat, beam, halo);
+    return { sat, satMat, beam, beamMat, halo, haloMat, on: 0, target: 0, ph: (i / AGENT_SLOTS) * Math.PI * 2, tilt: ((i % 3) - 1) * 0.5 };
+  });
+
+  // Memory constellation: one node per stored memory on a shell around the orb.
+  const memGroup = new THREE.Group();
+  root.add(memGroup);
+  const memNodes = Array.from({ length: MEMORY_NODES }, (_, i) => {
+    const y = 1 - ((i + 0.5) / MEMORY_NODES) * 2;
+    const rr = Math.sqrt(1 - y * y);
+    const th = i * 2.399963;
+    const material = meshMat(4, 0);
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.035, 0), material);
+    mesh.position.set(Math.cos(th) * rr * 2.5, y * 2.5 * 0.8, Math.sin(th) * rr * 2.5);
+    memGroup.add(mesh);
+    return { mesh, material, on: 0, target: 0 };
+  });
+
+  const tmpV = new THREE.Vector3();
+  const toScreen = (v: THREE.Vector3) => {
+    tmpV.copy(v).project(camera);
+    return { x: ((tmpV.x + 1) / 2) * container.clientWidth, y: ((1 - tmpV.y) / 2) * container.clientHeight };
+  };
+  const wp = new THREE.Vector3();
+
+  const cur = start.map((c) => new THREE.Color(c));
+  const tgt = start.map((c) => new THREE.Color(c));
+  let speed = 1;
+  let targetSpeed = 1;
+  let energy = 0;
+  let flicker = 0;
+  let rafId = 0;
+  let disposed = false;
+  let last = performance.now();
+  let frames = 0;
+  let fpsAt = performance.now();
+  const fps = { now: 0 };
+
+  const frame = (now: number) => {
+    if (disposed) return;
+    rafId = requestAnimationFrame(frame);
+    if (document.hidden) return;
+    const gap = options.minInterval?.() ?? 0;
+    if (gap > 0 && now - last < gap - 2) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = now / 1000;
+    const k = Math.min(1, dt * 2.5);
+    speed += (targetSpeed - speed) * k;
+    // The nucleus follows the real audio level and falls back on its own.
+    energy = Math.max(Math.max(0, energy - dt * 0.8), Math.min(1.4, (options.level?.() ?? 0) * 2.4));
+    for (let i = 0; i < 5; i++) {
+      cur[i].lerp(tgt[i], k);
+      for (const m of tiers[i]) m.color.copy(cur[i]);
+    }
+    const v = options.reducedMotion?.() ? 0 : speed * dt * 60;
+    outer.rotation.y += 0.0015 * v;
+    outer.rotation.x = Math.sin(t * 0.08) * 0.05;
+    panels.rotation.y += 0.0018 * v;
+    shell2.rotation.y -= 0.001 * v;
+    shell2.rotation.z = Math.sin(t * 0.12) * 0.03;
+    inner.rotation.y -= 0.005 * v;
+    inner.rotation.z += 0.002 * v;
+    inner.rotation.x = Math.cos(t * 0.1) * 0.08;
+    ico.rotation.x += 0.008 * v;
+    ico.rotation.y += 0.012 * v;
+    tOuter.rotation.y += 0.0008 * v;
+    tInner.rotation.y -= 0.002 * v;
+    tAmb.rotation.y += 0.001 * v;
+    dust.rotation.y += 0.0002 * v;
+
+    const surge = Math.pow(Math.max(0, Math.sin(t * 0.4)), 5) * 0.6 + energy;
+    core.scale.setScalar(1 + surge + Math.sin(t * 5) * 0.04 * speed);
+    coreMat.opacity = Math.min(0.7, 0.1 + surge * 0.3);
+    glow.scale.setScalar(1 + surge * 0.8);
+    glowMat.opacity = Math.min(0.25, 0.04 + surge * 0.1);
+    ico.scale.setScalar(1 + surge * 0.5);
+    icoMat.opacity = Math.min(1, 0.55 + surge * 0.4);
+
+    for (let i = 0; i < orbits.length; i++) {
+      const o = orbits[i];
+      const a = t * o.sp * (0.6 + speed * 0.4) + o.ph;
+      dummy.position.set(o.r * Math.cos(a) * Math.cos(o.tx), o.r * Math.sin(o.tx) * Math.sin(a * 0.8) + Math.sin(a * 0.3 + o.tz) * 0.2, o.r * Math.sin(a) * Math.cos(o.tz));
+      dummy.rotation.set(t * 0.9 + i, t * 0.6, 0);
+      dummy.scale.setScalar(o.s);
+      dummy.updateMatrix();
+      debris.setMatrixAt(i, dummy.matrix);
+    }
+    debris.instanceMatrix.needsUpdate = true;
+
+    const y1 = Math.sin(t * 0.4 * speed) * R1;
+    const s1 = Math.sqrt(Math.max(0, R1 * R1 - y1 * y1)) / R1;
+    scan1.mesh.position.y = y1;
+    scan1.mesh.scale.set(s1, s1, 1);
+    scan1.material.opacity = 0.22 * s1 * Math.min(1.5, speed);
+    const y2 = Math.sin(t * 0.6 * speed + 2) * R3;
+    const s2 = Math.sqrt(Math.max(0, R3 * R3 - y2 * y2)) / R3;
+    scan2.mesh.position.y = y2;
+    scan2.mesh.scale.set(s2, s2, 1);
+    scan2.material.opacity = 0.16 * s2;
+
+    for (const p of pulses) {
+      if (p.age >= 1) {
+        p.material.opacity = 0;
+        continue;
+      }
+      p.age += dt * 0.6;
+      p.mesh.scale.setScalar(0.4 + p.age * 2.6);
+      p.material.opacity = (1 - p.age) * 0.45;
+      p.mesh.quaternion.copy(camera.quaternion);
+    }
+
+    for (const a of agents) {
+      a.on += (a.target - a.on) * Math.min(1, dt * 4);
+      const ang = t * 0.9 + a.ph;
+      const r = 2.75;
+      a.sat.position.set(Math.cos(ang) * r, Math.sin(ang * 0.7) * 0.6 + a.tilt, Math.sin(ang) * r);
+      a.sat.rotation.x += dt * 2;
+      a.sat.rotation.y += dt * 1.4;
+      a.satMat.opacity = a.on * 0.95;
+      a.sat.scale.setScalar(0.4 + a.on * 0.6);
+      const pos = a.beam.geometry.attributes.position as THREE.BufferAttribute;
+      pos.setXYZ(1, a.sat.position.x, a.sat.position.y, a.sat.position.z);
+      pos.needsUpdate = true;
+      a.beamMat.opacity = a.on * (0.35 + 0.25 * Math.sin(t * 9 + a.ph));
+      a.halo.position.copy(a.sat.position);
+      a.halo.quaternion.copy(camera.quaternion);
+      a.haloMat.opacity = a.on * 0.6;
+      a.halo.scale.setScalar(1 + 0.25 * Math.sin(t * 4 + a.ph));
+    }
+
+    memGroup.rotation.y -= 0.0012 * v;
+    memGroup.rotation.x = Math.sin(t * 0.05) * 0.1;
+    for (const x of memNodes) {
+      x.on += (x.target - x.on) * Math.min(1, dt * 3);
+      x.material.opacity = x.on * 0.45;
+      x.mesh.scale.setScalar(0.6 + x.on * 0.4);
+      x.mesh.rotation.y += dt;
+    }
+
+    flicker += dt;
+    if (flicker > 0.1) {
+      flicker = 0;
+      for (const p of panels.children) if (rnd() > 0.95) p.visible = !p.visible;
+    }
+    if (bloom) bloom.strength = 1.35 + Math.sin(t * 0.8) * 0.2 + Math.min(0.6, energy * 0.4);
+    controls.update();
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+    frames++;
+    if (now - fpsAt >= 1000) {
+      fps.now = Math.round((frames * 1000) / (now - fpsAt));
+      frames = 0;
+      fpsAt = now;
+    }
+  };
+  rafId = requestAnimationFrame(frame);
+
+  // Lift the orb so the state readout and the command bar sit under it, not across it.
+  const frameView = (W: number, H: number) => {
+    camera.aspect = W / H;
+    camera.setViewOffset(W, H, 0, Math.round(H * (W < 720 ? 0.13 : 0.08)), W, H);
+    HOME.z = W < 720 ? 9.2 : 7.9;
+    camera.updateProjectionMatrix();
+  };
+  frameView(w, h);
+  camera.position.copy(HOME);
+  const onResize = () => {
+    const W = Math.max(1, container.clientWidth);
+    const H = Math.max(1, container.clientHeight);
+    frameView(W, H);
+    renderer.setSize(W, H);
+    composer?.setSize(W, H);
+  };
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+  observer?.observe(container);
+
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+
+  return {
+    setState(state) {
+      const palette = PALETTES[state] ?? PALETTES.idle;
+      palette.forEach((c, i) => tgt[i].setHex(c));
+      targetSpeed = MOTION[state] ?? 1;
+    },
+    setAgents(count) {
+      agents.forEach((a, i) => (a.target = i < count ? 1 : 0));
+    },
+    setMemories(count) {
+      memNodes.forEach((x, i) => (x.target = i < count ? 1 : 0));
+    },
+    screenInfo() {
+      const c = toScreen(new THREE.Vector3(0, 0, 0));
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(R1);
+      const e = toScreen(right);
+      return { x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) };
+    },
+    agentPoints() {
+      return agents.map((a) => {
+        a.sat.getWorldPosition(wp);
+        return { ...toScreen(wp), on: a.on };
+      });
+    },
+    emitPulse() {
+      pulses[pulseIdx++ % pulses.length].age = 0;
+    },
+    reset() {
+      camera.position.copy(HOME);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      controls.dispose();
+      scene.traverse((o) => {
+        const item = o as THREE.Mesh;
+        item.geometry?.dispose();
+        const m = item.material;
+        if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
+      });
+      texMats.forEach((m) => {
+        m.map?.dispose();
+        m.dispose();
+      });
+      dustMat.map?.dispose();
+      composer?.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+    fps,
+    gpu,
+  };
+}

@@ -77,7 +77,7 @@ export interface CoreBudget {
 }
 
 export const BUDGETS: Record<Quality, CoreBudget> = {
-  cinematic: { particles: 150, glow: 10, links: 90, calmFps: 30, activeFps: 0 },
-  balanced: { particles: 96, glow: 6, links: 48, calmFps: 30, activeFps: 0 },
-  lightweight: { particles: 36, glow: 0, links: 16, calmFps: 15, activeFps: 30 },
+  cinematic: { particles: 1800, glow: 10, links: 90, calmFps: 30, activeFps: 0 },
+  balanced: { particles: 1100, glow: 6, links: 48, calmFps: 30, activeFps: 0 },
+  lightweight: { particles: 480, glow: 0, links: 16, calmFps: 15, activeFps: 30 },
 };

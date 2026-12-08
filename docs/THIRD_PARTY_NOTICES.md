@@ -380,6 +380,13 @@ Build-only tools that are not shipped: `electron-builder` 26.x (MIT), `@electron
 | React / React DOM | 19.2.5 | MIT | https://react.dev/ |
 
 
+## 2a. Own UI home screen (`src/renderer/features/home`, bundled into `dist/next/`)
+
+| Name | Version | Licence | Where | URL |
+|---|---|---|---|---|
+| three.js | 0.170.0 | MIT, "Copyright © 2010-2024 three.js authors" (`node_modules/three/LICENSE`) | bundled in the `orbScene` chunk, with its addons OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, ShaderPass | https://github.com/mrdoob/three.js |
+| Ultron orb by Sagar Tamang | not known | MIT, as stated in the design file the owner supplied ("Sagar Tamang's Ultron orb (MIT)"). **The original licence text and copyright line are not in this repository and were not read from upstream**; they must be added here before a release. | `orbScene.ts` is a TypeScript port of the orb scene in that design file, changed for this app | not recorded |
+
 ## 3. Voice engine (voice-runtime/venv)
 
 Source: `importlib.metadata` run with that environment's own interpreter (License-Expression, then License, then classifiers).

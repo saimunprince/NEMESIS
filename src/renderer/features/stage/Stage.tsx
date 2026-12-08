@@ -1,17 +1,18 @@
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
-import { Core } from '../../components/Core';
 import type { ChatState } from '../../state/chatMachine';
 import type { CoreState, Subsystems } from '../../state/coreState';
 import type { Jarvis } from '../../hooks/useJarvis';
-import type { Brain, Loadable } from '../../hooks/useDashboard';
-import type { IpcClient } from '../../services/ipc';
-import type { TaskSummary } from '../../types/ipc';
-import { SystemAwareness } from '../command/SystemAwareness';
-import { IntelligenceAwareness } from '../command/IntelligenceAwareness';
+import { useMemo, useState } from 'react';
 import { Waveform } from '../command/Waveform';
-import { ActionTrail } from '../command/ActionTrail';
-import { isControlStep } from '../../state/turnSteps';
+import { OrbLayer } from '../home/OrbLayer';
+import { Hud } from '../home/Hud';
+import { hudGauges } from '../home/gauges';
+import type { Orb } from '../home/orbScene';
+import { Composer } from '../chat/Composer';
+import type { SystemMetrics } from '../../types/ipc';
+import { VisualHubView } from '../visual/VisualHub';
+import type { VisualHub } from '../../services/visual/hub';
 
 /** What the core is doing, in one line under its state: the running tool, the brain's thought, or a hint. */
 export function activityLine(state: ChatState, core: CoreState, sub: Subsystems, wakeHeard: boolean): string {
@@ -33,110 +34,181 @@ export function activityLine(state: ChatState, core: CoreState, sub: Subsystems,
   return '';
 }
 
+const SUGGESTIONS = ['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.suggest4'] as const;
+/** The newest part of a long reply: the readout shows three lines, and the end is what is being said. */
+const SAY_CHARS = 280;
+
 interface Props {
   jarvis: Jarvis;
-  ipc: IpcClient;
   core: CoreState;
   sub: Subsystems;
-  brain: Loadable<Brain>;
-  tasks: Loadable<TaskSummary[]>;
-  wakeWord: boolean | null;
   wakeHeard: boolean;
+  /** This PC's numbers (system:metrics), or null before the first answer. */
+  metrics: SystemMetrics | null;
+  /** Stored memories, or null when memory is off or not read yet. */
+  memories: number | null;
+  hub: VisualHub;
+  /** The Visual Hub is shown over the orb. */
+  hubOpen: boolean;
+  onHubClose: () => void;
+  /** Gets each typed line first; true = it was an interface command and is done. */
+  onCommand?: (text: string) => boolean;
+  /** Opens the conversation (where a problem is explained in full). */
+  onDetails: () => void;
+  /** The drawer is open: the home keeps clear of it. */
+  drawerOpen: boolean;
+}
+
+/** The words of the running or last turn: what the user said, and the newest reply. */
+export function turnWords(state: ChatState): { you: string; say: string } {
+  let at = -1;
+  state.messages.forEach((m, i) => {
+    if (m.role === 'user') at = i;
+  });
+  const you = state.hearing || (at >= 0 ? state.messages[at].text : '');
+  let say = '';
+  for (let i = state.messages.length - 1; i > at; i -= 1) {
+    const m = state.messages[i];
+    if (m.role === 'assistant' && m.text) {
+      say = m.text;
+      break;
+    }
+  }
+  return { you, say: say.length > SAY_CHARS ? `…${say.slice(-SAY_CHARS)}` : say };
 }
 
 /**
- * The command centre: the core in the middle, this PC on the left wing, the intelligence on the
- * right wing, and the command layer (voice controls, stop, the live audio) underneath.
+ * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
+ * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
-export function Stage({ jarvis, ipc, core, sub, brain, tasks, wakeWord, wakeHeard }: Props) {
+export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen }: Props) {
   const { state } = jarvis;
+  const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
   const lineOpen = state.connection === 'online' || state.connection === 'connecting' || state.connection === 'starting';
   const voiceLabel = state.voice === 'starting' ? t('voice.starting') : voiceOn ? t('voice.stop') : t('voice.start');
   const activity = activityLine(state, core, sub, wakeHeard);
   const busy = state.turn !== 'idle' || state.botSpeaking;
   const audioLive = voiceOn || state.botSpeaking;
-  // While a turn works the screen or the browser, the right wing shows its steps instead.
-  const controlling = state.turn !== 'idle' && state.steps.some((step) => isControlStep(step.tool));
+  const { you, say } = turnWords(state);
+  const turns = useMemo(() => state.messages.filter((m) => m.role === 'user').length, [state.messages]);
+  const gauges = useMemo(
+    () =>
+      hudGauges(
+        { metrics, memories, toolsLive: sub.tools.length, toolsReady: 0, turns },
+        (key) => t(`hud.${key}` as MessageKey),
+        { live: (n) => t('hud.toolsLive', { n }), ready: () => t('hud.toolsIdle'), turns: (n) => t('hud.turns', { n }), free: (v) => t('hud.free', { v }) },
+      ),
+    [metrics, memories, sub.tools.length, turns],
+  );
+  const eye = voiceOn ? t('hud.eyeMic') : state.turn !== 'idle' ? t('hud.eyeOpen') : t('hud.eyeStandby');
+  const send = (text: string) => {
+    if (!onCommand?.(text)) jarvis.send(text);
+  };
 
   return (
-    <section className="nx-stage" aria-labelledby="nx-stage-state" data-core={core}>
-      <div className="nx-stage-deck">
-        <SystemAwareness ipc={ipc} />
-        <div className="nx-stage-core">
-          <Core state={core} levels={jarvis.levels} label={t(`core.${core}` as MessageKey)} />
+    <section className="nx-home" aria-labelledby="nx-stage-state" data-core={core} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
+      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} />
+      <div className="nx-fx nx-fx-tint" aria-hidden="true" />
+      <div className="nx-fx nx-fx-vig" aria-hidden="true" />
+      {!hubOpen && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
+      {hubOpen && (
+        <div className="nx-home-hub">
+          <VisualHubView hub={hub} onClose={onHubClose} />
         </div>
-        {controlling ? <ActionTrail steps={state.steps} /> : <IntelligenceAwareness sub={sub} brain={brain} tasks={tasks} wakeWord={wakeWord} />}
-      </div>
+      )}
 
-      <div className="nx-stage-caption">
+      <div className="nx-readout">
+        <p className="nx-eye">{eye}</p>
         <h2 id="nx-stage-state" className="nx-stage-state" aria-live="polite">
           {t(`core.${core}` as MessageKey)}
         </h2>
-        <p className="nx-stage-activity">{activity || ' '}</p>
+        <div className="nx-pbar" aria-hidden="true">
+          <i />
+        </div>
+        <p className="nx-you">{you}</p>
+        <p className="nx-say">{say}</p>
+        <p className="nx-stage-activity">
+          {activity || ' '}
+          {core === 'error' && (
+            <button type="button" className="nx-link-btn" onClick={onDetails}>
+              {t('stage.details')}
+            </button>
+          )}
+        </p>
+        {state.messages.length === 0 && !hubOpen && (
+          <div className="nx-sugg">
+            {SUGGESTIONS.map((key) => (
+              <button key={key} type="button" onClick={() => jarvis.send(t(key))}>
+                {t(key)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="nx-command-layer">
-        <Waveform levels={jarvis.levels} active={audioLive} label={audioLive ? t('stage.waveLabel') : t('stage.waveOff')} />
-        {state.hearing && (
-          <p className="nx-transcript" aria-label={t('stage.hearing')}>
-            {state.hearing}
-          </p>
-        )}
-        <div className="nx-stage-actions">
+      <Waveform levels={jarvis.levels} active={audioLive} label={audioLive ? t('stage.waveLabel') : t('stage.waveOff')} />
+      <div className="nx-omni">
+        <button
+          type="button"
+          className="nx-rb nx-rb-mic"
+          data-on={voiceOn ? 'true' : undefined}
+          aria-pressed={voiceOn}
+          aria-label={voiceLabel}
+          title={voiceLabel}
+          disabled={state.voice === 'starting'}
+          onClick={() => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice())}
+        >
+          <Icon name={voiceOn ? 'mic' : 'micOff'} size={19} />
+        </button>
+        {voiceOn && state.listenMode === 'ptt' && (
           <button
             type="button"
-            className="nx-voice-main"
-            data-on={voiceOn ? 'true' : undefined}
-            aria-pressed={voiceOn}
-            aria-label={voiceLabel}
-            disabled={state.voice === 'starting'}
-            onClick={() => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice())}
-          >
-            <Icon name={voiceOn ? 'mic' : 'micOff'} size={20} />
-            <span>{voiceLabel}</span>
-          </button>
-          {voiceOn && state.listenMode === 'ptt' && (
-            <button
-              type="button"
-              className="nx-talk-btn"
-              data-holding={state.holding ? 'true' : undefined}
-              aria-pressed={state.holding}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
+            className="nx-talk-btn"
+            data-holding={state.holding ? 'true' : undefined}
+            aria-pressed={state.holding}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              jarvis.talk(true);
+            }}
+            onPointerUp={() => jarvis.talk(false)}
+            onPointerCancel={() => state.holding && jarvis.talk(false)}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !state.holding) {
+                e.preventDefault();
                 jarvis.talk(true);
-              }}
-              onPointerUp={() => jarvis.talk(false)}
-              onPointerCancel={() => state.holding && jarvis.talk(false)}
-              onKeyDown={(e) => {
-                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !state.holding) {
-                  e.preventDefault();
-                  jarvis.talk(true);
-                }
-              }}
-              onKeyUp={(e) => {
-                if (e.key === ' ' || e.key === 'Enter') {
-                  e.preventDefault();
-                  jarvis.talk(false);
-                }
-              }}
-            >
-              {state.holding ? t('voice.holding') : t('voice.hold')}
-            </button>
-          )}
-          {busy && (
-            <button type="button" className="nx-btn nx-stop-btn" onClick={jarvis.stop} title={t('stage.stopHint')}>
-              <span className="nx-stop-mark" aria-hidden="true" />
-              <span>{t('stage.stop')}</span>
-            </button>
-          )}
-          {lineOpen && (
-            <button type="button" className="nx-btn nx-btn-ghost" onClick={jarvis.hangup} title={t('voice.hangupHint')}>
-              <Icon name="hangup" size={16} />
-              <span>{t('voice.hangup')}</span>
-            </button>
-          )}
-        </div>
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                jarvis.talk(false);
+              }
+            }}
+          >
+            {state.holding ? t('voice.holding') : t('voice.hold')}
+          </button>
+        )}
+        <Composer state={state} onSend={send} onStop={jarvis.stop} />
+        {lineOpen && (
+          <button type="button" className="nx-rb" onClick={jarvis.hangup} aria-label={t('voice.hangup')} title={t('voice.hangupHint')}>
+            <Icon name="hangup" size={18} />
+          </button>
+        )}
+        {(busy || voiceOn) && (
+          <button
+            type="button"
+            className="nx-rb nx-rb-stop"
+            aria-label={t('stage.stop')}
+            title={t('stage.stopHint')}
+            onClick={() => {
+              jarvis.stop();
+              if (voiceOn) jarvis.stopVoice();
+            }}
+          >
+            <span className="nx-stop-mark" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </section>
   );
