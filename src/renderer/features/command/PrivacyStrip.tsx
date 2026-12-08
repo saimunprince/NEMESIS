@@ -15,11 +15,15 @@ function Flag({ on, label, title, tone }: { on: boolean; label: string; title: s
  * Always on screen: is the microphone in the call, is a tool reading the screen, and where the
  * model runs. Each flag is a real state; none of them is hidden for looks.
  */
-export function PrivacyStrip({ sub, place, onMute }: { sub: Subsystems; place: 'local' | 'cloud' | null; onMute: () => void }) {
+export function PrivacyStrip({ sub, place, onMute, clap = 'off' }: { sub: Subsystems; place: 'local' | 'cloud' | null; onMute: () => void; clap?: 'off' | 'listening' | 'error' }) {
   const micOn = sub.mic !== 'off';
   return (
     <div className="nx-privacy" role="status" aria-label={t('privacy.label')}>
-      <Flag on={micOn} tone="live" label={micOn ? t('privacy.micOn') : t('privacy.micOff')} title={micOn ? t('privacy.micOnHint') : t('privacy.micOffHint')} />
+      {!micOn && clap === 'listening' ? (
+        <Flag on tone="warn" label={t('privacy.micClap')} title={t('privacy.micClapHint')} />
+      ) : (
+        <Flag on={micOn} tone="live" label={micOn ? t('privacy.micOn') : t('privacy.micOff')} title={micOn ? t('privacy.micOnHint') : t('privacy.micOffHint')} />
+      )}
       <Flag on={sub.vision} tone="warn" label={sub.vision ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}

@@ -1,3 +1,4 @@
+import { useDoubleClap } from '../hooks/useDoubleClap';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { TopBar, type PageId } from '../components/TopBar';
@@ -233,6 +234,9 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const voiceOn = jarvis.state.voice === 'on';
+  const clap = useDoubleClap(jarvis.state.voice === 'off', () => {
+    if (jarvis.state.voice === 'off') jarvis.startVoice();
+  });
   const commands: LauncherCommand[] = launcher
     ? [
         { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
@@ -293,7 +297,7 @@ export function App() {
         switching={ui.switching}
         page={settingsOpen ? null : page}
         onPage={openPage}
-        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} />}
+        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} />}
         extra={
           <>
           <button type="button" className="nx-icon-btn" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>

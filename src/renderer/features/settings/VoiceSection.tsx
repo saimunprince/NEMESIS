@@ -6,6 +6,7 @@ import { errorText, savedNote } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { AudioGroup } from './AudioGroup';
+import { clapEnabled, setClapEnabled } from '../../services/clap';
 import { RemindersGroup } from './RemindersGroup';
 
 interface Props {
@@ -58,6 +59,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
   const config = voice.config;
 
+  const [clap, setClap] = useState(clapEnabled);
   const wakeSave = useSaveState();
   const [wake, setWake] = useState<boolean | null>(null);
   useEffect(() => {
@@ -139,6 +141,8 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       <Group title={t('wake.group')}>
         {wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
         <SaveStatus state={wakeSave.state} />
+        <hr className="nx-set-divider" />
+        <Toggle label={t('clap.label')} checked={clap} onChange={(on) => { setClapEnabled(on); setClap(on); }} hint={t('clap.hint')} />
         {config && (
           <>
             <hr className="nx-set-divider" />

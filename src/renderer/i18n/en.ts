@@ -1049,6 +1049,10 @@ export const en = {
   'attach.list': "Attached files",
   'attach.remove': "Remove {name}",
   'attach.failed': "The file could not be attached.",
+  'clap.label': "Double clap",
+  'clap.hint': "Clap twice to start a voice conversation. While this is on and no conversation is running, the microphone listens for claps on this PC only: nothing is recorded or sent.",
+  'privacy.micClap': "Mic: claps only",
+  'privacy.micClapHint': "The microphone is open to hear a double clap. Nothing is recorded or sent. Switch it off in Settings > Voice.",
 } as const;
 
 export type MessageKey = keyof typeof en;
