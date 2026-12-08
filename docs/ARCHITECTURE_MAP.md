@@ -178,19 +178,21 @@ Fuses and ASAR integrity cover `app.asar` only. The Python sources and venvs in 
 
 ## 9. Tests
 
-| Suite | Command | Last recorded result (4 Dec 2026, `docs/TESTING_STRATEGY.md`) |
-|---|---|---|
-| Node | `pnpm test` (`node --test tests/node/`, 65 test files) | 643 pass, 2 skipped |
-| Python engine | `pnpm test:py` | 713 pass, 11 skipped |
-| Computer sidecar | `pnpm test:computer` | 118 pass |
-| New UI | `pnpm ui:test` | 233 pass |
-| IPC contract | `pnpm ipc:check` | 294 / 294 |
-| Smoke | `pnpm smoke` (`AXE_SMOKE=1`, `AXE_PROFILE=jarvis-smoke`, `AXE_SMOKE_STEPS`, `AXE_SMOKE_TASK`, `AXE_SMOKE_VOICE`) | manual |
+Results of the last run (counts, date, commit) are kept in one place only: `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state". What each suite covers: `docs/TESTING_STRATEGY.md`.
+
+| Suite | Command |
+|---|---|
+| Node | `pnpm test` (`node --test tests/node/`) |
+| Python engine | `pnpm test:py` |
+| Computer sidecar | `pnpm test:computer` |
+| New UI | `pnpm ui:test` |
+| IPC contract | `pnpm ipc:check` |
+| Smoke (manual) | `pnpm smoke` (`AXE_SMOKE=1`, `AXE_PROFILE=jarvis-smoke`, `AXE_SMOKE_STEPS`, `AXE_SMOKE_TASK`, `AXE_SMOKE_VOICE`) |
 
 ## 10. Known structural issues
 
-1. **Dead modules** (no `require` anywhere): `services/staged-updater.js` (1783 lines), `macos-updater.js`, `server-clock.js`, `character-report.js`, `account-profile.js`, `onboarding-answers.js`, `found-us-answer.js`, `macos-permissions.js`. The two updater files still contain `ipcMain.handle('check-for-updates' | 'install-update')` registrations that would collide with `main.js` if ever loaded. `telemetry.js` is reachable only as a default that `main.js` always overrides.
-2. **Very large files**: `jarvis_voice/agent.py` 2611 lines, `voice-beta-manager.js` 2594, `preload.js` 2110 (mostly app-drawn UI), `config.py` 1665, `main.js` 1475.
+1. **One near-dead module**: `services/telemetry.js` is reachable only as the default `recordRun` in `voice-beta-manager.js`, which `main.js` always overrides. (Eight modules with no `require` anywhere were deleted on 8 December 2026: `staged-updater.js`, `macos-updater.js`, `server-clock.js`, `character-report.js`, `account-profile.js`, `onboarding-answers.js`, `found-us-answer.js`, `macos-permissions.js`. `check-for-updates` and `install-update` are answered only by the `no_feed` stubs in `main.js`; nothing sends `update-status` any more.)
+2. **Very large files** (line counts on 8 Dec 2026): `jarvis_voice/agent.py` 3606 lines, `voice-beta-manager.js` 2712, `preload.js` 2215 (mostly app-drawn UI), `config.py` 1676, `main.js` 1588.
 3. **Two screen-control stacks**: the engine brain's own hands (`screen.py`, MCP server `computer`) and the Agent S3 sidecar (`jarvis-computer`, IPC `computer:*`). A third, lower-level one (`desktop-*`, `keyboard-*` IPC through robotjs) serves Classic lane tools. Their safety rules differ (see SYSTEM_BOUNDARIES.md).
 4. **Three command / path policies that must stay in step**: `jarvis_voice/safety.py` (engine), `electron/services/command-policy.js` (a port of it for `system-exec-command`), `electron/services/fs-policy.js` (IPC file access).
 5. **Reminders live in `~/.claude/scheduled_tasks.json`**, the same file the user's own Claude Code would use, because the brain's working folder is the user's home.
@@ -210,7 +212,7 @@ Where a document and the code disagree, the code is described above. The stale s
 | 5 | `SECURITY_REVIEW_ENGINE.md` "Fixed" E-06: "The taint gate (fix 3) is still open" | `taint.py` exists and is wired in `agent.py` `_review` — but only when "Ask before irreversible actions" is ON, which is OFF by default. The status doc (round 5) has this right. |
 | 6 | `SECURITY_REVIEW_ENGINE.md` E-21 fixed "for soul"; residual `world.py` | Still true: `world.py` `_memory_dir` accepts any existing absolute folder from the request body (main pins it, the engine does not). |
 | 7 | `SECURITY_REVIEW_ELECTRON.md` E-26 (dotenv + env-key fallback in packaged builds) is not listed as fixed | Still open: `main.js` loads `.env` from the working folder in every build, and `readKeyValue()` falls back to `process.env.GEMINI_API_KEY` etc. when no key file was ever saved (`system-handlers.js` blocks this fallback when packaged; `main.js` does not). |
-| 8 | `TESTING_STRATEGY.md`: counts 314 / 389 / 52 / 288; smoke profile `axe-smoke`; computer tests run by a long command | Status doc round 7 has 466 / 543 / 91 / 289; `package.json` now has `test:computer` and `test:all`. |
+| 8 | `TESTING_STRATEGY.md`: counts 314 / 389 / 52 / 288; smoke profile `axe-smoke`; computer tests run by a long command | Status doc round 7 has 466 / 543 / 91 / 289; `package.json` now has `test:computer` and `test:all`. Since 8 Dec 2026 the counts live only in the status doc's "Current state" section. |
 | 9 | Old `ARCHITECTURE_MAP.md` §1.6: the wake word always runs on `wake-runtime/venv` and `setup-runtimes.js` describes it as "SpeechRecognition + PyAudio" | It runs on the **voice** runtime's Python when the offline keyword model is installed (with the wake runtime's site-packages appended for PyAudio), and on the wake runtime only in online mode (`main.js` `wakePython`). |
 | 10 | `SECURITY_REVIEW_ELECTRON.md` "Already done well": "`voice-beta:get-config` returns only key hints … engine … per-launch 32-byte token" | True, but `voice-beta:start` returns that engine token to the renderer (it needs it for WebRTC and `/beta/tool-result`). The page therefore holds a credential for every engine route. Not mentioned in either review. |
 | 11 | Status doc rounds 3 and 7: screen control through the Agent S3 sidecar (E1, "accessibility tree first") is TESTED / VERIFIED on Notepad | The sidecar code and its tests exist, but `main.js` never calls `ComputerManager.setByokProvider()`. The page (own-keys mode) sends `computer:configure {mode:"byok"}`, which then fails with "custom API is only available on a Lifetime licence", so by code reading the sidecar cannot be started from the packaged UI. Needs a live check. The engine brain's own screen tools (`screen.py`) are a separate path and are not affected. |

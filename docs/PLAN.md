@@ -1,5 +1,7 @@
 # Jarvis — build status
 
+> Historical, kept for reference. This is the build status of 1 December 2026. The "Test harness" table is still in use. Electron is now 45.6.0, the phone remote exists, and the current state is in `docs/MASTER_IMPLEMENTATION_STATUS.md`.
+
 ## Done
 
 | Area | State |

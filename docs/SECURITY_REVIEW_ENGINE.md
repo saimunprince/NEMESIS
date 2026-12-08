@@ -1,5 +1,7 @@
 # Security review: Jarvis voice engine (Python)
 
+> Historical, kept for reference. This is the review of 2 December 2026 with the fix notes added after it; the findings describe the code of that day. Current risks: `docs/THREAT_MODEL.md`.
+
 Date: 2 Dec 2026. Branch `bangla-english-and-fixes`. Read-only review.
 
 Scope: `jarvis-voice/server.py`, `jarvis_voice/{safety,agent,approval,undo,research,safe_fetch,gemini_relay,soul,world,screen,schedules}.py`, `jarvis_voice/tasks/*`, `jarvis-computer/{runner,esc_guard}.py`, `wake_word_bg.py`.

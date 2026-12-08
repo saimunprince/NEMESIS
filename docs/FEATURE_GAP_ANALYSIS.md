@@ -1,5 +1,7 @@
 # Feature Gap Analysis
 
+> Historical, kept for reference. This is the inventory of 2 December 2026; many gaps listed here have been closed since. Current state: `docs/MASTER_IMPLEMENTATION_STATUS.md`.
+
 Sources: `docs/EXTERNAL_REPOSITORY_AUDIT.md` (reference repositories) and an inventory of this codebase (2 December 2026). Repository abbreviations: **LVII** = Mark-LVII, **XXXIX** = Mark-XXXIX-OR, **X.1** = Mark-X.1, **AAC** = AI-Assistant-for-Computer.
 
 Priority: **P1** = high value, fits now · **P2** = valuable, after P1 · **P3** = later / optional · **—** = not adopting. Difficulty: S / M / L.

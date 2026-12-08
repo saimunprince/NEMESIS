@@ -1,5 +1,7 @@
 # Security review: Electron side of Jarvis
 
+> Historical, kept for reference. This is the review of 2 December 2026 with the fix notes added after it; the findings describe the code of that day. Current risks: `docs/THREAT_MODEL.md`.
+
 Date: 2026-12-02. Branch: `bangla-english-and-fixes`. Method: read the code, plus small `node -e` checks on pure functions. The app was not launched and nothing was exploited.
 
 Scope: `electron/main.js`, `electron/preload.js`, `electron/main/ipc/*.js`, `electron/services/*.js` (with `file-memory/`, `skills/`).
@@ -40,7 +42,7 @@ Every page that loads `electron/preload.js` gets `window.electronAPI.invoke()`. 
 | E-26 | Low | main.js:25, 192-197 | `dotenv` loads `.env` from the cwd in packaged builds, and `readKeyValue` falls back to `process.env` keys when packaged (`system-handlers` correctly blocks this) |
 | E-27 | Low | local-data.js:73-77, 152-153 | `like`/`ilike` patterns become `.*` regexes (polynomial backtracking), and `Object.assign(row, body)` allows a `__proto__` key (needs the per-launch key) |
 | E-28 | Low | package.json (no fuses) | No Electron fuses: `RunAsNode`, `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments` are on and there is no ASAR integrity, so the signed binary can be used as a Node launcher |
-| E-29 | Info | staged-updater.js:185, 491-861 | The updater is not wired up (main.js stubs return `no_feed`), which is good. When it is wired, the manifest has SHA-256 per file but no signature: sign the manifest |
+| E-29 | Info | (staged-updater.js, deleted 8 Dec 2026) | The updater is not wired up (main.js stubs return `no_feed`), which is good, and the unused updater module has since been deleted. Its manifest had SHA-256 per file but no signature: any updater written later must sign the manifest |
 | E-30 | Info | billing.js:113-131 | Licence enforcement is client-side, and offline (`owned === undefined`) grants access. It can be bypassed by blocking Supabase |
 | E-31 | Info | system-handlers.js:546-556 | `clipboard-read` returns the clipboard (text, HTML, image) to the renderer at any time |
 

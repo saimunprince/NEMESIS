@@ -173,7 +173,7 @@ So the list above is read in proportion:
 | If this changes… | …re-open |
 |---|---|
 | The approval default, or the taint gate becomes unconditional | Risks 1–4 |
-| An auto-update feed is wired (`staged-updater.js`) | New boundary: update manifest must be signed |
+| An auto-update feed is wired | New boundary: update manifest must be signed |
 | A hosted "Jarvis Cloud" gateway returns (`cloud.py`, `computer-manager.js` cloud route) | New provider trust, new credentials in the page |
 | The renderer bundle is replaced or its source appears | B1 can finally be reviewed; revisit `'unsafe-inline'` |
 | `setByokProvider` gets wired for the computer sidecar | B8 row 2 becomes High in practice |

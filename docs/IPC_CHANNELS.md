@@ -2,7 +2,7 @@
 
 Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
-- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` reports `allowlist 294 · handled 294 · owed 0 · unreachable 0`.
+- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` compares it with the registered handlers; the result of the last run is in `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state".
 - **How this file was made:** a script mapped each allowlisted channel to the file and line that registers its handler (`ipcMain.handle`, `ipcMain.on`, main.js `handle()` and `jsonPair()`); purpose, validation and sensitivity were then filled in by reading each handler. Line numbers are those of 3 Dec 2026 and will drift.
 - Related: [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) (boundary 1), [THREAT_MODEL.md](THREAT_MODEL.md).
 

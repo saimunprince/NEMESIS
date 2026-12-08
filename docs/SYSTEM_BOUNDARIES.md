@@ -8,7 +8,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 
 | # | Boundary | Main control | Kind of control | Biggest known gap |
 |---|---|---|---|---|
-| 1 | Renderer ↔ main | IPC sender gate + channel allowlist + CSP | structural | A script in an app page gets all 289 channels; `'unsafe-inline'` is allowed |
+| 1 | Renderer ↔ main | IPC sender gate + channel allowlist + CSP | structural | A script in an app page gets every allowlisted channel; `'unsafe-inline'` is allowed |
 | 2 | Main ↔ voice engine | loopback + per-launch token + stdout events | structural | The token is also handed to the renderer |
 | 3 | Engine ↔ model providers | keys in memory / child env, env scrub for tool shells | structural + best effort | The provider sees everything the brain reads; the CLI process holds the key |
 | 4 | Engine brain ↔ shell, files, screen | `safety.py` deny list, optional approval, optional taint gate, skill permissions | **deny list / heuristic** | Approval and taint gate are OFF by default; screen typing bypasses the deny list |
@@ -22,7 +22,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 
 ## 1. Renderer ↔ main
 
-**What crosses:** IPC calls on 289 channels (see [IPC_CHANNELS.md](IPC_CHANNELS.md)), events from main, HTTP to the page server and bridge, provider requests that pass through the session's `webRequest` hooks.
+**What crosses:** IPC calls on every allowlisted channel (list and totals in [IPC_CHANNELS.md](IPC_CHANNELS.md)), events from main, HTTP to the page server and bridge, provider requests that pass through the session's `webRequest` hooks.
 
 | Control | What is checked | Where |
 |---|---|---|
@@ -49,7 +49,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 - **Approval answers come from the page** (`voice-beta:approve-answer`). The banner is DOM drawn by the preload in the page's own document; page script can click it or call the channel directly. It protects against a prompt-injected *model*, not against a compromised *page*.
 - A top frame at `about:blank` counts as an app page (`isAppUrl`).
 - `system-exec-command` has no dialog and no rate limit; `command-policy.js` is a deny list (same limits as boundary 4).
-- 22 channels validate nothing and 75 only partly (IPC_CHANNELS.md). The `save-*` JSON writers accept any size. `save-imported-folders` is unvalidated and its content becomes read / open roots for `fs-policy.js` (drive roots, system folders and UNC entries are ignored).
+- When this was written, 22 channels validated nothing and 75 only partly. Since `50e081b` every channel checks its argument; some are still rated `partial` (current totals in IPC_CHANNELS.md). The `save-*` JSON writers accept any size. `save-imported-folders` is unvalidated and its content becomes read / open roots for `fs-policy.js` (drive roots, system folders and UNC entries are ignored).
 - `jarvis-cloud-token` returns the Supabase session JWT to the page; `voice-beta:start` returns the engine token.
 - The key proxy stops the page from *reading* provider keys, not from *using* them: page script can call Gemini and OpenRouter at the user's cost.
 - PDF, DOCX and XLSX parsers run in the main process (`read-file-content`), capped at 25 MB but not sandboxed.

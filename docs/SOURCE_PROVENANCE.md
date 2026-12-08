@@ -6,6 +6,8 @@ Audit date: 3 December 2026. Commit audited: `e64eab8` (branch `main`, 56 commit
 
 Sizes use 1 MB = 1,048,576 bytes.
 
+**Change since the audit (8 December 2026).** Eight `electron/services/` files that nothing loaded were deleted from the working tree: `server-clock.js`, `account-profile.js`, `onboarding-answers.js`, `found-us-answer.js`, `macos-permissions.js` (5 REFERENCE_UNCHANGED, 15,591 bytes) and `staged-updater.js`, `macos-updater.js`, `character-report.js` (3 REFERENCE_MODIFIED, 100,066 bytes). Against the audited figures this takes REFERENCE_UNCHANGED from 55 to 50 files, REFERENCE_MODIFIED from 323 to 320, and reference-derived files in `electron/services/` from 71 of 99 to 63 of 91. The figures in the rest of this document are those of the audited commit and were not recomputed; the tree has other changes since that commit which this note does not cover. The eight files remain in the pushed git history (section 5), so deleting them does not remove them from what was published.
+
 This is a technical record of where each file came from. It is not legal advice. It is written for the project owner and for a lawyer who reviews the project before any release.
 
 **Headline.** 387 of the 604 tracked files (64 %, 45.0 MB) are the reference vendor's work or are derived from it: 55 are byte-identical copies, 323 are modified or content-derived, and 9 are the vendor's compiled user interface or de-obfuscated copies of it. 185 files (2.0 MB) were written for this project. 23 files (75.9 MB) are third-party libraries, models and fonts that reached this repository through the reference's package. 9 files could not be determined. The same reference material is also in the pushed git history. The repository `saimunprince/NEMESIS` is reported by the owner to be public (not checked by this audit).
@@ -366,11 +368,11 @@ All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 
 | `electron/main/ipc/world-feed-handlers.js` | REFERENCE_MODIFIED | 4899 | `26ccfbe8ca57` | `asar/electron/main/ipc/world-feed-handlers.js` | 13 | 87% of this file found in counterpart; 94% of counterpart retained |
 | `electron/main/shared/paths.js` | REFERENCE_MODIFIED | 1929 | `0296f0fbab55` | `asar/electron/main/shared/paths.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/preload.js` | REFERENCE_MODIFIED | 123546 | `cb996dc8b9da` | `asar/electron/preload.js` | 90 | 10% of this file found in counterpart; 98% of counterpart retained |
-| `electron/services/account-profile.js` | REFERENCE_UNCHANGED | 3249 | `793add2a1954` | `asar/electron/services/account-profile.js` |  | byte-identical |
+| `electron/services/account-profile.js` | REFERENCE_UNCHANGED | 3249 | `793add2a1954` | `asar/electron/services/account-profile.js` |  | byte-identical. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/awareness-focus-watch.js` | REFERENCE_MODIFIED | 7008 | `abcd04e1b0a7` | `asar/electron/services/awareness-focus-watch.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/awareness-manager.js` | REFERENCE_MODIFIED | 24299 | `a10470c7f99a` | `asar/electron/services/awareness-manager.js` | 0 | 100% of this file found in counterpart; 100% of counterpart retained |
 | `electron/services/awareness-timeline.js` | REFERENCE_MODIFIED | 13094 | `53f376863bf6` | `asar/electron/services/awareness-timeline.js` | <1 | identical except product-name tokens (rename only) |
-| `electron/services/character-report.js` | REFERENCE_MODIFIED | 6766 | `c1a099468fd0` | `asar/electron/services/character-report.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |
+| `electron/services/character-report.js` | REFERENCE_MODIFIED | 6766 | `c1a099468fd0` | `asar/electron/services/character-report.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/chat-store.js` | REFERENCE_UNCHANGED | 7690 | `fd74eeb98a14` | `asar/electron/services/chat-store.js` |  | byte-identical |
 | `electron/services/clipboard-actions.js` | ORIGINAL | 14357 |  |  |  | FLAG: 10% token overlap with asar/electron/services/web-search.js; above the 1-7% background seen in other new files |
 | `electron/services/computer-manager.js` | REFERENCE_MODIFIED | 49278 | `a8bf4affbeb3` | `asar/electron/services/computer-manager.js` | 3 | 97% of this file found in counterpart; 100% of counterpart retained |
@@ -387,7 +389,7 @@ All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 
 | `electron/services/file-memory/rules.js` | REFERENCE_UNCHANGED | 2137 | `ab48784ff363` | `asar/electron/services/file-memory/rules.js` |  | byte-identical |
 | `electron/services/file-memory/service.js` | REFERENCE_MODIFIED | 12282 | `eab443b0e0d9` | `asar/electron/services/file-memory/service.js` | 4 | 96% of this file found in counterpart; 99% of counterpart retained |
 | `electron/services/file-memory/store.js` | REFERENCE_MODIFIED | 40307 | `6ed863948c43` | `asar/electron/services/file-memory/store.js` | 0 | 100% of this file found in counterpart; 100% of counterpart retained |
-| `electron/services/found-us-answer.js` | REFERENCE_UNCHANGED | 2340 | `9048ef63d7e0` | `asar/electron/services/found-us-answer.js` |  | byte-identical |
+| `electron/services/found-us-answer.js` | REFERENCE_UNCHANGED | 2340 | `9048ef63d7e0` | `asar/electron/services/found-us-answer.js` |  | byte-identical. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/frame-guard.js` | REFERENCE_MODIFIED | 2863 | `5052faa9db45` | `asar/electron/services/frame-guard.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/gesture-control.js` | REFERENCE_MODIFIED | 14622 | `4be97c681f23` | `asar/electron/services/gesture-control.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/gesture-motor.js` | REFERENCE_UNCHANGED | 8920 | `4d500c42a13e` | `asar/electron/services/gesture-motor.js` |  | byte-identical |
@@ -395,8 +397,8 @@ All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 
 | `electron/services/launch-at-login.js` | REFERENCE_MODIFIED | 10718 | `3a2d8a114fb1` | `asar/electron/services/launch-at-login.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |
 | `electron/services/login-result-page.js` | REFERENCE_MODIFIED | 8700 | `70e8e0481e71` | `asar/electron/services/login-result-page.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |
 | `electron/services/machine-id.js` | REFERENCE_MODIFIED | 5087 | `c0bb3eb201d1` | `asar/electron/services/machine-id.js` | <1 | identical except product-name tokens (rename only) |
-| `electron/services/macos-permissions.js` | REFERENCE_UNCHANGED | 2966 | `77c5d30c7fd3` | `asar/electron/services/macos-permissions.js` |  | identical after line-ending normalisation |
-| `electron/services/macos-updater.js` | REFERENCE_MODIFIED | 13334 | `eb8d25d81eb2` | `asar/electron/services/macos-updater.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |
+| `electron/services/macos-permissions.js` | REFERENCE_UNCHANGED | 2966 | `77c5d30c7fd3` | `asar/electron/services/macos-permissions.js` |  | identical after line-ending normalisation. **Deleted from the working tree on 8 December 2026** (still in git history). |
+| `electron/services/macos-updater.js` | REFERENCE_MODIFIED | 13334 | `eb8d25d81eb2` | `asar/electron/services/macos-updater.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/media-browser.js` | REFERENCE_MODIFIED | 13614 | `1751d0f91cf6` | `asar/electron/services/media-browser.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/media-finder.js` | REFERENCE_MODIFIED | 30036 | `12849bde4367` | `asar/electron/services/media-finder.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/memory/config.js` | REFERENCE_MODIFIED | 12989 | `46142d9c7d46` | `asar/electron/services/memory/config.js` | 5 | 95% of this file found in counterpart; 100% of counterpart retained |
@@ -415,16 +417,16 @@ All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 
 | `electron/services/memory/service.js` | REFERENCE_MODIFIED | 43215 | `d5254bf4a068` | `asar/electron/services/memory/service.js` | 16 | 84% of this file found in counterpart; 99% of counterpart retained |
 | `electron/services/memory/store.js` | REFERENCE_MODIFIED | 55763 | `4a376a299887` | `asar/electron/services/memory/store.js` | 26 | 74% of this file found in counterpart; 97% of counterpart retained |
 | `electron/services/memory/timefmt.js` | REFERENCE_UNCHANGED | 6845 | `bdc31914a591` | `asar/electron/services/memory/timefmt.js` |  | byte-identical |
-| `electron/services/onboarding-answers.js` | REFERENCE_UNCHANGED | 2199 | `0db5af554ec2` | `asar/electron/services/onboarding-answers.js` |  | identical after line-ending normalisation |
+| `electron/services/onboarding-answers.js` | REFERENCE_UNCHANGED | 2199 | `0db5af554ec2` | `asar/electron/services/onboarding-answers.js` |  | identical after line-ending normalisation. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/platform-utils.js` | REFERENCE_UNCHANGED | 10473 | `154dc54b4cb4` | `asar/electron/services/platform-utils.js` |  | identical after line-ending normalisation |
 | `electron/services/push-to-talk-gesture.js` | REFERENCE_UNCHANGED | 3762 | `7beb40d44278` | `asar/electron/services/push-to-talk-gesture.js` |  | byte-identical |
 | `electron/services/push-to-talk-keys.js` | REFERENCE_MODIFIED | 6463 | `1afe3f10699a` | `asar/electron/services/push-to-talk-keys.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |
 | `electron/services/push-to-talk.js` | REFERENCE_MODIFIED | 20579 | `47c032b5796c` | `asar/electron/services/push-to-talk.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/python-runtime.js` | REFERENCE_MODIFIED | 8070 | `1671dd65418b` | `asar/electron/services/python-runtime.js` | <1 | identical except product-name tokens (rename only) |
-| `electron/services/server-clock.js` | REFERENCE_UNCHANGED | 4837 | `f5786b900994` | `asar/electron/services/server-clock.js` |  | byte-identical |
+| `electron/services/server-clock.js` | REFERENCE_UNCHANGED | 4837 | `f5786b900994` | `asar/electron/services/server-clock.js` |  | byte-identical. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/shell-runner.js` | REFERENCE_MODIFIED | 18306 | `a9c6bc74605c` | `asar/electron/services/shell-runner.js` | <1 | identical except product-name tokens (rename only) |
 | `electron/services/skills/library.js` | REFERENCE_MODIFIED | 37231 | `79ea6e6ad9cd` | `asar/electron/services/skills/library.js` | 33 | 67% of this file found in counterpart; 99% of counterpart retained |
-| `electron/services/staged-updater.js` | REFERENCE_MODIFIED | 79966 | `ce4a76cdaee0` | `asar/electron/services/staged-updater.js` | 0 | 100% of this file found in counterpart; 100% of counterpart retained |
+| `electron/services/staged-updater.js` | REFERENCE_MODIFIED | 79966 | `ce4a76cdaee0` | `asar/electron/services/staged-updater.js` | 0 | 100% of this file found in counterpart; 100% of counterpart retained. **Deleted from the working tree on 8 December 2026** (still in git history). |
 | `electron/services/static-server.js` | REFERENCE_MODIFIED | 6903 | `bbb6dfd4ea74` | `asar/electron/services/static-server.js` | 6 | 94% of this file found in counterpart; 96% of counterpart retained |
 | `electron/services/telemetry.js` | REFERENCE_MODIFIED | 24753 | `19bd5f95aa16` | `asar/electron/services/telemetry.js` | 0 | 100% of this file found in counterpart; 100% of counterpart retained |
 | `electron/services/visual-memory/faces.js` | REFERENCE_MODIFIED | 14401 | `16a1eea1b4b1` | `asar/electron/services/visual-memory/faces.js` | 1 | 99% of this file found in counterpart; 99% of counterpart retained |

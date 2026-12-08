@@ -5,6 +5,38 @@ Resumable plan for the "Master autonomous engineering" brief (received 2 Decembe
 Status labels: NOT_STARTED · IN_PROGRESS · IMPLEMENTED · TESTED · VERIFIED · BLOCKED · NOT_VERIFIED.
 IMPLEMENTED ≠ TESTED ≠ VERIFIED.
 
+## Current state (the one place for test counts)
+
+This section is the source of truth for test counts and overall state. Other documents point here and do not repeat the numbers. When you re-run the suites, replace the table and the date; do not add a second table.
+
+Measured 8 December 2026 on Windows 11, at commit `fc48a45` plus the uncommitted working tree of that day (eight unused `electron/services/` modules deleted, other code and test edits in progress, documentation edits). All five commands exited with code 0. Because the tree was still being edited, re-run the suites at the commit that includes that work and update this table.
+
+| Suite | Command | Result |
+|---|---|---|
+| Node unit tests | `node --test tests/node/` (`pnpm test`) | 675 tests: 673 pass, 0 fail, 2 skipped |
+| Python voice engine | `node tools/run-py-tests.js voice` (`pnpm test:py`), run with `JARVIS_OLLAMA_URL=http://127.0.0.1:9` | 917 tests: OK, 13 skipped |
+| Computer sidecar | `node tools/run-py-tests.js computer` (`pnpm test:computer`) | 118 tests: OK |
+| New UI | `pnpm ui:test --maxWorkers=2` | 233 tests pass, 24 files |
+| IPC contract | `node tools/check-ipc.js` | allowlist 294, handled 294, owed 0, unreachable 0 |
+
+Notes on this run:
+- The Python engine suite was run with `JARVIS_OLLAMA_URL` pointed at a closed local port so that no test calls a real Ollama machine on the network. Without it, one test may reach the owner's server.
+- These are unit-test results (TESTED). Nothing in this table was checked in the running app.
+- The "Checks:" lines further down are the results recorded at the end of each round. They are history and are not updated.
+
+Work since the last round table (commits `10c1e4f` to `fc48a45`, 7-8 Dec 2026), state as given in the commit messages:
+
+| Item | Commit(s) | State |
+|---|---|---|
+| An unreachable Ollama server or a brain that fails to start ends the turn with a plain error and a Retry card; later lines start a brain again | 10c1e4f, f644631 | TESTED |
+| Honest replies: a claim of saving / sending / opening with no matching tool call is replaced by an honest line | 795f567 | TESTED |
+| Lean mode (small Ollama models): memory saves, forget, reply language, echo guard, typed tool calls never spoken | 7d3e100, 4f631c0, 28637de, fe839fb, 5dba119, c7d3127, e6bbee7 | TESTED; 7d3e100 reports a direct model probe (0/4 to 4/4) |
+| Local brain: the user's turn comes first, background jobs wait or stop | fc48a45 | TESTED |
+| Classic UI round 11 (Face Lock screen, interrupted replies show their words) and the no-answer card in Jarvis Voice | 2c0cb56, 20f3def | TESTED (unit tests on the app-drawn pieces: `jv-round11-facelock`, `jv-turn-card`, `jv-stale-stream`); the screens were not re-checked in the app for this update |
+| Voice benchmark full run on TTS-made audio | add3f95 | done, see `docs/VOICE_BENCHMARK.md`; the owner's own recordings are still not run |
+
+Open questions that could not be settled from the code or the documents are in `docs/OPEN_QUESTIONS.md`.
+
 ## Standing constraints (from the owner and the codebase)
 
 1. **No commit / push / publish without the owner's approval.** Work is committed locally after each round; pushing to GitHub waits for his go-ahead.
@@ -111,7 +143,7 @@ States: NOT_STARTED · IN_PROGRESS · TESTED · VERIFIED · BLOCKED · NOT_VERIF
 |---|---|---|---|
 | A0.1 | Source provenance audit | VERIFIED (audit done) | `docs/SOURCE_PROVENANCE.md`: hash/similarity against the reference tree at `e64eab8`; 9 files UNKNOWN |
 | A0.2 | Licensing | BLOCKED (owner + legal) | `docs/LICENSING_AND_ATTRIBUTION.md`, `docs/THIRD_PARTY_NOTICES.md` (489 packages). No LICENSE chosen. Risks: ported vendor material, bundled `claude.exe`, Piper lessac voice (research-only data), espeak-ng GPL data, GPL codecs in PyAV, SpeechRecognition's FLAC + default Google key, GigaSpeech wake model, Bangla voice licence unknown |
-| A0.3 | Architecture baseline | VERIFIED (docs vs code) | `ARCHITECTURE_MAP.md` (rewritten), `SYSTEM_BOUNDARIES.md`, `DATA_FLOW.md`, `THREAT_MODEL.md`, `IPC_CHANNELS.md` (289 channels: validation yes 192 / partial 75 / no 22) |
+| A0.3 | Architecture baseline | VERIFIED (docs vs code) | `ARCHITECTURE_MAP.md` (rewritten), `SYSTEM_BOUNDARIES.md`, `DATA_FLOW.md`, `THREAT_MODEL.md`, `IPC_CHANNELS.md` (at the time: 289 channels, validation yes 192 / partial 75 / no 22; current totals are in that file) |
 | A0.4 | Doc conflict (DECISIONS vs external audit) | VERIFIED | `DECISIONS.md` 0005 |
 | A4.1 | Renderer source architecture | IN_PROGRESS (TESTED) | own React + Vite UI in `src/renderer`, rounds 1-5 (see round 8+ below). Classic bundle is still the default and still ships |
 | A4.2 | Runtime portability | TESTED | hardcoded Python path removed (`tools/run-py-tests.js`, `pnpm test:py`, `test:computer`, `test:all`); clean-machine install NOT_VERIFIED |
@@ -149,13 +181,13 @@ Labels: TESTED = unit tests pass · VERIFIED = seen working in the app (smoke ru
 | Memory 2.0 (schema v4: fact validity, link roles, entities; `memory:entities` / `memory:entity`) + memory benchmark | 99cb19c | TESTED | benchmark is a unit test on a fixed fixture (`tests/node/memory-bench.test.js`). Migration v3 -> v4 on the owner's real memory file NOT_VERIFIED |
 | Lean mode for small-context Ollama (+ fallback brains, Classic desk, tool results cut to fit) | 2421e86, 99e595c, 2802f4d | TESTED; VERIFIED per commit (8k `hunter-fast` answers, 15.5k -> 3.8k tokens) | follow-up savings (17.1k -> 4.5k, 9.1k -> 4.1k) are prompt measurements; a live turn on a fallback brain NOT_VERIFIED |
 | Screen-control benchmark + `type_into` focus check | bcc10f3 | TESTED (bookkeeping tests); 6 of 7 scenarios run live once | `docs/COMPUTER_BENCHMARK.md`: `calc_moved` NOT RUN, 3-run pass not done, estop 2/6 PASS before the focus fix. The focus check in `uia.py` has not been re-run live |
-| Voice benchmark (Bangla / English / Banglish, Whisper base vs small) | 345756a | partial | TTS-made audio only; the owner's own recordings not run yet. See `docs/VOICE_BENCHMARK.md` |
+| Voice benchmark (Bangla / English / Banglish, Whisper base vs small) | 345756a, 8dbdf6b, add3f95 | full run on TTS-made audio (7 Dec 2026) | the owner's own recordings not run yet. See `docs/VOICE_BENCHMARK.md` |
 | Offline Whisper keeps Bengali letters (byte-level token join) | 7b57211 | TESTED | did not change Bangla scores on the TTS subset (neither model wrote Bengali script there); real Bangla speech NOT_VERIFIED |
 | Engine token stays in main (placeholder in the page, header added by main) | 5fba613 | TESTED | closes ARCHITECTURE_MAP discrepancy #10; a live voice session after this change NOT_VERIFIED here |
 | Diagnostics export (Settings, `diagnostics:export`, redacted) | 5fba613, e191de4 | TESTED | |
 | Linux support (runtimes, Bash brain, policies, portal screenshots, `.desktop` apps, playerctl, autostart, wake-word mic, CI job) | 4aaea35, c1099ba | VERIFIED on the owner's Linux PC (Ubuntu 26.04, GNOME on Wayland; README) | Not on Linux yet: mouse / keyboard outside XWayland, Face Lock, push-to-talk, wallpaper, computer HUD, reminders while closed, installer (CHANGELOG) |
 
-Checks (4 Dec 2026): Node 643/645 (2 skipped) · Python 713/724 (11 skipped, mostly Linux-only) · computer 118/118 · new UI 233/233 · IPC 294/294.
+Checks (4 Dec 2026, history; current counts are in "Current state" at the top): Node 643/645 (2 skipped) · Python 713/724 (11 skipped, mostly Linux-only) · computer 118/118 · new UI 233/233 · IPC 294/294.
 
 ## Round 6 (2 Dec 2026, evening)
 
@@ -178,7 +210,7 @@ Checks: Node 388/388 · Python 495/495 (1 skipped) · computer 52/52 · IPC 288/
 | B5 | Structured log + secret scrubbing | one logger, correlation id per task/turn, test that keys never reach logs | DONE: one line format (`electron/services/log.js`), cid per voice turn / work task / background task (`jarvis_voice/logcid.py`), redaction tests in both runtimes | TESTED |
 | B6 | Sidecar supervision | voice / computer / wake runtimes: health, restart with backoff, status surfaced | DONE: `supervisor.js` (voice engine restart with backoff, computer crash-loop limit) | TESTED |
 | B7 | Security audit trail | append-only `security.log` (denied tools, approvals, sign-ins) | DONE: `security.log` + status panel Security tab | VERIFIED |
-| B8 | DB migrations check | memory SQLite schema versions, backup/restore test | DONE: memory schema v1→v3 with backup, newer-file refusal | VERIFIED (dev + packaged) |
+| B8 | DB migrations check | memory SQLite schema versions, backup/restore test | DONE: memory schema migrations with backup, newer-file refusal (v1→v3 at the time; the schema is v4 since `99cb19c`) | VERIFIED (dev + packaged) |
 
 ## Wave C — task engine and agents (phases 2, 3) — TESTED, panel VERIFIED (see round 2 above)
 

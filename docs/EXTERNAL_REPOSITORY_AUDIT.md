@@ -1,5 +1,7 @@
 # External Repository Audit
 
+> Historical, kept for reference. A one-time audit of 2 December 2026; it is not updated.
+
 Audit date: 2 December 2026. Four public repositories by FatihMakes were read over the web (GitHub API tree listings and raw files; nothing was cloned or downloaded). Each audit read the code, not just the README, and marked a feature **implemented** only when the code is present and wired into the running app.
 
 ## Licences — what may be reused

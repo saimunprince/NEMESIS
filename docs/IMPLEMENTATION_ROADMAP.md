@@ -1,5 +1,7 @@
 # Implementation Roadmap
 
+> Historical, kept for reference. This is the plan of 2 December 2026; its packages were built as Wave A. Current state: `docs/MASTER_IMPLEMENTATION_STATUS.md`.
+
 Built from `docs/FEATURE_GAP_ANALYSIS.md`. Every item is a Jarvis-native implementation (no code copied from the reference repositories). Rules for every item: no new heavy dependencies; secrets stay in the key store; the LLM never gets unrestricted system access; existing settings and stored data keep working; nothing existing is removed.
 
 Work is split into independent packages so they can be built in parallel. Each package lists its own files to avoid collisions; shared files (`electron/main.js`, `electron/preload.js`, `jarvis-voice/jarvis_voice/agent.py`, `config.py`, `settings.toml`) get small, additive hooks only.

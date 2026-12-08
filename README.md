@@ -1,6 +1,6 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys; there are no accounts, plans or hosted services.
+A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is optional: an account on the owner's own backend links the phone remote and syncs notes and to-dos (see `docs/PARITY.md`).
 
 ## Run
 
@@ -51,13 +51,16 @@ pnpm dist               # release/Jarvis-Setup-<version>.exe
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store |
 | `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py`, `x11_auth.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call, plus the hider for controls the product does not have |
-| `dist/` | renderer bundle (patched by `tools/patch-bundle.js`) |
+| `dist/` | classic renderer bundle (patched by `tools/patch-bundle.js`) |
+| `src/renderer/` | new UI with its own source (React + Vite), built to `dist/next/`; classic is still the default |
 | `jarvis-voice/`, `jarvis-computer/`, `wake_word_bg.py` | Python engines |
 | `tools/` | `setup-runtimes.js`, `patch-bundle.js`, `prepare-dist.js`, `check-ipc.js` |
 
 ## Test
 
-`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux). `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
+`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
+
+What each suite covers is in `docs/TESTING_STRATEGY.md`. The results of the last run and the overall state are in `docs/MASTER_IMPLEMENTATION_STATUS.md` (section "Current state"); things not yet settled are in `docs/OPEN_QUESTIONS.md`.
 
 ## Product rules
 

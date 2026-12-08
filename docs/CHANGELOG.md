@@ -2,6 +2,26 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (7-8 December 2026)
+
+### Added
+- A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".
+- Lean mode (small Ollama models): saving and forgetting from the first message in English, Banglish and Bangla; a save made in the middle of a chat is known on the next turn.
+- Voice benchmark: full run on TTS-made audio (61 lines, 4 audio variants, Whisper base and small). Base stays the default. See `docs/VOICE_BENCHMARK.md`.
+
+### Changed
+- Local brain (Ollama): the user's turn comes first; background jobs wait or stop.
+- Face Lock screen is fully opaque with one status pill; decorative marks removed from the dial.
+
+### Fixed
+- An unreachable Ollama server no longer hangs a turn: a fallback brain is used or a plain error is shown.
+- A brain that fails to start no longer swallows later lines; the turn fails with a plain message and a Retry card.
+- A reply that claims to have saved, sent or opened something with no matching tool call is replaced by an honest line.
+- Lean mode: copied system-prompt text and tool calls typed as text or as markdown links are never shown or spoken.
+
+### Removed
+- Eight `electron/services/` modules that nothing loaded (8 Dec 2026; listed in `docs/ARCHITECTURE_MAP.md`, section 10).
+
 ## Unreleased (3-4 December 2026)
 
 ### Added
@@ -11,7 +31,7 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - **Memory 2.0** (memory schema v4): facts carry when they were true; recall prefers current facts and marks old ones as past; people and things named in a question pull their linked memories first. New `memory:entities` / `memory:entity` channels.
 - **Lean mode for small-context Ollama models**: the model's context size is checked, and a short prompt (safety rules kept) with up to 11 key tools is used when it is small. Fallback brains and the Classic work desk use it too. An 8k model that used to fail now answers (prompt 15.5k -> 3.8k tokens).
 - **Skill developer kit**: `tools/skill-dev` (new, validate, inspect, test, install / remove), three example skills in `examples/skills/`, `docs/SKILLS_DEVELOPER_GUIDE.md`. New skill permission `none` for skills that only talk.
-- **Benchmarks**: memory recall (`tests/node/memory-bench.test.js`), screen control on Notepad / Calculator (`jarvis-computer/bench`, `docs/COMPUTER_BENCHMARK.md`), offline listening in Bangla / English / Banglish (`tools/voice-bench`, `docs/VOICE_BENCHMARK.md`, partial).
+- **Benchmarks**: memory recall (`tests/node/memory-bench.test.js`), screen control on Notepad / Calculator (`jarvis-computer/bench`, `docs/COMPUTER_BENCHMARK.md`), offline listening in Bangla / English / Banglish (`tools/voice-bench`, `docs/VOICE_BENCHMARK.md`, partial at this date; the full run is under 7-8 December).
 - Classic work desk saves to the app's memory instead of writing files.
 
 ### Changed
