@@ -859,6 +859,107 @@ textarea {
   color: var(--nx-ice);
 }
 
+/* ── memory map ─────────────────────────────────────────────────────────── */
+
+.nx-mem-map svg {
+  display: block;
+  width: 100%;
+  height: min(62vh, 640px);
+  margin: 0 auto;
+}
+
+.nx-mem-map-link {
+  stroke: rgba(114, 150, 168, 0.22);
+  stroke-width: 1;
+}
+
+.nx-mem-map-replace {
+  stroke: var(--nx-warn);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+}
+
+.nx-mem-map-arrow {
+  fill: var(--nx-warn);
+}
+
+.nx-mem-map-hub circle {
+  fill: var(--nx-bg-2);
+  stroke: var(--nx-line-strong);
+  stroke-width: 1.5;
+}
+
+.nx-mem-map-hub text {
+  font: 600 11px/1 var(--nx-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  fill: var(--nx-label);
+}
+
+.nx-mem-map-node {
+  fill: var(--nx-accent);
+  stroke: var(--nx-bg);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.nx-mem-map-node[data-maybe='true'] {
+  fill: var(--nx-bg-2);
+  stroke: var(--nx-accent);
+  stroke-dasharray: 2 2;
+}
+
+.nx-mem-map-node[data-pinned='true'] {
+  fill: var(--nx-good);
+}
+
+.nx-mem-map-node[data-replaced='true'] {
+  fill: var(--nx-dim);
+}
+
+.nx-mem-map-node:hover,
+.nx-mem-map-node:focus-visible,
+.nx-mem-map-node[aria-current='true'] {
+  stroke: var(--nx-text);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+  outline: none;
+}
+
+.nx-mem-map-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-mem-map-key li::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--nx-accent);
+}
+
+.nx-mem-map-key li[data-k='pinned']::before {
+  background: var(--nx-good);
+}
+
+.nx-mem-map-key li[data-k='maybe']::before {
+  background: transparent;
+  border: 1px dashed var(--nx-accent);
+}
+
+.nx-mem-map-key li[data-k='replaced']::before {
+  background: var(--nx-dim);
+}
+
 /* ── start-up checks ────────────────────────────────────────────────────── */
 
 /* Starts under the top bar: the microphone, screen and cloud flags stay readable. */

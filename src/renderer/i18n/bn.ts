@@ -772,4 +772,13 @@ export const bn: Record<keyof typeof en, string> = {
   'trail.failed': "ব্যর্থ",
   'trail.ms': "{n}",
   'stage.hearing': "Jarvis যা শুনছে",
+  'memory.view': "ভিউ",
+  'memory.viewList': "তালিকা",
+  'memory.viewMap': "ম্যাপ",
+  'memory.map.label': "ধরন অনুযায়ী সাজানো মেমোরি",
+  'memory.map.note': "{types}টি ধরনে {n}টি মেমোরি। রেখা মেমোরিকে তার ধরনের সাথে জোড়ে; তীর পুরনো মেমোরি থেকে যেটি তার জায়গা নিয়েছে সেদিকে যায়।",
+  'memory.map.left': "আরও {n}টি শুধু তালিকায় আছে।",
+  'memory.map.key': "চিহ্নের মানে",
+  'memory.map.kSize': "বড় = বেশি নিশ্চিত",
+  'memory.map.kReplaced': "বদলে গেছে",
 };

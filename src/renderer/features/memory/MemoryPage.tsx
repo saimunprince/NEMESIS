@@ -23,10 +23,12 @@ import {
   type MemoryView,
 } from './logic';
 import { useMemory } from './useMemory';
+import { MemoryMap } from './MemoryMap';
 
 export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const mem = useMemory(ipc);
   const [selected, setSelected] = useState<number | null>(null);
+  const [view, setView] = useState<'list' | 'map'>('list');
   const status = mem.state.kind === 'ready' ? mem.state.status : null;
 
   return (
@@ -75,7 +77,20 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
               </p>
             )}
             {mem.listError && <p className="nx-set-hint" data-kind="error" role="alert">{mem.listError}</p>}
-            <MemoryList items={mem.items} selected={selected} onSelect={setSelected} empty={mem.search ? t('memory.nothingFound') : emptyText(mem.filter)} />
+            <Segmented<'list' | 'map'>
+              label={t('memory.view')}
+              value={view}
+              choices={[
+                { value: 'list', label: t('memory.viewList') },
+                { value: 'map', label: t('memory.viewMap') },
+              ]}
+              onChange={setView}
+            />
+            {view === 'map' ? (
+              <MemoryMap items={mem.items} selected={selected} onSelect={setSelected} empty={mem.search ? t('memory.nothingFound') : emptyText(mem.filter)} />
+            ) : (
+              <MemoryList items={mem.items} selected={selected} onSelect={setSelected} empty={mem.search ? t('memory.nothingFound') : emptyText(mem.filter)} />
+            )}
           </section>
           <section className="nx-mem-detail" aria-label={t('memory.details')}>
             {selected == null ? (

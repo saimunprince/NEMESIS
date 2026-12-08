@@ -21,7 +21,8 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-031 | P1 | Start-up sequence from real readiness | Verified (own UI; launched and seen) |
 | T-032 | P1 | Interface commands: typed lines and the brain's `show_screen` tool | Implemented (typed path verified in the running app; the tool path needs a live model session) |
 | T-033 | P2 | Screen-control step view; words heard so far in the command layer | Implemented (tests pass; Requires manual testing with a live session that uses the screen tools) |
-| T-034 to T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-034 | P2 | Memory map (own UI) | Verified for the map (launched with test memories in the smoke profile, then erased). Agent network view: not built, see the entry |
+| T-035, T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -204,6 +205,24 @@ Known limitations: the view is for the engine's own screen and browser tools. Th
 Next steps: one live session with a screen task to look at the panel and the transcript line.
 ```
 
+### T-034
+
+```text
+Task ID: T-034
+Priority: P2
+Feature: Memory map (own UI)
+Current status: Verified for the map: tests pass; opened in the running app with five test memories written to the smoke profile (one pinned), a node clicked, its details shown, the test memories erased afterwards. The replacement arrow was not seen live (covered by tests only).
+Problem identified: the Memory page was a list only; the brief asks for a graph of what is remembered.
+Implementation: Memory page > View > Map. One group per stored type, a line from each memory to its type, an arrow from a replaced memory to its replacement when both are in the list. Size follows how sure the memory is; pinned, maybe and replaced have their own marks, with a key. The layout is a fixed function of the list. A click or Enter opens the memory beside the map. At most 240 memories are drawn; the page says how many are in the list only.
+Files changed: src/renderer/features/memory/map.ts (new), MemoryMap.tsx (new), MemoryPage.tsx, i18n/en.ts, i18n/bn.ts, styles/app.css
+Tests added: features/memory/map.test.tsx (3).
+Test results: own UI 276 pass (32 files), typecheck clean, build OK.
+Security impact: none. Same data and channel as the list.
+Performance impact: none measured; one SVG of at most 240 nodes, drawn only while the map is open.
+Known limitations: no links by meaning or topic: the store keeps no relation between memories other than type and replacement, and none is invented. Agent network view: not built. The only stored data is the flat list of background tasks (agent, goal, status), which the Background work panel and the right wing already show; a network picture of it would add lines that stand for nothing.
+Next steps: if the memory store gains real relations (people, projects, linked evidence), draw those.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -215,3 +234,4 @@ Next steps: one live session with a screen task to look at the panel and the tra
 | 8 Dec 2026 | `2c0b7cf` + T-030 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 680 pass, 2 skipped · 256 pass (27 files) · clean · 295 / 295 · OK · booted, `system:metrics` answered with real values, screenshots taken. Python suites not re-run |
 | 8 Dec 2026 | `e01cb30` + T-031, T-032 | own UI · typecheck · Python engine · build · smoke boots (own UI) | 266 pass (29 files) · clean · 920 OK, 13 skipped · OK · start-up rows and typed commands seen working. Node suite not re-run (no Node code changed) |
 | 8 Dec 2026 | `085b440` + T-033 | own UI · typecheck · build · smoke boot (own UI) | 273 pass (31 files) · clean · OK · clean |
+| 8 Dec 2026 | `e13af82` + T-034 | own UI · typecheck · build · smoke boot (own UI, memory map) | 276 pass (32 files) · clean · OK · map seen with 5 test memories |

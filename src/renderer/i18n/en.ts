@@ -801,6 +801,15 @@ export const en = {
   'trail.failed': "Failed",
   'trail.ms': "{n}",
   'stage.hearing': "What Jarvis is hearing",
+  'memory.view': "View",
+  'memory.viewList': "List",
+  'memory.viewMap': "Map",
+  'memory.map.label': "Memories grouped by type",
+  'memory.map.note': "{n} memories in {types} types. A line joins a memory to its type; an arrow points from a replaced memory to the one that replaced it.",
+  'memory.map.left': "{n} more are in the list only.",
+  'memory.map.key': "What the marks mean",
+  'memory.map.kSize': "Bigger = more sure",
+  'memory.map.kReplaced': "Replaced",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -16,7 +16,7 @@ Measured 8 December 2026 on Windows 11, at commit `fc48a45` plus the uncommitted
 | Node unit tests | `node --test tests/node/` (`pnpm test`) | 682 tests: 680 pass, 0 fail, 2 skipped (re-run on 8 Dec with the system metrics tests; before: 675) |
 | Python voice engine | `node tools/run-py-tests.js voice` (`pnpm test:py`), no variable set | 920 tests: OK, 13 skipped (re-run later on 8 Dec with the wake word parent watch and the opt-in live Ollama tests; before that change: 917) |
 | Computer sidecar | `node tools/run-py-tests.js computer` (`pnpm test:computer`) | 118 tests: OK |
-| New UI | `pnpm ui:test --maxWorkers=2` | 273 tests pass, 31 files (re-run on 8 Dec with the command centre, start-up list, interface commands and step view; before: 236, 25 files) |
+| New UI | `pnpm ui:test --maxWorkers=2` | 276 tests pass, 32 files (re-run on 8 Dec with the command centre, start-up list, interface commands, step view and memory map; before: 236, 25 files) |
 | IPC contract | `node tools/check-ipc.js` | allowlist 295, handled 295, owed 0, unreachable 0 |
 
 Notes on this run:

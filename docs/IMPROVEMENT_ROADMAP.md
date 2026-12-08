@@ -54,7 +54,7 @@ Rules carried over from the project (`MASTER_IMPLEMENTATION_STATUS.md`, standing
 | T-031 | P1. Start-up sequence from real readiness. Done, see the tracker |
 | T-032 | P1. Interface commands: typed lines and the brain's `show_screen` tool through one typed bus. Done except a live model check; self-opening context panels still open |
 | T-033 | P2. Screen-control view: each real step with its target; words heard so far in the command layer. Done except a live check, see the tracker |
-| T-034 | P2. Memory graph and agent network views from stored data only |
+| T-034 | P2. Memory map from stored data only: done. Agent network view: not built, there is no stored relation to draw (see the tracker) |
 | T-035 | P2. Telemetry the OS can give but the app does not read yet: GPU load, network throughput |
 | T-036 | P3. Optional sound design; floating and ambient modes; a WebGL core (new dependency: owner decision) |
 
