@@ -15,6 +15,7 @@ import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
 import { SettingsView } from '../features/settings/SettingsView';
 import { ipc as sharedIpc } from '../services/ipc';
+import { DesktopMenu } from '../features/presence/DesktopMenu';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
@@ -311,6 +312,7 @@ export function App() {
         status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} />}
         extra={
           <>
+          <DesktopMenu ipc={ipc} />
           <button type="button" className="nx-icon-btn" data-tour="launcher" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
             <Icon name="search" />
           </button>

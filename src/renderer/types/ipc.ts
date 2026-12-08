@@ -674,6 +674,7 @@ export interface InvokeMap {
 
   // The floating window (features/presence)
   'presence:get-state': [undefined, import('../features/presence/protocol').PresenceState | Failure];
+  'presence:go-desktop': [undefined, import('../features/presence/protocol').PresenceState | Failure];
   'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
 
   // Memory page (features/memory)

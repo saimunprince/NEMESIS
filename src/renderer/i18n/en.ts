@@ -1088,6 +1088,21 @@ export const en = {
   'pick.hour': "Hour",
   'pick.minute': "Minute",
   'pick.done': "Done",
+  'desk.button': "Jarvis on the desktop",
+  'desk.intro': "Minimise the window and Jarvis stays on your screen while you work.",
+  'desk.asking': "Asking…",
+  'desk.none': "Not available: the app did not answer.",
+  'desk.live': "Live on the desktop",
+  'desk.wall': "Living wallpaper",
+  'desk.wallHint': "Jarvis's own backdrop behind your desktop icons.",
+  'desk.wallNo': "Not available on this PC.",
+  'desk.go': "Go to the desktop",
+  'desk.goHint': "Minimises this window. Click Jarvis in the taskbar to come back.",
+  'visual.try': "Try one",
+  'visual.try1': "How a jet engine makes thrust",
+  'visual.try2': "The water cycle, step by step",
+  'visual.try3': "A week plan as a timeline",
+  'visual.try4': "How the internet delivers a web page",
 } as const;
 
 export type MessageKey = keyof typeof en;

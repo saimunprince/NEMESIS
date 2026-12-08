@@ -79,6 +79,14 @@ export function VisualHubView({ hub, onClose }: { hub: Hub; onClose?: () => void
             <Icon name="visual" size={30} />
             <p>{t('visual.empty')}</p>
             <p className="nx-set-hint">{t('visual.emptyHint')}</p>
+            {/* Examples only fill the box below; nothing is drawn until the user asks. */}
+            <div className="nx-visual-try" role="group" aria-label={t('visual.try')}>
+              {(['visual.try1', 'visual.try2', 'visual.try3', 'visual.try4'] as const).map((key) => (
+                <button key={key} type="button" className="nx-chip" onClick={() => setPrompt(t(key))}>
+                  {t(key)}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {shown && shown.status === 'failed' && (

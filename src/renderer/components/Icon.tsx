@@ -31,6 +31,7 @@ const PATHS = {
   minus: 'M6 12h12',
   calendar: 'M5 6.5h14v13H5z M5 10.5h14 M8.5 4v4 M15.5 4v4',
   clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z M12 8v4.5l3 1.8',
+  desktop: 'M3.5 5h17v11h-17z M9 20h6 M12 16v4 M7.5 12.5h4',
   chevLeft: 'M14.5 6l-6 6 6 6',
   chevRight: 'M9.5 6l6 6-6 6',
 } as const;

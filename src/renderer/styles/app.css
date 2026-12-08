@@ -6271,3 +6271,107 @@ html:lang(bn) * {
   outline: 1px solid var(--nx-accent);
   outline-offset: -1px;
 }
+
+/* ── Jarvis on the desktop (top bar) ────────────────────────────────────── */
+
+.nx-desk {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+.nx-desk-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 220;
+  width: 320px;
+  padding: 16px;
+  border: 1px solid var(--nx-line);
+  border-radius: 14px;
+  background: rgba(5, 14, 19, 0.97);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--nx-accent) 8%, transparent);
+  animation: nx-desk-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nx-desk-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+.nx-desk-title {
+  margin: 0 0 4px;
+  font: 600 14px/1.3 var(--nx-sans, inherit);
+}
+
+.nx-desk-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  cursor: pointer;
+}
+
+.nx-desk-row[data-off='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nx-desk-row strong,
+.nx-desk-row small {
+  display: block;
+}
+
+.nx-desk-row strong {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.nx-desk-row small,
+.nx-desk-foot small {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--nx-dim);
+}
+
+.nx-desk-row .nx-desk-err,
+.nx-desk-none {
+  color: var(--nx-warn);
+}
+
+.nx-desk-none {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+
+.nx-desk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-desk-foot .nx-btn {
+  flex: none;
+}
+
+.nx-visual-try {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 560px;
+  margin-top: 14px;
+}
+
+.nx-visual-try .nx-chip {
+  font: 400 12.5px/1.2 var(--nx-sans, inherit);
+  letter-spacing: 0;
+  text-transform: none;
+}
