@@ -111,9 +111,9 @@ class TestLeanPlanMemory(ClearCache):
     def test_memory_folder_gets_remember_and_recall(self) -> None:
         plan = self._plan(_settings(memory_dir=_folder(self)))
         self.assertEqual(plan.builtin_tools, [])
-        self.assertIn("`remember` (save a memory), `recall` (look in your memory)", plan.base_prompt)
-        self.assertEqual(plan.base_prompt.count("`remember`"), 1 + plan.base_prompt.count("call to the `remember`"))
-        self.assertEqual(plan.breakdown["memory_tools"], lean.REMEMBER_TOOL_TOKENS + lean.RECALL_TOOL_TOKENS)
+        self.assertIn("`remember` (save a memory), `recall` (look in your memory), `forget` (delete a memory)", plan.base_prompt)
+        self.assertEqual(plan.base_prompt.count("`remember`"), 1 + plan.base_prompt.count("call the `remember`"))
+        self.assertEqual(plan.breakdown["memory_tools"], lean.REMEMBER_TOOL_TOKENS + lean.RECALL_TOOL_TOKENS + lean.FORGET_TOOL_TOKENS)
         self.assertNotIn("recall", [t.name for t in plan.app_tools])
 
     def test_no_memory_folder_no_remember_tool(self) -> None:

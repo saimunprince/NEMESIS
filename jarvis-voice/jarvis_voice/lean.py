@@ -17,9 +17,9 @@ for the full setup and, if so, builds a lean one that fits with room for the rep
   - only the most-used app tools (memory, follow-ups, to-dos, notes, web search, media,
     notifications, a screen look), with short descriptions and plain schemas, plus a small
     `open` tool for apps and web pages (PowerShell, 2.8k tokens, does not fit);
-  - with a memory folder: one-argument `remember` (writes a note and its MEMORY.md line) and
-    `recall` (finds notes by a few words) tools, with a short memory rule instead of Claude
-    Code's long one — no CLI file tools;
+  - with a memory folder: one-argument `remember` (writes a note and its MEMORY.md line),
+    `recall` (finds notes by a few words) and `forget` (deletes one note and its line) tools,
+    with a short memory rule instead of Claude Code's long one — no CLI file tools;
   - the chat's earlier lines trimmed to what fits (newest first).
 
 Cloud brains never come here: `plan_for` returns None unless the brain is the user's Ollama.
@@ -129,16 +129,25 @@ LEAN_PROMPT_FILE = Path(__file__).resolve().parent.parent / "lean_prompt.md"
 # colour is teal.", the smoke profile's butler character: a one-argument `remember` tool with the
 # old wording 0/6; this wording 4/4 (as a real call, or typed as text `remember(fact="…")`, which
 # agent.py runs — TypedRemember). The to-do sentence matters: without it "Add a to-do" went to
-# `remember` 2/2. Banglish / Bangla "remember" lines still mostly miss; the engine's retry
-# (agent.py REMEMBER_RETRY) catches those.
+# `remember` 2/2. Probes 7 Dec (lean6, same setup, first line): "mone rakho amar priyo rong teal"
+# 0/4 and "My sister's name is Rina, remember that" 1/4 (it wrote "Remembered: …" as text) with
+# the older wording. Naming "mone rakho" / "yaad rakho" with two "they say … your reply is …"
+# examples: 4/4 on each of six first lines (English, Banglish x2, Bangla x2, "…, remember that"),
+# also at 16k with the Cron tools listed first. Saying "never write Remembered" made it worse
+# (it wrote "Remembered. …" 1-2/4 on a Bangla line). Examples stay in Roman letters (a
+# Bengali-script example made English questions get Bengali replies, see LEAN_SCRIPT_RULES).
 LEAN_MEMORY_RULE = (
     "## Memory\n\n"
     "MEMORY.md, which you see at the start, lists what you have saved about them. "
-    "When they ask you to remember something about them, or tell you something about themselves worth keeping, "
-    "your reply starts with a call to the `{tool}` tool, for example {tool}(fact=\"Their favourite food is biryani.\"), "
-    "and only then one short line like \"Noted.\"; words alone save nothing. "
+    "When they ask you to remember something about them (in any language: \"remember\", \"mone rakho\", \"yaad rakho\"), "
+    "or tell you something about themselves worth keeping, call the `{tool}` tool first, with the fact in English, "
+    "then say one short line like \"Noted.\". "
+    "For example, they say \"mone rakho amar priyo khabar biryani\" and your reply is {tool}(fact=\"Their favourite food is biryani.\") then \"Noted.\"; "
+    "they say \"My brother is Sam, remember that\" and your reply is {tool}(fact=\"Their brother's name is Sam.\") then \"Noted.\". "
+    "Words alone save nothing; only the call does. "
     "A to-do or a reminder is not a memory: it goes to its own tool. "
     "When they ask what you remember, or anything about them that MEMORY.md does not answer, call `{recall}` first, then answer. "
+    "When they ask you to forget something (\"forget\", \"bhule jao\"), call `{forget}` with a few English words, like {forget}(query=\"their old car\"); when it is unclear which memory they mean, ask first. "
     "Never save passwords, codes or card numbers."
 )
 LEAN_APP_MEMORY_RULE = (
@@ -624,7 +633,7 @@ def lean_prompt(settings: Any, tools_line: str, memory_rule: str) -> str:
 
 
 def _tools_line(app_tools: list[Any], open_tool: bool, files: bool) -> str:
-    names = [f"`{REMEMBER_TOOL}` (save a memory)", f"`{RECALL_TOOL}` (look in your memory)"] if files else []
+    names = [f"`{REMEMBER_TOOL}` (save a memory)", f"`{RECALL_TOOL}` (look in your memory)", f"`{FORGET_TOOL}` (delete a memory)"] if files else []
     names += [f"`{tool.name}`" for tool in app_tools]
     if open_tool:
         names.append("`open` (an app or a web page)")
@@ -659,21 +668,21 @@ def plan_for(
     files = bool(memory_dir)
     # No CLI file tools: `remember` / `recall` (below) do the memory folder's work.
     builtin: list[str] = []
-    memory_rule = LEAN_MEMORY_RULE.format(dir=memory_dir, tool=REMEMBER_TOOL, recall=RECALL_TOOL) if files else (LEAN_APP_MEMORY_RULE if use_app_memory else "")
+    memory_rule = LEAN_MEMORY_RULE.format(dir=memory_dir, tool=REMEMBER_TOOL, recall=RECALL_TOOL, forget=FORGET_TOOL) if files else (LEAN_APP_MEMORY_RULE if use_app_memory else "")
     # Everything that does not depend on the app tools.
     breakdown: dict[str, int] = {
         "cli": CLI_OVERHEAD_TOKENS,
         "memory_index": _memory_index_tokens(memory_dir),
         "file_tools": sum(BUILTIN_TOOL_TOKENS.get(name, 250) for name in builtin),
         "open_tool": OPEN_TOOL_TOKENS if open_tool else 0,
-        "memory_tools": REMEMBER_TOOL_TOKENS + RECALL_TOOL_TOKENS if files else 0,
+        "memory_tools": REMEMBER_TOOL_TOKENS + RECALL_TOOL_TOKENS + FORGET_TOOL_TOKENS if files else 0,
     }
     draft = lean_prompt(settings, _tools_line([], open_tool, files), memory_rule)
     breakdown["prompt"] = estimate_tokens(draft)
     # App tools get what is left after the live turn and a little history.
     room = budget - sum(breakdown.values()) - TURN_ROOM - 256
     # With a memory folder the engine's own `remember` / `recall` (below) stand in for the app's.
-    offered = [tool for tool in settings.agent.tools if not (files and tool.name in (REMEMBER_TOOL, RECALL_TOOL))]
+    offered = [tool for tool in settings.agent.tools if not (files and tool.name in (REMEMBER_TOOL, RECALL_TOOL, FORGET_TOOL))]
     app_tools = select_tools(offered, max(room, 0))
     breakdown["app_tools"] = sum(tool_tokens(tool) for tool in app_tools)
     base = lean_prompt(settings, _tools_line(app_tools, open_tool, files), memory_rule)
@@ -1196,6 +1205,84 @@ def recall_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
     return True, f"{RECALL_NOTE}\n\n" + "\n".join(lines)
 
 
+# ── The `forget` tool (lean chat with a memory folder) ───────────────────────
+#
+# Lean mode has no Edit, so deleting a memory is the engine's job too: one string in, the one note
+# that matches it best is deleted with its MEMORY.md line. When two or more notes match equally
+# well nothing is deleted: the brain is told to ask which one (it can then pass the file name).
+# Probes 7 Dec (hunter-fast, 8k, first line, three notes): "Forget my favourite colour." 4/4
+# (three real calls, one typed); "Forget my favourite thing." asked which one 3/4 (once it picked
+# "favourite colour" itself). "amar priyo rong ta bhule jao" 0/4: the 4B model does not take
+# "bhule jao" as forget. An example query on a topic the user may name ("favourite colour")
+# made it guess that topic for the unclear line, so the rule's example is a neutral one.
+
+FORGET_TOOL = "forget"
+FORGET_DESCRIPTION = "Delete one saved memory about them."
+FORGET_SCHEMA = {
+    "type": "object",
+    "properties": {"query": {"type": "string", "description": "A few English words, like \"favourite colour\", or the note's file name."}},
+    "required": ["query"],
+}
+FORGET_TOOL_TOKENS = estimate_tokens({"name": f"{LEAN_PREFIX}{FORGET_TOOL}", "description": FORGET_DESCRIPTION, "input_schema": FORGET_SCHEMA})
+_FORGET_SKIP = frozenset({"forget", "delete", "remove", "erase", "memory", "note", "md"})
+
+
+def _note_body(raw: str) -> str:
+    return " ".join(_FRONT.sub("", raw, count=1).split())
+
+
+def forget_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
+    """Delete the one note that best matches `query` and its MEMORY.md line. (deleted, text for the brain).
+
+    Several notes matching equally well: nothing is deleted and the brain is asked to check which.
+    """
+    if not memory_dir:
+        return False, "There is no memory folder in this session; nothing was deleted."
+    asked = " ".join(str(query or "").split())[:300]
+    if not asked:
+        return False, "Nothing was deleted: write what to forget in `query`."
+    folder = Path(memory_dir)
+    try:
+        files = sorted(p for p in folder.glob("*.md") if p.is_file() and p.name != MEMORY_INDEX)
+    except OSError:
+        files = []
+    notes: list[tuple[Path, str]] = []
+    for path in files[:500]:
+        try:
+            notes.append((path, _note_body(path.read_text(encoding="utf-8", errors="replace")[:20000])))
+        except OSError:
+            continue
+    # A file name (as `recall` shows it) picks that note.
+    named = asked.strip("`'\"() ").lower()
+    picked = [(p, b) for p, b in notes if named in (p.name.lower(), p.stem.lower())]
+    if not picked:
+        wanted = _words(asked) - _FORGET_SKIP
+        scored = [(len(wanted & _words(f"{p.stem.replace('_', ' ').replace('-', ' ')} {b}")), p, b) for p, b in notes] if wanted else []
+        scored = [item for item in scored if item[0]]
+        if not scored:
+            return True, "Nothing in memory matches that; nothing was deleted."
+        top = max(score for score, _, _ in scored)
+        picked = [(p, b) for score, p, b in sorted(scored, key=lambda item: item[1].name) if score == top]
+    if len(picked) > 1:
+        listed = "\n".join(f"- ({p.name}) {b[:200]}" for p, b in picked[:MAX_RECALL_NOTES])
+        return True, (
+            f"Several notes match, so nothing was deleted:\n{listed}\n"
+            "Ask them which one to forget, then call forget again with that note's file name."
+        )
+    path, body = picked[0]
+    path.unlink()
+    index = folder / MEMORY_INDEX
+    try:
+        lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
+    except OSError:
+        lines = []
+    link = f"]({path.name})"
+    kept = [line for line in lines if link not in line]
+    if len(kept) != len(lines):
+        _write_atomic(index, "".join(kept))
+    return True, f"Deleted from memory: {body[:300] or path.name}"
+
+
 # ── `remember(...)` typed into the reply ─────────────────────────────────────
 #
 # Asked to remember something on the very first line of a session, hunter-fast (Qwen3 4B) with a
@@ -1204,33 +1291,50 @@ def recall_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
 # such a line out of what is spoken and runs the save itself (agent.py), so the fact is kept on the
 # first reply instead of after the engine's "nothing was saved" retry.
 
-_TYPED_CALL = re.compile(
-    r"`?\b(?:mcp__lean__)?remember\s*\(\s*(?:fact\s*=\s*)?(?:\"(?P<d>[^\"\n]{1,600})\"|'(?P<s>[^'\n]{1,600})'|“(?P<c>[^”\n]{1,600})”)\s*\)`?[ \t]*\n?",
+_TYPED_ARG = r"\s*\(\s*(?:(?:fact|query)\s*=\s*)?(?:\"(?P<d>[^\"\n]{1,600})\"|'(?P<s>[^'\n]{1,600})'|“(?P<c>[^”\n]{1,600})”)\s*\)`?[ \t]*\n?"
+_TYPED_CALL = re.compile(r"`?\b(?:mcp__lean__)?(?P<name>remember)" + _TYPED_ARG, re.I)
+_TYPED_OPEN = re.compile(r"`?\b(?:mcp__lean__)?remember\s*\([^)\n]{0,700}$", re.I)
+# With `forget=True` a typed `forget(query="…")` is taken out too (agent.py runs it as the tool).
+# hunter-fast typed it with a bare note name, `forget(favourite_colour_teal)` (probe 7 Dec, 4/4):
+# that form is taken too, only with no space before "(" and none inside, so a sentence like
+# "I will never forget (that day)" is still spoken.
+_TYPED_CALL_F = re.compile(
+    r"`?\b(?:mcp__lean__)?(?:(?P<name>remember|forget)" + _TYPED_ARG
+    + r"|(?P<bare>forget)\((?P<b>[A-Za-z0-9_.\-]{1,100})\)`?[ \t]*\n?)",
     re.I,
 )
-_TYPED_OPEN = re.compile(r"`?\b(?:mcp__lean__)?remember\s*\([^)\n]{0,700}$", re.I)
+_TYPED_OPEN_F = re.compile(r"`?\b(?:mcp__lean__)?(?:remember|forget)\s*\([^)\n]{0,700}$", re.I)
 _TYPED_WORD = "remember("
+_TYPED_WORDS_F = ("remember(", "forget(")
 MAX_TYPED_HOLD = 800
 
 
 class TypedRemember:
     """Streaming filter: `feed()` returns text safe to speak now, holding back a possible typed
-    `remember(...)` until it is complete; `finish()` returns the rest. `facts` collects each one."""
+    `remember(...)` until it is complete; `finish()` returns the rest. `facts` collects each one.
+    With `forget=True` a typed `forget(...)` is taken out as well, its query in `forgets`.
+    `claimed`: the text passed on said a save happened ("Remembered", "Noted" — SAVE_CLAIM)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, forget: bool = False) -> None:
         self._buf = ""
         self.facts: list[str] = []
+        self.forgets: list[str] = []
+        self.claimed = False
+        self._seen = ""
+        self._call = _TYPED_CALL_F if forget else _TYPED_CALL
+        self._open = _TYPED_OPEN_F if forget else _TYPED_OPEN
+        self._words = _TYPED_WORDS_F if forget else (_TYPED_WORD,)
 
     def _hold_from(self, text: str) -> int:
         """Where a call might be starting at the end of `text` (len(text) when nowhere)."""
-        match = _TYPED_OPEN.search(text)
+        match = self._open.search(text)
         if match:
             return match.start()
         lower = text.lower()
-        for size in range(min(len(_TYPED_WORD), len(lower)), 0, -1):
+        for size in range(min(max(len(w) for w in self._words), len(lower)), 0, -1):
             start = len(lower) - size
             tail = lower[start:].lstrip("`")
-            if tail and _TYPED_WORD.startswith(tail) and (start == 0 or not lower[start - 1].isalnum()):
+            if tail and any(w.startswith(tail) for w in self._words) and (start == 0 or not lower[start - 1].isalnum()):
                 return start
         return len(text)
 
@@ -1238,21 +1342,83 @@ class TypedRemember:
         self._buf += text or ""
         out: list[str] = []
         while True:
-            match = _TYPED_CALL.search(self._buf)
+            match = self._call.search(self._buf)
             if not match:
                 break
             out.append(self._buf[: match.start()])
-            self.facts.append((match.group("d") or match.group("s") or match.group("c") or "").strip())
+            groups = match.groupdict()
+            value = (groups.get("d") or groups.get("s") or groups.get("c") or groups.get("b") or "").strip()
+            (self.forgets if (groups.get("name") or groups.get("bare") or "").lower() == "forget" else self.facts).append(value)
             self._buf = self._buf[match.end():]
         cut = self._hold_from(self._buf)
         if len(self._buf) - cut > MAX_TYPED_HOLD:
             cut = len(self._buf)
         out.append(self._buf[:cut])
         self._buf = self._buf[cut:]
-        return "".join(out)
+        return self._passed("".join(out))
+
+    def _passed(self, text: str) -> str:
+        if text and not self.claimed:
+            self._seen = (self._seen + text)[-200:]
+            self.claimed = bool(SAVE_CLAIM.search(self._seen))
+        return text
 
     def finish(self) -> str:
         rest = self.feed("")
-        rest += self._buf
+        rest += self._passed(self._buf)
         self._buf = ""
         return rest
+
+
+# ── The engine's own save, from their words ──────────────────────────────────
+#
+# Last resort when the model still only says it saved ("Remembered: …", "Noted.", "mone
+# rakhlam") and no `remember` ran: their own line asked to remember something, so the engine
+# saves the fact from that line — never from the model's text, which may be wrong or made up.
+
+# A reply that says a save happened (checked on the text the filter passes on).
+SAVE_CLAIM = re.compile(
+    r"\bremembered\b|\bnoted\b|\bsaved\b|\bstored\b|\bi\s*['’]?\s*ll\s+remember\b|\bi\s+(?:shall|will)\s+remember\b|"
+    r"\bmone\s+(?:rakhlam|rekhechi|rakhbo|thakbe|rekhe\s+(?:dilam|nilam|diyechi))\b|\byaad\s+rakh\s*(?:liya|li|unga)\b|"
+    r"মনে রাখলাম|মনে রেখেছি|মনে রাখব|মনে থাকবে|মনে রেখে দিলাম",
+    re.I,
+)
+# The "please remember" part of their line, taken off to leave the fact.
+_ASK_PARTS = (
+    re.compile(r"^\W*(?:(?:hey|ok|okay)\W+)?(?:jarvis\W+)?(?:please\s+)?(?:remember|don'?t\s+forget|note)\b(?:\s+(?:that|this))?\s*[:,-]?\s*", re.I),
+    re.compile(r"[\s,;:.!-]*(?:(?:please|jarvis)\s+)?(?:remember|don'?t\s+forget)\s*(?:that|this|it)?(?:\s+(?:please|jarvis))?\s*[.!]*\s*$", re.I),
+    re.compile(r"[\s,;:।.!-]*\b(?:mone|yaad)\s+(?:rakho|rekho|rakhbe|rakhben|rakhis|rakh|rakhna|rakhiyo|rekhe\s+dao)\b(?:\s+(?:please|plz))?[\s.!।]*", re.I),
+    re.compile(r"[\s,;:।.!-]*মনে\s*(?:রাখো|রেখো|রাখবে|রাখবেন|রাখিস|রাখ|রেখে দাও|রাখুন)[\s.!।]*"),
+)
+_ENGLISH_HINT = frozenset({"is", "are", "am", "my", "i", "i'm", "the", "name", "was", "have", "like", "love", "live", "work", "born"})
+_PERSON = (
+    (re.compile(r"\bI\s*['’]?\s*m\b", re.I), "they're"),
+    (re.compile(r"\bI\s+am\b", re.I), "they are"),
+    (re.compile(r"\bI\s*['’]?\s*ve\b", re.I), "they've"),
+    (re.compile(r"\bI\b"), "they"),
+    (re.compile(r"\bmy\b", re.I), "their"),
+    (re.compile(r"\bmine\b", re.I), "theirs"),
+    (re.compile(r"\bme\b", re.I), "them"),
+    (re.compile(r"\bmyself\b", re.I), "themselves"),
+)
+
+
+def fact_from_line(line: Any) -> str:
+    """The fact in their own "remember …" line, ready for save_memory ("" when nothing is left).
+
+    English is turned to the third person ("my sister" -> "their sister"); a Banglish or Bangla
+    line is kept word for word in quotes, so nothing is guessed or translated.
+    """
+    text = " ".join(str(line or "").split())[:MAX_FACT_CHARS]
+    for part in _ASK_PARTS:
+        text = part.sub(" ", text).strip()
+    text = text.strip(" ,;:-.!?।\"'")
+    if len(text) < 3:
+        return ""
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    if text.isascii() and words & _ENGLISH_HINT:
+        for pattern, swap in _PERSON:
+            text = pattern.sub(swap, text)
+        text = text[0].upper() + text[1:]
+        return text if text[-1] in ".!?" else text + "."
+    return f"They said: \"{text}\""

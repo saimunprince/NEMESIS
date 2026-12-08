@@ -893,6 +893,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return "Saving to memory"
     if name == lean.LEAN_PREFIX + lean.RECALL_TOOL:
         return "Checking memory"
+    if name == lean.LEAN_PREFIX + lean.FORGET_TOOL:
+        return "Removing from memory"
     if name.startswith(MCP_PREFIX):
         short = name[len(MCP_PREFIX):]
         if short == "memory":
@@ -1062,6 +1064,7 @@ class AgentBrain:
         self._speak_retried = False  # this user turn already got its one engine retry note
         self._turn_line = ""         # the user's own words for this turn (REMEMBER_ASK)
         self._memory_saved = False   # a memory save ran in this turn
+        self._lean_claimed = False   # lean: the reply said it saved (lean.SAVE_CLAIM) — _save_from_line
         self._tools: dict[str, str] = {}
         self._tool_started: dict[str, float] = {}   # tool id -> kab chala (app ki chat mein waqt)
         # Chalte paigham ke tools, tarteeb se (screen.py: "ye is jawab ka aakhri kaam hai?").
@@ -1097,7 +1100,7 @@ class AgentBrain:
         # Tool calls a model wrote as text (`<default_api:Read .../>`, `print(...)`) never reach chat or voice.
         self._pseudo = pseudo_calls.PseudoCalls()
         # Lean mode: `remember(fact="…")` typed as text is taken out and saved by the engine (lean.TypedRemember).
-        self._typed = lean.TypedRemember()
+        self._typed = lean.TypedRemember(forget=True)
         # Lean mode: setup text a small model reads back into its reply is cut (echo_guard.py).
         self._echo: echo_guard.EchoGuard | None = None
         self._echo_cache: tuple[Any, echo_guard.EchoIndex] | None = None  # (lean plan, its index)
@@ -1281,7 +1284,7 @@ class AgentBrain:
             # Lean mode: PowerShell does not fit, so a small `open` (apps and web pages) instead. With a
             # memory folder also one-argument `remember` / `recall`, listed first: a 4B model (hunter-fast)
             # typed a Write call out as text, and skipped `remember` when other tools came before it.
-            memory = [self._remember_tool(), self._recall_tool()] if config.memory_dir else []
+            memory = [self._remember_tool(), self._recall_tool(), self._forget_tool()] if config.memory_dir else []
             servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[*memory, self._open_tool()])
         if config.app_tools and self._call_app is not None:
             servers[MCP_SERVER] = create_sdk_mcp_server(name=MCP_SERVER, version="1.0.0", tools=[self._bridge_tool(spec) for spec in config.app_tools])
@@ -1642,6 +1645,21 @@ class AgentBrain:
 
         return handler
 
+    def _forget_tool(self) -> Any:
+        """Lean mode's `forget`: deletes the one matching note and its MEMORY.md line (lean.forget_memory)."""
+        memory_dir = self._config.memory_dir
+
+        @tool(lean.FORGET_TOOL, lean.FORGET_DESCRIPTION, lean.FORGET_SCHEMA)
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            try:
+                ok, text = await asyncio.to_thread(lean.forget_memory, memory_dir, (args or {}).get("query"))
+            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
+                ok, text = False, f"Nothing was deleted ({type(error).__name__})."
+            logger.info(f"Agent: forget — {_clip(text, 120) if ok else 'failed'}")
+            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+
+        return handler
+
     def _research_tool(self) -> Any:
         """`deep_research`: plan → search → fetch → cited report, quotes checked in code (research.py)."""
         config = self._config
@@ -1772,6 +1790,7 @@ class AgentBrain:
         asked = bool(REMEMBER_ASK.search(line or ""))
         if not mid_job:
             self._memory_saved = False
+            self._lean_claimed = False
             self._claims = honesty.ClaimGuard(asked_to_remember=asked)
         else:
             self._claims.asked_to_remember = self._claims.asked_to_remember or asked
@@ -1948,7 +1967,7 @@ class AgentBrain:
             return True
         if app_memory.is_tool(name):
             return True
-        if name in (lean.LEAN_PREFIX + lean.REMEMBER_TOOL, lean.LEAN_PREFIX + lean.RECALL_TOOL):
+        if name in (lean.LEAN_PREFIX + lean.REMEMBER_TOOL, lean.LEAN_PREFIX + lean.RECALL_TOOL, lean.LEAN_PREFIX + lean.FORGET_TOOL):
             return True
         if name in _MEMORY_FILE_TOOLS and args:
             return in_memory_dir(args.get("file_path") or args.get("path") or "", self._config.memory_dir)
@@ -2642,7 +2661,9 @@ class AgentBrain:
         """End of a text block: let through any held text that turned out not to be a pseudo call."""
         typed_rest = self._typed.finish()
         await self._save_typed()
-        self._typed = lean.TypedRemember()
+        await self._forget_typed()
+        self._lean_claimed = getattr(self, "_lean_claimed", False) or self._typed.claimed
+        self._typed = lean.TypedRemember(forget=True)
         passed = self._pseudo.feed(typed_rest) if typed_rest else ""
         rest, _ = self._pseudo.finish()
         rest = passed + rest
@@ -2675,6 +2696,39 @@ class AgentBrain:
             if ok:
                 self._memory_saved = True
                 await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))
+
+    async def _forget_typed(self) -> None:
+        """Run a `forget(...)` the model typed as text, at the end of its text block. Two or more in
+        one block (it guessed several) run none: deleting is not undone."""
+        queries, self._typed.forgets = list(self._typed.forgets), []
+        if len(queries) != 1:
+            if queries:
+                logger.warning(f"Agent: {len(queries)} forget(...) typed in one reply — none run")
+            return
+        try:
+            ok, text = await asyncio.to_thread(lean.forget_memory, self._config.memory_dir, queries[0])
+        except Exception as error:  # noqa: BLE001 — logged; nothing else depends on it
+            ok, text = False, f"{type(error).__name__}: {error}"
+        logger.info(f"Agent: forget typed as text — {_clip(text, 160)}")
+
+    async def _save_from_line(self) -> bool:
+        """Lean: their line asked to remember something, the reply said it saved, and no save ran.
+        The engine saves the fact from THEIR line (lean.fact_from_line), never from the reply."""
+        if not self._typed_on() or not (getattr(self, "_lean_claimed", False) or self._typed.claimed or self._claims.holding):
+            return False
+        fact = lean.fact_from_line(self._turn_line)
+        if not fact:
+            return False
+        try:
+            ok, _ = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
+        except Exception as error:  # noqa: BLE001 — the retry below still runs
+            logger.warning(f"Agent: save from their line failed — {type(error).__name__}: {error}")
+            return False
+        logger.info(f"Agent: the reply claimed a save and none ran — saved from their line: {'yes' if ok else 'no'}")
+        if ok:
+            self._memory_saved = True
+            await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))
+        return ok
 
     async def _speak(self, text: str) -> None:
         text = self._tags.feed(text)
@@ -3364,6 +3418,8 @@ class AgentBrain:
             logger.info(f"Agent: {name} was handed back and never called again — asking the brain once more")
         elif not self._memory_saved and REMEMBER_ASK.search(self._turn_line or "") and self._can_save_memory():
             # They asked to remember something and the reply ended without any save.
+            if await self._save_from_line():
+                return False
             note = REMEMBER_RETRY
             logger.info("Agent: they asked to remember something and nothing was saved — asking the brain once more")
         else:

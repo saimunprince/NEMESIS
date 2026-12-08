@@ -41,20 +41,20 @@ class TestLeanMemoryRule(ClearCache):
         plan = self._plan(_settings(memory_dir=self._folder()))
         self.assertIsNotNone(plan)
         self.assertIn('remember(fact="Their favourite food is biryani.")', plan.base_prompt)
-        self.assertIn("words alone save nothing", plan.base_prompt)
+        self.assertIn("Words alone save nothing", plan.base_prompt)
         self.assertIn("A to-do or a reminder is not a memory", plan.base_prompt)
         self.assertIn("call `recall` first", plan.base_prompt)
         self.assertNotIn("Write", plan.base_prompt.split("## Memory", 1)[1])
 
     def test_rule_formats_cleanly(self) -> None:
-        text = lean.LEAN_MEMORY_RULE.format(dir="C:\m\\", tool="remember", recall="recall")
+        text = lean.LEAN_MEMORY_RULE.format(dir="C:\m\\", tool="remember", recall="recall", forget="forget")
         self.assertNotIn("{", text)
         self.assertIn("Never save passwords", text)
         self.assertTrue(text.startswith("## Memory\n\n"))
 
     def test_no_memory_folder_keeps_rule_out(self) -> None:
         plan = self._plan(_settings())
-        self.assertNotIn("words alone save nothing", plan.base_prompt)
+        self.assertNotIn("Words alone save nothing", plan.base_prompt)
         self.assertEqual(plan.builtin_tools, [])
 
     def test_still_fits_the_window(self) -> None:
