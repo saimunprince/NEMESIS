@@ -211,7 +211,7 @@ class Life:
             try:
                 os.unlink(temp)
             except OSError:
-                pass
+                pass  # temp file was never created or is already gone; the real error is raised below
             raise
 
     def _character_record(self, facts: dict[str, Any]) -> dict[str, Any]:

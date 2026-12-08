@@ -358,7 +358,7 @@ class Hands:
                 try:
                     _send(_key(code, up=True))
                 except HandsError:
-                    pass
+                    pass  # keep releasing the other held keys; the error from the action itself (if any) still propagates
 
     def move(self, fx: float, fy: float) -> None:
         self._check()
@@ -467,7 +467,7 @@ class Hands:
                         try:
                             _send(_key(code, up=True))
                         except HandsError:
-                            pass
+                            pass  # keep releasing the other held keys; the error from the chord itself (if any) still propagates
                 self._pause(0.03)
         self._left_at = self.cursor()
 

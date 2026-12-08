@@ -107,11 +107,12 @@ def _make_dpi_aware() -> None:
         if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
             return
     except Exception:
-        pass
+        pass  # Windows older than 10 1703 has no such call: try the older one below
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
-    except Exception:
-        pass
+    except Exception as err:
+        # Not fatal, but on a scaled display clicks will land in the wrong place, so say it.
+        logging.getLogger("jarvis-computer").warning("could not make the process DPI aware: %s", err)
 
 
 _make_dpi_aware()
@@ -120,8 +121,9 @@ _make_dpi_aware()
 try:
     import x11_auth  # noqa: E402
     x11_auth.patch()
-except Exception:
-    pass
+except Exception as err:
+    # Only matters on Linux; if the display really is unreachable the pyautogui import below fails loudly.
+    logging.getLogger("jarvis-computer").warning("x11_auth patch skipped: %s", err)
 
 import pyautogui  # noqa: E402
 from PIL import Image  # noqa: E402

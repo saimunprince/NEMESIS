@@ -69,7 +69,7 @@ def hex_tokens_file(source: Path | str, cache: Path | str | None = None) -> Path
             try:
                 old.unlink()
             except OSError:
-                pass
+                pass  # an old cache file still open in another process; it is unused and gets removed on a later run
     return target
 
 

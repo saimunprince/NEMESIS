@@ -103,7 +103,7 @@ def grab(timeout: int = 15, python: str = SYSTEM_PYTHON) -> bytes:
         try:
             os.remove(path)
         except OSError:
-            pass
+            pass  # the portal's temp file is already gone or locked; the bytes were read (or the read error is raised)
 
 
 def main(argv: list[str]) -> int:
@@ -112,7 +112,7 @@ def main(argv: list[str]) -> int:
         try:
             timeout = int(argv[argv.index("--timeout") + 1])
         except (ValueError, IndexError):
-            pass
+            pass  # missing or non-numeric value: keep the 15 s default
     answer = _capture(timeout)
     print(json.dumps(answer))
     return 0 if answer.get("ok") else 1

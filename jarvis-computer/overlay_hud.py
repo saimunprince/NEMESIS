@@ -1198,7 +1198,7 @@ class OverlayApp:
                         break
                     self._apply(m, time.perf_counter())
             except queue.Empty:
-                pass
+                pass  # the normal case: no more messages this frame
             if not self.running:
                 break
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):

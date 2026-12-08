@@ -32,7 +32,7 @@ def main(argv) -> int:
         try:
             seconds = max(5, int(argv[argv.index("--seconds") + 1]))
         except (IndexError, ValueError):
-            pass
+            pass  # missing or non-numeric value: keep the 60 s default
 
     def wndproc(hwnd, msg, wparam, lparam):
         if msg == win32con.WM_TIMER:

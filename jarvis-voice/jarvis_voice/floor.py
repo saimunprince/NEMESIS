@@ -300,7 +300,7 @@ if os.name == "nt":
                     with winreg.OpenKey(root, "NonPackaged") as non_packaged:
                         _busy(non_packaged, True, own, found)
                 except OSError:
-                    pass
+                    pass  # no NonPackaged key: no desktop app has used the microphone yet
         except OSError:
             return []
         seen: list[str] = []

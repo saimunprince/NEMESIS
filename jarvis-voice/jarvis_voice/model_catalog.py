@@ -126,7 +126,7 @@ def store(provider: str, models: list[str], *, path: Path | None = None, now: fl
                 try:
                     os.unlink(tmp)
                 except OSError:
-                    pass
+                    pass  # leftover temp file could not be removed; the cache is optional and is rebuilt next time
 
 
 def remember(provider: str, result: dict[str, Any]) -> None:

@@ -397,7 +397,7 @@ class PipeMic:
             try:
                 self._proc.kill()
             except Exception:
-                pass
+                pass  # the recorder already exited; nothing left to stop
 
 
 class PyAudioMic:
@@ -455,7 +455,7 @@ def listen_offline(models_dir: str) -> None:
         try:
             os.remove(keywords_file)
         except OSError:
-            pass
+            pass  # temp keywords file is already gone or locked; the spotter has read it
     stream = spotter.create_stream()
 
     chunk = SAMPLE_RATE // 10  # 100 ms per read

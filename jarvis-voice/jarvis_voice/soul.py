@@ -436,8 +436,9 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
     try:
         try:
             prune_backups(current.memory_dir)
-        except OSError:
-            pass
+        except OSError as error:
+            # Housekeeping only: old backups not being cleared must not stop this run.
+            logger.debug(f"Soul backups: purane backup saaf na ho sake ({error})")
         client = ClaudeSDKClient(options=options_for(settings, system, current))
         await client.connect()
         current.client = client
@@ -550,7 +551,7 @@ async def close_all() -> None:
         try:
             await stop(run_id)
         except ConfigError:
-            pass
+            pass  # cannot happen for an id taken from _runs (only a malformed id raises); never block shutdown
     tasks = [item.task for item in list(_runs.values()) if item.task is not None]
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)

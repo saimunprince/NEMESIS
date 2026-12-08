@@ -122,7 +122,7 @@ def atomic_write(path: Path, text: str) -> None:
             try:
                 tmp.unlink()
             except OSError:
-                pass
+                pass  # the write failed and its error is propagating; a leftover temp file is harmless
 
 
 class TaskStore:

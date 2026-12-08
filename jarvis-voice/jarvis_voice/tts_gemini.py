@@ -505,8 +505,9 @@ class SpeechLanes:
         for client in self._clients.values():
             try:
                 await client.aio.aclose()
-            except Exception:
-                pass
+            except Exception as error:  # noqa: BLE001
+                # Shutdown: a client that is already closed or mid-request has nothing left to free.
+                logger.debug(f"Gemini TTS: client band karte waqt ({str(error)[:120]})")
 
 
 # ── Speakers: awaaz kahan se banti hai ───────────────────────────────────────
@@ -714,8 +715,9 @@ class LiveSpeech:
         await self._close_session()
         try:
             await self._client.aio.aclose()
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001
+            # Shutdown: a client that is already closed has nothing left to free.
+            logger.debug(f"Gemini Live: client band karte waqt ({str(error)[:120]})")
 
 
 class ExpressiveSpeech:
