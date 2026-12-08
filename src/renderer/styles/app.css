@@ -5417,3 +5417,52 @@ html:lang(bn) * {
 .nx-skills-editor > .nx-blank {
   min-height: 62%;
 }
+
+/* Settings: gesture control */
+.nx-gesture-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nx-gesture-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--nx-faint);
+}
+
+.nx-gesture-state[data-phase='starting'] .nx-gesture-dot {
+  background: var(--nx-warn);
+}
+
+.nx-gesture-state[data-phase='running'] .nx-gesture-dot {
+  background: var(--nx-accent);
+  box-shadow: 0 0 10px var(--nx-accent);
+}
+
+/* Settings scrolls like the pages do */
+.nx-settings ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nx-settings ::-webkit-scrollbar-thumb {
+  background: rgba(150, 205, 222, 0.18);
+  border-radius: 8px;
+}
+
+.nx-settings ::-webkit-scrollbar-thumb:hover {
+  background: rgba(150, 205, 222, 0.3);
+}
+
+.nx-settings ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nx-settings ::-webkit-scrollbar-button {
+  display: none;
+}

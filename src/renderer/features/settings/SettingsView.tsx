@@ -12,11 +12,12 @@ import { InterfaceSection } from './InterfaceSection';
 import { AccountSection } from './AccountSection';
 import { FaceLockSection } from '../facelock/FaceLockSection';
 import { AboutSection } from './AboutSection';
+import { GestureSection } from './GestureSection';
 import { PhoneSection } from './PhoneSection';
 import { ProfileSection } from './ProfileSection';
 import { t } from '../../i18n';
 
-export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'profile' | 'account' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'phone' | 'about';
 
 export const SECTIONS: readonly { id: SectionId; label: () => string; note: () => string }[] = [
   { id: 'keys', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
@@ -27,6 +28,7 @@ export const SECTIONS: readonly { id: SectionId; label: () => string; note: () =
   { id: 'notify', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
   { id: 'startup', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
   { id: 'interface', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
+  { id: 'gesture', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
   { id: 'profile', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
   { id: 'account', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
   { id: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
@@ -148,6 +150,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onClassic={onClassic} switching={switching} switchError={switchError} onRerunSetup={onRerunSetup} />}
+          {current === 'gesture' && <GestureSection ipc={ipc} />}
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
           {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => setCurrent('account')} />}

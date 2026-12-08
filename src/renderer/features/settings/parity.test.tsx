@@ -148,3 +148,35 @@ describe('audio devices', () => {
     expect(deviceLabel({ id: 'a', label: '' }, 1, 'speaker')).toBe('Speaker 2');
   });
 });
+
+describe('gesture control', () => {
+  const off = { phase: 'off', prefs: { reach: 'medium', naturalScroll: true }, error: '', delegate: '' };
+
+  it('starts, follows the state the main process sends, and stops', async () => {
+    const { invoke, emit, user } = setup('gesture', {
+      'gesture:get-state': off,
+      'gesture:start': { ...off, phase: 'starting' },
+      'gesture:stop': off,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Start gesture control' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('gesture:start'));
+    expect(await screen.findByText('Starting the camera…')).toBeTruthy();
+    emit('gesture:state', { ...off, phase: 'running', delegate: 'GPU' });
+    expect(await screen.findByText('On')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Stop gesture control' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('gesture:stop'));
+    expect(await screen.findByRole('button', { name: 'Start gesture control' })).toBeTruthy();
+  });
+
+  it('shows the reason it could not start, and saves reach and scroll direction', async () => {
+    const { invoke, user } = setup('gesture', {
+      'gesture:get-state': { ...off, error: 'Unlock Jarvis first.' },
+      'gesture:set-prefs': (patch: unknown) => ({ ...off, prefs: { ...off.prefs, ...(patch as object) } }),
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Unlock Jarvis first.');
+    await user.click(screen.getByRole('radio', { name: 'Large' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('gesture:set-prefs', { reach: 'large' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Natural scrolling' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('gesture:set-prefs', { naturalScroll: false }));
+  });
+});

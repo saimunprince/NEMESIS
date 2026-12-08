@@ -277,6 +277,14 @@ export interface RecentNotification {
   ts?: number | string;
 }
 
+/** Gesture control (electron/services/gesture-control.js `getState`). */
+export interface GestureState {
+  phase: 'off' | 'starting' | 'running' | string;
+  prefs: { reach: 'small' | 'medium' | 'large'; naturalScroll: boolean };
+  error: string;
+  delegate: string;
+}
+
 /** One reminder the engine has set (electron/services/voice-reminders.js; read only). */
 export interface Reminder {
   id: string;
@@ -700,6 +708,10 @@ export interface InvokeMap {
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'phone-link:info': [undefined, PhoneLinkInfo | Failure];
+  'gesture:get-state': [undefined, GestureState | Failure];
+  'gesture:start': [undefined, GestureState | Failure];
+  'gesture:stop': [undefined, GestureState | Failure];
+  'gesture:set-prefs': [Partial<GestureState['prefs']>, GestureState | Failure];
   'get-app-version': [undefined, string | Failure];
   'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
@@ -725,6 +737,7 @@ export interface EventMap {
   'presence:snapshot': import('../features/presence/protocol').PresenceSnapshot;
   'presence:frame': import('../features/presence/protocol').PresenceFrame;
   'presence:state': import('../features/presence/protocol').PresenceState;
+  'gesture:state': GestureState;
   'presence:visible': { visible?: boolean };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
