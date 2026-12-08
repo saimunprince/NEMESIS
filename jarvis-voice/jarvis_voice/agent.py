@@ -1148,6 +1148,9 @@ class AgentBrain:
         self._lean_turns: list[Any] = list(getattr(first_plan, "history", None) or [])
         self._lean_reply: list[str] = []
         self._lean_told = False
+        # Lean: memory saves / deletes since this notebook began (lean.memory_news_note) — the CLI's
+        # MEMORY.md in the first message is never refreshed, so their next line carries them.
+        self._lean_news: list[tuple[str, str]] = []
         self._lean_shrink = False   # a turn overflowed: the next notebook carries fewer lines
         self._rotating: asyncio.Task[None] | None = None
         # Tool results handed back since the last model call (lean.result_room): (ctx_used then, tokens).
@@ -1213,6 +1216,8 @@ class AgentBrain:
 
     def _options(self) -> ClaudeAgentOptions:
         config = self._config
+        # A new brain process reads MEMORY.md afresh: the changes noted so far are in it.
+        self._lean_news = []
         # Claude ki official auto memory, hamare folder par (folder na ho = band).
         memory_env, memory_settings = memory_options(config.memory_dir)
         # Pehra fail-closed: hook gire (exception / ghalat jawab) to tool NAHI chalta —
@@ -1623,10 +1628,11 @@ class AgentBrain:
         @tool(lean.REMEMBER_TOOL, lean.REMEMBER_DESCRIPTION, lean.REMEMBER_SCHEMA)
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
             try:
-                ok, text = await asyncio.to_thread(lean.save_memory, memory_dir, (args or {}).get("fact"))
+                ok, text = await asyncio.to_thread(lean.save_memory, memory_dir, self._their_fact((args or {}).get("fact")))
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
                 ok, text = False, f"Nothing was saved ({type(error).__name__})."
             logger.info(f"Agent: remember — {'saved' if ok else 'not saved'}")
+            self._memory_changed(text)
             return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
 
         return handler
@@ -1658,6 +1664,7 @@ class AgentBrain:
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
                 ok, text = False, f"Nothing was deleted ({type(error).__name__})."
             logger.info(f"Agent: forget — {_clip(text, 120) if ok else 'failed'}")
+            self._memory_changed(text)
             if ok and text.startswith(lean.FORGET_DONE):
                 # Only a real deletion makes a "deleted" claim true (several / no matches delete nothing).
                 await self._claims_made_true(frozenset({honesty.FORGOT}))
@@ -1752,6 +1759,11 @@ class AgentBrain:
             self._unheard = False
         if note:
             query = f"{query}\n\n{note}"
+        news = getattr(self, "_lean_news", None)
+        if news and self._config.lean is not None:
+            # MEMORY.md in the notebook is as it was at its start: what changed since rides along once.
+            query = f"{query}\n\n{lean.memory_news_note(news)}"
+            self._lean_news = []
         await self._send_turn(client, query, line=text, mid_job=mid_job)
 
     async def retry(self, line: str) -> bool:
@@ -2689,6 +2701,24 @@ class AgentBrain:
         if tail:
             await self._pass_on(tail)
 
+    def _their_fact(self, fact: Any) -> Any:
+        """Lean: the fact a remember call (tool or typed) saves. When their line asked to remember
+        and was Banglish / Bangla, their own words go with it, or replace a lossy English one
+        (lean.fact_with_their_words: "Their favourite food is phol aam." was saved for "amar priyo phol aam")."""
+        claims = getattr(self, "_claims", None)
+        if self._config.lean is None or not getattr(claims, "asked_to_remember", False):
+            return fact
+        return lean.fact_with_their_words(fact, self._turn_line) or fact
+
+    def _memory_changed(self, text: Any) -> None:
+        """Lean: a save / delete went through — their next line tells the brain (lean.memory_news_note)."""
+        change = lean.memory_change(text)
+        if change is not None and self._config.lean is not None:
+            news = getattr(self, "_lean_news", None)
+            if news is None:
+                news = self._lean_news = []
+            news.append(change)
+
     def _typed_on(self) -> bool:
         """Lean chat with a memory folder: a typed `remember(...)` is run by the engine."""
         return self._config.lean is not None and bool(self._config.memory_dir)
@@ -2698,11 +2728,12 @@ class AgentBrain:
         facts, self._typed.facts = list(self._typed.facts), []
         for fact in facts:
             try:
-                ok, _ = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
+                ok, text = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, self._their_fact(fact))
             except Exception as error:  # noqa: BLE001 — a failed save is logged; the retry may still save it
-                ok = False
+                ok, text = False, ""
                 logger.warning(f"Agent: typed remember failed — {type(error).__name__}: {error}")
             logger.info(f"Agent: remember typed as text — {'saved by the engine' if ok else 'not saved'}")
+            self._memory_changed(text)
             if ok:
                 self._memory_saved = True
                 await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))
@@ -2722,6 +2753,7 @@ class AgentBrain:
         except Exception as error:  # noqa: BLE001 — logged; nothing else depends on it
             ok, text = False, f"{type(error).__name__}: {error}"
         logger.info(f"Agent: forget typed as text — {_clip(text, 160)}")
+        self._memory_changed(text)
         if ok and text.startswith(lean.FORGET_DONE):
             await self._claims_made_true(frozenset({honesty.FORGOT}))
 
@@ -2740,6 +2772,8 @@ class AgentBrain:
             return False
         logger.info(f"Agent: they asked to forget and no forget ran — from their line: {'deleted' if deleted else 'nothing deleted'} — {_clip(text, 200)}")
         if deleted:
+            self._memory_changed(text[text.find(lean.FORGET_DONE):])
+        if deleted:
             await self._claims_made_true(frozenset({honesty.FORGOT}))
         return deleted
 
@@ -2752,11 +2786,12 @@ class AgentBrain:
         if not fact:
             return False
         try:
-            ok, _ = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
+            ok, text = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
         except Exception as error:  # noqa: BLE001 — the retry below still runs
             logger.warning(f"Agent: save from their line failed — {type(error).__name__}: {error}")
             return False
         logger.info(f"Agent: the reply claimed a save and none ran — saved from their line: {'yes' if ok else 'no'}")
+        self._memory_changed(text)
         if ok:
             self._memory_saved = True
             await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))

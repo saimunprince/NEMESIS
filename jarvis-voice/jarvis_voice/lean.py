@@ -1172,6 +1172,12 @@ def _words(text: str) -> set[str]:
     return words | {w.replace("favorite", "favourite").replace("color", "colour") for w in words}
 
 
+def _noted_words(text: str) -> set[str]:
+    """A note's words plus the English of its Banglish / Bangla topic words, so `recall("fruit")`
+    finds `They said: "amar priyo phol aam"` even when it was saved without the English."""
+    return _words(text) | _words(" ".join(english for _, english in glosses(text)))
+
+
 def recall_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
     """The notes in the memory folder that share words with `query`, best first. (found, text for the brain)."""
     if not memory_dir:
@@ -1189,7 +1195,7 @@ def recall_memory(memory_dir: str, query: Any) -> tuple[bool, str]:
         except OSError:
             continue
         body = " ".join(_FRONT.sub("", raw, count=1).split())
-        hits = len(wanted & _words(f"{path.stem.replace('_', ' ').replace('-', ' ')} {raw}")) if wanted else 0
+        hits = len(wanted & _noted_words(f"{path.stem.replace('_', ' ').replace('-', ' ')} {raw}")) if wanted else 0
         if hits:
             scored.append((hits, path.name, body[:MAX_NOTE_CHARS]))
     scored.sort(key=lambda item: (-item[0], item[1]))
@@ -1415,25 +1421,69 @@ _PERSON = (
 )
 
 
-def fact_from_line(line: Any) -> str:
-    """The fact in their own "remember …" line, ready for save_memory ("" when nothing is left).
+MAX_THEIR_WORDS = 200
 
-    English is turned to the third person ("my sister" -> "their sister"); a Banglish or Bangla
-    line is kept word for word in quotes, so nothing is guessed or translated.
-    """
+
+def _without_ask(line: Any) -> str:
+    """Their line with the "please remember" part taken off ("" when under 3 characters are left)."""
     text = " ".join(str(line or "").split())[:MAX_FACT_CHARS]
     for part in _ASK_PARTS:
         text = part.sub(" ", text).strip()
     text = text.strip(" ,;:-.!?।\"'")
-    if len(text) < 3:
+    return text if len(text) >= 3 else ""
+
+
+def _is_english(text: str) -> bool:
+    return text.isascii() and bool(set(re.findall(r"[a-z']+", text.lower())) & _ENGLISH_HINT)
+
+
+def _their_words_note(text: str) -> str:
+    """`They said: "…"` with the English of the topic words it has ("phol: fruit, aam: mango")."""
+    glossed = glosses(text)
+    shown = ", ".join(f"{word}: {english.replace(' ', '/')}" for word, english in glossed)
+    tail = f" ({shown})" if glossed else ""
+    return f"They said: \"{text}\"{tail}"
+
+
+def fact_from_line(line: Any) -> str:
+    """The fact in their own "remember …" line, ready for save_memory ("" when nothing is left).
+
+    English is turned to the third person ("my sister" -> "their sister"); a Banglish or Bangla
+    line is kept word for word in quotes, so nothing is guessed — only the topic words the
+    glossary knows get their English next to it ("phol: fruit").
+    """
+    text = _without_ask(line)
+    if not text:
         return ""
-    words = set(re.findall(r"[a-z']+", text.lower()))
-    if text.isascii() and words & _ENGLISH_HINT:
+    if _is_english(text):
         for pattern, swap in _PERSON:
             text = pattern.sub(swap, text)
         text = text[0].upper() + text[1:]
         return text if text[-1] in ".!?" else text + "."
-    return f"They said: \"{text}\""
+    return _their_words_note(text)
+
+
+# ── A Banglish / Bangla line: their own words kept with the model's fact ─────
+#
+# Live run 8 Dec (hunter-fast): "mone rakho amar priyo phol aam" was saved as "Their favourite food
+# is phol aam." — fruit became food and mango was lost, so "What is my favourite fruit?" got "I do
+# not know". Direct probe, same two lines in one session: "mango" in the answer 0/4. The model's
+# English is kept only when it has every topic word their line has (by the glossary); it then gets
+# their words next to it. Otherwise their own words are what is saved, with the glossary's English.
+
+def fact_with_their_words(fact: Any, line: Any) -> str:
+    """The fact to save when their line asked to remember something. English line, or a fact that
+    already holds their words: the fact as it is. Banglish / Bangla line: the fact plus their words
+    when it kept the meaning, else their words alone (`They said: "…" (phol: fruit, aam: mango)`)."""
+    text = " ".join(str(fact or "").split())
+    said = _without_ask(line)[:MAX_THEIR_WORDS].strip()
+    if not text or not said or _is_english(said) or said.lower() in text.lower():
+        return text
+    have = _words(text)
+    # "naam" (name) is left out: "Their brother is Karim." keeps "amar bhai er naam Karim".
+    if any(not (set(english.split()) & have) for _, english in glosses(said) if english != "name"):
+        return _their_words_note(said)
+    return f"{text.rstrip('.!? ')} (they said: \"{said}\")."
 
 
 # ── The engine's own forget, from their words ────────────────────────────────
@@ -1465,7 +1515,8 @@ _FORGET_PARTS = (
     re.compile(r"ভুলে\s*(?:যাও|যান|যা|যেও|যাবে|যাবেন)|মনে\s*(?:রেখো|রাখো|রাখবে|রাখবেন|রাখিস)\s*না|মুছে\s*(?:দাও|দিন|ফেলো|ফেলুন|দিও)"),
 )
 # Topic words in Roman letters (Banglish) and Bengali script, with the English words a note uses.
-_FORGET_GLOSSARY = {
+# Shared with fact_with_their_words / fact_from_line / recall_memory (a saved note's Banglish words).
+_GLOSSARY = {
     "rong": "colour", "rang": "colour", "phol": "fruit", "fol": "fruit", "phal": "fruit", "fal": "fruit",
     "phul": "flower", "phool": "flower", "ful": "flower", "khabar": "food", "khana": "food", "gaan": "song", "gan": "song",
     "boi": "book", "cinema": "movie film", "sinema": "movie film", "chobi": "movie film", "khela": "game sport",
@@ -1483,7 +1534,23 @@ _FORGET_GLOSSARY = {
     "স্বামী": "husband", "বন্ধু": "friend", "ছেলে": "son", "মেয়ে": "daughter", "কুকুর": "dog", "বিড়াল": "cat",
     "পাখি": "bird", "শহর": "city", "গ্রাম": "village", "দেশ": "country", "বাড়ি": "home house", "বাসা": "home house",
     "ঠিকানা": "address", "গাড়ি": "car", "চা": "tea", "মিষ্টি": "sweet dessert", "চাকরি": "job work",
+    # Fruits, colours, flowers and everyday foods (live run 8 Dec: "phol aam" was saved as "food").
+    "aam": "mango", "kola": "banana", "apel": "apple", "kathal": "jackfruit", "kanthal": "jackfruit",
+    "lichu": "lychee litchi", "kamla": "orange", "komla": "orange", "anaros": "pineapple", "anarosh": "pineapple",
+    "angur": "grape grapes", "peyara": "guava", "tormuj": "watermelon", "dalim": "pomegranate", "bedana": "pomegranate",
+    "pepe": "papaya", "narkel": "coconut", "khejur": "date dates",
+    "lal": "red", "nil": "blue", "sobuj": "green", "shobuj": "green", "holud": "yellow", "kalo": "black",
+    "shada": "white", "sada": "white", "golapi": "pink", "beguni": "purple", "badami": "brown",
+    "golap": "rose", "beli": "jasmine", "shapla": "lily", "rojonigondha": "tuberose",
+    "bhat": "rice", "mach": "fish", "mangsho": "meat", "murgi": "chicken", "dim": "egg eggs", "dal": "lentils dal",
+    "আম": "mango", "কলা": "banana", "আপেল": "apple", "কাঁঠাল": "jackfruit", "লিচু": "lychee litchi",
+    "কমলা": "orange", "আনারস": "pineapple", "আঙুর": "grape grapes", "পেয়ারা": "guava", "তরমুজ": "watermelon",
+    "ডালিম": "pomegranate", "পেঁপে": "papaya", "নারকেল": "coconut", "খেজুর": "date dates",
+    "লাল": "red", "নীল": "blue", "সবুজ": "green", "হলুদ": "yellow", "কালো": "black", "সাদা": "white",
+    "গোলাপি": "pink", "বেগুনি": "purple", "গোলাপ": "rose", "বেলি": "jasmine", "শাপলা": "lily",
+    "ভাত": "rice", "মাছ": "fish", "মাংস": "meat", "মুরগি": "chicken", "ডিম": "egg eggs", "ডাল": "lentils dal",
 }
+_FORGET_GLOSSARY = _GLOSSARY
 _ROMAN_ENDS = ("er", "ta", "ti", "ke", "r", "der", "gulo")
 _BENGALI_ENDS = ("ের", "টা", "টি", "কে", "র", "দের", "গুলো")
 
@@ -1495,12 +1562,27 @@ def asks_to_forget(line: Any) -> bool:
 
 def _gloss(word: str) -> str:
     lower = word.lower()
-    if lower in _FORGET_GLOSSARY:
-        return _FORGET_GLOSSARY[lower]
+    if lower in _GLOSSARY:
+        return _GLOSSARY[lower]
     for end in (_BENGALI_ENDS if not lower.isascii() else _ROMAN_ENDS):
-        if lower.endswith(end) and len(lower) > len(end) and lower[: -len(end)] in _FORGET_GLOSSARY:
-            return _FORGET_GLOSSARY[lower[: -len(end)]]
+        if lower.endswith(end) and len(lower) > len(end) and lower[: -len(end)] in _GLOSSARY:
+            return _GLOSSARY[lower[: -len(end)]]
     return ""
+
+
+def glosses(text: Any) -> list[tuple[str, str]]:
+    """The Banglish / Bangla topic words in `text` the glossary knows, each once, with their
+    English: [("phol", "fruit"), ("aam", "mango")]. Several English words ("movie film") are
+    alternatives."""
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for word in re.split(r"[\s,;:.!?।\"'()]+", str(text or "")):
+        word = word.strip("’'")
+        english = _gloss(word) if word else ""
+        if english and english not in seen:
+            seen.add(english)
+            out.append((word, english))
+    return out
 
 
 def forget_query(line: Any) -> str:
@@ -1522,3 +1604,36 @@ def forget_from_line(memory_dir: str, line: Any) -> tuple[bool, str]:
         return False, "Their line names nothing to forget; nothing was deleted."
     _, text = forget_memory(memory_dir, query, strict=True)
     return text.startswith(FORGET_DONE), f"query {query!r}: {text}"
+
+
+# ── Memory changed since the notebook began ──────────────────────────────────
+#
+# The CLI puts MEMORY.md into the FIRST message of a notebook only and never refreshes it (recorder,
+# 8 Dec: the second turn still carried the index as it was at the start). A save or delete during the
+# talk is in the notebook only as the model's own call — and not at all when the engine saved from
+# their line. So the next line they say carries a short engine note with what changed.
+
+MAX_NEWS = 6
+MAX_NEWS_ITEM_CHARS = 240
+
+
+def memory_change(text: Any) -> tuple[str, str] | None:
+    """What a memory tool's answer (save_memory / forget_memory text) changed: ("saved" | "deleted", the
+    note's text), or None when nothing changed (already there, nothing matched, refused)."""
+    text = str(text or "")
+    for prefix, kind in (("Saved to memory: ", "saved"), (f"{FORGET_DONE}: ", "deleted")):
+        if text.startswith(prefix):
+            return kind, text[len(prefix):].strip()[:MAX_NEWS_ITEM_CHARS]
+    return None
+
+
+def memory_news_note(news: list[tuple[str, str]]) -> str:
+    """The engine note for their next line: the memory changes since this notebook began ("" for none)."""
+    news = news[-MAX_NEWS:]
+    if not news:
+        return ""
+    parts = [f"{'Saved' if kind == 'saved' else 'Deleted'} — {text.rstrip('.')}" for kind, text in news]
+    return (
+        "[Engine note, not their words: your memory changed after this talk began (the memory list from the start is out of date). "
+        + " | ".join(parts) + ".]"
+    )

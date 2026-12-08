@@ -189,10 +189,11 @@ class TestSaveFromTheirLine(unittest.TestCase):
             self.assertEqual(lean.fact_from_line(line), fact, line)
 
     def test_banglish_and_bangla_kept_word_for_word(self) -> None:
-        self.assertEqual(lean.fact_from_line("mone rakho amar priyo rong teal"), 'They said: "amar priyo rong teal"')
-        self.assertEqual(lean.fact_from_line("amar bhai er naam Karim, mone rekho"), 'They said: "amar bhai er naam Karim"')
-        self.assertEqual(lean.fact_from_line("মনে রাখো আমার প্রিয় খাবার বিরিয়ানি"), 'They said: "আমার প্রিয় খাবার বিরিয়ানি"')
-        self.assertEqual(lean.fact_from_line("আমার জন্মদিন ১২ মার্চ, মনে রেখো"), 'They said: "আমার জন্মদিন ১২ মার্চ"')
+        # Word for word; the glossary's English for known topic words rides along.
+        self.assertEqual(lean.fact_from_line("mone rakho amar priyo rong teal"), 'They said: "amar priyo rong teal" (rong: colour)')
+        self.assertEqual(lean.fact_from_line("amar bhai er naam Karim, mone rekho"), 'They said: "amar bhai er naam Karim" (bhai: brother, naam: name)')
+        self.assertEqual(lean.fact_from_line("মনে রাখো আমার প্রিয় খাবার বিরিয়ানি"), 'They said: "আমার প্রিয় খাবার বিরিয়ানি" (খাবার: food)')
+        self.assertEqual(lean.fact_from_line("আমার জন্মদিন ১২ মার্চ, মনে রেখো"), 'They said: "আমার জন্মদিন ১২ মার্চ" (জন্মদিন: birthday)')
 
     def test_nothing_left_is_empty(self) -> None:
         for line in ("remember this", "mone rakho", "", None, "Remember that."):
