@@ -1,11 +1,12 @@
 import { splitAttachments } from '../../services/attachments';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { Message } from '../../state/chatMachine';
 import { displayText } from '../../state/displayText';
 
-function Row({ message }: { message: Message }) {
+// Memoised: the chat state keeps the identity of messages that did not change, so a new token redraws one row, not all.
+const Row = memo(function Row({ message }: { message: Message }) {
   switch (message.role) {
     case 'user':
       return (
@@ -71,7 +72,7 @@ function Row({ message }: { message: Message }) {
     default:
       return null;
   }
-}
+});
 
 /** The conversation, oldest first. Follows new text unless the user has scrolled up to read. */
 export function MessageList({ messages, children }: { messages: Message[]; children?: React.ReactNode }) {
@@ -91,7 +92,7 @@ export function MessageList({ messages, children }: { messages: Message[]; child
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  });
+  }, [messages]);
 
   return (
     <div ref={scroller} className="nx-scroll" tabIndex={0} aria-label={t('chat.label')}>

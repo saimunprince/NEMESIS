@@ -44,7 +44,8 @@ const VISION_TOOLS = /^(take_screenshot|screenshot|zoom|browse_(read|screenshot)
 export function toolKind(name: string | undefined): ToolKind {
   const short = String(name || '').replace(/^mcp__.+?__/, '');
   if (MEMORY_TOOLS.test(short)) return 'memory';
-  if (VISION_TOOLS.test(short)) return 'vision';
+  // Every screen-control step (click, type, key...) also hands the brain a fresh picture of the screen.
+  if (VISION_TOOLS.test(short) || /^mcp__computer__/.test(name ?? '')) return 'vision';
   return 'tool';
 }
 

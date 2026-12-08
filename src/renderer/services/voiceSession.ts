@@ -91,6 +91,7 @@ export class VoiceSession {
   private replyId: string | null = null;
   private voiceOn = false;
   private voiceStarting = false;
+  private stops = 0;
   private disposed = false;
   private unsubscribe: (() => void) | null = null;
   /** Bumped on every hang-up so late callbacks of an old call are ignored. */
@@ -140,8 +141,11 @@ export class VoiceSession {
     const history = this.opts.history();
     this.opts.dispatch({ type: 'user-typed', id: this.opts.newId(), text: clean, at: this.opts.now() });
     this.replyId = null;
+    const stopsBefore = this.stops;
     if (!(await this.ensureConnected({ history, greet: false }))) return;
     this.opts.dispatch({ type: 'queue-flushed' });
+    // Stop was pressed while the line was coming up: the message is not sent to work unseen.
+    if (stopsBefore !== this.stops) return;
     await this.deliver(clean);
   }
 
@@ -203,6 +207,7 @@ export class VoiceSession {
 
   /** Stop: drop the rest of this reply, stop the brain's work, silence the voice. */
   async stop(): Promise<void> {
+    this.stops += 1;
     this.opts.dispatch({ type: 'stop' });
     const audio = this.opts.audioElement?.();
     if (audio) {

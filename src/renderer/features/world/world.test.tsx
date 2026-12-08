@@ -104,6 +104,39 @@ describe('the Your world page', () => {
     expect(screen.queryByText('Tell Jarvis about yourself.')).toBeNull();
   });
 
+  it('Stop pressed while the brief is still starting is sent again once main knows the run', async () => {
+    let started: (v: unknown) => void = () => {};
+    const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': () => new Promise((resolve) => (started = resolve)), 'voice-beta:world-stop': { ok: true, stopped: false } });
+    render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Write my brief/ }));
+    const run = (fake.invoke.mock.calls.find(([c]) => c === 'voice-beta:world-run')![1] as { run: string }).run;
+    await userEvent.click(screen.getByRole('button', { name: /Stop/ }));
+    const stops = () => fake.invoke.mock.calls.filter(([c]) => c === 'voice-beta:world-stop');
+    expect(stops()).toEqual([['voice-beta:world-stop', { run }]]);
+    await act(async () => started({ ok: true, run, memory: true }));
+    await waitFor(() => expect(stops()).toHaveLength(2));
+    expect(stops()[1]).toEqual(['voice-beta:world-stop', { run }]);
+  });
+
+  it('a brief that starts and runs normally is not stopped; closing the page mid-brief stops it', async () => {
+    const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': { ok: true, run: 'x', memory: true }, 'voice-beta:world-stop': { ok: true, stopped: true } });
+    const page = render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Write my brief/ }));
+    const run = (fake.invoke.mock.calls.find(([c]) => c === 'voice-beta:world-run')![1] as { run: string }).run;
+    await screen.findByRole('button', { name: /Stop/ });
+    expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
+    page.unmount();
+    expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-stop', { run });
+  });
+
+  it('closing the page with no brief running stops nothing', async () => {
+    const fake = fakeBridge({ 'world-feed:get': FEED });
+    const page = render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    await screen.findByRole('button', { name: /Storm reaches the coast/ });
+    page.unmount();
+    expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
+  });
+
   it('says plainly why a brief could not start', async () => {
     const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': { ok: false, code: 'brain_not_claude' } });
     render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);

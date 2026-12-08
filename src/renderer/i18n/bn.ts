@@ -90,7 +90,7 @@ export const bn: Record<keyof typeof en, string> = {
   'error.notInAppDetail': "ইঞ্জিনের সাথে কথা বলতে Jarvis থেকে খুলুন।",
   'error.noAccess': "এই পিসিতে Jarvis আনলক করা নেই।",
   'error.keyMissing': "একটি key নেই: {missing}।",
-  'error.keyMissingDetail': "ক্লাসিক ইন্টারফেসে Settings → AI Engine-এ যোগ করুন।",
+  'error.keyMissingDetail': "সেটিংস → এআই কী-তে যোগ করুন।",
   'error.engineFailed': "ভয়েস ইঞ্জিন চালু হলো না।",
   'error.engineUnreachable': "ভয়েস ইঞ্জিন সাড়া দিচ্ছে না।",
   'error.connect': "ভয়েস ইঞ্জিনের সাথে যুক্ত হওয়া গেল না।",
@@ -1109,4 +1109,9 @@ export const bn: Record<keyof typeof en, string> = {
   'weather.sky.sleet': "শিলাবৃষ্টি মেশানো বৃষ্টি",
   'weather.sky.snow': "তুষার",
   'weather.sky.thunder': "বজ্রপাত",
+  'privacy.micWake': "মাইক: ওয়েক ওয়ার্ড",
+  'privacy.micWakeHint': "ওয়েক ওয়ার্ড শোনার জন্য মাইক্রোফোন খোলা আছে। সেটিংস > ভয়েস থেকে বন্ধ করুন।",
+  'error.dailyQuota': "এই কী-র আজকের সীমা শেষ। কাল আবার চেষ্টা করুন বা সেটিংসে অন্য ব্রেইন নিন।",
+  'error.ollamaUnreachable': "Ollama উত্তর দিচ্ছে না। সেটি চালু আছে কি না এবং সেটিংস > এআই ব্রেইনে তার ঠিকানা দেখে নিন।",
+  'error.keyRefused': "কী-টি প্রত্যাখ্যাত হয়েছে। সেটিংস → এআই কী-তে দেখে নিন।",
 };

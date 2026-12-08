@@ -25,9 +25,9 @@ export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line:
  * The main window's side of the floating window: says it is ready, sends a snapshot on every
  * change and the real audio levels while they are wanted, and carries out the commands.
  */
-export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState, line: string, approvals: number, onSettings: () => void): void {
-  const live = useRef({ jarvis, onSettings });
-  live.current = { jarvis, onSettings };
+export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState, line: string, approvals: number, onSettings: () => void, locked = false): void {
+  const live = useRef({ jarvis, onSettings, locked });
+  live.current = { jarvis, onSettings, locked };
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -42,7 +42,9 @@ export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState,
     };
     const offConfig = ipc.on('presence:host-config', (config) => frames(Boolean(config.frames)));
     const offCommand = ipc.on('presence:command', (command) => {
-      const { jarvis: j, onSettings: settings } = live.current;
+      const { jarvis: j, onSettings: settings, locked: shut } = live.current;
+      // Behind the lock screen the floating window can stop things, never start them.
+      if (shut && command.type !== 'stop-work') return;
       const voiceOn = j.state.voice === 'on';
       if (command.type === 'toggle') {
         if (voiceOn) j.stopVoice();

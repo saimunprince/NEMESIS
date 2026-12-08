@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -47,6 +47,40 @@ describe('memory files', () => {
 });
 
 describe('picture memories', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks for a thumbnail only when its card comes into view', async () => {
+    const watched = new Map<Element, (entries: { isIntersecting: boolean }[]) => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly seen: Element[] = [];
+        constructor(private readonly cb: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe(el: Element) {
+          this.seen.push(el);
+          watched.set(el, this.cb);
+        }
+        disconnect() {
+          this.seen.forEach((el) => watched.delete(el));
+        }
+      },
+    );
+    const many = ['a', 'b', 'c'].map((n) => ({ ...photos[0], rel: `Photos/${n}.md`, title: `Picture ${n}` }));
+    const { bridge, invoke } = fakeBridge({ 'visual-memory:photos': { ok: true, photos: many }, 'visual-memory:thumb': { ok: true, dataUrl: 'data:image/jpeg;base64,AAAA' } });
+    render(<MemoryPhotos ipc={createIpcClient(bridge)} />);
+    const card = await screen.findByRole('button', { name: /Picture b/ });
+    await waitFor(() => expect(watched.size).toBe(3));
+    const thumbs = () => invoke.mock.calls.filter(([c]) => c === 'visual-memory:thumb').map(([, a]) => (a as { path: string }).path);
+    expect(thumbs()).toEqual([]);
+    const box = card.querySelector('.nx-photo-none')!;
+    act(() => watched.get(box)!([{ isIntersecting: false }]));
+    expect(thumbs()).toEqual([]);
+    act(() => watched.get(box)!([{ isIntersecting: true }]));
+    await waitFor(() => expect(card.querySelector('img')).toBeTruthy());
+    expect(thumbs()).toEqual(['Photos/b.md']);
+    expect(watched.size).toBe(2);
+  });
+
   const photos = [{ path: 'memories/Photos/2026-12-01-eid.md', rel: 'Photos/2026-12-01-eid.md', image: 'Photos/2026-12-01-eid.jpg', title: 'Eid at home', updatedAt: 1, createdAt: Date.UTC(2026, 11, 1), missing: false }];
 
   it('shows the album, opens a picture with its story, and forgets it after asking', async () => {

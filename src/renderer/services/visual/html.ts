@@ -36,15 +36,15 @@ export function extractHtml(raw: string): string {
   return text.slice(0, MAX_PAGE_CHARS).trim();
 }
 
-/** The page with its own strict policy first in <head> (added before anything the brain wrote). */
+/**
+ * The page with its own strict policy before anything the brain wrote. The policy is not put "after
+ * the page's <head>": a page can hide a <head in a comment or put a script before it. The parser
+ * opens <html><head> for the meta by itself and folds the page's own <html>/<head> tags into them.
+ */
 export function guardHtml(html: string): string {
   if (!html) return '';
   const meta = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}">`;
-  const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length);
-  const root = /<html(\s[^>]*)?>/i.exec(html);
-  if (root) return `${html.slice(0, root.index + root[0].length)}<head>${meta}</head>${html.slice(root.index + root[0].length)}`;
-  return `<!DOCTYPE html><html><head>${meta}</head><body>${html}</body></html>`;
+  return `<!DOCTYPE html>${meta}${html.replace(/^\s*<!doctype[^>]*>/i, '')}`;
 }
 
 /** The page's own <title>, if it has one. */

@@ -643,6 +643,10 @@ class SessionState:
     started_mono: float = field(default_factory=time.monotonic)
     config_mono: float | None = None
     connected_at: float | None = None
+    # App ka connection, aur "band karo" ka nishan us session ke liye jo abhi ban rahi hai
+    # (worker nahi): `end_all_sessions` lagata hai, `run_session` pipeline se pehle dekhti hai.
+    connection: Any = None
+    ended: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
@@ -761,12 +765,27 @@ async def manual_turn(state: str, audio: bytes = b"", sample_rate: int = AUDIO_I
     return delivered
 
 
+async def _drop_connection(connection: Any) -> None:
+    if connection is None:
+        return
+    try:
+        await connection.disconnect()
+    except Exception as error:  # noqa: BLE001
+        logger.debug(f"Connection band karte hue: {error}")
+
+
 async def end_all_sessions(reason: str) -> None:
     """Mic ek hai, baat-cheet ek: nayi session se pehle purani band."""
     for state in active_sessions():
         if state.worker is not None:
             logger.info(f"Voice session {state.id} band ki ja rahi hai — {reason}")
             await state.worker.cancel(reason=reason)
+        elif not state.ended:
+            # Abhi ban rahi hai (models load ho rahe hain, worker nahi): nishan laga do aur
+            # connection kaat do — warna wo ban kar nayi session ke saath saath chalti.
+            logger.info(f"Voice session {state.id} bante hue band ki ja rahi hai — {reason}")
+            state.ended = True
+            await _drop_connection(state.connection)
 
 
 # ── Connection ka "juda" (Pipecat ka race) aur shuru ka waqt ─────────────────
@@ -867,7 +886,7 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         return
 
     _next_id += 1
-    state = SessionState(id=_next_id, settings=settings, config_mono=_config_at)
+    state = SessionState(id=_next_id, settings=settings, config_mono=_config_at, connection=connection)
     _sessions[state.id] = state
     logger.info(f"Voice session {state.id} shuru (config ke {_since(state.config_mono)} baad) — {settings.public()}")
     watch: asyncio.Task[None] | None = None
@@ -899,6 +918,10 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         from jarvis_voice import lean
 
         await asyncio.to_thread(lean.prepare, settings)
+        if state.ended:
+            # Bante bante nayi session aa gayi (`end_all_sessions`): pipeline chalti hi nahi.
+            logger.info(f"Voice session {state.id}: bante hue band kar di gayi — pipeline nahi chali")
+            return
         llm = build_llm(settings, channel, state.bridge)
         state.llm = llm
 
@@ -1012,6 +1035,7 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         await connection.disconnect()
     except Exception:
         logger.exception(f"Voice session {state.id} toot gayi")
+        await _drop_connection(connection)
     finally:
         if watch is not None:
             watch.cancel()

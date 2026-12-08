@@ -150,3 +150,47 @@ test('a throwing sink never breaks notify', () => {
   nc.setSettings({ phoneAlerts: true });
   assert.equal(nc.notify({ key: 'x', title: 'X', priority: 'urgent' }).status, 'delivered');
 });
+
+test('an alert that reached nothing reports failure and can be sent again at once', () => {
+  const dir = tmpDir();
+  let broken = true;
+  const shown = [];
+  const nc = createNotifyCenter({
+    userDataDir: dir,
+    showNotification: (n) => { if (broken) throw new Error('boom'); shown.push(n); },
+    now: () => at(12),
+    log: silent,
+  });
+  assert.deepEqual(nc.notify({ key: 'x', title: 'X', priority: 'urgent' }), { ok: false, error: 'not_delivered' });
+  assert.deepEqual(nc.recent(), []);
+  broken = false;
+  assert.equal(nc.notify({ key: 'x', title: 'X', priority: 'urgent' }).status, 'delivered');
+  assert.equal(shown.length, 1);
+  assert.equal(nc.notify({ key: 'x', title: 'X', priority: 'urgent' }).status, 'cooldown');
+});
+
+test('keys whose cooldown is over are forgotten by the flush timer', () => {
+  const dir = tmpDir();
+  const clock = { t: at(12) };
+  let beat = null;
+  const nc = createNotifyCenter({
+    userDataDir: dir,
+    showNotification: () => {},
+    now: () => clock.t,
+    log: silent,
+    cooldownMs: 10 * 60 * 1000,
+    timers: { setInterval: (fn) => { beat = fn; return {}; }, clearInterval() {} },
+  });
+  nc.start();
+  nc.notify({ key: 'old', title: 'Old' });
+  clock.t += 6 * 60 * 1000;
+  nc.notify({ key: 'new', title: 'New' });
+  beat();
+  assert.equal(nc.firedCount(), 2, 'both still inside the cooldown');
+  clock.t += 5 * 60 * 1000;
+  beat();
+  assert.equal(nc.firedCount(), 1);
+  assert.equal(nc.notify({ key: 'new', title: 'New' }).status, 'cooldown');
+  assert.equal(nc.notify({ key: 'old', title: 'Old' }).status, 'delivered');
+  nc.stop();
+});

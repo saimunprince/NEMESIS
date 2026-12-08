@@ -33,7 +33,7 @@ interface OrbBudget {
 }
 
 export const ORB_BUDGETS: Record<Quality, OrbBudget> = {
-  cinematic: { dpr: 2, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30, swarm: 9000 },
+  cinematic: { dpr: 1.5, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30, swarm: 9000 },
   balanced: { dpr: 1.5, bloom: true, text: 420, debris: 120, dust: 900, panels: 18, swarm: 5000 },
   lightweight: { dpr: 1, bloom: false, text: 140, debris: 50, dust: 350, panels: 8, swarm: 2000 },
 };
@@ -120,10 +120,13 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   const camera = new THREE.PerspectiveCamera(55, w / h, 0.1, 500);
   const HOME = new THREE.Vector3(0, 0.4, 7.9);
   camera.position.copy(HOME);
-  const renderer = new THREE.WebGLRenderer({ antialias: !light, powerPreference: light ? 'low-power' : 'high-performance' });
+  // With bloom the scene is drawn to the composer's own targets, so a multisampled back buffer would go unused.
+  const renderer = new THREE.WebGLRenderer({ antialias: !light && !q.bloom, powerPreference: light ? 'low-power' : 'high-performance' });
   renderer.setSize(w, h);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // Everything is additive with no depth writes: the order of drawing does not change the picture.
+  renderer.sortObjects = false;
   renderer.toneMappingExposure = 0.85;
   container.appendChild(renderer.domElement);
 
@@ -728,7 +731,14 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
         m.dispose();
       });
       dustMat.map?.dispose();
+      bloom?.dispose();
       composer?.dispose();
+      // Let the graphics context go now: a rebuilt orb gets a new one.
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        /* already lost */
+      }
       renderer.dispose();
       renderer.domElement.remove();
     },

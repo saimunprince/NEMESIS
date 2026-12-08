@@ -71,7 +71,8 @@ export function Tour({ steps = TOUR_STEPS, onClose }: { steps?: readonly TourSte
         return;
       }
       if (e.key !== 'Tab') return;
-      const stops = [...(shell.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+      // A question from Jarvis that arrives during the tour stays reachable by keyboard.
+      const stops = [...(shell.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), ...document.querySelectorAll<HTMLElement>('.nx-approve-stack button:not(:disabled)')];
       if (!stops.length) return;
       const here = stops.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();

@@ -214,6 +214,8 @@ const TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
 const CID = /^[A-Za-z0-9_.-]{1,40}$/;
 const cidOf = (message) => (CID.test(String(message?.cid || '')) ? String(message.cid) : '');
 const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
+// Not finished and not parked by the user: what stops being true when the engine goes away.
+const TASK_OPEN = new Set(['queued', 'running', 'needs_input']);
 /** Only known fields, plain types and capped text reach the page. */
 function taskSummary(raw) {
   if (!raw || typeof raw !== 'object' || !TASK_ID.test(String(raw.id || ''))) return null;
@@ -1298,6 +1300,7 @@ class VoiceBetaManager {
           this._failOpenVisuals();
           this._failOpenWorlds();
           this._failOpenSouls();
+          this._endOpenTasks();
           this._closeBrowser('engine_stopped');
           this._approvals.clear();
           this._sendApprovalClosed(null);
@@ -2209,6 +2212,20 @@ class VoiceBetaManager {
     try { this._onTaskHook?.(task); } catch { /* phone is optional */ }
   }
 
+  /**
+   * The engine is gone, so none of its background tasks is running now: the phone's task card is
+   * told so through the same hook, or it would go on showing them as live. The Task panel's copy
+   * (`_tasks`) is left as it is — the engine keeps these tasks on disk and takes them up again at
+   * its next start (tasks/runner.py), and reports them again then.
+   */
+  _endOpenTasks() {
+    if (!this._onTaskHook) return;
+    for (const task of this._tasks.values()) {
+      if (!TASK_OPEN.has(task.status)) continue;
+      try { this._onTaskHook({ ...task, status: 'stopped', reason: 'engine_stopped' }); } catch { /* phone is optional */ }
+    }
+  }
+
   /** Usage totals and provider health for the status panel (engine /usage). */
   async usage(args = {}) {
     if (!this.child || this.state !== 'ready') return { ok: false, code: 'engine_off', message: 'The voice engine is not running.' };
@@ -2682,6 +2699,7 @@ class VoiceBetaManager {
     this._failOpenVisuals();
     this._failOpenWorlds();
     this._failOpenSouls();
+    this._endOpenTasks();
     this._closeBrowser('engine_stopped');
     this._session = null;
     this._workCloud = null;

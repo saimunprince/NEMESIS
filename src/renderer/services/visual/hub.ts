@@ -177,6 +177,12 @@ export class VisualHub {
       this.dispatch({ type: 'done', id, status: 'failed', error: text, at: this.now() });
       return { ok: false, code, text };
     }
+    // Stopped (or removed) while it was still starting: that stop came before main knew the run, so say it again.
+    const now = this.state.items.find((i) => i.id === id);
+    if (!now || now.status === 'stopped') {
+      await this.opts.ipc.invoke('voice-beta:visual-stop', { run: id });
+      return { ok: true, id, changed };
+    }
     this.timers.set(
       id,
       setTimeout(() => {

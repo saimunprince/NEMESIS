@@ -76,9 +76,10 @@ let securityLog = null; // security.log (B7), created once LOG_DIR is known
 const APP_NAME = 'Jarvis';
 const APP_ID = 'com.jarvis.desktop';
 /** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
-const USER_DATA_NAME = String(process.env.AXE_PROFILE || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
-const IS_DEV = process.env.NODE_ENV === 'development';
-const SMOKE = process.env.AXE_SMOKE === '1';
+const USER_DATA_NAME = String((!app.isPackaged && process.env.AXE_PROFILE) || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
+// Neither switch works in an installed build: an environment variable must not open devtools or run test scripts there.
+const IS_DEV = !app.isPackaged && process.env.NODE_ENV === 'development';
+const SMOKE = !app.isPackaged && process.env.AXE_SMOKE === '1';
 const REPO_ROOT = path.join(__dirname, '..');
 const DIST_DIR = path.join(REPO_ROOT, 'dist');
 // Engines, runtimes and media sit beside the app when installed (resources/), at the repo root in dev.
@@ -381,7 +382,7 @@ function createMainWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 980,
+    minWidth: 1100,
     minHeight: 640,
     show: !quiet.launch,
     icon: APP_ICON,
@@ -469,7 +470,12 @@ function createMainWindow() {
     }
   });
   win.on('close', () => { try { win.webContents.send('main-window-close'); } catch { /* gone */ } });
-  win.on('closed', () => { mainWindow = null; });
+  win.on('closed', () => {
+    mainWindow = null;
+    // Nothing of the session outlives its window: the gesture camera stops and the side windows close, so the app can quit.
+    try { services.gesture?.stop?.(); } catch { /* ignore */ }
+    try { destroyAuxWindows(); } catch { /* ignore */ }
+  });
   win.webContents.on('before-input-event', (event, input) => {
     if (!IS_DEV && input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toUpperCase() === 'I'))) event.preventDefault();
   });
@@ -796,11 +802,13 @@ function startWakeWord() {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line) continue;
       let msg; try { msg = JSON.parse(line); } catch { console.log('[WakeWord]', line); continue; }
-      if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected:', msg.text); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } revealMain(); }
+      if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected'); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } revealMain(); }
       else console.log('[WakeWord]', msg.type, msg.msg || '');
     }
   });
   child.stderr.on('data', (d) => console.log('[WakeWord][stderr]', d.toString().trim().slice(0, 500)));
+  // A listener that cannot start at all is treated like one that stopped.
+  child.on('error', (err) => { console.warn('[WakeWord] could not start:', err?.message || err); if (wake.child === child) wake.child = null; });
   child.on('exit', (code) => {
     if (wake.child !== child) return;
     wake.child = null;
@@ -896,6 +904,8 @@ function registerMainHandlers() {
   handle('open-neural-browser', checked((arg) => openNeuralBrowser(checks.browserUrl(arg))));
   handle('open-info-panel', checked((arg) => {
     const { data, panelId } = checks.infoPanelArgs(arg);
+    // The model picks the ids: a limit keeps a loop from opening windows without end.
+    if (!infoPanels.has(panelId) && infoPanels.size >= 8) return { success: false, error: 'too_many_panels' };
     const entry = infoPanelWindow(panelId);
     entry.data = { theme: 'cyan', ...data, panelId, updatedAt: Date.now() };
     try { entry.win.webContents.send('info-panel-updated', entry.data); } catch { /* not loaded yet; it will ask */ }
@@ -934,7 +944,12 @@ function registerMainHandlers() {
   jsonPair('get-custom-models', 'save-custom-models', paths.getCustomModelsPath, { openRouter: [], gemini: [], openai: [] });
   jsonPair('get-sub-agent-config', 'save-sub-agent-config', () => settingsFile('sub_agent_config.json'), { enabled: false, modelId: null }, true);
   handle('load-chats', () => services.chatStore.load());
-  handle('save-chats', (chats) => { services.chatStore.save(Array.isArray(chats) ? chats : []); return OK; });
+  handle('save-chats', async (chats) => {
+    // Anything that is not a chat list is refused, never saved as an empty history.
+    if (!Array.isArray(chats) && typeof chats !== 'string') return { success: false, error: 'bad_chats' };
+    const saved = await services.chatStore.save(chats);
+    return saved === false ? { success: false, error: 'write_failed' } : OK;
+  });
   handle('get-prefer-direct-gemini', () => Boolean(readJson(paths.getGeminiPreferencePath(), {}).preferDirect));
   handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
   handle('get-voice-assistant-mode', () => readJson(paths.getVoiceAssistantModePath(), {}).mode || 'direct');
@@ -1295,7 +1310,7 @@ function buildServices() {
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
-      if (state?.locked) { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
@@ -1415,7 +1430,7 @@ async function shutdownServices() {
     ['overlay', () => services.overlay?.destroy()],
     ['memory', () => services.memory?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
-    ['chats', () => services.chatStore?.flushSync?.()],
+    ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
     ['keys', () => keyStore.flush()],
   ];
@@ -1483,7 +1498,8 @@ app.whenReady().then(async () => {
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
   quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' }) || Boolean(LAUNCH_REMINDER_ID));
 
-  try { machineId = await getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }); } catch (err) { console.warn('[Main] machine id:', err?.message); }
+  // Not awaited: the hardware lookup can take seconds and the window does not need it.
+  getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }).then((id) => { machineId = id; }).catch((err) => console.warn('[Main] machine id:', err?.message));
 
   setupSession();
   registerMediaProtocol();
@@ -1582,6 +1598,11 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) revealMain(); });
+}).catch((err) => {
+  // A start that failed must not leave a windowless process holding the single-instance lock.
+  console.error('[Main] start failed:', err);
+  try { dialog.showErrorBox(APP_NAME, String(err?.message || err)); } catch { /* ignore */ }
+  app.exit(1);
 });
 
 app.on('before-quit', (event) => {

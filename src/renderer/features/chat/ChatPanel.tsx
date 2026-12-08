@@ -8,7 +8,7 @@ const SUGGESTIONS = ['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.su
 
 /** The conversation column: header, problem banner, messages (or suggestions), composer. */
 /** `onCommand` gets each typed line first; true = it was an interface command and is done. `dock={false}` leaves the text box out (the home screen has it in its own bar). */
-export function ChatPanel({ jarvis, onCommand, dock = true }: { jarvis: Jarvis; onCommand?: (text: string) => boolean; dock?: boolean }) {
+export function ChatPanel({ jarvis, onCommand, dock = true, onSettings }: { jarvis: Jarvis; onCommand?: (text: string) => boolean; dock?: boolean; onSettings?: () => void }) {
   const { state } = jarvis;
   const empty = state.messages.length === 0;
   return (
@@ -31,6 +31,11 @@ export function ChatPanel({ jarvis, onCommand, dock = true }: { jarvis: Jarvis; 
             <strong>{state.problem.title}</strong>
             {state.problem.detail && <span>{state.problem.detail}</span>}
           </div>
+          {onSettings && (
+            <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={onSettings}>
+              {t('header.settings')}
+            </button>
+          )}
           <button type="button" className="nx-btn nx-btn-small" onClick={jarvis.dismissProblem}>
             {t('problem.dismiss')}
           </button>

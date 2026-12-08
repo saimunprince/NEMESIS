@@ -71,8 +71,22 @@ function createLocalData({ userDataDir, log = console }) {
 
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (parsed && typeof parsed === 'object' && parsed.tables) db = { userId: parsed.userId || db.userId, tables: parsed.tables };
-  } catch { /* first run */ }
+    if (!parsed || typeof parsed !== 'object' || !parsed.tables) throw new Error('not a local-data file');
+    db = { userId: parsed.userId || db.userId, tables: parsed.tables };
+  } catch (err) {
+    // Only a missing file is a first run. Anything else (unreadable, cut short, not JSON) is the
+    // user's notes and to-dos in a state this code cannot read: the file is set aside before an
+    // empty store is started, because the next save writes over `file`.
+    if (err?.code !== 'ENOENT') {
+      const aside = `${file}.corrupt-${Date.now()}`;
+      try {
+        try { fs.renameSync(file, aside); } catch { fs.copyFileSync(file, aside); }
+        log.warn(`[LocalData] local-data.json could not be read (${err?.message || err}); kept as ${path.basename(aside)}, starting empty`);
+      } catch (moveErr) {
+        log.warn(`[LocalData] local-data.json could not be read (${err?.message || err}) and could not be set aside:`, moveErr?.message || moveErr);
+      }
+    }
+  }
 
   const flush = () => {
     saveTimer = null;

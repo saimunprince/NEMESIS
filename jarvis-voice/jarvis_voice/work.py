@@ -372,6 +372,7 @@ class Desk:
     async def _close_brain(self) -> None:
         brain, self.brain = self.brain, None
         self._route = None
+        self._jobs.clear()  # peeche ke kaam dimagh ke saath gaye: un ka "job_end" ab nahi aayega
         if brain is not None:
             if self._task:
                 self._finish("stopped", "The work stopped because the desk closed.")
@@ -425,6 +426,7 @@ class Desk:
                 brain = self.brain
                 self.brain = None
                 self._route = None
+                self._jobs.clear()
                 if brain is not None:
                     asyncio.create_task(brain.stop(), name=f"jarvis-work-close-{self.id}")
         elif event == "run":

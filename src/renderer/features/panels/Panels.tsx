@@ -34,12 +34,13 @@ function dueText(todo: Todo): string {
   return dayFmt.format(at);
 }
 
-export function TodoPanel({ todos, onRefresh, onComplete, error, onOpen }: { todos: Loadable<Todo[]>; onRefresh: () => void; onComplete?: (id: string) => void; error?: string; onOpen?: () => void }) {
+/** `total` is how many open to-dos there are in all (the list shows only the first few). */
+export function TodoPanel({ todos, total, onRefresh, onComplete, error, onOpen }: { todos: Loadable<Todo[]>; total?: number; onRefresh: () => void; onComplete?: (id: string) => void; error?: string; onOpen?: () => void }) {
   return (
     <Panel
       id="nx-todo-title"
       title={t('todo.title')}
-      count={todos.status === 'ready' ? todos.value.length : undefined}
+      count={todos.status === 'ready' ? Math.max(total ?? 0, todos.value.length) : undefined}
       action={
         <span className="nx-panel-actions">
           {onOpen && (

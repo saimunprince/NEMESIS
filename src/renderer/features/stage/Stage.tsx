@@ -15,11 +15,19 @@ import type { SystemMetrics } from '../../types/ipc';
 import { VisualHubView } from '../visual/VisualHub';
 import type { VisualHub } from '../../services/visual/hub';
 
+/** The title of the problem the last turn ended with, when nothing has happened since. */
+export function lastError(state: ChatState): string | null {
+  const last = state.messages[state.messages.length - 1];
+  return last && last.role === 'error' && state.turn === 'idle' ? last.text : null;
+}
+
 /** What the core is doing, in one line under its state: the running tool, the brain's thought, or a hint. */
 export function activityLine(state: ChatState, core: CoreState, sub: Subsystems, wakeHeard: boolean): string {
   // The conversation shows the full problem with its way out; the stage only points at it.
   if (core === 'error') return t('stage.hintError');
   if (core === 'approval') return t('stage.hintApproval');
+  const lastProblem = lastError(state);
+  if (lastProblem) return lastProblem;
   const tool = sub.tools[sub.tools.length - 1];
   if (tool) return tool;
   if (state.thought) return state.thought;
@@ -62,6 +70,8 @@ interface Props {
   drawerOpen: boolean;
   /** How far the orb is put together, 0-1 (start-up). */
   assemble?: number;
+  /** A page or Settings covers the home. */
+  covered?: boolean;
 }
 
 /** A sent message as it is shown: its words, then the names of its files. */
@@ -98,7 +108,7 @@ export function turnWords(state: ChatState): { you: string; say: string } {
  * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
  * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
-export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1 }: Props) {
+export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1, covered = false }: Props) {
   const { state } = jarvis;
   const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
@@ -125,10 +135,10 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
 
   return (
     <section className="nx-home" aria-labelledby="nx-stage-state" data-core={core} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
-      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} assemble={assemble} />
+      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} assemble={assemble} covered={covered} />
       <div className="nx-fx nx-fx-tint" aria-hidden="true" />
       <div className="nx-fx nx-fx-vig" aria-hidden="true" />
-      {!hubOpen && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
+      {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
       {hubOpen && (
         <div className="nx-home-hub">
           <VisualHubView hub={hub} onClose={onHubClose} />
@@ -143,11 +153,11 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
         <div className="nx-pbar" aria-hidden="true">
           <i />
         </div>
-        <p className="nx-you">{you}</p>
+        <p className="nx-you" data-you={t('chat.you')}>{you}</p>
         <p className="nx-say">{say}</p>
         <p className="nx-stage-activity">
           {activity || ' '}
-          {core === 'error' && (
+          {(core === 'error' || lastError(state)) && (
             <button type="button" className="nx-link-btn" onClick={onDetails}>
               {t('stage.details')}
             </button>

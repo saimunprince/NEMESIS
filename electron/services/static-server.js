@@ -101,11 +101,14 @@ function createStaticHandler({ distPath, getMediaDir }) {
     const range = req.headers.range;
     if (range && (contentType.startsWith('video/') || contentType.startsWith('audio/'))) {
       const totalSize = stats.size;
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+      // Only `bytes=<start>-[<end>]` with 0 <= start <= end < size is served; anything else
+      // (`bytes=abc-`, `bytes=5-2`, `bytes=-500`, a start past the end) is a 416, because a bad
+      // start / end makes createReadStream throw inside this callback.
+      const match = /^bytes=(\d+)-(\d*)$/.exec(String(range).trim());
+      const start = match ? Number(match[1]) : NaN;
+      const end = match && match[2] ? Number(match[2]) : totalSize - 1;
 
-      if (start >= totalSize || end >= totalSize) {
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end >= totalSize) {
         res.writeHead(416, {
           'Content-Range': `bytes */${totalSize}`
         });

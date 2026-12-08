@@ -14,7 +14,11 @@
  * A phone whose subscription is gone (404 / 410) is removed.
  */
 const crypto = require('crypto');
-const webpush = require('web-push');
+// web-push loads on first use (about 130 ms): this file is required at start-up, a push is rare.
+const webpush = {
+  generateVAPIDKeys: () => require('web-push').generateVAPIDKeys(),
+  sendNotification: (...args) => require('web-push').sendNotification(...args),
+};
 
 const TIMEOUT_MS = 15000;
 const MAX_TEXT = 300;

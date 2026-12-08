@@ -61,7 +61,9 @@ export function describeMicError(err: unknown): Problem {
 export function describeEngineError(message: EngineErrorMessage): Problem {
   if (message.code === 'network') return { title: t('error.network'), detail: message.detail };
   const part = message.part === 'ears' || message.part === 'brain' || message.part === 'voice' ? message.part : 'session';
-  const title = t(`error.part.${part}` as const);
   const detail = [message.provider, message.detail].filter(Boolean).join(' · ') || message.code;
-  return { title, detail };
+  // The engine's own codes ("gemini_key_invalid", "anthropic_rate_limit"...) say what to do; the provider's raw text stays as the detail.
+  const code = String(message.code || '');
+  const known = /key_invalid|auth/.test(code) ? t('error.keyRefused') : /rate_limit/.test(code) ? t('brainError.rate_limit') : /no_credit/.test(code) ? t('brainError.no_credit') : /daily_quota/.test(code) ? t('error.dailyQuota') : /ollama_unreachable/.test(code) ? t('error.ollamaUnreachable') : null;
+  return { title: known ?? t(`error.part.${part}` as const), detail };
 }

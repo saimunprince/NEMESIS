@@ -65,3 +65,29 @@ test('HTTP: like filter, PATCH with __proto__ does not change the row prototype'
     assert.equal(r.status, 404);
   } finally { store.stop(); }
 });
+
+test('a missing file is a first run; an unreadable one is set aside, not overwritten', async () => {
+  const quiet = { warn() {}, log() {} };
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-localdata-'));
+  createLocalData({ userDataDir: fresh, log: quiet });
+  assert.deepEqual(fs.readdirSync(fresh), [], 'first run: nothing set aside');
+
+  for (const text of ['{"userId":"u1","tables":{"notes":[{"id":"n1","title":"keep me"}', '[]', '']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-localdata-'));
+    const file = path.join(dir, 'local-data.json');
+    fs.writeFileSync(file, text);
+    const warned = [];
+    createLocalData({ userDataDir: dir, log: { warn: (...a) => warned.push(a.join(' ')), log() {} } });
+    const kept = fs.readdirSync(dir);
+    assert.equal(kept.length, 1, text);
+    assert.match(kept[0], /^local-data\.json\.corrupt-\d+$/);
+    assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), text, 'the bytes are kept as they were');
+    assert.equal(warned.length, 1);
+  }
+
+  // A good file is loaded and left alone.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-localdata-'));
+  fs.writeFileSync(path.join(dir, 'local-data.json'), JSON.stringify({ userId: 'u1', tables: { notes: [{ id: 'n1' }] } }));
+  createLocalData({ userDataDir: dir, log: quiet });
+  assert.deepEqual(fs.readdirSync(dir), ['local-data.json']);
+});

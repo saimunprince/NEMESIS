@@ -25,6 +25,7 @@ import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -312,6 +313,31 @@ class ProviderCheckTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["id"] for m in result["models"]], ["old-server-model", "tiny:latest"])
         self.assertEqual(result["models"][1]["note"], "4.0B local")
         self.assertIn(("GET", "/api/tags", ""), fake.requests)
+
+    async def test_models_that_is_not_a_list_is_a_plain_failure(self) -> None:
+        for odd in (5, True, {"a": 1}, "tiny:latest"):
+            with mock.patch.dict(TAGS, {"models": odd}), FakeOllama() as fake:
+                result = await providers.list_models("ollama", "", fake.url)
+            self.assertEqual((result["ok"], result["code"]), (False, "ollama_failed"), odd)
+        with mock.patch.dict(TAGS, {"models": None}), FakeOllama() as fake:
+            result = await providers.list_models("ollama", "", fake.url)
+        self.assertEqual((result["ok"], result["models"]), (True, []))
+
+    async def test_gemini_check_has_a_network_timeout(self) -> None:
+        with mock.patch.object(providers.genai, "Client") as client:
+            result = await providers._gemini_models("AIza-test")
+        self.assertFalse(result["ok"])  # the stand-in client cannot list anything
+        options = client.call_args.kwargs["http_options"]
+        self.assertEqual(options.timeout, int(providers.TIMEOUT_SECS * 1000))
+        self.assertEqual(options.timeout, 15_000)
+
+    def test_gemini_speech_clients_have_a_network_timeout(self) -> None:
+        from jarvis_voice import tts_gemini
+
+        lanes = tts_gemini.SpeechLanes(keys=[("key", "AIza-test")], models=["gemini-tts"])
+        self.assertEqual(lanes.primary.client._api_client._http_options.timeout, int(tts_gemini.SPEECH_TIMEOUT_SECS * 1000))
+        live = tts_gemini.LiveSpeech(api_key="AIza-test", model="gemini-live", voice="Kore")
+        self.assertEqual(live._client._api_client._http_options.timeout, int(tts_gemini.LIVE_CONNECT_TIMEOUT_SECS * 1000))
 
     async def test_url_in_key_field_still_works(self) -> None:
         with FakeOllama() as fake:

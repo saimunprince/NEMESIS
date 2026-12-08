@@ -13,7 +13,9 @@
 //     marked handled and never notified;
 //   - a slot is notified only after `graceMs`, so the renderer's own "open the
 //     conversation for the reminder" has its chance first;
-//   - slots missed by more than `staleMs` (2 h) are skipped;
+//   - slots missed by more than `staleMs` (2 h) are skipped — except a one-shot
+//     reminder (the PC was asleep or off): it is shown once as "Missed reminder",
+//     with the time it was due;
 //   - recurring reminders: only the latest due slot counts, and the harness ends
 //     them 7 days after creation;
 //   - on a first run (no state file) nothing from before the start is notified.
@@ -33,6 +35,17 @@ const clip = (text, limit) => {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`;
 };
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "14:30", or "14:30 on 2 Dec" when the slot was not today (local time). */
+function dueLabel(slot, nowMs) {
+  const due = new Date(slot);
+  const today = new Date(nowMs);
+  const time = `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`;
+  const sameDay = due.getFullYear() === today.getFullYear() && due.getMonth() === today.getMonth() && due.getDate() === today.getDate();
+  return sameDay ? time : `${time} on ${due.getDate()} ${MONTHS[due.getMonth()]}`;
+}
 
 /** The latest slot (epoch ms) of `reminder` at or before `nowMs`, or null. */
 function latestSlot(reminder, nowMs, staleMs) {
@@ -113,7 +126,7 @@ function createReminderWatch({
   async function runTick({ urgentId = null } = {}) {
     const nowMs = now();
     loadState();
-    const result = { notified: [], handledByVoice: [], waiting: [], skipped: [] };
+    const result = { notified: [], handledByVoice: [], waiting: [], skipped: [], missed: [] };
     let raw;
     try {
       raw = await readReminders();
@@ -131,46 +144,56 @@ function createReminderWatch({
       if (slot === null) continue;
       const key = `reminder:${reminder.id}:${slot}`;
       if (state.fired[key]) continue;
-      if (nowMs - slot > staleMs || slot < state.baseline) {
+      // A one-shot whose time passed while the PC was asleep or off is not dropped: it is shown
+      // once, as missed. Only inside KEEP_MS, where `fired` still remembers what was handled.
+      const missed = !reminder.recurring && slot >= state.baseline && nowMs - slot > staleMs && slot > nowMs - KEEP_MS;
+      if (!missed && (nowMs - slot > staleMs || slot < state.baseline)) {
         result.skipped.push(key);
         continue;
       }
-      if (live === null) {
-        try {
-          live = Boolean(await liveCheck());
-        } catch (err) {
-          // Unknown: try again next tick rather than risk a double reminder.
-          log?.warn?.('[ReminderWatch] session state unknown:', err?.message || err);
-          break;
+      if (!missed) {
+        if (live === null) {
+          try {
+            live = Boolean(await liveCheck());
+          } catch (err) {
+            // Unknown: try again next tick rather than risk a double reminder.
+            log?.warn?.('[ReminderWatch] session state unknown:', err?.message || err);
+            break;
+          }
+        }
+        if (live) {
+          state.fired[key] = { slot, at: nowMs, by: 'voice' };
+          changed = true;
+          result.handledByVoice.push(key);
+          continue;
+        }
+        // Started by the Windows task for this reminder (Jarvis was closed): show it now.
+        if (nowMs - slot < graceMs && reminder.id !== urgentId) {
+          result.waiting.push(key);
+          continue;
         }
       }
-      if (live) {
-        state.fired[key] = { slot, at: nowMs, by: 'voice' };
-        changed = true;
-        result.handledByVoice.push(key);
-        continue;
-      }
-      // Started by the Windows task for this reminder (Jarvis was closed): show it now.
-      if (nowMs - slot < graceMs && reminder.id !== urgentId) {
-        result.waiting.push(key);
-        continue;
-      }
       try {
-        await notify({
+        const sent = await notify({
           key,
-          title: 'Reminder',
-          body: clip(reminder.prompt, MAX_BODY_CHARS),
+          title: missed ? 'Missed reminder' : 'Reminder',
+          body: clip(missed ? `Was due at ${dueLabel(slot, nowMs)}: ${reminder.prompt ?? ''}` : reminder.prompt, MAX_BODY_CHARS),
           priority: 'urgent',
           phone: true,
         });
+        // The notification centre answers { ok: false } when nothing was shown.
+        if (sent && sent.ok === false) throw new Error(sent.error || 'not delivered');
       } catch (err) {
         log?.warn?.('[ReminderWatch] notify failed:', err?.message || err);
         continue; // not recorded: tried again next tick
       }
-      state.fired[key] = { slot, at: nowMs, by: 'notify' };
+      state.fired[key] = { slot, at: nowMs, by: missed ? 'missed' : 'notify' };
       changed = true;
       result.notified.push(key);
-      log?.log?.(`[ReminderWatch] reminder shown (${reminder.id}) — no voice conversation was live`);
+      if (missed) result.missed.push(key);
+      log?.log?.(missed
+        ? `[ReminderWatch] missed reminder shown (${reminder.id}) — its time passed while Jarvis was not running`
+        : `[ReminderWatch] reminder shown (${reminder.id}) — no voice conversation was live`);
     }
     if (changed) saveState();
     return result;

@@ -65,6 +65,9 @@ BYPASS_SIGNATURE = "skip_thought_signature_validator"
 # ki fi-minute token hadd aur raftaar dono ke liye (har tasveer ~1,100 tokens).
 KEEP_IMAGES = 3
 OLD_IMAGE = "[An earlier screenshot was here.]"
+# User ki apni lagayi tasveerein (aakhri paigham ki): ye KEEP_IMAGES mein nahi ginti aur kabhi
+# nahi hat-tin — note kehta hai "included in this message". Sirf andar ka nishan, Google ko nahi jata.
+_PINNED = "_jarvis_attached"
 MAX_OUTPUT_TOKENS = 65_536
 DEFAULT_OUTPUT_TOKENS = 8_192
 # Fi-minute hadd par itni der tak khud intezar (Google ka `retryDelay`), phir CLI ko 429.
@@ -298,7 +301,7 @@ def _image_count(messages: list[Any]) -> int:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "image":
-                total += 1
+                total += 0 if block.get(_PINNED) else 1
             elif block.get("type") == "tool_result" and isinstance(block.get("content"), list):
                 total += sum(1 for inner in block["content"] if isinstance(inner, dict) and inner.get("type") == "image")
     return total
@@ -314,11 +317,14 @@ class _Images:
     def __init__(self, total: int, keep: int) -> None:
         self._skip = max(0, total - keep)
         self._seen = 0
+        self._counted = 0
 
     def part(self, block: dict[str, Any]) -> dict[str, Any] | None:
         self._seen += 1
-        if self._seen <= self._skip:
-            return {"text": OLD_IMAGE}
+        if not block.get(_PINNED):
+            self._counted += 1
+            if self._counted <= self._skip:
+                return {"text": OLD_IMAGE}
         source = block.get("source") if isinstance(block.get("source"), dict) else {}
         if source.get("type") == "base64" and source.get("data"):
             mime = str(source.get("media_type") or "image/png")
@@ -417,10 +423,11 @@ def _attached_image(path: str) -> tuple[str, str] | None:
             pass
     except OSError:
         return None
-    _attach_cache[key] = (mime, base64.b64encode(raw).decode("ascii"))
+    found = (mime, base64.b64encode(raw).decode("ascii"))
+    _attach_cache[key] = found
     while len(_attach_cache) > 8:
         _attach_cache.popitem(last=False)
-    return _attach_cache[key]
+    return found
 
 
 def inline_attachments(text: str) -> list[dict[str, Any]] | None:
@@ -457,6 +464,7 @@ def _clean_model_text(text: str) -> str:
 
 def _with_attachments(messages: list[Any]) -> list[Any]:
     out: list[Any] = []
+    latest: list[Any] = []  # the newest message that carries attached pictures: its blocks
     for message in messages:
         if not isinstance(message, dict) or message.get("role") == "assistant":
             out.append(message)
@@ -464,6 +472,8 @@ def _with_attachments(messages: list[Any]) -> list[Any]:
         content = message.get("content")
         if isinstance(content, str):
             blocks = inline_attachments(content)
+            if blocks:
+                latest = blocks
             out.append({**message, "content": blocks} if blocks else message)
             continue
         if not isinstance(content, list):
@@ -471,14 +481,23 @@ def _with_attachments(messages: list[Any]) -> list[Any]:
             continue
         changed = False
         new_content: list[Any] = []
+        added: list[Any] = []
         for block in content:
             blocks = inline_attachments(str(block.get("text") or "")) if isinstance(block, dict) and block.get("type") == "text" else None
             if blocks:
                 new_content.extend(blocks)
+                added.extend(blocks)
                 changed = True
             else:
                 new_content.append(block)
+        if added:
+            latest = added
         out.append({**message, "content": new_content} if changed else message)
+    # The user's own pictures of the latest such message are always sent (the note says so):
+    # later screenshots must not push them out of KEEP_IMAGES.
+    for block in latest:
+        if block.get("type") == "image":
+            block[_PINNED] = True
     return out
 
 
@@ -1131,7 +1150,8 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
     hadd) CLI ko asli HTTP status ke saath milti hai, adhoore stream mein nahi.
     """
     started = time.monotonic()
-    payload = build_request(body, route)
+    # In a thread: an attached picture is read from disk and resized here (`_attached_image`).
+    payload = await asyncio.to_thread(build_request, body, route)
     stream = events(route, payload, name_map(body))
     try:
         first: Event | None = await stream.__anext__()
@@ -1142,7 +1162,11 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
     logger.debug(f"Gemini relay: pehla tukra {time.monotonic() - started:.1f} s mein ({route.model})")
     if body.get("stream"):
         return "stream", stream_messages(route, body, first, stream)
-    return "json", await collect_message(route, body, first, stream)
+    try:
+        return "json", await collect_message(route, body, first, stream)
+    except RelayError as error:
+        # Baad ke tukron mein Google ki ghalti (hadd, 5xx): asli status ke saath, aam 500 nahi.
+        return "error", error
 
 
 # ── Engine ke server par raaste (server.py jorta hai) ────────────────────────

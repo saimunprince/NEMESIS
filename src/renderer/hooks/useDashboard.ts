@@ -29,12 +29,15 @@ export function useDashboard(engineState: string, connection = 'offline') {
   const client = deps.ipc ?? sharedIpc();
   const fetchImpl = deps.fetchImpl;
   const [todos, setTodos] = useState<Loadable<Todo[]>>({ status: 'loading' });
+  // How many are open in all (the list itself is cut short for the panel).
+  const [todoTotal, setTodoTotal] = useState<number | undefined>(undefined);
   const [tasks, setTasks] = useState<Loadable<TaskSummary[]>>({ status: 'loading' });
   const [brain, setBrain] = useState<Loadable<Brain>>({ status: 'loading' });
 
   const refreshTodos = useCallback(async () => {
     const result = await loadOpenTodos(client, fetchImpl);
     setTodos(result.ok ? { status: 'ready', value: result.todos } : { status: 'unavailable', reason: result.reason });
+    setTodoTotal(result.ok ? result.total : undefined);
   }, [client, fetchImpl]);
 
   const [todoError, setTodoError] = useState('');
@@ -100,5 +103,5 @@ export function useDashboard(engineState: string, connection = 'offline') {
     if (engineState === 'ready') void refreshTasks();
   }, [engineState, refreshTasks]);
 
-  return { todos, tasks, brain, refreshTodos, refreshTasks, applyTask, completeTodo, todoError };
+  return { todos, todoTotal, tasks, brain, refreshTodos, refreshTasks, applyTask, completeTodo, todoError };
 }

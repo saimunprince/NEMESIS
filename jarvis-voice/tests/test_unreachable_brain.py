@@ -158,7 +158,7 @@ class ErrorCodeTest(unittest.TestCase):
 
 class _Client:
     """A ClaudeSDKClient stand-in. `mode`: "silent" (never answers), "stops" (interrupt ends the
-    turn with an aborted result), "stuck" (interrupt does nothing), "talks" (a stream event)."""
+    turn with an aborted result), "stuck" (interrupt does nothing), "hangs" (interrupt never returns), "talks" (a stream event)."""
 
     instances: list["_Client"] = []
     mode = "silent"
@@ -183,6 +183,8 @@ class _Client:
 
     async def interrupt(self) -> None:
         self.interrupts += 1
+        if _Client.mode == "hangs":
+            await asyncio.sleep(3600)
         if _Client.mode == "stops":
             await self.queue.put(_result(True, "aborted_streaming"))
 
@@ -308,6 +310,34 @@ class AgentTurnTest(_Reset, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self._of("turn_end")), 1)
         self.assertFalse(self._of("turn_end")[0]["aborted"])  # a failure, not the user's stop
         self.assertEqual(self._of("run")[0]["status"], "failed")
+        await brain.stop()
+
+    async def test_no_output_while_a_tool_runs_keeps_waiting(self) -> None:
+        _Client.mode = "stops"
+        brain = self._brain()
+        await brain.start()
+        with mock.patch.object(agent, "NO_OUTPUT_SECS", 0.2), mock.patch.object(lean, "check_reachable", return_value=(True, "")):
+            await brain.say("hello")
+            brain._tools["t1"] = "Deep research"  # a long tool is in flight: the CLI says nothing
+            await asyncio.sleep(0.7)
+            self.assertEqual(self._of("error"), [])
+            self.assertEqual(_Client.instances[0].interrupts, 0)
+            self.assertIsNotNone(brain._watchdog)  # re-armed, still watching
+            brain._tools.clear()  # the tool is over and the brain still says nothing
+            await asyncio.wait_for(self.done.wait(), 5)
+        self.assertEqual([e["kind"] for e in self._of("error")], ["brain_no_answer"])
+        await brain.stop()
+
+    async def test_interrupt_does_not_wait_forever(self) -> None:
+        _Client.mode = "hangs"
+        brain = self._brain()
+        await brain.start()
+        with mock.patch.object(agent, "INTERRUPT_WAIT_SECS", 0.2), mock.patch.object(lean, "check_reachable", return_value=(True, "")):
+            await brain.say("hello")
+            self.assertTrue(brain.working)
+            await asyncio.wait_for(brain.interrupt(), 3)
+        self.assertEqual(_Client.instances[0].interrupts, 1)
+        _Client.mode = "silent"
         await brain.stop()
 
     async def test_no_output_and_server_gone_names_the_server(self) -> None:

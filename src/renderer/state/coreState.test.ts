@@ -71,7 +71,8 @@ describe('tool kinds', () => {
     expect(toolKind('mcp__memory__memory_recall')).toBe('memory');
     expect(toolKind('remember')).toBe('memory');
     expect(toolKind('mcp__browser__browse_read')).toBe('vision');
-    expect(toolKind('mcp__computer__left_click')).toBe('tool');
+    // A click comes back with a fresh picture of the screen, so it counts as reading the screen.
+    expect(toolKind('mcp__computer__left_click')).toBe('vision');
     expect(toolKind(undefined)).toBe('tool');
   });
 });

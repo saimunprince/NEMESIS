@@ -146,6 +146,61 @@ class AttachmentTests(unittest.TestCase):
         contents = relay.build_contents([{"role": "user", "content": "hi"}, {"role": "assistant", "content": self.marker(self.photo)}])
         self.assertFalse(any("inlineData" in part for part in contents[1]["parts"]))
 
+    def _photos(self, count: int) -> list[Path]:
+        photos = []
+        for number in range(count):
+            photo = self.photo.with_name(f"photo-{number}.png")
+            photo.write_bytes(self.photo.read_bytes())
+            photos.append(photo)
+        return photos
+
+    @staticmethod
+    def _screenshot(tool_id: str) -> list[dict]:
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "QUJD"}}
+        return [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": tool_id, "name": "shot", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": [image]}]},
+        ]
+
+    def test_all_attached_pictures_are_sent_and_later_screenshots_keep_them(self) -> None:
+        messages = [{"role": "user", "content": self.marker(*self._photos(5))}]
+        for number in range(4):
+            messages += self._screenshot(f"toolu_{number}")
+        contents = relay.build_contents(messages)
+        first = contents[0]["parts"]
+        self.assertIn("[5 pictures attached", first[0]["text"])
+        self.assertEqual(sum(1 for part in first if "inlineData" in part), 5)  # what the note says
+        self.assertNotIn("_jarvis_attached", str(contents))  # the mark stays inside
+        # The screenshots still follow KEEP_IMAGES on their own: the oldest of the four is gone.
+        shots = [part["functionResponse"] for turn in contents for part in turn["parts"] if "functionResponse" in part]
+        self.assertEqual([("parts" in shot) for shot in shots], [False, True, True, True])
+        self.assertEqual(shots[0]["response"]["output"], relay.OLD_IMAGE)
+
+    def test_only_the_latest_attachment_message_is_pinned(self) -> None:
+        old, new = self._photos(5)[:4], [self.photo]
+        messages = [
+            {"role": "user", "content": self.marker(*old)},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": [{"type": "text", "text": self.marker(*new)}]},
+        ]
+        contents = relay.build_contents(messages)
+        # Four earlier pictures count against KEEP_IMAGES (3): one is dropped; the new one always goes.
+        self.assertEqual(sum(1 for part in contents[0]["parts"] if "inlineData" in part), relay.KEEP_IMAGES)
+        self.assertEqual(sum(1 for part in contents[2]["parts"] if "inlineData" in part), 1)
+
+
+class NonStreamErrorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_error_after_the_first_piece_keeps_its_status(self) -> None:
+        async def broken(_route, _payload, _names):
+            yield relay.Event("text", text="hel")
+            raise relay.RelayError(429, "rate_limit_error", "slow down", retry_after=7.0)
+
+        body = {"messages": [{"role": "user", "content": "hi"}]}
+        with mock.patch.object(relay, "events", broken):
+            kind, result = await relay.handle_messages(ROUTE, body)
+        self.assertEqual(kind, "error")
+        self.assertEqual((result.status, result.kind, result.retry_after), (429, "rate_limit_error", 7.0))
+
 
 if __name__ == "__main__":
     unittest.main()

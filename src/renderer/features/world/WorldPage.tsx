@@ -38,6 +38,8 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
   const [profileEmpty, setProfileEmpty] = useState<boolean | null>(null);
   const runRef = useRef(run);
   runRef.current = run;
+  /** The run this page still wants (null once stopped, or when the page closes). */
+  const wanted = useRef<string | null>(null);
 
   useEffect(() => {
     void ipc.invoke('memory:status').then((s) => setProfileEmpty(profileIsEmpty(s)));
@@ -54,10 +56,23 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
     [ipc],
   );
 
+  // Closing the page mid-brief stops the run: nobody is left to read it.
+  useEffect(
+    () => () => {
+      const now = runRef.current;
+      wanted.current = null;
+      if (now.phase === 'running') void ipc.invoke('voice-beta:world-stop', { run: now.run });
+    },
+    [ipc],
+  );
+
   const start = async () => {
     const id = newRunId();
+    wanted.current = id;
     setRun({ phase: 'running', run: id, steps: [], memory: null, startedAt: Date.now() });
     const res = await ipc.invoke('voice-beta:world-run', { run: id, system: BRIEF_SYSTEM, prompt: briefPrompt(new Date()) });
+    // Stopped while it was still starting: that stop came before main knew the run, so say it again.
+    if (res.ok && wanted.current !== id) void ipc.invoke('voice-beta:world-stop', { run: id });
     if (!res.ok) {
       setRun((r) => (r.phase === 'running' && r.run === id ? { phase: 'failed', error: brainErrorText(res.code, res.message), at: Date.now() } : r));
     } else if (typeof res.memory === 'boolean') {
@@ -68,6 +83,7 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
   const stop = async () => {
     if (run.phase !== 'running') return;
     const id = run.run;
+    if (wanted.current === id) wanted.current = null;
     setRun({ phase: 'stopped', at: Date.now() });
     await ipc.invoke('voice-beta:world-stop', { run: id });
   };

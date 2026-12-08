@@ -5,6 +5,7 @@ import { SessionDepsContext } from '../../hooks/useJarvis';
 import { createIpcClient } from '../../services/ipc';
 import { dueKind, loadOpenTodos, sortTodos } from '../../services/todos';
 import { fakeBridge, fakeRtc } from '../../test/fakes';
+import { TodoPanel } from './Panels';
 
 const STORE = { url: 'http://127.0.0.1:5555', anonKey: 'anon' };
 
@@ -13,11 +14,32 @@ describe('to-dos service', () => {
     const ipc = fakeBridge({ 'jarvis-cloud-supabase-config': STORE, 'jarvis-cloud-token': { success: true, token: 'jwt', local: true } });
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify([{ id: 'a', title: 'Buy milk', due_at: null, all_day: false, focus: false, status: 'open' }, { id: 'b', title: ' ', status: 'open' }])));
     const result = await loadOpenTodos(createIpcClient(ipc.bridge), fetchImpl);
-    expect(result).toEqual({ ok: true, todos: [{ id: 'a', title: 'Buy milk', dueAt: null, allDay: false, focus: false }] });
+    expect(result).toEqual({ ok: true, todos: [{ id: 'a', title: 'Buy milk', dueAt: null, allDay: false, focus: false }], total: 1 });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain('http://127.0.0.1:5555/rest/v1/tasks?');
     expect(url).toContain('status=eq.open');
     expect(init.headers).toEqual({ apikey: 'anon', authorization: 'Bearer jwt' });
+  });
+
+  it('hands over the first eight and the full count; the panel badge shows the full count', async () => {
+    const ipc = fakeBridge({ 'jarvis-cloud-supabase-config': STORE, 'jarvis-cloud-token': { success: false } });
+    const rows = Array.from({ length: 11 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, status: 'open' }));
+    const result = await loadOpenTodos(createIpcClient(ipc.bridge), vi.fn(async () => new Response(JSON.stringify(rows))));
+    expect(result).toMatchObject({ ok: true, total: 11 });
+    if (!result.ok) return;
+    expect(result.todos).toHaveLength(8);
+    const { unmount } = render(<TodoPanel todos={{ status: 'ready', value: result.todos }} total={result.total} onRefresh={() => {}} />);
+    expect(within(screen.getByRole('heading', { name: /To-do/ })).getByText('11')).toBeTruthy();
+    unmount();
+  });
+
+  it('tomorrow starts at the next local midnight, also when the day is not 24 hours long', () => {
+    const now = new Date(2026, 2, 29, 12, 0);
+    const item = { id: '1', title: 'x', focus: false, allDay: true };
+    expect(dueKind({ ...item, dueAt: new Date(2026, 2, 29).toISOString() }, now)).toBe('today');
+    expect(dueKind({ ...item, dueAt: new Date(2026, 2, 30).toISOString() }, now)).toBe('later');
+    expect(dueKind({ ...item, allDay: false, dueAt: new Date(2026, 2, 29, 23, 59).toISOString() }, now)).toBe('today');
+    expect(dueKind({ ...item, allDay: false, dueAt: new Date(2026, 2, 30, 0, 0).toISOString() }, now)).toBe('later');
   });
 
   it('is honest when there is no store', async () => {

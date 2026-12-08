@@ -40,6 +40,15 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
     setView({ kind: 'closed' });
   }, []);
 
+  /** The offer's own clock: (re)started when it appears and when the pointer or focus leaves it. */
+  const startTimer = useCallback(() => {
+    stopTimer();
+    const mine = ticket.current;
+    timer.current = setTimeout(() => {
+      if (ticket.current === mine) close();
+    }, AUTO_HIDE_MS);
+  }, [close]);
+
   useEffect(
     () =>
       ipc.on('clipboard-actions:offer', (payload) => {
@@ -50,14 +59,10 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
         if (now === 'working' || now === 'answer' || now === 'error') return;
         if (now === 'offer' && !timer.current) return; // touched: the user is looking at it
         ticket.current += 1;
-        stopTimer();
         setView({ kind: 'offer', text });
-        const mine = ticket.current;
-        timer.current = setTimeout(() => {
-          if (ticket.current === mine) close();
-        }, AUTO_HIDE_MS);
+        startTimer();
       }),
-    [ipc, close],
+    [ipc, startTimer],
   );
 
   useEffect(() => () => stopTimer(), []);
@@ -81,6 +86,11 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
     setView({ ...v, copied: ok ? 'yes' : 'no' });
   };
 
+  // Only an untouched offer goes away by itself; an answer stays until closed.
+  const resume = () => {
+    if (viewRef.current.kind === 'offer') startTimer();
+  };
+
   if (view.kind === 'closed') return null;
   const label = (id: string) => t(ACTIONS.find((a) => a.id === id)?.label ?? 'clip.title');
   const title =
@@ -97,6 +107,12 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
       aria-label={t('clip.label')}
       onMouseEnter={stopTimer}
       onFocus={stopTimer}
+      onMouseLeave={(e) => {
+        if (!e.currentTarget.contains(document.activeElement)) resume();
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') close();
       }}

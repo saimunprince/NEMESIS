@@ -268,6 +268,9 @@ LIMIT_MEMORY_SECS = 5 * 60.0
 MAX_WAIT_SECS = 6.0
 # ExpressiveSpeech: Standard tayyar hai, is liye hadd khulne ka lamba intezar nahi.
 STANDARD_INSTEAD_AFTER_SECS = 0.5
+# Ek line ki awaaz ka poora request (stream samet) zyada se zyada itna: Google chup ho jaye
+# to line hamesha ke liye na atke (library ki apni koi hadd nahi).
+SPEECH_TIMEOUT_SECS = 60.0
 # Hadd ke ye do paigham Standard par le jate hain; baqi (ghalat key…) waise hi ghalti.
 LIMIT_CODES = {"gemini_daily_quota": "daily", "gemini_rate_limit": "rate"}
 
@@ -360,6 +363,11 @@ def _budget(key: str, model: str) -> Budget:
     return _budgets.setdefault((fingerprint, model), Budget())
 
 
+def speech_client(key: str, timeout_secs: float = SPEECH_TIMEOUT_SECS) -> genai.Client:
+    """Google ka client, network ki hadd ke saath (clip_ears.py jaisa)."""
+    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000)))
+
+
 @dataclass
 class Lane:
     name: str  # log ke liye: "key" | "backup" (ek se zyada model hon to "key/alt")
@@ -387,7 +395,7 @@ class SpeechLanes:
         models: list[str],
         make_client: Callable[[str], Any] | None = None,
     ):
-        make_client = make_client or (lambda key: genai.Client(api_key=key))
+        make_client = make_client or speech_client
         # Backup mein wohi key dobara daal di gayi ho to wo koi naya raasta nahi.
         key_of: dict[str, str] = {}
         for name, key in keys:
@@ -585,7 +593,7 @@ class LiveSpeech:
     """
 
     def __init__(self, *, api_key: str, model: str, voice: str):
-        self._client = genai.Client(api_key=api_key)
+        self._client = speech_client(api_key, LIVE_CONNECT_TIMEOUT_SECS)
         self._model = model
         self._config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],

@@ -15,7 +15,8 @@ export interface Todo {
   focus: boolean;
 }
 
-export type TodoLoad = { ok: true; todos: Todo[] } | { ok: false; reason: string };
+/** `todos` is the first few for the panel; `total` is how many open to-dos there are (of the 50 read). */
+export type TodoLoad = { ok: true; todos: Todo[]; total: number } | { ok: false; reason: string };
 
 const MAX = 8;
 
@@ -31,7 +32,8 @@ export async function loadOpenTodos(ipc: IpcClient, fetchImpl: FetchLike = (u, i
     if (!res.ok) return { ok: false, reason: `http_${res.status}` };
     const rows = (await res.json()) as Array<Record<string, unknown>>;
     if (!Array.isArray(rows)) return { ok: false, reason: 'bad_answer' };
-    return { ok: true, todos: sortTodos(rows.map(toTodo).filter((t): t is Todo => t !== null)).slice(0, MAX) };
+    const all = sortTodos(rows.map(toTodo).filter((t): t is Todo => t !== null));
+    return { ok: true, todos: all.slice(0, MAX), total: all.length };
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : 'unreachable' };
   }
@@ -62,7 +64,8 @@ export function dueKind(todo: Todo, now = new Date()): DueKind {
   const at = new Date(todo.dueAt);
   if (Number.isNaN(at.getTime())) return 'none';
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfTomorrow = startOfToday + 86_400_000;
+  // Not +24 h: a day is 23 or 25 hours long when the clock changes.
+  const startOfTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
   if (todo.allDay) {
     const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
     return day < startOfToday ? 'overdue' : day < startOfTomorrow ? 'today' : 'later';

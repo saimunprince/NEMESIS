@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { readRoute } from './route';
-import { parseBlocks } from './markdown';
+import { inline, parseBlocks } from './markdown';
 import { InfoPanelWindow } from './InfoPanelWindow';
 import { BrowserWindowPage, cleanAddress } from './BrowserWindowPage';
 import { ClipboardOffer, AUTO_HIDE_MS } from '../clipboard/ClipboardOffer';
@@ -32,6 +32,14 @@ describe('markdown', () => {
   it('parses headings, lists, tables and code', () => {
     const blocks = parseBlocks('# Title\n\nSome **bold** text\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```');
     expect(blocks.map((b) => b.type)).toEqual(['heading', 'para', 'list', 'table', 'code']);
+  });
+
+  it('underscores inside a word are not emphasis; at word edges they are', () => {
+    const html = (text: string) => render(<p>{inline(text, () => {})}</p>).container.innerHTML;
+    expect(html('open my_file_name.txt and __init__.py now')).toBe('<p>open my_file_name.txt and <strong>init</strong>.py now</p>');
+    expect(html('snake_case_word, a__b__c')).toBe('<p>snake_case_word, a__b__c</p>');
+    expect(html('an _important_ and __strong__ point (_yes_).')).toBe('<p>an <em>important</em> and <strong>strong</strong> point (<em>yes</em>).</p>');
+    expect(html('*a*b and **c**d')).toBe('<p><em>a</em>b and <strong>c</strong>d</p>');
   });
 });
 
@@ -97,6 +105,27 @@ describe('clipboard quick actions', () => {
     render(<ClipboardOffer ipc={createIpcClient(ipc.bridge)} />);
     act(() => ipc.emit('clipboard-actions:offer', { text: 'hello' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(AUTO_HIDE_MS + 10);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('pointing at the offer holds it; leaving starts the clock again, and a later copy is offered', () => {
+    vi.useFakeTimers();
+    const ipc = fakeBridge({});
+    render(<ClipboardOffer ipc={createIpcClient(ipc.bridge)} />);
+    act(() => ipc.emit('clipboard-actions:offer', { text: 'hello' }));
+    fireEvent.mouseEnter(screen.getByRole('dialog'));
+    act(() => {
+      vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
+    });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.mouseLeave(screen.getByRole('dialog'));
+    act(() => ipc.emit('clipboard-actions:offer', { text: 'second copy' }));
+    expect(screen.getByText('second copy')).toBeTruthy();
+    fireEvent.focus(screen.getAllByRole('button')[0]);
+    fireEvent.blur(screen.getAllByRole('button')[0]);
     act(() => {
       vi.advanceTimersByTime(AUTO_HIDE_MS + 10);
     });

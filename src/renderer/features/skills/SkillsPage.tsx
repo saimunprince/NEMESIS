@@ -191,8 +191,11 @@ function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClie
     save.saving();
     const res = await ipc.invoke('skills-save', saveArgs(form, name));
     if (res && 'success' in res && res.success === true) {
+      const savedAs = res.folderName || res.skill?.name || slug;
+      // Same name: the editor stays, so read the skill again (its problems and what counts as changed).
+      if (savedAs === name) await load();
       save.reset();
-      onSaved(res.folderName || res.skill?.name || slug);
+      onSaved(savedAs);
     } else if (res && 'cancelled' in res && res.cancelled) save.failed(t('skills.cancelled'));
     else save.failed(errorText(res, t('common.notSavedPlain')));
   };

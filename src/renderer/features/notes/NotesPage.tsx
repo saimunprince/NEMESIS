@@ -109,6 +109,8 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
               fetchImpl={fetchImpl}
               note={current}
               onSaved={(saved) => {
+                // In the list at once (the reload below puts it in its real place), so the editor has it.
+                setList((l) => (l.kind === 'ready' ? { kind: 'ready', notes: l.notes.some((n) => n.id === saved.id) ? l.notes.map((n) => (n.id === saved.id ? saved : n)) : [saved, ...l.notes] } : l));
                 setOpen({ kind: 'note', id: saved.id });
                 setNotice(t('common.saved'));
                 void load();

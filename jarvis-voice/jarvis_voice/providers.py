@@ -21,6 +21,7 @@ from typing import Any
 
 from google import genai
 from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 
 from jarvis_voice import model_catalog
 from jarvis_voice.config import _MODEL_ID, ConfigError, Ears, Voice, ollama_url, openrouter_claude
@@ -97,7 +98,7 @@ async def _anthropic_models(key: str) -> dict[str, Any]:
 
 
 async def _gemini_models(key: str) -> dict[str, Any]:
-    client = genai.Client(api_key=key)
+    client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000)))
     names: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     try:
@@ -213,8 +214,11 @@ async def _ollama_models(url: str) -> dict[str, Any]:
         data = response.json()
     except ValueError as error:
         return _refused("ollama", "failed", error)
+    listed = data.get("models") if isinstance(data, dict) else None
+    if listed is not None and not isinstance(listed, list):
+        return {"ok": False, "code": "ollama_failed", "message": "unexpected reply from /api/tags"}
     models = []
-    for item in data.get("models") or [] if isinstance(data, dict) else []:
+    for item in listed or []:
         name = str((item or {}).get("model") or (item or {}).get("name") or "") if isinstance(item, dict) else ""
         if not name or not _MODEL_ID.fullmatch(name):
             continue

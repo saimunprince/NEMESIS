@@ -56,7 +56,7 @@ describe('voice session', () => {
     await session.send('hi');
     rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-error', code: 'gemini_auth', part: 'ears', fatal: true, detail: 'bad key' });
     expect(session.isOnline).toBe(false);
-    expect(actions.at(-1)).toMatchObject({ type: 'error', fatal: true, text: 'Listening failed' });
+    expect(actions.at(-1)).toMatchObject({ type: 'error', fatal: true, text: 'The key was refused. Check it in Settings → AI keys.' });
   });
 
   it('push-to-talk posts turn start / end only while voice is on', async () => {

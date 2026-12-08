@@ -75,15 +75,66 @@ test('skipped while a voice conversation is live (the harness fires it), even af
   assert.equal(ctx.sent.length, 0);
 });
 
-test('slots missed by more than 2 hours are skipped', async (t) => {
-  const ctx = setup(t, { items: [oneShot('a1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
+test('a one-shot missed by more than 2 hours is shown once, as missed, with its time', async (t) => {
+  const ctx = setup(t, { live: true, items: [oneShot('a1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
   ctx.clock = at(2026, 12, 2, 12, 31);
   const r = await ctx.watch.tick();
-  assert.equal(ctx.sent.length, 0);
-  assert.equal(r.skipped.length, 1);
-  // Within 2 hours: still shown.
+  const key = `reminder:a1:${at(2026, 12, 2, 10, 30)}`;
+  assert.deepEqual(r.missed, [key]);
+  assert.deepEqual(r.skipped, []);
+  assert.deepEqual(ctx.sent, [{ key, title: 'Missed reminder', body: 'Was due at 10:30: Call the bank', priority: 'urgent', phone: true }]);
+  assert.equal(JSON.parse(fs.readFileSync(ctx.stateFile, 'utf8')).fired[key].by, 'missed');
+  await ctx.watch.tick();
+  await ctx.make().tick();
+  assert.equal(ctx.sent.length, 1, 'once, also after a restart');
+  // Within 2 hours: the ordinary reminder.
+  ctx.live = false;
   ctx.items = [oneShot('a2', '45 10 2 12 *', at(2026, 12, 2, 9, 0))];
   await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 2);
+  assert.equal(ctx.sent[1].title, 'Reminder');
+});
+
+test('a missed one-shot from another day names the day; older than the kept history is skipped', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
+  ctx.clock = at(2026, 12, 4, 8, 0);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent[0].body, 'Was due at 10:30 on 2 Dec: Call the bank');
+
+  const old = setup(t, { items: [oneShot('b1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
+  old.clock = at(2026, 12, 20, 8, 0);
+  const r = await old.watch.tick();
+  assert.equal(old.sent.length, 0);
+  assert.equal(r.skipped.length, 1);
+});
+
+test('a missed one-shot from before the first run, and a stale recurring slot, stay silent', async (t) => {
+  const first = setup(t, { seedState: false, start: at(2026, 12, 2, 13, 0), items: [oneShot('a1', '30 10 2 12 *', at(2026, 12, 2, 9, 0))] });
+  first.clock = at(2026, 12, 2, 13, 1);
+  assert.equal((await first.watch.tick()).skipped.length, 1);
+  assert.equal(first.sent.length, 0);
+
+  // Daily at 10:30, read at 13:00 the same day: over 2 hours late, and recurring.
+  const ctx = setup(t, { items: [{ id: 'r1', cron: '30 10 * * *', prompt: 'Stretch', recurring: true, createdAt: at(2026, 12, 1, 9, 0) }] });
+  ctx.clock = at(2026, 12, 2, 13, 0);
+  const r = await ctx.watch.tick();
+  assert.equal(ctx.sent.length, 0);
+  assert.deepEqual(r.missed, []);
+});
+
+test('a notification the centre could not show ({ ok: false }) is not recorded and is tried again', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 2 12 *', at(2026, 12, 2, 13, 0))] });
+  let shown = false;
+  const watch = createReminderWatch({
+    readReminders: async () => ({ ok: true, items: ctx.items }),
+    notify: async (n) => { if (!shown) return { ok: false, error: 'not_delivered' }; ctx.sent.push(n); return { ok: true, status: 'delivered' }; },
+    stateFile: ctx.stateFile, now: () => ctx.clock, log: { log() {}, warn() {} }, graceMs: 0,
+  });
+  ctx.clock = at(2026, 12, 2, 14, 31);
+  assert.deepEqual((await watch.tick()).notified, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ctx.stateFile, 'utf8')).fired, {});
+  shown = true;
+  assert.equal((await watch.tick()).notified.length, 1);
   assert.equal(ctx.sent.length, 1);
 });
 

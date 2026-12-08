@@ -10,7 +10,7 @@ const path = require('path');
 
 const stub = require('./_ipc-electron-stub');
 
-const { handlers, invoke, electronStub } = stub;
+const { handlers, invoke, electronStub, defaultSender } = stub;
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-checked-'));
 // Pieces of Electron the system and desktop handlers touch; nothing here does real work.
 const clipboardWrites = [];
@@ -148,3 +148,41 @@ test('desktop mouse / scroll: refused before robotjs is loaded', async () => {
 });
 
 test.after(() => { fs.rmSync(downloads, { recursive: true, force: true }); });
+
+test('pick-and-read-files: at most 5 files, a bad file is skipped, data only where it is used', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-pick-'));
+  const put = (name, text) => { const p = path.join(dir, name); fs.writeFileSync(p, text); return p; };
+  const picked = [put('a.png', 'PNG'), path.join(dir, 'gone.png'), put('b.txt', 'hello'), put('c.pdf', 'PDF'), put('d.jpg', 'JPG'), put('e.png', 'six')];
+  const seen = [];
+  const win = { id: 'win' };
+  electronStub.BrowserWindow.fromWebContents = (sender) => (sender === defaultSender ? win : null);
+  electronStub.dialog.showOpenDialog = async (...args) => { seen.push(args); return { canceled: false, filePaths: picked }; };
+  try {
+    // The chat box (anyType false): the classic Gemini Live page sends every file's bytes to the model.
+    const classic = await invoke('pick-and-read-files', { anyType: false });
+    assert.strictEqual(seen[0][0], win, 'the dialog belongs to the asking window');
+    assert.deepStrictEqual(seen[0][1].properties, ['openFile', 'multiSelections']);
+    assert.deepStrictEqual(classic.map((f) => f.name), ['a.png', 'b.txt', 'c.pdf', 'd.jpg'], 'first five picked, the missing one skipped');
+    assert.deepStrictEqual(classic[0], { name: 'a.png', data: Buffer.from('PNG').toString('base64'), mimeType: 'image/png', path: picked[0] });
+    assert.strictEqual(classic[1].data, Buffer.from('hello').toString('base64'));
+
+    // Jarvis Voice (anyType true) opens files by path: only pictures are read (preview / staging).
+    const voice = await invoke('pick-and-read-files', { anyType: true });
+    assert.deepStrictEqual(voice.map((f) => [f.name, f.data]), [
+      ['a.png', Buffer.from('PNG').toString('base64')], ['b.txt', ''], ['c.pdf', ''], ['d.jpg', Buffer.from('JPG').toString('base64')],
+    ]);
+    assert.deepStrictEqual(voice.map((f) => f.path), [picked[0], picked[2], picked[3], picked[4]]);
+
+    // No window for the sender: the dialog still opens, without a parent.
+    seen.length = 0;
+    await invoke('pick-and-read-files', undefined, { id: 'other' });
+    assert.strictEqual(seen[0].length, 1);
+
+    electronStub.dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+    assert.deepStrictEqual(await invoke('pick-and-read-files', {}), []);
+  } finally {
+    delete electronStub.BrowserWindow.fromWebContents;
+    electronStub.dialog = {};
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

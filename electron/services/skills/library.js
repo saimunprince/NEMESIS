@@ -31,7 +31,11 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const yaml = require('js-yaml');
+// js-yaml loads on first use: this file is required at start-up, a skill is read later.
+const yaml = {
+  load: (...args) => require('js-yaml').load(...args),
+  dump: (...args) => require('js-yaml').dump(...args),
+};
 
 const SKILL_FILE = 'SKILL.md';
 const STATE_FILE = '.state.json';

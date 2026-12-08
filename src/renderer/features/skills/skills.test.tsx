@@ -106,6 +106,25 @@ describe('Skills page', () => {
     expect(await screen.findByText(/Saved morning-brief\. The assistant can use it/)).toBeTruthy();
   });
 
+  it('after a save under the same name the editor reads the skill again', async () => {
+    let fixed = false;
+    const { user, invoke } = setup({
+      'skills-load-content': ({ name }: { name: string }) => ({ success: true, content: fixed ? 'Steps, fixed' : 'Steps', metadata: { name, description: 'Old one', whenToUse: '' }, enabled: true, usable: fixed, problems: fixed ? [] : ['It needs Jarvis 9.0.0 or newer.'], warnings: [], version: '', permissions: [], requires: { app: '', platforms: [] } }),
+      'skills-save': (args: { name: string }) => {
+        fixed = true;
+        return { success: true, folderName: args.name };
+      },
+    });
+    await user.click(await screen.findByText('broken'));
+    expect(await screen.findByText('It needs Jarvis 9.0.0 or newer.')).toBeTruthy();
+    await user.type(screen.getByLabelText('Instructions'), ', fixed');
+    await user.click(screen.getByRole('button', { name: 'Save…' }));
+    expect(await screen.findByText(/Saved broken\./)).toBeTruthy();
+    expect(invoke.mock.calls.filter(([c]) => c === 'skills-load-content')).toHaveLength(2);
+    expect(screen.queryByText('It needs Jarvis 9.0.0 or newer.')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('reports a save cancelled in the confirmation window', async () => {
     const { user } = setup({ 'skills-save': { error: 'Not saved: you cancelled.', cancelled: true } });
     await user.click(await screen.findByText('weekly-report'));

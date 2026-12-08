@@ -64,6 +64,8 @@ export function Launcher({ commands, onClose }: { commands: readonly LauncherCom
             setSelected(0);
           }}
           onKeyDown={(e) => {
+            // The box is the launcher's only stop: Tab stays in it.
+            if (e.key === 'Tab') e.preventDefault();
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               setSelected(Math.min(found.length - 1, at + 1));

@@ -642,9 +642,12 @@ class AwarenessManager {
     this._dirty = false;
     try {
       fs.mkdirSync(this.dir, { recursive: true });
-      fs.writeFileSync(this.diaryPath, JSON.stringify({
+      // Pehle temp file, phir rename: beech mein band hone par purani diary salamat rehti hai.
+      const tmp = `${this.diaryPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({
         savedAt: Date.now(), entries: this.timeline.toJSON(), days: this.ledger.toJSON(),
       }), 'utf8');
+      fs.renameSync(tmp, this.diaryPath);
     } catch (err) {
       console.warn('[Awareness] Diary save nahi hui:', err.message);
     }

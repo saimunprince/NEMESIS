@@ -92,6 +92,21 @@ describe('Character page', () => {
     expect(loadPrefs(storage).companionName).toBe('Mira');
   });
 
+  it('puts the kept preferences back when the save is refused', async () => {
+    const bridge = fakeBridge({ 'voice-beta:get-config': { ok: true, characterId: 'female_soulmate' }, 'voice-beta:save-config': { ok: false, code: 'write_failed', message: 'The settings file could not be written.' } });
+    const storage = memoryStorage();
+    savePrefs({ ...loadPrefs(storage), companionName: 'Mira' }, storage);
+    const user = userEvent.setup();
+    render(<CharacterPage ipc={createIpcClient(bridge.bridge)} onClose={() => {}} conversationLive={false} storage={storage} />);
+    const name = await screen.findByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Nova');
+    await user.click(screen.getByRole('button', { name: 'Use this character' }));
+    expect(await screen.findByText('The settings file could not be written.')).toBeTruthy();
+    expect(loadPrefs(storage).companionName).toBe('Mira');
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Nova'); // what was typed stays, to try again
+  });
+
   it('will not save an unfinished custom character', async () => {
     const { user, invoke } = setup();
     await user.click(await screen.findByRole('radio', { name: /Your own/ }));

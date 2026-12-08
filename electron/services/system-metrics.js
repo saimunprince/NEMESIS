@@ -8,7 +8,8 @@
  *   disk     `fs.statfs` of the drive that holds the user's home folder
  *   app      Electron's own `app.getAppMetrics()`: the Jarvis app's processes only (the Python
  *            engines are separate processes and are not counted)
- *   battery  an injected async probe (systeminformation), cached for BATTERY_TTL_MS
+ *   battery  an injected async probe (systeminformation), cached for BATTERY_TTL_MS; it runs in
+ *            the background, so the first sample has `battery: null` and later ones the value
  *   gpu      an injected async probe (systeminformation `graphics()`): the adapter's name, and its
  *            load only where the driver reports one (NVIDIA). The probe starts a helper process
  *            (about 1 s on Windows), so it runs once in the background; it is repeated every
@@ -112,7 +113,10 @@ function createSystemMetrics(deps = {}) {
   let lastCpu = null;
   let battery = { at: 0, value: undefined, pending: null };
 
-  async function batteryNow() {
+  // Never awaited, like the GPU probe below: the first sample used to wait for it (up to
+  // BATTERY_TIMEOUT_MS). A sample answers with what is known (null until the first probe is back)
+  // and the probe fills it in for later ones.
+  function batteryNow() {
     if (typeof deps.battery !== 'function') return null;
     const t = now();
     if (battery.value !== undefined && t - battery.at < BATTERY_TTL_MS) return battery.value;
@@ -125,7 +129,6 @@ function createSystemMetrics(deps = {}) {
         .catch(() => { battery = { at: now(), value: null, pending: null }; })
         .finally(() => clearTimeout(timer));
     }
-    if (battery.value === undefined) await battery.pending; // first call: wait once
     return battery.value === undefined ? null : battery.value;
   }
 
@@ -181,7 +184,7 @@ function createSystemMetrics(deps = {}) {
       cpu: { percent: cpu, cores: cpus.length || null },
       memory: total && free != null ? { totalBytes: total, usedBytes: Math.max(0, total - free) } : null,
       disk: await disk(),
-      battery: await batteryNow(),
+      battery: batteryNow(),
       gpu: gpuNow(),
       network: online == null ? null : { online },
       app,

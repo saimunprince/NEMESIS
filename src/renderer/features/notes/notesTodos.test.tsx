@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -50,6 +50,12 @@ describe('due dates', () => {
     expect(dueFromForm('2026-12-24', '09:30')).toEqual({ ok: true, dueAt: new Date('2026-12-24T09:30:00').toISOString(), allDay: false });
     expect(dueFromForm('', '09:30')).toMatchObject({ ok: false });
     expect(dueFromForm('24/12/2026', '')).toMatchObject({ ok: false });
+    // Days and times that do not exist are refused, not rolled over to the next day or month.
+    expect(dueFromForm('2026-02-31', '')).toEqual({ ok: false, error: 'That is not a valid date.' });
+    expect(dueFromForm('2026-13-01', '')).toMatchObject({ ok: false });
+    expect(dueFromForm('2026-12-24', '24:00')).toEqual({ ok: false, error: 'That is not a valid date.' });
+    expect(dueFromForm('2026-12-24', '09:60')).toMatchObject({ ok: false });
+    expect(dueFromForm('2028-02-29', '23:59')).toMatchObject({ ok: true, allDay: false });
     expect(dueToForm(new Date('2026-12-24T09:30:00').toISOString(), false)).toEqual({ date: '2026-12-24', time: '09:30' });
     expect(dueToForm(new Date('2026-12-24T00:00:00').toISOString(), true)).toEqual({ date: '2026-12-24', time: '' });
     expect(dueLabel({ dueAt: new Date(2026, 11, 3, 15).toISOString(), allDay: false }, new Date(2026, 11, 3, 9))).toMatch(/^Today, /);
@@ -87,6 +93,25 @@ describe('the Notes page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(store.tables().notes.some((r) => r.id === 'note-000001')).toBe(false));
     expect(await screen.findByText('Note deleted.')).toBeTruthy();
+  });
+
+  it('a new note is in the editor and the list at once, before the list is read again', async () => {
+    const store = fakeStore();
+    let gets = 0;
+    const slowAfterFirst = vi.fn((url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET' && ++gets > 1) return new Promise<Response>(() => {}); // the reload never answers
+      return store.fetchImpl(url, init);
+    });
+    const fake = fakeBridge(STORE);
+    render(<NotesPage ipc={createIpcClient(fake.bridge)} fetchImpl={slowAfterFirst} onClose={() => {}} />);
+    await screen.findByText(/No notes yet/);
+    await userEvent.click(screen.getByRole('button', { name: /New note/ }));
+    await userEvent.type(screen.getByLabelText('Title'), 'Trip');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Trip');
+    expect(screen.getByRole('heading', { name: 'Edit note' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Trip/ })).toBeTruthy();
   });
 
   it('says plainly when the store is not running', async () => {
@@ -136,6 +161,30 @@ describe('the To-dos page', () => {
     expect(screen.getByText('Delete it?')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(store.tables().tasks.some((r) => r.title === 'Call the bank')).toBe(false));
+  });
+
+  it('a slow answer for the other tab does not replace the list on screen', async () => {
+    const store = fakeStore({
+      tasks: [
+        { id: 'task-000001', title: 'Water plants', status: 'open' },
+        { id: 'task-000002', title: 'Old chore', status: 'done', completed_at: '2026-12-01T10:00:00Z' },
+      ],
+    });
+    let openAnswer: (() => void) | null = null;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const res = await store.fetchImpl(url, init);
+      // The first read of the Open tab is held back until the test lets it go.
+      if ((init?.method ?? 'GET') === 'GET' && url.includes('status=eq.open') && !openAnswer) await new Promise<void>((resolve) => (openAnswer = resolve));
+      return res;
+    });
+    const fake = fakeBridge(STORE);
+    render(<TodosPage ipc={createIpcClient(fake.bridge)} fetchImpl={fetchImpl} onClose={() => {}} />);
+    await waitFor(() => expect(openAnswer).not.toBeNull());
+    await userEvent.click(screen.getByRole('radio', { name: 'Done' }));
+    expect(await screen.findByText('Old chore')).toBeTruthy();
+    await act(async () => openAnswer!());
+    expect(screen.getByText('Old chore')).toBeTruthy();
+    expect(screen.queryByText('Water plants')).toBeNull();
   });
 
   it('refuses a form without words, before anything is sent', async () => {

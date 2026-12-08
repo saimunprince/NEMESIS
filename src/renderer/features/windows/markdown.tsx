@@ -85,7 +85,8 @@ export function parseBlocks(source: string): Block[] {
   return out;
 }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/;
+// `_` and `__` only mark emphasis at word edges, so my_file_name.txt keeps its underscores.
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*|(?<![\p{L}\p{M}\p{N}_])__[^_]+__(?![\p{L}\p{M}\p{N}_]))|(\*[^*\s][^*]*\*|(?<![\p{L}\p{M}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{M}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
 
 export function inline(text: string, onLink: (url: string) => void, key = 'i'): ReactNode[] {
   const out: ReactNode[] = [];

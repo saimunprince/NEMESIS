@@ -160,6 +160,10 @@ export function dueFromForm(date: string, time: string): { ok: true; dueAt: stri
   if (!DATE.test(d) || (t && !TIME.test(t))) return { ok: false, error: 'That is not a valid date.' };
   const at = new Date(`${d}T${t || '00:00'}:00`);
   if (Number.isNaN(at.getTime())) return { ok: false, error: 'That is not a valid date.' };
+  // 2026-02-31 or 24:00 would roll over to another day: refuse them instead.
+  const [year, month, day] = d.split('-').map(Number);
+  const [hour, minute] = (t || '00:00').split(':').map(Number);
+  if (at.getFullYear() !== year || at.getMonth() !== month - 1 || at.getDate() !== day || at.getHours() !== hour || at.getMinutes() !== minute) return { ok: false, error: 'That is not a valid date.' };
   return { ok: true, dueAt: at.toISOString(), allDay: !t };
 }
 

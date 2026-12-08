@@ -145,7 +145,8 @@ describe('chat panel', () => {
     const denied = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn().mockRejectedValue(denied) }, configurable: true });
     await user.click(await screen.findByRole('button', { name: 'Start voice' }));
-    expect(await screen.findByText('Microphone access was refused.')).toBeTruthy();
+    // Said in the conversation and, since nothing has happened after it, on the home line too.
+    expect((await screen.findAllByText('Microphone access was refused.')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Start voice' })).toBeTruthy();
   });
 

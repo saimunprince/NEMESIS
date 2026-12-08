@@ -47,7 +47,8 @@ const refusedInput = (err) => `invalid input (${err.field}: ${err.code})`;
 
 const MAX_READ_BYTES = 25 * 1024 * 1024; // read-file-content and system-fs-op read-file
 const MAX_WRITE_BYTES = 10 * 1024 * 1024; // system-fs-op write-file
-const FS_OPERATIONS = new Set(['read-dir', 'create-dir', 'write-file', 'read-file', 'delete', 'exists', 'rename', 'copy-file']);
+const MAX_PICKED_FILES = 5; // pick-and-read-files (the chat box takes 5 attachments)
+const FS_OPERATIONS =new Set(['read-dir', 'create-dir', 'write-file', 'read-file', 'delete', 'exists', 'rename', 'copy-file']);
 
 function buildFsPolicy(app, paths) {
   const userDir = (name) => { try { return app.getPath(name); } catch { return null; } };
@@ -584,28 +585,42 @@ function registerSystemHandlers() {
   // `anyType`: Jarvis Voice (Claude Agent SDK) har file khud kholta hai — tasveer
   // aur PDF Read se, baqi PowerShell se — is liye wahan koi qaid nahi. Classic
   // (Gemini Live) sirf neeche wali qisam samajhta hai.
-  ipcMain.handle('pick-and-read-files', async (_event, opts) => {
+  //
+  // Ek dafa mein zyada se zyada 5 files (dono interfaces ki apni hadd). `data` (base64):
+  // tasveer ke liye hamesha (chat box ka preview / stage-files); baqi qisam ke liye sirf
+  // jab `anyType` na ho — classic Gemini Live un ka `data` seedha model ko bhejta hai.
+  // `anyType` mein baqi files sirf apne raaste se jati hain, is liye parhi nahi jatin.
+  ipcMain.handle('pick-and-read-files', async (event, opts) => {
+    const anyType = Boolean(opts && opts.anyType);
     const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg'] };
-    const { canceled, filePaths } = await dialog.showOpenDialog({
+    const options = {
       properties: ['openFile', 'multiSelections'],
-      filters: opts && opts.anyType ? [{ name: 'All Files', extensions: ['*'] }] : [multimodal],
-    });
+      filters: anyType ? [{ name: 'All Files', extensions: ['*'] }] : [multimodal],
+    };
+    let parent = null;
+    try { parent = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null; } catch { parent = null; }
+    const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
 
-    if (canceled) return [];
+    if (canceled || !Array.isArray(filePaths)) return [];
 
     const results = [];
-    for (const filePath of filePaths) {
-      const stats = fs.statSync(filePath);
-      if (stats.size > 50 * 1024 * 1024) continue;
+    for (const filePath of filePaths.slice(0, MAX_PICKED_FILES)) {
+      // Ek kharab file (band, hata di gayi) poori pick ko nakaam nahi karti.
+      try {
+        const stats = await fs.promises.stat(filePath);
+        if (!stats.isFile() || stats.size > 50 * 1024 * 1024) continue;
 
-      const buffer = fs.readFileSync(filePath);
-      const mimeType = mime.lookup(filePath) || 'application/octet-stream';
-      results.push({
-        name: path.basename(filePath),
-        data: buffer.toString('base64'),
-        mimeType,
-        path: filePath,
-      });
+        const mimeType = mime.lookup(filePath) || 'application/octet-stream';
+        const wantData = /^image\//i.test(mimeType) || !anyType;
+        results.push({
+          name: path.basename(filePath),
+          data: wantData ? (await fs.promises.readFile(filePath)).toString('base64') : '',
+          mimeType,
+          path: filePath,
+        });
+      } catch (err) {
+        console.warn('[File-Picker] skipped a file that could not be read:', err && err.code ? err.code : 'error');
+      }
     }
     return results;
   });

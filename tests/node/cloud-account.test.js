@@ -223,3 +223,25 @@ test('token: offline refresh keeps a not-yet-expired token, drops an expired one
   assert.equal(await expired.token(), null);
   assert.equal(expired.status().signedIn, true, 'a network failure does not sign out');
 });
+
+test('token: signing out while the refresh is on its way gives null and does not bring the session back', async (t) => {
+  const past = Math.floor(Date.now() / 1000) - 60;
+  const stored = { accessToken: jwt({ sub: 'u1', email: 'a@b.co', exp: past }), refreshToken: 'r1', expiresAt: past, userId: 'u1', email: 'a@b.co' };
+  const { account } = setup(t, { session: stored });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  fakeFetch(t, async (call) => {
+    if (call.url.includes('grant_type=refresh_token')) {
+      await gate;
+      return { data: { access_token: jwt({ sub: 'u1', email: 'a@b.co', exp: past + 7200 }), refresh_token: 'r2' } };
+    }
+    return { data: {} };
+  });
+  assert.equal(account.status().signedIn, true);
+  const pending = account.token();
+  await account.signOut();
+  release();
+  assert.equal(await pending, null);
+  assert.equal(account.status().signedIn, false);
+  assert.equal(await account.token(), null);
+});

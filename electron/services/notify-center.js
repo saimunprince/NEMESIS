@@ -186,14 +186,18 @@ function createNotifyCenter({
     return Boolean(q.enabled) && inWindow(d, q.start, q.end);
   }
 
+  /** True when the alert went out somewhere: shown on the desktop, or handed to the phone. */
   function deliver(item) {
-    try { showNotification({ title: item.title, body: item.body }); } catch (err) { warn(`show failed: ${err?.message || err}`); }
+    let out = false;
+    try { showNotification({ title: item.title, body: item.body }); out = true; } catch (err) { warn(`show failed: ${err?.message || err}`); }
     if (item.toPhone && settings.phoneAlerts && typeof sendToPhone === 'function') {
       try {
         const text = item.body ? `${item.title}: ${item.body}` : item.title;
         Promise.resolve(sendToPhone(text)).catch((err) => warn(`phone failed: ${err?.message || err}`));
+        out = true;
       } catch (err) { warn(`phone failed: ${err?.message || err}`); }
     }
+    return out;
   }
 
   /** Deliver everything held, if quiet hours are over. A long backlog becomes one summary. */
@@ -244,14 +248,24 @@ function createNotifyCenter({
       return { ok: true, status: 'held' };
     }
     flushHeld();
-    deliver(item);
+    if (!deliver(item)) {
+      // Not shown anywhere: no cooldown for this key, so the caller can try again.
+      lastFired.delete(key);
+      return { ok: false, error: 'not_delivered' };
+    }
     remember(item, 'delivered', t);
     return { ok: true, status: 'delivered' };
   }
 
+  /** Forget keys whose cooldown is over (the map would otherwise grow with every new key). */
+  function pruneFired() {
+    const t = now();
+    for (const [key, at] of lastFired) if (t - at >= cooldownMs) lastFired.delete(key);
+  }
+
   function start() {
     if (flushTimer) return;
-    flushTimer = timers.setInterval(() => { try { flushHeld(); } catch { /* never throw from a timer */ } }, FLUSH_EVERY_MS);
+    flushTimer = timers.setInterval(() => { try { flushHeld(); pruneFired(); } catch { /* never throw from a timer */ } }, FLUSH_EVERY_MS);
     try { flushTimer?.unref?.(); } catch { /* ignore */ }
   }
 
@@ -259,7 +273,7 @@ function createNotifyCenter({
     if (flushTimer) { try { timers.clearInterval(flushTimer); } catch { /* ignore */ } flushTimer = null; }
   }
 
-  return { notify, getSettings, setSettings, isQuiet, flushHeld, heldCount: () => held.length, recent: () => recentItems.slice(), start, stop };
+  return { notify, getSettings, setSettings, isQuiet, flushHeld, heldCount: () => held.length, firedCount: () => lastFired.size, recent: () => recentItems.slice(), start, stop };
 }
 
 module.exports = { createNotifyCenter, validatePartial, inWindow, DEFAULTS, MAX_HELD, DEFAULT_COOLDOWN_MS };

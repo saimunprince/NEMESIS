@@ -14,6 +14,8 @@ interface Props {
   /** Stored memories (the orb shows up to 40). */
   memories: number;
   label: string;
+  /** A page or Settings is over the home: nothing of the orb can be seen. */
+  covered?: boolean;
   /** The live orb, or null while it loads or when this PC cannot draw it. */
   /** How far the orb is put together, 0-1 (see Orb.setAssemble). 1 when left out. */
   assemble?: number;
@@ -33,7 +35,9 @@ const canWebGl = (): boolean => {
  * The orb behind the home screen. The 3D scene is loaded on its own (it is the heavy part of the
  * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
  */
-export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1 }: Props) {
+export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false }: Props) {
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
   const assembleRef = useRef(assemble);
   assembleRef.current = assemble;
   const first = useRef(true);
@@ -72,7 +76,8 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
             const s = stateRef.current;
             return s === 'speaking' ? lv.bot : s === 'listening' || s === 'transcribing' ? lv.mic : 0;
           },
-          minInterval: () => frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality]),
+          // Under a page that hides it the orb draws once a second, enough to be current when the page closes.
+          minInterval: () => (coveredRef.current ? 1000 : frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality])),
           reducedMotion,
           // Only the first orb of the page gathers from scattered points; a rebuilt one is whole.
           assemble: first.current && !reducedMotion() && assembleRef.current < 1 ? 0 : 1,

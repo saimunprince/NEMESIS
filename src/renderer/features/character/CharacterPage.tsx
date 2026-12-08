@@ -64,7 +64,11 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
       setLoad({ kind: 'ready', savedId: res.characterId ?? id });
       setSavedPrefs(prefs);
       save.saved(t(conversationLive ? 'character.savedLive' : 'character.savedIdle', { name: preview.name || t('character.theNew') }));
-    } else save.failed((res as { message?: string; code?: string }).message || t('common.notSavedCode', { code: (res as { code?: string }).code || 'unknown' }));
+    } else {
+      // Not saved: put back what was kept before, so the next conversation does not use half a change.
+      savePrefs(savedPrefs, storage === undefined ? undefined : storage);
+      save.failed((res as { message?: string; code?: string }).message || t('common.notSavedCode', { code: (res as { code?: string }).code || 'unknown' }));
+    }
   };
 
   return (

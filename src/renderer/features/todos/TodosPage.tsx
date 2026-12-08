@@ -1,6 +1,6 @@
 import { DateField, TimeField } from '../../components/DateTimeFields';
 import { Blank } from '../../components/Blank';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
@@ -31,8 +31,13 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
   const [rowError, setRowError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
 
+  // Only the newest request may fill the list (a slow answer for the other tab is dropped).
+  const asked = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++asked.current;
     const res = await listTodoItems(ipc, show, fetchImpl);
+    if (mine !== asked.current) return;
     setList(res.ok ? { kind: 'ready', items: res.value } : { kind: 'error', text: t('todos.loadError', { error: res.error }) });
   }, [ipc, show, fetchImpl]);
 

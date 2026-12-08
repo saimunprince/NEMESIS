@@ -383,6 +383,8 @@ def notebook_last_words(home: str, session_id: str) -> str:
 # "khatam" na aaye. Wo kisi wajah se na aaye to itni der baad pehra khud hat
 # jata hai — warna agla jawab bhi nigal liya jata.
 DROP_FAILSAFE_SECS = 12.0
+# "Roko" ka hukm CLI tak: itni der mein jawab na aaye to intezar chhor do.
+INTERRUPT_WAIT_SECS = 5.0
 
 # A turn whose brain sends nothing at all (no stream event, no reply, no tool) is given up after
 # this long — nothing may say "Thinking…" forever (7 Dec 2026: an Ollama host that was off made
@@ -1960,9 +1962,10 @@ class AgentBrain:
         self._drop_until = time.monotonic() + DROP_FAILSAFE_SECS
         await self._close_reply()
         try:
-            await client.interrupt()
+            # CLI atka ho to "roko" khud hamesha ke liye na atke (runner.py jaisi hadd).
+            await asyncio.wait_for(client.interrupt(), timeout=INTERRUPT_WAIT_SECS)
         except Exception as error:  # noqa: BLE001
-            logger.debug(f"Agent interrupt: {error}")
+            logger.debug(f"Agent interrupt: {type(error).__name__}: {error}")
 
     # ── Pehra: har tool call yahan se guzarti hai ───────────────────────────
 
@@ -3264,6 +3267,11 @@ class AgentBrain:
         if self._watchdog is asyncio.current_task():
             self._watchdog = None
         if self._closed or not self._working or self._output_seen or self._compacting:
+            return
+        if self._tools:
+            # A tool is still running (deep research takes minutes) and a new line came in: the CLI
+            # is quiet because it waits for the tool, not because the brain is gone. Keep watching.
+            self._arm_watchdog()
             return
         url = ollama_base(self._config.env)
         down = None

@@ -24,17 +24,31 @@ function readAsDataUrl(file: File): Promise<string> {
 
 function Thumb({ ipc, photo }: { ipc: IpcClient; photo: PhotoMemory }) {
   const [src, setSrc] = useState('');
+  // Asked for only once the card is (nearly) on screen; at once where that cannot be watched.
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (seen || !box.current) return undefined;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: '200px' },
+    );
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, [seen]);
   useEffect(() => {
     let alive = true;
-    if (photo.missing) return undefined;
+    if (photo.missing || !seen) return undefined;
     void ipc.invoke('visual-memory:thumb', { path: photo.rel, side: 360 }).then((res) => {
       if (alive && res && res.ok === true && typeof res.dataUrl === 'string') setSrc(res.dataUrl);
     });
     return () => {
       alive = false;
     };
-  }, [ipc, photo.rel, photo.missing, photo.updatedAt]);
-  return src ? <img src={src} alt="" /> : <span className="nx-photo-none" aria-hidden="true"><Icon name="visual" size={22} /></span>;
+  }, [ipc, photo.rel, photo.missing, photo.updatedAt, seen]);
+  return src ? <img src={src} alt="" /> : <span ref={box} className="nx-photo-none" aria-hidden="true"><Icon name="visual" size={22} /></span>;
 }
 
 /** Picture memories: the album Jarvis keeps on this PC. Add one, look at one, forget one. */

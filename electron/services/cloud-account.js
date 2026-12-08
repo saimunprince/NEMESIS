@@ -243,7 +243,12 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       if (session.expiresAt - now > REFRESH_EARLY_SECS) return session.accessToken;
       if (!refreshing) {
         refreshing = (async () => {
-          const res = await call('token?grant_type=refresh_token', { refresh_token: session.refreshToken });
+          const asked = session;
+          const res = await call('token?grant_type=refresh_token', { refresh_token: asked.refreshToken });
+          // Signed out (or signed in again) while the server was answering: this answer belongs to
+          // a session that is gone, and must not bring it back.
+          if (!session) return null;
+          if (session !== asked) return session.accessToken;
           if (res.ok && adopt(res.data)) return session.accessToken;
           // A refresh the server refuses means the session is over; a network failure does not.
           if (!res.ok && res.code !== 'network') { log.warn('[Account] session ended:', res.code); session = null; save(); return null; }

@@ -90,6 +90,8 @@ test('battery: a desktop reports none; a laptop value is cached', async () => {
     battery: async () => { calls += 1; return { hasBattery: true, percent: 80, isCharging: false }; },
     now: () => t,
   });
+  assert.equal((await metrics.sample()).battery, null, 'the first sample does not wait for the probe');
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual((await metrics.sample()).battery, { percent: 80, charging: false });
   t += 5000;
   await metrics.sample();
@@ -103,6 +105,20 @@ test('battery: a desktop reports none; a laptop value is cached', async () => {
 test('a battery probe that throws is "no battery", not a crash', async () => {
   const metrics = createSystemMetrics({ os: fakeOs([[core(1, 1)]]), battery: async () => { throw new Error('wmi'); } });
   assert.equal((await metrics.sample()).battery, null);
+  await new Promise((r) => setImmediate(r));
+  assert.equal((await metrics.sample()).battery, null);
+});
+
+test('battery: a slow probe never holds a sample back', async () => {
+  let finish;
+  const metrics = createSystemMetrics({ os: fakeOs([[core(1, 1)], [core(2, 2)]]), battery: () => new Promise((resolve) => { finish = resolve; }) });
+  const first = await metrics.sample();
+  assert.equal(first.ok, true);
+  assert.equal(first.battery, null);
+  assert.equal((await metrics.sample()).battery, null, 'still unknown, and the probe is not started twice');
+  finish({ hasBattery: true, percent: 55, isCharging: true });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual((await metrics.sample()).battery, { percent: 55, charging: true });
 });
 
 test('gpu: name always, load only where the driver reports it; never asked twice when it does not', async () => {

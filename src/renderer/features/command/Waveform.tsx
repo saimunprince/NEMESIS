@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { motionPreference } from '../../services/motion';
+import { reducedMotion } from '../../services/motion';
 import { pushLevel } from './logic';
 
 const BARS = 72;
@@ -54,7 +54,7 @@ export function Waveform({ levels, active, label }: { levels: () => { mic: numbe
       mic = pushLevel(mic, lv.mic * 2.2, BARS);
       bot = pushLevel(bot, lv.bot * 2.2, BARS);
       paint();
-    }, motionPreference() ? 250 : EVERY_MS);
+    }, reducedMotion() ? 250 : EVERY_MS);
     return () => clearInterval(timer);
   }, [active]);
 

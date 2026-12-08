@@ -209,10 +209,12 @@ export function App() {
   };
   const typedCommand = (text: string) => {
     const command = parseUiCommand(text);
+    // "back", "close" or "home" with nothing open is not a command: it goes to Jarvis like any other line.
+    if (command?.screen === 'home' && !settingsOpen && page === null && !visualOpen && pastOpen === null) return false;
     return command ? sendUiCommand(command) : false;
   };
   // The floating window shows what the home shows while this window is minimised.
-  usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'));
+  usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'), isLocked);
 
   // Interface sounds (off unless switched on): one tone per real event.
   const [sounds, setSounds] = useState(sfxEnabled);
@@ -317,7 +319,7 @@ export function App() {
         switching={ui.switching}
         page={settingsOpen ? null : page}
         onPage={openPage}
-        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} />}
+        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} />}
         extra={
           <>
           <DesktopMenu ipc={ipc} />
@@ -346,6 +348,7 @@ export function App() {
           onDetails={() => setDrawer('chat')}
           drawerOpen={drawer !== null}
           assemble={assemble}
+          covered={settingsOpen || page !== null || pastOpen !== null}
         />
         {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}
         <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>
@@ -362,7 +365,7 @@ export function App() {
             </button>
           </div>
           <div id="nx-drawer-chat" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-chat" data-active={drawer === 'chat' ? 'true' : undefined}>
-            <ChatPanel jarvis={jarvis} onCommand={typedCommand} dock={false} />
+            <ChatPanel jarvis={jarvis} onCommand={typedCommand} dock={false} onSettings={() => openSettings('keys')} />
           </div>
           <div id="nx-drawer-system" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-system" data-active={drawer === 'system' ? 'true' : undefined}>
             <SystemAwareness metrics={system.metrics} error={system.error} />
@@ -370,7 +373,7 @@ export function App() {
             <ActionTrail steps={jarvis.state.steps} />
           </div>
           <div id="nx-drawer-work" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-work" data-active={drawer === 'work' ? 'true' : undefined}>
-            <TodoPanel todos={dashboard.todos} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
+            <TodoPanel todos={dashboard.todos} total={dashboard.todoTotal} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
             <TasksPanel tasks={dashboard.tasks} ipc={ipc} onTask={dashboard.applyTask} />
             <Panel id="nx-history-title" title={t('history.panel')}>
               <HistoryRail
@@ -433,7 +436,12 @@ export function App() {
         />
       )}
       {setup && (
-        <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => setSetup(null)} onOpenSettings={(section) => openSettings(section)} />
+        <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => {
+          const first = setup === 'first';
+          setSetup(null);
+          // A new user does not know where the tour lives yet: it starts once, straight after setup.
+          if (first && !reducedMotion()) startTour();
+        }} onOpenSettings={(section) => openSettings(section)} />
       )}
       {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />

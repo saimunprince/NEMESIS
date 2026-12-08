@@ -98,7 +98,7 @@ export const en = {
   'error.notInAppDetail': 'Open it from Jarvis to talk to the engine.',
   'error.noAccess': 'This Jarvis is not unlocked on this PC.',
   'error.keyMissing': 'A key is missing: {missing}.',
-  'error.keyMissingDetail': 'Add it in the classic interface under Settings → AI Engine.',
+  'error.keyMissingDetail': 'Add it in Settings → AI keys.',
   'error.engineFailed': 'The voice engine could not start.',
   'error.engineUnreachable': 'The voice engine is not answering.',
   'error.connect': 'Could not connect to the voice engine.',
@@ -900,7 +900,7 @@ export const en = {
   'think.highHint': "Slowest. For hard problems and long tasks.",
   'wake.group': "Hands-free",
   'wake.label': "Wake word",
-  'wake.hint': "Start Jarvis by voice while the app is open. The microphone listens for the wake word on this PC.",
+  'wake.hint': "Start Jarvis by voice while the app is open. The microphone listens on this PC for “Jarvis” or “Hey Jarvis”, or your character's own name.",
   'wake.unavailable': "The wake word setting could not be read.",
   'quiet.label': "Stay quiet",
   'quiet.hint': "Jarvis stays silent when you talk to someone else. Say its name to get its attention.",
@@ -1138,6 +1138,11 @@ export const en = {
   'weather.sky.sleet': "Sleet",
   'weather.sky.snow': "Snow",
   'weather.sky.thunder': "Thunder",
+  'privacy.micWake': "Mic: wake word",
+  'privacy.micWakeHint': "The microphone is open to hear the wake word. Switch it off in Settings > Voice.",
+  'error.dailyQuota': "Today's limit for this key is used up. Try again tomorrow or use another brain in Settings.",
+  'error.ollamaUnreachable': "Ollama is not answering. Check that it is running and its address in Settings > AI brain.",
+  'error.keyRefused': "The key was refused. Check it in Settings → AI keys.",
 } as const;
 
 export type MessageKey = keyof typeof en;
