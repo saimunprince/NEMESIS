@@ -4,6 +4,7 @@
  */
 export const en = {
   'app.name': 'Jarvis',
+  'app.brand': 'J.A.R.V.I.S.',
   'app.preview': 'Preview',
   'app.skip': 'Skip to the message box',
   'app.sideLabel': 'Your day',

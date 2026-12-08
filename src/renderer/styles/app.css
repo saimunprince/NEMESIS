@@ -28,7 +28,7 @@
   --nx-radius: 14px;
   --nx-font: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --nx-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  /* The wide display face for the state word and gauge names; fonts on this PC only. */
+  /* The wide display face for the state word and gauge names; shipped with the app (main.tsx). */
   --nx-display: Orbitron, Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --nx-topbar: 46px;
   /* Windows draws the window buttons over the top-right corner (main.js titleBarOverlay). */

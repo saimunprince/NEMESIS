@@ -6,6 +6,7 @@ import type { en } from './en';
  */
 export const bn: Record<keyof typeof en, string> = {
   'app.name': "Jarvis",
+  'app.brand': "J.A.R.V.I.S.",
   'app.preview': "প্রিভিউ",
   'app.skip': "মেসেজ বক্সে যান",
   'app.sideLabel': "আপনার দিন",

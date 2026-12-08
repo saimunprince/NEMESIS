@@ -37,7 +37,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status,
     <header className="nx-topbar">
       <div className="nx-brand">
         {logoOk && <img className="nx-brand-mark" src="../logo_withoutbackground.png" alt="" width={26} height={26} onError={() => setLogoOk(false)} />}
-        <span className="nx-brand-name">{t('app.name')}</span>
+        <span className="nx-brand-name">{t('app.brand')}</span>
         <span className="nx-tag">{t('app.preview')}</span>
       </div>
       {onPage && (

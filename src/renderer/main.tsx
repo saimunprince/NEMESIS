@@ -1,5 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+// Orbitron (state word, gauge names, brand): shipped with the app, never fetched.
+import '@fontsource/orbitron/latin-600.css';
+import '@fontsource/orbitron/latin-700.css';
 import './styles/app.css';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';

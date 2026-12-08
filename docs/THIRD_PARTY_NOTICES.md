@@ -636,6 +636,7 @@ Models fetched at run time by the user's own tools (for example Ollama models ch
 | Barlow | `dist/onboarding/fonts/barlow-latin-*.woff2` | SIL Open Font License 1.1 (per upstream; the OFL text is not shipped next to the fonts) | https://github.com/jpt/barlow |
 | Barlow Condensed | `dist/facelock/fonts/`, `dist/onboarding/fonts/` `barlow-condensed-latin-*.woff2` | SIL Open Font License 1.1 (same note) | https://github.com/jpt/barlow |
 | JetBrains Mono | `dist/facelock/fonts/`, `dist/onboarding/fonts/` `jetbrains-mono-latin-*.woff2` | SIL Open Font License 1.1 (same note) | https://github.com/JetBrains/JetBrainsMono |
+| Orbitron (own UI) | `@fontsource/orbitron` 5.3.1, latin 600 and 700 `woff2`, bundled into `dist/next/assets/` | SIL Open Font License 1.1, "Copyright 2018 The Orbitron Project Authors" (`node_modules/@fontsource/orbitron/LICENSE`; the OFL text is not copied into the bundle) | https://github.com/theleagueof/orbitron |
 | Inter, Outfit, IBM Plex Mono, JetBrains Mono (loaded from Google Fonts at run time, not shipped) | `dist/index.html`, `dist/assets/index-*.css` link `fonts.googleapis.com` | SIL Open Font License 1.1; the request itself is subject to Google Fonts terms and privacy policy | https://fonts.google.com/ |
 
 Images, sounds, music and video in `dist/audio`, `dist/avatar`, `dist/earth`, `dist/onboarding/music`, `dist/tour`, `videos/` and `phone/` have **no licence information in this repository**. They came with the reference app port and are treated in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), not here.
