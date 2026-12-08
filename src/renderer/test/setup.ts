@@ -16,8 +16,10 @@ if (typeof window !== 'undefined') {
 }
 
 // The app shows first-run setup until this flag is set; tests that need setup remove it.
+// The start-up checks cover the shell for a moment; tests of the shell switch them off.
 beforeEach(() => {
   localStorage.setItem('jarvis_onboarding_seen', 'true');
+  localStorage.setItem('jarvis-next:boot', 'off');
 });
 
 afterEach(() => {

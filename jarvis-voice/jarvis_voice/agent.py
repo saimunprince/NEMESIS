@@ -829,6 +829,7 @@ _LABELS = {
     "play_media": "Finding the video",
     "media_control": "Controlling the music",
     "show_visual": "Drawing on the Visual Hub",
+    "show_screen": "Opening a screen",
     "remember_photo": "Saving a photo memory",
     "remember_face": "Learning your face",
 }

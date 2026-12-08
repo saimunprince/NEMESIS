@@ -3,6 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
 import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
 import { t } from '../../i18n';
+import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { Group, SaveStatus, Section, Segmented, Toggle, useSaveState } from './ui';
 
 interface Props {
@@ -18,6 +19,7 @@ type Mode = 'auto' | 'en' | 'bn';
 /** Which interface to use, its language, calmer motion, and the first-time setup again. */
 export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
+  const [boot, setBoot] = useState(bootEnabled);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
   const [lang, setLang] = useState<Mode | undefined>(undefined);
   const save = useSaveState();
@@ -100,6 +102,17 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
             { value: 'balanced', label: t('iface.qualityBalanced'), hint: t('iface.qualityBalancedHint') },
             { value: 'lightweight', label: t('iface.qualityLightweight'), hint: t('iface.qualityLightweightHint') },
           ]}
+        />
+      </Group>
+      <Group title={t('iface.boot')}>
+        <Toggle
+          label={t('iface.bootShow')}
+          checked={boot}
+          onChange={(on) => {
+            setBoot(on);
+            setBootEnabled(on);
+          }}
+          hint={t('iface.bootHint')}
         />
       </Group>
       {onRerunSetup && (

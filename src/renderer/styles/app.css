@@ -791,6 +791,106 @@ textarea {
   text-shadow: 0 0 18px rgba(0, 136, 255, 0.6);
 }
 
+/* ── start-up checks ────────────────────────────────────────────────────── */
+
+/* Starts under the top bar: the microphone, screen and cloud flags stay readable. */
+.nx-boot {
+  position: fixed;
+  inset: var(--nx-topbar) 0 0 0;
+  z-index: 190;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--nx-bg);
+  cursor: pointer;
+  animation: nx-boot-in 0.18s ease-out;
+}
+
+@keyframes nx-boot-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.nx-boot-card {
+  width: min(400px, 100%);
+}
+
+.nx-boot-title {
+  margin: 0 0 16px;
+  font: 600 11px/1.4 var(--nx-mono);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nx-label);
+}
+
+.nx-boot-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-boot-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--nx-line);
+  font: 500 12px/1.4 var(--nx-mono);
+  color: var(--nx-dim);
+}
+
+.nx-boot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.nx-boot-label {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.nx-boot-value {
+  overflow: hidden;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-boot-row[data-state='ready'] .nx-boot-dot {
+  color: var(--nx-good);
+}
+
+.nx-boot-row[data-state='ready'] .nx-boot-value {
+  color: var(--nx-text);
+}
+
+.nx-boot-row[data-state='pending'] .nx-boot-dot {
+  color: var(--nx-accent);
+  animation: nx-boot-wait 0.9s ease-in-out infinite alternate;
+}
+
+.nx-boot-row[data-state='unavailable'] .nx-boot-dot,
+.nx-boot-row[data-state='unavailable'] .nx-boot-value {
+  color: var(--nx-warn);
+}
+
+@keyframes nx-boot-wait {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.nx-boot-skip {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--nx-faint);
+}
+
 /* ── top bar: privacy flags ─────────────────────────────────────────────── */
 
 .nx-topbar .nx-btn {

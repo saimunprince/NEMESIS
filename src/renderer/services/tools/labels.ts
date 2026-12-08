@@ -15,6 +15,7 @@ const LABELS: Record<string, string> = {
   media_control: 'Controlling the music',
   show_visual: 'Visual Hub',
   open_info_panel: 'Info panel',
+  show_screen: 'Opening a screen',
 };
 
 export function toolLabel(name: string): string {

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { TopBar, type PageId } from '../components/TopBar';
 import { MemoryPage } from '../features/memory/MemoryPage';
@@ -21,6 +21,11 @@ import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
 import { useUiSwitch } from '../hooks/useUiSwitch';
 import { useCoreState } from '../hooks/useCoreState';
+import { BootSequence } from '../features/boot/BootSequence';
+import { bootEnabled } from '../features/boot/logic';
+import { reducedMotion } from '../services/motion';
+import { onUiCommand, parseUiCommand, sendUiCommand, type UiCommand } from '../services/uiCommands';
+import { providerName } from '../hooks/useDashboard';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
@@ -79,6 +84,10 @@ export function App() {
   const { core, sub, wakeWord, wakeHeard } = useCoreState(jarvis.state, approvals, ipc, wake);
   const place = processingPlace(dashboard.brain.status === 'ready' ? dashboard.brain.value.provider : undefined);
 
+  // The start-up checks: once per page load, never over the first-time setup or with reduced motion.
+  const [booting, setBooting] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
+  const endBoot = useCallback(() => setBooting(false), []);
+
   const openSettings = (section: SectionId = 'keys') => {
     setPage(null);
     setPastOpen(null);
@@ -120,6 +129,23 @@ export function App() {
     setPage(null);
     setTimeout(() => document.getElementById('nx-input')?.focus(), 0);
   };
+  // Interface commands: from the brain's show_screen tool, or a typed line that is only a command.
+  const runCommand = (command: UiCommand) => {
+    if (command.screen === 'settings') return openSettings(command.part ?? 'keys');
+    setSettingsOpen(false);
+    setPastOpen(null);
+    if (command.screen === 'home') {
+      setPage(null);
+      setVisualOpen(false);
+    } else if (command.screen === 'visual') {
+      setPage(null);
+      setVisualOpen(true);
+    } else setPage(command.screen);
+  };
+  const runCommandRef = useRef(runCommand);
+  runCommandRef.current = runCommand;
+  useEffect(() => onUiCommand((command) => runCommandRef.current(command)), []);
+
   // Session chats are also in the chat file now: list each once.
   const sessionIds = new Set(jarvis.chats.map((c) => c.id).concat(jarvis.activeChatId));
   const earlier = Array.isArray(past) ? past.filter((c) => !sessionIds.has(c.id)) : past;
@@ -131,6 +157,17 @@ export function App() {
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
+      {booting && !locked && (
+        <BootSequence
+          ipc={ipc}
+          onDone={endBoot}
+          brain={{ status: dashboard.brain.status, name: dashboard.brain.status === 'ready' ? `${providerName(dashboard.brain.value.provider)} · ${dashboard.brain.value.model.replace(/:latest$/, '')}` : undefined }}
+          todos={dashboard.todos.status}
+          tasks={dashboard.tasks.status}
+          wakeWord={wakeWord}
+          engine={jarvis.state.engine}
+        />
+      )}
       <a className="nx-skip" href="#nx-input">
         {t('app.skip')}
       </a>
@@ -163,7 +200,13 @@ export function App() {
           </Panel>
         </aside>
         {visualOpen ? <VisualHubView hub={hub} onClose={() => setVisualOpen(false)} /> : <Stage jarvis={jarvis} ipc={ipc} core={core} sub={sub} brain={dashboard.brain} tasks={dashboard.tasks} wakeWord={wakeWord} wakeHeard={wakeHeard} />}
-        <ChatPanel jarvis={jarvis} />
+        <ChatPanel
+          jarvis={jarvis}
+          onCommand={(text) => {
+            const command = parseUiCommand(text);
+            return command ? sendUiCommand(command) : false;
+          }}
+        />
       </div>
       <SettingsView
         ipc={ipc}

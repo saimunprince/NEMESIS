@@ -38,6 +38,7 @@ APP_HARMLESS = frozenset({
     "media_control",  # pause / resume / next / previous of that playback
     "open_info_panel",  # shows Markdown the model wrote
     "close_panel",  # closes such panels
+    "show_screen",  # opens one of the app's own screens (own UI); shows what is there, changes nothing
     "send_notification",  # a desktop notification to the user (not a message to anyone else)
     "today_headline_print_tool",  # dashboard headlines / weather the model passes in
     "ask_user",  # asks the user a question

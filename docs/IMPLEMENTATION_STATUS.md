@@ -18,7 +18,9 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-005 | P0 | CI run checked on GitHub | Blocked (needs a push) |
 | T-014 | P1 | Memory and idle cost: per-process numbers; own UI core animation frame rate | In progress (measurement done; frame-rate change Requires manual testing; fonts and memory work pending) |
 | T-030 | P1 | Own UI as a command centre: core state machine, real telemetry wings, privacy flags, quality modes | Implemented (tests pass; launched and seen at one window size; voice states not seen live) |
-| T-031 to T-036 | P1 / P2 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-031 | P1 | Start-up sequence from real readiness | Verified (own UI; launched and seen) |
+| T-032 | P1 | Interface commands: typed lines and the brain's `show_screen` tool | Implemented (typed path verified in the running app; the tool path needs a live model session) |
+| T-033 to T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -26,7 +28,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 
 1. The owner's answer on T-003.
 2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision. Note for T-012: "local only" must also cover speech (offline ears and voice) and web tools, or it promises a privacy it does not give; it is not just a filter on the brain list.
-3. T-030: a live voice session to see each core state; then T-031 (boot sequence) and T-032 (spoken interface commands).
+3. T-030 and T-032: a live voice session to see each core state and the brain using show_screen. Then T-033 (computer-use view, live transcription).
 4. T-014: the live look at the core animation change (see its entry).
 5. T-014 (fonts, memory), T-015 (dependency override), T-004 (installer).
 
@@ -147,6 +149,42 @@ Known limitations: Canvas 2D, not WebGL (a 3D library is a new heavy dependency 
 Next steps: T-031 to T-036; a live voice session to look at every state; a look at the wide layout.
 ```
 
+### T-031
+
+```text
+Task ID: T-031
+Priority: P1
+Feature: Start-up sequence (own UI)
+Current status: Verified. Tests pass; launched and seen in screenshots (rows turning from "Checking" to their answers, then the shell).
+Problem identified: the page opened straight onto the shell while its first questions were still out; the brief asks for a start-up sequence that reports real readiness.
+Implementation: features/boot/. Seven rows, each bound to an answer the page already asks for: interface, model (voice-beta:get-config), this PC (system:metrics), to-dos, background work, wake word, voice engine (asleep until needed is its normal state). Closes when every row has answered and 1.2 s have passed, on any key or click, or at 6 s (rows still out say "Checking"). Not shown with reduced motion, during first-time setup, or when switched off in Settings > Interface. It sits under the top bar, so the privacy flags stay readable.
+Files changed: src/renderer/features/boot/* (new), app/App.tsx, features/settings/InterfaceSection.tsx, i18n/en.ts, i18n/bn.ts, styles/app.css, test/setup.ts
+Tests added: features/boot/boot.test.tsx (6).
+Test results: own UI 266 pass (29 files, with T-032), typecheck clean, build OK.
+Security impact: none. No new channel.
+Performance impact: one extra system:metrics call at start. The shell is usable at most 1.2 s later than before when everything answers at once; a key skips it.
+Known limitations: the 1.2 s minimum is a reading time, not a measurement. Memory and speech are not rows because the page asks nothing about them at start.
+Next steps: none.
+```
+
+### T-032
+
+```text
+Task ID: T-032
+Priority: P1
+Feature: Interface commands (own UI)
+Current status: Implemented. Typed path: Verified in the running app ("open memory" opened Memory with no message sent and the engine still asleep; "go back" closed it). Tool path (the brain calls show_screen after a spoken or free-form request): Requires manual testing with a live model session.
+Problem identified: screens could only be opened by clicking. The brief asks for navigation by voice and by command.
+Implementation: services/uiCommands.ts: one typed command ({screen, part}) and a small bus the app shell listens on. Two senders: (1) parseUiCommand: a typed line that is nothing but a command, in English, Banglish or Bangla, runs locally with no model and no network; any other sentence goes to Jarvis as before. (2) A new app tool show_screen, offered to the brain with the other app tools, so spoken requests work through the model. The engine classes it as harmless UI (skill_perms.APP_HARMLESS) and labels it.
+Files changed: src/renderer/services/uiCommands.ts (new), services/tools/screen.ts (new), services/tools/registry.ts, services/tools/labels.ts, features/chat/ChatPanel.tsx, app/App.tsx, jarvis-voice/jarvis_voice/skill_perms.py, jarvis-voice/jarvis_voice/agent.py, tests
+Tests added: services/uiCommands.test.ts (4); registry and skill-permission tests extended.
+Test results: own UI 266 pass (29 files); Python engine 920 OK, 13 skipped; typecheck clean.
+Security impact: the tool only changes which of the app's own screens is shown; it reads and changes no data. It is allowed inside skills that declare no permissions, like the other UI-only tools.
+Performance impact: none measured; the typed path saves a model call.
+Known limitations: spoken commands need the model (speech reaches this page only after the engine has heard it). The typed parser knows a fixed list of words. Context panels that open and close by themselves on events are not built (the approval banner and the Visual Hub already do this for their events).
+Next steps: a live session to confirm the brain picks show_screen for "show my memory".
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -156,3 +194,4 @@ Next steps: T-031 to T-036; a live voice session to look at every state; a look 
 | 8 Dec 2026 | `f1226bc` + T-001, T-002 | Python engine (no variable set) · Node · IPC | 920 OK, 13 skipped · 673 pass, 2 skipped · 294 / 294. Computer sidecar and own UI not re-run (their code did not change) |
 | 8 Dec 2026 | `941cb0e` + T-014 | own UI · typecheck · build | 236 pass (25 files) · clean · OK |
 | 8 Dec 2026 | `2c0b7cf` + T-030 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 680 pass, 2 skipped · 256 pass (27 files) · clean · 295 / 295 · OK · booted, `system:metrics` answered with real values, screenshots taken. Python suites not re-run |
+| 8 Dec 2026 | `e01cb30` + T-031, T-032 | own UI · typecheck · Python engine · build · smoke boots (own UI) | 266 pass (29 files) · clean · 920 OK, 13 skipped · OK · start-up rows and typed commands seen working. Node suite not re-run (no Node code changed) |

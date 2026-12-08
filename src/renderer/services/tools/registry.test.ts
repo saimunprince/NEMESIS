@@ -57,6 +57,7 @@ describe('tool registry', () => {
     expect(names).toEqual(expect.arrayContaining(['remember', 'recall', 'forget', 'follow_up', 'manage_notes', 'manage_tasks', 'web_search', 'take_screenshot', 'clipboard_read', 'clipboard_write', 'send_notification', 'play_media', 'media_control']));
     expect(names).toContain('show_visual');
     expect(names).toContain('open_info_panel');
+    expect(names).toContain('show_screen');
     expect(defs.length).toBeLessThanOrEqual(40);
     for (const def of defs) {
       expect(def.name).toMatch(/^[a-z][a-z0-9_]{1,48}$/);

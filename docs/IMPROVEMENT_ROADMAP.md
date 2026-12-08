@@ -51,8 +51,8 @@ Rules carried over from the project (`MASTER_IMPLEMENTATION_STATUS.md`, standing
 | Task | What |
 |---|---|
 | T-030 | P1. Core state machine (13 states), real telemetry wings, live waveform, privacy flags, Stop all, three quality modes. First round done, see the tracker |
-| T-031 | P1. Boot sequence from real subsystem readiness (engine, line, model, memory, voice, wake word), skippable, off under reduced motion |
-| T-032 | P1. Spoken and typed interface commands ("show memory", "open settings") through one typed router; context panels that open on real events and close after |
+| T-031 | P1. Start-up sequence from real readiness. Done, see the tracker |
+| T-032 | P1. Interface commands: typed lines and the brain's `show_screen` tool through one typed bus. Done except a live model check; self-opening context panels still open |
 | T-033 | P2. Computer-use view: each real step (screenshot, click, type) with its target; live transcription in the command layer |
 | T-034 | P2. Memory graph and agent network views from stored data only |
 | T-035 | P2. Telemetry the OS can give but the app does not read yet: GPU load, network throughput |

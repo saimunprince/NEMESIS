@@ -92,7 +92,7 @@ class ToolMap(unittest.TestCase):
 
     def test_app_ui_and_media_tools_always_allowed(self):
         for bare in (
-            "play_media", "media_control", "open_info_panel", "close_panel", "send_notification",
+            "play_media", "media_control", "open_info_panel", "close_panel", "show_screen", "send_notification",
             "today_headline_print_tool", "ask_user", "end_session", "load_skill",
         ):
             self.assertEqual(skill_perms.allowed("mcp__jarvis__" + bare, []), (True, ""), bare)
@@ -105,7 +105,7 @@ class ToolMap(unittest.TestCase):
         app_tools = (
             "web_search", "take_screenshot", "look_at_camera", "show_visual", "memory", "recall", "remember", "forget",
             "follow_up", "remember_photo", "remember_face", "query_recent_chat", "manage_notes", "manage_tasks",
-            "play_media", "media_control", "open_info_panel", "close_panel", "send_notification",
+            "play_media", "media_control", "open_info_panel", "close_panel", "show_screen", "send_notification",
             "today_headline_print_tool", "ask_user", "end_session", "load_skill",
             "agent_task", "agent_task_update", "agent_task_stop", "agent_task_resume", "agent_task_status",
         )

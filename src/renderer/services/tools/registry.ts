@@ -19,6 +19,7 @@ import { sendNotification } from './notification';
 import { mediaControl, playMedia } from './media';
 import { showVisual } from './visual';
 import { openInfoPanel } from './infoPanel';
+import { showScreen } from './screen';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -36,6 +37,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   mediaControl,
   showVisual,
   openInfoPanel,
+  showScreen,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */
