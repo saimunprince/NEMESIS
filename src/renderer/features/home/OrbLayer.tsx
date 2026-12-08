@@ -15,6 +15,8 @@ interface Props {
   memories: number;
   label: string;
   /** The live orb, or null while it loads or when this PC cannot draw it. */
+  /** How far the orb is put together, 0-1 (see Orb.setAssemble). 1 when left out. */
+  assemble?: number;
   onOrb?: (orb: Orb | null) => void;
 }
 
@@ -31,7 +33,10 @@ const canWebGl = (): boolean => {
  * The orb behind the home screen. The 3D scene is loaded on its own (it is the heavy part of the
  * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
  */
-export function OrbLayer({ state, levels, agents, memories, label, onOrb }: Props) {
+export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1 }: Props) {
+  const assembleRef = useRef(assemble);
+  assembleRef.current = assemble;
+  const first = useRef(true);
   const box = useRef<HTMLDivElement>(null);
   const orb = useRef<Orb | null>(null);
   const [flat, setFlat] = useState(false);
@@ -69,7 +74,11 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb }: Prop
           },
           minInterval: () => frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality]),
           reducedMotion,
+          // Only the first orb of the page gathers from scattered points; a rebuilt one is whole.
+          assemble: first.current && !reducedMotion() && assembleRef.current < 1 ? 0 : 1,
         });
+        first.current = false;
+        made.setAssemble(assembleRef.current);
         made.setState(stateRef.current);
         made.setAgents(feed.current.agents);
         made.setMemories(feed.current.memories);
@@ -101,6 +110,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb }: Prop
     // One ring outward when a turn's work is done.
     if (state === 'completed') orb.current?.emitPulse();
   }, [state]);
+  useEffect(() => orb.current?.setAssemble(assemble), [assemble]);
   useEffect(() => orb.current?.setAgents(agents), [agents]);
   useEffect(() => orb.current?.setMemories(memories), [memories]);
 

@@ -25,6 +25,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-035 | P2 | GPU line in the left wing; network throughput | Implemented for the GPU name (seen in the app); GPU load Requires manual testing on an NVIDIA PC; network throughput not added (too costly, see the entry) |
 | T-036 | P3 | Interface sounds, command launcher; floating and ambient modes | Sounds and launcher: Implemented (launcher run in the app; the tones were not heard, see the entry). Floating and ambient modes: Pending (owner decision) |
 | T-037 | P1 | Own UI home rebuilt to the owner's design: 3D orb, readings round it, one bar, drawer | Implemented (tests pass; launched and seen offline at one window size; voice, thinking and tool states not seen live) |
+| T-038 | P1 | Home fixes from the owner's screenshots; start-up as the orb gathering from points | Implemented (seen offline at two window sizes; glow with a live microphone needs the owner's check) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -282,6 +283,24 @@ Performance impact: none at rest; an audio context is made on the first tone onl
 Known limitations: one fixed volume; no per-event choice.
 ```
 
+### T-038
+
+```text
+Task ID: T-038
+Priority: P1
+Feature: home screen fixes from the owner's screenshots, and a new start-up picture (owner's idea, 8 Dec 2026)
+Current status: Implemented. Seen in the running app offline at 1280 x 820 and 1872 x 1080: the start-up from scattered points to the whole orb, the top bar inside its space, the orb's glow in the starting and thinking states. Not seen: the orb with a live microphone level (the washed-out case in the owner's screenshot); the change there is by calculation only. Requires manual testing with voice on.
+Problems found in the owner's screenshots: (1) with the microphone open the orb was washed out to white; (2) at 1872 px the top bar ran under the window buttons and "To-dos" wrapped; (3) the reply line began in the middle of a word and showed a voice direction the model wrote ("[composed]"); (4) "1 turns"; (5) the interrupt and Stop-all buttons looked the same; (6) a square focus box inside the round bar; (7) the start-up list read as generic.
+Implementation: (1) the audio level now rises smoothly into the nucleus and is capped at 0.6 (was 1.4), the glow is lower, and the listening shades stay under white. (2) nothing in the bar wraps or shrinks; page names show above 1800 px, the date above 2100 px, the Preview tag and the "Classic interface" words above 1560 px. (3) the reply line drops bracketed voice directions and a cut reply starts at a word; the conversation in the drawer is unchanged. (4) singular. (5) Stop all is an octagon. (6) the bar's border shows focus. (7) the start-up is the orb itself: its points lie scattered across the window and gather onto the orb's lines as the real checks answer (the share answered drives it, then it completes), and the lines come up over them. The overlay keeps one thin bar as full as that share, names any check that got no answer, and holds the full list for screen readers. With reduced motion, or the start-up switched off, the orb is simply whole.
+Asked for and taken back by the owner in the same session: blue as the default colour. The colours are as before.
+Files changed: src/renderer/features/home/orbScene.ts, OrbLayer.tsx, home.test.ts, features/stage/Stage.tsx, features/boot/BootSequence.tsx, app/App.tsx, styles/app.css, i18n/en.ts, i18n/bn.ts
+Tests added: one in home.test.ts (voice directions left out, cut at a word).
+Test results: Own UI 288 pass (34 files). Typecheck clean. Build OK. Node, IPC and Python suites not re-run (only renderer code changed).
+Security impact: none.
+Performance impact: not measured. The swarm is one draw call (2,000 to 9,000 points by quality level) and is hidden once the orb is whole.
+Known limitations: the start-up takes about 2.4 s on a PC whose checks answer at once; the washed-out case still needs the owner's eye with a live microphone.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -297,3 +316,4 @@ Known limitations: one fixed volume; no per-event choice.
 | 8 Dec 2026 | `485b75b` + T-035 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 276 pass (32 files) · clean · 295 / 295 · OK · GPU name shown. At `085b440` to `485b75b` one Node test failed (perms-map copy), fixed here |
 | 8 Dec 2026 | `08d9426` + T-037 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 282 pass (33 files) · clean · 295 / 295 · OK · home, drawer and Visual Hub seen offline at 1280 x 820. Python suites not re-run (no Python changed) |
 | 8 Dec 2026 | `da1c908` + T-036 (sounds, launcher) | own UI · typecheck · build · smoke boot (own UI) | 287 pass (34 files) · clean · OK · launcher opened by Ctrl + K and a command run; tones not heard |
+| 8 Dec 2026 | `f1b3258` + T-038 | own UI · typecheck · build · smoke boots (own UI, 1280 x 820 and 1872 x 1080) | 288 pass (34 files) · clean · OK · start-up gathering, top bar and glow seen |

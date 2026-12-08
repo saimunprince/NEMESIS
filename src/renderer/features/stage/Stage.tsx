@@ -57,6 +57,8 @@ interface Props {
   onDetails: () => void;
   /** The drawer is open: the home keeps clear of it. */
   drawerOpen: boolean;
+  /** How far the orb is put together, 0-1 (start-up). */
+  assemble?: number;
 }
 
 /** The words of the running or last turn: what the user said, and the newest reply. */
@@ -74,14 +76,20 @@ export function turnWords(state: ChatState): { you: string; say: string } {
       break;
     }
   }
-  return { you, say: say.length > SAY_CHARS ? `…${say.slice(-SAY_CHARS)}` : say };
+  // A voice direction the model wrote for the speech engine ("[composed]") is not part of the words.
+  say = say.replace(/\[[a-z][a-z ,'-]{0,30}\]\s*/gi, '').trim();
+  if (say.length <= SAY_CHARS) return { you, say };
+  // The end of a long reply, from the start of a word.
+  const tail = say.slice(-SAY_CHARS);
+  const space = tail.indexOf(' ');
+  return { you, say: `…${space >= 0 && space < 40 ? tail.slice(space + 1) : tail}` };
 }
 
 /**
  * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
  * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
-export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen }: Props) {
+export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1 }: Props) {
   const { state } = jarvis;
   const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
@@ -97,7 +105,7 @@ export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hu
       hudGauges(
         { metrics, memories, toolsLive: sub.tools.length, toolsReady: 0, turns },
         (key) => t(`hud.${key}` as MessageKey),
-        { live: (n) => t('hud.toolsLive', { n }), ready: () => t('hud.toolsIdle'), turns: (n) => t('hud.turns', { n }), free: (v) => t('hud.free', { v }) },
+        { live: (n) => t('hud.toolsLive', { n }), ready: () => t('hud.toolsIdle'), turns: (n) => (n === 1 ? t('hud.turn') : t('hud.turns', { n })), free: (v) => t('hud.free', { v }) },
       ),
     [metrics, memories, sub.tools.length, turns],
   );
@@ -108,7 +116,7 @@ export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hu
 
   return (
     <section className="nx-home" aria-labelledby="nx-stage-state" data-core={core} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
-      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} />
+      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} assemble={assemble} />
       <div className="nx-fx nx-fx-tint" aria-hidden="true" />
       <div className="nx-fx nx-fx-vig" aria-hidden="true" />
       {!hubOpen && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}

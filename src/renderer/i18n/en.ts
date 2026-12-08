@@ -830,6 +830,7 @@ export const en = {
   'hud.toolsLive': "{n} running",
   'hud.toolsIdle': "Idle",
   'hud.turns': "{n} turns",
+  'hud.turn': "1 turn",
   'hud.free': "{v} free",
   'hud.eyeMic': "Microphone open",
   'hud.eyeOpen': "Working on your message",

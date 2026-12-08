@@ -24,6 +24,8 @@ export const AGENT_SLOTS = 6;
 interface OrbBudget {
   dpr: number;
   bloom: boolean;
+  /** Points of the start-up swarm that gathers into the orb. */
+  swarm: number;
   text: number;
   debris: number;
   dust: number;
@@ -31,18 +33,19 @@ interface OrbBudget {
 }
 
 export const ORB_BUDGETS: Record<Quality, OrbBudget> = {
-  cinematic: { dpr: 2, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30 },
-  balanced: { dpr: 1.5, bloom: true, text: 420, debris: 120, dust: 900, panels: 18 },
-  lightweight: { dpr: 1, bloom: false, text: 140, debris: 50, dust: 350, panels: 8 },
+  cinematic: { dpr: 2, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30, swarm: 9000 },
+  balanced: { dpr: 1.5, bloom: true, text: 420, debris: 120, dust: 900, panels: 18, swarm: 5000 },
+  lightweight: { dpr: 1, bloom: false, text: 140, debris: 50, dust: 350, panels: 8, swarm: 2000 },
 };
 
 /** Five colour tiers per state: bright line, mid line, dim line, faint line, nucleus. */
 export const PALETTES: Record<CoreState, readonly [number, number, number, number, number]> = {
   offline: [0x7296a8, 0x4a6372, 0x2c3c46, 0x1a252c, 0xa8c4d2],
-  starting: [0x8ceaff, 0x2aa8d8, 0x125a78, 0x0a3346, 0xd5f5ff],
+  starting: [0x5fd4f5, 0x2aa8d8, 0x125a78, 0x0a3346, 0xbfeeff],
   idle: [0x00d9ff, 0x0094c8, 0x045a7c, 0x033548, 0x8ceaff],
-  listening: [0x8ceaff, 0x22c4f0, 0x0a6890, 0x053c54, 0xe8fbff],
-  transcribing: [0xb4f2ff, 0x3ad2ff, 0x0d7aa6, 0x064562, 0xffffff],
+  // Cyan weighs heavily in the glow: the listening shades stay under white so the orb keeps its lines.
+  listening: [0x4fdcff, 0x14aee0, 0x0a6890, 0x053c54, 0xb8f0ff],
+  transcribing: [0x7ae6ff, 0x26c2f4, 0x0d7aa6, 0x064562, 0xd8f8ff],
   thinking: [0x3aa8ff, 0x0088ff, 0x0a4c9a, 0x062a5a, 0x9fe2ff],
   speaking: [0x33e4ff, 0x00b8f0, 0x05688c, 0x033a50, 0xc8f6ff],
   completed: [0x39ffb6, 0x16c98a, 0x0a6e50, 0x053d2c, 0xb8ffe4],
@@ -83,6 +86,11 @@ export interface Orb {
   screenInfo(): { x: number; y: number; r: number };
   agentPoints(): ScreenPoint[];
   emitPulse(): void;
+  /**
+   * How far the orb is put together, 0-1: at 0 its points lie scattered across the window, at 1
+   * it is whole. The orb moves towards the value at its own pace; `now` jumps there.
+   */
+  setAssemble(value: number, now?: boolean): void;
   reset(): void;
   dispose(): void;
   fps: { now: number };
@@ -96,6 +104,8 @@ export interface OrbOptions {
   /** The least time between frames, in ms (0 = every display frame). Read every frame. */
   minInterval?: () => number;
   reducedMotion?: () => boolean;
+  /** Where the orb starts between scattered (0) and whole (1, the default). */
+  assemble?: number;
 }
 
 const GLYPHS = ['0x00D9FF', '01101001', '0x7F', '10110010', '0xA5E1', '00101101', '0x3C', '11010011', '0xFFEE', '01011010', '0x1B', '10001110', '0xC0DE', '0110', '1001', '0x00'];
@@ -390,6 +400,68 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     return { mesh, material, on: 0, target: 0 };
   });
 
+  // The start-up swarm: points that lie scattered across the window and gather onto the orb's own
+  // lines (shell rings, meridians, bright bands, spiral core, nucleus). The lines fade in over them.
+  const SW = q.swarm;
+  const swTarget = new Float32Array(SW * 3);
+  const swStart = new Float32Array(SW * 3);
+  const swDelay = new Float32Array(SW);
+  for (let i = 0; i < SW; i++) {
+    const pick = rnd();
+    let p: THREE.Vector3;
+    if (pick < 0.26) p = sph(R1, ((Math.round(rnd() * 30 - 15) / 15) * Math.PI) / 2 * 0.95, rnd() * Math.PI * 2);
+    else if (pick < 0.46) p = sph(R1, rnd() * Math.PI - Math.PI / 2, (Math.floor(rnd() * 24) / 24) * Math.PI * 2);
+    else if (pick < 0.66) p = sph(R1, rnd() * Math.PI - Math.PI / 2, (Math.floor(rnd() * 4) / 4) * Math.PI * 2 + (rnd() - 0.5) * 0.24);
+    else if (pick < 0.78) p = sph(R1, (rnd() - 0.5) * 0.34, rnd() * Math.PI * 2);
+    else if (pick < 0.94) {
+      const t = rnd();
+      p = sph(R3, t * Math.PI - Math.PI / 2, t * 4 * Math.PI * 2 + (Math.floor(rnd() * 8) / 8) * Math.PI * 2);
+    } else p = sph(0.08 + rnd() * 0.18, rnd() * Math.PI - Math.PI / 2, rnd() * Math.PI * 2);
+    swTarget.set([p.x, p.y, p.z], i * 3);
+    swStart.set([(rnd() - 0.5) * 30, (rnd() - 0.5) * 17, -9 + rnd() * 12], i * 3);
+    swDelay[i] = rnd();
+  }
+  const swarmGeo = new THREE.BufferGeometry();
+  swarmGeo.setAttribute('position', new THREE.Float32BufferAttribute(swTarget, 3));
+  swarmGeo.setAttribute('aStart', new THREE.Float32BufferAttribute(swStart, 3));
+  swarmGeo.setAttribute('aDelay', new THREE.Float32BufferAttribute(swDelay, 1));
+  const swarmMat = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 1 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(start[0]) }, uPx: { value: h }, uTime: { value: 0 } },
+    vertexShader:
+      'attribute vec3 aStart;attribute float aDelay;uniform float uT;uniform float uPx;uniform float uTime;varying float vK;' +
+      'void main(){float k=clamp((uT-aDelay*0.55)/0.45,0.0,1.0);k=k*k*(3.0-2.0*k);vK=k;' +
+      // Scattered points drift a little; on the way in each one swings round the orb's axis.
+      'vec3 s=aStart+vec3(sin(uTime*0.4+aDelay*40.0),cos(uTime*0.33+aDelay*27.0),0.0)*0.25;' +
+      'float a=(1.0-k)*(2.2+aDelay*2.0);float c=cos(a);float n=sin(a);vec3 p=mix(s,position,k);p=vec3(p.x*c-p.z*n,p.y,p.x*n+p.z*c);' +
+      'vec4 mv=modelViewMatrix*vec4(p,1.0);gl_PointSize=(0.03+0.03*(1.0-k))*uPx/-mv.z;gl_Position=projectionMatrix*mv;}',
+    fragmentShader:
+      'uniform vec3 uColor;uniform float uOpacity;varying float vK;' +
+      'void main(){float d=length(gl_PointCoord-0.5);float a=smoothstep(0.5,0.05,d);gl_FragColor=vec4(uColor,a*uOpacity*(0.45+0.55*vK));}',
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const swarm = new THREE.Points(swarmGeo, swarmMat);
+  swarm.frustumCulled = false;
+  swarm.visible = false;
+  root.add(swarm);
+  // The orb's fixed lines and glyphs, with the opacity each was made with.
+  const built: { m: THREE.Material; base: number }[] = [];
+  for (const group of [outer, panels, shell2, inner]) {
+    group.traverse((o) => {
+      const m = (o as THREE.Line).material as THREE.Material | undefined;
+      if (m && !built.some((x) => x.m === m)) built.push({ m, base: m.opacity });
+    });
+  }
+  texMats.forEach((m) => built.push({ m, base: m.opacity }));
+  let asm = Math.max(0, Math.min(1, options.assemble ?? 1));
+  let asmTarget = asm;
+  let asmShown = -1;
+  const smooth = (a: number, b: number, x: number) => {
+    const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
+
   const tmpV = new THREE.Vector3();
   const toScreen = (v: THREE.Vector3) => {
     tmpV.copy(v).project(camera);
@@ -422,10 +494,29 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     const k = Math.min(1, dt * 2.5);
     speed += (targetSpeed - speed) * k;
     // The nucleus follows the real audio level and falls back on its own.
-    energy = Math.max(Math.max(0, energy - dt * 0.8), Math.min(1.4, (options.level?.() ?? 0) * 2.4));
+    // It rises smoothly and is capped, so a loud room swells the nucleus without washing the orb out.
+    const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
+    energy = heard > energy ? energy + (heard - energy) * Math.min(1, dt * 10) : Math.max(heard, energy - dt * 0.8);
     for (let i = 0; i < 5; i++) {
       cur[i].lerp(tgt[i], k);
       for (const m of tiers[i]) m.color.copy(cur[i]);
+    }
+    // Putting the orb together: the swarm gathers, then the lines come up over it.
+    if (asm !== asmTarget) asm = asm < asmTarget ? Math.min(asmTarget, asm + dt * 0.42) : asmTarget;
+    const whole = smooth(0.62, 1, asm);
+    if (asm !== asmShown) {
+      asmShown = asm;
+      for (const x of built) x.m.opacity = x.base * whole;
+      swarm.visible = asm < 1;
+      swarmMat.uniforms.uT.value = asm;
+      swarmMat.uniforms.uOpacity.value = 0.9 * (1 - smooth(0.86, 1, asm));
+      const live = whole > 0.5;
+      scan1.mesh.visible = scan2.mesh.visible = agentGroup.visible = memGroup.visible = live;
+    }
+    if (swarm.visible) {
+      swarmMat.uniforms.uTime.value = t;
+      swarmMat.uniforms.uColor.value.copy(cur[0]);
+      swarm.rotation.copy(outer.rotation);
     }
     const v = options.reducedMotion?.() ? 0 : speed * dt * 60;
     outer.rotation.y += 0.0015 * v;
@@ -445,11 +536,11 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
 
     const surge = Math.pow(Math.max(0, Math.sin(t * 0.4)), 5) * 0.6 + energy;
     core.scale.setScalar(1 + surge + Math.sin(t * 5) * 0.04 * speed);
-    coreMat.opacity = Math.min(0.7, 0.1 + surge * 0.3);
+    coreMat.opacity = Math.min(0.7, 0.1 + surge * 0.3) * whole;
     glow.scale.setScalar(1 + surge * 0.8);
-    glowMat.opacity = Math.min(0.25, 0.04 + surge * 0.1);
+    glowMat.opacity = Math.min(0.25, 0.04 + surge * 0.1) * whole;
     ico.scale.setScalar(1 + surge * 0.5);
-    icoMat.opacity = Math.min(1, 0.55 + surge * 0.4);
+    icoMat.opacity = Math.min(1, 0.55 + surge * 0.4) * whole;
 
     for (let i = 0; i < orbits.length; i++) {
       const o = orbits[i];
@@ -517,7 +608,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       flicker = 0;
       for (const p of panels.children) if (rnd() > 0.95) p.visible = !p.visible;
     }
-    if (bloom) bloom.strength = 1.35 + Math.sin(t * 0.8) * 0.2 + Math.min(0.6, energy * 0.4);
+    if (bloom) bloom.strength = 1.1 + Math.sin(t * 0.8) * 0.15 + energy * 0.35;
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
@@ -545,6 +636,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     frameView(W, H);
     renderer.setSize(W, H);
     composer?.setSize(W, H);
+    swarmMat.uniforms.uPx.value = H;
   };
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
   observer?.observe(container);
@@ -579,6 +671,10 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     },
     emitPulse() {
       pulses[pulseIdx++ % pulses.length].age = 0;
+    },
+    setAssemble(value, now) {
+      asmTarget = Math.max(0, Math.min(1, value));
+      if (now) asm = asmTarget;
     },
     reset() {
       camera.position.copy(HOME);

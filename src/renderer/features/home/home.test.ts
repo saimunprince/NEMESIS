@@ -52,4 +52,11 @@ describe('the words of the turn', () => {
     expect(w.say).toHaveLength(281);
     expect(w.say.startsWith('…')).toBe(true);
   });
+
+  it('leaves out voice directions and starts a cut reply at a word', () => {
+    expect(turnWords(state([{ role: 'user', text: 'hi' }, { role: 'assistant', text: '[composed] Everything alright?' }])).say).toBe('Everything alright?');
+    const w = turnWords(state([{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'word '.repeat(100).trim() }]));
+    expect(w.say.startsWith('…word ')).toBe(true);
+    expect(w.say.length).toBeLessThanOrEqual(281);
+  });
 });

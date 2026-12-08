@@ -8,13 +8,17 @@ const STATE: Record<BootState, MessageKey> = { pending: 'boot.pending', ready: '
 interface Props extends Omit<BootInput, 'pc'> {
   ipc: IpcClient;
   onDone: () => void;
+  /** The share of checks that have answered, 0-1, each time it changes. */
+  onProgress?: (fraction: number) => void;
 }
 
 /**
- * Shown over the shell while the page's first questions are out. Each row turns when its own
- * answer arrives. Any key or a click skips it.
+ * Shown over the home while the page's first questions are out. The picture is the orb itself:
+ * its points lie scattered and gather as the answers arrive (the caller passes the share on to
+ * the orb). Here: one thin bar as full as that share, any check that got no answer by name, and
+ * the full list for screen readers. Any key or a click skips it.
  */
-export function BootSequence({ ipc, onDone, ...input }: Props) {
+export function BootSequence({ ipc, onDone, onProgress, ...input }: Props) {
   const [pc, setPc] = useState<BootInput['pc']>(undefined);
   const [late, setLate] = useState(false);
   const [held, setHeld] = useState(false);
@@ -45,18 +49,24 @@ export function BootSequence({ ipc, onDone, ...input }: Props) {
     if ((settled && held) || late) done.current();
   }, [settled, held, late]);
 
+  const answered = rows.filter((row) => row.state !== 'pending').length;
+  const progress = useRef(onProgress);
+  progress.current = onProgress;
+  useEffect(() => progress.current?.(answered / rows.length), [answered, rows.length]);
+  const value = (row: (typeof rows)[number]) => (row.id === 'pc' && row.detail ? t('boot.cores', { n: row.detail }) : row.id === 'model' && row.detail ? row.detail : t(STATE[row.state]));
+  const failed = rows.filter((row) => row.state === 'unavailable');
+
   return (
     <div className="nx-boot" role="status" aria-label={t('boot.title')} onClick={() => done.current()}>
       <div className="nx-boot-card">
-        <p className="nx-boot-title">{t('boot.title')}</p>
-        <ul className="nx-boot-rows">
+        <div className="nx-boot-bar" aria-hidden="true">
+          <i style={{ width: `${(answered / rows.length) * 100}%` }} />
+        </div>
+        {failed.length > 0 && <p className="nx-boot-warn" aria-hidden="true">{failed.map((row) => `${t(row.label)} · ${t(STATE[row.state])}`).join('   ')}</p>}
+        <ul className="nx-boot-rows nx-visually-hidden">
           {rows.map((row) => (
-            <li key={row.id} className="nx-boot-row" data-state={row.state}>
-              <span className="nx-boot-dot" aria-hidden="true" />
-              <span className="nx-boot-label">{t(row.label)}</span>
-              <span className="nx-boot-value">
-                {row.id === 'pc' && row.detail ? t('boot.cores', { n: row.detail }) : row.id === 'model' && row.detail ? row.detail : t(STATE[row.state])}
-              </span>
+            <li key={row.id} data-state={row.state}>
+              <span>{t(row.label)}</span> <span>{value(row)}</span>
             </li>
           ))}
         </ul>

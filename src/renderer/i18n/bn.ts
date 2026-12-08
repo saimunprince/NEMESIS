@@ -801,6 +801,7 @@ export const bn: Record<keyof typeof en, string> = {
   'hud.toolsLive': "{n}টি চলছে",
   'hud.toolsIdle': "বিশ্রামে",
   'hud.turns': "{n} বার্তা",
+  'hud.turn': "১ বার্তা",
   'hud.free': "{v} খালি",
   'hud.eyeMic': "মাইক্রোফোন চালু",
   'hud.eyeOpen': "আপনার বার্তা নিয়ে কাজ চলছে",

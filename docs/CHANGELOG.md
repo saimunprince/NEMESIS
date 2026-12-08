@@ -20,6 +20,8 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 
 ### Changed
 - New UI: the home screen is rebuilt to the owner's design. A 3D orb fills the window and follows Jarvis's real state and the live audio; eight readings curve round it ("N/A" where this PC gives none); the state, your last words and the newest reply sit under it; one bar holds the microphone, the text box, send and "Stop all". The conversation, system readouts and work lists are in a drawer on the right. The Visual Hub opens over the orb. Without WebGL the flat core is drawn instead. New build dependency: three.js.
+- New UI: start-up shows the orb gathering from scattered points as the real checks answer, in place of the list of checks.
+- New UI: the orb no longer washes out to white with the microphone open; the top bar fits beside the window buttons at every width; the reply line under the orb starts at a word and leaves out voice directions.
 - Local brain (Ollama): the user's turn comes first; background jobs wait or stop.
 - New UI: the core animation draws at 30 frames a second while nothing is happening and slower when the window is not in front (effect on GPU use not yet confirmed, see `docs/PERFORMANCE_BASELINE.md`).
 - Face Lock screen is fully opaque with one status pill; decorative marks removed from the dial.

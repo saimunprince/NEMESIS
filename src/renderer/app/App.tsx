@@ -130,7 +130,13 @@ export function App() {
 
   // The start-up checks: once per page load, never over the first-time setup or with reduced motion.
   const [booting, setBooting] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
-  const endBoot = useCallback(() => setBooting(false), []);
+  // How far the orb is put together: it gathers with the share of start-up checks that answered.
+  const [assemble, setAssemble] = useState(() => (booting ? 0 : 1));
+  const endBoot = useCallback(() => {
+    setBooting(false);
+    setAssemble(1);
+  }, []);
+  const bootProgress = useCallback((fraction: number) => setAssemble((now) => (now >= 1 ? 1 : Math.max(now, fraction * 0.7))), []);
 
   const openSettings = (section: SectionId = 'keys') => {
     setPage(null);
@@ -259,12 +265,13 @@ export function App() {
   return (
     <>
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
-    <div className="nx-app" hidden={locked} aria-hidden={locked || undefined}>
+    <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
       {booting && !locked && (
         <BootSequence
           ipc={ipc}
           onDone={endBoot}
+          onProgress={bootProgress}
           brain={{ status: dashboard.brain.status, name: dashboard.brain.status === 'ready' ? `${providerName(dashboard.brain.value.provider)} · ${dashboard.brain.value.model.replace(/:latest$/, '')}` : undefined }}
           todos={dashboard.todos.status}
           tasks={dashboard.tasks.status}
@@ -307,6 +314,7 @@ export function App() {
           onCommand={typedCommand}
           onDetails={() => setDrawer('chat')}
           drawerOpen={drawer !== null}
+          assemble={assemble}
         />
         {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}
         <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>

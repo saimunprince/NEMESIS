@@ -888,6 +888,11 @@ textarea {
   scrollbar-width: none;
 }
 
+.nx-omni .nx-field textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .nx-omni .nx-send-btn,
 .nx-omni .nx-stop-btn {
   width: 44px;
@@ -1227,9 +1232,10 @@ textarea {
 }
 
 .nx-stop-mark {
-  width: 9px;
-  height: 9px;
+  width: 16px;
+  height: 16px;
   background: currentColor;
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
 }
 
 /* ── right wing: the turn's steps on the screen or in the browser ───────── */
@@ -1401,103 +1407,71 @@ textarea {
   background: var(--nx-dim);
 }
 
-/* ── start-up checks ────────────────────────────────────────────────────── */
+/* ── start-up ───────────────────────────────────────────────────────────── */
 
-/* Starts under the top bar: the microphone, screen and cloud flags stay readable. */
+/* Starts under the top bar: the microphone, screen and cloud flags stay readable. The picture is
+   the orb gathering from scattered points; the readings, words and bar of the home come in after. */
 .nx-boot {
   position: fixed;
   inset: var(--nx-topbar) 0 0 0;
   z-index: 190;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--nx-bg);
   cursor: pointer;
-  animation: nx-boot-in 0.18s ease-out;
 }
 
-@keyframes nx-boot-in {
-  from {
-    opacity: 0;
-  }
+.nx-hud,
+.nx-readout,
+.nx-omni,
+.nx-home > .nx-wave {
+  transition: opacity 0.8s ease 0.7s;
+}
+
+.nx-app[data-booting='true'] .nx-hud,
+.nx-app[data-booting='true'] .nx-readout,
+.nx-app[data-booting='true'] .nx-omni,
+.nx-app[data-booting='true'] .nx-home > .nx-wave {
+  opacity: 0;
+  transition: none;
 }
 
 .nx-boot-card {
-  width: min(400px, 100%);
+  position: absolute;
+  left: 50%;
+  bottom: clamp(28px, 6vh, 64px);
+  width: min(420px, 80%);
+  transform: translateX(-50%);
+  text-align: center;
 }
 
-.nx-boot-title {
-  margin: 0 0 16px;
-  font: 600 11px/1.4 var(--nx-mono);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--nx-label);
-}
-
-.nx-boot-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--nx-line);
-}
-
-.nx-boot-row {
-  display: grid;
-  grid-template-columns: 8px minmax(0, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--nx-line);
-  font: 500 12px/1.4 var(--nx-mono);
-  color: var(--nx-dim);
-}
-
-.nx-boot-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.nx-boot-label {
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.nx-boot-value {
+.nx-boot-bar {
+  width: min(220px, 60%);
+  height: 2px;
+  margin: 0 auto;
   overflow: hidden;
-  text-align: right;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  border-radius: 2px;
+  background: rgba(0, 217, 255, 0.14);
 }
 
-.nx-boot-row[data-state='ready'] .nx-boot-dot {
-  color: var(--nx-good);
+.nx-boot-bar i {
+  display: block;
+  height: 100%;
+  background: var(--nx-accent);
+  box-shadow: 0 0 10px var(--nx-accent);
+  transition: width 0.35s ease;
 }
 
-.nx-boot-row[data-state='ready'] .nx-boot-value {
-  color: var(--nx-text);
-}
-
-.nx-boot-row[data-state='pending'] .nx-boot-dot {
-  color: var(--nx-accent);
-  animation: nx-boot-wait 0.9s ease-in-out infinite alternate;
-}
-
-.nx-boot-row[data-state='unavailable'] .nx-boot-dot,
-.nx-boot-row[data-state='unavailable'] .nx-boot-value {
+.nx-boot-warn {
+  margin: 12px 0 0;
+  font: 500 11px/1.4 var(--nx-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: pre-wrap;
   color: var(--nx-warn);
 }
 
-@keyframes nx-boot-wait {
-  to {
-    opacity: 0.25;
-  }
-}
-
 .nx-boot-skip {
-  margin: 14px 0 0;
-  font-size: 12px;
+  margin: 12px 0 0;
+  font: 400 10.5px/1.4 var(--nx-mono);
+  letter-spacing: 0.08em;
   color: var(--nx-faint);
 }
 
@@ -3887,7 +3861,7 @@ html[data-motion='reduced'] *::after {
 }
 
 /* Seven pages in the top bar: on narrower windows only their icons (the name is the tooltip). */
-@media (max-width: 1560px) {
+@media (max-width: 1800px) {
   .nx-topnav-item span {
     position: absolute;
     width: 1px;
@@ -3901,7 +3875,10 @@ html[data-motion='reduced'] *::after {
     padding: 0 8px;
   }
 
-  /* The bar has no room for the date here; the flags and buttons come first. */
+}
+
+/* The bar has no room for the date here; the flags and buttons come first. */
+@media (max-width: 2100px) {
   .nx-clock {
     display: none;
   }
@@ -3909,6 +3886,28 @@ html[data-motion='reduced'] *::after {
   .nx-topbar-actions {
     margin-left: auto;
   }
+}
+
+@media (max-width: 1560px) {
+  .nx-topbar .nx-tag {
+    display: none;
+  }
+
+  .nx-topbar-actions .nx-btn-ghost span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+/* Nothing in the bar wraps or shrinks; it is laid out to fit beside the window buttons. */
+.nx-topbar > *,
+.nx-topnav-item,
+.nx-topnav-item svg {
+  flex: none;
+  white-space: nowrap;
 }
 
 .nx-world-all summary {
