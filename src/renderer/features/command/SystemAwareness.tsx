@@ -16,9 +16,9 @@ function Meter({ label, gauge, title }: { label: string; gauge: Gauge; title?: s
   );
 }
 
-function Line({ label, value, tone }: { label: string; value: string | null; tone?: 'good' | 'bad' }) {
+function Line({ label, value, tone, title }: { label: string; value: string | null; tone?: 'good' | 'bad'; title?: string }) {
   return (
-    <div className="nx-wing-line" data-tone={tone}>
+    <div className="nx-wing-line" data-tone={tone} title={title}>
       <span className="nx-gauge-label">{label}</span>
       <span className="nx-wing-value" data-none={value === null ? 'true' : undefined}>
         {value ?? t('cmd.unavailable')}
@@ -31,6 +31,7 @@ function Line({ label, value, tone }: { label: string; value: string | null; ton
 export function SystemAwareness({ ipc }: { ipc: IpcClient }) {
   const { metrics, error } = useSystemMetrics(ipc);
   const online = metrics?.network ? metrics.network.online : null;
+  const gpu = metrics?.gpu ?? null;
   return (
     <aside className="nx-wing nx-wing-left" aria-label={t('cmd.system')}>
       <h3 className="nx-wing-title">{t('cmd.system')}</h3>
@@ -44,7 +45,11 @@ export function SystemAwareness({ ipc }: { ipc: IpcClient }) {
           <Meter label={t('cmd.ram')} gauge={memoryGauge(metrics)} />
           <Meter label={t('cmd.disk')} gauge={diskGauge(metrics)} title={t('cmd.diskHint')} />
           <Meter label={t('cmd.battery')} gauge={batteryGauge(metrics)} title={metrics && !metrics.battery ? t('cmd.noBattery') : undefined} />
-          <Line label={t('cmd.gpu')} value={null} />
+          <Line
+            label={t('cmd.gpu')}
+            value={gpu ? (gpu.percent != null ? `${gpu.percent}%` : gpu.name || null) : null}
+            title={gpu ? (gpu.percent != null ? gpu.name : t('cmd.gpuNoLoad', { name: gpu.name })) : undefined}
+          />
           <Line label={t('cmd.network')} value={online === null ? null : online ? t('cmd.online') : t('cmd.offline')} tone={online === false ? 'bad' : online ? 'good' : undefined} />
           <Line label={t('cmd.activeApp')} value={metrics?.activeApp ?? null} />
           <Line label={t('cmd.jarvisUse')} value={appUsage(metrics)} />

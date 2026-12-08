@@ -104,3 +104,41 @@ test('a battery probe that throws is "no battery", not a crash', async () => {
   const metrics = createSystemMetrics({ os: fakeOs([[core(1, 1)]]), battery: async () => { throw new Error('wmi'); } });
   assert.equal((await metrics.sample()).battery, null);
 });
+
+test('gpu: name always, load only where the driver reports it; never asked twice when it does not', async () => {
+  const { readGpu, GPU_TTL_MS } = require('../../electron/services/system-metrics');
+  assert.equal(readGpu(null), null);
+  assert.equal(readGpu({ controllers: [] }), null);
+  assert.deepEqual(readGpu({ controllers: [{ model: 'AMD Radeon(TM) Graphics', vram: 512 }] }), { name: 'AMD Radeon(TM) Graphics', percent: null });
+  assert.deepEqual(readGpu({ controllers: [{ model: 'Intel UHD' }, { model: 'NVIDIA RTX', utilizationGpu: 37.4 }] }), { name: 'NVIDIA RTX', percent: 37 });
+
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  let t = 1000;
+  let calls = 0;
+  const quiet = createSystemMetrics({ os: fakeOs([[core(1, 1)]]), now: () => t, gpu: async () => { calls += 1; return { controllers: [{ model: 'AMD Radeon' }] }; } });
+  assert.equal((await quiet.sample()).gpu, null); // the probe is not waited for
+  await tick();
+  t += GPU_TTL_MS * 4;
+  assert.deepEqual((await quiet.sample()).gpu, { name: 'AMD Radeon', percent: null });
+  await tick();
+  assert.equal(calls, 1);
+
+  let load = 10;
+  let asked = 0;
+  const busy = createSystemMetrics({ os: fakeOs([[core(1, 1)]]), now: () => t, gpu: async () => { asked += 1; return { controllers: [{ model: 'NVIDIA', utilizationGpu: load }] }; } });
+  await busy.sample();
+  await tick();
+  assert.deepEqual((await busy.sample()).gpu, { name: 'NVIDIA', percent: 10 });
+  assert.equal(asked, 1); // inside the TTL
+  load = 80;
+  t += GPU_TTL_MS + 1;
+  await busy.sample();
+  await tick();
+  assert.deepEqual((await busy.sample()).gpu, { name: 'NVIDIA', percent: 80 });
+  assert.equal(asked, 2);
+
+  const broken = createSystemMetrics({ os: fakeOs([[core(1, 1)]]), gpu: async () => { throw new Error('no wmi'); } });
+  await broken.sample();
+  await tick();
+  assert.equal((await broken.sample()).gpu, null);
+});

@@ -1041,6 +1041,7 @@ function registerMainHandlers() {
     statfs: (p) => fs.promises.statfs(p),
     appMetrics: () => app.getAppMetrics(),
     battery: () => require('systeminformation').battery(),
+    gpu: () => require('systeminformation').graphics(),
     online: () => require('electron').net.isOnline(),
     focus: () => services.awareness?.currentFocus?.() || null,
   });

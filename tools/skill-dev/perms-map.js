@@ -19,7 +19,7 @@ const NONE = 'none';
 const HARMLESS = ['Skill', 'TodoWrite', 'ToolSearch', 'mcp__self__what_can_you_do'];
 
 const APP_HARMLESS = [
-  'play_media', 'media_control', 'open_info_panel', 'close_panel', 'send_notification',
+  'play_media', 'media_control', 'open_info_panel', 'close_panel', 'show_screen', 'send_notification',
   'today_headline_print_tool', 'ask_user', 'end_session', 'load_skill',
 ];
 

@@ -9,12 +9,18 @@
  *   app      Electron's own `app.getAppMetrics()`: the Jarvis app's processes only (the Python
  *            engines are separate processes and are not counted)
  *   battery  an injected async probe (systeminformation), cached for BATTERY_TTL_MS
+ *   gpu      an injected async probe (systeminformation `graphics()`): the adapter's name, and its
+ *            load only where the driver reports one (NVIDIA). The probe starts a helper process
+ *            (about 1 s on Windows), so it runs once in the background; it is repeated every
+ *            GPU_TTL_MS only on a PC whose driver did report a load
  *   network  online or not, as Chromium reports it
  *   activeApp  the focused app's name from the awareness service (never a window title, and
  *              nothing for a private window)
  *
- * What cannot be measured this way is `null`, and the page shows "Unavailable" for it:
- * GPU load and network throughput have no cheap, portable source here. Nothing is estimated.
+ * What cannot be measured this way is `null`, and the page shows "Unavailable" for it. Network
+ * throughput is not read: the only source here (systeminformation `networkStats()`) took 1.4 to
+ * 3.8 s of a helper process per reading on the development PC, too much for a number at rest.
+ * Nothing is estimated.
  *
  * Pure apart from the injected sources, so tests drive it with fakes.
  */
@@ -22,6 +28,9 @@
 const BATTERY_TTL_MS = 60_000;
 const BATTERY_TIMEOUT_MS = 8_000;
 const APP_NAME_MAX = 80;
+const GPU_TTL_MS = 15_000;
+const GPU_TIMEOUT_MS = 10_000;
+const GPU_NAME_MAX = 80;
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const pct = (v) => (v == null ? null : Math.max(0, Math.min(100, Math.round(v * 10) / 10)));
@@ -53,6 +62,21 @@ function readBattery(raw) {
   const percent = finite(raw.percent);
   if (percent == null) return null;
   return { percent: Math.max(0, Math.min(100, Math.round(percent))), charging: raw.isCharging === true || raw.acConnected === true };
+}
+
+/** The adapter doing the work: the busiest one that reports a load, else the first with a name. */
+function readGpu(raw) {
+  const list = raw && Array.isArray(raw.controllers) ? raw.controllers.filter((c) => c && typeof c === 'object') : [];
+  if (!list.length) return null;
+  const clean = (c) => (typeof c.model === 'string' ? c.model.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, GPU_NAME_MAX) : '');
+  let best = null;
+  for (const c of list) {
+    const load = finite(c.utilizationGpu);
+    if (load != null && (!best || load > best.percent)) best = { name: clean(c), percent: Math.max(0, Math.min(100, Math.round(load))) };
+  }
+  if (best) return best;
+  const named = list.map(clean).find(Boolean);
+  return named ? { name: named, percent: null } : null;
 }
 
 function readApp(metrics) {
@@ -105,6 +129,23 @@ function createSystemMetrics(deps = {}) {
     return battery.value === undefined ? null : battery.value;
   }
 
+  // Never awaited: a sample answers with what is known and the probe fills it in for later ones.
+  let gpu = { at: 0, value: null, pending: false, done: false };
+  function gpuNow() {
+    if (typeof deps.gpu !== 'function') return null;
+    const repeat = gpu.value && gpu.value.percent != null; // only a driver that reports load is asked again
+    if (!gpu.pending && (!gpu.done || (repeat && now() - gpu.at >= GPU_TTL_MS))) {
+      gpu.pending = true;
+      let timer;
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), GPU_TIMEOUT_MS); });
+      Promise.race([Promise.resolve().then(() => deps.gpu()), timeout])
+        .then((raw) => { gpu = { at: now(), value: raw === undefined ? null : readGpu(raw), pending: false, done: true }; })
+        .catch(() => { gpu = { at: now(), value: null, pending: false, done: true }; })
+        .finally(() => clearTimeout(timer));
+    }
+    return gpu.value;
+  }
+
   async function disk() {
     if (typeof deps.statfs !== 'function') return null;
     try {
@@ -141,7 +182,7 @@ function createSystemMetrics(deps = {}) {
       memory: total && free != null ? { totalBytes: total, usedBytes: Math.max(0, total - free) } : null,
       disk: await disk(),
       battery: await batteryNow(),
-      gpu: null,
+      gpu: gpuNow(),
       network: online == null ? null : { online },
       app,
       activeApp,
@@ -151,4 +192,4 @@ function createSystemMetrics(deps = {}) {
   return { sample };
 }
 
-module.exports = { createSystemMetrics, cpuTimes, cpuPercent, readBattery, readApp, readActiveApp, BATTERY_TTL_MS };
+module.exports = { createSystemMetrics, cpuTimes, cpuPercent, readBattery, readApp, readActiveApp, readGpu, BATTERY_TTL_MS, GPU_TTL_MS };

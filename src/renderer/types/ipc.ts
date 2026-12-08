@@ -559,7 +559,8 @@ export interface SystemMetrics {
   disk: { totalBytes: number; freeBytes: number } | null;
   battery: { percent: number; charging: boolean } | null;
   /** GPU load has no source yet: always null. */
-  gpu: null;
+  /** The adapter's name; `percent` only where the driver reports a load. Null until the first read ends, or when there is none. */
+  gpu: { name: string; percent: number | null } | null;
   network: { online: boolean } | null;
   /** The Jarvis app's own processes (not the Python engines). */
   app: { cpuPercent: number; memoryBytes: number; processes: number } | null;

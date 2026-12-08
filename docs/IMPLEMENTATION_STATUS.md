@@ -22,7 +22,8 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-032 | P1 | Interface commands: typed lines and the brain's `show_screen` tool | Implemented (typed path verified in the running app; the tool path needs a live model session) |
 | T-033 | P2 | Screen-control step view; words heard so far in the command layer | Implemented (tests pass; Requires manual testing with a live session that uses the screen tools) |
 | T-034 | P2 | Memory map (own UI) | Verified for the map (launched with test memories in the smoke profile, then erased). Agent network view: not built, see the entry |
-| T-035, T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-035 | P2 | GPU line in the left wing; network throughput | Implemented for the GPU name (seen in the app); GPU load Requires manual testing on an NVIDIA PC; network throughput not added (too costly, see the entry) |
+| T-036 | P3 | Sound design, floating and ambient modes, WebGL core | Pending (owner decisions) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -223,6 +224,26 @@ Known limitations: no links by meaning or topic: the store keeps no relation bet
 Next steps: if the memory store gains real relations (people, projects, linked evidence), draw those.
 ```
 
+### T-035
+
+```text
+Task ID: T-035
+Priority: P2
+Feature: GPU and network throughput in the left wing
+Current status: GPU name: Verified in the running app ("AMD Radeon(TM) Graphics", with the note that its driver reports no load). GPU load: Implemented, Requires manual testing on a PC whose driver reports it (NVIDIA); covered by unit tests with fakes only. Network throughput: not added.
+Problem identified: the wing showed "Unavailable" for the GPU and had no network speed.
+Measurements on the development PC (AMD integrated graphics, Windows 11): systeminformation graphics() takes 0.8 to 1.2 s and returns no load for this adapter; networkStats() takes 1.4 to 3.8 s per reading, each one a helper process.
+Implementation: system-metrics.js reads the adapter once in the background (a sample never waits for it). The line shows the load where the driver reports one, else the adapter's name. Only a PC that did report a load is asked again, every 15 s. Network throughput was left out: a helper process of 1.4 s or more per reading is too much for a number shown at rest, against the idle-cost goal of T-014.
+Files changed: electron/services/system-metrics.js, electron/main.js, src/renderer/types/ipc.ts, features/command/SystemAwareness.tsx, i18n/en.ts, i18n/bn.ts, tests/node/system-metrics.test.js, tools/skill-dev/perms-map.js
+Tests added: one test in tests/node/system-metrics.test.js (name, load, no second probe, refresh after the TTL, failing probe).
+Test results: Node 683 tests, 681 pass, 2 skipped. Own UI 276 pass. IPC 295 / 295. Typecheck clean. Build OK.
+Regression found and fixed here: commit 085b440 (T-032) added show_screen to skill_perms.py but not to its JavaScript copy (tools/skill-dev/perms-map.js), so the Node test "perms-map matches skill_perms.py" failed from that commit until this one. The Node suite had not been re-run for T-032 or T-033.
+Security impact: none. The adapter's name is the only new value.
+Performance impact: one graphics() call per app start on PCs without a load reading; one every 15 s while the page is visible on PCs with one.
+Known limitations: no load on AMD and Intel adapters; no network speed.
+Next steps: a cheap throughput source (a native counter read without a helper process) would lift the network limit.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -235,3 +256,4 @@ Next steps: if the memory store gains real relations (people, projects, linked e
 | 8 Dec 2026 | `e01cb30` + T-031, T-032 | own UI · typecheck · Python engine · build · smoke boots (own UI) | 266 pass (29 files) · clean · 920 OK, 13 skipped · OK · start-up rows and typed commands seen working. Node suite not re-run (no Node code changed) |
 | 8 Dec 2026 | `085b440` + T-033 | own UI · typecheck · build · smoke boot (own UI) | 273 pass (31 files) · clean · OK · clean |
 | 8 Dec 2026 | `e13af82` + T-034 | own UI · typecheck · build · smoke boot (own UI, memory map) | 276 pass (32 files) · clean · OK · map seen with 5 test memories |
+| 8 Dec 2026 | `485b75b` + T-035 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 276 pass (32 files) · clean · 295 / 295 · OK · GPU name shown. At `085b440` to `485b75b` one Node test failed (perms-map copy), fixed here |

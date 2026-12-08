@@ -810,6 +810,7 @@ export const en = {
   'memory.map.key': "What the marks mean",
   'memory.map.kSize': "Bigger = more sure",
   'memory.map.kReplaced': "Replaced",
+  'cmd.gpuNoLoad': "{name}. Its driver does not report how busy it is.",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -781,4 +781,5 @@ export const bn: Record<keyof typeof en, string> = {
   'memory.map.key': "চিহ্নের মানে",
   'memory.map.kSize': "বড় = বেশি নিশ্চিত",
   'memory.map.kReplaced': "বদলে গেছে",
+  'cmd.gpuNoLoad': "{name}। এর ড্রাইভার কতটা ব্যস্ত তা জানায় না।",
 };
