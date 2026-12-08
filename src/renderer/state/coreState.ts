@@ -13,6 +13,7 @@
  */
 import type { ChatState, Message } from './chatMachine';
 
+/** 'offline' is standby: nothing is wrong, the line to the voice engine opens at the first message. It is shown as "Standby". */
 export type CoreState =
   | 'offline'
   | 'starting'

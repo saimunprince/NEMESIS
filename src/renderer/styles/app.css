@@ -482,8 +482,8 @@ textarea {
 }
 
 .nx-home[data-core='offline'] {
-  --acc: #7296a8;
-  --acc-rgb: 114, 150, 168;
+  --acc: #00c4ea;
+  --acc-rgb: 0, 196, 234;
 }
 .nx-home[data-core='transcribing'],
 .nx-home[data-core='listening'],

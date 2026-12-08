@@ -667,7 +667,7 @@ export const bn: Record<keyof typeof en, string> = {
   'voice.typed': "লেখা মেসেজ",
   'voice.speakTyped': "লেখা মেসেজের উত্তরও বলে শোনাও",
   'voice.speakTypedHint': "বন্ধ থাকলে লেখা মেসেজের শুধু লেখা উত্তর আসে। ভয়েস কথোপকথনে সবসময় বলা হয়।",
-  'core.offline': "অফলাইন",
+  'core.offline': "স্ট্যান্ডবাই",
   'core.starting': "চালু হচ্ছে",
   'core.idle': "প্রস্তুত",
   'core.listening': "শুনছি",

@@ -696,7 +696,7 @@ export const en = {
   'voice.typed': "Typed messages",
   'voice.speakTyped': "Speak replies to typed messages",
   'voice.speakTypedHint': "When off, typed messages get text answers only. Voice conversations always speak.",
-  'core.offline': "Offline",
+  'core.offline': "Standby",
   'core.starting': "Starting",
   'core.idle': "Ready",
   'core.listening': "Listening",

@@ -40,7 +40,8 @@ export const ORB_BUDGETS: Record<Quality, OrbBudget> = {
 
 /** Five colour tiers per state: bright line, mid line, dim line, faint line, nucleus. */
 export const PALETTES: Record<CoreState, readonly [number, number, number, number, number]> = {
-  offline: [0x7296a8, 0x4a6372, 0x2c3c46, 0x1a252c, 0xa8c4d2],
+  // "offline" is standby: the line to the voice engine opens at the first message. The idle cyan, calmer.
+  offline: [0x00b4d8, 0x007ca8, 0x044a66, 0x032c3c, 0x7fdcf5],
   starting: [0x5fd4f5, 0x2aa8d8, 0x125a78, 0x0a3346, 0xbfeeff],
   idle: [0x00d9ff, 0x0094c8, 0x045a7c, 0x033548, 0x8ceaff],
   // Cyan weighs heavily in the glow: the listening shades stay under white so the orb keeps its lines.
@@ -57,7 +58,7 @@ export const PALETTES: Record<CoreState, readonly [number, number, number, numbe
 };
 
 export const MOTION: Record<CoreState, number> = {
-  offline: 0.25,
+  offline: 0.55,
   starting: 1.6,
   idle: 1,
   listening: 1.3,
