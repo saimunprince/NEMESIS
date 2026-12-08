@@ -3,16 +3,19 @@ import type { ReactNode } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
 import { t } from '../../i18n';
+import { cx } from '../chat/strings';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
+import { LogsView } from '../logs/LogsView';
 import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, type Tone } from './logic';
 
-type Tab = 'brain' | 'notify' | 'security';
+type Tab = 'brain' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
   { id: 'brain', label: () => t('status.tab.brain') },
   { id: 'notify', label: () => t('status.tab.notify') },
   { id: 'security', label: () => t('status.tab.security') },
+  { id: 'logs', label: () => cx('status.tab.logs') },
 ];
 
 type Load<T> = { kind: 'loading' } | { kind: 'none'; why: string } | { kind: 'ready'; value: T };
@@ -67,6 +70,8 @@ export function StatusPage({ ipc, onClose, onOpenSettings }: { ipc: IpcClient; o
           {tab === 'brain' && <BrainTab key={round} ipc={ipc} />}
           {tab === 'notify' && <NotifyTab key={round} ipc={ipc} onOpenSettings={onOpenSettings} />}
           {tab === 'security' && <SecurityTab key={round} ipc={ipc} />}
+          {/* The log is live (it updates by itself), so Refresh has nothing to reload here. */}
+          {tab === 'logs' && <LogsView ipc={ipc} />}
         </div>
       </div>
     </PageShell>

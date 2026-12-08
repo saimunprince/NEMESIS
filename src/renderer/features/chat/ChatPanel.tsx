@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import type { Jarvis } from '../../hooks/useJarvis';
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
+import { retryTarget } from './retry';
 
 const SUGGESTIONS = ['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.suggest4'] as const;
 
@@ -11,6 +12,9 @@ const SUGGESTIONS = ['chat.suggest1', 'chat.suggest2', 'chat.suggest3', 'chat.su
 export function ChatPanel({ jarvis, onCommand, dock = true, onSettings }: { jarvis: Jarvis; onCommand?: (text: string) => boolean; dock?: boolean; onSettings?: () => void }) {
   const { state } = jarvis;
   const empty = state.messages.length === 0;
+  const again = retryTarget(state.messages);
+  // Jarvis still answering: Retry would cut that answer short, so it waits.
+  const busy = state.turn !== 'idle' || state.botSpeaking;
   return (
     <main id="nx-main" className="nx-chat nx-glass" aria-labelledby="nx-chat-title">
       <header className="nx-chat-head">
@@ -42,7 +46,7 @@ export function ChatPanel({ jarvis, onCommand, dock = true, onSettings }: { jarv
         </div>
       )}
 
-      <MessageList messages={state.messages}>
+      <MessageList messages={state.messages} retryId={again?.rowId ?? null} onRetry={again ? () => jarvis.send(again.text) : undefined} retryBusy={busy}>
         {empty && (
           <div className="nx-empty">
             <h3 className="nx-empty-title">{t('chat.emptyTitle')}</h3>

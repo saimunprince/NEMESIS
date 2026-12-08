@@ -1,12 +1,27 @@
 import { Blank } from '../../components/Blank';
+import '../../styles/chat-extras.css';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
+import { cx, type CxKey } from '../chat/strings';
 import type { IpcClient } from '../../services/ipc';
 import type { SkillSummary } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
+
+// Words come from features/chat/strings.ts until the shared tables carry these keys.
+const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
+
+/** Skills whose name or description hold every word typed (case ignored). */
+export function searchSkills(skills: readonly SkillSummary[], query: string): SkillSummary[] {
+  const words = query.toLowerCase().split(' ').filter(Boolean);
+  if (!words.length) return [...skills];
+  return skills.filter((k) => {
+    const hay = `${k.name} ${k.description ?? ''}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
 
 type List = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; skills: SkillSummary[] };
 /** What the editor shows: nothing, a new skill, or a stored one (by name). */
@@ -16,6 +31,8 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   const [list, setList] = useState<List>({ kind: 'loading' });
   const [open, setOpen] = useState<Open>(null);
   const [rowError, setRowError] = useState('');
+  const [query, setQuery] = useState('');
+  const searchId = useId();
   // Saving reopens the editor on the saved skill, so the confirmation is kept here, outside it.
   const [notice, setNotice] = useState('');
   const show = (next: Open) => {
@@ -70,9 +87,18 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
           {rowError && <p className="nx-set-hint" data-kind="error" role="alert">{rowError}</p>}
           {list.kind === 'ready' && !list.skills.length && <Blank icon="skill" compact>{t('skills.empty')}</Blank>}
           {list.kind === 'ready' && list.skills.length > 0 && (
+            <div className="nx-skill-search">
+              <label htmlFor={searchId} className="nx-visually-hidden">
+                {s('skills.search')}
+              </label>
+              <input id={searchId} type="search" className="nx-input" value={query} placeholder={s('skills.search')} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+          )}
+          {list.kind === 'ready' && list.skills.length > 0 && !searchSkills(list.skills, query).length && <p className="nx-set-hint" role="status">{s('skills.noMatch')}</p>}
+          {list.kind === 'ready' && searchSkills(list.skills, query).length > 0 && (
             <ul className="nx-skill-rows">
-              {list.skills.map((s) => (
-                <SkillRow key={s.name} skill={s} current={open?.kind === 'skill' && open.name === s.name} onOpen={() => show({ kind: 'skill', name: s.name })} onToggle={(on) => void toggle(s, on)} />
+              {searchSkills(list.skills, query).map((k) => (
+                <SkillRow key={k.name} skill={k} current={open?.kind === 'skill' && open.name === k.name} onOpen={() => show({ kind: 'skill', name: k.name })} onToggle={(on) => void toggle(k, on)} />
               ))}
             </ul>
           )}

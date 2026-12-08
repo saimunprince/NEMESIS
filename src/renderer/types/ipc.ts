@@ -716,6 +716,10 @@ export interface InvokeMap {
   'open-info-panel': [{ panelId: string; title: string; content: string; theme?: string }, Loose];
 
   // Your world (features/world)
+  'app-config:get': [undefined, Loose];
+  'access-check': [undefined, Loose];
+  'payment-claim-status': [undefined, Loose];
+  'payment-claim-submit': [{ order: { kind: 'lifetime' }; method: string; image: { data: string; mediaType: string }; replace: boolean }, Loose];
   'weather:get': [{ lat: number; lon: number }, { ok: true; updatedAt: number | null; fetchedAt?: number; expires?: number; series: import('../services/weather/place').WeatherPoint[]; cached?: boolean; stale?: boolean } | { ok: false; error: string; retryAt?: number }];
   'world-feed:get': [{ force?: boolean }, WorldFeedResult];
   'world-feed:open': [string, Loose];

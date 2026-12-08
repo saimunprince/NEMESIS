@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
-import { checkKey, errorText, KEY_SLOTS, keyCalls, maskHint, savedNote, type KeySlot } from './logic';
+import { checkKey, errorText, formatHint, KEY_SLOTS, keyCalls, maskHint, savedNote, tx, type KeySlot } from './logic';
+import { forgetProviderCheck, issueBadge, issueFor, issueHelp, useDraftCheck, useSavedCheck, type CheckState } from './providerCheck';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
+import '../../styles/settings-extra.css';
 
 interface Props {
   ipc: IpcClient;
@@ -22,18 +24,63 @@ async function saveKey(ipc: IpcClient, name: KeyName, value: string): Promise<{ 
   return { ok: true };
 }
 
+type Tone = 'good' | 'warn' | 'muted';
+
+/** The live status badge: the typed key's check when one is typed, else the saved key's. */
+function keyBadge(check: CheckState, okText: string): { text: string; tone: Tone; help: string } | null {
+  if (check.kind === 'idle') return null;
+  if (check.kind === 'checking') return { text: tx('keys.badge.checking'), tone: 'muted', help: '' };
+  if (check.result.ok) return { text: okText, tone: 'good', help: '' };
+  const issue = issueFor(check.result.code);
+  // Not the key's fault (no connection, app locked, no answer): said quietly, not as a warning.
+  const quiet = issue === 'offline' || issue === 'locked' || issue === 'unknown';
+  return { text: issueBadge(issue), tone: quiet ? 'muted' : 'warn', help: issueHelp(issue) };
+}
+
 function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Props) {
   const [draft, setDraft] = useState('');
+  const [shown, setShown] = useState(false);
+  const [toolNote, setToolNote] = useState('');
   const save = useSaveState();
   const state = voice.config?.keys?.[slot.name];
   const inputId = `nx-key-${slot.name}`;
+  const isSet = state?.set === true;
+
+  // A typed key is checked once it could be a key (length, no spaces) and typing has stopped.
+  const typed = checkKey(draft);
+  const draftCheck = useDraftCheck(ipc, slot.name, typed.ok && !save.busy ? typed.key : '');
+  const saved = useSavedCheck(ipc, slot.name, isSet);
+  const config = voice.config;
+  const wanted = slot.name === 'gemini' || config?.provider === slot.name || (config?.fallback ?? []).includes(slot.name);
+  const badge =
+    keyBadge(draftCheck, tx('keys.badge.works')) ??
+    (isSet ? keyBadge(saved.state, tx('keys.badge.connected')) : { text: wanted ? tx('keys.badge.needed') : tx('keys.badge.optional'), tone: wanted ? ('warn' as Tone) : ('muted' as Tone), help: '' });
+  const format = formatHint(slot, draft);
+
+  const paste = async () => {
+    setToolNote('');
+    const result = await ipc.invoke('clipboard-read');
+    const text = result && typeof result === 'object' && typeof result.text === 'string' ? result.text.trim().slice(0, 500) : '';
+    if (text) setDraft(text);
+    else setToolNote(tx('keys.pasteEmpty'));
+  };
+
+  const openPage = async () => {
+    if (!slot.url) return;
+    setToolNote('');
+    const result = await ipc.invoke('open-external-link', slot.url);
+    if (!result || (result.success !== true && result.ok !== true)) setToolNote(tx('keys.linkFailed'));
+  };
 
   const run = async (value: string) => {
     save.saving();
     const done = await saveKey(ipc, slot.name, value);
     // The field is emptied either way: a typed key never stays on screen.
     setDraft('');
+    setShown(false);
+    forgetProviderCheck(ipc, slot.name);
     await voice.reload();
+    saved.again();
     if (done.ok) save.saved(value ? savedNote(conversationLive) : t('settings.keys.removed'));
     else save.failed(done.error);
   };
@@ -53,8 +100,15 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
         <label htmlFor={inputId} className="nx-key-name">
           {slot.label}
         </label>
-        <span className="nx-key-state" data-set={state?.set ? 'true' : 'false'}>
-          {maskHint(state)}
+        <span className="nx-key-marks">
+          {badge && (
+            <span className="nx-key-badge" data-tone={badge.tone} data-key-badge={slot.name} role="status" aria-live="polite">
+              {badge.text}
+            </span>
+          )}
+          <span className="nx-key-state" data-set={state?.set ? 'true' : 'false'}>
+            {maskHint(state)}
+          </span>
         </span>
       </div>
       <p className="nx-set-hint">{slot.hint}</p>
@@ -62,12 +116,15 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
         <input
           id={inputId}
           className="nx-input"
-          type="password"
+          type={shown ? 'text' : 'password'}
           autoComplete="off"
           spellCheck={false}
           placeholder={state?.set ? t('settings.keys.replace') : t('settings.keys.pastePlaceholder')}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setToolNote('');
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -84,6 +141,24 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
           </button>
         )}
       </div>
+      <div className="nx-key-tools">
+        {slot.url && (
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void openPage()} aria-label={tx(slot.free ? 'keys.getFreeFor' : 'keys.getFor', { name: slot.label })}>
+            {tx(slot.free ? 'keys.getFree' : 'keys.get')}
+          </button>
+        )}
+        <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void paste()} disabled={save.busy} aria-label={tx('keys.pasteFor', { name: slot.label })}>
+          {tx('keys.pasteButton')}
+        </button>
+        <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setShown((on) => !on)} disabled={!draft} aria-pressed={shown} aria-label={tx(shown ? 'keys.hideFor' : 'keys.showFor', { name: slot.label })}>
+          {tx(shown ? 'keys.hide' : 'keys.show')}
+        </button>
+      </div>
+      {(format || badge?.help || toolNote) && (
+        <p className="nx-set-hint" data-key-help={slot.name} data-kind={!format && !toolNote && badge?.tone === 'warn' ? 'error' : undefined}>
+          {toolNote || format || badge?.help}
+        </p>
+      )}
       <SaveStatus state={save.state} />
     </div>
   );

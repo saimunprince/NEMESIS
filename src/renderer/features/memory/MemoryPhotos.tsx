@@ -7,6 +7,7 @@ import { Blank } from '../../components/Blank';
 import { ConfirmButton } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
+import { MemoryFace, WhoIsThis } from './MemoryFace';
 
 type List = { kind: 'loading' } | { kind: 'off' } | { kind: 'error' } | { kind: 'ready'; photos: PhotoMemory[] };
 
@@ -119,6 +120,8 @@ export function MemoryPhotos({ ipc }: { ipc: IpcClient }) {
   return (
     <div className="nx-page-body nx-photos">
       <section className="nx-photos-main" aria-label={t('photos.album')}>
+        {/* The user's own face, as Jarvis knows it (kept apart from the album, on this PC). */}
+        <MemoryFace ipc={ipc} onAlbumChanged={() => void load()} />
         <form className="nx-set-group nx-photo-add" onSubmit={(e) => void submit(e)} noValidate>
           <h4 className="nx-micro nx-set-group-title">{t('photos.add')}</h4>
           <div className="nx-photo-add-row">
@@ -171,6 +174,7 @@ export function MemoryPhotos({ ipc }: { ipc: IpcClient }) {
             <h3 className="nx-set-section-title">{open.data.title || t('photos.untitled')}</h3>
             {open.data.description && <p className="nx-set-intro">{open.data.description}</p>}
             {open.data.body && <p className="nx-photo-body">{open.data.body}</p>}
+            <WhoIsThis ipc={ipc} dataUrl={open.data.dataUrl} />
           </>
         )}
         {open && (

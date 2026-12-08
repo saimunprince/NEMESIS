@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { StartupState } from '../../types/ipc';
-import { errorText } from './logic';
+import { errorText, tx } from './logic';
+import '../../styles/settings-extra.css';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
 
 const isState = (v: unknown): v is StartupState => Boolean(v && typeof v === 'object' && typeof (v as StartupState).supported === 'boolean');
@@ -49,6 +50,11 @@ export function StartupSection({ ipc }: { ipc: IpcClient }) {
           {state.blockedBySystem && <p className="nx-set-hint" data-kind="error">{t('startup.blocked')}</p>}
           {state.error === 'read' && <p className="nx-set-hint" data-kind="error">{t('startup.readError')}</p>}
           <SaveStatus state={save.state} />
+          <ul className="nx-set-notes" aria-label={tx('startup.notes')}>
+            <li>{tx('startup.note1')}</li>
+            <li>{tx('startup.note2')}</li>
+            <li>{tx('startup.note3')}</li>
+          </ul>
         </Group>
       )}
     </Section>

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { PhoneLinkInfo } from '../../types/ipc';
+import { tx } from './logic';
 import { Group, LoadError, Loading, Section } from './ui';
+import '../../styles/settings-extra.css';
 
 const isInfo = (v: unknown): v is PhoneLinkInfo => Boolean(v && typeof v === 'object' && typeof (v as PhoneLinkInfo).signedIn === 'boolean' && Array.isArray((v as PhoneLinkInfo).urls));
 
@@ -67,6 +69,26 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
           {url && <p className="nx-set-hint">{info.hosted ? t('phone.anywhere') : t('phone.sameWifi')}</p>}
         </Group>
       )}
+      <Group title={tx('phone.how.title')}>
+        <ol className="nx-phone-how">
+          <li>
+            <strong>{tx('phone.how.pc')}</strong>
+            <span>{tx('phone.how.pcWhere')}</span>
+          </li>
+          {/* How the two reach each other is only said once the link itself has said it. */}
+          {info?.signedIn && url && (
+            <li data-phone-link={info.hosted ? 'internet' : 'wifi'}>
+              <strong>{tx(info.hosted ? 'phone.how.internet' : 'phone.how.wifi')}</strong>
+              <span>{tx('phone.how.account')}</span>
+            </li>
+          )}
+          <li>
+            <strong>{tx('phone.how.phone')}</strong>
+            <span>{tx(info?.signedIn && url && !info.hosted ? 'phone.how.phoneWifi' : 'phone.how.phoneWhere')}</span>
+          </li>
+        </ol>
+        <p className="nx-set-hint">{tx('phone.how.note')}</p>
+      </Group>
       <Group title={t('phone.canDo')}>
         <ul className="nx-phone-can">
           <li>{t('phone.can1')}</li>

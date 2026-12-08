@@ -4,13 +4,17 @@ import type { FaceLockStatusRaw } from '../../types/ipc';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { attemptsText, cleanPin, replyMessage, type FaceLockStatus } from './logic';
+import { faceMeshAvailable } from '../../services/face/mesh';
+import type { FaceEngine } from '../../services/face/engine';
+import { FaceUnlock } from './FaceUnlock';
 
 /**
- * The lock screen: shown over everything while Face Lock says the app is locked. Unlock with the
- * PIN (face unlock is not in this interface yet). The PIN is masked, never shown back, and the box
- * is emptied after every try.
+ * The lock screen: shown over everything while Face Lock says the app is locked. It opens with the
+ * owner's face (when this interface can read a face: see services/face/mesh.ts) or with the PIN,
+ * which is always there. The PIN is masked, never shown back, and the box is emptied after every try.
  */
-export function LockScreen({ ipc, status, onStatus }: { ipc: IpcClient; status: FaceLockStatus; onStatus: (raw: FaceLockStatusRaw | undefined) => void }) {
+export function LockScreen({ ipc, status, onStatus, engine }: { ipc: IpcClient; status: FaceLockStatus; onStatus: (raw: FaceLockStatusRaw | undefined) => void; /** Tests only. */ engine?: () => FaceEngine }) {
+  const canFace = faceMeshAvailable();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -67,6 +71,7 @@ export function LockScreen({ ipc, status, onStatus }: { ipc: IpcClient; status: 
         <h1 id={`${ids}-title`} className="nx-lock-title">
           {t('lock.title')}
         </h1>
+        {canFace && <FaceUnlock ipc={ipc} waiting={waiting} onStatus={onStatus} engine={engine} />}
         <p className="nx-lock-sub">{t('lock.sub', { n: status.pinLength })}</p>
         <label className="nx-sr-only" htmlFor={`${ids}-pin`}>
           {t('lock.pinLabel')}
@@ -106,7 +111,7 @@ export function LockScreen({ ipc, status, onStatus }: { ipc: IpcClient; status: 
             </p>
           )}
         </div>
-        <p className="nx-lock-foot">{t('lock.pinOnly')}</p>
+        {!canFace && <p className="nx-lock-foot">{t('lock.pinOnly')}</p>}
       </form>
     </div>
   );

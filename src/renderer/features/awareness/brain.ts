@@ -1,6 +1,7 @@
 import type { IpcClient } from '../../services/ipc';
 import {
   addThought,
+  awarenessCamera,
   awarenessLog,
   awarenessScreenshot,
   awarenessSnapshot,
@@ -16,6 +17,7 @@ import {
   type SoulResult,
   type ThoughtKind,
 } from '../../services/awareness';
+import { CAMERA_KEYS, cameraPhoto, readSavedCamera } from '../../services/camera';
 
 /**
  * The mind of Awareness in this interface.
@@ -23,7 +25,8 @@ import {
  * The main process sends a tick every 10 s while Awareness is on. On a tick this decides whether a
  * thought is due (every 20 minutes of presence, or when the user comes back after 10 minutes or
  * more), and if so asks the user's own AI brain what to do with the moment: stay silent, say one
- * short thing, or look at the screen first. One look per thought at most.
+ * short thing, or look first: at the screen, or (only when the user switched Camera on) through
+ * the webcam. One look per thought at most.
  *
  * It does nothing while Jarvis is locked, while Windows is locked, while the user is away or on a
  * call, or while a conversation turn is under way. Every decision is written to the app's
@@ -52,7 +55,7 @@ export function isNeed(code: string): boolean {
 }
 
 export interface Decision {
-  action: 'silent' | 'speak' | 'look_screen';
+  action: 'silent' | 'speak' | 'look_screen' | 'look_camera';
   say: string;
   note: string;
   mood: string;
@@ -75,7 +78,7 @@ export function parseDecision(text: string): Decision {
   }
   if (!raw) return { action: 'silent', say: '', note: '', mood: '' };
   const say = one(raw.say, 400).replace(/^["“]+|["”]+$/g, '');
-  let action: Decision['action'] = raw.action === 'speak' || raw.action === 'look_screen' ? raw.action : 'silent';
+  let action: Decision['action'] = raw.action === 'speak' || raw.action === 'look_screen' || raw.action === 'look_camera' ? raw.action : 'silent';
   if (action === 'speak' && !say) action = 'silent';
   return { action, say: action === 'speak' ? say : '', note: one(raw.note, 240), mood: one(raw.mood, 40) };
 }
@@ -89,25 +92,30 @@ export interface Persona {
   id: string;
   name: string;
   prompt: string;
+  /** What this character looks out for and when it speaks up (Character page); empty = the personality alone. */
+  awareness?: string;
 }
 
 function clock(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' });
 }
 
-export function systemPrompt(persona: Persona): string {
+export function systemPrompt(persona: Persona, opts: { camera?: boolean } = {}): string {
   return [
     `You are ${persona.name}. This is who you are when you talk with the person at this computer:`,
     persona.prompt,
+    ...(persona.awareness?.trim() ? [`What you care about and notice (this decides what moves you to speak):
+${persona.awareness.trim()}`] : []),
     'Right now nobody has asked you anything. This is your own quiet awareness of their day: you are present on this computer like someone in the same room.',
     'Decide what to do with this moment. Most moments call for silence. Speak only when a caring, attentive person in the room would: a real reason, at a good time, in one short sentence. Never recite what you see, and never say that you are watching, tracking or monitoring.',
     'You may read your memory notes, and write a note when you learned something about them that is worth keeping.',
     'Answer with one JSON object and nothing else:',
-    '{"action": "silent" | "speak" | "look_screen", "say": "what is on your mind to say, if speak", "note": "one line: what you noticed and why you chose this", "mood": "one word for how you feel"}',
+    // The webcam is named only when the user has switched Camera on.
+    `{"action": "silent" | "speak" | "look_screen"${opts.camera ? ' | "look_camera"' : ''}, "say": "what is on your mind to say, if speak", "note": "one line: what you noticed and why you chose this", "mood": "one word for how you feel"}`,
   ].join('\n');
 }
 
-export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts: { canLook: boolean; canSpeak: boolean; looked: boolean }): string {
+export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts: { canLook: boolean; canSpeak: boolean; looked: boolean; canCamera?: boolean; sawCamera?: boolean }): string {
   const a = snapshot.active;
   const front = !a ? 'not known' : a.own ? 'Jarvis itself' : a.private ? `${a.app} (a private window: you cannot see it)` : `${a.app}${a.title ? `: ${a.title}` : ''}`;
   return [
@@ -117,7 +125,8 @@ export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts
     `They have been at it for about ${snapshot.activeStretchMinutes} minutes without a long break.${snapshot.watching ? ' They seem to be watching something.' : ''}${snapshot.onBattery ? ' The computer is on battery.' : ''}`,
     snapshot.digest.length ? `THEIR DAY ON THIS COMPUTER (oldest first):\n${snapshot.digest.join('\n')}` : 'THEIR DAY ON THIS COMPUTER: nothing recorded yet.',
     snapshot.recentDays.length ? `EARLIER DAYS (most recent first):\n${snapshot.recentDays.join('\n')}` : '',
-    opts.looked ? 'A picture of their screen as it is now is attached. You cannot look again: decide now, silent or speak.' : opts.canLook ? 'You may look at their screen once before deciding (action "look_screen"). Do it only when seeing it would change what you do.' : 'You cannot look at the screen right now: decide, silent or speak.',
+    opts.sawCamera ? 'A picture taken through their webcam just now is attached. You cannot look again: decide now, silent or speak.' : opts.looked ? 'A picture of their screen as it is now is attached. You cannot look again: decide now, silent or speak.' : opts.canLook ? 'You may look at their screen once before deciding (action "look_screen"). Do it only when seeing it would change what you do.' : 'You cannot look at the screen right now: decide, silent or speak.',
+    opts.canCamera && !opts.looked && !opts.sawCamera ? 'Instead of the screen you may look at them through their webcam once before deciding (action "look_camera"). One look per moment, screen or webcam. Do it only when seeing them would change what you do.' : '',
     opts.canSpeak ? '' : 'RIGHT NOW YOU CANNOT SPEAK ALOUD (you have said enough for a while). Stay silent; you may still note what is worth remembering.',
   ]
     .filter(Boolean)
@@ -146,6 +155,10 @@ export interface BrainDeps {
   /** Hand a line to the conversation for Jarvis to say. True when the engine took it. */
   cue: (text: string) => Promise<boolean>;
   persona: () => Promise<Persona>;
+  /** May a thought look through the webcam (the user's Camera switch)? Read fresh for every thought. */
+  camera?: () => boolean;
+  /** One picture through the webcam. */
+  photo?: typeof cameraPhoto;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -328,17 +341,47 @@ export class AwarenessBrain {
       setAwarenessView({ phase: 'thinking', code: '', until: 0 });
       const persona = await this.deps.persona();
       if (!live()) return;
-      const system = systemPrompt(persona);
+      // The webcam is offered only while the user's Camera switch is on.
+      const cameraOn = () => (this.deps.camera ?? awarenessCamera)();
+      const canCamera = cameraOn();
+      const system = systemPrompt(persona, { camera: canCamera });
       const now = this.now();
       const canSpeak = this.counters.spoken < DAILY_SPOKEN && now - this.counters.spokeAt >= SPEAK_GAP_MS;
       const canLook = Boolean(snapshot.active && !snapshot.active.private && !snapshot.active.own);
 
-      let result: SoulResult = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook, canSpeak, looked: false }), signal: control.signal });
+      let result: SoulResult = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook, canSpeak, looked: false, canCamera }), signal: control.signal });
       if (!live()) return;
       if (!result.ok) return this.fail(result.code);
       const writes: MemoryWrite[] = [...result.writes];
       let decision = parseDecision(result.text);
       let looked = false;
+      let sawCamera = false;
+
+      if (decision.action === 'look_camera') {
+        const firstNote = decision.note;
+        const route = result.route;
+        decision = { ...decision, action: 'silent' };
+        // Asked again here: the switch may have gone off, or the app locked, while the brain was thinking.
+        if (canCamera && cameraOn() && !this.deps.locked()) {
+          setAwarenessView({ phase: 'camera' });
+          const shot = await (this.deps.photo ?? cameraPhoto)({ why: 'awareness', saved: readSavedCamera(CAMERA_KEYS.awareness) });
+          if (!live()) return;
+          if (shot.ok && cameraOn() && !this.deps.locked()) {
+            sawCamera = true;
+            // The log says that a look happened and where it went; never the picture.
+            awarenessLog(ipc, 'info', 'Awareness: looked through the webcam.', { camera: shot.label, route });
+            result = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook: false, canSpeak, looked: false, sawCamera: true }), images: [shot.dataUrl], signal: control.signal });
+            if (!live()) return;
+            if (!result.ok) return this.fail(result.code);
+            writes.push(...result.writes.filter((w) => !writes.some((x) => x.file === w.file)));
+            decision = parseDecision(result.text);
+            if (decision.action === 'look_screen' || decision.action === 'look_camera') decision = { ...decision, action: 'silent' };
+            if (!decision.note) decision = { ...decision, note: firstNote };
+          } else if (!shot.ok) {
+            awarenessLog(ipc, 'info', `Awareness: could not look through the webcam (${shot.error}).`);
+          }
+        }
+      }
 
       if (decision.action === 'look_screen') {
         const firstNote = decision.note;
@@ -355,7 +398,7 @@ export class AwarenessBrain {
             if (!result.ok) return this.fail(result.code);
             writes.push(...result.writes.filter((w) => !writes.some((x) => x.file === w.file)));
             decision = parseDecision(result.text);
-            if (decision.action === 'look_screen') decision = { ...decision, action: 'silent' };
+            if (decision.action === 'look_screen' || decision.action === 'look_camera') decision = { ...decision, action: 'silent' };
             if (!decision.note) decision = { ...decision, note: firstNote };
           } else if (!shot.ok) {
             awarenessLog(ipc, 'info', `Awareness: could not look at the screen (${shot.error}).`);
@@ -377,9 +420,9 @@ export class AwarenessBrain {
         }
       }
       this.save();
-      addThought(persona.id, { t: this.counters.lastAt, kind, text: decision.note, ...(decision.say ? { say: decision.say } : null), ...(decision.mood ? { mood: decision.mood } : null), ...(looked ? { looked: true } : null), ...(writes.length ? { files: writes } : null) });
+      addThought(persona.id, { t: this.counters.lastAt, kind, text: decision.note, ...(decision.say ? { say: decision.say } : null), ...(decision.mood ? { mood: decision.mood } : null), ...(looked ? { looked: true } : null), ...(sawCamera ? { camera: true } : null), ...(writes.length ? { files: writes } : null) });
       const line = kind === 'said' ? 'Awareness: speaking up.' : kind === 'held' ? 'Awareness: wanted to speak but held back.' : 'Awareness: stayed quiet.';
-      awarenessLog(ipc, kind === 'said' ? 'success' : 'info', line, { trigger: trigger.kind, character: persona.name, note: decision.note, looked, route: result.route, memory: writes.map((w) => `${w.action === 'created' ? '+' : '~'}${w.file}`) });
+      awarenessLog(ipc, kind === 'said' ? 'success' : 'info', line, { trigger: trigger.kind, character: persona.name, note: decision.note, looked, camera: sawCamera, route: result.route, memory: writes.map((w) => `${w.action === 'created' ? '+' : '~'}${w.file}`) });
       setAwarenessView({ route: result.route || awarenessView().route, mood: decision.mood });
     } catch (err) {
       if (live()) this.fail(err instanceof Error ? err.message.slice(0, 40) || 'failed' : 'failed');

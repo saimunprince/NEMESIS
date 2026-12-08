@@ -22,7 +22,8 @@ const splitRow = (line: string) =>
     .split('|')
     .map((c) => c.trim());
 
-export function parseBlocks(source: string): Block[] {
+/** `breaks`: a paragraph keeps its line breaks (chat replies); otherwise its lines join into one. */
+export function parseBlocks(source: string, breaks = false): Block[] {
   const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
   const out: Block[] = [];
   let i = 0;
@@ -80,7 +81,7 @@ export function parseBlocks(source: string): Block[] {
     const body: string[] = [];
     while (i < lines.length && lines[i].trim() && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i])) body.push(lines[i++].trim());
     if (!body.length) body.push(lines[i++].trim());
-    out.push({ type: 'para', text: body.join(' ') });
+    out.push({ type: 'para', text: body.join(breaks ? '\n' : ' ') });
   }
   return out;
 }
@@ -127,8 +128,9 @@ export function inline(text: string, onLink: (url: string) => void, key = 'i'): 
   return out;
 }
 
-export function Markdown({ source, onLink }: { source: string; onLink: (url: string) => void }) {
-  const blocks = parseBlocks(source);
+/** `codeAction` draws something beside each code block (the chat puts a Copy button there). */
+export function Markdown({ source, onLink, breaks = false, codeAction }: { source: string; onLink: (url: string) => void; breaks?: boolean; codeAction?: (code: string) => ReactNode }) {
+  const blocks = parseBlocks(source, breaks);
   return (
     <div className="nx-md">
       {blocks.map((b, i) => {
@@ -143,6 +145,15 @@ export function Markdown({ source, onLink }: { source: string; onLink: (url: str
           case 'quote':
             return <blockquote key={k}>{inline(b.text, onLink, k)}</blockquote>;
           case 'code':
+            if (codeAction)
+              return (
+                <div key={k} className="nx-md-code">
+                  {codeAction(b.text)}
+                  <pre>
+                    <code>{b.text}</code>
+                  </pre>
+                </div>
+              );
             return (
               <pre key={k}>
                 <code>{b.text}</code>

@@ -1,6 +1,16 @@
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { Subsystems } from '../../state/coreState';
+import { useCameraUses, type CameraUse } from '../../services/camera';
+import { ft, type FaceKey } from '../facelock/faceStrings';
+
+/** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
+const CAMERA_FLAG: Record<CameraUse, FaceKey> = {
+  awareness: 'privacy.camAwareness',
+  test: 'privacy.camTest',
+  facelock: 'privacy.camFaceLock',
+  'face-memory': 'privacy.camFacePhoto',
+};
 
 function Flag({ on, label, title, tone }: { on: boolean; label: string; title: string; tone: 'live' | 'warn' | 'good' }) {
   return (
@@ -12,11 +22,12 @@ function Flag({ on, label, title, tone }: { on: boolean; label: string; title: s
 }
 
 /**
- * Always on screen: is the microphone in the call, is gesture control using the camera, is a tool
- * reading the screen, and where the model runs. Each flag is a real state; none of them is hidden for looks.
+ * Always on screen: is the microphone in the call, is the camera on (gesture control, an Awareness
+ * look, a camera test, a face scan), is a tool reading the screen, and where the model runs. Each flag is a real state; none of them is hidden for looks.
  */
 export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, camera = false }: { sub: Subsystems; place: 'local' | 'cloud' | null; onMute: () => void; clap?: 'off' | 'listening' | 'error'; wake?: boolean; camera?: boolean }) {
   const micOn = sub.mic !== 'off';
+  const cameraUses = [...new Set(useCameraUses())];
   return (
     <div className="nx-privacy" role="status" aria-label={t('privacy.label')}>
       {!micOn && wake ? (
@@ -29,6 +40,10 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
       )}
       {/* Gesture control holds the camera from the moment it starts until it is off. */}
       {camera && <Flag on tone="warn" label={t('privacy.camGesture' as MessageKey)} title={t('privacy.camGestureHint' as MessageKey)} />}
+      {/* A camera this page opened itself: shown from before it turns on until after it is off. */}
+      {cameraUses.map((use) => (
+        <Flag key={use} on tone="live" label={ft(CAMERA_FLAG[use])} title={ft('privacy.camHint')} />
+      ))}
       <Flag on={sub.vision} tone="warn" label={sub.vision ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}

@@ -160,7 +160,8 @@ describe('voice and safety', () => {
     const { invoke, user } = setup('voice', { 'ptt:set-prefs': { ok: true, state: { mode: 'ptt', shortcut: { label: 'Ctrl + Space' } } } });
     await user.click(await screen.findByRole('radio', { name: 'Push to talk' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('ptt:set-prefs', { mode: 'ptt' }));
-    expect(await screen.findByText('Ctrl + Space')).toBeTruthy();
+    // The current shortcut is shown as a key cap (the same words are also one of the four choices).
+    await waitFor(() => expect(document.querySelector('.nx-kbd')?.textContent).toBe('Ctrl + Space'));
   });
 
   it('the approval switch saves askBeforeIrreversible; clipboard actions their own switch', async () => {

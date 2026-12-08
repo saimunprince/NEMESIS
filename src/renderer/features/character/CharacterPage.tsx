@@ -3,205 +3,336 @@ import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { t } from '../../i18n';
-import { Group, LoadError, Loading, SaveStatus, Segmented, useSaveState } from '../settings/ui';
-import { BUILT_INS, MAX_NAME, MAX_PERSONALITY, characterIdFor, choiceFromId, customProblem, loadPrefs, resolveCharacter, savePrefs, type CharacterPrefs, type ChoiceId, type Gender } from '../../services/persona';
+import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
+import { savedName } from '../profile/logic';
+import {
+  AGES,
+  DEFAULT_ID,
+  COMPANION_ID,
+  MAX_CALLS_YOU,
+  MAX_NAME,
+  activate,
+  activeCharacter,
+  awarenessFor,
+  composePrompt,
+  deleteCustom,
+  followConfig,
+  kindOf,
+  listCharacters,
+  quickPicks,
+  saveCustom,
+  saveTouch,
+  shownName,
+  spokenName,
+  touchFor,
+  touchProblem,
+  type CharacterEntry,
+  type CustomInput,
+  type Gender,
+  type Store,
+  type Touch,
+} from '../../services/persona';
+import { CharacterEditor } from './CharacterEditor';
+import { problemText, tc } from './strings';
+import '../../styles/character.css';
 
-type Load = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; savedId: string | null };
+type Load = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready' };
 
-export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc: IpcClient; onClose: () => void; conversationLive: boolean; storage?: Storage | null }) {
+const sameTouch = (a: Touch, b: Touch) => a.name.trim() === b.name.trim() && (a.age ?? 0) === (b.age ?? 0) && (a.callsYou ?? '').trim() === (b.callsYou ?? '').trim();
+
+/**
+ * Characters: who answers. Ready-made ones by voice, the user's own, and for the chosen one its
+ * name, what it calls the user, its age (companions) and its personality text. Looking at a
+ * character changes nothing; "Use" puts it in charge from the next conversation.
+ */
+export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc: IpcClient; onClose: () => void; conversationLive: boolean; storage?: Store | null }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [choice, setChoice] = useState<ChoiceId>('male_jarvis');
-  const [prefs, setPrefs] = useState<CharacterPrefs>(() => loadPrefs(storage));
-  const [savedPrefs, setSavedPrefs] = useState<CharacterPrefs>(prefs);
+  const [activeId, setActiveId] = useState(DEFAULT_ID);
+  const [tab, setTab] = useState<Gender>('male');
+  const [selectedId, setSelectedId] = useState(DEFAULT_ID);
+  const [draft, setDraft] = useState<Touch>({ name: '' });
+  const [kept, setKept] = useState<Touch>({ name: '' });
+  const [editing, setEditing] = useState<CustomInput | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [userName, setUserName] = useState('');
   const save = useSaveState();
   const ids = useId();
 
+  const all = listCharacters(storage);
+  const selected = all.find((c) => c.id === selectedId) ?? all.find((c) => c.id === activeId) ?? all[0];
+  const active = all.find((c) => c.id === activeId) ?? activeCharacter(storage);
+
+  const select = (entry: CharacterEntry) => {
+    const touch = touchFor(entry.id, storage);
+    setSelectedId(entry.id);
+    setTab(entry.gender);
+    setDraft(touch);
+    setKept(touch);
+    setAsking(false);
+  };
+
   const read = async () => {
     const config = await ipc.invoke('voice-beta:get-config');
-    if (config && config.ok === true) {
-      const id = config.characterId ?? null;
-      setLoad({ kind: 'ready', savedId: id });
-      setChoice(choiceFromId(id));
-    } else setLoad({ kind: 'error', text: (config as { message?: string }).message || t('character.readError') });
+    if (!config || config.ok !== true) return setLoad({ kind: 'error', text: (config as { message?: string } | null)?.message || t('character.readError') });
+    followConfig(config.characterId ?? null, storage);
+    const now = activeCharacter(storage);
+    setActiveId(now.id);
+    select(now);
+    setLoad({ kind: 'ready' });
   };
 
   useEffect(() => {
     void read();
+    // The user's own name is the first quick pick for "what they call you".
+    void ipc.invoke('load-user-profile').then(
+      (profile) => setUserName(savedName(profile)),
+      () => {},
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ipc]);
 
-  if (load.kind === 'loading')
+  if (load.kind !== 'ready')
     return (
       <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
-        <div className="nx-page-pad">
-          <Loading what={t('load.characters')} />
-        </div>
-      </PageShell>
-    );
-  if (load.kind === 'error')
-    return (
-      <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
-        <div className="nx-page-pad">
-          <LoadError text={load.text} onRetry={() => void read()} />
-        </div>
+        <div className="nx-page-pad">{load.kind === 'loading' ? <Loading what={t('load.characters')} /> : <LoadError text={load.text} onRetry={() => void read()} />}</div>
       </PageShell>
     );
 
-  const savedChoice = choiceFromId(load.savedId);
-  const dirty = choice !== savedChoice || JSON.stringify(prefs) !== JSON.stringify(savedPrefs);
-  const problem = choice === 'custom' ? customProblem(prefs) : '';
-  const preview = resolveCharacter(characterIdFor(choice, prefs), prefs);
+  const failText = (res: { message?: string; code?: string; storage?: boolean }) => (res.storage ? t('character.keepError') : res.message || t('common.notSavedCode', { code: res.code || 'unknown' }));
+  const savedText = (entry: CharacterEntry, touch: Touch) => t(conversationLive ? 'character.savedLive' : 'character.savedIdle', { name: spokenName(entry, touch) || shownName(entry, touch) });
 
-  const setCustom = (patch: Partial<CharacterPrefs['custom']>) => setPrefs((p) => ({ ...p, custom: { ...p.custom, ...patch } }));
+  const dirty = !sameTouch(draft, kept);
+  const isActive = selected.id === activeId;
 
-  const submit = async () => {
-    if (problem) return save.failed(problem);
+  /** Keep the name, age and "what they call you", and put the character in use if it is not. */
+  const use = async () => {
+    if (touchProblem(draft)) return save.failed(problemText('touchName'));
     save.saving();
-    if (!savePrefs(prefs, storage === undefined ? undefined : storage)) return save.failed(t('character.keepError'));
-    const id = characterIdFor(choice, prefs);
-    const res = await ipc.invoke('voice-beta:save-config', { characterId: id });
-    if (res && res.ok === true) {
-      setLoad({ kind: 'ready', savedId: res.characterId ?? id });
-      setSavedPrefs(prefs);
-      save.saved(t(conversationLive ? 'character.savedLive' : 'character.savedIdle', { name: preview.name || t('character.theNew') }));
-    } else {
-      // Not saved: put back what was kept before, so the next conversation does not use half a change.
-      savePrefs(savedPrefs, storage === undefined ? undefined : storage);
-      save.failed((res as { message?: string; code?: string }).message || t('common.notSavedCode', { code: (res as { code?: string }).code || 'unknown' }));
+    if (!saveTouch(selected, draft, storage)) return save.failed(t('character.keepError'));
+    if (!isActive) {
+      const res = await activate(ipc, selected, storage);
+      if (!res.ok) {
+        // Not in use: put the earlier words back, so nothing is half changed.
+        saveTouch(selected, kept, storage);
+        return save.failed(failText(res));
+      }
+      setActiveId(selected.id);
     }
+    const now = touchFor(selected.id, storage);
+    setDraft(now);
+    setKept(now);
+    save.saved(savedText(selected, now));
   };
+
+  const saveOwn = async (input: CustomInput, andUse: boolean) => {
+    save.saving();
+    const res = saveCustom(input, storage);
+    if (!res.ok) return save.failed(problemText(res.problem));
+    setEditing(null);
+    select(res.character);
+    if (andUse && res.character.id !== activeId) {
+      const on = await activate(ipc, res.character, storage);
+      if (!on.ok) return save.failed(failText(on));
+      setActiveId(res.character.id);
+      return save.saved(savedText(res.character, touchFor(res.character.id, storage)));
+    }
+    save.saved(res.character.id === activeId ? savedText(res.character, touchFor(res.character.id, storage)) : tc('char.saved', { name: res.character.name }));
+  };
+
+  const remove = async () => {
+    const gone = selected;
+    const res = deleteCustom(gone.id, storage);
+    setAsking(false);
+    if (!res.ok) return save.failed(t('character.keepError'));
+    const next = activeCharacter(storage);
+    if (res.nowActive) {
+      // It was in use: the main process is told who took over.
+      const on = await activate(ipc, next, storage);
+      setActiveId(next.id);
+      select(next);
+      return on.ok ? save.saved(tc('char.deletedActive', { name: next.name })) : save.failed(failText(on));
+    }
+    select(next);
+    save.saved(tc('char.deleted'));
+  };
+
+  const voiceLabel = (g: Gender) => (g === 'female' ? t('character.femaleVoice') : t('character.maleVoice'));
+  const taglineOf = (c: CharacterEntry) => (c.builtIn ? c.tagline : tc('char.custom'));
+  const inTab = all.filter((c) => c.gender === tab);
+  const prompt = composePrompt(selected, draft);
+  const awareness = awarenessFor(selected);
+  const companion = kindOf(selected) === 'companion';
+  const defaultName = selected.id === COMPANION_ID ? t('character.herChoice') : spokenName(selected, { name: '' });
 
   return (
     <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
-      <div className="nx-page-body nx-char">
-        <div className="nx-char-main">
-          <p className="nx-set-intro">{t('character.intro')}</p>
-          <div className="nx-char-cards" role="radiogroup" aria-label={t('nav.character')}>
-            {BUILT_INS.map((b) => (
-              <CharacterCard key={b.id} id={b.id} title={b.id === 'female_soulmate' ? t('character.companion') : b.title} gender={b.gender} blurb={t(b.id === 'female_soulmate' ? 'character.companionBlurb' : 'character.jarvisBlurb')} checked={choice === b.id} saved={savedChoice === b.id} onPick={() => setChoice(b.id)} />
-            ))}
-            <CharacterCard
-              id="custom"
-              title={prefs.custom.name || t('character.yourOwn')}
-              gender={prefs.custom.gender}
-              blurb={t('character.customBlurb')}
-              checked={choice === 'custom'}
-              saved={savedChoice === 'custom'}
-              onPick={() => setChoice('custom')}
-            />
-          </div>
-
-          {choice === 'female_soulmate' && (
-            <Group title={t('character.herName')} hint={t('character.herNameHint')}>
-              <label className="nx-visually-hidden" htmlFor={`${ids}-cname`}>
-                {t('character.name')}
-              </label>
-              <input id={`${ids}-cname`} className="nx-input nx-char-name" value={prefs.companionName} maxLength={MAX_NAME} onChange={(e) => setPrefs((p) => ({ ...p, companionName: e.target.value }))} placeholder={t('character.herChoice')} />
-            </Group>
-          )}
-
-          {choice === 'custom' && (
-            <Group title={t('character.yours')}>
-              <div className="nx-field">
-                <label className="nx-set-label" htmlFor={`${ids}-name`}>
-                  {t('character.name')}
-                </label>
-                <input id={`${ids}-name`} className="nx-input nx-char-name" value={prefs.custom.name} maxLength={MAX_NAME} onChange={(e) => setCustom({ name: e.target.value })} placeholder={t('character.namePlaceholder')} />
-              </div>
-              <Segmented<Gender>
-                label={t('character.voice')}
-                value={prefs.custom.gender}
-                choices={[
-                  { value: 'male', label: t('character.maleVoice') },
-                  { value: 'female', label: t('character.femaleVoice') },
-                ]}
-                onChange={(g) => setCustom({ gender: g })}
-              />
-              <div className="nx-field">
-                <label className="nx-set-label" htmlFor={`${ids}-p`}>
-                  {t('character.personality')}
-                </label>
-                <textarea
-                  id={`${ids}-p`}
-                  className="nx-input nx-textarea"
-                  rows={6}
-                  value={prefs.custom.personality}
-                  maxLength={MAX_PERSONALITY}
-                  onChange={(e) => setCustom({ personality: e.target.value })}
-                  placeholder={t('character.personalityPlaceholder')}
-                />
-                <p className="nx-set-hint">
-                  {prefs.custom.personality.length}/{MAX_PERSONALITY}
-                </p>
-              </div>
-            </Group>
-          )}
-
-          <div className="nx-set-actions">
-            <button type="button" className="nx-btn nx-btn-primary" onClick={() => void submit()} disabled={save.busy || !dirty}>
-              {t('character.use')}
-            </button>
-            {dirty && (
-              <button
-                type="button"
-                className="nx-btn nx-btn-ghost"
-                onClick={() => {
-                  setChoice(savedChoice);
-                  setPrefs(savedPrefs);
-                  save.reset();
-                }}
-              >
-                {t('common.undoChanges')}
-              </button>
-            )}
-          </div>
-          {problem && <p className="nx-set-hint" data-kind="error">{problem}</p>}
+      {editing ? (
+        <div className="nx-page-body nx-chr nx-chr-single">
+          <CharacterEditor initial={editing} storage={storage} busy={save.busy} onSave={(input, andUse) => void saveOwn(input, andUse)} onCancel={() => { setEditing(null); save.reset(); }} />
           <SaveStatus state={save.state} />
         </div>
+      ) : (
+        <div className="nx-page-body nx-chr">
+          <div className="nx-chr-list">
+            <p className="nx-set-intro">{t('character.intro')}</p>
+            <p className="nx-chr-active">
+              <span className="nx-micro">{tc('char.active')}</span> <strong>{shownName(active, touchFor(active.id, storage))}</strong>
+            </p>
+            <div className="nx-chr-tabs" role="group" aria-label={tc('char.voice')}>
+              {(['female', 'male'] as const).map((g) => (
+                <button key={g} type="button" className="nx-chr-tab" aria-pressed={tab === g} data-on={tab === g ? 'true' : undefined} onClick={() => setTab(g)}>
+                  {tc(g === 'female' ? 'char.tabFemale' : 'char.tabMale')} <span className="nx-chr-tab-n">{all.filter((c) => c.gender === g).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="nx-chr-cards">
+              {inTab.map((c) => (
+                <button key={c.id} type="button" className="nx-chr-card" data-char={c.id} data-on={c.id === selected.id ? 'true' : undefined} aria-pressed={c.id === selected.id} onClick={() => { select(c); save.reset(); }}>
+                  <span className="nx-chr-avatar" aria-hidden="true">
+                    <Icon name="person" size={20} />
+                  </span>
+                  <span className="nx-chr-card-text">
+                    <span className="nx-chr-card-title">{shownName(c, touchFor(c.id, storage))}</span>
+                    <span className="nx-chr-card-blurb">{taglineOf(c)}</span>
+                  </span>
+                  <span className="nx-chr-card-marks">
+                    {c.id === DEFAULT_ID && <span className="nx-badge">{tc('char.default')}</span>}
+                    {c.id === activeId && (
+                      <span className="nx-badge" data-tone="accent">
+                        {t('character.inUse')}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ))}
+              <button type="button" className="nx-chr-card nx-chr-card-new" onClick={() => { setEditing({ name: '', gender: tab, prompt: '', awareness: '' }); save.reset(); }}>
+                <span className="nx-chr-avatar" aria-hidden="true">
+                  <Icon name="plus" size={20} />
+                </span>
+                <span className="nx-chr-card-text">
+                  <span className="nx-chr-card-title">{tc('char.create')}</span>
+                  <span className="nx-chr-card-blurb">{tc('char.createHint')}</span>
+                </span>
+              </button>
+            </div>
+          </div>
 
-        <aside className="nx-char-side" aria-label={t('character.summary')}>
-          <Group title={t('character.next')}>
-            <dl className="nx-mem-facts">
-              <div>
-                <dt>{t('character.name')}</dt>
-                <dd>{preview.name || t('character.chosenByHer')}</dd>
+          <section className="nx-chr-detail" aria-label={selected.name}>
+            <header className="nx-chr-head">
+              <h3 className="nx-chr-name">{shownName(selected, draft)}</h3>
+              <p className="nx-chr-sub">
+                {voiceLabel(selected.gender)} · {taglineOf(selected)}
+              </p>
+              {selected.tags.length > 0 && (
+                <p className="nx-chr-tags">
+                  {selected.tags.map((tag) => (
+                    <span key={tag} className="nx-badge">
+                      {tag}
+                    </span>
+                  ))}
+                </p>
+              )}
+            </header>
+
+            <div className="nx-field">
+              <label className="nx-set-label" htmlFor={`${ids}-name`}>
+                {t('character.name')}
+              </label>
+              <input id={`${ids}-name`} className="nx-input nx-chr-short" value={draft.name} maxLength={MAX_NAME} placeholder={defaultName} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
+              <p className="nx-set-hint">{selected.id === COMPANION_ID ? t('character.herNameHint') : tc('char.nameHint')}</p>
+            </div>
+
+            <div className="nx-field">
+              <label className="nx-set-label" htmlFor={`${ids}-calls`}>
+                {tc('char.callsYou')}
+              </label>
+              <div className="nx-chr-line">
+                <input id={`${ids}-calls`} className="nx-input nx-chr-short" value={draft.callsYou ?? ''} maxLength={MAX_CALLS_YOU} placeholder={tc('char.callsYouPlaceholder')} onChange={(e) => setDraft((d) => ({ ...d, callsYou: e.target.value }))} />
+                <span className="nx-chr-picks">
+                  {quickPicks(selected, userName).map((word) => (
+                    <button key={word} type="button" className="nx-chr-pick" data-on={draft.callsYou === word ? 'true' : undefined} aria-pressed={draft.callsYou === word} onClick={() => setDraft((d) => ({ ...d, callsYou: d.callsYou === word ? '' : word }))}>
+                      {word}
+                    </button>
+                  ))}
+                </span>
               </div>
-              <div>
-                <dt>{t('character.voice')}</dt>
-                <dd>{preview.gender === 'female' ? t('character.female') : t('character.male')}</dd>
+            </div>
+
+            {companion && (
+              <div className="nx-field" role="group" aria-label={tc('char.age')}>
+                <span className="nx-set-label">{tc('char.age')}</span>
+                <span className="nx-chr-picks">
+                  {AGES[selected.gender].map((age) => (
+                    <button key={age} type="button" className="nx-chr-pick" data-on={draft.age === age ? 'true' : undefined} aria-pressed={draft.age === age} onClick={() => setDraft((d) => ({ ...d, age: d.age === age ? undefined : age }))}>
+                      {age}
+                    </button>
+                  ))}
+                </span>
+                <p className="nx-set-hint">{tc('char.ageHint')}</p>
               </div>
-              <div>
-                <dt>{t('character.savedChoice')}</dt>
-                <dd>{savedChoice === 'custom' ? savedPrefs.custom.name || t('character.yourOwn') : savedChoice === 'female_soulmate' ? t('character.companion') : BUILT_INS.find((b) => b.id === savedChoice)?.title}</dd>
-              </div>
-            </dl>
+            )}
+
+            <div className="nx-field">
+              <span className="nx-set-label" id={`${ids}-prompt`}>
+                {tc('char.prompt')} <span className="nx-chr-count">{prompt.length}</span>
+              </span>
+              <pre className="nx-chr-prompt" tabIndex={0} aria-labelledby={`${ids}-prompt`}>
+                {prompt}
+              </pre>
+              <p className="nx-set-hint">{tc('char.promptNote')}</p>
+            </div>
+
+            {awareness && (
+              <details className="nx-chr-aware">
+                <summary>{tc('char.awareness')}</summary>
+                <pre className="nx-chr-prompt">{awareness}</pre>
+                <p className="nx-set-hint">{tc('char.awarenessHint')}</p>
+              </details>
+            )}
+
+            <div className="nx-set-actions">
+              <button type="button" className="nx-btn nx-btn-primary" onClick={() => void use()} disabled={save.busy || (isActive && !dirty)}>
+                {isActive ? tc('char.saveChanges') : tc('char.use', { name: shownName(selected, draft) })}
+              </button>
+              {selected.builtIn ? (
+                <button type="button" className="nx-btn" disabled={save.busy} onClick={() => { setEditing({ name: '', gender: selected.gender, prompt: selected.prompt, awareness: selected.awareness ?? '', basedOn: selected.id === COMPANION_ID ? undefined : selected.id }); save.reset(); }}>
+                  {tc('char.copy')}
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="nx-btn" disabled={save.busy} onClick={() => { setEditing({ id: selected.id, name: selected.name, gender: selected.gender, prompt: selected.prompt, awareness: selected.awareness ?? '', basedOn: selected.basedOn }); save.reset(); }}>
+                    {tc('char.edit')}
+                  </button>
+                  {!asking && (
+                    <button type="button" className="nx-btn nx-btn-danger" disabled={save.busy} onClick={() => setAsking(true)}>
+                      {t('common.delete')}
+                    </button>
+                  )}
+                </>
+              )}
+              {dirty && (
+                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDraft(kept); save.reset(); }}>
+                  {t('common.undoChanges')}
+                </button>
+              )}
+            </div>
+            {asking && (
+              <p className="nx-chr-ask" role="alert">
+                <span>{tc('char.deleteAsk', { name: selected.name })}</span>
+                <button type="button" className="nx-btn nx-btn-danger" onClick={() => void remove()}>
+                  {tc('char.deleteYes')}
+                </button>
+                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setAsking(false)}>
+                  {t('common.cancel')}
+                </button>
+              </p>
+            )}
+            <SaveStatus state={save.state} />
+            <p className="nx-set-hint">{tc('char.savedOnPc')}</p>
             <p className="nx-set-hint">{t('character.soundHint')}</p>
-          </Group>
-        </aside>
-      </div>
+          </section>
+        </div>
+      )}
     </PageShell>
-  );
-}
-
-function CharacterCard({ id, title, gender, blurb, checked, saved, onPick }: { id: string; title: string; gender: Gender; blurb: string; checked: boolean; saved: boolean; onPick: () => void }) {
-  return (
-    <label className="nx-char-card" data-on={checked ? 'true' : undefined} data-char={id}>
-      <input type="radio" name="nx-character" value={id} checked={checked} onChange={onPick} />
-      <span className="nx-char-avatar" data-gender={gender} aria-hidden="true">
-        <Icon name="person" size={22} />
-      </span>
-      <span className="nx-char-title">{title}</span>
-      <span className="nx-char-blurb">{blurb}</span>
-      <span className="nx-mem-meta">
-        <span className="nx-badge" data-tone="plain">
-          {gender === 'female' ? t('character.femaleVoice') : t('character.maleVoice')}
-        </span>
-        {saved && (
-          <span className="nx-badge" data-tone="accent">
-            {t('character.inUse')}
-          </span>
-        )}
-      </span>
-    </label>
   );
 }

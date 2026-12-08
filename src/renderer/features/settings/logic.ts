@@ -6,20 +6,36 @@ import type { BrainHealth, ConfigPatch, KeyName, KeyState, VoiceConfig } from '.
 import { t, type MessageKey } from '../../i18n';
 import { providerRows } from '../status/logic';
 
+/** t() for strings that are not in the typed tables yet (the one place the key is cast). */
+export const tx = (key: string, vars?: Record<string, string | number>): string => t(key as MessageKey, vars);
+
 // ── keys ────────────────────────────────────────────────────────────────────
 
 export interface KeySlot {
   name: KeyName;
   label: string;
   hint: string;
+  /** The provider's own "create a key" page (the same public pages the classic screen opens). */
+  url?: string;
+  /** True when the provider gives keys for free ("Get a free key"). */
+  free?: boolean;
+  /** How this provider's keys usually begin: only used for a gentle hint, never to refuse a key. */
+  starts?: readonly string[];
 }
 
 export const KEY_SLOTS: readonly KeySlot[] = [
-  { name: 'gemini', label: 'Gemini', get hint() { return t('settings.keys.gemini.hint'); } },
-  { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); } },
-  { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); } },
+  { name: 'gemini', label: 'Gemini', get hint() { return t('settings.keys.gemini.hint'); }, url: 'https://aistudio.google.com/apikey', free: true, starts: ['AIza', 'AQ.'] },
+  { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); }, url: 'https://console.anthropic.com/settings/keys', starts: ['sk-ant-'] },
+  { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); }, url: 'https://openrouter.ai/keys', starts: ['sk-or-'] },
   { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); } },
 ];
+
+/** "Gemini keys usually start with AIza": shown while a typed key does not look like this provider's. */
+export function formatHint(slot: KeySlot, raw: string): string {
+  const key = String(raw ?? '').trim();
+  if (!key || !slot.starts?.length || slot.starts.some((start) => key.startsWith(start))) return '';
+  return tx('keys.format', { name: slot.label, start: slot.starts[0] });
+}
 
 /**
  * What the screen may show about a saved key: "not set", or "saved" with at most its last
@@ -135,7 +151,7 @@ export function moveItem<T>(list: T[], index: number, delta: number): T[] {
 }
 
 /** The save-config patch for the AI brain, or the reason it cannot be saved yet. */
-export function brainPatch(input: { main: string; url: string; model: string; ladder: string[] }): { patch: ConfigPatch } | { error: string } {
+export function brainPatch(input: { main: string; url: string; model: string; ladder: string[]; picked?: Record<string, string> }): { patch: ConfigPatch } | { error: string } {
   const url = cleanServerUrl(input.url);
   const usesOllama = input.main === 'ollama' || input.ladder.includes('ollama');
   if (url === null) return { error: t('settings.brain.badUrl') };
@@ -145,6 +161,12 @@ export function brainPatch(input: { main: string; url: string; model: string; la
   // An empty address is a real choice (it clears the saved one) when Ollama is not in use.
   patch.ollamaUrl = url;
   if (usesOllama) patch.models = { ollama: input.model };
+  // A model the user picked for a key-based brain (only the ones changed on this screen).
+  for (const [name, model] of Object.entries(input.picked ?? {})) {
+    if (name === 'ollama' || !BRAIN_NAMES[name]) continue;
+    if (!MODEL_NAME.test(model)) return { error: tx('brain.model.bad') };
+    patch.models = { ...patch.models, [name]: model };
+  }
   return { patch };
 }
 
@@ -159,6 +181,40 @@ export function brainHealthLine(health: BrainHealth | null | undefined, name: st
   if (row.latency !== '—') parts.push(t('status.avg', { time: row.latency }));
   if (row.fail) parts.push(t('status.failed', { n: row.fail }), row.calls === 1 ? t('status.oneCall') : t('status.calls', { n: row.calls }));
   return parts.join(' · ');
+}
+
+// ── push-to-talk shortcut ───────────────────────────────────────────────────
+
+export interface PttChoice {
+  id: 'below-esc' | 'ctrl-space' | 'ctrl-below-esc' | 'insert';
+  /** KeyboardEvent.code and modifiers, as ptt:set-prefs takes them (the main process validates). */
+  code: string;
+  mods: string[];
+  name: string;
+  hint: string;
+}
+
+/** The four shortcuts on offer (the same four as the classic screen). */
+export const PTT_CHOICES: readonly PttChoice[] = [
+  { id: 'below-esc', code: 'Backquote', mods: [], get name() { return tx('ptt.key.belowEsc'); }, get hint() { return tx('ptt.key.belowEscHint'); } },
+  { id: 'ctrl-space', code: 'Space', mods: ['ctrl'], get name() { return tx('ptt.key.ctrlSpace'); }, get hint() { return tx('ptt.key.ctrlSpaceHint'); } },
+  { id: 'ctrl-below-esc', code: 'Backquote', mods: ['ctrl'], get name() { return tx('ptt.key.ctrlBelowEsc'); }, get hint() { return tx('ptt.key.ctrlBelowEscHint'); } },
+  { id: 'insert', code: 'Insert', mods: [], get name() { return tx('ptt.key.insert'); }, get hint() { return tx('ptt.key.insertHint'); } },
+];
+
+/** Which of the four the current shortcut is ('' = another one, or not reported). */
+export function pttChoiceId(shortcut: { code?: unknown; mods?: unknown } | null | undefined): PttChoice['id'] | '' {
+  const code = typeof shortcut?.code === 'string' ? shortcut.code : '';
+  if (!code) return '';
+  const mods = (Array.isArray(shortcut?.mods) ? shortcut.mods : []).map((m) => String(m).toLowerCase()).sort().join('+');
+  return PTT_CHOICES.find((c) => c.code === code && c.mods.slice().sort().join('+') === mods)?.id ?? '';
+}
+
+/** Why the shortcut is not working (ptt state `status.error`), or '' when nothing is reported. */
+export function pttProblem(status: { state?: unknown; error?: unknown } | null | undefined): string {
+  if (!status || status.state !== 'error') return '';
+  const code = typeof status.error === 'string' ? status.error : '';
+  return ['taken', 'register', 'letter', 'helper'].includes(code) ? tx(`ptt.err.${code}`) : tx('ptt.err.other');
 }
 
 // ── wording ─────────────────────────────────────────────────────────────────
@@ -220,6 +276,19 @@ const ERRORS: Record<string, string> = {
   },
   get system() {
     return t('settings.err.system');
+  },
+  // ptt:set-prefs refusing a shortcut (electron/services/push-to-talk-keys.js).
+  get bad_key() {
+    return tx('ptt.err.bad_key');
+  },
+  get needs_modifier() {
+    return tx('ptt.err.bad_key');
+  },
+  get needs_two() {
+    return tx('ptt.err.bad_key');
+  },
+  get blocked() {
+    return tx('ptt.err.blocked');
   },
 };
 

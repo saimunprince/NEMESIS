@@ -1,0 +1,311 @@
+/* Chat extras: reply actions, markdown in replies, jump to latest, history search and rename,
+   skills search, typed due dates, the Logs tab and "What's new". Theme colours come from variables. */
+
+/* ── Replies ── */
+.nx-msg-time {
+  margin-left: 6px;
+  color: var(--nx-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.nx-msg-text.nx-msg-md {
+  /* Paragraphs keep their own line breaks; the blocks set the spacing. */
+  white-space: normal;
+}
+
+.nx-msg-md .nx-md {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.nx-msg-md .nx-md p {
+  white-space: pre-wrap;
+}
+
+.nx-msg-md .nx-md > :last-child {
+  margin-bottom: 0;
+}
+
+.nx-msg-md .nx-md h2,
+.nx-msg-md .nx-md h3,
+.nx-msg-md .nx-md h4 {
+  margin: 10px 0 6px;
+  font-size: 14px;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* While a reply streams, the caret sits at the end of its last line. */
+.nx-msg-bot[aria-busy='true'] .nx-md,
+.nx-msg-bot[aria-busy='true'] .nx-md > p:last-child {
+  display: inline;
+}
+
+.nx-md-code {
+  position: relative;
+}
+
+.nx-md-code pre {
+  padding-top: 26px;
+}
+
+.nx-md-code-copy {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+}
+
+.nx-msg-acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.nx-msg-act {
+  padding: 2px 8px;
+  border: 1px solid var(--nx-line);
+  border-radius: 6px;
+  background: rgba(var(--nx-panel-rgb), 0.5);
+  color: var(--nx-dim);
+  font: 600 10.5px/1.5 var(--nx-font);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.nx-msg-act:hover:not(:disabled),
+.nx-msg-act:focus-visible {
+  border-color: rgba(var(--nx-accent-rgb), 0.5);
+  color: var(--nx-accent);
+}
+
+.nx-msg-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nx-msg-act[data-state='yes'] {
+  border-color: var(--nx-good);
+  color: var(--nx-good);
+}
+
+.nx-msg-act[data-state='no'] {
+  border-color: var(--nx-bad);
+  color: var(--nx-bad);
+}
+
+.nx-error > .nx-msg-act {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.nx-jump {
+  position: sticky;
+  bottom: 4px;
+  display: block;
+  margin: 8px auto 0;
+  padding: 5px 14px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.5);
+  border-radius: 999px;
+  background: rgba(var(--nx-panel-rgb), 0.95);
+  color: var(--nx-accent);
+  font: 600 11px/1.4 var(--nx-font);
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.nx-jump:hover,
+.nx-jump:focus-visible {
+  background: rgba(var(--nx-accent-rgb), 0.14);
+}
+
+/* ── History ── */
+.nx-rail-search {
+  margin-bottom: 8px;
+}
+
+.nx-rail-search .nx-input,
+.nx-skill-search .nx-input {
+  width: 100%;
+}
+
+.nx-pastchat-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.nx-pastchat-rename .nx-input {
+  flex: 1;
+  min-width: 180px;
+}
+
+/* ── Skills ── */
+.nx-skill-search {
+  margin: 8px 0;
+}
+
+/* ── To-dos ── */
+.nx-todo-guess {
+  margin: 4px 0 0;
+}
+
+.nx-todo-guess .nx-link-btn {
+  color: var(--nx-accent);
+}
+
+/* ── Status → Logs ── */
+.nx-logs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.nx-logs-bar .nx-status-heading {
+  margin: 0;
+  margin-right: auto;
+}
+
+.nx-logs-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nx-logs-filter .nx-input {
+  width: auto;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.nx-logs-list {
+  margin: 8px 0;
+  padding: 6px 0;
+  max-height: 52vh;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  font: 12px/1.5 var(--nx-mono);
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--nx-accent-rgb), 0.3) transparent;
+}
+
+.nx-logs-row {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 2px 10px;
+  padding: 4px 12px;
+  border-left: 2px solid transparent;
+}
+
+.nx-logs-row:hover {
+  border-left-color: rgba(var(--nx-accent-rgb), 0.4);
+  background: rgba(var(--nx-accent-rgb), 0.04);
+}
+
+.nx-logs-time {
+  color: var(--nx-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.nx-logs-level {
+  min-width: 62px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--nx-dim);
+}
+
+.nx-logs-text {
+  color: var(--nx-text);
+  overflow-wrap: anywhere;
+}
+
+.nx-logs-row[data-level='tool'] .nx-logs-level {
+  color: var(--nx-accent);
+}
+
+.nx-logs-row[data-level='success'] .nx-logs-level {
+  color: var(--nx-good);
+}
+
+.nx-logs-row[data-level='warning'] .nx-logs-level,
+.nx-logs-row[data-level='warning'] .nx-logs-text {
+  color: var(--nx-warn);
+}
+
+.nx-logs-row[data-level='error'] .nx-logs-level,
+.nx-logs-row[data-level='error'] .nx-logs-text {
+  color: var(--nx-bad);
+}
+
+.nx-logs-meta {
+  grid-column: 3;
+  margin: 0;
+  color: var(--nx-dim);
+}
+
+.nx-logs-meta > div {
+  display: flex;
+  gap: 6px;
+}
+
+.nx-logs-meta dt::after {
+  content: ':';
+}
+
+.nx-logs-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nx-logs-foot {
+  color: var(--nx-faint);
+}
+
+/* ── Version + What's new ── */
+button.nx-version {
+  background: none;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0.06em;
+}
+
+button.nx-version:hover,
+button.nx-version:focus-visible {
+  border-color: rgba(var(--nx-accent-rgb), 0.6);
+  color: var(--nx-accent);
+}
+
+.nx-whatsnew-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-whatsnew-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(var(--nx-accent-rgb), 0.5);
+}
+
+.nx-whatsnew-list strong {
+  color: var(--nx-text);
+  font-size: 13px;
+}
+
+.nx-whatsnew-list span {
+  color: var(--nx-dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}

@@ -5,7 +5,7 @@ import { t } from '../i18n';
 import { Icon } from './Icon';
 import '../styles/dialog.css';
 
-const STOPS = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]';
+const STOPS = 'button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
 
 /**
  * A small window over the app (feedback, billing): a dimmed page behind it, the keyboard kept
@@ -32,21 +32,23 @@ export function Dialog({ titleId, title, kicker, className, locked = false, onCl
       return;
     }
     if (e.key !== 'Tab' || !box.current) return;
-    const items = [...box.current.querySelectorAll<HTMLElement>(STOPS)];
-    if (!items.length) {
-      e.preventDefault();
-      return;
-    }
-    const first = items[0];
-    const last = items[items.length - 1];
-    const here = document.activeElement;
-    if (e.shiftKey && (here === first || here === box.current)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && here === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    // A question from Jarvis that arrives while this is open (drawn above it) stays reachable by keyboard.
+    const inside = [...box.current.querySelectorAll<HTMLElement>(STOPS)];
+    // A group of radios is one stop, as in any form: the chosen one, else its first.
+    const radioStop = (el: HTMLElement): boolean => {
+      const radio = el as HTMLInputElement;
+      if (radio.tagName !== 'INPUT' || radio.type !== 'radio' || radio === document.activeElement) return true;
+      const group = inside.filter((other) => (other as HTMLInputElement).type === 'radio' && (other as HTMLInputElement).name === radio.name) as HTMLInputElement[];
+      if (group.includes(document.activeElement as HTMLInputElement)) return false;
+      const chosen = group.find((r) => r.checked);
+      return chosen ? chosen === radio : group[0] === radio;
+    };
+    const items = [...inside.filter(radioStop), ...document.querySelectorAll<HTMLElement>('.nx-approve-stack button:not(:disabled)')];
+    e.preventDefault();
+    if (!items.length) return;
+    const here = items.indexOf(document.activeElement as HTMLElement);
+    const next = here < 0 ? (e.shiftKey ? items.length - 1 : 0) : (here + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+    items[next].focus();
   };
 
   return createPortal(

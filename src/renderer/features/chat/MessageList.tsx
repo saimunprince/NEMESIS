@@ -1,12 +1,62 @@
 import { splitAttachments } from '../../services/attachments';
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
+import { cx, type CxKey } from './strings';
 import { Icon } from '../../components/Icon';
 import type { Message } from '../../state/chatMachine';
-import { displayText } from '../../state/displayText';
+import { replyMarkdown, replyText } from './replyText';
+import { SessionDepsContext } from '../../hooks/useJarvis';
+import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
+import { copyText } from '../../services/copyText';
+import { Markdown } from '../windows/markdown';
+import '../../styles/chat-extras.css';
+
+// Words come from features/chat/strings.ts until the shared tables carry these keys.
+const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
+
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+function MsgTime({ at }: { at: number }) {
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const d = new Date(at);
+  return (
+    <time className="nx-msg-time" dateTime={d.toISOString()}>
+      {timeFmt.format(d)}
+    </time>
+  );
+}
+
+/** Copies `text` through the app and says so for a moment ("Copied", or that it did not work). `label` names what is copied, for screen readers and the tooltip. */
+export function CopyButton({ ipc, text, label, className = 'nx-msg-act' }: { ipc: IpcClient; text: string; label?: string; className?: string }) {
+  const [state, setState] = useState<'' | 'yes' | 'no'>('');
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    const ok = await copyText(ipc, text);
+    setState(ok ? 'yes' : 'no');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState(''), 1800);
+  };
+  return (
+    <button type="button" className={className} onClick={() => void copy()} data-state={state || undefined} title={label} aria-label={state ? undefined : label}>
+      {state === 'yes' ? s('copy.done') : state === 'no' ? s('copy.failed') : s('copy.copy')}
+    </button>
+  );
+}
+
+/** What the row needs besides its message. All of it keeps its identity between redraws, so `memo` holds. */
+interface RowTools {
+  ipc: IpcClient;
+  openLink: (url: string) => void;
+  codeCopy: (code: string) => React.ReactNode;
+}
 
 // Memoised: the chat state keeps the identity of messages that did not change, so a new token redraws one row, not all.
-const Row = memo(function Row({ message }: { message: Message }) {
+const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message: Message; tools: RowTools; onRetry?: () => void; retryBusy?: boolean }) {
+  const retry = onRetry && (
+    <button type="button" className="nx-msg-act" onClick={onRetry} disabled={retryBusy} title={retryBusy ? s('chat.retryWait') : s('chat.retryHint')}>
+      {s('chat.retry')}
+    </button>
+  );
   switch (message.role) {
     case 'user':
       return (
@@ -14,6 +64,7 @@ const Row = memo(function Row({ message }: { message: Message }) {
           <span className="nx-micro nx-msg-who">
             {t('chat.you')}
             {message.via === 'voice' && <span className="nx-msg-flag"> · {t('chat.spoken')}</span>}
+            <MsgTime at={message.at} />
           </span>
           <p className="nx-msg-text">{splitAttachments(message.text).text}</p>
           {splitAttachments(message.text).names.length > 0 && (
@@ -27,19 +78,29 @@ const Row = memo(function Row({ message }: { message: Message }) {
           )}
         </li>
       );
-    case 'assistant':
+    case 'assistant': {
+      const shown = replyText(message.text);
       return (
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
             {t('chat.jarvis')}
             {message.stopped && <span className="nx-msg-flag"> · {t('chat.stopped')}</span>}
+            <MsgTime at={message.at} />
           </span>
-          <p className="nx-msg-text">
-            {displayText(message.text)}
+          {/* Markdown is built as React elements only (no HTML from the reply); links leave through the app. */}
+          <div className="nx-msg-text nx-msg-md">
+            <Markdown source={replyMarkdown(message.text)} onLink={tools.openLink} breaks codeAction={tools.codeCopy} />
             {message.live && <span className="nx-caret" aria-hidden="true" />}
-          </p>
+          </div>
+          {!message.live && shown && (
+            <div className="nx-msg-acts">
+              <CopyButton ipc={tools.ipc} text={shown} label={s('chat.copyReply')} />
+              {retry}
+            </div>
+          )}
         </li>
       );
+    }
     case 'tool':
       return (
         <li className="nx-tool" data-state={message.live ? 'running' : message.failed ? 'failed' : 'done'}>
@@ -67,6 +128,7 @@ const Row = memo(function Row({ message }: { message: Message }) {
             <span className="nx-error-title">{message.text}</span>
             {message.detail && <span className="nx-error-detail">{message.detail}</span>}
           </span>
+          {retry}
         </li>
       );
     default:
@@ -74,16 +136,37 @@ const Row = memo(function Row({ message }: { message: Message }) {
   }
 });
 
-/** The conversation, oldest first. Follows new text unless the user has scrolled up to read. */
-export function MessageList({ messages, children }: { messages: Message[]; children?: React.ReactNode }) {
+/**
+ * The conversation, oldest first. Follows new text unless the user has scrolled up to read (then
+ * "Jump to latest" shows). `retryId`: the row that gets "Retry" (the last reply or error of the
+ * chat); `onRetry` sends the last message again.
+ */
+export function MessageList({ messages, children, retryId, onRetry, retryBusy }: { messages: Message[]; children?: React.ReactNode; retryId?: string | null; onRetry?: () => void; retryBusy?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // True while the user has scrolled up: new text no longer pulls the view down, and "Jump to latest" shows.
+  const [away, setAway] = useState(false);
+  const deps = useContext(SessionDepsContext);
+  const ipc = deps.ipc ?? sharedIpc();
+  const tools = useRef<RowTools | null>(null);
+  if (!tools.current || tools.current.ipc !== ipc) {
+    tools.current = {
+      ipc,
+      // Only https links reach here (windows/markdown.tsx); they open in the user's browser.
+      openLink: (url) => void ipc.invoke('open-external-link', url),
+      codeCopy: (code) => <CopyButton ipc={ipc} text={code} label={s('chat.copyCode')} className="nx-msg-act nx-md-code-copy" />,
+    };
+  }
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  const retry = useCallback(() => retryRef.current?.(), []);
 
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const onScroll = () => {
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      setAway(!pinned.current);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
@@ -94,14 +177,27 @@ export function MessageList({ messages, children }: { messages: Message[]; child
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  const jump = () => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    pinned.current = true;
+    setAway(false);
+  };
+
   return (
     <div ref={scroller} className="nx-scroll" tabIndex={0} aria-label={t('chat.label')}>
       <ol className="nx-log" role="log" aria-live="polite" aria-relevant="additions text">
         {messages.map((m) => (
-          <Row key={m.id} message={m} />
+          <Row key={m.id} message={m} tools={tools.current!} onRetry={onRetry && m.id === retryId ? retry : undefined} retryBusy={m.id === retryId ? retryBusy : undefined} />
         ))}
       </ol>
       {children}
+      {away && messages.length > 0 && (
+        <button type="button" className="nx-jump" onClick={jump}>
+          {s('chat.jump')}
+        </button>
+      )}
     </div>
   );
 }

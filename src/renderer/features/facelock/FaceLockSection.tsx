@@ -5,16 +5,26 @@ import { t } from '../../i18n';
 import { Group, Loading, SaveStatus, Section, useSaveState } from '../settings/ui';
 import { cleanPin, newPinProblem, replyMessage } from './logic';
 import { useFaceLock } from './useFaceLock';
+import { CAMERA_KEYS } from '../../services/camera';
+import { faceMeshAvailable } from '../../services/face/mesh';
+import type { FaceEngine } from '../../services/face/engine';
+import type { EnrolScan } from './scan';
+import { CameraSelect } from './CameraSelect';
+import { EnrolDialog } from './EnrolDialog';
+import { ft } from './faceStrings';
 
 type Mode = 'idle' | 'change' | 'off';
 
 /**
  * Settings → Face Lock: what state it is in, lock now, change the PIN, turn it off. Changing or
  * turning off asks for the current PIN first (main hands out a short-lived ticket for that).
- * Setting it up needs a face scan, which this interface does not do yet.
+ * Set-up and "Re-scan face" need this interface to read a face (services/face/mesh.ts): when it
+ * can, they open the scan window; when it cannot, the page says so and offers no scan button.
  */
-export function FaceLockSection({ ipc }: { ipc: IpcClient }) {
+export function FaceLockSection({ ipc, engine, scan }: { ipc: IpcClient; /** Tests only. */ engine?: () => FaceEngine; scan?: () => EnrolScan }) {
   const lock = useFaceLock(ipc);
+  const canScan = faceMeshAvailable();
+  const [enrol, setEnrol] = useState<'new' | 'rescan' | null>(null);
   const [mode, setMode] = useState<Mode>('idle');
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -120,14 +130,24 @@ export function FaceLockSection({ ipc }: { ipc: IpcClient }) {
           <p className="nx-set-hint">{t('facelock.unsupported')}</p>
         </Group>
       ) : !status.enabled ? (
-        <Group hint={t('facelock.setupClassic')}>
+        <Group hint={canScan ? ft('facelock.setupHint') : t('facelock.setupClassic')}>
           <p className="nx-set-current">
             <span className="nx-micro">{t('facelock.state')}</span> {t('facelock.off')}
           </p>
+          {canScan && (
+            <>
+              <CameraSelect storageKey={CAMERA_KEYS.faceLock} label={ft('facelock.camera')} />
+              <div className="nx-row-buttons">
+                <button type="button" className="nx-btn nx-btn-primary" onClick={() => { save.reset(); setEnrol('new'); }}>
+                  {ft('facelock.setUp')}
+                </button>
+              </div>
+            </>
+          )}
         </Group>
       ) : (
         <>
-          <Group hint={t('facelock.pinOnlyHere')}>
+          <Group hint={canScan ? ft('facelock.onHint') : t('facelock.pinOnlyHere')}>
             <p className="nx-set-current">
               <span className="nx-micro">{t('facelock.state')}</span> {t('facelock.on', { n: status.templateCount })}
             </p>
@@ -138,10 +158,16 @@ export function FaceLockSection({ ipc }: { ipc: IpcClient }) {
               <button type="button" className="nx-btn" aria-expanded={mode === 'change'} onClick={() => open(mode === 'change' ? 'idle' : 'change')}>
                 {t('facelock.changePin')}
               </button>
+              {canScan && (
+                <button type="button" className="nx-btn" onClick={() => { open('idle'); setEnrol('rescan'); }}>
+                  {ft('facelock.rescan')}
+                </button>
+              )}
               <button type="button" className="nx-btn nx-btn-danger" aria-expanded={mode === 'off'} onClick={() => open(mode === 'off' ? 'idle' : 'off')}>
                 {t('facelock.turnOff')}
               </button>
             </div>
+            {canScan && <CameraSelect storageKey={CAMERA_KEYS.faceLock} label={ft('facelock.camera')} />}
           </Group>
           {mode === 'change' && (
             <form className="nx-set-group nx-pin-form" onSubmit={changePin}>
@@ -177,6 +203,7 @@ export function FaceLockSection({ ipc }: { ipc: IpcClient }) {
         </>
       )}
       <SaveStatus state={save.state} />
+      {enrol && <EnrolDialog ipc={ipc} pinLength={len} rescan={enrol === 'rescan'} onStatus={lock.apply} onClose={() => setEnrol(null)} engine={engine} scan={scan} />}
     </Section>
   );
 }

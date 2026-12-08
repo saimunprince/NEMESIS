@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
-import { CHARACTER, currentCharacter } from '../../services/persona';
+import { CHARACTER, CHARACTER_EVENT, currentCharacter, currentPersona } from '../../services/persona';
 import { providerName } from '../../hooks/useDashboard';
 import { awarenessConsented, awarenessEnabled, saveAwarenessEnabled, useAwarenessView, type AwarenessView } from '../../services/awareness';
 import { AwarenessBrain, REST_MS } from './brain';
 import { ThoughtsPage } from './ThoughtsPage';
+import { CameraControl } from './CameraControl';
 import { at } from './strings';
 import '../../styles/awareness.css';
 
@@ -33,6 +34,8 @@ export function stateLine(view: AwarenessView, name: string, now = Date.now()): 
       return at('aware.stateThinking');
     case 'looking':
       return at('aware.stateLooking');
+    case 'camera':
+      return at('aware.stateCamera');
     case 'capped':
       return at('aware.stateCapped');
     case 'needs':
@@ -85,8 +88,8 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
       busy: () => live.current.busy,
       cue: (text) => live.current.cue(text),
       persona: async () => {
-        const c = await currentCharacter(ipc);
-        return { id: c.id, name: c.name || CHARACTER.name, prompt: c.prompt };
+        const { character: c, awareness } = await currentPersona(ipc);
+        return { id: c.id, name: c.name || CHARACTER.name, prompt: c.prompt, awareness };
       },
     });
   }
@@ -103,6 +106,12 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
 
   const readName = () => void currentCharacter(ipc).then((c) => setName(c.name || CHARACTER.name), () => setName(CHARACTER.name));
   useEffect(readName, [ipc]);
+  // A new character chosen on the Character page: its name shows here at once.
+  useEffect(() => {
+    window.addEventListener(CHARACTER_EVENT, readName);
+    return () => window.removeEventListener(CHARACTER_EVENT, readName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ipc]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -227,6 +236,8 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
                   <span className="nx-switch-track" aria-hidden="true" />
                 </span>
               </label>
+              {/* May a thought look through the webcam: off until agreed to here. */}
+              <CameraControl place={sentTo ? placeName(sentTo) : ''} />
               <button
                 type="button"
                 className="nx-aware-row"
@@ -263,11 +274,11 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
 export function AwarenessFlag() {
   const view = useAwarenessView();
   if (!view.enabled || !view.running) return null;
-  const looking = view.phase === 'looking';
+  const looking = view.phase === 'looking' || view.phase === 'camera';
   return (
     <span className="nx-flag nx-aware-flag" role="status" data-on="true" data-tone={looking ? 'live' : 'warn'} title={at('aware.flagHint')}>
       <span className="nx-flag-dot" aria-hidden="true" />
-      {at(looking ? 'aware.flagLooking' : 'aware.flag')}
+      {at(view.phase === 'camera' ? 'aware.flagCamera' : looking ? 'aware.flagLooking' : 'aware.flag')}
     </span>
   );
 }

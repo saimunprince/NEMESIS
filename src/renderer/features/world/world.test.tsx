@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
@@ -74,6 +74,9 @@ describe('headlines and profile', () => {
 });
 
 describe('the Your world page', () => {
+  // The day's count of brief runs is kept in localStorage (picks.ts): each test starts a new day.
+  beforeEach(() => localStorage.clear());
+
   const FEED = { ok: true, items: [{ id: 'h1', title: 'Storm reaches the coast', url: 'https://news.example/storm', source: 'Example News', publishedAt: Date.now() - 3600_000 }], fetchedAt: Date.now(), stale: false, refreshing: false, attribution: 'GDELT Project' };
 
   it('lists headlines that open in the browser, and shows the onboarding hint when memory is empty', async () => {

@@ -10,6 +10,8 @@ import { NotifySection } from './NotifySection';
 import { StartupSection } from './StartupSection';
 import { InterfaceSection } from './InterfaceSection';
 import { AccountSection } from './AccountSection';
+import { BillingSection } from './BillingSection';
+import { bt } from '../billing/strings';
 import { FaceLockSection } from '../facelock/FaceLockSection';
 import { AboutSection } from './AboutSection';
 import { GestureSection } from './GestureSection';
@@ -17,7 +19,7 @@ import { PhoneSection } from './PhoneSection';
 import { ProfileSection } from './ProfileSection';
 import { t } from '../../i18n';
 
-export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'billing' | 'phone' | 'about';
 
 export const SECTIONS: readonly { id: SectionId; label: () => string; note: () => string }[] = [
   { id: 'keys', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
@@ -31,6 +33,7 @@ export const SECTIONS: readonly { id: SectionId; label: () => string; note: () =
   { id: 'gesture', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
   { id: 'profile', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
   { id: 'account', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
+  { id: 'billing', label: () => bt('bill.setTitle'), note: () => bt('bill.navNote') },
   { id: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
   { id: 'about', label: () => t('settings.nav.about'), note: () => t('settings.nav.aboutNote') },
 ];
@@ -157,6 +160,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
           {current === 'gesture' && <GestureSection ipc={ipc} />}
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
+          {current === 'billing' && <BillingSection ipc={ipc} onAccount={() => setCurrent('account')} />}
           {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => setCurrent('account')} />}
           {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} onTour={onTour} />}
         </div>

@@ -65,7 +65,8 @@
   padding: 16px;
   border: 1px solid var(--nx-line);
   border-radius: var(--nx-radius);
-  background: rgba(5, 14, 19, 0.97);
+  /* Fully opaque: the panel opens over pages full of text. */
+  background: rgb(5, 14, 19);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--nx-accent) 8%, transparent);
   font: 13px/1.5 var(--nx-font);
   color: var(--nx-text);

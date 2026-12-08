@@ -19,6 +19,12 @@ import { DesktopMenu } from '../features/presence/DesktopMenu';
 import { ProfileMenu } from '../features/profile/ProfileMenu';
 import { Explore } from '../features/explore/Explore';
 import { ThemeMenu } from '../features/theme/ThemeMenu';
+import { fillComposer } from '../features/world/ask';
+import { watchWakeName } from '../features/settings/wakeName';
+import { OPEN_PAGE_EVENT } from '../features/character/CharacterRow';
+import { FeedbackButton } from '../features/feedback/FeedbackButton';
+import { BillingButton } from '../features/billing/BillingButton';
+import { BillingPanel } from '../features/billing/BillingPanel';
 import { AwarenessFlag, AwarenessMenu } from '../features/awareness/AwarenessMenu';
 import { useAwarenessView } from '../services/awareness';
 import { ExploreButton } from '../features/explore/ExploreButton';
@@ -197,6 +203,11 @@ export function App() {
     setPage(next);
   };
   const closePage = () => setPage(null);
+  const askJarvis = (text: string) => {
+    setPage(null);
+    // The chat box is on the home screen: fill it once the page has closed. Nothing is sent.
+    setTimeout(() => fillComposer(text), 0);
+  };
   const talkToJarvis = () => {
     setPage(null);
     setTimeout(() => document.getElementById('nx-input')?.focus(), 0);
@@ -246,6 +257,8 @@ export function App() {
   const [launcher, setLauncher] = useState(false);
   const [tour, setTour] = useState(false);
   const [explore, setExplore] = useState(false);
+  // Opened from the profile panel; lives here because that panel closes on a click outside it.
+  const [billingOpen, setBillingOpen] = useState(false);
   // Awareness: while it looks at the screen the privacy strip shows the screen flag.
   const aware = useAwarenessView();
   // Gesture control holds the camera while it is on: the privacy strip says so.
@@ -264,6 +277,18 @@ export function App() {
   const clap = useDoubleClap(!isLocked && jarvis.state.voice === 'off', () => {
     if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice();
   });
+  // The wake word also answers to the chosen character's name.
+  useEffect(() => watchWakeName(ipc), [ipc]);
+
+  // Settings > Voice has a "Change" button for the character: it asks for the page through this event.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      if ((e as CustomEvent).detail === 'character') openPage('character');
+    };
+    window.addEventListener(OPEN_PAGE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PAGE_EVENT, onOpen);
+  });
+
   const startTour = () => {
     runCommand({ screen: 'home' });
     setSettingsOpen(false);
@@ -342,6 +367,7 @@ export function App() {
         status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /></>}
         extra={
           <>
+          <FeedbackButton ipc={ipc} />
           <ExploreButton onOpen={startExplore} open={explore} />
           <DesktopMenu ipc={ipc} />
           {/* Stays mounted for the app's lifetime: it runs the awareness loop. */}
@@ -362,6 +388,7 @@ export function App() {
             onClassic={toClassic}
             switching={ui.switching}
             switchError={ui.error}
+            billing={<BillingButton ipc={ipc} onOpen={() => setBillingOpen(true)} />}
           />
           </>
         }
@@ -449,8 +476,9 @@ export function App() {
         onSpeakReplies={jarvis.setSpeakReplies}
       />
       {tour && <Tour onClose={() => setTour(false)} />}
+      {billingOpen && <BillingPanel ipc={ipc} onClose={() => setBillingOpen(false)} onAccount={() => { setBillingOpen(false); openSettings('account'); }} />}
       {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
-      {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} />}
+      {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
       {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
       {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
       {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}

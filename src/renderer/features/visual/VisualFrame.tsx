@@ -10,8 +10,9 @@ export const REDRAW_MS = 600;
  * `sandbox="allow-scripts"` only (no same-origin, forms, pop-ups or top navigation), the page in
  * `srcdoc`, and the page's own strict policy (services/visual/html.ts) so it cannot load or send
  * anything. The main process also refuses navigation inside it (frame-guard.js).
+ * `style` is the Visual Hub's zoom: it sizes and moves the frame from outside, never the page.
  */
-export function VisualFrame({ raw, live, title }: { raw: string; live: boolean; title: string }) {
+export function VisualFrame({ raw, live, title, style }: { raw: string; live: boolean; title: string; style?: React.CSSProperties }) {
   const [doc, setDoc] = useState(() => guardHtml(extractHtml(raw)));
   const latest = useRef(raw);
   latest.current = raw;
@@ -39,5 +40,5 @@ export function VisualFrame({ raw, live, title }: { raw: string; live: boolean; 
   );
 
   if (!doc) return null;
-  return <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" />;
+  return <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" style={style} />;
 }

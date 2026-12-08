@@ -67,6 +67,7 @@ export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; o
                 <span className="nx-thought-meta">
                   {x.outcome && <span className="nx-thought-tag">{at(OUTCOME[x.outcome])}</span>}
                   {x.looked && <span className="nx-thought-tag" data-tone="warn">{at('aware.looked')}</span>}
+                  {x.camera && <span className="nx-thought-tag" data-tone="warn">{at('aware.lookedCamera')}</span>}
                   <time dateTime={new Date(x.t).toISOString()}>{when(x.t)}</time>
                 </span>
               </header>

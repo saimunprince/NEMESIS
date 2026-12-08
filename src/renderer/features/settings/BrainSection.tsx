@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import { brainHealthLine, brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices } from './logic';
+import type { KeyName } from '../../types/ipc';
+import { brainHealthLine, brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices, tx } from './logic';
+import { BrainModel } from './BrainModel';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { useBrainHealth } from './useBrainHealth';
@@ -21,6 +23,9 @@ const THINKING: readonly Choice<'low' | 'medium' | 'high'>[] = [
   { value: 'high', get label() { return t('think.high'); }, get hint() { return t('think.highHint'); } },
 ];
 
+// Brains with a line that says what they are and what they run on.
+const ABOUT = ['anthropic', 'openrouter', 'gemini', 'ollama'];
+
 export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const config = voice.config;
   const [main, setMain] = useState('');
@@ -30,6 +35,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const [ladder, setLadder] = useState<string[]>([]);
   const [spare, setSpare] = useState('');
   const [check, setCheck] = useState<Check>({ kind: 'idle' });
+  // Models picked on this screen for key-based brains, by brain (saved with the rest).
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const save = useSaveState();
   const think = useSaveState();
@@ -44,6 +51,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
     setModel(saved);
     setModels((list) => (saved && !list.includes(saved) ? [saved, ...list] : list));
     setLadder(cleanLadder(config.fallback ?? [], config.provider || ''));
+    setPicked({});
   }, [config, dirty]);
 
   if (!config) {
@@ -91,7 +99,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   };
 
   const onSave = async () => {
-    const built = brainPatch({ main, url, model, ladder });
+    const built = brainPatch({ main, url, model, ladder, picked });
     if ('error' in built) {
       save.failed(built.error);
       return;
@@ -126,6 +134,23 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             </option>
           ))}
         </select>
+        {ABOUT.includes(main) && (
+          <p className="nx-set-hint" data-brain-about={main}>
+            {tx(`brain.about.${main}`)}
+          </p>
+        )}
+        {main && main !== 'ollama' && (
+          <BrainModel
+            ipc={ipc}
+            provider={main}
+            hasKey={config.keys?.[main as KeyName]?.set === true}
+            value={picked[main] ?? config.models?.[main] ?? ''}
+            onChange={(next) => {
+              setPicked((all) => ({ ...all, [main]: next }));
+              edit();
+            }}
+          />
+        )}
         {main && (
           <p className="nx-set-hint" data-brain-health={main}>
             {brainHealthLine(health, main)}

@@ -1,0 +1,410 @@
+/* Visual Hub tools on a drawn page (features/visual/HubTools), the gesture guide and live hand
+   (GestureGuide, HandPanel), and the Ask buttons on the Your world page. */
+
+/* ── the tool row ───────────────────────────────────────────────────────── */
+
+.nx-vt-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--nx-line);
+  background: rgba(var(--nx-panel-rgb), 0.72);
+  font-family: var(--nx-font);
+}
+
+.nx-vt-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nx-vt-percent {
+  min-width: 50px;
+  padding: 3px 6px;
+  border: 1px solid var(--nx-line);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.nx-vt-percent:disabled {
+  cursor: default;
+  color: var(--nx-dim);
+}
+
+.nx-vt-percent:not(:disabled):hover,
+.nx-vt-bar .nx-btn[aria-pressed='true'],
+.nx-visual-actions .nx-btn[aria-pressed='true'] {
+  border-color: rgba(var(--nx-accent-rgb), 0.55);
+  color: var(--nx-accent);
+}
+
+.nx-vt-percent:focus-visible,
+.nx-vt-section:focus-visible,
+.nx-vt-grab:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 1px;
+}
+
+/* The list of the page's sections under "Explain". */
+.nx-vt-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 6;
+  width: min(340px, 78vw);
+  max-height: min(320px, 46vh);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: rgb(var(--nx-panel-rgb));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.nx-vt-menu p {
+  margin: 0 0 6px;
+}
+
+.nx-vt-menu ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-vt-section {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nx-vt-section[data-level='3'] {
+  padding-left: 20px;
+}
+
+.nx-vt-section[data-level='4'] {
+  padding-left: 32px;
+}
+
+.nx-vt-section:hover {
+  border-color: var(--nx-line);
+  background: rgba(var(--nx-accent-rgb), 0.08);
+}
+
+/* What a save or an Explain came to. */
+.nx-vt-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--nx-line);
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-vt-note[data-kind='ok'] {
+  color: var(--nx-good);
+}
+
+.nx-vt-note[data-kind='error'] {
+  color: var(--nx-bad);
+}
+
+.nx-vt-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  user-select: text;
+}
+
+.nx-vt-note .nx-icon-btn {
+  margin-left: auto;
+}
+
+/* ── the page's box: the frame is sized and moved inside it ─────────────── */
+
+.nx-vt-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.nx-vt-view > .nx-visual-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  flex: none;
+}
+
+/* Over the page while it is being moved: drags go to the hub, not to the page. */
+.nx-vt-grab {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: inset 0 0 0 1px rgba(var(--nx-accent-rgb), 0.45);
+}
+
+.nx-vt-grab:active {
+  cursor: grabbing;
+}
+
+.nx-visual-stage[hidden] {
+  display: none;
+}
+
+/* ── gesture guide ──────────────────────────────────────────────────────── */
+
+.nx-gg-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: rgba(var(--nx-panel-rgb), 0.6);
+}
+
+.nx-gg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: var(--nx-font);
+}
+
+.nx-gg-title {
+  margin: 0;
+}
+
+.nx-gg-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-gg-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+}
+
+.nx-gg-hand {
+  flex: none;
+  color: var(--nx-accent);
+}
+
+.nx-gg-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.nx-gg-text span {
+  color: var(--nx-dim);
+}
+
+.nx-gg-wheel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-gg-wheel ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-gg-pill {
+  cursor: default;
+}
+
+.nx-gg-foot {
+  margin: 0;
+}
+
+/* ── the live hand (only while gesture control is on) ───────────────────── */
+
+.nx-hand {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) 1fr;
+  gap: 8px 14px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.3);
+  border-radius: 10px;
+}
+
+.nx-hand-view {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  background: rgba(var(--nx-accent-rgb), 0.04);
+}
+
+.nx-hand-view svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.nx-hand-box {
+  fill: none;
+  stroke: rgba(var(--nx-accent-rgb), 0.45);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+
+.nx-hand-bone {
+  stroke: var(--nx-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.nx-hand-joint {
+  fill: var(--nx-accent);
+}
+
+.nx-hand-joint[data-tip='true'] {
+  fill: #fff;
+}
+
+.nx-hand[data-mode='press'] .nx-hand-bone,
+.nx-hand[data-mode='right'] .nx-hand-bone {
+  stroke: var(--nx-warn);
+}
+
+.nx-hand-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-hand-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.nx-hand-facts div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-hand-facts dt {
+  min-width: 70px;
+  color: var(--nx-dim);
+}
+
+.nx-hand-facts dd {
+  flex: 1;
+  margin: 0;
+}
+
+.nx-hand-meter {
+  display: block;
+  height: 6px;
+  max-width: 160px;
+  border-radius: 3px;
+  background: rgba(var(--nx-accent-rgb), 0.14);
+  overflow: hidden;
+}
+
+.nx-hand-meter i {
+  display: block;
+  height: 100%;
+  background: var(--nx-accent);
+}
+
+.nx-hand-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 620px) {
+  .nx-hand {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Your world: Ask buttons and the daily-picks line ───────────────────── */
+
+.nx-world-hl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nx-world-hl-row .nx-world-headline {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-world-ask {
+  flex: none;
+}
+
+.nx-world-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nx-world-item-head h4 {
+  margin: 0;
+}
+
+.nx-world-daily {
+  margin: 0;
+}
+
+.nx-world-daily[data-on='true'] {
+  color: var(--nx-good);
+}

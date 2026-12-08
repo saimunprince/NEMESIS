@@ -238,6 +238,41 @@ export function saveAwarenessEnabled(on: boolean): void {
   }
 }
 
+// ── the camera ──────────────────────────────────────────────────────────────
+
+/** The classic interface's key for "Camera" (there it counts as on until switched off). */
+const CAMERA_KEY = 'jarvis_awareness_camera';
+/** This interface's own yes: the camera text was read and agreed to here. */
+const CAMERA_CONSENT_KEY = 'jarvis-next:awareness-camera-consent';
+export const CAMERA_EVENT = 'jarvis-next:awareness-camera';
+
+/**
+ * May Awareness look through the webcam? Off unless the saved setting says on AND the user said
+ * yes to the camera text in this interface. So it is off by default here, even on a PC where the
+ * classic interface has it on.
+ */
+export function awarenessCamera(): boolean {
+  try {
+    return storage()?.getItem(CAMERA_KEY) === 'true' && storage()?.getItem(CAMERA_CONSENT_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAwarenessCamera(on: boolean): void {
+  try {
+    storage()?.setItem(CAMERA_KEY, on ? 'true' : 'false');
+    if (on) storage()?.setItem(CAMERA_CONSENT_KEY, 'true');
+  } catch {
+    // Private mode: the choice lasts for this page only.
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(CAMERA_EVENT, { detail: { on } }));
+  } catch {
+    /* no window */
+  }
+}
+
 // ── thoughts ────────────────────────────────────────────────────────────────
 
 export type ThoughtKind = 'said' | 'held' | 'quiet' | 'kept' | 'sleep';
@@ -253,6 +288,8 @@ export interface Thought {
   mood?: string;
   /** A picture of the screen went with this thought. */
   looked?: boolean;
+  /** A picture through the webcam went with this thought. */
+  camera?: boolean;
   files?: MemoryWrite[];
   learned?: string[];
   outcome?: 'answered' | 'ignored' | 'dismissed';
@@ -294,6 +331,7 @@ function clean(raw: Record<string, unknown>, kind: ThoughtKind): Thought {
     ...(say ? { say } : null),
     ...(mood ? { mood } : null),
     ...(raw.looked === true ? { looked: true } : null),
+    ...(raw.camera === true ? { camera: true } : null),
     ...(files.length ? { files } : null),
     ...(learned.length ? { learned } : null),
     ...(outcome ? { outcome } : null),
@@ -345,6 +383,8 @@ export type AwarenessPhase =
   | 'thinking'
   /** A picture of the screen is being taken or sent. */
   | 'looking'
+  /** A picture through the webcam is being taken or sent. */
+  | 'camera'
   /** The brain refused: `code` says what is missing. */
   | 'needs'
   /** A thought failed for another reason: trying again at `until`. */

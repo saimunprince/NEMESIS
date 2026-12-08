@@ -1,12 +1,14 @@
-import { useId, useState, useSyncExternalStore } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { VisualHub as Hub, VisualItem } from '../../services/visual/hub';
 import { MAX_BRIEF_CHARS } from '../../services/visual/designer';
-import { VisualFrame } from './VisualFrame';
 import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
-import { useGesture } from './gesture';
+import { cameraInUse, useGesture } from './gesture';
 import { GestureProblem, GestureSwitch } from './GestureSwitch';
+import { GestureGuide } from './GestureGuide';
+import { HandPanel } from './HandPanel';
+import { HubPage } from './HubTools';
 
 export function useVisualHub(hub: Hub) {
   return useSyncExternalStore(hub.subscribe, hub.getState, hub.getState);
@@ -24,12 +26,16 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10_24
 
 /**
  * The Visual Hub, in the middle of the app where the core usually is: the page on screen (drawn as
- * it is written), a box to ask for one, and this session's last few visuals.
+ * it is written) with its tools, a box to ask for one, and this session's last few visuals.
+ * `onExplain` hands Jarvis a cue about one section of the page (true = the brain took it).
  */
-export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () => void; ipc?: IpcClient }) {
+export function VisualHubView({ hub, onClose, ipc, onExplain }: { hub: Hub; onClose?: () => void; ipc?: IpcClient; onExplain?: (cue: string) => Promise<boolean> }) {
   const state = useVisualHub(hub);
+  const client = ipc ?? sharedIpc();
   // Hand-gesture control is switched from this header, as in the classic interface.
-  const gesture = useGesture(ipc ?? sharedIpc());
+  const gesture = useGesture(client);
+  const [guide, setGuide] = useState(false);
+  const root = useRef<HTMLElement>(null);
   const shown = state.items.find((i) => i.id === state.shownId) ?? null;
   const [prompt, setPrompt] = useState('');
   const [change, setChange] = useState(false);
@@ -51,7 +57,7 @@ export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () =>
   };
 
   return (
-    <section className="nx-visual" aria-labelledby={`${ids}-title`} data-testid="visual-hub">
+    <section className="nx-visual" aria-labelledby={`${ids}-title`} data-testid="visual-hub" ref={root}>
       <header className="nx-visual-head">
         <h2 id={`${ids}-title`} className="nx-visual-title">
           <Icon name="visual" size={16} />
@@ -60,6 +66,9 @@ export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () =>
         </h2>
         <div className="nx-visual-actions">
           <GestureSwitch gesture={gesture} />
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" aria-pressed={guide} aria-controls={`${ids}-guide`} onClick={() => setGuide(!guide)}>
+            {t('gguide.button' as MessageKey)}
+          </button>
           {shown && (
             <span className="nx-badge" data-tone={STATUS[shown.status].tone} role="status" aria-live="polite">
               {t(STATUS[shown.status].label)}
@@ -80,7 +89,16 @@ export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () =>
       </header>
       <GestureProblem gesture={gesture} />
 
-      <div className="nx-visual-stage">
+      {/* The guide takes the page's place while it is open; the page stays loaded underneath. */}
+      {guide && (
+        <div className="nx-gg-panel" id={`${ids}-guide`}>
+          <GestureGuide>
+            <HandPanel ipc={client} on={cameraInUse(gesture.state)} starting={gesture.state?.phase === 'starting'} delegate={gesture.state?.delegate ?? ''} />
+          </GestureGuide>
+        </div>
+      )}
+
+      <div className="nx-visual-stage" hidden={guide}>
         {!shown && (
           <div className="nx-visual-empty">
             <Icon name="visual" size={30} />
@@ -107,7 +125,7 @@ export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () =>
             <span className="nx-spinner" aria-hidden="true" /> {shown.status === 'starting' ? t('visual.asking') : t('visual.drawingNow')}
           </p>
         )}
-        {shown && shown.raw && <VisualFrame key={shown.id} raw={shown.raw} live={live} title={shown.title} />}
+        {shown && shown.raw && <HubPage key={shown.id} item={shown} live={live} ipc={client} onExplain={onExplain} keysFrom={root} />}
       </div>
 
       <form className="nx-visual-ask" onSubmit={(e) => void submit(e)}>

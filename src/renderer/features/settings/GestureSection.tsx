@@ -3,6 +3,7 @@ import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { GestureState } from '../../types/ipc';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
+import { GestureGuide } from '../visual/GestureGuide';
 
 export const isGestureState = (v: unknown): v is GestureState =>
   Boolean(v && typeof v === 'object' && typeof (v as GestureState).phase === 'string' && typeof (v as GestureState).prefs === 'object' && (v as GestureState).prefs !== null);
@@ -88,6 +89,8 @@ export function GestureSection({ ipc }: { ipc: IpcClient }) {
             <Toggle label={t('gesture.natural')} checked={state.prefs.naturalScroll} onChange={(v) => void prefs({ naturalScroll: v })} disabled={act.busy} hint={t('gesture.naturalHint')} />
             <SaveStatus state={act.state} />
           </Group>
+          {/* How to use it: the six hand shapes and the command wheel. */}
+          <GestureGuide />
         </>
       )}
     </Section>

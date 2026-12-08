@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { ConfigPatch, PttFullState } from '../../types/ipc';
-import { errorText, savedNote } from './logic';
+import { errorText, PTT_CHOICES, pttChoiceId, pttProblem, savedNote, tx, type PttChoice } from './logic';
+import { watchWakeName } from './wakeName';
+import { CharacterRow } from '../character/CharacterRow';
+import '../../styles/settings-extra.css';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { AudioGroup } from './AudioGroup';
@@ -29,6 +32,37 @@ const LISTEN: readonly Choice<'conversation' | 'ptt'>[] = [
   { value: 'ptt', get label() { return t('voice.opt.ptt'); }, get hint() { return t('voice.opt.pttHint'); } },
 ];
 
+/** What ptt:get-state also reports, beyond the typed fields. */
+type PttMore = PttFullState & { shortcut?: { label?: string; code?: string; mods?: string[] }; defaultBlockedBy?: unknown; status?: { state?: string; error?: string | null } };
+
+/** The four push-to-talk shortcuts as radio buttons; the chosen one is saved at once. */
+function ShortcutChoice({ state, busy, onPick }: { state: PttMore; busy: boolean; onPick: (choice: PttChoice) => void }) {
+  const current = pttChoiceId(state.shortcut);
+  // On a keyboard where the key below Esc types a letter, that key is not offered (as in classic).
+  const choices = PTT_CHOICES.filter((c) => !(c.id === 'below-esc' && state.defaultBlockedBy));
+  const problem = state.mode === 'ptt' ? pttProblem(state.status) : '';
+  return (
+    <fieldset className="nx-ptt" disabled={busy}>
+      <legend className="nx-set-label">{tx('ptt.pick')}</legend>
+      <div className="nx-ptt-list">
+        {choices.map((c) => (
+          <label key={c.id} className="nx-ptt-item" data-on={c.id === current ? 'true' : undefined}>
+            <input type="radio" name="nx-ptt-shortcut" value={c.id} checked={c.id === current} onChange={() => onPick(c)} />
+            <span className="nx-ptt-name">{c.name}</span>
+            <span className="nx-ptt-hint">{c.hint}</span>
+          </label>
+        ))}
+      </div>
+      {problem && (
+        <p className="nx-set-hint" data-kind="error" role="alert">
+          {problem}
+        </p>
+      )}
+      <p className="nx-set-hint">{tx('ptt.note')}</p>
+    </fieldset>
+  );
+}
+
 /** Speech path, offline listening model, character voice, how Jarvis listens, spoken replies. */
 export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpeakReplies, onListenMode }: Props) {
   const save = useSaveState();
@@ -45,7 +79,11 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
   useEffect(() => {
     void loadPtt();
-  }, [loadPtt]);
+    // The main process reports every change (a shortcut another app holds, the helper starting).
+    return (ipc.on as unknown as (channel: string, cb: (state: PttFullState) => void) => () => void)('ptt:state', (state) => {
+      if (state && (state.mode === 'conversation' || state.mode === 'ptt')) setPtt(state);
+    });
+  }, [loadPtt, ipc]);
 
   const config = voice.config;
 
@@ -62,6 +100,10 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       alive = false;
     };
   }, [ipc]);
+
+  // The character's own name also wakes Jarvis: hand it to the listener, and show which name it is.
+  const [wakeName, setWakeName] = useState<string | null>(null);
+  useEffect(() => watchWakeName(ipc, setWakeName), [ipc]);
 
   const setWakeWord = async (on: boolean) => {
     wakeSave.saving();
@@ -80,9 +122,10 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
     else save.failed(errorText(result));
   };
 
-  const setListen = async (patch: { mode?: 'conversation' | 'ptt'; shortcut?: string }) => {
+  const setListen = async (patch: { mode?: 'conversation' | 'ptt'; shortcut?: string | { code: string; mods: string[] } }) => {
     listen.saving();
-    const result = await ipc.invoke('ptt:set-prefs', patch);
+    // The channel also takes { code, mods } for the shortcut (push-to-talk.js); its type lists the word only.
+    const result = await ipc.invoke('ptt:set-prefs', patch as { mode?: 'conversation' | 'ptt'; shortcut?: string });
     if (result && result.ok !== false && result.state) {
       setPtt(result.state);
       if (patch.mode) onListenMode?.(patch.mode);
@@ -99,6 +142,8 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       {config && (
         <Group title={t('voice.speechAndVoice')}>
           <SpeechControls voice={voice} conversationLive={conversationLive} />
+          <hr className="nx-set-divider" />
+          <CharacterRow ipc={ipc} />
           <hr className="nx-set-divider" />
           <Segmented label={t('voice.characterVoice')} value={config.voice ?? 'live'} choices={VOICES} onChange={(v) => void apply({ voice: v })} disabled={save.busy} />
           <SaveStatus state={save.state} />
@@ -122,6 +167,9 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
                 )}
               </div>
             )}
+            {ptt.supported?.shortcut !== false && (
+              <ShortcutChoice state={ptt} busy={listen.busy} onPick={(choice) => void setListen({ shortcut: { code: choice.code, mods: [...choice.mods] } })} />
+            )}
             <SaveStatus state={listen.state} />
           </>
         )}
@@ -129,6 +177,11 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
       <Group title={t('wake.group')}>
         {wake === undefined ? null : wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
+        {wake !== undefined && wake !== null && wakeName && (
+          <p className="nx-set-hint" data-wake-name={wakeName}>
+            {tx('wake.name', { name: wakeName })}
+          </p>
+        )}
         <SaveStatus state={wakeSave.state} />
         <hr className="nx-set-divider" />
         <Toggle label={t('clap.label')} checked={clap} onChange={(on) => { setClapEnabled(on); setClap(on); }} hint={t('clap.hint')} />

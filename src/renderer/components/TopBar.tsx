@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { language, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
+import { VersionButton } from '../features/whatsnew/WhatsNew';
 
 const clockFmt = new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -39,6 +40,8 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status,
         {logoOk && <img className="nx-brand-mark" src="../logo_withoutbackground.png" alt="" width={26} height={26} onError={() => setLogoOk(false)} />}
         <span className="nx-brand-name">{t('app.brand')}</span>
         <span className="nx-tag">{t('app.preview')}</span>
+        {/* The app's version; pressing it opens "What's new". */}
+        <VersionButton />
       </div>
       {onPage && (
         <nav className="nx-topnav" aria-label={t('nav.label')}>

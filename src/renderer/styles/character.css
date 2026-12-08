@@ -1,0 +1,338 @@
+/* Character page (features/character) and the Character row in Settings → Voice. */
+
+.nx-chr {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.3fr);
+  min-height: 0;
+}
+
+.nx-chr-single {
+  display: block;
+  overflow-y: auto;
+  padding: 18px 26px 32px;
+}
+
+.nx-chr-list,
+.nx-chr-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 26px 32px;
+}
+
+.nx-chr-detail {
+  border-left: 1px solid var(--nx-line);
+}
+
+.nx-chr-active {
+  margin: 0;
+  font-size: 14px;
+}
+
+.nx-chr-active strong {
+  margin-left: 6px;
+  color: var(--nx-accent);
+}
+
+/* Female / Male */
+.nx-chr-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.nx-chr-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--nx-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nx-dim);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nx-chr-tab[data-on='true'] {
+  border-color: var(--nx-accent);
+  background: rgba(var(--nx-accent-rgb), 0.12);
+  color: inherit;
+}
+
+.nx-chr-tab-n {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.nx-chr-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-chr-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--nx-line);
+  border-radius: 13px;
+  background: rgba(var(--nx-panel-rgb), 0.65);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.nx-chr-card:hover {
+  border-color: rgba(var(--nx-accent-rgb), 0.45);
+}
+
+.nx-chr-card[data-on='true'] {
+  border-color: var(--nx-accent);
+  background: rgba(var(--nx-accent-rgb), 0.1);
+  box-shadow: 0 0 0 1px rgba(var(--nx-accent-rgb), 0.25);
+}
+
+.nx-chr-card:focus-visible,
+.nx-chr-tab:focus-visible,
+.nx-chr-pick:focus-visible,
+.nx-chr-prompt:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+.nx-chr-card-new {
+  border-style: dashed;
+  background: transparent;
+}
+
+.nx-chr-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.4);
+  border-radius: 50%;
+  background: rgba(var(--nx-accent-rgb), 0.12);
+  color: var(--nx-accent);
+}
+
+.nx-chr-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nx-chr-card-title {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.nx-chr-card-blurb {
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-chr-card-marks {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+/* the chosen one */
+.nx-chr-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nx-chr-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.nx-chr-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nx-dim);
+}
+
+.nx-chr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.nx-chr-short {
+  max-width: 300px;
+}
+
+.nx-chr-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.nx-chr-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nx-chr-pick {
+  padding: 5px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.nx-chr-pick:hover {
+  border-color: rgba(var(--nx-accent-rgb), 0.5);
+}
+
+.nx-chr-pick[data-on='true'] {
+  border-color: var(--nx-accent);
+  background: rgba(var(--nx-accent-rgb), 0.14);
+}
+
+.nx-chr-count {
+  font-size: 11px;
+  color: var(--nx-dim);
+}
+
+.nx-chr-prompt {
+  max-height: 260px;
+  margin: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--nx-line);
+  border-radius: 11px;
+  background: rgba(var(--nx-panel-rgb), 0.5);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nx-chr-aware summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--nx-dim);
+}
+
+.nx-chr-aware[open] summary {
+  margin-bottom: 8px;
+}
+
+.nx-chr-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--nx-warn);
+}
+
+/* the form for an own character */
+.nx-chr-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1080px;
+}
+
+.nx-chr-back {
+  align-self: flex-start;
+}
+
+.nx-chr-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+  gap: 22px;
+}
+
+.nx-chr-form-main,
+.nx-chr-form-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.nx-chr-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.nx-chr-tips dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nx-accent);
+}
+
+.nx-chr-tips dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--nx-dim);
+}
+
+/* Settings → Voice */
+.nx-chr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.nx-chr-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nx-chr-row-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .nx-chr,
+  .nx-chr-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nx-chr {
+    overflow-y: auto;
+  }
+
+  .nx-chr-list,
+  .nx-chr-detail {
+    overflow: visible;
+  }
+
+  .nx-chr-detail {
+    border-top: 1px solid var(--nx-line);
+    border-left: 0;
+  }
+}

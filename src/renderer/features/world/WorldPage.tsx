@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { WorldFeed, WorldFeedItem, WorldSource } from '../../types/ipc';
 import { PageShell } from '../../components/PageShell';
@@ -8,6 +8,13 @@ import { BRIEF_SYSTEM, briefPrompt, briefStep, loadBrief, saveBrief, sourceLabel
 import { brainErrorText } from '../../services/brainErrors';
 import { WeatherCard } from './WeatherCard';
 import { feedView, profileIsEmpty, relativeTime, type FeedView } from './logic';
+import { awarenessEnabled } from '../../services/awareness';
+import { askLine } from './ask';
+import { autoDue, loadPicks, manualLeft, savePicks, type PicksCount } from './picks';
+import '../../styles/visual-tools.css';
+
+/** New strings are added to the tables by their keeper; until then the key is not in the type. */
+const tx = (key: string) => t(key as MessageKey);
 
 let runCounter = 0;
 const newRunId = () => `world-${Date.now().toString(36)}-${(++runCounter).toString(36)}`;
@@ -15,14 +22,16 @@ const newRunId = () => `world-${Date.now().toString(36)}-${(++runCounter).toStri
 /**
  * Your world: today's personal brief (written on request by the user's own brain, from their
  * memory and a few web searches) and the day's headlines (world-feed, refreshed by the main
- * process). Every link opens in the system browser.
+ * process). Every link opens in the system browser. With Awareness on, the brief is written once
+ * a day without asking (features/world/picks.ts). `onAsk` puts a question about a headline or a
+ * pick in the chat box; without it there are no Ask buttons.
  */
-export function WorldPage({ ipc, onClose, onTalk }: { ipc: IpcClient; onClose: () => void; onTalk: () => void }) {
+export function WorldPage({ ipc, onClose, onTalk, onAsk }: { ipc: IpcClient; onClose: () => void; onTalk: () => void; onAsk?: (text: string) => void }) {
   return (
     <PageShell id="nx-world" title={t('world.title')} icon="globe" onClose={onClose}>
       <div className="nx-page-body nx-world">
-        <BriefColumn ipc={ipc} onTalk={onTalk} />
-        <HeadlinesColumn ipc={ipc} />
+        <BriefColumn ipc={ipc} onTalk={onTalk} onAsk={onAsk} />
+        <HeadlinesColumn ipc={ipc} onAsk={onAsk} />
       </div>
     </PageShell>
   );
@@ -30,7 +39,7 @@ export function WorldPage({ ipc, onClose, onTalk }: { ipc: IpcClient; onClose: (
 
 // ── the personal brief ─────────────────────────────────────────────────────
 
-function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
+function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => void; onAsk?: (text: string) => void }) {
   const [run, setRun] = useState<BriefRun>(() => {
     const kept = loadBrief(new Date());
     return kept ? { phase: 'done', brief: kept.brief, at: kept.at, memory: kept.memory } : { phase: 'idle' };
@@ -40,6 +49,14 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
   runRef.current = run;
   /** The run this page still wants (null once stopped, or when the page closes). */
   const wanted = useRef<string | null>(null);
+  // Today's count of runs: the picks are refreshed a few times a day at most (picks.ts).
+  const [count, setCount] = useState<PicksCount>(() => loadPicks(new Date()));
+  const [awareness] = useState(awarenessEnabled);
+  const bump = (change: (c: PicksCount) => PicksCount) => {
+    const next = change(loadPicks(new Date()));
+    savePicks(next);
+    setCount(next);
+  };
 
   useEffect(() => {
     void ipc.invoke('memory:status').then((s) => setProfileEmpty(profileIsEmpty(s)));
@@ -51,6 +68,7 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
         const next = briefStep(runRef.current, event, Date.now());
         if (next === runRef.current) return;
         if (next.phase === 'done') saveBrief(next.brief, next.at, next.memory);
+        if (next.phase === 'failed') bump((c) => ({ ...c, failedAt: Date.now() }));
         setRun(next);
       }),
     [ipc],
@@ -66,13 +84,16 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
     [ipc],
   );
 
-  const start = async () => {
+  const start = async (by: 'auto' | 'manual' = 'manual') => {
+    if (by === 'manual' && manualLeft(loadPicks(new Date())) <= 0) return;
     const id = newRunId();
     wanted.current = id;
     setRun({ phase: 'running', run: id, steps: [], memory: null, startedAt: Date.now() });
     const res = await ipc.invoke('voice-beta:world-run', { run: id, system: BRIEF_SYSTEM, prompt: briefPrompt(new Date()) });
     // Stopped while it was still starting: that stop came before main knew the run, so say it again.
     if (res.ok && wanted.current !== id) void ipc.invoke('voice-beta:world-stop', { run: id });
+    // A run that started is counted; one that could not start is only remembered as a failure.
+    bump((c) => (res.ok ? { ...c, [by]: c[by] + 1, failedAt: undefined } : { ...c, failedAt: Date.now() }));
     if (!res.ok) {
       setRun((r) => (r.phase === 'running' && r.run === id ? { phase: 'failed', error: brainErrorText(res.code, res.message), at: Date.now() } : r));
     } else if (typeof res.memory === 'boolean') {
@@ -88,6 +109,17 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
     await ipc.invoke('voice-beta:world-stop', { run: id });
   };
 
+  // Daily picks: with Awareness on, today's brief is written once without asking.
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    if (profileEmpty === null) return;
+    const now = new Date();
+    const due = autoDue({ awareness, hasBrief: runRef.current.phase !== 'idle', knowsUser: profileEmpty === false, visible: typeof document === 'undefined' || !document.hidden, count: loadPicks(now), now: now.getTime() });
+    if (due) void startRef.current('auto');
+  }, [awareness, profileEmpty]);
+
+  const left = manualLeft(count);
   const memoryMissing = profileEmpty === true || (run.phase === 'done' && run.memory === false);
 
   return (
@@ -101,11 +133,16 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
             <Icon name="stop" size={13} /> {t('composer.stop')}
           </button>
         ) : (
-          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void start()}>
-            <Icon name="spark" size={13} /> {run.phase === 'done' ? t('world.writeAgain') : t('world.write')}
+          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void start()} disabled={left <= 0} title={left <= 0 ? tx('world.freshTomorrow') : undefined}>
+            <Icon name={run.phase === 'done' ? 'refresh' : 'spark'} size={13} /> {run.phase === 'done' ? tx('world.fresh') : t('world.write')}
           </button>
         )}
       </header>
+
+      <p className="nx-set-hint nx-world-daily" data-on={awareness ? 'true' : undefined}>
+        {awareness ? tx('world.dailyOn') : tx('world.dailyOff')}
+        {left <= 0 ? ` ${tx('world.freshTomorrow')}` : ''}
+      </p>
 
       {memoryMissing && (
         <div className="nx-world-hint" role="note">
@@ -144,12 +181,12 @@ function BriefColumn({ ipc, onTalk }: { ipc: IpcClient; onTalk: () => void }) {
         </p>
       )}
       {run.phase === 'stopped' && <p className="nx-set-empty">{t('world.stopped')}</p>}
-      {run.phase === 'done' && <BriefView ipc={ipc} brief={run.brief} at={run.at} />}
+      {run.phase === 'done' && <BriefView ipc={ipc} brief={run.brief} at={run.at} onAsk={onAsk} />}
     </section>
   );
 }
 
-function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: number }) {
+function BriefView({ ipc, brief, at, onAsk }: { ipc: IpcClient; brief: Brief; at: number; onAsk?: (text: string) => void }) {
   const [linkError, setLinkError] = useState('');
   const open = async (s: WorldSource) => {
     setLinkError('');
@@ -169,7 +206,10 @@ function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: numbe
         <ol className="nx-world-items">
           {brief.items.map((item, i) => (
             <li key={`${i}-${item.title}`} className="nx-world-item">
-              <h4>{item.title}</h4>
+              <div className="nx-world-item-head">
+                <h4>{item.title}</h4>
+                {onAsk && <AskButton title={item.title} onAsk={onAsk} />}
+              </div>
               {item.summary && <p>{item.summary}</p>}
               {item.why && <p className="nx-world-why">{item.why}</p>}
               {item.sources.length > 0 && (
@@ -207,9 +247,18 @@ function BriefView({ ipc, brief, at }: { ipc: IpcClient; brief: Brief; at: numbe
   );
 }
 
+/** "Ask": puts a question about this headline or pick in the chat box. Nothing is sent. */
+function AskButton({ title, onAsk }: { title: string; onAsk: (text: string) => void }) {
+  return (
+    <button type="button" className="nx-btn nx-btn-small nx-btn-ghost nx-world-ask" aria-label={`${tx('world.askAbout')}: ${title}`} title={tx('world.askHint')} onClick={() => onAsk(askLine(title))}>
+      <Icon name="chat" size={12} /> {tx('world.ask')}
+    </button>
+  );
+}
+
 // ── the headlines ──────────────────────────────────────────────────────────
 
-function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
+function HeadlinesColumn({ ipc, onAsk }: { ipc: IpcClient; onAsk?: (text: string) => void }) {
   const [view, setView] = useState<FeedView>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [linkError, setLinkError] = useState('');
@@ -281,8 +330,8 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
           ) : (
             <ul className="nx-world-headlines">
               {feed.items.map((item) => (
-                <li key={item.id}>
-                  <button type="button" className="nx-world-headline" onClick={() => void open(item)}>
+                <li key={item.id} className="nx-world-hl-row">
+                  <button type="button" className="nx-world-headline" onClick={() => void open(item)} title={tx('world.opensStory')}>
                     {item.image ? <img src={item.image} alt="" width={78} height={54} /> : <span className="nx-world-noimg" aria-hidden="true" />}
                     <span className="nx-world-hl-text">
                       <span className="nx-world-hl-title">{item.title}</span>
@@ -292,6 +341,7 @@ function HeadlinesColumn({ ipc }: { ipc: IpcClient }) {
                       </span>
                     </span>
                   </button>
+                  {onAsk && <AskButton title={item.title} onAsk={onAsk} />}
                 </li>
               ))}
             </ul>

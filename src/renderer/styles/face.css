@@ -1,0 +1,292 @@
+/* Camera and face screens: the live scan view, Face Lock set-up and unlock, the Awareness camera,
+   "your face" in Memory > Photos. Colours come from the theme variables only. */
+
+.nx-face-dlg {
+  width: min(520px, 100%);
+}
+
+.nx-face-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nx-face-facts {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--nx-dim);
+}
+
+.nx-face-scan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-face-view {
+  position: relative;
+  width: min(300px, 100%);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--nx-line);
+  border-radius: 14px;
+  background: rgba(var(--nx-panel-rgb), 0.7);
+  display: grid;
+  place-items: center;
+}
+
+.nx-face-view[data-on='true'] {
+  border-color: var(--nx-bad);
+  box-shadow: 0 0 0 1px var(--nx-bad);
+}
+
+.nx-face-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.nx-face-view:not([data-on='true']) .nx-face-video {
+  visibility: hidden;
+}
+
+.nx-face-over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  padding: 8px;
+  pointer-events: none;
+}
+
+.nx-face-wait {
+  margin: 0;
+  padding: 0 14px;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--nx-dim);
+}
+
+/* The camera line: red and lit for exactly as long as the camera is on. */
+.nx-face-cam {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font: 600 11.5px/1 var(--nx-font);
+  letter-spacing: 0.04em;
+  color: var(--nx-dim);
+}
+
+.nx-face-cam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--nx-dim);
+}
+
+.nx-face-cam[data-on='true'] {
+  color: var(--nx-bad);
+}
+
+.nx-face-cam[data-on='true'] .nx-face-cam-dot {
+  border-color: var(--nx-bad);
+  background: var(--nx-bad);
+  box-shadow: 0 0 8px var(--nx-bad);
+}
+
+.nx-face-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.nx-face-problem p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--nx-warn);
+}
+
+.nx-face-say {
+  margin: 0;
+  min-height: 38px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.nx-face-say em {
+  font-style: normal;
+  color: var(--nx-warn);
+}
+
+.nx-face-say[data-tone='bad'] {
+  color: var(--nx-bad);
+}
+
+.nx-face-foot {
+  margin: 0;
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--nx-dim);
+}
+
+/* Eight marks: one per head direction already scanned. */
+.nx-face-ring {
+  display: inline-flex;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(var(--nx-panel-rgb), 0.75);
+}
+
+.nx-face-ring i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--nx-line);
+}
+
+.nx-face-ring i[data-on='true'] {
+  border-color: var(--nx-accent);
+  background: var(--nx-accent);
+}
+
+.nx-lock-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Awareness > Camera */
+.nx-cam-ask,
+.nx-cam-more {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+}
+
+.nx-cam-ask-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.nx-cam-sent {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nx-dim);
+}
+
+.nx-cam-pick {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.nx-cam-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-cam-shot {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nx-cam-shot img {
+  width: min(224px, 100%);
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.nx-cam-shot figcaption {
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+/* Memory > Photos: your face */
+.nx-pface-known {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.nx-pface-photo {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-pface-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nx-pface-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-pface-main p {
+  margin: 0;
+}
+
+.nx-pface-rename {
+  display: flex;
+  gap: 8px;
+}
+
+.nx-pface-rename .nx-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-pface-learn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nx-pface-shot {
+  width: min(320px, 100%);
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+}
+
+.nx-pface-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
