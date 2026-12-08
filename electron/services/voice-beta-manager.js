@@ -51,8 +51,8 @@
 //
 //  5. Kaam ka hisaab (8 Nov 2026): New aur Classic dono ka har kaam wala turn
 //     engine stdout par ek "run" deta hai (sirf ginti + tool ke naam). `_onRun`
-//     use saaf kar ke, raasta (Cloud / apni key) jor kar telemetry.js ko deta
-//     hai → admin ka Product Insights. User ka koi matn is raaste se nahi jata.
+//     use saaf kar ke, raasta (Cloud / apni key) jor kar `recordRun` ko deta hai
+//     (main.js apna deta hai). User ka koi matn is raaste se nahi jata.
 //
 //  Engine sirf 127.0.0.1 par sunta hai aur har request par ek token maangta
 //  hai jo har dafa naya banta hai. Renderer ko sirf ek placeholder milta hai;
@@ -269,7 +269,7 @@ const SOUL_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 // saath us ki site ka naam — warna dimagh ye nahi jaan sakta ke kaun si baat kis source ki hai
 // (naapa 14 Nov 2026, asli chakkar: 5 khabrein, ek ka bhi link na mila).
 const WORLD_SEARCH_ASK = 'List each separate story on its own line: what happened, the date, where, and the name of the site that reported it.';
-// Kaam ka hisaab (engine agent.py `_run_end` → stdout "run" → telemetry.js): sirf
+// Kaam ka hisaab (engine agent.py `_run_end` → stdout "run" → `recordRun`): sirf
 // jaane pehchane qeemat; jo fehrist se bahar ho wo gira diya jata hai, matn kabhi nahi.
 const RUN_MODES = new Set(['new', 'classic']);
 const RUN_STATUSES = new Set(['completed', 'failed', 'stopped']);
@@ -445,8 +445,8 @@ class VoiceBetaManager {
    */
   constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent, memory } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
-    // Kaam ka hisaab kahan jaye (test apna deta hai). telemetry pehli zaroorat par load.
-    this._recordRun = recordRun || ((run) => require('./telemetry').recordRun(run));
+    // Where each finished run's counts go. main.js passes its own; without one they are dropped.
+    this._recordRun = typeof recordRun === 'function' ? recordRun : () => {};
     // The app's Language switch (main.js): auto | en | bn — the engine turns it into one prompt line.
     this._language = typeof getLanguage === 'function' ? getLanguage : () => 'auto';
     // "Hear from Jarvis": signed in → the brain gets `message_phone`; its engine event "phone" goes to phone-push.js.
@@ -2167,7 +2167,7 @@ class VoiceBetaManager {
 
   /**
    * Engine ka "run" (ek kaam wale turn ka hisaab, New ya Classic) — saaf kar ke
-   * telemetry ko. Sirf fehrist wali qeemat aur ginti; raasta (Cloud / apni key)
+   * `recordRun` ko. Sirf fehrist wali qeemat aur ginti; raasta (Cloud / apni key)
    * isi waqt ki settings se. Kuch bhi ghalat ho to chup chaap gira do — ye kabhi
    * throw nahi karta, na engine ke stdout ko rokta hai.
    */
