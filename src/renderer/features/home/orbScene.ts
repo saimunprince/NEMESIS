@@ -429,15 +429,17 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   const swarmMat = new THREE.ShaderMaterial({
     uniforms: { uT: { value: 1 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(start[0]) }, uPx: { value: h }, uTime: { value: 0 } },
     vertexShader:
-      'attribute vec3 aStart;attribute float aDelay;uniform float uT;uniform float uPx;uniform float uTime;varying float vK;' +
-      'void main(){float k=clamp((uT-aDelay*0.55)/0.45,0.0,1.0);k=k*k*(3.0-2.0*k);vK=k;' +
+      'attribute vec3 aStart;attribute float aDelay;uniform float uT;uniform float uPx;uniform float uTime;varying float vK;varying float vD;' +
+      // Each point leaves in its own moment and eases in and out of its flight (no sudden start or stop).
+      'void main(){float k=clamp((uT-aDelay*0.5)/0.5,0.0,1.0);k=k*k*k*(k*(k*6.0-15.0)+10.0);vK=k;vD=aDelay;' +
       // Scattered points drift a little; on the way in each one swings round the orb's axis.
       'vec3 s=aStart+vec3(sin(uTime*0.4+aDelay*40.0),cos(uTime*0.33+aDelay*27.0),0.0)*0.25;' +
       'float a=(1.0-k)*(2.2+aDelay*2.0);float c=cos(a);float n=sin(a);vec3 p=mix(s,position,k);p=vec3(p.x*c-p.z*n,p.y,p.x*n+p.z*c);' +
       'vec4 mv=modelViewMatrix*vec4(p,1.0);gl_PointSize=(0.03+0.03*(1.0-k))*uPx/-mv.z;gl_Position=projectionMatrix*mv;}',
     fragmentShader:
-      'uniform vec3 uColor;uniform float uOpacity;varying float vK;' +
-      'void main(){float d=length(gl_PointCoord-0.5);float a=smoothstep(0.5,0.05,d);gl_FragColor=vec4(uColor,a*uOpacity*(0.45+0.55*vK));}',
+      'uniform vec3 uColor;uniform float uOpacity;uniform float uTime;varying float vK;varying float vD;' +
+      // In flight a point glints; once it has landed it holds still.
+      'void main(){float d=length(gl_PointCoord-0.5);float a=smoothstep(0.5,0.05,d);float g=mix(0.72+0.28*sin(uTime*5.0+vD*90.0),1.0,vK);gl_FragColor=vec4(uColor,a*uOpacity*(0.4+0.6*vK)*g);}',
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
@@ -458,6 +460,9 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   let asm = Math.max(0, Math.min(1, options.assemble ?? 1));
   let asmTarget = asm;
   let asmShown = -1;
+  let asmVel = 0;
+  // A short brightening when the orb closes.
+  let ignite = 0;
   const smooth = (a: number, b: number, x: number) => {
     const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
     return k * k * (3 - 2 * k);
@@ -503,14 +508,36 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       for (const m of tiers[i]) m.color.copy(cur[i]);
     }
     // Putting the orb together: the swarm gathers, then the lines come up over it.
-    if (asm !== asmTarget) asm = asm < asmTarget ? Math.min(asmTarget, asm + dt * 0.42) : asmTarget;
-    const whole = smooth(0.62, 1, asm);
+    // It follows its goal like a damped spring: the goal moves in steps, the orb never does.
+    if (asm !== asmTarget) {
+      const om = 2 / 0.42;
+      const x = om * dt;
+      const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const gap = asm - asmTarget;
+      const tmp = (asmVel + om * gap) * dt;
+      asmVel = (asmVel - om * tmp) * ex;
+      asm = asmTarget + (gap + tmp) * ex;
+      if (Math.abs(asmTarget - asm) < 0.0008) {
+        asm = asmTarget;
+        asmVel = 0;
+      }
+    }
+    const whole = smooth(0.55, 1, asm);
+    if (ignite > 0) ignite = Math.max(0, ignite - dt * 0.9);
     if (asm !== asmShown) {
+      // The moment it closes: one ring outward and a brief glow.
+      if (asmShown >= 0 && asmShown < 0.94 && asm >= 0.94) {
+        pulses[pulseIdx++ % pulses.length].age = 0;
+        ignite = 1;
+      }
       asmShown = asm;
+      // It draws in slightly as it gathers and settles a touch past its size before resting.
+      root.scale.setScalar(0.9 + 0.1 * smooth(0.2, 1, asm) + 0.022 * Math.sin(Math.PI * smooth(0.78, 1, asm)));
       for (const x of built) x.m.opacity = x.base * whole;
       swarm.visible = asm < 1;
       swarmMat.uniforms.uT.value = asm;
-      swarmMat.uniforms.uOpacity.value = 0.9 * (1 - smooth(0.86, 1, asm));
+      // Dimmer as the points crowd onto the same lines, so the gathered orb does not burn white.
+      swarmMat.uniforms.uOpacity.value = 0.9 * (1 - 0.78 * smooth(0.2, 0.75, asm)) * (1 - smooth(0.84, 1, asm));
       const live = whole > 0.5;
       scan1.mesh.visible = scan2.mesh.visible = agentGroup.visible = memGroup.visible = live;
     }
@@ -535,7 +562,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     tAmb.rotation.y += 0.001 * v;
     dust.rotation.y += 0.0002 * v;
 
-    const surge = Math.pow(Math.max(0, Math.sin(t * 0.4)), 5) * 0.6 + energy;
+    const surge = Math.pow(Math.max(0, Math.sin(t * 0.4)), 5) * 0.6 + energy + ignite * ignite * 0.2;
     core.scale.setScalar(1 + surge + Math.sin(t * 5) * 0.04 * speed);
     coreMat.opacity = Math.min(0.7, 0.1 + surge * 0.3) * whole;
     glow.scale.setScalar(1 + surge * 0.8);
@@ -609,7 +636,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       flicker = 0;
       for (const p of panels.children) if (rnd() > 0.95) p.visible = !p.visible;
     }
-    if (bloom) bloom.strength = 1.1 + Math.sin(t * 0.8) * 0.15 + energy * 0.35;
+    if (bloom) bloom.strength = 1.1 + Math.sin(t * 0.8) * 0.15 + energy * 0.35 + ignite * ignite * 0.18;
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
@@ -675,7 +702,10 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     },
     setAssemble(value, now) {
       asmTarget = Math.max(0, Math.min(1, value));
-      if (now) asm = asmTarget;
+      if (now) {
+        asm = asmTarget;
+        asmVel = 0;
+      }
     },
     reset() {
       camera.position.copy(HOME);

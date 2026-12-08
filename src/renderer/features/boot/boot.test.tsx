@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { BootSequence } from './BootSequence';
-import { BOOT_LIMIT_MS, BOOT_MIN_MS, bootEnabled, bootRows, bootSettled, setBootEnabled, type BootInput } from './logic';
+import { BOOT_FADE_MS, BOOT_LIMIT_MS, BOOT_MIN_MS, bootEnabled, bootRows, bootSettled, setBootEnabled, type BootInput } from './logic';
 import type { IpcClient } from '../../services/ipc';
 
 const all: BootInput = { brain: { status: 'ready', name: 'Ollama · small' }, todos: 'ready', tasks: 'ready', pc: { cores: 8 }, wakeWord: true, engine: 'stopped' };
@@ -76,5 +76,21 @@ describe('start-up sequence', () => {
     expect(screen.getByText('No answer')).toBeTruthy();
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+  it('lights one mark per check, ends once, and leaves after its fade', async () => {
+    const onDone = vi.fn();
+    const onGone = vi.fn();
+    const { container } = render(<BootSequence ipc={ipcWith({ ok: true, cpu: { cores: 4, percent: 1 } })} onDone={onDone} onGone={onGone} {...props} />);
+    await act(async () => {});
+    const marks = [...container.querySelectorAll('.nx-boot-dots i')].map((el) => el.getAttribute('data-state'));
+    expect(marks).toEqual(['ready', 'ready', 'ready', 'ready', 'ready', 'ready', 'standby']);
+    expect(screen.getByText('7 of 7 answered')).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(BOOT_MIN_MS + 10));
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.nx-boot')?.getAttribute('data-leaving')).toBe('true');
+    expect(onGone).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(BOOT_FADE_MS + 10));
+    expect(onGone).toHaveBeenCalledTimes(1);
   });
 });

@@ -34,6 +34,8 @@ export interface BootInput {
 export const BOOT_MIN_MS = 1200;
 /** A subsystem that has not answered by now is shown as not answering; the app opens anyway. */
 export const BOOT_LIMIT_MS = 6000;
+/** The sequence's own closing fade. */
+export const BOOT_FADE_MS = 700;
 
 const ofLoad = (l: Load): BootState => (l === 'loading' ? 'pending' : l === 'ready' ? 'ready' : 'unavailable');
 

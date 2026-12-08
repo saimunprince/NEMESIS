@@ -763,6 +763,7 @@ export const bn: Record<keyof typeof en, string> = {
   'boot.unavailable': "উত্তর নেই",
   'boot.cores': "{n} কোর",
   'boot.skip': "বাদ দিতে যেকোনো কী চাপুন",
+  'boot.count': "{of}টির মধ্যে {n}টির উত্তর এসেছে",
   'iface.boot': "চালু হওয়া",
   'iface.bootShow': "চালুর সময় যাচাই দেখাও",
   'iface.bootHint': "Jarvis খুললে কী কী প্রস্তুত তার ছোট তালিকা। কম মোশন চালু থাকলে এটা দেখায় না।",

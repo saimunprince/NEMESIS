@@ -792,6 +792,7 @@ export const en = {
   'boot.unavailable': "No answer",
   'boot.cores': "{n} cores",
   'boot.skip': "Press any key to skip",
+  'boot.count': "{n} of {of} answered",
   'iface.boot': "Start-up",
   'iface.bootShow': "Show the start-up checks",
   'iface.bootHint': "A short list of what is ready when Jarvis opens. It never shows with reduced motion.",

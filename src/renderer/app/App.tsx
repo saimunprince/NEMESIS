@@ -136,6 +136,8 @@ export function App() {
   const [booting, setBooting] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
   // How far the orb is put together: it gathers with the share of start-up checks that answered.
   const [assemble, setAssemble] = useState(() => (booting ? 0 : 1));
+  // The sequence stays on the page for its closing fade after the home has begun to come up.
+  const [bootShown, setBootShown] = useState(booting);
   const endBoot = useCallback(() => {
     setBooting(false);
     setAssemble(1);
@@ -284,10 +286,11 @@ export function App() {
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
-      {booting && !locked && (
+      {bootShown && !locked && (
         <BootSequence
           ipc={ipc}
           onDone={endBoot}
+          onGone={() => setBootShown(false)}
           onProgress={bootProgress}
           brain={{ status: dashboard.brain.status, name: dashboard.brain.status === 'ready' ? `${providerName(dashboard.brain.value.provider)} · ${dashboard.brain.value.model.replace(/:latest$/, '')}` : undefined }}
           todos={dashboard.todos.status}

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import { BOOT_LIMIT_MS, BOOT_MIN_MS, bootRows, bootSettled, type BootInput, type BootState } from './logic';
+import { BOOT_FADE_MS, BOOT_LIMIT_MS, BOOT_MIN_MS, bootRows, bootSettled, type BootInput, type BootState } from './logic';
 
 const STATE: Record<BootState, MessageKey> = { pending: 'boot.pending', ready: 'boot.ready', standby: 'boot.standby', off: 'boot.off', unavailable: 'boot.unavailable' };
 
 interface Props extends Omit<BootInput, 'pc'> {
   ipc: IpcClient;
   onDone: () => void;
+  /** After the closing fade: the caller may take the sequence off the page. */
+  onGone?: () => void;
   /** The share of checks that have answered, 0-1, each time it changes. */
   onProgress?: (fraction: number) => void;
 }
@@ -18,12 +20,29 @@ interface Props extends Omit<BootInput, 'pc'> {
  * the orb). Here: one thin bar as full as that share, any check that got no answer by name, and
  * the full list for screen readers. Any key or a click skips it.
  */
-export function BootSequence({ ipc, onDone, onProgress, ...input }: Props) {
+export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Props) {
   const [pc, setPc] = useState<BootInput['pc']>(undefined);
   const [late, setLate] = useState(false);
   const [held, setHeld] = useState(false);
-  const done = useRef(onDone);
-  done.current = onDone;
+  const [leaving, setLeaving] = useState(false);
+  const finish = useRef(onDone);
+  finish.current = onDone;
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  const ended = useRef(false);
+  // Ends once: the home comes up at once, the sequence itself fades out and is then taken away.
+  const done = useRef(() => {
+    if (ended.current) return;
+    ended.current = true;
+    setLeaving(true);
+    finish.current();
+  });
+
+  useEffect(() => {
+    if (!leaving) return;
+    const away = setTimeout(() => gone.current?.(), BOOT_FADE_MS);
+    return () => clearTimeout(away);
+  }, [leaving]);
 
   useEffect(() => {
     let live = true;
@@ -57,11 +76,19 @@ export function BootSequence({ ipc, onDone, onProgress, ...input }: Props) {
   const failed = rows.filter((row) => row.state === 'unavailable');
 
   return (
-    <div className="nx-boot" role="status" aria-label={t('boot.title')} onClick={() => done.current()}>
+    <div className="nx-boot" role="status" aria-label={t('boot.title')} data-leaving={leaving ? 'true' : undefined} onClick={() => done.current()}>
       <div className="nx-boot-card">
-        <div className="nx-boot-bar" aria-hidden="true">
-          <i style={{ width: `${(answered / rows.length) * 100}%` }} />
+        <p className="nx-boot-title" aria-hidden="true">{t('boot.title')}</p>
+        {/* One mark per check, lit by that check's own answer. */}
+        <div className="nx-boot-dots" aria-hidden="true">
+          {rows.map((row) => (
+            <i key={row.id} data-state={row.state} title={`${t(row.label)} · ${value(row)}`} />
+          ))}
         </div>
+        <div className="nx-boot-bar" aria-hidden="true">
+          <i style={{ transform: `scaleX(${answered / rows.length})` }} />
+        </div>
+        <p className="nx-boot-count" aria-hidden="true">{t('boot.count', { n: answered, of: rows.length })}</p>
         {failed.length > 0 && <p className="nx-boot-warn" aria-hidden="true">{failed.map((row) => `${t(row.label)} · ${t(STATE[row.state])}`).join('   ')}</p>}
         <ul className="nx-boot-rows nx-visually-hidden">
           {rows.map((row) => (
