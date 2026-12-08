@@ -4,6 +4,7 @@ import { motionPreference, setMotionPreference, systemReducedMotion } from '../.
 import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
 import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
+import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
 import { Group, SaveStatus, Section, Segmented, Toggle, useSaveState } from './ui';
 
 interface Props {
@@ -20,6 +21,7 @@ type Mode = 'auto' | 'en' | 'bn';
 export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
   const [boot, setBoot] = useState(bootEnabled);
+  const [sounds, setSounds] = useState(sfxEnabled);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
   const [lang, setLang] = useState<Mode | undefined>(undefined);
   const save = useSaveState();
@@ -113,6 +115,17 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
             setBootEnabled(on);
           }}
           hint={t('iface.bootHint')}
+        />
+      </Group>
+      <Group title={t('iface.sounds')}>
+        <Toggle
+          label={t('iface.soundsOn')}
+          checked={sounds}
+          onChange={(on) => {
+            setSounds(on);
+            setSfxEnabled(on);
+          }}
+          hint={t('iface.soundsHint')}
         />
       </Group>
       {onRerunSetup && (

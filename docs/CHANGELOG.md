@@ -10,6 +10,8 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - New UI: screens open by command. Typing only "open memory", "open voice settings" or "go back" (English, Banglish or Bangla) works at once with no model; when asked in other words or by voice, Jarvis opens the screen with a new `show_screen` tool.
 - New UI: while Jarvis works the screen or the browser, the stage lists each step with where it acts and how it ended (typed text is never shown, only its length). The words heard so far appear under the waveform when the speech engine sends them.
 - New UI: the Memory page has a Map view: memories grouped by type, with an arrow from a replaced memory to its replacement.
+- New UI: a command launcher (Ctrl + K, or the search button): type to find a page, a drawer tab, voice, "Stop all", visual quality and more.
+- New UI: optional interface sounds (Settings > Interface, off by default): a quiet tone when the microphone opens, a tool starts, a turn finishes, approval is needed, or something goes wrong.
 - New IPC channel `system:metrics` (read-only machine numbers for the new UI).
 - Audit documents for the upgrade brief: `REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `IMPROVEMENT_ROADMAP.md`, `IMPLEMENTATION_STATUS.md`.
 - A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".

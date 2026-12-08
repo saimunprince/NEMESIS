@@ -56,7 +56,7 @@ Rules carried over from the project (`MASTER_IMPLEMENTATION_STATUS.md`, standing
 | T-033 | P2. Screen-control view: each real step with its target; words heard so far in the command layer. Done except a live check, see the tracker |
 | T-034 | P2. Memory map from stored data only: done. Agent network view: not built, there is no stored relation to draw (see the tracker) |
 | T-035 | P2. GPU: name shown, load where the driver reports it (needs an NVIDIA PC to check). Network throughput: not added, its only source costs a helper process per reading |
-| T-036 | P3. Optional sound design; floating and ambient modes (owner decision) |
+| T-036 | P3. Interface sounds (off by default) and the command launcher (Ctrl + K): done, tones still to be checked by ear. Floating and ambient modes: owner decision |
 | T-037 | P1. Home rebuilt to the owner's own design: WebGL orb (three.js, owner approved), readings round it, one bar, drawer. Done except live-state checks and an idle-cost measurement, see the tracker |
 
 ## P3 — ecosystem and distribution

@@ -42,6 +42,9 @@ import { SystemAwareness } from '../features/command/SystemAwareness';
 import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness';
 import { ActionTrail } from '../features/command/ActionTrail';
 import { Icon } from '../components/Icon';
+import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
+import { SFX_EVENT, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
+import { QUALITIES, setQualityChoice } from '../services/quality';
 
 const pageStorage = (): Storage | null => {
   try {
@@ -187,6 +190,62 @@ export function App() {
     const command = parseUiCommand(text);
     return command ? sendUiCommand(command) : false;
   };
+  // Interface sounds (off unless switched on): one tone per real event.
+  const [sounds, setSounds] = useState(sfxEnabled);
+  useEffect(() => {
+    const sync = () => setSounds(sfxEnabled());
+    window.addEventListener(SFX_EVENT, sync);
+    return () => window.removeEventListener(SFX_EVENT, sync);
+  }, []);
+  const coreWas = useRef(core);
+  useEffect(() => {
+    const kind = sfxForState(core, coreWas.current);
+    coreWas.current = core;
+    if (kind) sfx(kind);
+  }, [core]);
+  const toolsWas = useRef(0);
+  useEffect(() => {
+    if (sub.tools.length > toolsWas.current) sfx('tool');
+    toolsWas.current = sub.tools.length;
+  }, [sub.tools.length]);
+
+  // The command launcher: Ctrl + K opens and closes it.
+  const [launcher, setLauncher] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLauncher((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const voiceOn = jarvis.state.voice === 'on';
+  const commands: LauncherCommand[] = launcher
+    ? [
+        { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
+        ...(['visual', 'world', 'notes', 'todos', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
+        { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
+        ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
+        ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
+        { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },
+        { id: 'speak', label: jarvis.speakReplies ? t('launch.speakOff') : t('launch.speakOn'), group: t('launch.gVoice'), run: () => jarvis.setSpeakReplies(!jarvis.speakReplies) },
+        {
+          id: 'stop',
+          label: t('stage.stop'),
+          group: t('launch.gSafety'),
+          run: () => {
+            jarvis.stop();
+            if (voiceOn) jarvis.stopVoice();
+          },
+        },
+        { id: 'sounds', label: sounds ? t('launch.soundsOff') : t('launch.soundsOn'), group: t('launch.gPrefs'), run: () => setSfxEnabled(!sounds) },
+        ...(['auto', ...QUALITIES] as const).map((q) => ({ id: `quality-${q}`, label: `${t('iface.quality')}: ${t(`iface.quality${q[0].toUpperCase()}${q.slice(1)}` as 'iface.qualityAuto')}`, group: t('launch.gPrefs'), run: () => setQualityChoice(q) })),
+        { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
+        { id: 'classic', label: t('header.classic'), group: t('launch.gView'), run: toClassic },
+      ]
+    : [];
   const runCommandRef = useRef(runCommand);
   runCommandRef.current = runCommand;
   useEffect(() => onUiCommand((command) => runCommandRef.current(command)), []);
@@ -224,9 +283,14 @@ export function App() {
         onPage={openPage}
         status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} />}
         extra={
+          <>
+          <button type="button" className="nx-icon-btn" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
+            <Icon name="search" />
+          </button>
           <button type="button" className="nx-icon-btn" aria-label={t('drawer.toggle')} title={t('drawer.toggle')} aria-expanded={drawer !== null} aria-controls="nx-drawer" onClick={() => setDrawer(drawer ? null : lastTab)}>
             <Icon name="chat" />
           </button>
+          </>
         }
       />
       <div className="nx-body">
@@ -328,6 +392,7 @@ export function App() {
       {setup && (
         <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => setSetup(null)} onOpenSettings={(section) => openSettings(section)} />
       )}
+      {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <ClipboardOffer ipc={ipc} />
     </div>

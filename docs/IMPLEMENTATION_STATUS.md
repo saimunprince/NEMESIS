@@ -23,7 +23,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-033 | P2 | Screen-control step view; words heard so far in the command layer | Implemented (tests pass; Requires manual testing with a live session that uses the screen tools) |
 | T-034 | P2 | Memory map (own UI) | Verified for the map (launched with test memories in the smoke profile, then erased). Agent network view: not built, see the entry |
 | T-035 | P2 | GPU line in the left wing; network throughput | Implemented for the GPU name (seen in the app); GPU load Requires manual testing on an NVIDIA PC; network throughput not added (too costly, see the entry) |
-| T-036 | P3 | Sound design, floating and ambient modes | Pending (owner decisions). The WebGL core moved to T-037 |
+| T-036 | P3 | Interface sounds, command launcher; floating and ambient modes | Sounds and launcher: Implemented (launcher run in the app; the tones were not heard, see the entry). Floating and ambient modes: Pending (owner decision) |
 | T-037 | P1 | Own UI home rebuilt to the owner's design: 3D orb, readings round it, one bar, drawer | Implemented (tests pass; launched and seen offline at one window size; voice, thinking and tool states not seen live) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
@@ -254,7 +254,7 @@ Feature: the own UI's home screen rebuilt to the owner's own design (his file J.
 Current status: Implemented. Launched and seen at 1280 x 820 with the app offline: orb drawn by WebGL, eight readings round it, the bar, the drawer (Chat, System, Work) and the Visual Hub over the orb. Not seen live: listening, thinking, tool, speaking, approval and error states of the orb, the tool labels beside the satellites, the reply line filling during a turn (they need a model call and a microphone session). The flat fallback without WebGL is covered by the unit tests' environment only (jsdom has no WebGL), not seen in the app.
 Problem identified: the owner rejected the command-centre look of T-030 (too crowded, colours and glow, layout, core animation) and supplied his own design.
 Implementation: the home is one full-window layer. features/home/orbScene.ts is a TypeScript port of the design's three.js orb, loaded only when WebGL is there (its own bundle chunk); the canvas core of T-030 is the fallback. The orb's colour and speed follow the 13 real core states, its nucleus follows the real audio level, its satellites are the tool calls in flight, its constellation is sized by the stored memory count. Eight gauges curve round it: storage, memory, CPU, power, the app's own use, stored memories, running tools, turns in this conversation; a value this PC does not give is "N/A" with an empty arc. Under the orb: the state word, the user's last words (or the words being heard), the newest reply (three lines), the activity line, and suggestion chips while the conversation is empty. One bar holds the microphone, the text box, send, hang up and "Stop all". The conversation, the system readouts and the work lists moved to a drawer on the right, closed until asked for; its state is kept. The Visual Hub opens over the orb. The privacy flags stay in the top bar at all times.
-Left out of the design on purpose: its invented orb labels ("pwr 98%", "200 OK" and similar) are replaced by plain hex and binary glyphs; "Link Mb/s", "Latency", "JS heap" and "Render fps" gauges are replaced by readings the app really has; fonts are not fetched from the network (Orbitron is shipped with the app from @fontsource/orbitron, owner approved 8 Dec 2026); sound effects, the command launcher and the Full / Focus / Ambient modes are not built (T-036).
+Left out of the design on purpose: its invented orb labels ("pwr 98%", "200 OK" and similar) are replaced by plain hex and binary glyphs; "Link Mb/s", "Latency", "JS heap" and "Render fps" gauges are replaced by readings the app really has; fonts are not fetched from the network (Orbitron is shipped with the app from @fontsource/orbitron, owner approved 8 Dec 2026); the Full / Focus / Ambient modes are not built; sounds and the command launcher came after, see T-036.
 New dependency (owner approved 8 Dec 2026): three 0.170.0 and @types/three, dev dependencies, bundled by Vite. Licence notes in THIRD_PARTY_NOTICES.md section 2a.
 Files changed: src/renderer/features/home/ (orbScene.ts, OrbLayer.tsx, Hud.tsx, gauges.ts, home.test.ts), features/stage/Stage.tsx, app/App.tsx, components/Core.tsx, components/TopBar.tsx, features/chat/ChatPanel.tsx, features/command/SystemAwareness.tsx, features/visual/VisualHub.tsx, services/quality.ts, styles/app.css, i18n/en.ts, i18n/bn.ts, test/setup.ts, package.json, pnpm-lock.yaml
 Tests added: home.test.ts (6 tests: gauges with and without readings, arc layout, the words of the turn).
@@ -263,6 +263,23 @@ Security impact: none. No new IPC channel; the home reads system:metrics and mem
 Performance impact: not measured. The orb chunk is 543 kB (138 kB gzip) and is fetched from disk only when WebGL is there. GPU and CPU cost of the orb at rest against the T-030 canvas core has not been measured; the quality levels (Settings > Interface) lower pixel ratio, bloom and particle counts.
 Known limitations: seen at one window size only; the drawer covers 400 px and the home narrows beside it; no keyboard shortcut opens the drawer; the Ultron orb's own licence text is not in this repository (see the notices file).
 Next steps: measure the orb's idle cost; a live session to see the other states; owner's answer on sounds and modes (T-036).
+```
+
+### T-036 (sounds and launcher)
+
+```text
+Task ID: T-036
+Priority: P3
+Feature: interface sounds and the command launcher of the owner's design (asked for by the owner on 8 Dec 2026)
+Current status: Implemented. Launcher: opened with Ctrl + K in the running app, 23 commands listed, "sounds" typed, the first row run, launcher closed and the setting stored. Sounds: the code path ran in the app without error, but the smoke run has nobody listening, so the tones themselves were NOT heard. Requires manual testing by ear.
+Implementation: services/sfx.ts makes short tones in the page with Web Audio (no sound files; the notes are the design's own). Off by default; switched on in Settings > Interface or from the launcher; kept in local storage. Tones mark real events only: microphone opening, a tool call starting, a finished turn, a question waiting for approval, an error. features/launcher/Launcher.tsx is a dialog with a filter box and a list: home, the eight pages, Settings, the three drawer tabs, start or stop voice, speak replies on or off, Stop all, sounds on or off, the four visual-quality choices, new conversation, classic interface. Ctrl + K or the search button in the top bar opens it; arrows, Enter and Esc work.
+Left out: the design's timer tone (the app has no timers in this UI), "Reset orb view", and the Full / Focus / Ambient modes.
+Files changed: src/renderer/services/sfx.ts, features/launcher/Launcher.tsx, features/launcher/launcher.test.tsx, app/App.tsx, features/settings/InterfaceSection.tsx, styles/app.css, i18n/en.ts, i18n/bn.ts
+Tests added: launcher.test.tsx (5 tests: filter, keyboard run, no match and Escape, sounds off by default, which state changes have a tone).
+Test results: Own UI 287 pass (34 files). Typecheck clean. Build OK. Node, IPC and Python suites not re-run (only renderer code changed).
+Security impact: none. Every launcher command calls a control the interface already had.
+Performance impact: none at rest; an audio context is made on the first tone only.
+Known limitations: one fixed volume; no per-event choice.
 ```
 
 ## Runs
@@ -279,3 +296,4 @@ Next steps: measure the orb's idle cost; a live session to see the other states;
 | 8 Dec 2026 | `e13af82` + T-034 | own UI · typecheck · build · smoke boot (own UI, memory map) | 276 pass (32 files) · clean · OK · map seen with 5 test memories |
 | 8 Dec 2026 | `485b75b` + T-035 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 276 pass (32 files) · clean · 295 / 295 · OK · GPU name shown. At `085b440` to `485b75b` one Node test failed (perms-map copy), fixed here |
 | 8 Dec 2026 | `08d9426` + T-037 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 681 pass, 2 skipped · 282 pass (33 files) · clean · 295 / 295 · OK · home, drawer and Visual Hub seen offline at 1280 x 820. Python suites not re-run (no Python changed) |
+| 8 Dec 2026 | `da1c908` + T-036 (sounds, launcher) | own UI · typecheck · build · smoke boot (own UI) | 287 pass (34 files) · clean · OK · launcher opened by Ctrl + K and a command run; tones not heard |
