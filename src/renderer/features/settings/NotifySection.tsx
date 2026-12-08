@@ -1,3 +1,4 @@
+import { TimeField } from '../../components/DateTimeFields';
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -63,11 +64,11 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
               <label className="nx-set-label" htmlFor="nx-quiet-start">
                 {t('notify.from')}
               </label>
-              <input id="nx-quiet-start" className="nx-input nx-input-time" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+              <TimeField id="nx-quiet-start" value={start} onChange={setStart} />
               <label className="nx-set-label" htmlFor="nx-quiet-end">
                 {t('notify.to')}
               </label>
-              <input id="nx-quiet-end" className="nx-input nx-input-time" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+              <TimeField id="nx-quiet-end" value={end} onChange={setEnd} />
               <button type="button" className="nx-btn nx-btn-small" onClick={saveTimes} disabled={save.busy || (start === settings.quietHours.start && end === settings.quietHours.end)}>
                 {t('notify.saveTimes')}
               </button>

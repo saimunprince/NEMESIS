@@ -1075,6 +1075,18 @@ export const en = {
   'tour.launcherBody': "Ctrl + K opens a list of every page and action. Type a few letters and press Enter.",
   'tour.settings': "Settings",
   'tour.settingsBody': "Keys, the AI brain, voice and devices, safety, Face Lock, notifications, your phone, and this tour again under About.",
+  'pick.calendar': "Calendar",
+  'pick.openCalendar': "Open the calendar",
+  'pick.datePh': "YYYY-MM-DD",
+  'pick.prevMonth': "Previous month",
+  'pick.nextMonth': "Next month",
+  'pick.clear': "Clear",
+  'pick.clock': "Time",
+  'pick.openClock': "Pick a time",
+  'pick.timePh': "HH:MM",
+  'pick.hour': "Hour",
+  'pick.minute': "Minute",
+  'pick.done': "Done",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1,3 +1,4 @@
+import { DateField, TimeField } from '../../components/DateTimeFields';
 import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
@@ -212,13 +213,13 @@ export function TodoForm({
         <label className="nx-set-label" htmlFor={`${ids}-date`}>
           {t('todos.due')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
-        <input id={`${ids}-date`} className="nx-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <DateField id={`${ids}-date`} value={date} onChange={setDate} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-time`}>
           {t('todos.time')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
-        <input id={`${ids}-time`} className="nx-input nx-input-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        <TimeField id={`${ids}-time`} value={time} onChange={setTime} />
       </div>
       <div className="nx-todo-quick" role="group" aria-label={t('todos.quick')}>
         {([['todos.today', 0], ['todos.tomorrow', 1]] as const).map(([key, days]) => {

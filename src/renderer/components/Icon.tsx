@@ -29,6 +29,10 @@ const PATHS = {
   todo: 'M4.5 5.5h5v5h-5z M5.8 8l1.2 1.2L9 6.8 M4.5 14h5v5h-5z M13 8h7 M13 16.5h7',
   lock: 'M7 10.5V8a5 5 0 0 1 10 0v2.5 M5.5 10.5h13v9.5h-13z M12 14.5v2',
   minus: 'M6 12h12',
+  calendar: 'M5 6.5h14v13H5z M5 10.5h14 M8.5 4v4 M15.5 4v4',
+  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z M12 8v4.5l3 1.8',
+  chevLeft: 'M14.5 6l-6 6 6 6',
+  chevRight: 'M9.5 6l6 6-6 6',
 } as const;
 
 export type IconName = keyof typeof PATHS;
