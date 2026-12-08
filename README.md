@@ -60,7 +60,7 @@ pnpm dist               # release/Jarvis-Setup-<version>.exe
 
 `pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
 
-What each suite covers is in `docs/TESTING_STRATEGY.md`. The results of the last run and the overall state are in `docs/MASTER_IMPLEMENTATION_STATUS.md` (section "Current state"); things not yet settled are in `docs/OPEN_QUESTIONS.md`.
+What each suite covers is in `docs/TESTING_STRATEGY.md`. The results of the last run and the overall state are in `docs/MASTER_IMPLEMENTATION_STATUS.md` (section "Current state"); things not yet settled are in `docs/OPEN_QUESTIONS.md`. The current upgrade plan and its task tracker are `docs/IMPROVEMENT_ROADMAP.md` and `docs/IMPLEMENTATION_STATUS.md`; the audit behind them is `docs/REPOSITORY_AUDIT.md`.
 
 ## Product rules
 

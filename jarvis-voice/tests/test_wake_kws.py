@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -61,6 +62,61 @@ class MicrophoneReader(unittest.TestCase):
                 mic.read(1600)                             # only 120 bytes left, then the recorder ends
         finally:
             mic.close()
+
+
+class ParentWatch(unittest.TestCase):
+    """The listener holds the microphone: it must end when the app that started it is gone."""
+
+    SLEEPER = "import time; time.sleep(120)"
+
+    def test_own_process_is_alive_and_no_pid_means_no_watch(self):
+        self.assertTrue(wake.parent_alive(wake.open_parent(os.getpid())))
+        self.assertIsNone(wake.open_parent(0))
+        self.assertIsNone(wake.watch_parent(0))
+        self.assertEqual(wake._parent_pid(["--parent-pid", "4321"], {}), 4321)
+        self.assertEqual(wake._parent_pid([], {"JARVIS_WAKE_PARENT_PID": "77"}), 77)
+        self.assertEqual(wake._parent_pid(["--parent-pid", "abc"], {}), 0)
+
+    def test_a_dead_parent_is_noticed(self):
+        parent = subprocess.Popen([sys.executable, "-c", self.SLEEPER])
+        try:
+            handle = wake.open_parent(parent.pid)
+            self.assertTrue(wake.parent_alive(handle))
+        finally:
+            parent.kill()
+            parent.wait(timeout=10)
+        self.assertFalse(wake.parent_alive(handle))
+
+    def test_listener_process_exits_and_stops_its_recorder_when_the_parent_dies(self):
+        """End to end: a process watching a parent leaves by itself, and takes its recorder child with it."""
+        parent = subprocess.Popen([sys.executable, "-c", self.SLEEPER])
+        code = (
+            "import importlib.util, sys, time\n"
+            f"spec = importlib.util.spec_from_file_location('wake_word_bg', {str(REPO / 'wake_word_bg.py')!r})\n"
+            "wake = importlib.util.module_from_spec(spec); spec.loader.exec_module(wake)\n"
+            f"mic = wake.PipeMic([sys.executable, '-c', {self.SLEEPER!r}], 16000)\n"
+            "print(mic._proc.pid, flush=True)\n"
+            f"wake.watch_parent({parent.pid}, poll_s=0.1)\n"
+            "time.sleep(120)\n"
+        )
+        listener = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        recorder = None
+        try:
+            recorder = wake.open_parent(int(listener.stdout.readline().strip()))
+            self.assertTrue(wake.parent_alive(recorder))
+            self.assertIsNone(listener.poll())          # still listening while the parent lives
+            parent.kill()
+            parent.wait(timeout=10)
+            self.assertEqual(listener.wait(timeout=15), 0)
+            deadline = time.monotonic() + 10
+            while wake.parent_alive(recorder) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertFalse(wake.parent_alive(recorder), "the recorder child was left running")
+        finally:
+            for proc in (parent, listener):
+                if proc.poll() is None:
+                    proc.kill()
+            listener.stdout.close()
 
 
 class KeywordEncoding(unittest.TestCase):

@@ -6,9 +6,9 @@ Run from jarvis-voice/ with the engine's venv:
 
 A fake local HTTP server stands in for Ollama (GET /api/tags, POST /v1/messages in
 the Anthropic format). The end-to-end ladder tests start the real Claude Code CLI
-(the SDK's bundled one) against it. The live tests talk to the owner's Ollama
-(JARVIS_OLLAMA_URL, default http://192.168.10.249:11434) and skip when it is not
-reachable.
+(the SDK's bundled one) against it. The live tests run only when JARVIS_OLLAMA_URL names
+a server (for example http://192.168.1.5:11434) and it answers; with the variable unset
+no test touches the network beyond 127.0.0.1.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from jarvis_voice import hostos
 from jarvis_voice import brain_ladder, config, providers  # noqa: E402
 from jarvis_voice.config import ConfigError, ollama_url  # noqa: E402
 
-LIVE_URL = os.environ.get("JARVIS_OLLAMA_URL", "http://192.168.10.249:11434")
+LIVE_URL = os.environ.get("JARVIS_OLLAMA_URL", "").strip().rstrip("/")
 LIVE_MODEL = os.environ.get("JARVIS_OLLAMA_MODEL", "hunter-fast:latest")
 FAKE_REPLY = "Paris is the capital of France."
 
@@ -154,6 +154,8 @@ def _closed_port_url() -> str:
 
 
 def _live_up() -> bool:
+    if not LIVE_URL:
+        return False
     try:
         with urllib.request.urlopen(f"{LIVE_URL}/api/tags", timeout=3) as response:
             return response.status == 200
@@ -406,7 +408,7 @@ class LadderEndToEndTest(unittest.IsolatedAsyncioTestCase):
 # ── Live: the owner's own Ollama ─────────────────────────────────────────────
 
 
-@unittest.skipUnless(_live_up(), f"owner's Ollama not reachable at {LIVE_URL}")
+@unittest.skipUnless(_live_up(), "set JARVIS_OLLAMA_URL to a reachable Ollama server to run the live tests")
 class LiveOllamaTest(unittest.IsolatedAsyncioTestCase):
     async def test_live_model_list(self) -> None:
         result = await providers.list_models("ollama", "", LIVE_URL)

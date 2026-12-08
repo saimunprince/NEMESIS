@@ -5,6 +5,7 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 ## Unreleased (7-8 December 2026)
 
 ### Added
+- Audit documents for the upgrade brief: `REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `IMPROVEMENT_ROADMAP.md`, `IMPLEMENTATION_STATUS.md`.
 - A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".
 - Lean mode (small Ollama models): saving and forgetting from the first message in English, Banglish and Bangla; a save made in the middle of a chat is known on the next turn.
 - Voice benchmark: full run on TTS-made audio (61 lines, 4 audio variants, Whisper base and small). Base stays the default. See `docs/VOICE_BENCHMARK.md`.
@@ -14,6 +15,8 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - Face Lock screen is fully opaque with one status pill; decorative marks removed from the dial.
 
 ### Fixed
+- The wake word listener ends by itself when the app's process is gone (crash, Task Manager), so it can no longer stay behind with the microphone open.
+- The Python tests no longer contact a fixed LAN address when `JARVIS_OLLAMA_URL` is not set.
 - An unreachable Ollama server no longer hangs a turn: a fallback brain is used or a plain error is shown.
 - A brain that fails to start no longer swallows later lines; the turn fails with a plain message and a Retry card.
 - A reply that claims to have saved, sent or opened something with no matching tool call is replaced by an honest line.

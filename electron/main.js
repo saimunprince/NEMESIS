@@ -781,7 +781,8 @@ function startWakeWord() {
   const script = path.join(RES_ROOT, 'wake_word_bg.py');
   if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
   const name = String(s.name || '').replace(/[^\p{L}\p{M} ]/gu, '').trim();
-  const args = [script, ...(name ? ['--name', name] : []), ...(py.wakeArgs || [])];
+  // --parent-pid: the listener holds the microphone, so it ends itself if this process dies without stopping it.
+  const args = [script, ...(name ? ['--name', name] : []), ...(py.wakeArgs || []), '--parent-pid', String(process.pid)];
   console.log('[WakeWord] starting', py.python, args.join(' '));
   const child = spawn(py.python, args, { windowsHide: true, env: { ...pythonSpawnEnv(process.env, py), PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' } });
   wake.child = child;

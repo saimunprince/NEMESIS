@@ -4,7 +4,7 @@ Listens for the character's own name (and for "Jarvis") and emits JSON events
 to stdout. Spawned by Electron main.js as a child process.
 
 Usage: wake_word_bg.py [--name "Ayesha"] [--models-dir DIR] [--extra-site DIR]
-                       [--mode auto|offline|online]
+                       [--mode auto|offline|online] [--parent-pid PID]
 
 --name        is the name the user gave their character (onboarding's "Their name"
               step). It arrives on argv so this script needs no settings file of its
@@ -17,6 +17,9 @@ Usage: wake_word_bg.py [--name "Ayesha"] [--models-dir DIR] [--extra-site DIR]
               runs on the voice runtime's Python, which has sherpa-onnx).
 --mode        auto (default): offline when possible, else the online path.
               The JARVIS_WAKE_MODE environment variable does the same.
+--parent-pid  the app's process id. When that process is gone (crash, Task Manager)
+              this listener closes the microphone and exits, so it never stays behind
+              holding the microphone.
 
 Output protocol (one JSON object per line on stdout):
   {"type": "INFO",  "msg": "..."}
@@ -29,6 +32,8 @@ import os
 import struct
 import sys
 import tempfile
+import threading
+import time
 
 
 def emit(obj: dict) -> None:
@@ -41,6 +46,81 @@ def _arg(argv, flag: str, default: str = "") -> str:
         if arg == flag and index + 1 < len(argv):
             return argv[index + 1]
     return default
+
+
+# ── Parent watch ─────────────────────────────────────────────────────────────
+# The app stops this process on quit. If the app dies without doing that (crash, kill),
+# nobody else will: this watch ends the listener so the microphone is released.
+
+PARENT_POLL_SECS = 2.0
+_recorders: list = []  # recorder child processes (PipeMic) to stop before leaving
+
+
+def open_parent(pid: int):
+    """A reference to the parent process for parent_alive(), or None for "do not watch"."""
+    if not pid or pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+
+        # SYNCHRONIZE only. The handle is opened once, so a reused pid cannot fool the check.
+        return ("handle", ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid) or None)
+    return ("pid", pid)
+
+
+def parent_alive(parent) -> bool:
+    if parent is None:
+        return True
+    kind, value = parent
+    if value is None:
+        return False
+    if kind == "handle":
+        import ctypes
+
+        return ctypes.windll.kernel32.WaitForSingleObject(value, 0) == 0x102  # WAIT_TIMEOUT: still running
+    try:
+        os.kill(value, 0)
+        return True
+    except PermissionError:
+        return True  # it exists, we just may not signal it
+    except OSError:
+        return False
+
+
+def stop_recorders() -> None:
+    for proc in list(_recorders):
+        try:
+            proc.kill()
+        except Exception:
+            pass  # already gone
+
+
+def _leave() -> None:
+    stop_recorders()
+    os._exit(0)
+
+
+def watch_parent(pid: int, poll_s: float = PARENT_POLL_SECS, on_gone=_leave):
+    """Start a daemon thread that calls on_gone once the parent process is gone. None = not watching."""
+    parent = open_parent(pid)
+    if parent is None:
+        return None
+
+    def run() -> None:
+        while parent_alive(parent):
+            time.sleep(poll_s)
+        on_gone()
+
+    thread = threading.Thread(target=run, name="parent-watch", daemon=True)
+    thread.start()
+    return thread
+
+
+def _parent_pid(argv, environ) -> int:
+    try:
+        return int(_arg(argv, "--parent-pid") or environ.get("JARVIS_WAKE_PARENT_PID") or 0)
+    except ValueError:
+        return 0
 
 
 # ── Fuzzy Wake Word Matching (online path) ───────────────────────────────────
@@ -377,6 +457,7 @@ class PipeMic:
         import subprocess
         self.rate = rate
         self._proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        _recorders.append(self._proc)
 
     def read(self, samples: int, exception_on_overflow: bool = False) -> bytes:
         want = samples * 2
@@ -390,6 +471,8 @@ class PipeMic:
         return b"".join(chunks)
 
     def close(self) -> None:
+        if self._proc in _recorders:
+            _recorders.remove(self._proc)
         try:
             self._proc.terminate()
             self._proc.wait(timeout=2)
@@ -586,6 +669,7 @@ def main(argv) -> None:
     if extra and os.path.isdir(extra) and extra not in sys.path:
         # Appended, not prepended: the running venv's own packages win.
         sys.path.append(extra)
+    watch_parent(_parent_pid(argv, os.environ))
     mode, reason = choose_mode(argv, os.environ)
     models_dir = _arg(argv, "--models-dir") or os.environ.get("JARVIS_OFFLINE_MODELS", "")
     if mode == "offline":

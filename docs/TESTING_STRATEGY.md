@@ -6,7 +6,7 @@ How Jarvis is tested today, and what each layer can and cannot prove.
 
 Test counts are kept in one place only: `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state" (with the date and commit of the run). This file says what each layer covers, not how many tests it has.
 
-`pnpm ui:test` can time out starting workers when other suites run at the same time; run it alone, with `--maxWorkers=2` if the PC is busy. Set `JARVIS_OLLAMA_URL=http://127.0.0.1:9` for the Python engine suite so no test calls a real Ollama machine on the network.
+`pnpm ui:test` can time out starting workers when other suites run at the same time; run it alone, with `--maxWorkers=2` if the PC is busy. The Python engine suite makes no outside network call by default; its two live Ollama tests run only when `JARVIS_OLLAMA_URL` names a server that answers.
 
 | Layer | Command | What it covers | Result |
 |---|---|---|---|

@@ -1,0 +1,108 @@
+# Implementation Status
+
+Tracker for the "Master Engineering Upgrade" brief (started 8 December 2026). At the start of a session: read this file and `IMPROVEMENT_ROADMAP.md`, check `git status` and `git log`, re-run the suites, then continue from "Next".
+
+Status values: Pending · In progress · Implemented · Verified · Blocked · Requires manual testing. A task is Verified only with evidence named in its entry.
+
+The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `MASTER_IMPLEMENTATION_STATUS.md` and is not repeated here. Test counts for the whole project are kept there too, in "Current state".
+
+## Summary
+
+| Task | Priority | Feature | Status |
+|---|---|---|---|
+| T-000 | P0 | Repository audit and audit documents | Verified |
+| T-001 | P0 | Wake word listener ends when the app is gone | Implemented (unit and process tests pass; live microphone check open) |
+| T-002 | P0 | Tests never call a fixed LAN server | Verified |
+| T-003 | P0 | Taint gate on by default | Blocked (owner decision) |
+| T-004 | P0 | Fresh install, installer rebuild, install docs | Pending |
+| T-005 | P0 | CI run checked on GitHub | Blocked (needs a push) |
+| T-010 to T-018 | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
+
+## Next
+
+1. The owner's answer on T-003.
+2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision.
+3. T-014 (memory and fonts), T-015 (dependency override), T-004 (installer).
+
+## Tasks
+
+### T-000
+
+```text
+Task ID: T-000
+Priority: P0
+Feature: Repository audit
+Current status: Verified
+Problem identified: The brief asks for an audit with every feature classified and findings ranked.
+Implementation: Read the existing audits and status documents, checked their claims against the code where it mattered, ran every suite, started the app once in the smoke profile and measured it.
+Files changed: docs/REPOSITORY_AUDIT.md, docs/ARCHITECTURE.md, docs/SECURITY_AUDIT.md, docs/PERFORMANCE_BASELINE.md, docs/IMPROVEMENT_ROADMAP.md, docs/IMPLEMENTATION_STATUS.md (all new)
+Tests added: none
+Test results: baseline before any change: Node 673 pass / 2 skipped, Python engine 917 OK / 13 skipped, computer sidecar 118 OK, own UI 233 pass, typecheck clean, IPC 294 / 294.
+Security impact: none (documents). Ranked list of open risks in SECURITY_AUDIT.md.
+Performance impact: none. First measured baseline in PERFORMANCE_BASELINE.md.
+Known limitations: the classic bundle was not read (no source). Python dependencies were not audited. Performance is one run on one PC.
+Next steps: keep the audit current when a finding closes.
+```
+
+### T-001
+
+```text
+Task ID: T-001
+Priority: P0
+Feature: Process lifecycle: no orphaned wake word listener
+Current status: Implemented
+Problem identified: wake_word_bg.py holds the microphone open and is stopped only by the app's own quit path. The engine and the sidecar already end when the app dies; the wake word listener did not. After a crash or a Task Manager kill it stayed behind, still listening.
+Implementation: the app passes its process id (--parent-pid). The listener opens a handle to that process once (Windows) or polls the pid (Linux) every 2 s from a daemon thread; when the parent is gone it stops its recorder child (Linux recorder pipe) and exits. No pid given means no watch, so the script still runs by hand.
+Files changed: wake_word_bg.py, electron/main.js (one argument), jarvis-voice/tests/test_wake_kws.py
+Tests added: ParentWatch (3 tests): argument parsing and "no pid, no watch"; a killed parent is seen as gone; a real listener process exits with code 0 and its recorder child is gone after its parent is killed.
+Test results: test_wake_kws.py 17 tests OK (1 skipped, model-dependent). Smoke boot clean after the change.
+Security impact: closes a privacy gap (a hidden process with an open microphone after the app is gone).
+Performance impact: one sleeping thread, a check every 2 s.
+Known limitations: not checked with the real microphone: turn the wake word on, end Jarvis in Task Manager, confirm the Python process disappears within a few seconds. On Linux a recycled pid could delay the exit (the Windows handle cannot be fooled this way).
+Next steps: the live check above; T-016 (give up and tell the user after repeated failures).
+```
+
+### T-002
+
+```text
+Task ID: T-002
+Priority: P0
+Feature: Tests make no outside network call by default
+Current status: Verified
+Problem identified: jarvis-voice/tests/test_ollama_provider.py used the owner's LAN server (192.168.10.249) when JARVIS_OLLAMA_URL was not set, so the suite contacted that address on any PC and in CI, and ran a real model turn when it answered. This was open question 7.
+Implementation: the live tests run only when JARVIS_OLLAMA_URL is set and the server answers; with the variable unset they are skipped without any connection attempt.
+Files changed: jarvis-voice/tests/test_ollama_provider.py, docs/TESTING_STRATEGY.md, docs/OPEN_QUESTIONS.md, docs/MASTER_IMPLEMENTATION_STATUS.md
+Tests added: none (a test-only change)
+Test results: with the variable unset: test_ollama_provider.py 19 tests OK, 2 skipped (the live ones). Full Python engine suite with the variable unset: 920 tests OK, 13 skipped.
+Security impact: no unintended traffic to a private address from a developer's or CI machine.
+Performance impact: the suite no longer waits up to 3 s for an unreachable address at import.
+Known limitations: the same address still appears as a plain string in test fixtures and one docstring (no network call).
+Next steps: none.
+```
+
+### T-003
+
+```text
+Task ID: T-003
+Priority: P0
+Feature: Prompt injection must not reach the shell on default settings
+Current status: Blocked
+Problem identified: the taint gate (taint.py) asks for approval before a shell command, a write outside Jarvis Data, a background task or a schedule in a turn where the brain read outside content. It runs only when "Ask before irreversible actions" is ON, and that is OFF by default (owner decision of 3 Nov 2026: clear commands run without asking). THREAT_MODEL.md ranks this as the top residual risk.
+Implementation: none yet.
+Files changed: none
+Tests added: none
+Test results: n/a
+Security impact: the largest open risk in the product.
+Performance impact: none expected.
+Known limitations: n/a
+Next steps: the owner chooses: (a) taint gate on by default, approval for everything else stays off; (b) keep today's behaviour. Option (a) asks only in turns that read a web page, file, screen, clipboard or message, so "open Calculator" stays instant.
+```
+
+## Runs
+
+| Date | Commit | Suite | Result |
+|---|---|---|---|
+| 8 Dec 2026 | `f1226bc` (before changes) | Node · Python engine · computer · own UI · typecheck · IPC | 673 pass, 2 skipped · 917 OK, 13 skipped · 118 OK · 233 pass · clean · 294 / 294 |
+| 8 Dec 2026 | `f1226bc` + T-001, T-002 | smoke boot (`jarvis-smoke` profile) | clean; all service probes answered |
+| 8 Dec 2026 | `f1226bc` + T-001, T-002 | Python engine (no variable set) · Node · IPC | 920 OK, 13 skipped · 673 pass, 2 skipped · 294 / 294. Computer sidecar and own UI not re-run (their code did not change) |
