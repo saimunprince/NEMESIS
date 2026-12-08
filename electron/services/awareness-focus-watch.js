@@ -99,7 +99,7 @@ public static class JarvisWatch
                     busy.Add(nonPackaged ? name.Substring(name.LastIndexOf('#') + 1) : name);
                 }
             }
-            catch { }
+            catch { /* one app entry that cannot be read (removed or locked) is skipped; the rest still count */ }
         }
     }
 
@@ -116,7 +116,7 @@ public static class JarvisWatch
                 if (root != null) { using (RegistryKey np = root.OpenSubKey("NonPackaged")) { Busy(np, true, busy); } }
             }
         }
-        catch { }
+        catch { /* registry not readable: report no mic users rather than stop the watch loop */ }
         return string.Join("|", busy.ToArray());
     }
 

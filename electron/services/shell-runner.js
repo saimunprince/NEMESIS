@@ -55,6 +55,7 @@ const MIN_FALLBACK_BUDGET_MS = 3000;
 // taake child processes ko na mile.
 const POWERSHELL_WRAPPER = [
   "$ProgressPreference='SilentlyContinue'",
+  // Empty catch on purpose: with no console attached the encoding cannot be set, and the command must still run.
   'try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{}',
   `$__jarvisSrc=[Environment]::GetEnvironmentVariable('${COMMAND_ENV_VAR}')`,
   `[Environment]::SetEnvironmentVariable('${COMMAND_ENV_VAR}',$null)`,

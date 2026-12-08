@@ -118,7 +118,7 @@ public static class JarvisPtt
                 }
             }
         }
-        catch { }
+        catch { /* no readable keyboard layout: the caller gets an empty key name */ }
         return "";
     }
 
@@ -128,7 +128,7 @@ public static class JarvisPtt
         // stdin band (Electron gaya) ya "quit" → nikal jao.
         Thread reader = new Thread(delegate ()
         {
-            try { string line; while ((line = Console.In.ReadLine()) != null) { if (line.Trim() == "quit") break; } } catch { }
+            try { string line; while ((line = Console.In.ReadLine()) != null) { if (line.Trim() == "quit") break; } } catch { /* stdin closed or broken means Electron is gone; exit either way on the next line */ }
             Environment.Exit(0);
         });
         reader.IsBackground = true;
@@ -147,8 +147,8 @@ public static class JarvisPtt
         // Windows ki keyboard setting: pehla repeat kab (0..3 = 250..1000 ms) aur kitni tezi (0..31 = ~2.5..30 / s).
         int delay = 1;
         int speed = 31;
-        try { SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, out delay, 0); } catch { }
-        try { SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, out speed, 0); } catch { }
+        try { SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, out delay, 0); } catch { /* setting not readable: keep the default delay set above */ }
+        try { SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, out speed, 0); } catch { /* setting not readable: keep the default speed set above */ }
         if (delay < 0 || delay > 3) delay = 1;
         if (speed < 0 || speed > 31) speed = 31;
         int delayMs = (delay + 1) * 250;

@@ -178,7 +178,7 @@ public static class JarvisPresence
     static void Dpi()
     {
         // Per-monitor v2: saare naap asli pixels mein (Electron ki window bhi yehi hai).
-        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { /* older Windows without per-monitor v2: keep the default DPI mode */ }
     }
 
     static string Esc(string s)
@@ -351,7 +351,7 @@ public static class JarvisPresence
             IntPtr target = ParentFor(d);
             if (target != IntPtr.Zero) RedrawWindow(target, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
-        catch { }
+        catch { /* the redraw is cosmetic; the desktop repaints by itself on the next change */ }
         Emit(S("ev", "refresh") + "," + S("id", id) + "," + Bo("ok", true));
     }
 
@@ -464,7 +464,7 @@ public static class JarvisPresence
 
     static void Release(object o)
     {
-        try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { }
+        try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { /* releasing a COM object that is already gone needs no action */ }
     }
 
     // Kisi chalte mic par koi doosri app ka ACTIVE session? Raasta na parh sakein (ooncha
@@ -511,11 +511,11 @@ public static class JarvisPresence
                             if (key == null || MicIgnored(key)) continue;
                             return true;
                         }
-                        catch { }
+                        catch { /* a session that cannot be read (elevated process) is not counted, as noted above MicCalls */ }
                         finally { Release(one); }
                     }
                 }
-                catch { }
+                catch { /* a device that cannot be read is skipped; the next device is still checked */ }
                 finally { Release(sessions); Release(raw); Release(device); }
             }
         }
