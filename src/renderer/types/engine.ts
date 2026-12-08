@@ -10,6 +10,8 @@ export interface ActivityWorking {
   id: string;
   tool: string;
   label: string;
+  /** The call's arguments, shortened by the engine (agent.py tool_args). */
+  args?: unknown;
 }
 
 export interface ActivityStepDone {

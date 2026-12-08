@@ -791,6 +791,74 @@ textarea {
   text-shadow: 0 0 18px rgba(0, 136, 255, 0.6);
 }
 
+/* ── right wing: the turn's steps on the screen or in the browser ───────── */
+
+.nx-trail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-trail-step {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+  font: 500 11px/1.4 var(--nx-mono);
+  color: var(--nx-dim);
+}
+
+.nx-trail-n {
+  color: var(--nx-faint);
+}
+
+.nx-trail-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nx-trail-label,
+.nx-trail-target {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-trail-label {
+  color: var(--nx-text);
+}
+
+.nx-trail-end {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.nx-trail-step[data-state='live'] .nx-trail-label,
+.nx-trail-step[data-state='live'] .nx-trail-end {
+  color: var(--nx-accent);
+}
+
+.nx-trail-step[data-state='failed'] .nx-trail-end {
+  color: var(--nx-bad);
+}
+
+.nx-transcript {
+  width: min(100%, 560px);
+  min-height: 1.4em;
+  margin: 6px 0 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-style: italic;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nx-ice);
+}
+
 /* ── start-up checks ────────────────────────────────────────────────────── */
 
 /* Starts under the top bar: the microphone, screen and cloud flags stay readable. */

@@ -10,6 +10,8 @@ import type { TaskSummary } from '../../types/ipc';
 import { SystemAwareness } from '../command/SystemAwareness';
 import { IntelligenceAwareness } from '../command/IntelligenceAwareness';
 import { Waveform } from '../command/Waveform';
+import { ActionTrail } from '../command/ActionTrail';
+import { isControlStep } from '../../state/turnSteps';
 
 /** What the core is doing, in one line under its state: the running tool, the brain's thought, or a hint. */
 export function activityLine(state: ChatState, core: CoreState, sub: Subsystems, wakeHeard: boolean): string {
@@ -54,6 +56,8 @@ export function Stage({ jarvis, ipc, core, sub, brain, tasks, wakeWord, wakeHear
   const activity = activityLine(state, core, sub, wakeHeard);
   const busy = state.turn !== 'idle' || state.botSpeaking;
   const audioLive = voiceOn || state.botSpeaking;
+  // While a turn works the screen or the browser, the right wing shows its steps instead.
+  const controlling = state.turn !== 'idle' && state.steps.some((step) => isControlStep(step.tool));
 
   return (
     <section className="nx-stage" aria-labelledby="nx-stage-state" data-core={core}>
@@ -62,7 +66,7 @@ export function Stage({ jarvis, ipc, core, sub, brain, tasks, wakeWord, wakeHear
         <div className="nx-stage-core">
           <Core state={core} levels={jarvis.levels} label={t(`core.${core}` as MessageKey)} />
         </div>
-        <IntelligenceAwareness sub={sub} brain={brain} tasks={tasks} wakeWord={wakeWord} />
+        {controlling ? <ActionTrail steps={state.steps} /> : <IntelligenceAwareness sub={sub} brain={brain} tasks={tasks} wakeWord={wakeWord} />}
       </div>
 
       <div className="nx-stage-caption">
@@ -74,6 +78,11 @@ export function Stage({ jarvis, ipc, core, sub, brain, tasks, wakeWord, wakeHear
 
       <div className="nx-command-layer">
         <Waveform levels={jarvis.levels} active={audioLive} label={audioLive ? t('stage.waveLabel') : t('stage.waveOff')} />
+        {state.hearing && (
+          <p className="nx-transcript" aria-label={t('stage.hearing')}>
+            {state.hearing}
+          </p>
+        )}
         <div className="nx-stage-actions">
           <button
             type="button"

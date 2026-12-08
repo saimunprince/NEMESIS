@@ -765,4 +765,11 @@ export const bn: Record<keyof typeof en, string> = {
   'iface.boot': "চালু হওয়া",
   'iface.bootShow': "চালুর সময় যাচাই দেখাও",
   'iface.bootHint': "Jarvis খুললে কী কী প্রস্তুত তার ছোট তালিকা। কম মোশন চালু থাকলে এটা দেখায় না।",
+  'trail.title': "স্ক্রিন নিয়ন্ত্রণ",
+  'trail.count': "এই টার্নে {n} ধাপ",
+  'trail.running': "এখন",
+  'trail.done': "হয়েছে",
+  'trail.failed': "ব্যর্থ",
+  'trail.ms': "{n}",
+  'stage.hearing': "Jarvis যা শুনছে",
 };

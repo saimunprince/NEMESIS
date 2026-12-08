@@ -794,6 +794,13 @@ export const en = {
   'iface.boot': "Start-up",
   'iface.bootShow': "Show the start-up checks",
   'iface.bootHint': "A short list of what is ready when Jarvis opens. It never shows with reduced motion.",
+  'trail.title': "Screen control",
+  'trail.count': "{n} steps this turn",
+  'trail.running': "Now",
+  'trail.done': "Done",
+  'trail.failed': "Failed",
+  'trail.ms': "{n}",
+  'stage.hearing': "What Jarvis is hearing",
 } as const;
 
 export type MessageKey = keyof typeof en;

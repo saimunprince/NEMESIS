@@ -25,6 +25,7 @@ import { describeEngineError, describeStartFailure, describeConnectError, descri
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
+import { stepTarget } from '../state/turnSteps';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
 export interface RtcClient {
@@ -371,7 +372,9 @@ export class VoiceSession {
       onUserTranscript: (data) => {
         if (!live()) return;
         const { text, final } = (data ?? {}) as { text?: unknown; final?: unknown };
-        if (final === true && typeof text === 'string') dispatch({ type: 'user-transcript', id: id(), text, at: now() });
+        if (typeof text !== 'string') return;
+        if (final === true) dispatch({ type: 'user-transcript', id: id(), text, at: now() });
+        else dispatch({ type: 'user-interim', text });
       },
       onUserStartedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: true }),
       onUserStoppedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: false }),
@@ -428,8 +431,8 @@ export class VoiceSession {
     const now = this.opts.now();
     switch (message.type) {
       case 'jarvis-activity':
-        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, at: now });
-        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false });
+        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), at: now });
+        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined });
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
         else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });
         break;

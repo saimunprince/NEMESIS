@@ -13,6 +13,7 @@
  */
 import type { EngineState } from '../types/ipc';
 import { displayText, sameReply } from './displayText';
+import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
 
@@ -54,6 +55,10 @@ export interface ChatState {
   agent: boolean;
   /** The brain's latest visible thought, shown next to the "thinking" state. */
   thought: string;
+  /** Every tool call of the running turn, in order (state/turnSteps.ts). Emptied by the next user message. */
+  steps: TurnStep[];
+  /** What the engine has heard so far of the sentence being spoken (not final yet). */
+  hearing: string;
   /** Background jobs the brain is running (jarvis-activity background). */
   background: { count: number; label: string };
   messages: Message[];
@@ -79,6 +84,8 @@ export const initialChatState: ChatState = {
   userSpeaking: false,
   agent: false,
   thought: '',
+  steps: [],
+  hearing: '',
   background: { count: 0, label: '' },
   messages: [],
   queue: [],
@@ -101,8 +108,9 @@ export type ChatAction =
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
-  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string }
-  | { type: 'tool-done'; id: string; ok: boolean }
+  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string }
+  | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
+  | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
   | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number }
   | { type: 'turn-idle' }
@@ -157,7 +165,7 @@ function saidThisTurn(messages: Message[], text: string, exceptId?: string): boo
 }
 
 function endTurn(state: ChatState, stopped = false): ChatState {
-  return { ...state, turn: 'idle', streamingId: null, thought: '', messages: settle(state.messages, stopped) };
+  return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped) };
 }
 
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
@@ -212,6 +220,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const base = state.turn === 'idle' ? state : endTurn(state, true);
       return {
         ...base,
+        steps: [],
         messages: [...base.messages, message],
         turn: 'waiting',
         muted: false,
@@ -269,6 +278,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (state.muted) return state;
       const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
       const exists = state.messages.some((m) => m.id === action.id);
+      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '' }) : state.steps;
       if (!exists && action.tool) {
         // The engine can hand a tool call back once ("say something first") and run it right after:
         // one row per tool and turn while it has no result yet, so the retry reuses that row.
@@ -278,15 +288,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
             const messages = state.messages.slice();
             messages[i] = { ...m, id: action.id, text: action.label, live: true, failed: undefined };
-            return { ...state, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
+            return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
           }
         }
       }
-      return { ...state, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
+      return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
     }
 
     case 'tool-done':
-      return { ...state, messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+      return { ...state, steps: endStep(state.steps, action.id, action.ok, action.ms), messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
 
     case 'tool-summary': {
       if (state.muted) return state;
@@ -326,8 +336,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (!text) return state;
       const message: Message = { id: action.id, role: 'user', text, via: 'voice', at: action.at };
       const base = state.turn === 'idle' ? state : endTurn(state, true);
-      return { ...base, messages: [...base.messages, message], turn: 'waiting', muted: false };
+      return { ...base, steps: [], hearing: '', messages: [...base.messages, message], turn: 'waiting', muted: false };
     }
+
+    case 'user-interim':
+      return state.voice === 'on' ? { ...state, hearing: action.text.replace(/\s+/g, ' ').trim().slice(0, 240) } : state;
 
     case 'user-speaking':
       return { ...state, userSpeaking: action.on };
@@ -336,7 +349,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, botSpeaking: action.on };
 
     case 'voice':
-      return { ...state, voice: action.state, ...(action.state === 'off' ? { userSpeaking: false, holding: false } : null) };
+      return { ...state, voice: action.state, ...(action.state === 'off' ? { userSpeaking: false, holding: false, hearing: '' } : null) };
 
     case 'holding':
       return { ...state, holding: action.on };

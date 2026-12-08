@@ -20,7 +20,8 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-030 | P1 | Own UI as a command centre: core state machine, real telemetry wings, privacy flags, quality modes | Implemented (tests pass; launched and seen at one window size; voice states not seen live) |
 | T-031 | P1 | Start-up sequence from real readiness | Verified (own UI; launched and seen) |
 | T-032 | P1 | Interface commands: typed lines and the brain's `show_screen` tool | Implemented (typed path verified in the running app; the tool path needs a live model session) |
-| T-033 to T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-033 | P2 | Screen-control step view; words heard so far in the command layer | Implemented (tests pass; Requires manual testing with a live session that uses the screen tools) |
+| T-034 to T-036 | P2 / P3 | rest of the interface brief, see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -185,6 +186,24 @@ Known limitations: spoken commands need the model (speech reaches this page only
 Next steps: a live session to confirm the brain picks show_screen for "show my memory".
 ```
 
+### T-033
+
+```text
+Task ID: T-033
+Priority: P2
+Feature: Screen-control view and live transcription (own UI)
+Current status: Implemented. Requires manual testing: no live turn with the screen tools or the browser was run in this session (it needs a model call on the owner's key), and whether the speech engine sends words before a sentence is final was not observed.
+Problem identified: the engine already sends every tool call with its arguments, result time and outcome, and sends heard words before they are final; the own UI dropped the arguments and timings, merged repeated calls of one tool into one chat line, and ignored non-final transcripts.
+Implementation: state/turnSteps.ts keeps every tool call of the running turn (id, tool, the engine's label, where it acts, outcome, time). While a turn uses the screen hands or the browser, the right wing shows these steps (newest seven, numbered from the real count). The target line is read from the call's arguments: a described element or a position, keys pressed, scroll direction, zoom region. Typed text is never shown, only its length; a web address is cut to its host. The command layer shows the words heard so far under the waveform, when the engine sends them.
+Files changed: src/renderer/state/turnSteps.ts (new), state/chatMachine.ts, services/voiceSession.ts, types/engine.ts, features/command/ActionTrail.tsx (new), features/stage/Stage.tsx, i18n/en.ts, i18n/bn.ts, styles/app.css
+Tests added: state/turnSteps.test.ts (6), features/command/ActionTrail.test.tsx (1).
+Test results: own UI 273 pass (31 files), typecheck clean, build OK, smoke boot clean.
+Security impact: shows less than the engine sends: no typed text, no full addresses. Nothing new leaves the page.
+Performance impact: none measured; at most 80 steps are kept per turn.
+Known limitations: the view is for the engine's own screen and browser tools. The separate computer-use sidecar (computer:event, started only by the classic interface's tool) is not shown. No picture of the screen or pointer position is drawn: the engine sends none to the page.
+Next steps: one live session with a screen task to look at the panel and the transcript line.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -195,3 +214,4 @@ Next steps: a live session to confirm the brain picks show_screen for "show my m
 | 8 Dec 2026 | `941cb0e` + T-014 | own UI · typecheck · build | 236 pass (25 files) · clean · OK |
 | 8 Dec 2026 | `2c0b7cf` + T-030 | Node · own UI · typecheck · IPC · build · smoke boot (own UI) | 680 pass, 2 skipped · 256 pass (27 files) · clean · 295 / 295 · OK · booted, `system:metrics` answered with real values, screenshots taken. Python suites not re-run |
 | 8 Dec 2026 | `e01cb30` + T-031, T-032 | own UI · typecheck · Python engine · build · smoke boots (own UI) | 266 pass (29 files) · clean · 920 OK, 13 skipped · OK · start-up rows and typed commands seen working. Node suite not re-run (no Node code changed) |
+| 8 Dec 2026 | `085b440` + T-033 | own UI · typecheck · build · smoke boot (own UI) | 273 pass (31 files) · clean · OK · clean |
