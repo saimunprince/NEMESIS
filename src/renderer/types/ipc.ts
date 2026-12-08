@@ -277,6 +277,41 @@ export interface RecentNotification {
   ts?: number | string;
 }
 
+/** One memory note kept as a file (file-memory:list). */
+export interface MemoryFile {
+  path: string;
+  name: string;
+  description?: string;
+  type?: string;
+  updatedAt: number;
+  size: number;
+  image?: string;
+}
+
+/** One picture memory (visual-memory:photos). `rel` is what thumb / open / forget take. */
+export interface PhotoMemory {
+  path: string;
+  rel: string;
+  image: string;
+  title: string;
+  description?: string;
+  updatedAt: number;
+  createdAt: number;
+  missing: boolean;
+}
+
+export interface PhotoOpen {
+  ok: true;
+  path: string;
+  title: string;
+  description?: string;
+  body: string;
+  dataUrl: string;
+  missing: boolean;
+}
+
+type TextFailure = { ok: false; reason?: string; text?: string };
+
 /** Gesture control (electron/services/gesture-control.js `getState`). */
 export interface GestureState {
   phase: 'off' | 'starting' | 'running' | string;
@@ -708,6 +743,16 @@ export interface InvokeMap {
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'phone-link:info': [undefined, PhoneLinkInfo | Failure];
+  'file-memory:list': [undefined, { ok: true; dir: string; notes: MemoryFile[] } | TextFailure];
+  'file-memory:read': [{ path: string }, { ok: true; text: string } | TextFailure];
+  'file-memory:save': [{ path: string; text: string }, { ok: true } | TextFailure];
+  'file-memory:delete': [{ path: string }, { ok: true } | TextFailure];
+  'file-memory:open-folder': [undefined, { ok: true } | TextFailure];
+  'visual-memory:photos': [undefined, { ok: true; photos: PhotoMemory[] } | TextFailure];
+  'visual-memory:thumb': [{ path: string; side?: number }, { ok: true; dataUrl: string } | TextFailure];
+  'visual-memory:open': [{ path: string }, PhotoOpen | TextFailure];
+  'visual-memory:forget': [{ path: string }, { ok: true } | TextFailure];
+  'visual-memory:save': [{ image: { data: string }; title: string; story: string; source: string }, { ok: true } | TextFailure];
   'gesture:get-state': [undefined, GestureState | Failure];
   'gesture:start': [undefined, GestureState | Failure];
   'gesture:stop': [undefined, GestureState | Failure];

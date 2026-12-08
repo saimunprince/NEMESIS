@@ -1,3 +1,5 @@
+import { MemoryFiles } from './MemoryFiles';
+import { MemoryPhotos } from './MemoryPhotos';
 import { Blank } from '../../components/Blank';
 import { useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
@@ -30,26 +32,43 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   const mem = useMemory(ipc);
   const [selected, setSelected] = useState<number | null>(null);
   const [view, setView] = useState<'list' | 'map'>('list');
+  const [shelf, setShelf] = useState<'facts' | 'files' | 'photos'>('facts');
   const status = mem.state.kind === 'ready' ? mem.state.status : null;
 
   return (
-    <PageShell id="nx-memory" title={t('nav.memory')} icon="memory" onClose={onClose}>
-      {mem.state.kind === 'loading' && (
+    <PageShell
+      id="nx-memory"
+      title={t('nav.memory')}
+      icon="memory"
+      onClose={onClose}
+      actions={
+        <div className="nx-shelf" role="group" aria-label={t('shelf.label')}>
+          {(['facts', 'files', 'photos'] as const).map((id) => (
+            <button key={id} type="button" className="nx-shelf-tab" aria-pressed={shelf === id} onClick={() => setShelf(id)}>
+              {t(`shelf.${id}`)}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {shelf === 'files' && <MemoryFiles ipc={ipc} />}
+      {shelf === 'photos' && <MemoryPhotos ipc={ipc} />}
+      {shelf === 'facts' && mem.state.kind === 'loading' && (
         <div className="nx-page-pad">
           <Loading what={t('load.memory')} />
         </div>
       )}
-      {mem.state.kind === 'error' && (
+      {shelf === 'facts' && mem.state.kind === 'error' && (
         <div className="nx-page-pad">
           <LoadError text={mem.state.text} onRetry={() => void mem.refresh()} />
         </div>
       )}
-      {mem.state.kind === 'off' && (
+      {shelf === 'facts' && mem.state.kind === 'off' && (
         <div className="nx-page-pad">
           <p className="nx-set-empty">{t('memory.offPage', { why: mem.state.reason ? ` (${mem.state.reason.replace(/_/g, ' ')})` : '' })}</p>
         </div>
       )}
-      {status && (
+      {shelf === 'facts' && status && (
         <div className="nx-page-body nx-mem">
           <aside className="nx-mem-side" aria-label={t('memory.controls')}>
             <OverviewCard ipc={ipc} status={status} onChanged={() => void mem.refresh()} />
