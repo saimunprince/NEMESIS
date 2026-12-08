@@ -125,6 +125,7 @@ export interface ConfigPatch {
   offlineEars?: 'base' | 'small';
   askBeforeIrreversible?: boolean;
   stayQuiet?: boolean;
+  thinking?: 'low' | 'medium' | 'high';
   characterId?: string | null;
 }
 
@@ -274,6 +275,23 @@ export interface RecentNotification {
   status?: string;
   urgent?: boolean;
   ts?: number | string;
+}
+
+/** One reminder the engine has set (electron/services/voice-reminders.js; read only). */
+export interface Reminder {
+  id: string;
+  cron: string;
+  prompt: string;
+  recurring: boolean;
+  createdAt: number;
+}
+
+/** phone-link:info: where the phone app lives, and its code to scan. */
+export interface PhoneLinkInfo {
+  signedIn: boolean;
+  urls: string[];
+  hosted?: boolean;
+  qr: string;
 }
 
 export interface PhoneDevice {
@@ -679,6 +697,11 @@ export interface InvokeMap {
   'voice-beta:usage': [{ days: number }, UsageResult];
   'system:metrics': [undefined, SystemMetrics | Failure];
   'get-wake-word-enabled': [undefined, boolean | Failure];
+  'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
+  'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
+  'phone-link:info': [undefined, PhoneLinkInfo | Failure];
+  'get-app-version': [undefined, string | Failure];
+  'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];

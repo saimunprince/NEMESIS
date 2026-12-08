@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { t } from '../../i18n';
+import type { IpcClient } from '../../services/ipc';
+import { Group, SaveStatus, Section, useSaveState } from './ui';
+
+/** The app's version and the diagnostics file (settings, versions and recent logs with keys and personal paths removed). */
+export function AboutSection({ ipc }: { ipc: IpcClient }) {
+  const [version, setVersion] = useState<string | null | undefined>(undefined);
+  const act = useSaveState();
+
+  useEffect(() => {
+    let alive = true;
+    void ipc.invoke('get-app-version').then((v) => {
+      if (alive) setVersion(typeof v === 'string' && v ? v : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ipc]);
+
+  const exportFile = async () => {
+    act.saving();
+    const result = await ipc.invoke('diagnostics:export');
+    if (result && result.ok === true) act.saved(t('about.exported', { path: result.path }));
+    else if (result && result.code === 'canceled') act.reset();
+    else if (result && result.code === 'busy') act.failed(t('about.exportBusy'));
+    else act.failed(t('about.exportFailed'));
+  };
+
+  return (
+    <Section id="nx-set-about" title={t('about.title')} intro={t('about.intro')}>
+      <Group title={t('about.version')}>
+        <p className="nx-about-version">{version === undefined ? '…' : version ? `Jarvis ${version}` : t('about.unavailable')}</p>
+      </Group>
+      <Group title={t('about.diagnostics')} hint={t('about.diagnosticsHint')}>
+        <div className="nx-row-buttons">
+          <button type="button" className="nx-btn" onClick={() => void exportFile()} disabled={act.busy}>
+            {t('about.export')}
+          </button>
+        </div>
+        <SaveStatus state={act.state} />
+      </Group>
+    </Section>
+  );
+}

@@ -12,6 +12,7 @@
  * Everything that changes what the user sees goes through `dispatch` (state/chatMachine.ts).
  * The WebRTC client is created by an injectable factory so tests run without a browser stack.
  */
+import { followSpeaker } from './audioDevices';
 import { PipecatClient, type PipecatClientOptions, type RTVIEventCallbacks } from '@pipecat-ai/client-js';
 import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport';
 import type { ChatAction } from '../state/chatMachine';
@@ -386,6 +387,7 @@ export class VoiceSession {
         if (!audio) return;
         const stream = new MediaStream([track]);
         audio.srcObject = stream;
+        followSpeaker(audio);
         audio.play().catch(() => {});
         this.watchBot(stream);
       },

@@ -27,6 +27,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-037 | P1 | Own UI home rebuilt to the owner's design: 3D orb, readings round it, one bar, drawer | Implemented (tests pass; launched and seen offline at one window size; voice, thinking and tool states not seen live) |
 | T-038 | P1 | Home fixes from the owner's screenshots; start-up as the orb gathering from points | Implemented (seen offline at two window sizes; glow with a live microphone needs the owner's check) |
 | T-039 | P2 | The floating window in the new interface | Implemented (resting notch seen on the desktop; pointer, menu and commands need a manual check) |
+| T-040 | P1 | Everything the classic interface had, in the new interface (owner, 8 Dec 2026) | In progress. Round 1 implemented: thinking level, stay quiet, wake word, microphone and speaker choice, reminders list, profile, Jarvis Remote, version and diagnostics (seen in the app; device switching during a call, the speaker tone and a signed-in Jarvis Remote not checked) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
@@ -320,6 +321,26 @@ Performance impact: audio levels are sent 20 times a second only while the main 
 Known limitations: the living wallpaper window is still the classic page and now receives the new interface's snapshot, whose fields differ; how it behaves with the new interface as host was not tested. With the main window minimised the levels may arrive slowly (timers of a minimised window run slower). Switching the interface while the floating window exists keeps its old page until it is made again.
 ```
 
+### T-040
+
+```text
+Task ID: T-040
+Priority: P1
+Feature: everything the classic interface had, in the new interface (asked for by the owner, 8 Dec 2026)
+Current status: In progress. Round 1 is implemented.
+How the gap was found: the classic interface was run in the smoke profile and the text and controls of each of its nine Settings tabs were read from the page; the channels in the preload allowlist that the new interface never calls were listed (197 of 295, most of them used by the classic voice engine inside the page, not by a control).
+Round 1 (done): Settings > AI brain: thinking level (low / medium / high). Settings > Voice: wake word switch, stay quiet switch, microphone and speaker choice with a test each (kept in the page; an unplugged device falls back to the system default; a change during a conversation swaps the microphone track and the speaker), the reminders the engine holds (read only, as in classic). New sections: Profile (full name, location, profession; other keys of the profile file are kept), Jarvis Remote (code to scan, address, what the phone can do; needs the account), About (version, export diagnostics).
+Still missing from the new interface (not started): double clap; Awareness (the classic page runs its thinking loop itself, the new interface has none); camera choice and test; gesture control; visual memories (photos, "remember my face"); the memory files view (file-memory); attach files to a typed message; feedback (stars and text); guided tour and "What's new"; theme switch; full-screen Visual Hub sizes; the classic voice lane (the older voice engine inside the classic page).
+Not to be started without the owner (shelved earlier): automatic updates, Subscription / billing / Jarvis Cloud, Support contact, tutorial video, community channel.
+Files changed: src/renderer/services/audioDevices.ts (new), services/micManager.ts, services/voiceSession.ts, hooks/useCoreState.ts, features/onboarding/MicCheck.tsx, features/settings/ (AudioGroup.tsx, RemindersGroup.tsx, ProfileSection.tsx, PhoneSection.tsx, AboutSection.tsx new; BrainSection.tsx, VoiceSection.tsx, SettingsView.tsx, settings.test.tsx), types/ipc.ts, i18n/en.ts, i18n/bn.ts, styles/app.css.
+Tests added: features/settings/parity.test.tsx (13 tests: each new control calls its real channel, refusals are shown, profile keeps unknown keys, device choice and the unplugged fallback).
+Test results: Own UI 307 pass (36 files). Typecheck clean. Build OK. Node, Python and IPC suites not re-run (no main-process or engine code changed; no new channel).
+Verified in the app (smoke profile, offline): the Voice section with both device lists filled from this PC, the wake word and stay quiet switches, the empty reminders list, Jarvis Remote signed out.
+Not verified: changing the microphone or speaker during a live conversation; the speaker test tone by ear; Jarvis Remote signed in (code and address); a real diagnostics export from this screen; the wake word switch starting the listener.
+Security impact: no new channel; every call was already in the allowlist. The device ids stay in the page's local storage.
+Known limitations: the wake word's extra name cannot be edited here (the main process has no channel to read it back).
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -337,3 +358,4 @@ Known limitations: the living wallpaper window is still the classic page and now
 | 8 Dec 2026 | `da1c908` + T-036 (sounds, launcher) | own UI · typecheck · build · smoke boot (own UI) | 287 pass (34 files) · clean · OK · launcher opened by Ctrl + K and a command run; tones not heard |
 | 8 Dec 2026 | `f1b3258` + T-038 | own UI · typecheck · build · smoke boots (own UI, 1280 x 820 and 1872 x 1080) | 288 pass (34 files) · clean · OK · start-up gathering, top bar and glow seen |
 | 8 Dec 2026 | `d8f4df1` + T-039 | Node · own UI · typecheck · IPC · build · smoke boot (own UI, floating on) | 681 pass, 2 skipped · 294 pass (35 files) · clean · 295 / 295 · OK · floating window loaded the new page and its resting notch was seen |
+| 8 Dec 2026 | `4b52649` + T-040 round 1 | own UI · typecheck · build · smoke boot (own UI) | 307 pass (36 files) · clean · OK · the new Settings sections seen. Node, Python and IPC suites not re-run (no main-process or engine code changed) |

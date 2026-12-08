@@ -39,6 +39,8 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, live =
   let current = config();
   const bridge = fakeBridge({
     'voice-beta:get-config': () => current,
+    'voice-beta:reminders': { ok: true, items: [] },
+    'get-wake-word-enabled': false,
     'voice-beta:save-config': (patch: Partial<VoiceConfig>) => {
       current = { ...current, ...(patch as object) } as VoiceConfig;
       return current;

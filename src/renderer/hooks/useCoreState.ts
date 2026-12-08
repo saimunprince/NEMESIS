@@ -39,6 +39,7 @@ export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient,
       });
     read();
     window.addEventListener('focus', read);
+    window.addEventListener('jarvis:wake-word', read);
     const off = ipc.on('wake-word-detected', () => {
       setWakeHeard(true);
       if (timer) clearTimeout(timer);
@@ -49,6 +50,7 @@ export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient,
       live = false;
       if (timer) clearTimeout(timer);
       window.removeEventListener('focus', read);
+      window.removeEventListener('jarvis:wake-word', read);
       off();
     };
   }, [ipc]);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { HEARD_LEVEL, micLevel } from './logic';
+import { openMic } from '../../services/audioDevices';
 
 type MicState = { kind: 'idle' } | { kind: 'starting' } | { kind: 'on'; heard: boolean } | { kind: 'error'; text: string };
 
@@ -17,7 +18,7 @@ function micError(err: unknown): string {
  * A short microphone check: listen, draw the level, say when a voice came through. Nothing is
  * recorded or sent anywhere; the microphone is released when the check stops or the step closes.
  */
-export function MicCheck() {
+export function MicCheck({ deviceId }: { deviceId?: string } = {}) {
   const [state, setState] = useState<MicState>({ kind: 'idle' });
   const [level, setLevel] = useState(0);
   const stop = useRef<() => void>(() => {});
@@ -29,8 +30,7 @@ export function MicCheck() {
     setState({ kind: 'starting' });
     let stream: MediaStream | null = null;
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no mic api'), { name: 'NotFoundError' });
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await openMic(deviceId);
     } catch (err) {
       setState({ kind: 'error', text: micError(err) });
       return;

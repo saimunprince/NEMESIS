@@ -5148,3 +5148,85 @@ html:lang(bn) * {
   letter-spacing: normal !important;
   text-transform: none !important;
 }
+
+/* Settings: reminders, Jarvis Remote, About, profile fields */
+.nx-set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nx-remind-list,
+.nx-phone-can {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-remind {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.nx-remind-text {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.nx-phone-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+}
+
+.nx-phone-qr {
+  border-radius: 10px;
+  flex: none;
+}
+
+.nx-phone-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.nx-phone-url {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.nx-phone-can li {
+  font-size: 13px;
+  padding-left: 14px;
+  position: relative;
+}
+
+.nx-phone-can li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--nx-accent, currentColor);
+}
+
+.nx-about-version {
+  margin: 0;
+  font-family: var(--nx-display);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}

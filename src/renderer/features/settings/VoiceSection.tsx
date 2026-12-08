@@ -5,6 +5,8 @@ import type { ConfigPatch, PttFullState, SpeechMode } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
+import { AudioGroup } from './AudioGroup';
+import { RemindersGroup } from './RemindersGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -55,6 +57,28 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
   }, [loadPtt]);
 
   const config = voice.config;
+
+  const wakeSave = useSaveState();
+  const [wake, setWake] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void ipc.invoke('get-wake-word-enabled').then((res) => {
+      if (alive && typeof res === 'boolean') setWake(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ipc]);
+
+  const setWakeWord = async (on: boolean) => {
+    wakeSave.saving();
+    const result = await ipc.invoke('set-wake-word-enabled', on);
+    if (result && typeof result === 'object' && 'success' in result && result.success === true) {
+      setWake(result.enabled === true);
+      window.dispatchEvent(new Event('jarvis:wake-word'));
+      wakeSave.saved(t('settings.savedNow'));
+    } else wakeSave.failed(errorText(result));
+  };
 
   const apply = async (patch: ConfigPatch) => {
     save.saving();
@@ -112,9 +136,24 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
         )}
       </Group>
 
+      <Group title={t('wake.group')}>
+        {wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
+        <SaveStatus state={wakeSave.state} />
+        {config && (
+          <>
+            <hr className="nx-set-divider" />
+            <Toggle label={t('quiet.label')} checked={config.stayQuiet === true} onChange={(on) => void apply({ stayQuiet: on })} disabled={save.busy} hint={t('quiet.hint')} />
+          </>
+        )}
+      </Group>
+
+      <AudioGroup />
+
       <Group title={t('voice.typed')}>
         <Toggle label={t('voice.speakTyped')} checked={speakReplies} onChange={onSpeakReplies} hint={t('voice.speakTypedHint')} />
       </Group>
+
+      <RemindersGroup ipc={ipc} />
     </Section>
   );
 }

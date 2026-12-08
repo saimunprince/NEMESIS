@@ -9,6 +9,8 @@
  * The session starts without a microphone (typed chat needs none). Voice is switched on later with
  * `acquire()` + the `onTrack` hook, which swaps the track into the already-negotiated audio sender.
  */
+import { AUDIO_EVENT, openMic, type AudioKind } from './audioDevices';
+
 type Callbacks = {
   onMicUpdated?: (mic: MediaDeviceInfo | Record<string, never>) => void;
   onLocalAudioLevel?: (level: number) => void;
@@ -112,19 +114,47 @@ export class MicManager {
   /** Ask for the microphone and put it on the call. Throws the browser's error (NotAllowedError, …). */
   async acquire(): Promise<void> {
     if (!this.stream) {
-      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('No microphone access in this window.'), { name: 'NotFoundError' });
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      });
+      this.stream = await openMic();
       this.watchLevel(this.stream);
+      window.addEventListener(AUDIO_EVENT, this.onDeviceChoice);
     }
     this.enableMic(true);
     await this.onTrack?.(this.stream.getAudioTracks()[0] ?? null);
   }
 
+  /** Settings picked another microphone while this one is open: swap the track in place. */
+  private onDeviceChoice = (event: Event): void => {
+    if ((event as CustomEvent<{ kind: AudioKind }>).detail?.kind !== 'mic' || !this.stream) return;
+    void this.swap();
+  };
+
+  private async swap(): Promise<void> {
+    const old = this.stream;
+    let next: MediaStream;
+    try {
+      next = await openMic();
+    } catch (err) {
+      this.callbacks.onDeviceError?.(err);
+      return;
+    }
+    if (this.stream !== old || !old) {
+      for (const track of next.getTracks()) track.stop();
+      return;
+    }
+    if (this.levelTimer) clearInterval(this.levelTimer);
+    this.levelTimer = null;
+    this.audioContext?.close().catch(() => {});
+    this.audioContext = null;
+    this.stream = next;
+    for (const track of next.getAudioTracks()) track.enabled = this.micEnabled;
+    this.watchLevel(next);
+    await this.onTrack?.(next.getAudioTracks()[0] ?? null);
+    for (const track of old.getTracks()) track.stop();
+  }
+
   /** Take the microphone off the call and stop it (the system's "mic in use" light goes out). */
   release(): void {
+    window.removeEventListener(AUDIO_EVENT, this.onDeviceChoice);
     if (this.levelTimer) clearInterval(this.levelTimer);
     this.levelTimer = null;
     this.audioContext?.close().catch(() => {});

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices } from './logic';
-import { Group, LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
+import { Group, LoadError, Loading, SaveStatus, Section, Segmented, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 
 interface Props {
@@ -14,6 +14,12 @@ interface Props {
 type Check = { kind: 'idle' } | { kind: 'checking' } | { kind: 'ok'; text: string } | { kind: 'error'; text: string };
 
 /** The AI brain: main provider, the owner's Ollama server and model, and the "if it fails, try next" ladder. */
+const THINKING: readonly Choice<'low' | 'medium' | 'high'>[] = [
+  { value: 'low', get label() { return t('think.low'); }, get hint() { return t('think.lowHint'); } },
+  { value: 'medium', get label() { return t('think.medium'); }, get hint() { return t('think.mediumHint'); } },
+  { value: 'high', get label() { return t('think.high'); }, get hint() { return t('think.highHint'); } },
+];
+
 export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const config = voice.config;
   const [main, setMain] = useState('');
@@ -25,6 +31,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const [check, setCheck] = useState<Check>({ kind: 'idle' });
   const [dirty, setDirty] = useState(false);
   const save = useSaveState();
+  const think = useSaveState();
 
   // Fill the form from what is saved (again after every save, and when nothing is being edited).
   useEffect(() => {
@@ -72,6 +79,13 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       edit();
     }
     setCheck({ kind: 'ok', text: result.models.length === 1 ? t('settings.brain.foundOne') : result.models.length ? t('settings.brain.found', { count: result.models.length }) : t('settings.brain.noModels') });
+  };
+
+  const setThinking = async (level: 'low' | 'medium' | 'high') => {
+    think.saving();
+    const result = await voice.save({ thinking: level });
+    if (result.ok) think.saved(savedNote(conversationLive));
+    else think.failed(errorText(result));
   };
 
   const onSave = async () => {
@@ -208,6 +222,11 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             </button>
           </div>
         )}
+      </Group>
+
+      <Group title={t('think.title')}>
+        <Segmented label={t('think.label')} value={voice.config?.thinking === 'medium' || voice.config?.thinking === 'high' ? voice.config.thinking : 'low'} choices={THINKING} onChange={(v) => void setThinking(v)} disabled={think.busy || !voice.config} />
+        <SaveStatus state={think.state} />
       </Group>
 
       <div className="nx-set-actions">
