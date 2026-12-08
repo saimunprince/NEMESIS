@@ -12,6 +12,7 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 
 ### Changed
 - Local brain (Ollama): the user's turn comes first; background jobs wait or stop.
+- New UI: the core animation draws at 30 frames a second while nothing is happening and slower when the window is not in front (effect on GPU use not yet confirmed, see `docs/PERFORMANCE_BASELINE.md`).
 - Face Lock screen is fully opaque with one status pill; decorative marks removed from the dial.
 
 ### Fixed

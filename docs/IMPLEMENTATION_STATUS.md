@@ -16,14 +16,16 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-003 | P0 | Taint gate on by default | Blocked (owner decision) |
 | T-004 | P0 | Fresh install, installer rebuild, install docs | Pending |
 | T-005 | P0 | CI run checked on GitHub | Blocked (needs a push) |
-| T-010 to T-018 | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
+| T-014 | P1 | Memory and idle cost: per-process numbers; own UI core animation frame rate | In progress (measurement done; frame-rate change Requires manual testing; fonts and memory work pending) |
+| T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
 ## Next
 
 1. The owner's answer on T-003.
-2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision.
-3. T-014 (memory and fonts), T-015 (dependency override), T-004 (installer).
+2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision. Note for T-012: "local only" must also cover speech (offline ears and voice) and web tools, or it promises a privacy it does not give; it is not just a filter on the brain list.
+3. T-014: the live look at the core animation change (see its entry).
+4. T-014 (fonts, memory), T-015 (dependency override), T-004 (installer).
 
 ## Tasks
 
@@ -99,6 +101,24 @@ Known limitations: n/a
 Next steps: the owner chooses: (a) taint gate on by default, approval for everything else stays off; (b) keep today's behaviour. Option (a) asks only in turns that read a web page, file, screen, clipboard or message, so "open Calculator" stays instant.
 ```
 
+### T-014
+
+```text
+Task ID: T-014
+Priority: P1
+Feature: Memory and idle cost
+Current status: In progress. Part 1 (per-process measurement): Verified. Part 2 (core animation frame rate, own UI): Requires manual testing. Part 3 (bundle fonts locally, memory reductions): Pending.
+Problem identified: at rest the app uses 870 to 950 MB (classic UI) against a 350 MB goal. Per process: the own UI uses about 320 MB less than the classic one; the classic UI starts Chromium's video capture and audio services on the home screen. In one run the own UI kept the GPU process at about 30 % of a thread with nothing happening, because Core.tsx redrew its canvas on every display frame in every state.
+Implementation: Core.tsx: frameInterval(presence, focused) sets the least time between drawn frames: calm states (ready, offline, error) 30 fps; window not in front 12 fps (calm) or 30 fps (active); active states in a focused window unchanged. Reduced-motion path unchanged.
+Files changed: src/renderer/components/Core.tsx, src/renderer/components/Core.test.ts (new), docs/PERFORMANCE_BASELINE.md
+Tests added: Core.test.ts (3 tests on frameInterval).
+Test results: own UI 236 tests pass (25 files), typecheck clean, build OK. Smoke boots of the own UI with the change: clean.
+Security impact: none.
+Performance impact: NOT PROVEN. One before / after pair with the window on screen shows GPU 27-33 % to 4-10 % and renderer 12-13 % to 2-5 % of a thread; three further runs had the window covered by other windows, where both builds cost about 0-2 %. All five runs are in PERFORMANCE_BASELINE.md.
+Known limitations: the calm core now moves at 30 fps instead of the display rate; nobody has looked at it to judge the look. The classic UI (the default) is not changed by this. No memory was saved yet.
+Next steps: the owner (or a session with the app in front on a quiet desktop) compares Task Manager's GPU and renderer rows with and without the change and looks at the idle core; revert the change if there is no gain. Then: find why the classic home screen starts the video capture and audio services; bundle the fonts.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -106,3 +126,4 @@ Next steps: the owner chooses: (a) taint gate on by default, approval for everyt
 | 8 Dec 2026 | `f1226bc` (before changes) | Node · Python engine · computer · own UI · typecheck · IPC | 673 pass, 2 skipped · 917 OK, 13 skipped · 118 OK · 233 pass · clean · 294 / 294 |
 | 8 Dec 2026 | `f1226bc` + T-001, T-002 | smoke boot (`jarvis-smoke` profile) | clean; all service probes answered |
 | 8 Dec 2026 | `f1226bc` + T-001, T-002 | Python engine (no variable set) · Node · IPC | 920 OK, 13 skipped · 673 pass, 2 skipped · 294 / 294. Computer sidecar and own UI not re-run (their code did not change) |
+| 8 Dec 2026 | `941cb0e` + T-014 | own UI · typecheck · build | 236 pass (25 files) · clean · OK |

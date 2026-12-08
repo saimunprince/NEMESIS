@@ -13,6 +13,10 @@ import { MOTION_EVENT, motionPreference } from '../services/motion';
  *   error             the whole core turns red and slows down
  *
  * Reduced motion: one still frame per state, no animation loop.
+ *
+ * Frame rate follows need (frameInterval): the slow states (ready, offline, error) and a
+ * window that is not in front do not need every display frame, and drawing them all kept the
+ * GPU busy while nothing was happening.
  */
 interface Props {
   presence: Presence;
@@ -72,6 +76,19 @@ function makeParticles(n: number): Particle[] {
   }));
 }
 
+const CALM: readonly Presence[] = ['ready', 'offline', 'error'];
+/** Frames per second for the calm states, for a window that is not in front (calm / active). */
+export const CALM_FPS = 30;
+export const UNFOCUSED_CALM_FPS = 12;
+export const UNFOCUSED_ACTIVE_FPS = 30;
+
+/** The least time between two drawn frames, in ms. 0 = draw every display frame. */
+export function frameInterval(presence: Presence, focused: boolean): number {
+  const calm = CALM.includes(presence);
+  if (!focused) return 1000 / (calm ? UNFOCUSED_CALM_FPS : UNFOCUSED_ACTIVE_FPS);
+  return calm ? 1000 / CALM_FPS : 0;
+}
+
 const rgba = ([r, g, b]: [number, number, number], a: number) => `rgba(${r},${g},${b},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
 export function Core({ presence, levels, label }: Props) {
@@ -112,7 +129,7 @@ export function Core({ presence, levels, label }: Props) {
     };
 
     const draw = (now: number, still: boolean) => {
-      const dt = still ? 0 : Math.min(0.05, (now - last) / 1000);
+      const dt = still ? 0 : Math.min(0.1, (now - last) / 1000);
       last = now;
       const target = modeOf(presenceRef.current);
       const k = still ? 1 : Math.min(1, dt * 3);
@@ -254,7 +271,9 @@ export function Core({ presence, levels, label }: Props) {
     observer?.observe(el);
 
     const loop = (now: number) => {
-      draw(now, false);
+      // Skipped frames cost nothing: the canvas is only redrawn when the interval has passed.
+      // 2 ms of slack so a 60 Hz display gives a steady 30 instead of alternating 20 / 30.
+      if (now - last >= frameInterval(presenceRef.current, document.hasFocus()) - 2) draw(now, false);
       frame = requestAnimationFrame(loop);
     };
     let stillTimer: ReturnType<typeof setInterval> | null = null;
