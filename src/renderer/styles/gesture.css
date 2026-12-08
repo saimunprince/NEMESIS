@@ -1,0 +1,43 @@
+/* The Gesture switch in the Visual Hub's header (features/visual/GestureSwitch). */
+
+.nx-gesture-switch,
+.nx-gesture-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.nx-gesture-label {
+  position: relative;
+  cursor: pointer;
+}
+
+.nx-gesture-switch[data-phase='missing'] .nx-gesture-label,
+.nx-gesture-switch[data-phase='checking'] .nx-gesture-label {
+  cursor: default;
+}
+
+.nx-gesture-phase {
+  font-size: 11px;
+  color: var(--nx-dim);
+}
+
+.nx-gesture-switch[data-phase='starting'] .nx-gesture-phase {
+  color: var(--nx-warn);
+}
+
+/* The camera is on: the same warning colour as the privacy strip's flag. */
+.nx-gesture-switch[data-phase='running'] .nx-gesture-phase {
+  color: var(--nx-warn);
+  font-weight: 600;
+}
+
+.nx-gesture-problem {
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nx-bad);
+  border-bottom: 1px solid var(--nx-bad-line);
+}

@@ -4,6 +4,9 @@ import { Icon } from '../../components/Icon';
 import type { VisualHub as Hub, VisualItem } from '../../services/visual/hub';
 import { MAX_BRIEF_CHARS } from '../../services/visual/designer';
 import { VisualFrame } from './VisualFrame';
+import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
+import { useGesture } from './gesture';
+import { GestureProblem, GestureSwitch } from './GestureSwitch';
 
 export function useVisualHub(hub: Hub) {
   return useSyncExternalStore(hub.subscribe, hub.getState, hub.getState);
@@ -23,8 +26,10 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10_24
  * The Visual Hub, in the middle of the app where the core usually is: the page on screen (drawn as
  * it is written), a box to ask for one, and this session's last few visuals.
  */
-export function VisualHubView({ hub, onClose }: { hub: Hub; onClose?: () => void }) {
+export function VisualHubView({ hub, onClose, ipc }: { hub: Hub; onClose?: () => void; ipc?: IpcClient }) {
   const state = useVisualHub(hub);
+  // Hand-gesture control is switched from this header, as in the classic interface.
+  const gesture = useGesture(ipc ?? sharedIpc());
   const shown = state.items.find((i) => i.id === state.shownId) ?? null;
   const [prompt, setPrompt] = useState('');
   const [change, setChange] = useState(false);
@@ -54,6 +59,7 @@ export function VisualHubView({ hub, onClose }: { hub: Hub; onClose?: () => void
           {shown && <span className="nx-visual-name">{shown.title}</span>}
         </h2>
         <div className="nx-visual-actions">
+          <GestureSwitch gesture={gesture} />
           {shown && (
             <span className="nx-badge" data-tone={STATUS[shown.status].tone} role="status" aria-live="polite">
               {t(STATUS[shown.status].label)}
@@ -72,6 +78,7 @@ export function VisualHubView({ hub, onClose }: { hub: Hub; onClose?: () => void
           )}
         </div>
       </header>
+      <GestureProblem gesture={gesture} />
 
       <div className="nx-visual-stage">
         {!shown && (

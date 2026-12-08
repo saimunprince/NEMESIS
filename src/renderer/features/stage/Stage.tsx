@@ -141,7 +141,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
       {hubOpen && (
         <div className="nx-home-hub">
-          <VisualHubView hub={hub} onClose={onHubClose} />
+          <VisualHubView hub={hub} onClose={onHubClose} ipc={ipc} />
         </div>
       )}
 

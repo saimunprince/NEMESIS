@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { CoreState } from '../state/coreState';
 import { MOTION_EVENT, motionPreference } from '../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality, type CoreBudget, type Quality } from '../services/quality';
+import { THEME_EVENT, shownTheme, themedRgb } from '../services/theme';
 
 /**
  * The AI core: a sphere of points drawn on one canvas, turning slowly. Every change shows
@@ -160,6 +161,9 @@ export function Core({ state, levels, label }: Props) {
     let mic = 0;
     let bot = 0;
     let hue: Rgb = [...CYAN];
+    // The colour theme turns the cyan and blue shades to its own; amber, green and red keep their meaning.
+    let theme = shownTheme();
+    const tint = (rgb: Rgb, s: CoreState): Rgb => themedRgb(rgb, s === 'vision' || s === 'approval' || s === 'completed' || s === 'error' ? s : 'idle', theme);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const isReduced = () => Boolean(reduced?.matches) || motionPreference();
 
@@ -188,7 +192,8 @@ export function Core({ state, levels, label }: Props) {
       link += ((s === 'memory' ? 1 : 0) - link) * k;
       scan += ((s === 'vision' ? 1 : 0) - scan) * k;
       stir += ((s === 'thinking' || s === 'tool' ? 1 : s === 'memory' ? 0.4 : 0) - stir) * k;
-      hue = hue.map((c, i) => c + (target.hue[i] - c) * k) as Rgb;
+      const targetHue = tint(target.hue, s);
+      hue = hue.map((c, i) => c + (targetHue[i] - c) * k) as Rgb;
       const lv = levelsRef.current?.() ?? { mic: 0, bot: 0 };
       mic += (Math.min(1, lv.mic * 2.2) - mic) * (still ? 1 : Math.min(1, dt * 12));
       bot += (Math.min(1, lv.bot * 2.2) - bot) * (still ? 1 : Math.min(1, dt * 14));
@@ -227,7 +232,7 @@ export function Core({ state, levels, label }: Props) {
       const startY = ((t * 0.7) % 1) * 2 - 1;
       const shellColour = rgba(mix(SPARK, hue, 0.5), 1);
       const heartColour = rgba(mix(SPARK, hue, 0.2), 1);
-      const scanColour = rgba(ICE, 1);
+      const scanColour = rgba(tint(ICE, 'idle'), 1);
       points.length = 0;
       let n = 0;
       for (const p of particles) {
@@ -345,14 +350,20 @@ export function Core({ state, levels, label }: Props) {
       resize();
       start();
     };
+    const retheme = () => {
+      theme = shownTheme();
+      start();
+    };
     start();
     reduced?.addEventListener?.('change', start);
+    window.addEventListener(THEME_EVENT, retheme);
     window.addEventListener(MOTION_EVENT, start);
     window.addEventListener(QUALITY_EVENT, requality);
     document.addEventListener('visibilitychange', start);
     return () => {
       window.removeEventListener(MOTION_EVENT, start);
       window.removeEventListener(QUALITY_EVENT, requality);
+      window.removeEventListener(THEME_EVENT, retheme);
       document.removeEventListener('visibilitychange', start);
       halt();
       observer?.disconnect();

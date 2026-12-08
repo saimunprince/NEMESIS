@@ -669,6 +669,9 @@ export interface InvokeMap {
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
   'cloud-account:status': [undefined, AccountState | Failure];
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
+  'cloud-account:sign-up': [{ email: string; password: string }, Loose & Partial<AccountState> & { needsConfirmation?: boolean }];
+  'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
+  'auth-get-stored': [undefined, { email?: string; approved?: boolean; local?: boolean } | Failure];
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
 

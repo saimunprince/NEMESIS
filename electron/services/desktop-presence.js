@@ -912,6 +912,9 @@ class DesktopPresence {
     this._sendWallpaperFocus();
     this._sendWallpaperPower();
     this.wallpaperActive = false;
+    // The page draws until told otherwise: say "not yet", so a desktop that is covered right now
+    // (the main window is open) does not keep it drawing. _refreshActive turns it on when it shows.
+    this._sendTo(win, 'presence:wallpaper-active', { active: false });
     this.native.probe();
     this._refreshActive();
     this._broadcastState();

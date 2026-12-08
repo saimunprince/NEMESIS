@@ -93,6 +93,10 @@ export interface Orb {
    */
   setAssemble(value: number, now?: boolean): void;
   reset(): void;
+  /** Stop drawing altogether (nothing is scheduled), or start again. The orb runs when made. */
+  setRunning(on: boolean): void;
+  /** Draw one frame now, as the scene stands (after a resize while stopped). */
+  draw(): void;
   dispose(): void;
   fps: { now: number };
   gpu: string;
@@ -107,6 +111,10 @@ export interface OrbOptions {
   reducedMotion?: () => boolean;
   /** Where the orb starts between scattered (0) and whole (1, the default). */
   assemble?: number;
+  /** A lower cap on the pixel ratio than the quality's own (a very large canvas, such as the wallpaper). */
+  maxDpr?: number;
+  /** The colour tiers to draw with (a colour theme's, see services/theme.ts). PALETTES when left out. */
+  palettes?: Record<CoreState, readonly [number, number, number, number, number]>;
 }
 
 const GLYPHS = ['0x00D9FF', '01101001', '0x7F', '10110010', '0xA5E1', '00101101', '0x3C', '11010011', '0xFFEE', '01011010', '0x1B', '10001110', '0xC0DE', '0110', '1001', '0x00'];
@@ -123,7 +131,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   // With bloom the scene is drawn to the composer's own targets, so a multisampled back buffer would go unused.
   const renderer = new THREE.WebGLRenderer({ antialias: !light && !q.bloom, powerPreference: light ? 'low-power' : 'high-performance' });
   renderer.setSize(w, h);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr, options.maxDpr && options.maxDpr > 0 ? options.maxDpr : q.dpr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // Everything is additive with no depth writes: the order of drawing does not change the picture.
   renderer.sortObjects = false;
@@ -159,7 +167,8 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   // Every material belongs to a colour tier, so a state change recolours the whole orb.
   type Tinted = THREE.Material & { color: THREE.Color; opacity: number };
   const tiers: Tinted[][] = [[], [], [], [], []];
-  const start = PALETTES.idle;
+  const palettes = options.palettes ?? PALETTES;
+  const start = palettes.idle;
   const mat = (tier: number, opacity: number) => {
     const m = new THREE.LineBasicMaterial({ color: start[tier], transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
     tiers[tier].push(m);
@@ -486,13 +495,14 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   let flicker = 0;
   let rafId = 0;
   let disposed = false;
+  let running = true;
   let last = performance.now();
   let frames = 0;
   let fpsAt = performance.now();
   const fps = { now: 0 };
 
   const frame = (now: number) => {
-    if (disposed) return;
+    if (disposed || !running) return;
     rafId = requestAnimationFrame(frame);
     if (document.hidden) return;
     const gap = options.minInterval?.() ?? 0;
@@ -678,7 +688,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
 
   return {
     setState(state) {
-      const palette = PALETTES[state] ?? PALETTES.idle;
+      const palette = palettes[state] ?? palettes.idle;
       palette.forEach((c, i) => tgt[i].setHex(c));
       targetSpeed = MOTION[state] ?? 1;
     },
@@ -714,6 +724,20 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       camera.position.copy(HOME);
       controls.target.set(0, 0, 0);
       controls.update();
+    },
+    setRunning(on) {
+      if (disposed || on === running) return;
+      running = on;
+      cancelAnimationFrame(rafId);
+      if (on) {
+        last = performance.now();
+        rafId = requestAnimationFrame(frame);
+      }
+    },
+    draw() {
+      if (disposed) return;
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
     },
     dispose() {
       disposed = true;

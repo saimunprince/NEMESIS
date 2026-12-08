@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { AccountState } from '../../types/ipc';
 import { errorText } from './logic';
@@ -36,8 +36,8 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
     } else act.failed(errorText(result));
   };
 
-  const signIn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Sign in, or create the account, with the email and password typed here.
+  const withEmail = async (create: boolean) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       act.failed(t('account.enterEmail'));
       return;
@@ -47,9 +47,16 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
       return;
     }
     act.saving();
-    const result = await ipc.invoke('cloud-account:sign-in', { email: email.trim(), password });
+    // 'cloud-account:sign-up' takes and answers the same shape as sign-in (cast until it is in types/ipc.ts).
+    const channel = (create ? 'cloud-account:sign-up' : 'cloud-account:sign-in') as 'cloud-account:sign-in';
+    const result = await ipc.invoke(channel, { email: email.trim(), password });
     setPassword('');
-    after(result, t('account.signedInNote'));
+    after(result, create ? t('account.createdNote' as MessageKey) : t('account.signedInNote'));
+  };
+
+  const signIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    void withEmail(false);
   };
 
   const signInGoogle = async () => {
@@ -87,7 +94,7 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
           <p className="nx-set-current">
             <span className="nx-micro">{t('account.notSignedIn')}</span>
           </p>
-          <form className="nx-set-form" onSubmit={(e) => void signIn(e)} noValidate>
+          <form className="nx-set-form" onSubmit={signIn} noValidate>
             <label className="nx-set-label" htmlFor="nx-acc-email">
               {t('account.email')}
             </label>
@@ -99,6 +106,9 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
             <div className="nx-set-actions">
               <button type="submit" className="nx-btn nx-btn-primary" disabled={act.busy}>
                 {t('account.signIn')}
+              </button>
+              <button type="button" className="nx-btn" onClick={() => void withEmail(true)} disabled={act.busy || google}>
+                {t('account.create' as MessageKey)}
               </button>
               <button type="button" className="nx-btn" onClick={() => void signInGoogle()} disabled={act.busy || google}>
                 {google ? t('account.googleWaiting') : t('account.google')}

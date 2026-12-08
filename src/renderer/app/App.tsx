@@ -16,6 +16,13 @@ import { loadPastChats, type PastChat } from '../features/history/pastChats';
 import { SettingsView } from '../features/settings/SettingsView';
 import { ipc as sharedIpc } from '../services/ipc';
 import { DesktopMenu } from '../features/presence/DesktopMenu';
+import { ProfileMenu } from '../features/profile/ProfileMenu';
+import { Explore } from '../features/explore/Explore';
+import { ThemeMenu } from '../features/theme/ThemeMenu';
+import { AwarenessFlag, AwarenessMenu } from '../features/awareness/AwarenessMenu';
+import { useAwarenessView } from '../services/awareness';
+import { ExploreButton } from '../features/explore/ExploreButton';
+import { cameraInUse, useGesture } from '../features/visual/gesture';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
@@ -238,6 +245,11 @@ export function App() {
   // The command launcher: Ctrl + K opens and closes it.
   const [launcher, setLauncher] = useState(false);
   const [tour, setTour] = useState(false);
+  const [explore, setExplore] = useState(false);
+  // Awareness: while it looks at the screen the privacy strip shows the screen flag.
+  const aware = useAwarenessView();
+  // Gesture control holds the camera while it is on: the privacy strip says so.
+  const gesture = useGesture(ipc);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -255,7 +267,14 @@ export function App() {
   const startTour = () => {
     runCommand({ screen: 'home' });
     setSettingsOpen(false);
+    setExplore(false);
     setTour(true);
+  };
+  const startExplore = () => {
+    runCommand({ screen: 'home' });
+    setSettingsOpen(false);
+    setTour(false);
+    setExplore(true);
   };
   const commands: LauncherCommand[] = launcher
     ? [
@@ -279,6 +298,7 @@ export function App() {
         ...(['auto', ...QUALITIES] as const).map((q) => ({ id: `quality-${q}`, label: `${t('iface.quality')}: ${t(`iface.quality${q[0].toUpperCase()}${q.slice(1)}` as 'iface.qualityAuto')}`, group: t('launch.gPrefs'), run: () => setQualityChoice(q) })),
         { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
         { id: 'tour', label: t('tour.start'), group: t('launch.gView'), run: () => startTour() },
+        { id: 'explore', label: t('explore.button'), group: t('launch.gView'), run: () => startExplore() },
         { id: 'classic', label: t('header.classic'), group: t('launch.gView'), run: toClassic },
       ]
     : [];
@@ -319,16 +339,30 @@ export function App() {
         switching={ui.switching}
         page={settingsOpen ? null : page}
         onPage={openPage}
-        status={<PrivacyStrip sub={sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} />}
+        status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /></>}
         extra={
           <>
+          <ExploreButton onOpen={startExplore} open={explore} />
           <DesktopMenu ipc={ipc} />
+          {/* Stays mounted for the app's lifetime: it runs the awareness loop. */}
+          <AwarenessMenu ipc={ipc} locked={isLocked} busy={jarvis.state.turn !== 'idle' || jarvis.state.botSpeaking || jarvis.state.userSpeaking || jarvis.state.connection === 'starting' || jarvis.state.connection === 'connecting'} cue={jarvis.cue} onOpenKeys={() => openSettings('keys')} />
           <button type="button" className="nx-icon-btn" data-tour="launcher" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
             <Icon name="search" />
           </button>
           <button type="button" className="nx-icon-btn" aria-label={t('drawer.toggle')} title={t('drawer.toggle')} aria-expanded={drawer !== null} aria-controls="nx-drawer" onClick={() => setDrawer(drawer ? null : lastTab)}>
             <Icon name="chat" />
           </button>
+          <ThemeMenu />
+          <ProfileMenu
+            ipc={ipc}
+            onSettings={(section) => openSettings(section)}
+            onStatus={() => openPage('status')}
+            conversationLive={jarvis.state.connection === 'online'}
+            settingsOpen={settingsOpen}
+            onClassic={toClassic}
+            switching={ui.switching}
+            switchError={ui.error}
+          />
           </>
         }
       />
@@ -415,6 +449,7 @@ export function App() {
         onSpeakReplies={jarvis.setSpeakReplies}
       />
       {tour && <Tour onClose={() => setTour(false)} />}
+      {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
       {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} />}
       {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
       {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}

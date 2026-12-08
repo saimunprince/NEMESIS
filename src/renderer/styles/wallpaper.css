@@ -1,0 +1,347 @@
+/* The living wallpaper (features/presence/WallpaperPage): Jarvis's own space behind the desktop
+   icons. Black, one accent, the orb to the right, a quiet clock under it. The left of the screen
+   is left dark and empty so the icons there stay readable.
+
+   The orb's canvas is opaque black, so everything else is drawn over it as see-through layers.
+   Lengths are in container units of the stage (one screen), not of the window, which may span
+   several screens. */
+
+@property --wp-acc {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #00d9ff;
+}
+
+html:has(body[data-window='wallpaper']),
+body[data-window='wallpaper'] {
+  background: #000;
+}
+
+.nx-wall {
+  --wp-acc: var(--nx-accent);
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  color: var(--nx-text);
+  opacity: 0;
+  transition: opacity 1.2s ease, --wp-acc 0.9s ease;
+  user-select: none;
+  pointer-events: none;
+}
+
+.nx-wall[data-ready='true'] {
+  opacity: 1;
+}
+
+/* The accent follows what Jarvis is doing, as on the home screen. */
+.nx-wall[data-core='thinking'],
+.nx-wall[data-core='tool'],
+.nx-wall[data-core='memory'],
+.nx-wall[data-core='vision'] {
+  --wp-acc: #3aa8ff;
+}
+.nx-wall[data-core='completed'] {
+  --wp-acc: #39ffb6;
+}
+.nx-wall[data-core='approval'] {
+  --wp-acc: #ffb347;
+}
+.nx-wall[data-core='error'] {
+  --wp-acc: #ff3b5c;
+}
+
+/* ── one screen ────────────────────────────────────────────────────────── */
+
+.nx-wall-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container: nx-wall / size;
+}
+
+/* Where the orb is: its centre and the radius of its outer shell (the scene's camera decides
+   these: the orb sits in the middle of its box, a little above centre). */
+.nx-wall-stage > * {
+  --ox: 67cqw;
+  --oy: 42cqh;
+  --or: 24.5cqh;
+}
+
+.nx-wall-orb {
+  position: absolute;
+  left: 34%;
+  top: 0;
+  width: 66%;
+  height: 100%;
+  /* A wallpaper sits under the user's own things: a little dimmer than the home, full when Jarvis talks. */
+  opacity: 0.86;
+  transition: opacity 0.8s ease;
+}
+
+.nx-wall[data-core='speaking'] .nx-wall-orb {
+  opacity: 1;
+}
+
+.nx-wall-orb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Without WebGL: the flat core, where the orb would be. */
+.nx-wall-orb[data-flat='true'] {
+  display: grid;
+  place-items: center;
+  padding-bottom: 16cqh;
+}
+
+.nx-wall-orb[data-flat='true'] canvas {
+  width: calc(var(--or) * 2);
+  height: calc(var(--or) * 2);
+}
+
+/* Light around the orb, a low glow at the horizon, and black over the left edge of the canvas so
+   the scene's dust thins out instead of ending on a line. */
+.nx-wall-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at var(--ox) var(--oy), color-mix(in srgb, var(--wp-acc) 11%, transparent) 0, transparent calc(var(--or) * 1.9)),
+    radial-gradient(ellipse 60cqw 34cqh at var(--ox) 112%, color-mix(in srgb, var(--wp-acc) 9%, transparent), transparent 72%),
+    linear-gradient(90deg, #000 0, #000 33%, transparent 50%);
+}
+
+/* A fine grid that is only there near the orb. */
+.nx-wall-sky::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(150, 205, 222, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(150, 205, 222, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: var(--ox) var(--oy);
+  mask-image: radial-gradient(circle at var(--ox) var(--oy), #000 0, transparent calc(var(--or) * 2.6));
+}
+
+/* Darker towards the corners. */
+.nx-wall-sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 75% 85% at var(--ox) var(--oy), transparent 40%, rgba(0, 0, 0, 0.62) 100%);
+}
+
+/* Three thin rings round the orb; two of them turn, very slowly. */
+.nx-wall-rings {
+  position: absolute;
+  left: var(--ox);
+  top: var(--oy);
+  width: 0;
+  height: 0;
+}
+
+.nx-wall-rings i {
+  position: absolute;
+  left: calc(var(--d) / -2);
+  top: calc(var(--d) / -2);
+  width: var(--d);
+  height: var(--d);
+  border-radius: 50%;
+}
+
+.nx-wall-rings i:nth-child(1) {
+  --d: calc(var(--or) * 2.5);
+  border: 1px solid color-mix(in srgb, var(--wp-acc) 13%, transparent);
+}
+
+/* A ring of fine ticks. */
+.nx-wall-rings i:nth-child(2) {
+  --d: calc(var(--or) * 2.86);
+  background: repeating-conic-gradient(color-mix(in srgb, var(--wp-acc) 34%, transparent) 0 0.35deg, transparent 0.35deg 3deg);
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  animation: nx-wall-turn 360s linear infinite;
+}
+
+/* Two arcs, opposite each other. */
+.nx-wall-rings i:nth-child(3) {
+  --d: calc(var(--or) * 3.3);
+  border: 1px solid color-mix(in srgb, var(--wp-acc) 30%, transparent);
+  mask-image: conic-gradient(from 20deg, #000 0 64deg, transparent 64deg 180deg, #000 180deg 244deg, transparent 244deg);
+  animation: nx-wall-turn 520s linear infinite reverse;
+}
+
+@keyframes nx-wall-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── the clock, the date and Jarvis's state, under the orb ──────────────── */
+
+.nx-wall-info {
+  position: absolute;
+  left: var(--ox);
+  top: calc(var(--oy) + var(--or) * 1.16);
+  width: max-content;
+  max-width: 62cqw;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.nx-wall-clock {
+  display: block;
+  font: 200 clamp(40px, 10cqh, 168px) / 1 var(--nx-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--nx-text);
+  text-shadow: 0 0 46px color-mix(in srgb, var(--wp-acc) 30%, transparent);
+  white-space: nowrap;
+}
+
+.nx-wall-clock small {
+  margin-left: 0.55em;
+  font: 500 0.2em / 1 var(--nx-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nx-dim);
+  text-shadow: none;
+}
+
+.nx-wall-date {
+  margin: 1.3cqh 0 0;
+  font: 400 clamp(12px, 1.9cqh, 30px) / 1.3 var(--nx-font);
+  letter-spacing: 0.05em;
+  color: var(--nx-dim);
+}
+
+.nx-wall-date::after {
+  content: '';
+  display: block;
+  width: 7cqh;
+  height: 1px;
+  margin: 2cqh auto 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--wp-acc) 70%, transparent), transparent);
+}
+
+.nx-wall-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9em;
+  margin: 1.9cqh 0 0;
+  /* The letter spacing also trails the last letter: pull the word back to the middle. */
+  padding-left: 0.3em;
+  font: 600 clamp(10px, 1.3cqh, 20px) / 1.4 var(--nx-display);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--wp-acc);
+}
+
+/* Bangla is not spaced out letter by letter. */
+.nx-wall-state:lang(bn) {
+  padding-left: 0;
+  font-family: var(--nx-font);
+  font-size: clamp(12px, 1.6cqh, 24px);
+  letter-spacing: 0.02em;
+}
+
+.nx-wall-dot {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: var(--wp-acc);
+  box-shadow: 0 0 0.9em var(--wp-acc);
+}
+
+/* The dot beats only while something is happening. */
+.nx-wall:is([data-core='starting'], [data-core='listening'], [data-core='transcribing'], [data-core='thinking'], [data-core='memory'], [data-core='vision'], [data-core='tool'], [data-core='speaking']) .nx-wall-dot {
+  animation: nx-wall-beat 1.6s ease-in-out infinite;
+}
+
+@keyframes nx-wall-beat {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* ── the rest of the window ─────────────────────────────────────────────── */
+
+/* The other screens: dark, with the same low glow. */
+.nx-wall-side {
+  position: absolute;
+  background: radial-gradient(ellipse 70% 40% at 50% 115%, color-mix(in srgb, var(--wp-acc) 8%, transparent), transparent 72%);
+}
+
+/* A soft light where the floating window stands, while it is on screen. */
+.nx-wall-notch {
+  position: absolute;
+  left: var(--wp-fx, 50%);
+  top: var(--wp-fy, 0%);
+  width: 620px;
+  height: 340px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--wp-acc) 15%, transparent), transparent);
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+
+.nx-wall-notch[data-on='true'] {
+  opacity: 1;
+}
+
+/* A tall screen: the orb above, the clock below, both in the middle. */
+@container nx-wall (max-aspect-ratio: 1 / 1) {
+  .nx-wall-stage > * {
+    --ox: 50cqw;
+    --oy: 26cqh;
+    --or: 15.2cqh;
+  }
+
+  .nx-wall-orb {
+    left: 0;
+    width: 100%;
+    height: 62%;
+  }
+
+  .nx-wall-sky {
+    background:
+      radial-gradient(circle at var(--ox) var(--oy), color-mix(in srgb, var(--wp-acc) 11%, transparent) 0, transparent calc(var(--or) * 1.9)),
+      linear-gradient(0deg, #000 0, #000 38%, transparent 50%);
+  }
+
+  .nx-wall-info {
+    max-width: 90cqw;
+  }
+}
+
+/* ── cost ───────────────────────────────────────────────────────────────── */
+
+/* Nobody can see the desktop: nothing moves. */
+.nx-wall[data-active='false'] * {
+  animation-play-state: paused !important;
+}
+
+/* On battery only the orb moves. */
+.nx-wall[data-battery='true'] .nx-wall-rings i,
+.nx-wall[data-battery='true'] .nx-wall-dot {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-wall,
+  .nx-wall-notch {
+    transition: none;
+  }
+
+  .nx-wall-rings i,
+  .nx-wall-dot {
+    animation: none !important;
+  }
+}
+
+html[data-motion='reduced'] .nx-wall-rings i,
+html[data-motion='reduced'] .nx-wall-dot {
+  animation: none !important;
+}

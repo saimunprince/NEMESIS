@@ -2,8 +2,9 @@
  * Pure helpers behind the Settings view (no I/O, unit-tested in settings.test.tsx):
  * key masking, which IPC call saves which key, the AI brain rules, and error wording.
  */
-import type { ConfigPatch, KeyName, KeyState, VoiceConfig } from '../../types/ipc';
-import { t } from '../../i18n';
+import type { BrainHealth, ConfigPatch, KeyName, KeyState, VoiceConfig } from '../../types/ipc';
+import { t, type MessageKey } from '../../i18n';
+import { providerRows } from '../status/logic';
 
 // ── keys ────────────────────────────────────────────────────────────────────
 
@@ -145,6 +146,19 @@ export function brainPatch(input: { main: string; url: string; model: string; la
   patch.ollamaUrl = url;
   if (usesOllama) patch.models = { ollama: input.model };
   return { patch };
+}
+
+/**
+ * One line about one brain from the engine's health report: state, average answer time, failures.
+ * Says so when that brain has not answered yet in this session (the report only lists brains that did).
+ */
+export function brainHealthLine(health: BrainHealth | null | undefined, name: string): string {
+  const row = name ? providerRows(health).find((r) => r.name === name) : undefined;
+  if (!row) return t('brain.healthNone' as MessageKey);
+  const parts = [t('brain.health' as MessageKey, { state: row.label })];
+  if (row.latency !== '—') parts.push(t('status.avg', { time: row.latency }));
+  if (row.fail) parts.push(t('status.failed', { n: row.fail }), row.calls === 1 ? t('status.oneCall') : t('status.calls', { n: row.calls }));
+  return parts.join(' · ');
 }
 
 // ── wording ─────────────────────────────────────────────────────────────────

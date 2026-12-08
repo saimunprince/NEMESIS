@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { errorText } from './logic';
+import { announceProfileChange } from '../profile/logic';
 import { Group, LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 
 const FIELDS = ['name', 'location', 'profession'] as const;
@@ -55,6 +56,8 @@ export function ProfileSection({ ipc }: { ipc: IpcClient }) {
       setBase(next);
       setForm(profileForm(next));
       save.saved(t('profile.saved'));
+      // The avatar in the top bar reads the name again.
+      announceProfileChange();
     } else save.failed(errorText(result));
   };
 

@@ -337,7 +337,7 @@ function appUrl(query = '', hash = '') {
 // 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
 // into dist/next. Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
 // the user switches. The info panel and browser windows follow the choice (auxPageUrl), and so does
-// the floating window (loadPage); the wallpaper and gesture windows stay on the classic page.
+// the floating window and the living wallpaper (loadPage); the gesture window stays on the classic page.
 const UI_CHOICES = ['classic', 'next'];
 const uiFile = () => path.join(USER_DATA, 'ui.json');
 let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS_UI : null;
@@ -370,8 +370,8 @@ function openOutside(url) {
 }
 /** The services (presence, gesture) load their own pages through this. */
 function loadPage(win, query, label) {
-  // The floating window has a page in the new interface too; the wallpaper and gesture windows have not.
-  const own = /^\?mode=presence(&|$)/.test(query || '') && readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'));
+  // The floating window and the living wallpaper have pages in the new interface too; the gesture window has not.
+  const own = /^\?mode=(presence|wallpaper)(&|$)/.test(query || '') && readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'));
   const url = own ? `${serverUrl}/next/index.html${query}` : appUrl(query || '');
   win.loadURL(url).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
 }
@@ -1532,7 +1532,7 @@ app.whenReady().then(async () => {
         try {
           const warm = await services.voiceBeta.workWarm();
           console.log('[Smoke] workWarm →', JSON.stringify(warm));
-          const r = await services.voiceBeta.workTask({ desk: 'smoke', task: 'smoke-1', text: String(process.env.AXE_SMOKE_TASK), userName: 'Prince', intent: 'task' });
+          const r = await services.voiceBeta.workTask({ desk: 'smoke', task: 'smoke-1', text: String(process.env.AXE_SMOKE_TASK), userName: String(process.env.AXE_SMOKE_USER || ''), intent: 'task' });
           console.log('[Smoke] workTask →', JSON.stringify(r)?.slice(0, 400));
         } catch (err) { console.error('[Smoke] workTask failed:', err?.message || err); }
       }, 6000);

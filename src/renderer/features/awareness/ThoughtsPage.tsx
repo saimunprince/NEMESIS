@@ -1,0 +1,111 @@
+import { useEffect, useState } from 'react';
+import { language } from '../../i18n';
+import type { IpcClient } from '../../services/ipc';
+import { PageShell } from '../../components/PageShell';
+import { Icon, type IconName } from '../../components/Icon';
+import { currentCharacter } from '../../services/persona';
+import { readThoughts, THOUGHTS_EVENT, useAwarenessView, type Thought, type ThoughtKind } from '../../services/awareness';
+import { at, type AwareKey } from './strings';
+import '../../styles/awareness.css';
+
+const KIND: Record<ThoughtKind, { label: AwareKey; icon: IconName }> = {
+  said: { label: 'aware.kindSaid', icon: 'chat' },
+  held: { label: 'aware.kindHeld', icon: 'minus' },
+  quiet: { label: 'aware.kindQuiet', icon: 'pulse' },
+  kept: { label: 'aware.kindKept', icon: 'memory' },
+  sleep: { label: 'aware.kindSleep', icon: 'clock' },
+};
+const OUTCOME: Record<NonNullable<Thought['outcome']>, AwareKey> = { answered: 'aware.outAnswered', ignored: 'aware.outIgnored', dismissed: 'aware.outDismissed' };
+
+const when = (ms: number) => new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+/** "notes/work.md" → "work" */
+const fileName = (file: string) => file.replace(/^.*[\\/]/, '').replace(/\.md$/i, '');
+
+/**
+ * What Jarvis thought on its own, newest first: when, what it noticed, whether it spoke, whether
+ * it looked at the screen, and which memory notes it wrote. Every line is a stored thought; there
+ * is nothing here when there are none.
+ */
+export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; onClose: () => void; fallbackName: string }) {
+  const view = useAwarenessView();
+  const [who, setWho] = useState<{ id: string; name: string } | null>(null);
+  const [list, setList] = useState<Thought[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    void currentCharacter(ipc).then((c) => live && setWho({ id: c.id, name: c.name || fallbackName }));
+    return () => {
+      live = false;
+    };
+  }, [ipc, fallbackName]);
+
+  useEffect(() => {
+    if (!who) return undefined;
+    const read = () => setList(readThoughts(who.id));
+    read();
+    // This interface's thoughts, the classic interface's diary, and another window's writes.
+    const events = [THOUGHTS_EVENT, 'jarvis-soul-diary-changed', 'storage'];
+    events.forEach((name) => window.addEventListener(name, read));
+    return () => events.forEach((name) => window.removeEventListener(name, read));
+  }, [who]);
+
+  const name = who?.name ?? fallbackName;
+  return (
+    <PageShell id="nx-thoughts" title={at('aware.page', { name })} icon="spark" onClose={onClose}>
+      <div className="nx-page-body nx-thoughts">
+        <p className="nx-set-hint">{at('aware.pageHint', { name })}</p>
+        {who && list.length === 0 && <p className="nx-thoughts-empty">{at(view.enabled ? 'aware.empty' : 'aware.emptyOff', { name })}</p>}
+        {list.length > 0 && <p className="nx-thoughts-count">{at('aware.count', { n: list.length })}</p>}
+        <ol className="nx-thoughts-list">
+          {list.map((x) => (
+            <li key={`${x.t}-${x.kind}`} className="nx-thought" data-kind={x.kind}>
+              <header className="nx-thought-head">
+                <span className="nx-thought-kind">
+                  <Icon name={KIND[x.kind].icon} size={14} />
+                  {at(KIND[x.kind].label)}
+                </span>
+                <span className="nx-thought-meta">
+                  {x.outcome && <span className="nx-thought-tag">{at(OUTCOME[x.outcome])}</span>}
+                  {x.looked && <span className="nx-thought-tag" data-tone="warn">{at('aware.looked')}</span>}
+                  <time dateTime={new Date(x.t).toISOString()}>{when(x.t)}</time>
+                </span>
+              </header>
+              {x.say && <p className="nx-thought-say">“{x.say}”</p>}
+              {x.text && (
+                <p className="nx-thought-text">
+                  {x.say && <span className="nx-thought-why">{at('aware.why')} </span>}
+                  {x.text}
+                </p>
+              )}
+              {x.mood && <p className="nx-thought-mood">{at('aware.mood', { mood: x.mood })}</p>}
+              {x.learned && x.learned.length > 0 && (
+                <div className="nx-thought-extra">
+                  <span className="nx-thought-sub">{at('aware.learned')}</span>
+                  <ul>
+                    {x.learned.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {x.files && x.files.length > 0 && (
+                <div className="nx-thought-extra nx-thought-files">
+                  <span className="nx-thought-sub">
+                    <Icon name="memory" size={13} />
+                    {at('aware.keptIn')}
+                  </span>
+                  {x.files.map((f) => (
+                    <span key={f.file} className="nx-thought-file" title={f.file}>
+                      {fileName(f.file)}
+                      <small>{at(f.action === 'created' ? 'aware.fileNew' : 'aware.fileUpdated')}</small>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </PageShell>
+  );
+}

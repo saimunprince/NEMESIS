@@ -1,0 +1,222 @@
+/* The profile button and its panel in the top bar (features/profile/ProfileMenu.tsx). */
+
+.nx-prof {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+.nx-prof-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.nx-prof-btn:hover,
+.nx-prof-btn[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* The round mark: the first letter of the saved name, or a person icon when there is none. */
+.nx-prof-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid color-mix(in srgb, var(--nx-accent) 45%, transparent);
+  border-radius: 50%;
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent);
+  font: 600 13px/1 var(--nx-font);
+}
+
+.nx-prof-avatar[data-empty='true'] {
+  border-color: var(--nx-line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--nx-dim);
+}
+
+.nx-prof-avatar[data-big='true'] {
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+}
+
+.nx-prof-btn[aria-expanded='true'] .nx-prof-avatar {
+  border-color: var(--nx-accent);
+}
+
+/* The top bar keeps its text on one line; the panel wraps like a normal page. */
+.nx-prof-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 220;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - var(--nx-topbar) - 24px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-radius);
+  background: rgba(5, 14, 19, 0.97);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--nx-accent) 8%, transparent);
+  font: 13px/1.5 var(--nx-font);
+  color: var(--nx-text);
+  white-space: normal;
+  text-align: left;
+  user-select: none;
+  animation: nx-prof-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nx-prof-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-prof-pop {
+    animation: none;
+  }
+}
+
+.nx-prof-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nx-prof-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nx-prof-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nx-prof-name[data-empty='true'] {
+  font-weight: 500;
+  color: var(--nx-dim);
+}
+
+.nx-prof-avatar {
+  overflow: hidden;
+}
+
+.nx-prof-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The access state under the name ("Approved"). */
+.nx-prof-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--nx-dim);
+}
+
+.nx-prof-state[data-state='approved'] {
+  color: var(--nx-good);
+}
+
+.nx-prof-state[data-state='not-approved'] {
+  color: var(--nx-warn);
+}
+
+/* One card per group. The cards are the Settings sections, drawn narrow: small caps titles, no wide rows. */
+.nx-prof-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.nx-prof-cards .nx-set-section {
+  gap: 8px;
+  max-width: none;
+}
+
+.nx-prof-cards .nx-set-section-head {
+  gap: 2px;
+  padding: 6px 2px 0;
+}
+
+.nx-prof-cards .nx-set-section-title {
+  font: 600 10.5px/1.4 var(--nx-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nx-label);
+}
+
+.nx-prof-cards .nx-set-intro {
+  font-size: 12px;
+}
+
+.nx-prof-cards .nx-set-group {
+  padding: 12px;
+}
+
+.nx-prof-cards .nx-set-form {
+  max-width: none;
+}
+
+.nx-prof-cards .nx-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.nx-prof-cards .nx-set-inline .nx-input:not(.nx-input-time) {
+  min-width: 0;
+}
+
+.nx-prof-cards .nx-set-seg {
+  flex-wrap: wrap;
+}
+
+.nx-prof-cards .nx-set-seg-item {
+  padding: 5px 10px;
+}
+
+.nx-prof-cards .nx-set-row .nx-set-hint {
+  padding-left: 0;
+}
+
+.nx-prof-cards .nx-ladder-item {
+  flex-wrap: wrap;
+}
+
+.nx-prof-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nx-line);
+}
+
+/* The slot for the billing button, under the header. */
+.nx-prof-billing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nx-prof-billing > button {
+  width: 100%;
+  justify-content: center;
+}

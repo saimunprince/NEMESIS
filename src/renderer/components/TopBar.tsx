@@ -53,7 +53,7 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status,
       {status}
       <Clock />
       <div className="nx-topbar-actions">
-        <button type="button" className="nx-btn nx-btn-ghost" onClick={onClassic} disabled={switching} title={t('header.classicHint')}>
+        <button type="button" className="nx-btn nx-btn-ghost" data-tour="classic" onClick={onClassic} disabled={switching} title={t('header.classicHint')}>
           <Icon name="back" size={16} />
           <span>{t('header.classic')}</span>
         </button>

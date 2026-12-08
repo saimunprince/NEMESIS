@@ -5,7 +5,8 @@ import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } f
 import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
-import { Group, SaveStatus, Section, Segmented, Toggle, useSaveState } from './ui';
+import { Group, Section, Segmented, Toggle } from './ui';
+import { LanguageControl } from './LanguageControl';
 
 interface Props {
   ipc: IpcClient;
@@ -14,8 +15,6 @@ interface Props {
   switchError: string | null;
   onRerunSetup?: () => void;
 }
-
-type Mode = 'auto' | 'en' | 'bn';
 
 /** Which interface to use, its language, calmer motion, and the first-time setup again. */
 export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
@@ -34,31 +33,7 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
     };
   }, [ipc]);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
-  const [lang, setLang] = useState<Mode | undefined>(undefined);
-  const save = useSaveState();
   const system = systemReducedMotion();
-
-  useEffect(() => {
-    let live = true;
-    void ipc.invoke('language:get').then((r) => {
-      if (live) setLang(r && (r.mode === 'en' || r.mode === 'bn' || r.mode === 'auto') ? (r.mode as Mode) : 'auto');
-    });
-    return () => {
-      live = false;
-    };
-  }, [ipc]);
-
-  const pickLanguage = async (mode: Mode) => {
-    const before = lang;
-    setLang(mode);
-    save.saving();
-    const r = await ipc.invoke('language:set', { mode });
-    if (!r || r.success !== true) {
-      setLang(before);
-      return save.failed(t('iface.langNotSaved'));
-    }
-    save.saved(r.changed ? t('iface.langReloading') : t('common.saved'));
-  };
 
   return (
     <Section id="nx-set-interface" title={t('iface.title')} intro={t('iface.intro')}>
@@ -76,18 +51,7 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
         )}
       </Group>
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
-        <Segmented
-          label={t('iface.languageLabel')}
-          value={lang}
-          disabled={lang === undefined || save.busy}
-          onChange={(v) => void pickLanguage(v)}
-          choices={[
-            { value: 'en', label: t('onb.langEn'), hint: t('onb.langEnHint') },
-            { value: 'bn', label: t('onb.langBn'), hint: t('onb.langBnHint') },
-            { value: 'auto', label: t('onb.langAuto'), hint: t('onb.langAutoHint') },
-          ]}
-        />
-        <SaveStatus state={save.state} />
+        <LanguageControl ipc={ipc} />
       </Group>
       <Group title={t('iface.motion')}>
         <Toggle

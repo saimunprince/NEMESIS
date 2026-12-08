@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import { brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices } from './logic';
+import { brainHealthLine, brainLabel, brainPatch, cleanLadder, cleanServerUrl, errorText, mainChoices, MAX_LADDER, moveItem, savedNote, spareChoices } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
+import { useBrainHealth } from './useBrainHealth';
 
 interface Props {
   ipc: IpcClient;
@@ -32,6 +33,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const [dirty, setDirty] = useState(false);
   const save = useSaveState();
   const think = useSaveState();
+  const health = useBrainHealth(ipc);
 
   // Fill the form from what is saved (again after every save, and when nothing is being edited).
   useEffect(() => {
@@ -124,6 +126,11 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             </option>
           ))}
         </select>
+        {main && (
+          <p className="nx-set-hint" data-brain-health={main}>
+            {brainHealthLine(health, main)}
+          </p>
+        )}
         {config.mode === 'cloud' && <p className="nx-set-hint">{t('settings.brain.cloudNote')}</p>}
       </Group>
 

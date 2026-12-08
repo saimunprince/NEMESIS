@@ -49,6 +49,8 @@ export interface Jarvis {
   setListenMode: (mode: 'conversation' | 'ptt') => void;
   /** Why the last save to the app's chat file failed ('' when it worked). */
   saveError: string;
+  /** Awareness: hand Jarvis a line to say first. True when the engine took it. */
+  cue: (text: string) => Promise<boolean>;
 }
 
 export function useJarvis(): Jarvis {
@@ -124,6 +126,7 @@ export function useJarvis(): Jarvis {
   const stopVoice = useCallback(() => session.stopVoice(), [session]);
   const talk = useCallback((holding: boolean) => void session.talk(holding), [session]);
   const hangup = useCallback(() => void session.hangup(), [session]);
+  const cue = useCallback((text: string) => session.cue(text), [session]);
   const dismissProblem = useCallback(() => dispatch({ type: 'dismiss-problem' }), []);
 
   /** A different chat means a different conversation: the engine session starts over with its history. */
@@ -169,5 +172,5 @@ export function useJarvis(): Jarvis {
   const levels = useCallback(() => session.levels(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
 }

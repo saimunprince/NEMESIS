@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import type { ConfigPatch, PttFullState, SpeechMode } from '../../types/ipc';
+import type { ConfigPatch, PttFullState } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { AudioGroup } from './AudioGroup';
 import { clapEnabled, setClapEnabled } from '../../services/clap';
 import { RemindersGroup } from './RemindersGroup';
+import { SpeechControls } from './SpeechControls';
 
 interface Props {
   ipc: IpcClient;
@@ -17,17 +18,6 @@ interface Props {
   onSpeakReplies: (on: boolean) => void;
   onListenMode?: (mode: 'conversation' | 'ptt') => void;
 }
-
-const SPEECH: readonly Choice<SpeechMode>[] = [
-  { value: 'cloud', get label() { return t('voice.opt.cloud'); }, get hint() { return t('voice.opt.cloudHint'); } },
-  { value: 'auto', get label() { return t('voice.opt.auto'); }, get hint() { return t('voice.opt.autoHint'); } },
-  { value: 'offline', get label() { return t('voice.opt.offline'); }, get hint() { return t('voice.opt.offlineHint'); } },
-];
-
-const EARS: readonly Choice<'base' | 'small'>[] = [
-  { value: 'base', get label() { return t('voice.opt.base'); }, get hint() { return t('voice.opt.baseHint'); } },
-  { value: 'small', get label() { return t('voice.opt.small'); }, get hint() { return t('voice.opt.smallHint'); } },
-];
 
 const VOICES: readonly Choice<'live' | 'tts'>[] = [
   { value: 'live', get label() { return t('voice.opt.live'); }, get hint() { return t('voice.opt.liveHint'); } },
@@ -108,9 +98,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what={t('load.voice')} />)}
       {config && (
         <Group title={t('voice.speechAndVoice')}>
-          <Segmented label={t('voice.speech')} value={config.speech ?? 'cloud'} choices={SPEECH} onChange={(v) => void apply({ speech: v })} disabled={save.busy} />
-          <hr className="nx-set-divider" />
-          <Segmented label={t('voice.ears')} value={config.offlineEars ?? 'base'} choices={EARS} onChange={(v) => void apply({ offlineEars: v })} disabled={save.busy} />
+          <SpeechControls voice={voice} conversationLive={conversationLive} />
           <hr className="nx-set-divider" />
           <Segmented label={t('voice.characterVoice')} value={config.voice ?? 'live'} choices={VOICES} onChange={(v) => void apply({ voice: v })} disabled={save.busy} />
           <SaveStatus state={save.state} />

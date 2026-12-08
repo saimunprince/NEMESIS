@@ -149,6 +149,19 @@ export class VoiceSession {
     await this.deliver(clean);
   }
 
+  /**
+   * Awareness: Jarvis speaks first. The line is brought up if it is down (without the microphone,
+   * as for a typed message) and the cue goes to the brain, which says it in its own words.
+   * False when the line did not come up or the brain was busy; nothing is shown as a user message.
+   */
+  async cue(text: string): Promise<boolean> {
+    const clean = text.trim();
+    if (!clean || this.disposed) return false;
+    if (!(await this.ensureConnected({ history: this.opts.history(), greet: false }))) return false;
+    const answer = await this.engine?.cue(clean);
+    return Boolean(answer && answer.ok === true && answer.delivered === true);
+  }
+
   /** Voice on: connect if needed, then ask for the microphone and put it on the call. */
   async startVoice(): Promise<void> {
     if (this.voiceOn || this.voiceStarting) return;

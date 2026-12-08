@@ -1,0 +1,345 @@
+/*
+ * Colour themes (services/theme.ts puts data-theme on <html>; the default theme sets none).
+ *
+ * A theme only swaps colour variables. Three meanings keep their own colour in every theme and
+ * stay apart from the accent: amber = waiting for you, green = good, and the "bad / live" colour
+ * for errors and a live microphone. Where the accent is itself red or pink (Danger Red,
+ * Cyberpunk) the bad colour moves to a hue the accent does not use, and the live flag and solid
+ * danger button are drawn filled, so they cannot be mistaken for ordinary interface.
+ */
+
+/* The same colours app.css uses, as r, g, b: for rgba(var(--x-rgb), alpha). */
+:root {
+  --nx-accent-rgb: 0, 217, 255;
+  --nx-line-rgb: 150, 205, 222;
+  --nx-panel-rgb: 8, 20, 28;
+  --nx-bad-rgb: 255, 59, 92;
+  --nx-err-rgb: 248, 113, 113;
+  --nx-ice-rgb: 140, 234, 255;
+  --nx-work: #3aa8ff;
+  --nx-work-rgb: 58, 168, 255;
+  --nx-bad-ink: #2b0707;
+}
+
+/* ── Hacker: phosphor green on black ───────────────────────────────────── */
+
+:root[data-theme='hacker'] {
+  --nx-bg-1: #040a06;
+  --nx-bg-2: #08140b;
+  --nx-glass: rgba(7, 17, 10, 0.78);
+  --nx-glass-strong: rgba(5, 12, 7, 0.97);
+  --nx-line-rgb: 150, 222, 170;
+  --nx-line: rgba(150, 222, 170, 0.13);
+  --nx-line-strong: rgba(150, 222, 170, 0.28);
+  --nx-panel-rgb: 8, 22, 12;
+  --nx-accent: #00ff41;
+  --nx-accent-rgb: 0, 255, 65;
+  --nx-accent-ink: #012b0c;
+  --nx-accent-soft: rgba(0, 255, 65, 0.09);
+  --nx-ice: #b4ffc4;
+  --nx-ice-rgb: 180, 255, 196;
+  --nx-electric: #9dff4f;
+  --nx-work: #9dff4f;
+  --nx-work-rgb: 157, 255, 79;
+  --nx-label: #3fe06a;
+  --nx-text: #e3ffe9;
+  --nx-dim: #8fb09a;
+  --nx-faint: rgba(143, 176, 154, 0.8);
+  /* Green is the accent here, so "good" is the cooler mint and keeps a little distance. */
+  --nx-good: #5cf2c8;
+}
+
+/* ── Cyberpunk: hot magenta with electric blue ─────────────────────────── */
+
+:root[data-theme='cyberpunk'] {
+  --nx-bg-1: #0a050d;
+  --nx-bg-2: #150a1c;
+  --nx-glass: rgba(17, 9, 22, 0.78);
+  --nx-glass-strong: rgba(12, 6, 16, 0.97);
+  --nx-line-rgb: 222, 160, 214;
+  --nx-line: rgba(222, 160, 214, 0.13);
+  --nx-line-strong: rgba(222, 160, 214, 0.28);
+  --nx-panel-rgb: 22, 10, 28;
+  --nx-accent: #ff2bd6;
+  --nx-accent-rgb: 255, 43, 214;
+  --nx-accent-ink: #2e0226;
+  --nx-accent-soft: rgba(255, 43, 214, 0.09);
+  --nx-ice: #ffc2f3;
+  --nx-ice-rgb: 255, 194, 243;
+  --nx-electric: #00f0ff;
+  --nx-work: #00f0ff;
+  --nx-work-rgb: 0, 240, 255;
+  --nx-label: #ff6be2;
+  --nx-text: #fdeaff;
+  --nx-dim: #b09ab3;
+  --nx-faint: rgba(176, 154, 179, 0.8);
+  /* Pure red, away from the pink accent. */
+  --nx-bad: #ff4d4d;
+  --nx-bad-rgb: 255, 77, 77;
+  --nx-err-rgb: 255, 77, 77;
+  --nx-bad-line: rgba(255, 77, 77, 0.45);
+  --nx-bad-ink: #2b0505;
+}
+
+/* ── Danger Red: crimson on black ──────────────────────────────────────── */
+
+:root[data-theme='danger'] {
+  --nx-bg-1: #0c0505;
+  --nx-bg-2: #170b0b;
+  --nx-glass: rgba(20, 9, 9, 0.78);
+  --nx-glass-strong: rgba(14, 6, 6, 0.97);
+  --nx-line-rgb: 222, 160, 155;
+  --nx-line: rgba(222, 160, 155, 0.13);
+  --nx-line-strong: rgba(222, 160, 155, 0.28);
+  --nx-panel-rgb: 26, 10, 10;
+  --nx-accent: #ff3b30;
+  --nx-accent-rgb: 255, 59, 48;
+  --nx-accent-ink: #2b0505;
+  --nx-accent-soft: rgba(255, 59, 48, 0.1);
+  --nx-ice: #ffc9c2;
+  --nx-ice-rgb: 255, 201, 194;
+  --nx-electric: #ff5c7a;
+  --nx-work: #ff5c7a;
+  --nx-work-rgb: 255, 92, 122;
+  --nx-label: #ff6a5c;
+  --nx-text: #ffecea;
+  --nx-dim: #b39c99;
+  --nx-faint: rgba(179, 156, 153, 0.8);
+  /* Everything is red here, so red cannot mean "wrong": errors and the live microphone are magenta. */
+  --nx-bad: #ff5ce1;
+  --nx-bad-rgb: 255, 92, 225;
+  --nx-err-rgb: 255, 92, 225;
+  --nx-bad-line: rgba(255, 92, 225, 0.5);
+  --nx-bad-ink: #2a0324;
+  /* A yellower amber, further from the red. */
+  --nx-warn: #ffc93d;
+}
+
+/* ── the state colour of the home screen and the floating Jarvis ───────── */
+
+/* Resting states take the accent; done, waiting, memory and error keep the colours app.css gives. */
+:root[data-theme] .nx-home:not([data-core='completed'], [data-core='approval'], [data-core='error'], [data-core='memory']),
+:root[data-theme] .nx-pres:not([data-core='completed'], [data-core='approval'], [data-core='error']) {
+  --acc: var(--nx-accent);
+  --acc-rgb: var(--nx-accent-rgb);
+}
+
+:root[data-theme] .nx-home:is([data-core='transcribing'], [data-core='listening'], [data-core='starting']) {
+  --acc: var(--nx-ice);
+  --acc-rgb: var(--nx-ice-rgb);
+}
+
+:root[data-theme] .nx-home:is([data-core='thinking'], [data-core='tool'], [data-core='vision']),
+:root[data-theme] .nx-pres:is([data-core='thinking'], [data-core='tool']) {
+  --acc: var(--nx-work);
+  --acc-rgb: var(--nx-work-rgb);
+}
+
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) :is(.nx-home, .nx-pres)[data-core='error'] {
+  --acc: var(--nx-bad);
+  --acc-rgb: var(--nx-bad-rgb);
+}
+
+/* The living wallpaper (styles/wallpaper.css): its resting accent is --nx-accent already. */
+:root[data-theme] .nx-wall:is([data-core='thinking'], [data-core='tool'], [data-core='memory'], [data-core='vision']) {
+  --wp-acc: var(--nx-work);
+}
+
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) .nx-wall[data-core='error'] {
+  --wp-acc: var(--nx-bad);
+}
+
+/* ── single colours app.css writes out in cyan ─────────────────────────── */
+
+:root[data-theme] .nx-brand-name {
+  color: var(--nx-text);
+}
+
+:root[data-theme] .nx-btn-primary:hover:not(:disabled) {
+  background: var(--nx-ice);
+  border-color: var(--nx-ice);
+}
+
+:root[data-theme] .nx-pres-seg button[aria-pressed='true'],
+:root[data-theme] .nx-launch-box li[aria-selected='true'] {
+  color: var(--nx-ice);
+}
+
+:root[data-theme] .nx-pres-switch::after {
+  background: var(--nx-text);
+}
+
+:root[data-theme] .nx-gauge-bar {
+  background: rgba(var(--nx-line-rgb), 0.2);
+}
+
+:root[data-theme] .nx-mem-map-link {
+  stroke: rgba(var(--nx-line-rgb), 0.2);
+}
+
+:root[data-theme] .nx-msg-user .nx-msg-text {
+  background: linear-gradient(180deg, rgba(var(--nx-accent-rgb), 0.2), rgba(var(--nx-accent-rgb), 0.13));
+}
+
+:root[data-theme] .nx-meter span {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--nx-accent) 62%, #000), var(--nx-accent));
+}
+
+:root[data-theme] .nx-page ::-webkit-scrollbar-thumb {
+  background: rgba(var(--nx-line-rgb), 0.18);
+}
+
+:root[data-theme] .nx-char-avatar:not([data-gender='female']) {
+  background: radial-gradient(circle at 35% 30%, rgba(var(--nx-accent-rgb), 0.35), rgba(var(--nx-panel-rgb), 0.6));
+  color: var(--nx-ice);
+}
+
+/* ── what must stand out where the accent is red or pink ───────────────── */
+
+/* A live microphone: a filled tag, not coloured letters. */
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) .nx-flag[data-tone='live'] {
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: var(--nx-bad);
+  color: var(--nx-bad-ink);
+  font-weight: 700;
+}
+
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) .nx-flag[data-tone='live'] .nx-flag-dot {
+  box-shadow: none;
+}
+
+/* Error boxes: the bad colour on the edge and a bar down the side, on a dark ground of that colour. */
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) :is(.nx-problem, .nx-error, .nx-visual-error) {
+  border-color: var(--nx-bad);
+  background: color-mix(in srgb, var(--nx-bad) 14%, #000);
+  box-shadow: inset 3px 0 0 var(--nx-bad);
+  color: #fff;
+}
+
+/* Buttons that delete: never the colour of an ordinary primary button. */
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) .nx-btn-danger-solid {
+  border-color: var(--nx-bad);
+  background: var(--nx-bad);
+  color: var(--nx-bad-ink);
+}
+
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) .nx-btn-danger-solid:hover:not(:disabled) {
+  border-color: #fff;
+  background: color-mix(in srgb, var(--nx-bad) 78%, #fff);
+}
+
+:root:is([data-theme='danger'], [data-theme='cyberpunk']) :is(.nx-confirm-q, .nx-stop-btn:hover, .nx-skill-notes[data-kind='bad']) {
+  color: color-mix(in srgb, var(--nx-bad) 45%, #fff);
+}
+
+/* The approval banner keeps its amber; a second amber line sets it off from a red window. */
+:root[data-theme='danger'] .nx-approve {
+  box-shadow: 0 0 0 1px var(--nx-warn), 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+
+/* ── the Theme menu (features/theme/ThemeMenu.tsx) ─────────────────────── */
+
+.nx-theme {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+.nx-theme-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 220;
+  width: 240px;
+  padding: 14px 10px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 14px;
+  background: var(--nx-glass-strong);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--nx-accent) 8%, transparent);
+  animation: nx-theme-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nx-theme-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+html[data-motion='reduced'] .nx-theme-pop {
+  animation: none;
+}
+
+.nx-theme-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 6px 10px;
+  font: 600 10px/1 var(--nx-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nx-dim);
+}
+
+.nx-theme-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nx-theme-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  color: var(--nx-dim);
+  cursor: pointer;
+}
+
+.nx-theme-item:hover,
+.nx-theme-item:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--nx-text);
+}
+
+/* The theme in use: a bordered row. */
+.nx-theme-item[aria-checked='true'] {
+  border-color: var(--nx-line-strong);
+  background: var(--nx-accent-soft);
+  color: var(--nx-text);
+}
+
+/* A round dot of the theme's accent with its second colour on the edge (set inline from theme.ts). */
+.nx-theme-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  outline: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.nx-theme-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+/* A check in a circle, on the right of the theme in use. */
+.nx-theme-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--nx-accent);
+  border-radius: 50%;
+  color: var(--nx-accent);
+}

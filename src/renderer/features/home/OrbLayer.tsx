@@ -3,6 +3,7 @@ import { Core, frameInterval } from '../../components/Core';
 import type { CoreState } from '../../state/coreState';
 import { MOTION_EVENT, reducedMotion } from '../../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality } from '../../services/quality';
+import { THEME_EVENT, themedPalettes } from '../../services/theme';
 import type { Orb } from './orbScene';
 
 interface Props {
@@ -22,7 +23,7 @@ interface Props {
   onOrb?: (orb: Orb | null) => void;
 }
 
-const canWebGl = (): boolean => {
+export const canWebGl = (): boolean => {
   try {
     const c = document.createElement('canvas');
     return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
@@ -63,11 +64,13 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     let gone = false;
     const build = async () => {
       try {
-        const { createOrb } = await import('./orbScene');
+        const { createOrb, PALETTES } = await import('./orbScene');
         if (gone) return;
         orb.current?.dispose();
         const quality = currentQuality();
+        // The orb's colours in the theme now shown (the default theme gives the scene's own).
         const made = createOrb(el, {
+          palettes: themedPalettes(PALETTES),
           quality,
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
           level: () => {
@@ -100,10 +103,12 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     const rebuild = () => void build();
     window.addEventListener(QUALITY_EVENT, rebuild);
     window.addEventListener(MOTION_EVENT, rebuild);
+    window.addEventListener(THEME_EVENT, rebuild);
     return () => {
       gone = true;
       window.removeEventListener(QUALITY_EVENT, rebuild);
       window.removeEventListener(MOTION_EVENT, rebuild);
+      window.removeEventListener(THEME_EVENT, rebuild);
       orb.current?.dispose();
       orb.current = null;
       onOrbRef.current?.(null);

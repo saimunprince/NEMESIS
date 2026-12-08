@@ -38,6 +38,28 @@ export type PresenceCommand =
   | { type: 'ptt'; state: 'down' | 'up'; held: number }
   | { type: 'listen'; mode: 'conversation' | 'ptt' };
 
+/**
+ * The living wallpaper (a window behind the desktop icons, as large as all screens together).
+ * Main → the wallpaper page; places are fractions (0-1) of that whole area.
+ */
+export interface WallpaperEvents {
+  /** False while the desktop is covered, the PC is locked or asleep: draw nothing. */
+  'presence:wallpaper-active': { active?: boolean };
+  /** The screens inside the window. */
+  'presence:wallpaper-layout': { width: number; height: number; displays: WallpaperDisplay[] };
+  /** Where the floating window stands, when it is on screen. */
+  'presence:wallpaper-focus': { present?: boolean; x: number; y: number };
+  'presence:wallpaper-power': { battery?: boolean };
+}
+
+export interface WallpaperDisplay {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  primary: boolean;
+}
+
 /** One-way messages to the main process; nothing happens outside the app. */
 export function presenceSend(channel: string, payload?: unknown): void {
   try {

@@ -34,6 +34,7 @@ const PATHS = {
   desktop: 'M3.5 5h17v11h-17z M9 20h6 M12 16v4 M7.5 12.5h4',
   chevLeft: 'M14.5 6l-6 6 6 6',
   chevRight: 'M9.5 6l6 6-6 6',
+  palette: 'M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-1 2-2 0-1.2-.9-1.6-.9-2.6 0-1 .8-1.7 1.9-1.7h2a3.5 3.5 0 0 0 3.5-3.5c0-3.8-3.8-7.2-8.5-7.2Z M7.6 12.3v.1 M9.4 8.3v.1 M13.8 7.3v.1',
 } as const;
 
 export type IconName = keyof typeof PATHS;

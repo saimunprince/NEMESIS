@@ -1,5 +1,6 @@
 import type { IpcClient } from '../../services/ipc';
 import type { VoiceConfig } from '../../types/ipc';
+import { announceProfileChange } from '../profile/logic';
 
 /**
  * First run: name, language, character, memory, the AI brain, a microphone check.
@@ -103,6 +104,8 @@ export async function finishOnboarding(ipc: IpcClient, answers: Answers, storage
   const base = profile && typeof profile === 'object' && (profile as { ok?: boolean }).ok !== false ? (profile as Record<string, unknown>) : {};
   const saved = await ipc.invoke('save-user-profile', { location: '', ...base, name: name || base.name || '' });
   if (!saved || saved.ok === false || saved.success === false) failed.push('profile');
+  // The avatar in the top bar reads the name again.
+  else announceProfileChange();
 
   const character = await ipc.invoke('voice-beta:save-config', { characterId: answers.character });
   if (!character || character.ok !== true) failed.push('character');
