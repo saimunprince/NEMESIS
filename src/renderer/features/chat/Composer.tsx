@@ -2,18 +2,25 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
+import type { IpcClient } from '../../services/ipc';
+import { MAX_ATTACHMENTS, pastedPictures, pickAttachments, withAttachments, type Attachment } from '../../services/attachments';
 
 interface Props {
   state: ChatState;
   onSend: (text: string) => void;
   onStop: () => void;
+  /** With it the box can attach files (button, or a pasted picture). */
+  ipc?: IpcClient;
 }
 
 const MAX_HEIGHT = 168;
 
 /** The text box: Enter sends, Shift + Enter breaks the line, Escape stops a running reply. */
-export function Composer({ state, onSend, onStop }: Props) {
+export function Composer({ state, onSend, onStop, ipc }: Props) {
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = state.turn !== 'idle' || state.botSpeaking;
 
@@ -25,10 +32,30 @@ export function Composer({ state, onSend, onStop }: Props) {
   }, [text]);
 
   const submit = () => {
-    if (!text.trim()) return;
-    onSend(text);
+    if (!text.trim() && !files.length) return;
+    onSend(withAttachments(text, files));
     setText('');
+    setFiles([]);
+    setAttachError('');
     box.current?.focus();
+  };
+
+  const take = async (job: Promise<{ ok: true; files: Attachment[] } | { ok: false; code: string }>) => {
+    setAttaching(true);
+    setAttachError('');
+    const result = await job;
+    setAttaching(false);
+    if (result.ok) setFiles((cur) => [...cur, ...result.files].slice(0, MAX_ATTACHMENTS));
+    else setAttachError(t('attach.failed'));
+    box.current?.focus();
+  };
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!ipc) return;
+    const pictures = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_ATTACHMENTS - files.length);
+    if (!pictures.length) return;
+    e.preventDefault();
+    void take(pastedPictures(ipc, pictures));
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -49,7 +76,29 @@ export function Composer({ state, onSend, onStop }: Props) {
         submit();
       }}
     >
+      {ipc && (
+        <button type="button" className="nx-icon-btn nx-attach-btn" onClick={() => void take(pickAttachments(ipc, MAX_ATTACHMENTS - files.length))} disabled={attaching || files.length >= MAX_ATTACHMENTS} aria-label={t('attach.add')} title={files.length >= MAX_ATTACHMENTS ? t('attach.full', { max: MAX_ATTACHMENTS }) : t('attach.add')}>
+          <Icon name="plus" size={16} />
+        </button>
+      )}
       <div className="nx-field">
+        {(files.length > 0 || attachError) && (
+          <ul className="nx-attach-list" aria-label={t('attach.list')}>
+            {files.map((f, i) => (
+              <li key={`${f.path}-${i}`} className="nx-attach-chip">
+                <span>{f.name}</span>
+                <button type="button" onClick={() => setFiles((cur) => cur.filter((_, at) => at !== i))} aria-label={t('attach.remove', { name: f.name })}>
+                  <Icon name="close" size={11} />
+                </button>
+              </li>
+            ))}
+            {attachError && (
+              <li className="nx-attach-error" role="alert">
+                {attachError}
+              </li>
+            )}
+          </ul>
+        )}
         <label htmlFor="nx-input" className="nx-visually-hidden">
           {t('composer.label')}
         </label>
@@ -62,6 +111,7 @@ export function Composer({ state, onSend, onStop }: Props) {
           aria-describedby="nx-input-hint"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           autoFocus
         />
         <span id="nx-input-hint" className="nx-visually-hidden">
@@ -73,7 +123,7 @@ export function Composer({ state, onSend, onStop }: Props) {
           <Icon name="stop" size={16} />
         </button>
       )}
-      <button type="submit" className="nx-send-btn" disabled={!text.trim()} aria-label={t('composer.send')} title={t('composer.send')}>
+      <button type="submit" className="nx-send-btn" disabled={!text.trim() && !files.length} aria-label={t('composer.send')} title={t('composer.send')}>
         <Icon name="send" size={18} />
       </button>
     </form>

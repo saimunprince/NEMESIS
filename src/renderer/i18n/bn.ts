@@ -1015,4 +1015,9 @@ export const bn: Record<keyof typeof en, string> = {
   'photos.forget': "এই ছবি ভুলে যাও",
   'photos.forgetQ': "ছবি আর তার নোট মুছবেন?",
   'photos.forgetFailed': "ছবিটা ভোলা গেল না।",
+  'attach.add': "ফাইল যোগ করুন",
+  'attach.full': "এক বার্তায় সর্বোচ্চ {max}টা ফাইল",
+  'attach.list': "যোগ করা ফাইল",
+  'attach.remove': "{name} সরান",
+  'attach.failed': "ফাইল যোগ করা গেল না।",
 };

@@ -1,3 +1,4 @@
+import { splitAttachments } from '../../services/attachments';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
@@ -40,6 +41,8 @@ const SAY_CHARS = 280;
 
 interface Props {
   jarvis: Jarvis;
+  /** For attaching files to a typed message. */
+  ipc?: import('../../services/ipc').IpcClient;
   core: CoreState;
   sub: Subsystems;
   wakeHeard: boolean;
@@ -61,13 +64,19 @@ interface Props {
   assemble?: number;
 }
 
+/** A sent message as it is shown: its words, then the names of its files. */
+export function shownText(text: string): string {
+  const parts = splitAttachments(text);
+  return parts.names.length ? [parts.text, `[${parts.names.join(', ')}]`].filter(Boolean).join(' ') : text;
+}
+
 /** The words of the running or last turn: what the user said, and the newest reply. */
 export function turnWords(state: ChatState): { you: string; say: string } {
   let at = -1;
   state.messages.forEach((m, i) => {
     if (m.role === 'user') at = i;
   });
-  const you = state.hearing || (at >= 0 ? state.messages[at].text : '');
+  const you = state.hearing || (at >= 0 ? shownText(state.messages[at].text) : '');
   let say = '';
   for (let i = state.messages.length - 1; i > at; i -= 1) {
     const m = state.messages[i];
@@ -89,7 +98,7 @@ export function turnWords(state: ChatState): { you: string; say: string } {
  * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
  * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
-export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1 }: Props) {
+export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1 }: Props) {
   const { state } = jarvis;
   const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
@@ -197,7 +206,7 @@ export function Stage({ jarvis, core, sub, wakeHeard, metrics, memories, hub, hu
             {state.holding ? t('voice.holding') : t('voice.hold')}
           </button>
         )}
-        <Composer state={state} onSend={send} onStop={jarvis.stop} />
+        <Composer state={state} onSend={send} onStop={jarvis.stop} ipc={ipc} />
         {lineOpen && (
           <button type="button" className="nx-rb" onClick={jarvis.hangup} aria-label={t('voice.hangup')} title={t('voice.hangupHint')}>
             <Icon name="hangup" size={18} />

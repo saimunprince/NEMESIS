@@ -1,3 +1,4 @@
+import { splitAttachments } from '../../services/attachments';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
@@ -13,7 +14,16 @@ function Row({ message }: { message: Message }) {
             {t('chat.you')}
             {message.via === 'voice' && <span className="nx-msg-flag"> · {t('chat.spoken')}</span>}
           </span>
-          <p className="nx-msg-text">{message.text}</p>
+          <p className="nx-msg-text">{splitAttachments(message.text).text}</p>
+          {splitAttachments(message.text).names.length > 0 && (
+            <ul className="nx-attach-list nx-msg-files">
+              {splitAttachments(message.text).names.map((name, i) => (
+                <li key={`${name}-${i}`} className="nx-attach-chip">
+                  <span>{name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
       );
     case 'assistant':

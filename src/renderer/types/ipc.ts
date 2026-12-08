@@ -753,6 +753,8 @@ export interface InvokeMap {
   'visual-memory:open': [{ path: string }, PhotoOpen | TextFailure];
   'visual-memory:forget': [{ path: string }, { ok: true } | TextFailure];
   'visual-memory:save': [{ image: { data: string }; title: string; story: string; source: string }, { ok: true } | TextFailure];
+  'voice-beta:stage-files': [{ files: { name: string; data: string; mimeType: string }[] }, { ok: true; paths: string[] } | Failure];
+  'pick-and-read-files': [{ anyType: boolean }, { name: string; data: string; mimeType: string; path: string }[] | Failure];
   'gesture:get-state': [undefined, GestureState | Failure];
   'gesture:start': [undefined, GestureState | Failure];
   'gesture:stop': [undefined, GestureState | Failure];

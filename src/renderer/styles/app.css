@@ -5741,3 +5741,74 @@ html:lang(bn) * {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Composer: attached files */
+.nx-attach-btn {
+  flex: none;
+}
+
+.nx-attach-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nx-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 999px;
+  background: var(--nx-accent-soft);
+  font: 11px/1 var(--nx-mono);
+  color: var(--nx-text);
+}
+
+.nx-attach-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-attach-chip button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--nx-dim);
+  cursor: pointer;
+}
+
+.nx-attach-chip button:hover {
+  color: var(--nx-text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nx-msg-files {
+  padding: 6px 0 0;
+}
+
+.nx-msg-files .nx-attach-chip {
+  padding-right: 10px;
+}
+
+.nx-attach-error {
+  font-size: 12px;
+  color: var(--nx-bad);
+  align-self: center;
+}
+
+.nx-omni .nx-attach-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}

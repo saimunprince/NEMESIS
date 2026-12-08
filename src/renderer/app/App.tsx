@@ -308,6 +308,7 @@ export function App() {
       <div className="nx-body">
         <Stage
           jarvis={jarvis}
+          ipc={ipc}
           core={core}
           sub={sub}
           wakeHeard={wakeHeard}

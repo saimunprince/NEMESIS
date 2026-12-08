@@ -1044,6 +1044,11 @@ export const en = {
   'photos.forget': "Forget this picture",
   'photos.forgetQ': "Delete the picture and its note?",
   'photos.forgetFailed': "The picture could not be forgotten.",
+  'attach.add': "Attach files",
+  'attach.full': "Up to {max} files in one message",
+  'attach.list': "Attached files",
+  'attach.remove': "Remove {name}",
+  'attach.failed': "The file could not be attached.",
 } as const;
 
 export type MessageKey = keyof typeof en;
