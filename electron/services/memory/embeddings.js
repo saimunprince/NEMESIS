@@ -77,6 +77,21 @@ function cleanEmbedBaseUrl(value) {
   return `${url.protocol}//${url.host}${pathname}`;
 }
 
+/**
+ * Where the embedding server is: 'none' (not set or refused), 'local' (this PC: localhost,
+ * 127.x, ::1) or 'remote' (anything else, the LAN included: text sent there leaves this PC).
+ * Used by the document index (doc-index.js), which needs the user's explicit yes for 'remote'.
+ * @returns {{ place: 'none'|'local'|'remote', host: string, base: string }}
+ */
+function embedPlace(value) {
+  const base = cleanEmbedBaseUrl(value);
+  if (!base) return { place: 'none', host: '', base: '' };
+  const { hostname, host } = new URL(base);
+  const name = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const local = name === 'localhost' || name.endsWith('.localhost') || name === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(name);
+  return { place: local ? 'local' : 'remote', host, base };
+}
+
 const cleanModel = (value) => {
   const text = String(value ?? '').trim().slice(0, EMBED.maxModelChars);
   return MODEL_NAME.test(text) ? text : '';
@@ -445,6 +460,6 @@ class EmbeddingIndex {
 }
 
 module.exports = {
-  EMBED, EmbeddingIndex, MemoryVectors, cleanEmbedBaseUrl, cleanModel, ollamaEmbed,
+  EMBED, EmbeddingIndex, MemoryVectors, cleanEmbedBaseUrl, cleanModel, embedPlace, ollamaEmbed,
   normalize, cosine, toBlob, fromBlob, memoryText, prefixFor,
 };

@@ -14,14 +14,23 @@
  *   mail-calendar:draft         { to, cc?, subject, body, provider? }   → { ok, draftId, … }
  *   mail-calendar:send          { to, cc?, subject, body, provider? }   (approval banner first)
  *
- *   event 'mail-calendar:event' { type: 'busy', mail, calendar } | { type: 'changed' } → the main window
+ *   Mail reminders (watch.js: follow-ups, snoozes, VIP senders, working hours for find_free_time):
+ *   mail-calendar:watch         → { ok, connected, vip, work, followUps, snoozes, now } | { ok:false, code:'locked' }
+ *   mail-calendar:watch-set     { vip?: { enabled?, senders?, intervalMin? }, work?: { start?, end?, days? } } → watch state
+ *   mail-calendar:follow-up     { who, subject?, due, since?, provider? }   → { ok, item }
+ *   mail-calendar:snooze        { id, until }                               → { ok, item }
+ *   mail-calendar:watch-cancel  { id }                                      → watch state
+ *
+ *   event 'mail-calendar:event' { type: 'busy', mail, calendar } | { type: 'changed' }
+ *                               | { type: 'nudge', kind: 'mail:vip', text } → the main window
  *
  * Every argument is checked here (type, size, shape) before the service sees it; the service
  * checks meaning (addresses, times, ids).
  */
 const { ipcMain: electronIpcMain } = require('electron');
 const { createMailCalendar } = require('../../services/mail-calendar');
-const { objectArg, stringArg, numberArg, enumArg, arrayArg, guard } = require('./validate');
+const { createMailWatch } = require('../../services/mail-calendar/watch');
+const { objectArg, stringArg, numberArg, enumArg, arrayArg, boolArg, guard } = require('./validate');
 
 const PROVIDERS = ['google', 'microsoft'];
 const bad = (err) => ({ ok: false, code: 'bad_request', message: `invalid input (${err.field}: ${err.code})` });
@@ -56,8 +65,10 @@ const mailArgs = (raw) => {
  * @param {() => boolean} o.isLocked          Face Lock
  * @param {(q:object) => Promise<boolean>} o.askUser  the approval banner (voice-beta-manager askUser)
  * @param {() => any} o.getWindow             the main BrowserWindow (or null)
+ * @param {() => any} [o.getNotifyCenter]     notify-center (mail reminders and VIP alerts go through it)
+ * @param {() => any} [o.getNudges]           nudge-learning (the user can silence VIP alerts)
  */
-function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, askUser, getWindow, resultPage, ipcMain = electronIpcMain, fetchImpl, log = console } = {}) {
+function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, askUser, getWindow, resultPage, ipcMain = electronIpcMain, fetchImpl, log = console, getNotifyCenter, getNudges, startWatch = true } = {}) {
   const emit = (event) => {
     try {
       const win = getWindow?.();
@@ -69,6 +80,7 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
     }
   };
 
+  let watch = null;
   const service = createMailCalendar({
     userDataDir,
     keyStore,
@@ -79,7 +91,11 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
     emit,
     ...(fetchImpl ? { fetchImpl } : null),
     log,
+    // A provider's sign-in is gone: its follow-ups, snoozes and VIP marks go with it.
+    onSignedOut: (pid) => watch?.forgetProvider(pid),
   });
+  watch = createMailWatch({ userDataDir, mail: service, getNotifyCenter, getNudges, isLocked, emit, log });
+  if (startWatch) watch.start();
 
   const afterSignIn = (result) => {
     // Back to Jarvis after the browser: the window comes forward on success.
@@ -134,6 +150,48 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
   ipcMain.handle('mail-calendar:draft', guard((_e, raw) => service.draftMail(mailArgs(raw)), bad));
   ipcMain.handle('mail-calendar:send', guard((_e, raw) => service.sendMail(mailArgs(raw)), bad));
 
+  // ── mail reminders ──
+  const ms = (value, field, optional = false) => numberArg(value, { field, optional, min: 0, max: 8.64e15 });
+  ipcMain.handle('mail-calendar:watch', () => watch.state());
+  ipcMain.handle('mail-calendar:watch-set', guard((_e, raw) => {
+    const args = objectArg(raw, { optional: false, depth: 3 });
+    const out = {};
+    if (args.vip !== undefined) {
+      const v = objectArg(args.vip, { field: 'vip', optional: false, depth: 2 });
+      out.vip = {};
+      if (v.enabled !== undefined) out.vip.enabled = boolArg(v.enabled, { field: 'vip.enabled' });
+      if (v.senders !== undefined) out.vip.senders = arrayArg(v.senders, { field: 'vip.senders', max: 30 }).map((x, i) => stringArg(x, { field: `vip.senders[${i}]`, max: 200 }));
+      if (v.intervalMin !== undefined) out.vip.intervalMin = numberArg(v.intervalMin, { field: 'vip.intervalMin', integer: true, min: 10, max: 120 });
+    }
+    if (args.work !== undefined) {
+      const w = objectArg(args.work, { field: 'work', optional: false, depth: 2 });
+      out.work = {};
+      if (w.start !== undefined) out.work.start = stringArg(w.start, { field: 'work.start', max: 5 });
+      if (w.end !== undefined) out.work.end = stringArg(w.end, { field: 'work.end', max: 5 });
+      if (w.days !== undefined) out.work.days = arrayArg(w.days, { field: 'work.days', max: 7, min: 1 }).map((d, i) => numberArg(d, { field: `work.days[${i}]`, integer: true, min: 0, max: 6 }));
+    }
+    return watch.setSettings(out);
+  }, bad));
+  ipcMain.handle('mail-calendar:follow-up', guard((_e, raw) => {
+    const args = objectArg(raw, { optional: false, depth: 1 });
+    return watch.trackReply({
+      who: stringArg(args.who, { field: 'who', max: 200 }),
+      subject: stringArg(args.subject ?? '', { field: 'subject', max: 400 }),
+      due: ms(args.due, 'due'),
+      since: ms(args.since, 'since', true),
+      provider: provider(args),
+    });
+  }, bad));
+  ipcMain.handle('mail-calendar:snooze', guard((_e, raw) => {
+    const args = objectArg(raw, { optional: false, depth: 1 });
+    return watch.snooze({ id: stringArg(args.id, { field: 'id', max: 700 }), until: ms(args.until, 'until') });
+  }, bad));
+  ipcMain.handle('mail-calendar:watch-cancel', guard((_e, raw) => watch.cancel({ id: stringArg(objectArg(raw, { optional: false, depth: 1 }).id, { field: 'id', max: 20, pattern: /^[fs]\d{1,6}$/ }) }), bad));
+
+  // Quit: the reminders' timer stops with the sign-ins.
+  const stopService = service.stop;
+  service.stop = () => { stopService(); watch.stop(); };
+  service.watch = watch;
   return service;
 }
 

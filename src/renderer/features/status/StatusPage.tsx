@@ -6,6 +6,7 @@ import { t } from '../../i18n';
 import { cx } from '../chat/strings';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
+import { ViewSwitch } from '../../components/ViewSwitch';
 import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
 import { LogsView } from '../logs/LogsView';
 import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, type Tone } from './logic';
@@ -27,15 +28,6 @@ export function StatusPage({ ipc, onClose, onOpenSettings }: { ipc: IpcClient; o
   const [tab, setTab] = useState<Tab>('brain');
   const [round, setRound] = useState(0);
 
-  const onTabKey = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    e.preventDefault();
-    const i = TABS.findIndex((x) => x.id === tab);
-    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length].id;
-    setTab(next);
-    document.getElementById(`nx-status-tab-${next}`)?.focus();
-  };
-
   return (
     <PageShell
       id="nx-status"
@@ -50,24 +42,15 @@ export function StatusPage({ ipc, onClose, onOpenSettings }: { ipc: IpcClient; o
       }
     >
       <div className="nx-page-body nx-status">
-        <div className="nx-tabs" role="tablist" aria-label={t('status.sections')}>
-          {TABS.map((x) => (
-            <button
-              key={x.id}
-              id={`nx-status-tab-${x.id}`}
-              type="button"
-              role="tab"
-              className="nx-tab"
-              aria-selected={tab === x.id}
-              aria-controls="nx-status-panel"
-              tabIndex={tab === x.id ? 0 : -1}
-              onClick={() => setTab(x.id)}
-              onKeyDown={onTabKey}
-            >
-              {x.label()}
-            </button>
-          ))}
-        </div>
+        <ViewSwitch
+          className="nx-status-tabs"
+          label={t('status.sections')}
+          idBase="nx-status-tab"
+          controls="nx-status-panel"
+          value={tab}
+          choices={TABS.map((x) => ({ value: x.id, label: x.label() }))}
+          onChange={setTab}
+        />
         <div id="nx-status-panel" role="tabpanel" aria-labelledby={`nx-status-tab-${tab}`} className="nx-status-panel">
           {tab === 'brain' && <BrainTab key={round} ipc={ipc} />}
           {tab === 'notify' && <NotifyTab key={round} ipc={ipc} onOpenSettings={onOpenSettings} />}

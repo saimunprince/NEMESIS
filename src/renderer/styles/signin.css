@@ -185,3 +185,9 @@
     display: none;
   }
 }
+
+/* The email row's buttons match "Continue with Google": the main actions are the same size. */
+.nx-signin .nx-signin-foot .nx-btn {
+  min-height: 42px;
+  padding-inline: 18px;
+}

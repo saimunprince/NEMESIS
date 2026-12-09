@@ -774,4 +774,5 @@ function registerSystemHandlers() {
   });
 }
 
-module.exports = { registerSystemHandlers };
+// buildFsPolicy: the same read rules for the document index (doc-index-handlers.js).
+module.exports = { registerSystemHandlers, buildFsPolicy };

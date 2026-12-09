@@ -117,6 +117,8 @@ function msOf(value) {
  * @param {(q:{summary:string,detail:string,timeoutSecs:number}) => Promise<boolean>} [o.askUser]  the approval banner
  * @param {(event:object) => any} [o.emit]       → the window ('mail-calendar:event')
  * @param {Function} [o.fetchImpl]
+ * @param {(pid:string) => any} [o.onSignedOut]  the sign-in of that provider is gone (Disconnect, ended
+ *                                              at the provider, another client): its reminders go too (watch.js)
  */
 function createMailCalendar({
   userDataDir,
@@ -131,6 +133,7 @@ function createMailCalendar({
   log = console,
   providers = PROVIDERS,
   signInWaitMs,
+  onSignedOut = () => {},
 } = {}) {
   if (!userDataDir) throw new Error('mail-calendar: userDataDir is required');
   if (!keyStore) throw new Error('mail-calendar: keyStore is required');
@@ -170,6 +173,7 @@ function createMailCalendar({
   function end(kind) { busy[kind] = Math.max(0, busy[kind] - 1); safeEmit({ type: 'busy', ...busyState() }); }
 
   const connectedIds = () => ids.filter((pid) => Boolean(load(pid).refreshToken));
+  const signedOut = (pid) => { try { onSignedOut(pid); } catch (err) { warn(`${pid}: clearing its reminders failed (${err?.message || err})`); } };
 
   function status() {
     const isLockedNow = locked();
@@ -220,6 +224,7 @@ function createMailCalendar({
         access.delete(pid);
         errors.set(pid, MESSAGES.expired);
         warn(`${pid}: the sign-in ended (${kind})`);
+        signedOut(pid);
         changed();
         throw coded('expired', res.status);
       }
@@ -282,6 +287,7 @@ function createMailCalendar({
       generation[pid] += 1;
     }
     try { store(pid, next); } catch (err) { return fail(err?.code === 'key_file_unreadable' ? 'key_file_unreadable' : 'secure_storage_unavailable'); }
+    if (rec.refreshToken && !next.refreshToken) signedOut(pid);
     errors.delete(pid);
     changed();
     return { ...status(), ok: true };
@@ -373,6 +379,7 @@ function createMailCalendar({
       revoked = Boolean(res.ok);
     }
     log.log?.(`[Mail] ${pid} disconnected${revoked === null ? '' : revoked ? ' (revoked)' : ' (revoke failed)'}`);
+    signedOut(pid);
     changed();
     return { ...status(), ok: true, revoked };
   }
@@ -569,7 +576,11 @@ function createMailCalendar({
     connecting.clear();
   }
 
-  return { status, setClient, connect, disconnect, readCalendar, searchMail, readMail, draftMail, sendMail, addEvent, stop };
+  /** Which providers are connected now, and the user's own addresses (mail watch, meeting prep). */
+  const connected = () => connectedIds();
+  const ownAddresses = () => (locked() ? [] : connectedIds().map((pid) => String(load(pid).address || '').toLowerCase()).filter(Boolean));
+
+  return { status, setClient, connect, disconnect, readCalendar, searchMail, readMail, draftMail, sendMail, addEvent, stop, connected, ownAddresses };
 }
 
 module.exports = { createMailCalendar, MESSAGES, MAX_RANGE_MS, MAX_EVENTS, MAX_MAIL_RESULTS };

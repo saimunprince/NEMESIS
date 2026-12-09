@@ -1,0 +1,34 @@
+/* Round 11 leftovers (design-left). Overrides for rules that live in app.css / round-4 polish files. */
+
+/* ── Memory: a memory's buttons on one line ──
+   Edit, Pin, Forget and Erase completely need 341px in English and 362px in Bangla; the details
+   pane had 354px inside at 1872 and 1280 wide and 296px at 1100, so "Erase completely" went onto a
+   line of its own. Wide windows give the pane 40px more (the list keeps 1000px+); where it is still
+   narrow, Edit and Pin show their icon only (their words stay as the tooltip and the accessible name). */
+@media (min-width: 1600px) {
+  .nx-page .nx-page-body.nx-mem {
+    grid-template-columns: 290px minmax(0, 1fr) minmax(320px, 440px);
+  }
+}
+
+.nx-page .nx-mem-detail {
+  container: nx-mem-detail / inline-size;
+}
+
+@container nx-mem-detail (max-width: 389px) {
+  .nx-page .nx-mem-act-short {
+    width: 28px;
+    padding-inline: 0;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .nx-page .nx-mem-act-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

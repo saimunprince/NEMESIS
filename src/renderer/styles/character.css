@@ -36,36 +36,7 @@
   color: var(--nx-accent);
 }
 
-/* Female / Male */
-.nx-chr-tabs {
-  display: flex;
-  gap: 8px;
-}
-
-.nx-chr-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
-  border: 1px solid var(--nx-line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--nx-dim);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.nx-chr-tab[data-on='true'] {
-  border-color: var(--nx-accent);
-  background: rgba(var(--nx-accent-rgb), 0.12);
-  color: inherit;
-}
-
-.nx-chr-tab-n {
-  font-size: 11px;
-  opacity: 0.7;
-}
+/* Female / Male: the shared view switch (components/ViewSwitch.tsx, styles/viewswitch.css). */
 
 .nx-chr-cards {
   display: flex;
@@ -100,7 +71,6 @@
 }
 
 .nx-chr-card:focus-visible,
-.nx-chr-tab:focus-visible,
 .nx-chr-pick:focus-visible,
 .nx-chr-prompt:focus-visible {
   outline: 2px solid var(--nx-accent);

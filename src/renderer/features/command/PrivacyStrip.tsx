@@ -12,6 +12,7 @@ import { rx } from '../routines/strings';
 import { lk } from '../camera/strings';
 import { CameraLookPreview } from '../camera/CameraLookPreview';
 import { MailFlag } from '../mail/MailFlag';
+import { DocIndexFlag } from '../mydocs/DocIndexFlag';
 
 /** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
 const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
@@ -64,6 +65,8 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
       {routine && <Flag on tone="warn" label={rx('routines.flag')} title={rx('routines.flagHint', { name: routine.name })} />}
       {/* Reading the user's mailbox or calendar at Google / Microsoft (main mail-calendar): only while it reads. */}
       <MailFlag />
+      {/* Indexing the folders chosen in Settings → Brain → My documents (and where their text goes): only while it runs. */}
+      <DocIndexFlag />
       <Flag on={screenOn} tone="warn" label={screenOn ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}

@@ -109,6 +109,14 @@ const APP = {
   read_mail: 'messages',
   draft_mail: 'messages',
   send_mail: 'messages',
+  // Meaning search over the folders the user chose to index (reads their files).
+  search_my_documents: 'read_files',
+  // Mail reminders and calendar help (the user's own mailbox and calendar, read only).
+  find_free_time: 'messages',
+  meeting_prep: 'messages',
+  track_reply: 'messages',
+  snooze_mail: 'messages',
+  mail_reminders: 'messages',
 };
 
 const APP_PREFIX = 'mcp__jarvis__';

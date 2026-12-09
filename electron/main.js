@@ -1083,6 +1083,12 @@ function registerMainHandlers() {
   // The page is loaded again after a change of account: its data client is built once, for one account.
   const afterAccountChange = (result) => {
     if (result?.ok && !result.needsConfirmation) services.phonePush.prepare().catch(() => {});
+    // Signed in again: the jobs held while signed out pick up, as after Face Lock opens.
+    if (result?.ok && !result.needsConfirmation && services.account?.status?.().signedIn) {
+      try { services.routines?.onUnlock(); } catch { /* */ }
+      try { services.contextReminders?.unlocked(); } catch { /* */ }
+      try { services.proactive?.onUnlock(); } catch { /* */ }
+    }
     if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
     return result;
   };
@@ -1202,6 +1208,13 @@ function buildServices() {
   const log = (level, msg) => (console[level] || console.log)(msg);
   const owner = () => localAccount().email || 'local';
   const isLocked = () => Boolean(services.faceLock?.isLocked?.());
+  // Sign-in is required (owner, 9 Dec 2026): while nobody is signed in, the jobs Jarvis runs on its
+  // own (routines, situation reminders, follow-ups, mail checks) wait, as they do behind Face Lock.
+  // Only when accounts exist in this build; a build without them runs on this PC alone.
+  const signedOut = () => {
+    try { return require('./services/signin-gate').heldWhileSignedOut(services.account?.status?.()); } catch { return false; }
+  };
+  const heldOrLocked = () => isLocked() || signedOut();
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
@@ -1326,7 +1339,7 @@ function buildServices() {
       getAwareness: () => services.awareness,
       powerMonitor,
       notify: notifyReminder,
-      isLocked,
+      isLocked: heldOrLocked,
       ownActivity: () => Boolean(services.computer?.current || services.voiceBeta?._computerBusy || services.voiceBeta?._screen),
       log: console,
     });
@@ -1352,7 +1365,7 @@ function buildServices() {
       userDataDir,
       getNotifyCenter: () => services.notifyCenter,
       getMemory: () => services.memory,
-      isLocked,
+      isLocked: heldOrLocked,
       log: console,
     });
   } catch (err) {
@@ -1367,7 +1380,7 @@ function buildServices() {
       notify: (alert) => (services.notifyCenter ? services.notifyCenter.notify(alert) : { ok: false, error: 'no_notify' }),
       sendToPhone: (text, opts) => services.phonePush.send(text, opts),
       phoneReady: () => Boolean(services.account && services.account.status().signedIn),
-      isLocked,
+      isLocked: heldOrLocked,
       getWindow: () => mainWindow,
       dialog: require('electron').dialog,
       log: console,
@@ -1389,12 +1402,34 @@ function buildServices() {
       userDataDir,
       keyStore,
       openBrowser: (url) => shell.openExternal(url),
-      isLocked,
+      isLocked: heldOrLocked,
       askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
       getWindow: () => mainWindow,
+      getNotifyCenter: () => services.notifyCenter,
+      getNudges: () => services.proactive?.nudges,
       log: console,
     });
   } catch (err) { console.warn('[Mail] could not start:', err?.message || err); }
+  // My documents (P12): meaning search over folders the user picks in Settings → AI brain; off until switched on.
+  try {
+    services.docIndex = require('./main/ipc/doc-index-handlers').registerDocIndex({
+      userDataDir,
+      isLocked: heldOrLocked,
+      getEmbedder: () => {
+        let url = ''; let model = '';
+        try { url = services.voiceBeta?.getConfig?.()?.ollama?.url || ''; } catch { /* not ready */ }
+        try { model = services.memory?.embeddingStatus?.()?.model || ''; } catch { /* not ready */ }
+        return { url, model };
+      },
+      getWindow: () => mainWindow,
+      log: console,
+    });
+    services.docIndex.start();
+  } catch (err) { console.warn('[DocIndex] could not start:', err?.message || err); }
+  // Lessons from failures (P13): Settings → AI brain lists / switches / clears what the engine learned.
+  try {
+    services.lessons = require('./main/ipc/lessons-handlers').registerLessons({ userDataDir, isLocked: heldOrLocked, log: console });
+  } catch (err) { console.warn('[Lessons] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -1508,6 +1543,7 @@ async function shutdownServices() {
     ['routines', () => services.routines?.stop()],
     ['contextReminders', () => services.contextReminders?.stop()],
     ['mailCalendar', () => services.mailCalendar?.stop()],
+    ['docIndex', () => services.docIndex?.stop()],
     ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],

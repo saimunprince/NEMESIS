@@ -85,4 +85,37 @@ function searchFilesLiteral({ query, basePath, fileTypes, isReadable = () => tru
   return { success: true, query: q, searchPath: basePath, totalMatches: results.length, results, truncated };
 }
 
-module.exports = { searchFilesLiteral, parseExts, LIMITS, DEFAULT_EXTS };
+/**
+ * The same walk as the search above (no dot folders, node_modules, __pycache__, symlinks or
+ * junctions; every file through the read policy), listing files instead of reading them. Used by
+ * the document index (doc-index.js) so both apply one set of rules.
+ * @param {{ basePath: string, exts: string[], isReadable?: (p: string) => boolean, maxDepth?: number, maxFiles?: number, shouldStop?: () => boolean }} args
+ * @returns {{ files: Array<{ path: string, size: number, mtimeMs: number }>, truncated: boolean }}
+ */
+function listFiles({ basePath, exts, isReadable = () => true, maxDepth = LIMITS.maxDepth, maxFiles = LIMITS.maxFilesScanned, shouldStop = () => false }) {
+  const wanted = new Set((exts || []).map((e) => String(e).toLowerCase()));
+  const files = [];
+  let truncated = false;
+  function walk(dir, depth) {
+    if (depth > maxDepth || truncated) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (files.length >= maxFiles || shouldStop()) { truncated = true; return; }
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '__pycache__') continue;
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full, depth + 1); continue; }
+      if (!entry.isFile() || !wanted.has(path.extname(entry.name).toLowerCase())) continue;
+      if (!isReadable(full)) continue;
+      try {
+        const st = fs.lstatSync(full);
+        if (st.isFile()) files.push({ path: full, size: st.size, mtimeMs: st.mtimeMs });
+      } catch { /* raced away */ }
+    }
+  }
+  walk(basePath, 0);
+  return { files, truncated };
+}
+
+module.exports = { searchFilesLiteral, listFiles, parseExts, LIMITS, DEFAULT_EXTS };

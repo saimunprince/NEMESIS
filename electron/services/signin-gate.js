@@ -22,4 +22,12 @@ function statusForPage(status, opts) {
   return smokeSkipsSignIn(opts) ? { ...status, smoke: true } : status;
 }
 
-module.exports = { smokeSkipsSignIn, statusForPage };
+/**
+ * Should the jobs Jarvis runs on its own wait? Yes while accounts exist in this build and nobody
+ * is signed in (sign-in is required). A build without accounts never holds them.
+ */
+function heldWhileSignedOut(status) {
+  return Boolean(status && status.configured && !status.signedIn);
+}
+
+module.exports = { smokeSkipsSignIn, statusForPage, heldWhileSignedOut };

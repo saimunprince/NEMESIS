@@ -45,12 +45,23 @@ function gBody(payload) {
   return '';
 }
 
+const MAX_ATTENDEES = 30;
+const NOTES_CHARS = 600;
+/** One attendee, the same shape from both providers: { name, email, self, response }. */
+const attendee = (name, email, self, response) => ({ name: line(name, 120), email: line(email, 254).toLowerCase(), self: self === true, response: line(response, 20) });
+const notesOf = (text) => line(htmlToText(String(text || '')), NOTES_CHARS);
+
 function gEvent(e) {
   if (!e || e.status === 'cancelled') return null;
   const allDay = Boolean(e.start?.date && !e.start?.dateTime);
   const start = allDay ? localDateMs(e.start.date) : Date.parse(e.start?.dateTime || '');
   const end = allDay ? localDateMs(e.end?.date) : Date.parse(e.end?.dateTime || '');
   if (!Number.isFinite(start)) return null;
+  const attendees = (Array.isArray(e.attendees) ? e.attendees : [])
+    .filter((a) => a && !a.resource && (a.email || a.displayName))
+    .slice(0, MAX_ATTENDEES)
+    .map((a) => attendee(a.displayName, a.email, a.self, a.responseStatus));
+  const declined = attendees.some((a) => a.self && a.response === 'declined');
   return {
     id: line(e.id, 200),
     title: line(e.summary, 200) || '(no title)',
@@ -59,6 +70,11 @@ function gEvent(e) {
     allDay,
     location: line(e.location, 200),
     organizer: line(e.organizer?.displayName || e.organizer?.email, 120),
+    // Free/busy (find_free_time): "Show as free" (transparent) or declined by the user = not busy.
+    busy: e.transparency !== 'transparent' && !declined,
+    organizerEmail: line(e.organizer?.email, 254).toLowerCase(),
+    attendees,
+    notes: notesOf(e.description),
   };
 }
 
@@ -186,6 +202,14 @@ function mEvent(e) {
     allDay,
     location: line(e.location?.displayName, 200),
     organizer: line(e.organizer?.emailAddress?.name || e.organizer?.emailAddress?.address, 120),
+    // Free/busy (find_free_time): "Show as free" or declined by the user = not busy.
+    busy: String(e.showAs || 'busy').toLowerCase() !== 'free' && String(e.responseStatus?.response || '').toLowerCase() !== 'declined',
+    organizerEmail: line(e.organizer?.emailAddress?.address, 254).toLowerCase(),
+    attendees: (Array.isArray(e.attendees) ? e.attendees : [])
+      .filter((a) => a && String(a.type || '').toLowerCase() !== 'resource' && (a.emailAddress?.address || a.emailAddress?.name))
+      .slice(0, MAX_ATTENDEES)
+      .map((a) => attendee(a.emailAddress?.name, a.emailAddress?.address, false, a.status?.response)),
+    notes: notesOf(e.bodyPreview),
   };
 }
 
@@ -235,7 +259,7 @@ const microsoft = {
   },
 
   async listEvents(call, { fromMs, toMs, max }) {
-    const data = await call('GET', `${GRAPH}/calendarView?${q({ startDateTime: iso(fromMs), endDateTime: iso(toMs), $top: max, $orderby: 'start/dateTime', $select: 'id,subject,start,end,isAllDay,isCancelled,location,organizer' })}`, { headers: { Prefer: UTC_PREFER } });
+    const data = await call('GET', `${GRAPH}/calendarView?${q({ startDateTime: iso(fromMs), endDateTime: iso(toMs), $top: max, $orderby: 'start/dateTime', $select: 'id,subject,start,end,isAllDay,isCancelled,location,organizer,attendees,showAs,responseStatus,bodyPreview' })}`, { headers: { Prefer: UTC_PREFER } });
     return (Array.isArray(data?.value) ? data.value : []).map(mEvent).filter(Boolean);
   },
 

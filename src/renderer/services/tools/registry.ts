@@ -25,7 +25,9 @@ import { manageRoutines, watchPage } from './routines';
 import { contextReminder } from './contextReminder';
 import { interpreterMode } from './interpreterMode';
 import { MAIL_TOOLS } from './mail';
+import { MAIL_ASSIST_TOOLS } from './mailAssist';
 import { quietMode } from './quiet';
+import { searchMyDocuments } from './myDocuments';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -50,7 +52,9 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   contextReminder,
   interpreterMode,
   ...MAIL_TOOLS,
+  ...MAIL_ASSIST_TOOLS,
   quietMode,
+  searchMyDocuments,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */

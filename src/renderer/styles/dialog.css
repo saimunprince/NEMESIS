@@ -58,6 +58,14 @@
   gap: 12px;
 }
 
+/* Close sits on the title's centre line (it was 2.5px low: a 32px button top-aligned beside a
+   27px title line), also under a kicker; the negative margins keep the header's height. */
+.nx-dlg-head > .nx-icon-btn {
+  flex: none;
+  align-self: flex-end;
+  margin: -2.5px 0;
+}
+
 .nx-dlg-kicker {
   margin: 0 0 2px;
   color: var(--nx-label);

@@ -1,0 +1,61 @@
+/* The one view switch (components/ViewSwitch.tsx): Memory shelves and filters, To-dos lists,
+   Status sections, Character voices. 32px tall in all, the height of the page header's Close and
+   of a normal button, so it sits on the same line as them. Colours only through the theme. */
+.nx-vs-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nx-vs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.nx-vs-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nx-dim);
+  font: 600 12.5px/1 var(--nx-font);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nx-vs-tab:hover {
+  color: var(--nx-text);
+  background: rgba(var(--nx-accent-rgb), 0.08);
+}
+
+.nx-vs-tab[aria-selected='true'] {
+  color: var(--nx-accent-ink);
+  background: var(--nx-accent);
+}
+
+.nx-vs-tab:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+/* A count beside a label (Character: "Female 5"). */
+.nx-vs-n {
+  font: 600 11px/1 var(--nx-mono);
+  opacity: 0.7;
+}

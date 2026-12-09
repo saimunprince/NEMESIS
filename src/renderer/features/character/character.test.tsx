@@ -40,6 +40,7 @@ import { systemPrompt } from '../awareness/brain';
 import { CharacterPage } from './CharacterPage';
 import { CharacterRow, OPEN_PAGE_EVENT } from './CharacterRow';
 import { tc } from './strings';
+import { nameExample, presetText } from './presetStrings';
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -240,7 +241,7 @@ describe('Character page', () => {
     expect(['male_jarvis', 'male_boyfriend', 'male_bro', 'male_mentor'].every((id) => card(id))).toBe(true);
     expect(card('female_partner')).toBeNull();
     expect(within(card('male_jarvis')).getByText(t('character.inUse'))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${tc('char.tabFemale')}`) }));
+    await user.click(screen.getByRole('tab', { name: new RegExp(`^${tc('char.tabFemale')}`) }));
     expect(['female_girlfriend', 'female_partner', 'female_bestie', 'female_assistant', 'female_listener', 'female_soulmate'].every((id) => card(id))).toBe(true);
     expect(card('male_bro')).toBeNull();
   });
@@ -271,11 +272,21 @@ describe('Character page', () => {
     await waitFor(() => expect(card('male_jarvis')).toBeTruthy());
     expect(screen.queryByRole('group', { name: tc('char.age') })).toBeNull();
     expect(screen.getByRole('button', { name: 'Sir' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${tc('char.tabFemale')}`) }));
+    await user.click(screen.getByRole('tab', { name: new RegExp(`^${tc('char.tabFemale')}`) }));
     await user.click(card('female_partner'));
     const ages = within(screen.getByRole('group', { name: tc('char.age') })).getAllByRole('button');
     expect(ages.map((b) => b.textContent)).toEqual(['21', '24', '27', '31']);
     expect(screen.getByRole('button', { name: 'Jaan' })).toBeTruthy();
+  });
+
+  it("the Name field shows sample names for a role, not Jarvis (Jarvis' own field still shows its name)", async () => {
+    const { user } = setup();
+    await waitFor(() => expect(card('male_jarvis')).toBeTruthy());
+    expect((screen.getByLabelText(t('character.name')) as HTMLInputElement).placeholder).toBe('Jarvis');
+    await user.click(screen.getByRole('tab', { name: new RegExp(`^${tc('char.tabFemale')}`) }));
+    await user.click(card('female_girlfriend'));
+    expect((screen.getByLabelText(t('character.name')) as HTMLInputElement).placeholder).toBe(nameExample('female'));
+    expect(screen.getByText(new RegExp(`^${presetText('char.nameEmptyJarvis')}`))).toBeTruthy();
   });
 
   it('puts the earlier words back when the save is refused', async () => {

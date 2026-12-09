@@ -52,6 +52,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -64,6 +65,7 @@ from loguru import logger
 from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, documents, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
 from jarvis_voice import promises, unheard
+from jarvis_voice import lessons
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -848,6 +850,14 @@ _LABELS = {
     "read_mail": "Reading an email",
     "draft_mail": "Writing a draft",
     "send_mail": "Sending an email",
+    # Mail reminders and calendar help (the same service; nothing here sends anything).
+    "find_free_time": "Finding free time",
+    "meeting_prep": "Preparing for a meeting",
+    "track_reply": "Watching for a reply",
+    "snooze_mail": "Snoozing an email",
+    "mail_reminders": "Checking mail reminders",
+    # Meaning search over the folders the user chose (electron/services/doc-index.js).
+    "search_my_documents": "Searching your documents",
 }
 _BUILTIN_LABELS = {"TaskStop": "Stopping a background job", **schedules.LABELS}
 
@@ -856,6 +866,10 @@ _BUILTIN_LABELS = {"TaskStop": "Stopping a background job", **schedules.LABELS}
 # research sources.
 # Mail and calendar text was written by other people (senders, meeting organisers): the same envelope.
 UNTRUSTED_APP_TOOLS = frozenset({"web_search", "clipboard_read", "search_mail", "read_mail", "read_calendar"})
+# The user's own documents may hold text anyone wrote (a downloaded PDF, a forwarded file): the same envelope.
+UNTRUSTED_APP_TOOLS = UNTRUSTED_APP_TOOLS | {"search_my_documents"}
+# Meeting prep (attendees, their mail, event notes) and snoozed mail (senders, subjects): other people's words.
+UNTRUSTED_APP_TOOLS = UNTRUSTED_APP_TOOLS | {"meeting_prep", "snooze_mail", "mail_reminders"}
 
 
 def wrap_untrusted(tool_name: str, text: str) -> str:
@@ -1149,6 +1163,8 @@ class AgentBrain:
             window_secs=getattr(guards, "unheard_window_secs", unheard.WINDOW_SECS),
         )
         self._promise_nudge = bool(getattr(guards, "promise_nudge", True))
+        # Lessons from failed tool steps (lessons.py): each one rides along at most once per session.
+        self._lessons_shown: set[str] = set()
         self._tool_tried = False  # a tool call reached the gate this user turn (even if refused)
         self._awaiting = False    # user ke jumle / moqe ka faisla abhi baqi
         self._may_continue = False  # wo jumla kaam ke beech aaya: chup ke baad bhi kaam jari
@@ -1817,7 +1833,26 @@ class AgentBrain:
             # MEMORY.md in the notebook is as it was at its start: what changed since rides along once.
             query = f"{query}\n\n{lean.memory_news_note(news)}"
             self._lean_news = []
+        if not mid_job and not is_opening_cue(text):
+            # What failed before and how not to repeat it (lessons.py; Settings → Brain, on by default).
+            learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
+            if learned:
+                query = f"{query}\n\n{learned}"
         await self._send_turn(client, query, line=text, mid_job=mid_job)
+
+    def _lessons_seen(self) -> set[str]:
+        seen = getattr(self, "_lessons_shown", None)
+        if seen is None:
+            seen = self._lessons_shown = set()
+        return seen
+
+    @staticmethod
+    def _learn(name: str, content: Any) -> None:
+        """A tool that ran and failed: lessons.py keeps the kind of failure (never its text), off the loop."""
+        if not name:
+            return
+        text = tool_output(content)
+        threading.Thread(target=lessons.record, args=(name, text), name="jarvis-lesson", daemon=True).start()
 
     async def retry(self, line: str) -> bool:
         """User ki aakhri baat (`line`) ka jawab us tak nahi pohncha — shor ne kaata, koi lafz nahi.
@@ -3657,6 +3692,7 @@ class AgentBrain:
                 counts = run.tools.get(run.keys.get(block.tool_use_id, ""))
                 if counts is not None:
                     counts[1] += 1
+                self._learn(run.keys.get(block.tool_use_id, ""), block.content)
             return
         kind = guard_kind(block.content)
         if kind == "refused":

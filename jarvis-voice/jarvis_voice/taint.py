@@ -45,6 +45,7 @@ MESSAGES = "messages from other people"
 RESEARCH = "research sources"
 TASK_RESULTS = "a background task's results"
 CALENDAR = "calendar events from other people"
+DOCUMENTS = "text from the user's documents"
 
 # Claude Code's own tools.
 _BUILTIN = {"WebFetch": WEB_PAGE, "WebSearch": WEB_SEARCH}
@@ -59,6 +60,12 @@ _APP = {
     "search_mail": MESSAGES,
     "read_mail": MESSAGES,
     "read_calendar": CALENDAR,
+    # Meaning search over the folders the user chose: a PDF or a forwarded file may hold anyone's words.
+    "search_my_documents": DOCUMENTS,
+    # Mail reminders / meeting prep: attendees, their mail, senders and subjects.
+    "meeting_prep": MESSAGES,
+    "snooze_mail": MESSAGES,
+    "mail_reminders": MESSAGES,
 }
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {

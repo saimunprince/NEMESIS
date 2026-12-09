@@ -7,7 +7,8 @@ import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
-import { LoadError, Loading, Segmented } from '../settings/ui';
+import { LoadError, Loading } from '../settings/ui';
+import { ViewSwitch } from '../../components/ViewSwitch';
 import { addTodo, deleteTodo, dueFromForm, dueToForm, listTodoItems, setTodoDone, updateTodo, type TodoItem } from '../../services/personalData';
 import { dueKind } from '../../services/todos';
 import { parseQuickDue } from './quickDue';
@@ -87,7 +88,8 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
       <div className="nx-page-body nx-page-pad nx-todos">
         <AddTodo ipc={ipc} fetchImpl={fetchImpl} onAdded={() => (show === 'done' ? setShow('open') : void changed())} />
         <div className="nx-todos-bar">
-          <Segmented
+          <ViewSwitch
+            showLabel
             label={t('todos.show')}
             value={show}
             choices={[

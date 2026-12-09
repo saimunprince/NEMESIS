@@ -7,6 +7,8 @@ import { BrainModel } from './BrainModel';
 import { Group, LoadError, Loading, SaveStatus, Section, Segmented, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { useBrainHealth } from './useBrainHealth';
+import { MyDocumentsGroup } from '../mydocs/MyDocumentsGroup';
+import { LessonsGroup } from '../lessons/LessonsGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -272,6 +274,10 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         )}
       </div>
       <SaveStatus state={save.state} />
+
+      {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}
+      <MyDocumentsGroup ipc={ipc} />
+      <LessonsGroup ipc={ipc} />
     </Section>
   );
 }

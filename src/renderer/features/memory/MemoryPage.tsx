@@ -7,7 +7,8 @@ import type { IpcClient } from '../../services/ipc';
 import type { MemoryEvent, MemoryEvidence, MemoryStatusOn } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
-import { Group, LoadError, Loading, SaveStatus, Segmented, Toggle, useSaveState } from '../settings/ui';
+import { Group, LoadError, Loading, SaveStatus, Toggle, useSaveState } from '../settings/ui';
+import { ViewSwitch } from '../../components/ViewSwitch';
 import {
   FILTERS,
   SOURCE_HINTS,
@@ -30,6 +31,7 @@ import { MemoryMap } from './MemoryMap';
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import '../../styles/polish-design-pages2.css';
 import { onMemoryFocus, takeMemoryFocus } from '../assist/memoryFocus';
+import '../../styles/polish-design-left.css';
 
 export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const mem = useMemory(ipc);
@@ -48,13 +50,13 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
       icon="memory"
       onClose={onClose}
       actions={
-        <div className="nx-shelf" role="group" aria-label={t('shelf.label')}>
-          {(['facts', 'files', 'photos'] as const).map((id) => (
-            <button key={id} type="button" className="nx-shelf-tab" aria-pressed={shelf === id} onClick={() => setShelf(id)}>
-              {t(`shelf.${id}`)}
-            </button>
-          ))}
-        </div>
+        <ViewSwitch
+          className="nx-mem-shelves"
+          label={t('shelf.label')}
+          value={shelf}
+          choices={(['facts', 'files', 'photos'] as const).map((id) => ({ value: id, label: t(`shelf.${id}`) }))}
+          onChange={setShelf}
+        />
       }
     >
       {shelf === 'files' && <MemoryFiles ipc={ipc} />}
@@ -85,7 +87,8 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
           <section className="nx-mem-main" aria-label={t('memory.memories')}>
             <SearchBar busy={mem.searching} active={mem.search?.query ?? ''} onSearch={(q) => void mem.runSearch(q, status.paused)} />
             {!mem.search && (
-              <Segmented<Filter>
+              <ViewSwitch<Filter>
+                showLabel
                 label={t('todos.show')}
                 value={mem.filter}
                 choices={FILTERS.map((f) => ({ value: f.id, label: f.label }))}
@@ -103,7 +106,8 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
               </p>
             )}
             {mem.listError && <p className="nx-set-hint" data-kind="error" role="alert">{mem.listError}</p>}
-            <Segmented<'list' | 'map'>
+            <ViewSwitch<'list' | 'map'>
+              showLabel
               label={t('memory.view')}
               value={view}
               choices={[
@@ -516,19 +520,20 @@ function MemoryDetail({ ipc, id, paused, onChanged, onGone }: { ipc: IpcClient; 
           {!editing && (
             <button
               type="button"
-              className="nx-btn nx-btn-small"
+              className="nx-btn nx-btn-small nx-mem-act-short"
+              title={t('common.edit')}
               disabled={paused || act.busy}
               onClick={() => {
                 setDraft(m.text);
                 setEditing(true);
               }}
             >
-              <Icon name="edit" size={14} /> {t('common.edit')}
+              <Icon name="edit" size={14} /> <span className="nx-mem-act-label">{t('common.edit')}</span>
             </button>
           )}
           {m.status === 'active' && (
-            <button type="button" className="nx-btn nx-btn-small" onClick={() => void pin()} disabled={paused || act.busy} aria-pressed={m.pinned}>
-              <Icon name="pin" size={14} /> {m.pinned ? t('memory.unpin') : t('memory.pin')}
+            <button type="button" className="nx-btn nx-btn-small nx-mem-act-short" title={m.pinned ? t('memory.unpin') : t('memory.pin')} onClick={() => void pin()} disabled={paused || act.busy} aria-pressed={m.pinned}>
+              <Icon name="pin" size={14} /> <span className="nx-mem-act-label">{m.pinned ? t('memory.unpin') : t('memory.pin')}</span>
             </button>
           )}
           <ConfirmButton label={<><Icon name="trash" size={14} /> {t('memory.forget')}</>} question={t('memory.forgetQ')} yes={t('memory.forget')} disabled={act.busy} onConfirm={() => void forget(false)} />

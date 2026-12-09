@@ -180,7 +180,7 @@ describe('the To-dos page', () => {
     const fake = fakeBridge(STORE);
     render(<TodosPage ipc={createIpcClient(fake.bridge)} fetchImpl={fetchImpl} onClose={() => {}} />);
     await waitFor(() => expect(openAnswer).not.toBeNull());
-    await userEvent.click(screen.getByRole('radio', { name: 'Done' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Done' }));
     expect(await screen.findByText('Old chore')).toBeTruthy();
     await act(async () => openAnswer!());
     expect(screen.getByText('Old chore')).toBeTruthy();

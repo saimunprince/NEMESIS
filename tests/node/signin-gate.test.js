@@ -27,3 +27,20 @@ test('statusForPage adds smoke:true only, and leaves the account state as it is'
   assert.equal(OUT.smoke, undefined);
   assert.equal(statusForPage(null, { smoke: true, env: { AXE_SMOKE_SKIP_SIGNIN: '1' } }), null);
 });
+
+test('background jobs wait while signed out, only when accounts exist in this build', () => {
+  const { heldWhileSignedOut } = require('../../electron/services/signin-gate');
+  assert.equal(heldWhileSignedOut({ configured: true, signedIn: false }), true);
+  assert.equal(heldWhileSignedOut({ configured: true, signedIn: true }), false);
+  assert.equal(heldWhileSignedOut({ configured: false, signedIn: false }), false);
+  assert.equal(heldWhileSignedOut(null), false);
+});
+
+test('main.js holds routines, situation reminders, follow-ups and mail checks while signed out', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../electron/main.js'), 'utf8');
+  for (const anchor of ['createContextReminders({', "require('./main/ipc/proactive-handlers')", "require('./main/ipc/routines-handlers')", "require('./main/ipc/mail-calendar-handlers')"]) {
+    const at = src.indexOf(anchor);
+    assert.ok(at > 0, anchor);
+    assert.match(src.slice(at, at + 900), /isLocked: heldOrLocked,/, anchor);
+  }
+});

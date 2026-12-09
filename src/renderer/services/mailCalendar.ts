@@ -45,6 +45,13 @@ export interface CalendarEvent {
   allDay: boolean;
   location: string;
   organizer: string;
+  /** false = shown as free (or declined by the user): find_free_time does not count it. */
+  busy?: boolean;
+  organizerEmail?: string;
+  /** Who is invited (other people's names and addresses; meeting_prep). */
+  attendees?: { name: string; email: string; self: boolean; response: string }[];
+  /** The event's own description, short, plain (someone else's text). */
+  notes?: string;
 }
 
 export interface MailSummary {
@@ -71,7 +78,11 @@ export interface ProviderProblem {
 
 export type MailFail = { ok: false; code: string; message?: string; connected?: MailProviderId[] };
 
-export type MailEvent = { type: 'busy'; mail: boolean; calendar: boolean } | { type: 'changed' };
+export type MailEvent =
+  | { type: 'busy'; mail: boolean; calendar: boolean }
+  | { type: 'changed' }
+  /** Jarvis brought something up on its own (a VIP mail alert): "stop telling me that" can silence it. */
+  | { type: 'nudge'; kind: string; text: string };
 
 type Invoke = (channel: string, args?: unknown) => Promise<unknown>;
 type Listen = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -165,7 +176,7 @@ export async function sendMail(ipc: IpcClient, mail: OutgoingMail): Promise<{ ok
 export function onMailEvent(ipc: IpcClient, cb: (event: MailEvent) => void): () => void {
   return (ipc.on as unknown as Listen)('mail-calendar:event', (payload) => {
     const e = payload as MailEvent;
-    if (e && typeof e === 'object' && (e.type === 'busy' || e.type === 'changed')) cb(e);
+    if (e && typeof e === 'object' && (e.type === 'busy' || e.type === 'changed' || (e.type === 'nudge' && typeof e.kind === 'string'))) cb(e);
   });
 }
 
@@ -193,4 +204,80 @@ export function todayRange(now: Date): { from: number; to: number } {
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
   return { from, to };
+}
+
+// ── mail reminders (electron/services/mail-calendar/watch.js) ──
+
+export interface WorkHours {
+  /** "HH:MM", local time. */
+  start: string;
+  end: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  days: number[];
+}
+
+export interface FollowUpItem {
+  id: string;
+  provider: MailProviderId | null;
+  who: string;
+  subject: string;
+  since: number;
+  due: number;
+  state: 'waiting' | 'replied' | 'reminded' | 'unchecked';
+  closedAt?: number;
+}
+
+export interface SnoozeItem {
+  id: string;
+  provider: MailProviderId;
+  /** The id for read_mail ("g:…" / "m:…"). */
+  messageId: string;
+  subject: string;
+  from: string;
+  until: number;
+  state: 'waiting' | 'back';
+  backAt?: number;
+}
+
+export interface MailWatchState {
+  ok: true;
+  connected: MailProviderId[];
+  vip: { enabled: boolean; senders: string[]; intervalMin: number; lastCheck: number; held: string };
+  work: WorkHours;
+  followUps: FollowUpItem[];
+  snoozes: SnoozeItem[];
+  now: number;
+}
+
+const isWatch = (res: unknown): res is MailWatchState => isOk(res) && Array.isArray((res as MailWatchState).followUps) && Boolean((res as MailWatchState).vip);
+
+export async function mailWatch(ipc: IpcClient): Promise<MailWatchState | MailFail> {
+  const res = await invokeOf(ipc)('mail-calendar:watch');
+  return isWatch(res) ? res : asFail(res);
+}
+
+export async function setMailWatch(
+  ipc: IpcClient,
+  change: { vip?: { enabled?: boolean; senders?: string[]; intervalMin?: number }; work?: Partial<WorkHours> },
+): Promise<MailWatchState | MailFail> {
+  const res = await invokeOf(ipc)('mail-calendar:watch-set', change);
+  return isWatch(res) ? res : asFail(res);
+}
+
+export async function trackReply(
+  ipc: IpcClient,
+  args: { who: string; subject?: string; due: number; since?: number; provider?: MailProviderId },
+): Promise<{ ok: true; item: FollowUpItem } | MailFail> {
+  const res = await invokeOf(ipc)('mail-calendar:follow-up', args);
+  return isOk(res) && (res as { item?: unknown }).item ? (res as { ok: true; item: FollowUpItem }) : asFail(res);
+}
+
+export async function snoozeMail(ipc: IpcClient, args: { id: string; until: number }): Promise<{ ok: true; item: SnoozeItem } | MailFail> {
+  const res = await invokeOf(ipc)('mail-calendar:snooze', args);
+  return isOk(res) && (res as { item?: unknown }).item ? (res as { ok: true; item: SnoozeItem }) : asFail(res);
+}
+
+export async function cancelMailReminder(ipc: IpcClient, id: string): Promise<MailWatchState | MailFail> {
+  const res = await invokeOf(ipc)('mail-calendar:watch-cancel', { id });
+  return isWatch(res) ? res : asFail(res);
 }

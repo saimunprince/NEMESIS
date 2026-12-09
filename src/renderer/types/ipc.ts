@@ -669,6 +669,15 @@ export interface InvokeMap {
   'startup:get-state': [undefined, StartupState];
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
   'cloud-account:status': [undefined, AccountState | Failure];
+  'docindex:status': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
+  'docindex:set': [{ enabled?: boolean; allowRemote?: boolean }, import('../services/docIndex').DocIndexStatus | Failure];
+  'docindex:add-folder': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
+  'docindex:remove-folder': [{ path: string }, import('../services/docIndex').DocIndexStatus | Failure];
+  'docindex:reindex': [{ full?: boolean }, { ok: true; started: boolean } | Failure];
+  'docindex:search': [{ query: string; limit?: number }, import('../services/docIndex').DocSearchResult | Failure];
+  'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
+  'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
+  'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
   'docs:open': [{ path: string }, { ok: true } | Failure];
   'docs:reveal': [{ path: string }, { ok: true } | Failure];
   'docs:stat': [{ path: string }, { ok: true; exists: boolean; size: number } | Failure];
@@ -687,6 +696,11 @@ export interface InvokeMap {
   'mail-calendar:read': [{ id: string }, { ok: true; message: import('../services/mailCalendar').MailMessage } | Failure];
   'mail-calendar:draft': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; account: string; draftId: string; to: string[]; subject: string } | Failure];
   'mail-calendar:send': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; from: string; to: string[]; subject: string } | Failure];
+  'mail-calendar:watch': [undefined, import('../services/mailCalendar').MailWatchState | Failure];
+  'mail-calendar:watch-set': [{ vip?: { enabled?: boolean; senders?: string[]; intervalMin?: number }; work?: Partial<import('../services/mailCalendar').WorkHours> }, import('../services/mailCalendar').MailWatchState | Failure];
+  'mail-calendar:follow-up': [{ who: string; subject?: string; due: number; since?: number; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; item: import('../services/mailCalendar').FollowUpItem } | Failure];
+  'mail-calendar:snooze': [{ id: string; until: number }, { ok: true; item: import('../services/mailCalendar').SnoozeItem } | Failure];
+  'mail-calendar:watch-cancel': [{ id: string }, import('../services/mailCalendar').MailWatchState | Failure];
   'context-reminders:list': [undefined, { ok: true; items: ContextReminderRaw[]; awareness: boolean } | Failure];
   'context-reminders:add': [{ kind: 'app' | 'back' | 'call_end'; text: string; app?: string }, { ok: true; item: ContextReminderRaw; awareness: boolean } | Failure];
   'context-reminders:delete': [{ id: string }, { ok: true } | Failure];
@@ -821,6 +835,7 @@ export type InvokeChannel = keyof InvokeMap;
 export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
 
 export interface EventMap {
+  'docindex:event': import('../services/docIndex').DocIndexEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).

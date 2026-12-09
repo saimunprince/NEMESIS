@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
+import { ViewSwitch } from '../../components/ViewSwitch';
 import { t } from '../../i18n';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { savedName } from '../profile/logic';
@@ -34,6 +35,7 @@ import {
 } from '../../services/persona';
 import { CharacterEditor } from './CharacterEditor';
 import { problemText, tc } from './strings';
+import { nameExample, presetText, tagText, taglineText } from './presetStrings';
 import '../../styles/character.css';
 import '../../styles/polish-design-pages2.css';
 
@@ -168,12 +170,15 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
   };
 
   const voiceLabel = (g: Gender) => (g === 'female' ? t('character.femaleVoice') : t('character.maleVoice'));
-  const taglineOf = (c: CharacterEntry) => (c.builtIn ? c.tagline : tc('char.custom'));
+  const taglineOf = (c: CharacterEntry) => (c.builtIn ? taglineText(c) : tc('char.custom'));
   const inTab = all.filter((c) => c.gender === tab);
   const prompt = composePrompt(selected, draft);
   const awareness = awarenessFor(selected);
   const companion = kindOf(selected) === 'companion';
-  const defaultName = selected.id === COMPANION_ID ? t('character.herChoice') : spokenName(selected, { name: '' });
+  // A ready-made role other than Jarvis answers as "Jarvis" when no name is given: the field shows
+  // sample names for its voice instead (the hint says what an empty field means).
+  const answersAsJarvis = selected.builtIn && selected.id !== DEFAULT_ID && selected.id !== COMPANION_ID;
+  const defaultName = selected.id === COMPANION_ID ? t('character.herChoice') : answersAsJarvis ? nameExample(selected.gender) : spokenName(selected, { name: '' });
 
   return (
     <PageShell id="nx-character" title={t('nav.character')} icon="person" onClose={onClose}>
@@ -189,13 +194,20 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
             <p className="nx-chr-active">
               <span className="nx-micro">{tc('char.active')}</span> <strong>{shownName(active, touchFor(active.id, storage))}</strong>
             </p>
-            <div className="nx-chr-tabs" role="group" aria-label={tc('char.voice')}>
-              {(['female', 'male'] as const).map((g) => (
-                <button key={g} type="button" className="nx-chr-tab" aria-pressed={tab === g} data-on={tab === g ? 'true' : undefined} onClick={() => setTab(g)}>
-                  {tc(g === 'female' ? 'char.tabFemale' : 'char.tabMale')} <span className="nx-chr-tab-n">{all.filter((c) => c.gender === g).length}</span>
-                </button>
-              ))}
-            </div>
+            <ViewSwitch<Gender>
+              className="nx-chr-tabs"
+              label={tc('char.voice')}
+              value={tab}
+              choices={(['female', 'male'] as const).map((g) => ({
+                value: g,
+                label: (
+                  <>
+                    {tc(g === 'female' ? 'char.tabFemale' : 'char.tabMale')} <span className="nx-vs-n">{all.filter((c) => c.gender === g).length}</span>
+                  </>
+                ),
+              }))}
+              onChange={setTab}
+            />
             <div className="nx-chr-cards">
               {inTab.map((c) => (
                 <button key={c.id} type="button" className="nx-chr-card" data-char={c.id} data-on={c.id === selected.id ? 'true' : undefined} aria-pressed={c.id === selected.id} onClick={() => { select(c); save.reset(); }}>
@@ -238,7 +250,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                 <p className="nx-chr-tags">
                   {selected.tags.map((tag) => (
                     <span key={tag} className="nx-badge">
-                      {tag}
+                      {tagText(selected, tag)}
                     </span>
                   ))}
                 </p>
@@ -268,7 +280,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                   {problemText('touchName')}
                 </p>
               )}
-              <p className="nx-set-hint">{selected.id === COMPANION_ID ? t('character.herNameHint') : tc('char.nameHint')}</p>
+              <p className="nx-set-hint">{selected.id === COMPANION_ID ? t('character.herNameHint') : answersAsJarvis ? `${presetText('char.nameEmptyJarvis')} ${tc('char.nameHint')}` : tc('char.nameHint')}</p>
             </div>
 
             <div className="nx-field">

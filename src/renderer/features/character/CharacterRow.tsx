@@ -3,6 +3,7 @@ import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { CHARACTER_EVENT, currentPersona, shownName, touchFor, type Store } from '../../services/persona';
 import { tc } from './strings';
+import { taglineText } from './presetStrings';
 import '../../styles/character.css';
 
 /** Fired on `window` to ask the app to open one of its pages (detail: the page id). */
@@ -22,7 +23,7 @@ export function CharacterRow({ ipc, onChange, storage }: { ipc: IpcClient; onCha
       void currentPersona(ipc, storage).then(({ entry }) => {
         if (!live) return;
         const voice = entry.gender === 'female' ? t('character.femaleVoice') : t('character.maleVoice');
-        setLine({ name: shownName(entry, touchFor(entry.id, storage)), about: `${voice} · ${entry.builtIn ? entry.tagline : tc('char.custom')}` });
+        setLine({ name: shownName(entry, touchFor(entry.id, storage)), about: `${voice} · ${entry.builtIn ? taglineText(entry) : tc('char.custom')}` });
       });
     read();
     window.addEventListener(CHARACTER_EVENT, read);
