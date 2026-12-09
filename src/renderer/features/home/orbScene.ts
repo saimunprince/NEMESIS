@@ -113,6 +113,8 @@ export interface OrbOptions {
   assemble?: number;
   /** A lower cap on the pixel ratio than the quality's own (a very large canvas, such as the wallpaper). */
   maxDpr?: number;
+  /** Where the orb sits: how far up it is lifted (part of the height) and how far the camera stands. */
+  frame?: { lift: number; distance: number };
   /** The colour tiers to draw with (a colour theme's, see services/theme.ts). PALETTES when left out. */
   palettes?: Record<CoreState, readonly [number, number, number, number, number]>;
 }
@@ -665,8 +667,10 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   // Lift the orb so the state readout and the command bar sit under it, not across it.
   const frameView = (W: number, H: number) => {
     camera.aspect = W / H;
-    camera.setViewOffset(W, H, 0, Math.round(H * (W < 720 ? 0.13 : 0.08)), W, H);
-    HOME.z = W < 720 ? 9.2 : 7.9;
+    camera.setViewOffset(W, H, 0, Math.round(H * (W < 720 ? 0.13 : options.frame?.lift ?? 0.08)), W, H);
+    // A short window leaves less under the ring (the bars keep their height), so the orb stands further back.
+    const far = options.frame ? options.frame.distance * (H < 720 ? 1.3 : H < 860 ? 1.16 : 1) : 7.9;
+    HOME.z = W < 720 ? 9.2 : far;
     camera.updateProjectionMatrix();
   };
   frameView(w, h);

@@ -5,6 +5,8 @@
  *
  *   support      { email, whatsapp: { number, display } }   Settings → Support, "Help" mail
  *   channel_url  "https://…"                                  the community channel card
+ *   feedback_voice  true                                      voice notes with feedback are kept
+ *                   (set it only after running supabase/feedback-voice.sql)
  *
  * The last copy is kept in the profile folder, so the values are there from the first moment of
  * the next launch and when the PC is offline. A fresh copy is fetched in the background.
@@ -13,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 
 const TIMEOUT_MS = 12000;
-const KNOWN = new Set(['support', 'channel_url', 'payment', 'licence_required', 'plans']);
+const KNOWN = new Set(['support', 'channel_url', 'payment', 'licence_required', 'plans', 'feedback_voice']);
 
 function clean(key, value) {
   if (key === 'support') {
@@ -26,6 +28,7 @@ function clean(key, value) {
   }
   if (key === 'payment') return value && typeof value === 'object' ? value : null;
   if (key === 'licence_required') return value === true;
+  if (key === 'feedback_voice') return value === true;
   if (key === 'plans') {
     // The original plans.json shape: { version, plans: [{ id, … }], voice?: { defaultLane } }.
     if (!value || typeof value !== 'object' || !Array.isArray(value.plans)) return null;
@@ -79,7 +82,7 @@ function createAppConfig({ cacheFile, getProject, log = console }) {
     forPage: () => {
       const { pageConfig } = require('./billing');
       const payment = pageConfig(values.payment);
-      return { supportEmail: support().email, hasSupport: Boolean(support().email || support().whatsapp), channelUrl: values.channel_url || '', payment, hasPayment: Boolean(payment) };
+      return { supportEmail: support().email, hasSupport: Boolean(support().email || support().whatsapp), channelUrl: values.channel_url || '', payment, hasPayment: Boolean(payment), feedbackVoice: values.feedback_voice === true };
     },
   };
 }

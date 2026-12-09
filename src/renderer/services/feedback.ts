@@ -8,9 +8,11 @@ import type { IpcClient } from './ipc';
  * `feedback` (rating, category, message, email, name, source, app_version, platform; the signed-in
  * account's id is added there). Nothing else leaves the PC and nothing is sent before Send.
  *
- * The table has no place for sound. A voice note travels in the same request (`audio`,
- * `audio_mime`, `audio_seconds`, as the classic page sends it), and it counts as delivered only
- * when the answer says `voiceStored: true`. Without that the result says the note was not kept.
+ * A voice note travels in the same request (`audio`, `audio_mime`, `audio_seconds`, as the classic
+ * page sends it). The main process keeps it only when the owner switched voice notes on
+ * (supabase/feedback-voice.sql + app_config "feedback_voice"): the sound goes to a private bucket
+ * and the row carries its path. It counts as delivered only when the answer says
+ * `voiceStored: true`. Without that the result says the note was not kept.
  */
 
 export type FeedbackFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;

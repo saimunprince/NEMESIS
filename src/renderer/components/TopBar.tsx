@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { language, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
 import { VersionButton } from '../features/whatsnew/WhatsNew';
@@ -32,10 +32,54 @@ const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'status', icon: 'pulse', label: () => t('nav.status') },
 ];
 
+/** How many things may step aside, in order: button names, page names, the brand's words, the buttons that are also in the launcher. */
+const FIT_LEVELS = 5;
+
+/**
+ * Keeps the bar inside the window whatever its width, language or flags: it measures the bar and
+ * sets data-fit to the lowest level at which the buttons end before the window's own buttons.
+ * The privacy flags never step aside.
+ */
+function useFit() {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let busy = false;
+    const fit = () => {
+      if (busy) return;
+      busy = true;
+      const actions = el.querySelector<HTMLElement>('.nx-topbar-actions');
+      const room = () => el.getBoundingClientRect().right - (parseFloat(getComputedStyle(el).paddingRight) || 0) + 0.5;
+      let level = 0;
+      el.dataset.fit = '0';
+      while (actions && level < FIT_LEVELS && actions.getBoundingClientRect().right > room()) {
+        level += 1;
+        el.dataset.fit = String(level);
+      }
+      busy = false;
+    };
+    fit();
+    // Text is measured again once the fonts are in: the stand-in font has other widths.
+    void document.fonts?.ready.then(fit).catch(() => {});
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(el);
+    // A flag appearing or a label changing language changes the width too.
+    const words = new MutationObserver(fit);
+    words.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      sizes.disconnect();
+      words.disconnect();
+    };
+  }, []);
+  return ref;
+}
+
 export function TopBar({ onSettings, onClassic, switching, page, onPage, status, extra }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode; extra?: React.ReactNode }) {
   const [logoOk, setLogoOk] = useState(true);
+  const bar = useFit();
   return (
-    <header className="nx-topbar">
+    <header className="nx-topbar" ref={bar}>
       <div className="nx-brand">
         {logoOk && <img className="nx-brand-mark" src="../logo_withoutbackground.png" alt="" width={26} height={26} onError={() => setLogoOk(false)} />}
         <span className="nx-brand-name">{t('app.brand')}</span>

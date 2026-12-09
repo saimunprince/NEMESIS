@@ -14,6 +14,12 @@ import { Composer } from '../chat/Composer';
 import type { SystemMetrics } from '../../types/ipc';
 import { VisualHubView } from '../visual/VisualHub';
 import type { VisualHub } from '../../services/visual/hub';
+import { useLane } from '../../services/lane';
+import { useUiSwitch } from '../../hooks/useUiSwitch';
+import { LaneSwitch } from '../lane/LaneSwitch';
+import { deskLine } from '../lane/DeskStatus';
+import { useDesk } from '../lane/useDesk';
+import { lx } from '../lane/strings';
 
 /** The title of the problem the last turn ended with, when nothing has happened since. */
 export function lastError(state: ChatState): string | null {
@@ -128,7 +134,19 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       ),
     [metrics, memories, sub.tools.length, turns],
   );
-  const eye = voiceOn ? t('hud.eyeMic') : state.turn !== 'idle' ? t('hud.eyeOpen') : t('hud.eyeStandby');
+  // The classic lane: typed jobs go to the background work desk; the classic voice cannot talk here.
+  const lane = useLane();
+  const classic = lane === 'classic';
+  const { desk, jobs, ready } = useDesk(ipc);
+  const ui = useUiSwitch(ipc);
+  const deskNote = deskLine(jobs, ready);
+  // In the classic lane a quiet home says what the lane does here (and what the desk is doing).
+  // A problem or a question waiting for the user always keeps the line.
+  const urgent = core === 'error' || core === 'approval' || Boolean(lastError(state));
+  const quiet = (core === 'offline' || core === 'idle') && !wakeHeard && state.background.count === 0;
+  const laneNote = urgent ? '' : jobs.length ? deskNote : classic && quiet ? deskNote || lx('lane.stageNote') : '';
+  const eye = voiceOn ? t('hud.eyeMic') : state.turn !== 'idle' ? t('hud.eyeOpen') : classic ? lx('lane.eyeClassic') : t('hud.eyeStandby');
+  const micLabel = classic ? lx('lane.micOff') : voiceLabel;
   const send = (text: string) => {
     if (!onCommand?.(text)) jarvis.send(text);
   };
@@ -156,12 +174,18 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
         <p className="nx-you" data-you={t('chat.you')}>{you}</p>
         <p className="nx-say">{say}</p>
         <p className="nx-stage-activity">
-          {activity || ' '}
-          {(core === 'error' || lastError(state)) && (
+          {laneNote || activity || ' '}
+          {(core === 'error' || lastError(state)) && !laneNote && (
             <button type="button" className="nx-link-btn" onClick={onDetails}>
               {t('stage.details')}
             </button>
           )}
+          {classic && laneNote && !jobs.length && (
+            <button type="button" className="nx-link-btn" title={lx('lane.openClassicHint')} disabled={ui.switching} onClick={() => void ui.switchTo('classic')}>
+              {lx('lane.openClassic')}
+            </button>
+          )}
+          {ui.error && <span role="alert"> {lx('lane.switchFailed', { error: ui.error })}</span>}
         </p>
         {state.messages.length === 0 && !hubOpen && (
           <div className="nx-sugg">
@@ -175,16 +199,19 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       </div>
 
       <Waveform levels={jarvis.levels} active={audioLive} label={audioLive ? t('stage.waveLabel') : t('stage.waveOff')} />
+      {!covered && <LaneSwitch />}
       <div className="nx-omni">
         <button
           type="button"
           className="nx-rb nx-rb-mic"
           data-on={voiceOn ? 'true' : undefined}
           aria-pressed={voiceOn}
-          aria-label={voiceLabel}
-          title={voiceLabel}
+          aria-label={micLabel}
+          title={micLabel}
+          // Classic lane: the button stays reachable so its title can say why it does nothing.
+          aria-disabled={classic && !voiceOn ? true : undefined}
           disabled={state.voice === 'starting'}
-          onClick={() => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice())}
+          onClick={() => (voiceOn ? jarvis.stopVoice() : classic ? undefined : jarvis.startVoice())}
         >
           <Icon name={voiceOn ? 'mic' : 'micOff'} size={19} />
         </button>
@@ -223,6 +250,11 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
             <Icon name="hangup" size={18} />
           </button>
         )}
+        {jobs.length > 0 && !(busy || voiceOn) && (
+          <button type="button" className="nx-rb nx-rb-stop" aria-label={lx('lane.deskStop')} title={lx('lane.deskStop')} disabled={jobs[0].stopping === true} onClick={() => void desk.stop()}>
+            <span className="nx-stop-mark" aria-hidden="true" />
+          </button>
+        )}
         {(busy || voiceOn) && (
           <button
             type="button"
@@ -232,6 +264,8 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
             onClick={() => {
               jarvis.stop();
               if (voiceOn) jarvis.stopVoice();
+              // The one Stop also stops a work-desk job: nothing keeps acting on the PC behind it.
+              if (jobs.length) void desk.stop();
             }}
           >
             <span className="nx-stop-mark" aria-hidden="true" />

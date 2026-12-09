@@ -379,9 +379,11 @@ function loadPage(win, query, label) {
 const HIDE_TITLE_BAR = process.platform === 'win32' || process.platform === 'linux';
 
 function createMainWindow() {
+  // Smoke runs can ask for a window size (AXE_SMOKE_SIZE=1872x1080) to check a layout at that size.
+  const smokeSize = SMOKE && /^\d{3,4}x\d{3,4}$/.test(process.env.AXE_SMOKE_SIZE || '') ? process.env.AXE_SMOKE_SIZE.split('x').map(Number) : null;
   const win = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: smokeSize ? smokeSize[0] : 1280,
+    height: smokeSize ? smokeSize[1] : 820,
     minWidth: 1100,
     minHeight: 640,
     show: !quiet.launch,
@@ -1207,7 +1209,7 @@ function buildServices() {
   services.phoneTasks = require('./services/phone-push').createPhoneTaskFeed({ send: (list) => services.phonePush.broadcastTasks(list) });
   // The phone page needs the account's push key to turn notifications on: make it early.
   setTimeout(() => { services.phonePush.prepare().catch(() => {}); }, 8000);
-  services.apiBridge = createApiBridge({ bridgeToken: BRIDGE_TOKEN, billing: services.billing, account: services.account, appVersion: app.getVersion(), log: console });
+  services.apiBridge = createApiBridge({ bridgeToken: BRIDGE_TOKEN, billing: services.billing, account: services.account, appConfig: services.appConfig, appVersion: app.getVersion(), log: console });
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),

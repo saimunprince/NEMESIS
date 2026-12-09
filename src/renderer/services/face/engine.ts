@@ -1,6 +1,6 @@
 import { faultKind, listCameras, openCamera, pickCameras, type CameraError, type CameraUse, type OpenCamera, type SavedCamera } from '../camera';
 import { CROP, CROP_TEMPLATE, NO_FACE, MESH_POINTS, PITCH_REST, PRINT_SIZE, eyeSpan, faceBox, fivePoints, headPose, similarity, unit, type FaceFrame, type Landmark } from './geometry';
-import { loadFaceMesh, type FaceMesh, type MeshSource } from './mesh';
+import { faceMeshAvailable, loadFaceMesh, type FaceMesh, type MeshOptions, type MeshSource } from './mesh';
 
 /**
  * Face reading in the page: camera → face mesh → a 128-number "face print".
@@ -44,7 +44,25 @@ const defaultOrt: OrtLoader = async () => {
   return mod;
 };
 
+/** `no_mesh`: this page has no face reader at all. `models`: it has one, and it did not load. */
 export type EngineFault = 'no_mesh' | 'models';
+
+async function openMesh(options: MeshOptions): Promise<FaceMesh> {
+  if (!faceMeshAvailable()) throw new Error('no_mesh' satisfies EngineFault);
+  try {
+    return await loadFaceMesh(options);
+  } catch {
+    throw new Error('models' satisfies EngineFault);
+  }
+}
+
+function closeMesh(mesh: FaceMesh | null): void {
+  try {
+    mesh?.close();
+  } catch {
+    /* already closed */
+  }
+}
 
 /** What a face in a still photo gave. `clear` = close, facing the camera and well lit. */
 export interface StillFace {
@@ -167,8 +185,11 @@ export function createFaceEngine(loadOrt: OrtLoader = defaultOrt): FaceEngine {
   let luma = -1;
   let printing = false;
   let disposed = false;
+  // Goes up on every start and every stop: a camera that opens after it changed is not wanted any more.
+  let turn = 0;
 
   const stop = () => {
+    turn += 1;
     cam?.release();
     cam = null;
     if (video) {
@@ -184,36 +205,41 @@ export function createFaceEngine(loadOrt: OrtLoader = defaultOrt): FaceEngine {
 
   return {
     async load() {
-      try {
-        mesh = await loadFaceMesh({ mode: 'video', maxFaces: 1 });
-      } catch {
-        throw new Error('no_mesh' satisfies EngineFault);
-      }
+      const opened = await openMesh({ mode: 'video', maxFaces: 1 });
       try {
         await printer.load();
       } catch {
+        // Half a face reader is none: the mesh is let go too.
+        closeMesh(opened);
+        printer.release();
         throw new Error('models' satisfies EngineFault);
       }
       if (disposed) {
-        mesh?.close();
-        mesh = null;
+        closeMesh(opened);
         printer.release();
+        return;
       }
+      mesh = opened;
     },
 
     async start(el, why, saved) {
       stop();
+      const mine = turn;
+      const unwanted = () => disposed || mine !== turn;
       const devices = await listCameras();
       const candidates = pickCameras(devices, saved);
       if (devices.length > 0 && candidates.length === 0) throw Object.assign(new Error('camera virtual'), { kind: 'virtual' as CameraError });
       const tries: (string | null)[] = candidates.length ? candidates.map((d) => d.id || null) : [null];
       let fault: CameraError = 'missing';
       for (const id of tries) {
+        // Stopped (hidden, turned off, unlocked) while the camera was still opening: it must not come on.
+        if (unwanted()) break;
         try {
           const opened = await openCamera(why, { ...(id ? { deviceId: { exact: id } } : { facingMode: 'user' }), width: { ideal: 640 }, height: { ideal: 480 } });
-          if (disposed) {
+          if (unwanted()) {
             opened.release();
-            throw Object.assign(new Error('camera failed'), { kind: 'failed' as CameraError });
+            fault = 'failed';
+            break;
           }
           cam = opened;
           video = el;
@@ -289,11 +315,7 @@ export function createFaceEngine(loadOrt: OrtLoader = defaultOrt): FaceEngine {
     dispose() {
       disposed = true;
       stop();
-      try {
-        mesh?.close();
-      } catch {
-        /* already closed */
-      }
+      closeMesh(mesh);
       mesh = null;
       printer.release();
     },
@@ -315,12 +337,7 @@ export async function readStillFaces(image: HTMLImageElement | HTMLCanvasElement
   const width = (image as HTMLImageElement).naturalWidth || image.width;
   const height = (image as HTMLImageElement).naturalHeight || image.height;
   if (!width || !height) return [];
-  let mesh: FaceMesh;
-  try {
-    mesh = await loadFaceMesh({ mode: 'image', maxFaces: STILL_FACES });
-  } catch {
-    throw new Error('no_mesh' satisfies EngineFault);
-  }
+  const mesh = await openMesh({ mode: 'image', maxFaces: STILL_FACES });
   const printer = new Printer(loadOrt);
   try {
     try {
@@ -344,11 +361,7 @@ export async function readStillFaces(image: HTMLImageElement | HTMLCanvasElement
     }
     return out;
   } finally {
-    try {
-      mesh.close();
-    } catch {
-      /* already closed */
-    }
+    closeMesh(mesh);
     printer.release();
   }
 }

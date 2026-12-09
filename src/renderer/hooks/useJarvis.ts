@@ -6,6 +6,10 @@ import { ipc as sharedIpc, type IpcClient } from '../services/ipc';
 import { VoiceSession, type ClientFactory } from '../services/voiceSession';
 import type { FetchLike } from '../services/engine';
 import { createChatPersister } from '../services/chatPersist';
+import { readLane, useLane, type Lane } from '../services/lane';
+import { deskFor } from '../services/workDesk';
+import { createDeskChat } from '../features/lane/deskChat';
+import { lx } from '../features/lane/strings';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -115,6 +119,44 @@ export function useJarvis(): Jarvis {
     return () => session.dispose();
   }, [session]);
 
+  // The classic lane (services/lane.ts): typed jobs go to the background work desk instead of the voice line.
+  const lane = useLane();
+  const desk = useMemo(() => deskFor(deps.ipc ?? sharedIpc()), [deps.ipc]);
+  const deskChat = useMemo(
+    () => createDeskChat({ desk, ipc: deps.ipc ?? sharedIpc(), dispatch, newId: () => `desk-${Date.now().toString(36)}-${++chatCounter}` }),
+    [desk, deps.ipc, dispatch],
+  );
+  useEffect(() => deskChat.attach(), [deskChat]);
+
+  const laneBefore = useRef<Lane | null>(null);
+  useEffect(() => {
+    const before = laneBefore.current;
+    laneBefore.current = lane;
+    if (before === null) {
+      // Page start: nothing is started for the lane, but a job that ran through a reload is found again.
+      void desk.recover();
+      return;
+    }
+    if (before === lane) return;
+    if (lane === 'classic') {
+      // The classic voice does not talk here, so the Jarvis Voice call ends; the desk gets ready.
+      if (stateRef.current.connection !== 'offline' || stateRef.current.voice !== 'off') void session.hangup();
+      void desk.warm();
+    } else {
+      // A running job goes on in the background; the engine may rest once it is done.
+      void desk.idle();
+    }
+  }, [lane, desk, session]);
+
+  // Leaving the page (a reload into the classic interface): the engine is not kept warm for this lane.
+  useEffect(() => {
+    const onHide = () => {
+      if (readLane() === 'classic') void desk.idle();
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [desk]);
+
   // Keep the History rail in step with the open chat once a turn settles.
   useEffect(() => {
     if (state.turn !== 'idle') return;
@@ -126,13 +168,20 @@ export function useJarvis(): Jarvis {
     persist(activeChatId, state.messages);
   }, [state.turn, state.messages, activeChatId, persist]);
 
-  const send = useCallback((text: string) => void session.send(text), [session]);
+  const send = useCallback((text: string) => void (readLane() === 'classic' ? deskChat.send(text) : session.send(text)), [session, deskChat]);
   const stop = useCallback(() => void session.stop(), [session]);
-  const startVoice = useCallback(() => void session.startVoice(), [session]);
+  const startVoice = useCallback(() => {
+    if (readLane() !== 'classic') return void session.startVoice();
+    // Wake word, clap or shortcut in the classic lane: say why no microphone opens (once, not per try).
+    const last = stateRef.current.messages[stateRef.current.messages.length - 1];
+    const text = lx('lane.micOff');
+    if (!(last && last.role === 'notice' && last.text === text)) dispatch({ type: 'notice', id: `lane-${Date.now().toString(36)}-${++chatCounter}`, text, at: Date.now() });
+  }, [session, dispatch]);
   const stopVoice = useCallback(() => session.stopVoice(), [session]);
   const talk = useCallback((holding: boolean) => void session.talk(holding), [session]);
   const hangup = useCallback(() => void session.hangup(), [session]);
-  const cue = useCallback((text: string) => session.cue(text), [session]);
+  // In the classic lane nobody speaks in this interface, so a cue is not taken.
+  const cue = useCallback((text: string) => (readLane() === 'classic' ? Promise.resolve(false) : session.cue(text)), [session]);
   const dismissProblem = useCallback(() => dispatch({ type: 'dismiss-problem' }), []);
 
   /** A different chat means a different conversation: the engine session starts over with its history. */

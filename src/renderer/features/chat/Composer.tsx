@@ -3,6 +3,8 @@ import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
 import type { IpcClient } from '../../services/ipc';
+import { useLane } from '../../services/lane';
+import { lx } from '../lane/strings';
 import { MAX_ATTACHMENTS, pastedPictures, pickAttachments, withAttachments, type Attachment } from '../../services/attachments';
 
 interface Props {
@@ -23,6 +25,8 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
   const [attachError, setAttachError] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = state.turn !== 'idle' || state.botSpeaking;
+  // The box says who gets the message: Jarvis Voice, or the classic lane's work desk.
+  const lane = useLane();
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -109,7 +113,7 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
           ref={box}
           rows={1}
           value={text}
-          placeholder={t('composer.placeholder')}
+          placeholder={lane === 'classic' ? lx('lane.placeholderClassic') : lx('lane.placeholderNew')}
           aria-describedby="nx-input-hint"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}

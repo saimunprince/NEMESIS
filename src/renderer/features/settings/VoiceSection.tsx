@@ -12,6 +12,7 @@ import { AudioGroup } from './AudioGroup';
 import { clapEnabled, setClapEnabled } from '../../services/clap';
 import { RemindersGroup } from './RemindersGroup';
 import { SpeechControls } from './SpeechControls';
+import { LaneSettings } from '../lane/LaneSettings';
 
 interface Props {
   ipc: IpcClient;
@@ -138,6 +139,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
   return (
     <Section id="nx-set-voice" title={t('voice.title')} intro={t('voice.intro')}>
+      <LaneSettings ipc={ipc} config={config} />
       {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what={t('load.voice')} />)}
       {config && (
         <Group title={t('voice.speechAndVoice')}>

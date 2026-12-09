@@ -10,6 +10,7 @@ import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
 import { initTheme } from './services/theme';
 import { ipc } from './services/ipc';
+import { enableFaceMesh } from './services/face/mesh';
 import { readRoute } from './features/windows/route';
 import { InfoPanelWindow } from './features/windows/InfoPanelWindow';
 import { BrowserWindowPage } from './features/windows/BrowserWindowPage';
@@ -20,6 +21,8 @@ applyMotion();
 applyQuality();
 // Every window of the app (main, floating Jarvis, wallpaper, info panel, browser) shows the saved theme.
 initTheme();
+// Face scans (Face Lock, remember my face) are on; the face library itself loads only when one starts.
+enableFaceMesh();
 
 // The main window, or one of the extra windows main.js opens on this same page.
 const route = readRoute(window.location);

@@ -71,6 +71,8 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         // The orb's colours in the theme now shown (the default theme gives the scene's own).
         const made = createOrb(el, {
           palettes: themedPalettes(PALETTES),
+          // A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
+          frame: { lift: 0.115, distance: 8.75 },
           quality,
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
           level: () => {

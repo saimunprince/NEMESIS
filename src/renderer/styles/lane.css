@@ -1,0 +1,155 @@
+/* The new / classic voice switch (features/lane). Colours come from the theme variables. */
+
+.nx-lane {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.nx-lane-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--nx-line);
+  border-radius: 9px;
+  background: rgba(var(--nx-panel-rgb), 0.72);
+}
+
+.nx-lane-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 62px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 600 11.5px/1 var(--nx-mono);
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  color: var(--nx-dim);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.nx-lane-switch button:hover:not(:disabled) {
+  color: var(--nx-text);
+}
+
+.nx-lane-switch button[aria-checked='true'] {
+  background: rgba(var(--nx-accent-rgb), 0.16);
+  color: var(--nx-text);
+}
+
+.nx-lane-switch button:focus-visible {
+  outline: 1px solid var(--nx-accent);
+  outline-offset: 1px;
+}
+
+.nx-lane-switch button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.nx-lane-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.nx-lane-switch button[aria-checked='true'] .nx-lane-dot {
+  background: var(--nx-accent);
+  box-shadow: 0 0 8px rgba(var(--nx-accent-rgb), 0.7);
+  opacity: 1;
+}
+
+.nx-lane-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nx-bad);
+}
+
+/* Home screen: the switch sits just above the microphone, at the left end of the input bar. */
+.nx-home > .nx-lane {
+  position: absolute;
+  left: calc(50% - min(380px, 46%));
+  bottom: 92px;
+  z-index: 1;
+}
+
+/* With files attached the input bar is taller: the switch moves up with the wave. */
+.nx-home:has(.nx-omni .nx-attach-list) > .nx-lane {
+  bottom: 132px;
+}
+
+.nx-app[data-booting='true'] .nx-home > .nx-lane {
+  opacity: 0;
+}
+
+/* The microphone in the classic lane: there, but it cannot be used here. */
+.nx-rb-mic[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Settings → Voice */
+.nx-lane-about {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.nx-lane-about > div {
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.nx-lane-about > div[data-on='true'] {
+  border-color: rgba(var(--nx-accent-rgb), 0.55);
+  background: rgba(var(--nx-accent-rgb), 0.06);
+}
+
+.nx-lane-about dt {
+  font: 600 11.5px/1.4 var(--nx-mono);
+  text-transform: lowercase;
+  color: var(--nx-accent);
+}
+
+.nx-lane-about dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.nx-lane-here {
+  display: block;
+  margin-top: 4px;
+  color: var(--nx-dim);
+}
+
+.nx-lane-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.nx-lane-status[data-state='blocked'] {
+  color: var(--nx-warn);
+}
+
+.nx-lane-status[data-state='ready'] {
+  color: var(--nx-good);
+}
+
+.nx-lane-brain {
+  margin: 8px 0 2px;
+  font-size: 13px;
+}

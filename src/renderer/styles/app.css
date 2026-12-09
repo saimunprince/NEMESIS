@@ -4322,11 +4322,11 @@ html[data-motion='reduced'] *::after {
 }
 
 @media (max-width: 1560px) {
-  .nx-topbar .nx-tag {
+  .nx-topbar .nx-tag:not(.nx-version) {
     display: none;
   }
 
-  .nx-topbar-actions .nx-btn-ghost span {
+  .nx-topbar-actions :is(.nx-aware-btn, .nx-fb-btn, .nx-explore-btn, [data-tour='classic']) > span:not(.nx-aware-pip) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -6589,47 +6589,101 @@ html:lang(bn) * {
   contain-intrinsic-size: auto 64px;
 }
 
-/* ── top bar room (8 Dec 2026) ──────────────────────────────────────────── */
+/* ── top bar room ───────────────────────────────────────────────────────── */
 
-/* The bar gained Explore, Awareness, Theme and Profile. Below a wide window the things that are also
-   in the profile panel and the launcher (Ctrl+K) step aside; the privacy flags never do. */
+/* The bar measures itself (TopBar's useFit) and sets data-fit to the lowest level at which
+   everything ends before the window's own buttons. Nothing shrinks or overlaps: things step
+   aside in order, and the privacy flags never do. */
 .nx-topbar {
   min-width: 0;
 }
 
-.nx-privacy,
-.nx-aware-flag,
-.nx-topbar-actions {
+.nx-topbar > * {
   flex-shrink: 0;
 }
 
-@media (max-width: 1500px) {
-  .nx-brand-name {
-    display: none;
-  }
-
-  .nx-topbar {
-    gap: 10px;
-  }
-
-  .nx-topbar-actions [data-tour='classic'],
-  .nx-topbar-actions [data-tour='settings'],
-  .nx-topbar-actions [data-tour='explore'] {
-    display: none;
-  }
+.nx-topbar-actions {
+  margin-left: auto;
 }
 
-@media (max-width: 1180px) {
-  .nx-topbar {
-    gap: 6px;
-    padding-left: 10px;
-  }
+/* 1: the buttons keep their icons (the name is the tooltip), the "Preview" tag goes. */
+.nx-topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-topbar-actions :is(.nx-aware-btn, .nx-fb-btn, .nx-explore-btn, [data-tour='classic']) > span:not(.nx-aware-pip),
+.nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-topnav-item span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 
-  .nx-privacy {
-    gap: 6px;
-  }
+.nx-topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-tag:not(.nx-version),
+.nx-topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-clock {
+  display: none;
+}
 
-  .nx-topbar-actions {
-    gap: 0;
+.nx-topbar:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-topbar-actions :is(.nx-aware-btn, .nx-fb-btn, .nx-explore-btn, [data-tour='classic']) {
+  padding-inline: 9px;
+}
+
+/* 2: the page names go too (rule above). */
+.nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-topnav-item {
+  padding: 0 8px;
+}
+
+/* 3: the brand keeps its mark. */
+.nx-topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) :is(.nx-brand-name, .nx-version) {
+  display: none;
+}
+
+.nx-topbar:is([data-fit='3'], [data-fit='4'], [data-fit='5']) {
+  gap: 10px;
+}
+
+/* 4: what is also in the profile panel and the launcher (Ctrl+K). */
+.nx-topbar:is([data-fit='4'], [data-fit='5']) .nx-topbar-actions :is([data-tour='classic'], [data-tour='settings'], [data-tour='explore']) {
+  display: none;
+}
+
+/* 5: the tightest: feedback is also under Settings > About. */
+.nx-topbar[data-fit='5'] {
+  gap: 6px;
+  padding-left: 10px;
+}
+
+.nx-topbar[data-fit='5'] .nx-topbar-actions [data-tour='feedback'] {
+  display: none;
+}
+
+.nx-topbar[data-fit='5'] .nx-privacy {
+  gap: 6px;
+}
+
+.nx-topbar[data-fit='5'] .nx-topnav-item {
+  padding: 0 6px;
+}
+
+.nx-topbar[data-fit='5'] .nx-topbar-actions {
+  gap: 0;
+}
+
+/* ── home: the words under the orb ──────────────────────────────────────── */
+
+/* The orb is framed a little higher and smaller (OrbLayer), and the readout sits just above the
+   command bar, so the ring and the words do not cross. */
+.nx-readout {
+  /* Ends above the voice switch, which sits on the command bar's left shoulder (lane.css). */
+  bottom: 132px;
+  width: min(1180px, 92%);
+}
+
+.nx-home:has(.nx-omni .nx-attach-list) .nx-readout {
+  bottom: 172px;
+}
+
+/* A short window has no room for the suggestions between the ring and the command bar. */
+@media (max-height: 900px) {
+  .nx-sugg {
+    display: none;
   }
 }

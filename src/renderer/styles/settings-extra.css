@@ -162,3 +162,15 @@
   font-size: 11.5px;
   color: var(--nx-dim);
 }
+
+/* keys: a saved key while "Show saved key" has it on screen */
+.nx-key-saved {
+  flex-basis: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  word-break: break-all;
+  user-select: text;
+}

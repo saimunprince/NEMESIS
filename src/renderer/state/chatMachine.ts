@@ -125,6 +125,8 @@ export type ChatAction =
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
+  /** The classic work desk's report on a background job: a reply of its own, whatever the turn is doing. */
+  | { type: 'desk-report'; id: string; text: string; at: number; stopped?: boolean }
   | { type: 'error'; id: string; text: string; detail?: string; fatal?: boolean; at: number }
   | { type: 'dismiss-problem' }
   | { type: 'load'; messages: Message[] }
@@ -363,6 +365,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'notice':
       return { ...state, messages: [...state.messages, { id: action.id, role: 'notice', text: action.text, detail: action.detail, at: action.at }] };
+
+    case 'desk-report': {
+      if (!action.text.trim() || state.messages.some((m) => m.id === action.id)) return state;
+      const message: Message = { id: action.id, role: 'assistant', text: action.text, at: action.at, ...(action.stopped ? { stopped: true } : null) };
+      // A reply still streaming keeps the last place, so its text goes on landing in its own bubble.
+      const live = state.streamingId ? state.messages.findIndex((m) => m.id === state.streamingId) : -1;
+      const messages = live >= 0 ? [...state.messages.slice(0, live), message, ...state.messages.slice(live)] : [...state.messages, message];
+      return { ...state, messages };
+    }
 
     case 'error': {
       const message: Message = { id: action.id, role: 'error', text: action.text, detail: action.detail, at: action.at };

@@ -206,6 +206,15 @@ describe('AI keys: live status, get a key, paste, show', () => {
     expect(await within(row('gemini')).findByText(tx('keys.linkFailed'))).toBeTruthy();
   });
 
+  it('opening the keys never reads a saved key back, and no row offers to show one (the app has no channel for it)', async () => {
+    const { invoke } = setup('keys');
+    await screen.findByLabelText('Gemini');
+    const asked = invoke.mock.calls.map(([channel]) => String(channel));
+    expect(asked.filter((c) => /^get-.*token/.test(c) || /reveal|read-saved/.test(c))).toEqual([]);
+    expect(screen.queryByRole('button', { name: tx('keys.saved.showFor', { name: 'Gemini' }) })).toBeNull();
+    expect(document.querySelector('[data-saved-key]')).toBeNull();
+  });
+
   it('Paste fills the field from the clipboard; Show and Hide switch the typed key only', async () => {
     const { invoke, user } = setup('keys', { 'clipboard-read': { text: `  ${SECRET}\n`, html: '', image: null } });
     const field = (await screen.findByLabelText('OpenRouter')) as HTMLInputElement;

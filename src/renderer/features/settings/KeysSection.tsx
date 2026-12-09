@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
 import { checkKey, errorText, formatHint, KEY_SLOTS, keyCalls, maskHint, savedNote, tx, type KeySlot } from './logic';
 import { forgetProviderCheck, issueBadge, issueFor, issueHelp, useDraftCheck, useSavedCheck, type CheckState } from './providerCheck';
+import { SAVED_KEY_CHANNELS, SavedKey, useSavedKey } from './savedKey';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import '../../styles/settings-extra.css';
@@ -45,6 +46,9 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
   const state = voice.config?.keys?.[slot.name];
   const inputId = `nx-key-${slot.name}`;
   const isSet = state?.set === true;
+  // The saved key, shown only after a click (rows whose key the app can read back; none today).
+  const savedKeyChannel = SAVED_KEY_CHANNELS[slot.name];
+  const reveal = useSavedKey(ipc, slot.name, savedKeyChannel);
 
   // A typed key is checked once it could be a key (length, no spaces) and typing has stopped.
   const typed = checkKey(draft);
@@ -78,6 +82,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
     // The field is emptied either way: a typed key never stays on screen.
     setDraft('');
     setShown(false);
+    reveal.hide();
     forgetProviderCheck(ipc, slot.name);
     await voice.reload();
     saved.again();
@@ -153,6 +158,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
         <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setShown((on) => !on)} disabled={!draft} aria-pressed={shown} aria-label={tx(shown ? 'keys.hideFor' : 'keys.showFor', { name: slot.label })}>
           {tx(shown ? 'keys.hide' : 'keys.show')}
         </button>
+        <SavedKey reveal={reveal} label={slot.label} available={Boolean(savedKeyChannel) && isSet} />
       </div>
       {(format || badge?.help || toolNote) && (
         <p className="nx-set-hint" data-key-help={slot.name} data-kind={!format && !toolNote && badge?.tone === 'warn' ? 'error' : undefined}>

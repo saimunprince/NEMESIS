@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -108,6 +108,67 @@ describe('lock screen: face unlock', () => {
     expect(screen.getByText('Camera off')).toBeTruthy();
     expect((screen.getByLabelText('PIN') as HTMLInputElement).disabled).toBe(false);
   });
+
+  it('a face reader that fails to load says so plainly, never starts the camera, and the PIN still unlocks', async () => {
+    const user = userEvent.setup();
+    for (const loadFault of ['models', 'no_mesh']) {
+      const eng = fakeEngine(undefined, { loadFault });
+      const ipc = fakeBridge({ 'facelock:verify-pin': { ok: true, status: { ...LOCKED, locked: false } } });
+      const onStatus = vi.fn();
+      const view = render(<LockScreen ipc={createIpcClient(ipc.bridge)} status={readStatus(LOCKED)} onStatus={onStatus} engine={eng.make} />);
+      await screen.findByText(loadFault === 'models' ? 'The face reader could not be loaded.' : /cannot read a face yet/);
+      expect(eng.log.started).toBe(0);
+      expect(screen.getByText('Camera off')).toBeTruthy();
+      await user.type(screen.getByLabelText('PIN'), '482913');
+      await user.click(screen.getByRole('button', { name: 'Unlock' }));
+      await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ ...LOCKED, locked: false }));
+      expect(ipc.invoke).not.toHaveBeenCalledWith('facelock:verify-face', expect.anything());
+      view.unmount();
+    }
+  });
+
+  it('a face reader that never finishes loading does not hold the PIN back', async () => {
+    const user = userEvent.setup();
+    const eng = fakeEngine();
+    eng.make().load = () => new Promise<void>(() => {});
+    const ipc = fakeBridge({ 'facelock:verify-pin': { ok: true, status: { ...LOCKED, locked: false } } });
+    const onStatus = vi.fn();
+    render(<LockScreen ipc={createIpcClient(ipc.bridge)} status={readStatus(LOCKED)} onStatus={onStatus} engine={eng.make} />);
+    expect(screen.getByText('Loading the face reader from this PC…')).toBeTruthy();
+    await user.type(screen.getByLabelText('PIN'), '482913');
+    await user.click(screen.getByRole('button', { name: 'Unlock' }));
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ ...LOCKED, locked: false }));
+    expect(eng.log.started).toBe(0);
+  });
+
+  it('unlocking (the lock screen goes away) and hiding the window both turn the camera off', async () => {
+    const eng = fakeEngine();
+    const view = render(<LockScreen ipc={createIpcClient(fakeBridge({}).bridge)} status={readStatus(LOCKED)} onStatus={vi.fn()} engine={eng.make} />);
+    await screen.findByText('Camera on · Test Cam');
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      expect(eng.log.on).toBe(false);
+      expect(screen.getByText('Camera off')).toBeTruthy();
+      hidden.mockReturnValue(false);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await screen.findByText('Camera on · Test Cam');
+    } finally {
+      hidden.mockRestore();
+    }
+    view.unmount();
+    expect(eng.log.on).toBe(false);
+    expect(eng.log.disposed).toBe(1);
+  });
+
+  it('a request the main process could not handle is not called "not recognised": it just looks again', async () => {
+    const eng = fakeEngine(blinkOnce);
+    const ipc = fakeBridge({ 'facelock:verify-face': { ok: false, reason: 'error', status: LOCKED } });
+    render(<LockScreen ipc={createIpcClient(ipc.bridge)} status={readStatus(LOCKED)} onStatus={vi.fn()} engine={eng.make} />);
+    await waitFor(() => expect(ipc.invoke).toHaveBeenCalledWith('facelock:verify-face', expect.anything()), { timeout: 5000 });
+    await screen.findByText(/Look at the camera|Hold still|Blink once/);
+    expect(screen.queryByText('Face not recognised.')).toBeNull();
+  }, 10_000);
 
   it('during a lockout the camera is not started', async () => {
     const eng = fakeEngine();

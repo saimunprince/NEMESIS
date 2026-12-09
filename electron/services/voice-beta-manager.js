@@ -2135,6 +2135,8 @@ class VoiceBetaManager {
       if (event.origin === 'followup') event.text = clean(message.text, 300);
     } else if (kind === 'step') {
       event.step = Number(message.step) || 0;
+      // The tool's name only (no arguments): the page lights its Screen flag for a screen tool.
+      event.tool = clean(message.tool, 80);
       event.label = clean(message.label, 160);
     } else if (kind === 'step_failed') {
       event.step = Number(message.step) || 0;

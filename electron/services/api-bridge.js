@@ -9,11 +9,45 @@
  *
  * Signed in, the row carries the account; signed out, it goes in without one (the tables accept
  * inserts from anyone and can be read only from the dashboard).
+ *
+ * A voice note sent with feedback (`audio` base64, `audio_mime`, `audio_seconds`) is kept only
+ * when the owner switched it on (app_config "feedback_voice" true, after running
+ * supabase/feedback-voice.sql): the sound goes to the private bucket "feedback-voice" and the row
+ * carries its path. The answer says `voiceStored: true` only when both were saved. The sound and
+ * the tokens are never written to the log.
  */
+const crypto = require('crypto');
+
 const MAX_BODY = 6 * 1024 * 1024;
+const VOICE_BUCKET = 'feedback-voice';
+const MAX_VOICE_BYTES = 2 * 1024 * 1024;
+const MAX_VOICE_SECONDS = 120;
+const VOICE_TYPES = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+const TIMEOUT_MS = 20000;
 const text = (value, limit) => String(value ?? '').trim().slice(0, limit);
 
-function createApiBridge({ account, appVersion, billing, bridgeToken = '', log = console }) {
+/**
+ * Checks a voice note. Returns { ok, bytes, mime, seconds, ext } or { ok: false, error }.
+ * The length is what the page measured; the size limit is what really bounds it.
+ */
+function readVoice(body) {
+  const raw = typeof body.audio === 'string' ? body.audio.replace(/^data:[^,]*,/, '') : '';
+  // Cheap check before decoding: base64 is 4 characters for 3 bytes.
+  if (raw.length > Math.ceil(MAX_VOICE_BYTES / 3) * 4 + 4) return { ok: false, error: 'That voice note is too large (2 MB at most). Record a shorter one.' };
+  if (!raw || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return { ok: false, error: 'The voice note could not be read. Record it again.' };
+  const bytes = Buffer.from(raw, 'base64');
+  if (!bytes.length) return { ok: false, error: 'The voice note could not be read. Record it again.' };
+  if (bytes.length > MAX_VOICE_BYTES) return { ok: false, error: 'That voice note is too large (2 MB at most). Record a shorter one.' };
+  const mime = String(body.audio_mime ?? '').split(';')[0].trim().toLowerCase();
+  const ext = Object.prototype.hasOwnProperty.call(VOICE_TYPES, mime) ? VOICE_TYPES[mime] : '';
+  if (!ext) return { ok: false, error: 'That kind of sound file is not accepted for a voice note.' };
+  const seconds = Number(body.audio_seconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return { ok: false, error: 'The voice note has no length. Record it again.' };
+  if (seconds > MAX_VOICE_SECONDS) return { ok: false, error: 'That voice note is too long (2 minutes at most).' };
+  return { ok: true, bytes, mime, ext, seconds: Math.round(seconds * 10) / 10 };
+}
+
+function createApiBridge({ account, appVersion, billing, appConfig = null, bridgeToken = '', log = console }) {
   // No "Access-Control-Allow-Origin: *" (security review E-16): only the app's own page may call
   // these routes. The CORS headers echo the caller's origin only after `checkCaller` accepted it.
   const headers = (allowOrigin, extra = {}) => ({
@@ -39,13 +73,45 @@ function createApiBridge({ account, appVersion, billing, bridgeToken = '', log =
         body: JSON.stringify(row),
       });
       if (res.ok) return { ok: true };
-      log.warn(`[Bridge] ${table}: HTTP ${res.status}`);
-      return { ok: false, error: 'The server did not accept it. Please try again later.' };
+      // PostgREST names the problem in "code" (PGRST204 = the table has no such column).
+      let code = '';
+      try { code = String((await res.json())?.code || '').slice(0, 20); } catch { /* no body */ }
+      log.warn(`[Bridge] ${table}: HTTP ${res.status}${/^[A-Za-z0-9]+$/.test(code) ? ` ${code}` : ''}`);
+      return { ok: false, code, error: 'The server did not accept it. Please try again later.' };
     } catch (err) {
       log.warn(`[Bridge] ${table}:`, err?.message || err);
       return { ok: false, error: 'Could not reach the server. Check your internet connection and try again.' };
     }
   }
+
+  /** Puts a voice note in the private bucket under a name nobody can guess. Returns { ok, path }. */
+  async function uploadVoice(voice) {
+    const project = account.publicConfig();
+    if (!project) return { ok: false };
+    const token = await account.token();
+    const name = `${crypto.randomBytes(24).toString('hex')}.${voice.ext}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      // Signed out, the project's public key stands in as the bearer (the "anon" role).
+      const res = await fetch(`${project.url}/storage/v1/object/${VOICE_BUCKET}/${name}`, {
+        method: 'POST',
+        headers: { apikey: project.key, Authorization: `Bearer ${token || project.key}`, 'Content-Type': voice.mime, 'x-upsert': 'false' },
+        body: voice.bytes,
+        signal: controller.signal,
+      });
+      if (res.ok) return { ok: true, path: name };
+      log.warn(`[Bridge] voice note upload: HTTP ${res.status}`);
+      return { ok: false };
+    } catch (err) {
+      log.warn('[Bridge] voice note upload:', err?.name === 'AbortError' ? 'timed out' : (err?.message || err));
+      return { ok: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const voiceOn = () => { try { return appConfig?.get('feedback_voice') === true; } catch { return false; } };
 
   const routes = {
     // The payment screen's methods and price (app_config "payment", see services/billing.js).
@@ -56,8 +122,9 @@ function createApiBridge({ account, appVersion, billing, bridgeToken = '', log =
     async 'submit-feedback'(body) {
       const rating = Math.max(0, Math.min(5, Math.round(Number(body.rating) || 0)));
       const message = text(body.message, 6000) || text(body.transcript, 6000);
-      if (!rating && !message) return { ok: false, error: 'Write a few words or pick a rating first.' };
-      return insert('feedback', {
+      const hasAudio = body.audio !== undefined && body.audio !== null && body.audio !== '';
+      if (!rating && !message && !(hasAudio && voiceOn())) return { ok: false, error: 'Write a few words or pick a rating first.' };
+      const row = {
         rating: rating || null,
         category: text(body.category, 40) || 'general',
         message,
@@ -66,7 +133,27 @@ function createApiBridge({ account, appVersion, billing, bridgeToken = '', log =
         source: text(body.source, 60) || null,
         app_version: text(body.app_version, 30) || appVersion,
         platform: text(body.platform, 20) || process.platform,
-      });
+      };
+      if (!hasAudio) return insert('feedback', row);
+
+      // Every answer from here says whether the voice note was kept, and why not.
+      const withoutVoice = async (voiceReason) => {
+        if (!rating && !message) return { ok: false, error: 'The voice note could not be saved. Please try again later, or write a few words.' };
+        const kept = await insert('feedback', row);
+        return kept.ok ? { ok: true, body: { success: true, voiceStored: false, voiceReason } } : kept;
+      };
+      // Not switched on by the owner: the note is dropped here and never leaves this PC.
+      if (!voiceOn()) return withoutVoice('voice_off');
+      const voice = readVoice(body);
+      if (!voice.ok) return { ok: false, status: 400, error: voice.error };
+      if (!account.publicConfig()) return { ok: false, error: 'This build has no server set up.' };
+      const up = await uploadVoice(voice);
+      if (!up.ok) return withoutVoice('upload_failed');
+      const saved = await insert('feedback', { ...row, voice_path: up.path, voice_seconds: voice.seconds });
+      if (saved.ok) return { ok: true, body: { success: true, voiceStored: true } };
+      // The table has no voice columns yet (supabase/feedback-voice.sql not run): keep the words.
+      if (saved.code === 'PGRST204') return withoutVoice('voice_columns_missing');
+      return saved;
     },
     async interview(body) {
       const message = text(typeof body.answers === 'object' ? JSON.stringify(body.answers) : body.message || body.transcript, 12000);
@@ -103,7 +190,7 @@ function createApiBridge({ account, appVersion, billing, bridgeToken = '', log =
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return reply(res, 400, { success: false, error: 'bad_request' }); }
       try {
         const result = await route(body && typeof body === 'object' ? body : {});
-        reply(res, result.ok ? 200 : 502, result.ok ? (result.body || { success: true }) : { success: false, error: result.error });
+        reply(res, result.ok ? 200 : (result.status || 502), result.ok ? (result.body || { success: true }) : { success: false, error: result.error });
       } catch (err) {
         log.warn(`[Bridge] ${name} failed:`, err?.message || err);
         reply(res, 500, { success: false, error: 'Something went wrong. Please try again.' });
@@ -145,4 +232,4 @@ function checkCaller(req, port = req?.socket?.localPort, bridgeToken = '') {
   return { ok: false, reason: 'bad origin' };
 }
 
-module.exports = { createApiBridge, checkCaller };
+module.exports = { createApiBridge, checkCaller, readVoice };

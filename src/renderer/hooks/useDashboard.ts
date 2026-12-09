@@ -1,10 +1,11 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import { ipc as sharedIpc } from '../services/ipc';
 import { loadOpenTodos, type Todo } from '../services/todos';
 import { setTodoDone } from '../services/personalData';
 import type { TaskSummary } from '../types/ipc';
 import { SessionDepsContext } from './useJarvis';
+import { deskFor } from '../services/workDesk';
 
 export type Loadable<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'unavailable'; reason: string };
 
@@ -103,5 +104,14 @@ export function useDashboard(engineState: string, connection = 'offline') {
     if (engineState === 'ready') void refreshTasks();
   }, [engineState, refreshTasks]);
 
-  return { todos, todoTotal, tasks, brain, refreshTodos, refreshTasks, applyTask, completeTodo, todoError };
+  // Jobs of the classic work desk (services/workDesk.ts) are background work too: they lead the list.
+  // They come from the desk's own events, so they show even while the engine's task list cannot be read.
+  const desk = deskFor(client);
+  const deskJobs = useSyncExternalStore(desk.subscribe, desk.jobs);
+  const allTasks = useMemo<Loadable<TaskSummary[]>>(() => {
+    if (!deskJobs.length) return tasks;
+    return { status: 'ready', value: [...deskJobs, ...(tasks.status === 'ready' ? tasks.value : [])] };
+  }, [tasks, deskJobs]);
+
+  return { todos, todoTotal, tasks: allTasks, brain, refreshTodos, refreshTasks, applyTask, completeTodo, todoError };
 }

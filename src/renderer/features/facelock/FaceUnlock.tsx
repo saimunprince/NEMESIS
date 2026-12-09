@@ -47,7 +47,7 @@ export function FaceUnlock({ ipc, waiting, onStatus, engine }: Props) {
     if (reply?.ok === true || reply?.reason === 'not_enabled') return;
     const reason = reply?.reason || '';
     // A refused or broken request is not a try: just look again.
-    if (!reply || reason === 'unavailable' || reason === 'bad_input' || reason === 'forbidden' || reason === 'lockout') {
+    if (!reply || reason === 'unavailable' || reason === 'bad_input' || reason === 'forbidden' || reason === 'lockout' || reason === 'error') {
       scan.current?.reset();
       return;
     }

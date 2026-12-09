@@ -135,7 +135,7 @@ test('forPage: hands the page support, channel and payment flags', async (t) => 
   assert.equal(page.hasPayment, true);
   assert.equal(page.payment.methods[0].id, 'bkash');
   const empty = (await cleaned(t, [])).forPage();
-  assert.deepEqual(empty, { supportEmail: '', hasSupport: false, channelUrl: '', payment: null, hasPayment: false });
+  assert.deepEqual(empty, { supportEmail: '', hasSupport: false, channelUrl: '', payment: null, hasPayment: false, feedbackVoice: false });
 });
 
 test('a broken cache file is ignored on start', (t) => {
@@ -145,4 +145,13 @@ test('a broken cache file is ignored on start', (t) => {
   const config = createAppConfig({ cacheFile, getProject: () => null, log: quietLog });
   assert.equal(config.get('support'), undefined);
   assert.deepEqual(config.support(), { email: '', whatsapp: null });
+});
+
+test('feedback_voice: on only when the owner set exactly true', async (t) => {
+  assert.equal((await cleaned(t, [{ key: 'feedback_voice', value: true }])).forPage().feedbackVoice, true);
+  for (const value of ['true', 1, { on: true }, false, null]) {
+    const config = await cleaned(t, [{ key: 'feedback_voice', value }]);
+    assert.equal(config.get('feedback_voice'), false);
+    assert.equal(config.forPage().feedbackVoice, false);
+  }
 });

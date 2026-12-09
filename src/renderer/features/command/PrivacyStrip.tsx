@@ -3,6 +3,8 @@ import { Icon } from '../../components/Icon';
 import type { Subsystems } from '../../state/coreState';
 import { useCameraUses, type CameraUse } from '../../services/camera';
 import { ft, type FaceKey } from '../facelock/faceStrings';
+import { useDesk } from '../lane/useDesk';
+import { lx } from '../lane/strings';
 
 /** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
 const CAMERA_FLAG: Record<CameraUse, FaceKey> = {
@@ -28,6 +30,9 @@ function Flag({ on, label, title, tone }: { on: boolean; label: string; title: s
 export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, camera = false }: { sub: Subsystems; place: 'local' | 'cloud' | null; onMute: () => void; clap?: 'off' | 'listening' | 'error'; wake?: boolean; camera?: boolean }) {
   const micOn = sub.mic !== 'off';
   const cameraUses = [...new Set(useCameraUses())];
+  // A job of the classic work desk acts on this PC in the background: shown for as long as it runs.
+  const { jobs } = useDesk();
+  const screenOn = sub.vision || jobs.some((j) => j.screen === true);
   return (
     <div className="nx-privacy" role="status" aria-label={t('privacy.label')}>
       {!micOn && wake ? (
@@ -44,7 +49,8 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
       {cameraUses.map((use) => (
         <Flag key={use} on tone="live" label={ft(CAMERA_FLAG[use])} title={ft('privacy.camHint')} />
       ))}
-      <Flag on={sub.vision} tone="warn" label={sub.vision ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
+      {jobs.length > 0 && <Flag on tone="warn" label={lx('lane.flagJob')} title={lx('lane.flagJobHint')} />}
+      <Flag on={screenOn} tone="warn" label={screenOn ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}
         tone={place === 'local' ? 'good' : 'warn'}
