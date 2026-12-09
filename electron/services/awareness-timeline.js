@@ -304,6 +304,6 @@ class DayLedger {
 }
 
 module.exports = {
-  Timeline, DayLedger, dayKey, sanitizeFocus, humanMinutes,
+  Timeline, DayLedger, dayKey, sanitizeFocus, humanMinutes, PRIVATE_TITLE, PRIVATE_APPS,
   MIN_SEGMENT_MS, TITLE_SETTLE_MS, KEEP_MS, DAY_CUT_HOURS,
 };

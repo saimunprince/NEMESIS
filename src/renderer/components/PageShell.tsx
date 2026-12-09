@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { t } from '../i18n';
+import '../styles/polish-design-pages1.css';
 
 /**
  * A full-height page over the app (Memory, Skills, Character), the same frame as Settings:
  * a head with the title and Close, the page below. Escape closes it, Tab stays inside it,
  * and focus goes back to whatever opened it.
  */
-export function PageShell({ id, title, icon, actions, onClose, children }: { id: string; title: string; icon: IconName; actions?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function PageShell({ id, title, titleHint, icon, actions, onClose, children }: { id: string; title: string; /** Tooltip for a title that may be cut (a chat's name). */ titleHint?: string; icon: IconName; actions?: ReactNode; onClose: () => void; children: ReactNode }) {
   const page = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function PageShell({ id, title, icon, actions, onClose, children }: { id:
   return (
     <div className="nx-settings nx-page" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} ref={page} onKeyDown={onKeyDown} data-page={id}>
       <div className="nx-settings-head">
-        <h2 id={`${id}-title`} className="nx-settings-title">
+        <h2 id={`${id}-title`} className="nx-settings-title" title={titleHint}>
           <Icon name={icon} size={18} />
           {title}
         </h2>

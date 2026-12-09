@@ -2349,7 +2349,7 @@ body[data-window='presence'] {
   border-top: 1px solid var(--nx-line-strong);
   background:
     radial-gradient(900px 500px at 70% -10%, rgba(var(--nx-accent-rgb), 0.07), transparent 60%),
-    #02090e;
+    var(--nx-page-bg, #02090e);
   animation: nx-fade-up 0.18s ease-out;
 }
 
@@ -3804,7 +3804,7 @@ html[data-motion='reduced'] *::after {
   overflow: hidden;
   border: 1px solid rgba(var(--nx-accent-rgb), 0.12);
   border-radius: 10px;
-  background: #02090e;
+  background: var(--nx-page-bg, #02090e);
 }
 
 .nx-visual-frame {
@@ -3812,7 +3812,7 @@ html[data-motion='reduced'] *::after {
   width: 100%;
   min-height: 0;
   border: 0;
-  background: #02090e;
+  background: var(--nx-page-bg, #02090e);
 }
 
 .nx-visual-empty {
@@ -5085,7 +5085,7 @@ html[data-motion='reduced'] *::after {
   border: 1px solid var(--nx-line-strong);
   background:
     radial-gradient(600px 300px at 80% -10%, rgba(var(--nx-accent-rgb), 0.08), transparent 60%),
-    #02090e;
+    var(--nx-page-bg, #02090e);
 }
 
 .nx-win-bar {
@@ -6679,6 +6679,27 @@ html:lang(bn) * {
 
 .nx-home:has(.nx-omni .nx-attach-list) .nx-readout {
   bottom: 172px;
+}
+
+/* A long reply must not climb onto the orb ring: the line under the orb is clamped (the whole
+   reply is in the drawer and in the line's tooltip). */
+.nx-home .nx-readout .nx-say {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+@media (max-height: 900px) {
+  .nx-home .nx-readout .nx-say {
+    -webkit-line-clamp: 2;
+  }
+}
+
+@media (max-height: 760px) {
+  .nx-home .nx-readout .nx-say {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* A short window has no room for the suggestions between the ring and the command bar. */

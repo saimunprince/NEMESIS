@@ -187,6 +187,7 @@ const { venvLaunch, pythonSpawnEnv } = require('./services/python-runtime');
 const { createMediaBrowser } = require('./services/media-browser');
 const { registerDesktopHandlers } = require('./services/desktop-manager');
 const { LaunchAtLogin, isQuietLaunch, waitForQuietMoment, RENDERER_QUIET_ARG } = require('./services/launch-at-login');
+const { restoreWindowState, trackWindowState, besideWindow } = require('./services/window-state');
 const { ComputerManager } = require('./services/computer-manager');
 const { ComputerOverlay } = require('./services/computer-overlay');
 const { AwarenessManager } = require('./services/awareness-manager');
@@ -381,9 +382,11 @@ const HIDE_TITLE_BAR = process.platform === 'win32' || process.platform === 'lin
 function createMainWindow() {
   // Smoke runs can ask for a window size (AXE_SMOKE_SIZE=1872x1080) to check a layout at that size.
   const smokeSize = SMOKE && /^\d{3,4}x\d{3,4}$/.test(process.env.AXE_SMOKE_SIZE || '') ? process.env.AXE_SMOKE_SIZE.split('x').map(Number) : null;
+  // The window's last place, checked against the screens that exist now (services/window-state.js). Smoke runs keep their fixed size.
+  const stateFile = path.join(USER_DATA, 'window-state.json');
+  const placed = SMOKE ? null : restoreWindowState({ file: stateFile, screen: require('electron').screen, defaults: { width: 1280, height: 820, minWidth: 1100, minHeight: 640 } });
   const win = new BrowserWindow({
-    width: smokeSize ? smokeSize[0] : 1280,
-    height: smokeSize ? smokeSize[1] : 820,
+    ...(placed ? placed.bounds : { width: smokeSize ? smokeSize[0] : 1280, height: smokeSize ? smokeSize[1] : 820 }),
     minWidth: 1100,
     minHeight: 640,
     show: !quiet.launch,
@@ -397,6 +400,7 @@ function createMainWindow() {
     webPreferences: baseWebPreferences(quiet.launch ? [RENDERER_QUIET_ARG] : []),
   });
   win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
+  if (placed) trackWindowState(win, { file: stateFile, maximized: placed.maximized });
   if (SMOKE || IS_DEV) {
     for (const ev of ['did-start-loading', 'did-start-navigation', 'did-navigate', 'did-stop-loading', 'did-frame-finish-load']) {
       win.webContents.on(ev, (...a) => console.log(`[Main][wc] ${ev}`, typeof a[1] === 'string' ? a[1] : ''));
@@ -525,7 +529,7 @@ function infoPanelWindow(panelId) {
   const existing = infoPanels.get(panelId);
   if (existing && !existing.win.isDestroyed()) return existing;
   const win = new BrowserWindow({
-    width: 560, height: 720, minWidth: 380, minHeight: 320,
+    width: 560, height: 720, ...besideWindow(mainWindow, require('electron').screen, { width: 560, height: 720 }), minWidth: 380, minHeight: 320,
     backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, frame: false, alwaysOnTop: false, show: false,
     webPreferences: baseWebPreferences(),
   });
@@ -540,7 +544,7 @@ function infoPanelWindow(panelId) {
 function openNeuralBrowser(url) {
   if (!browserWindow || browserWindow.isDestroyed()) {
     browserWindow = new BrowserWindow({
-      width: 1100, height: 760, backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, show: false,
+      width: 1100, height: 760, ...besideWindow(mainWindow, require('electron').screen, { width: 1100, height: 760 }), backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, show: false,
       webPreferences: baseWebPreferences(),
     });
     browserWindow.once('ready-to-show', () => browserWindow.show());
@@ -1312,7 +1316,7 @@ function buildServices() {
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } }
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });

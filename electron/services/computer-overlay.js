@@ -1,12 +1,16 @@
 // ═══════════════════════════════════════════════════════════════
 //  ComputerOverlay — screen par "agent chala raha hai" ka nishan
 //
-//  Jab computer-use agent kaam karta hai to primary screen par:
-//    - kinaron ka Apple-style glow (aura), cursor ke peeche comet, click par ripple
-//    - upar beech mein HUD: step, soch, waqt, source, aur hover par khulne wala
-//      details panel (poora task + har step ki activity). HUD par koi button
-//      nahi aur wo click-through hai — agent ke clicks aar-paar jate hain.
-//  Ye HAR app ke upar dikhta hai — user chahe kisi bhi screen par ho.
+//  Jab computer-use agent kaam karta hai (wo har screen dekhta aur chalata hai):
+//    - HAR screen ke kinaron ka Apple-style glow (aura), cursor ke peeche comet,
+//      click par ripple
+//    - main screen ke upar beech mein HUD: step, soch, waqt, source, aur hover
+//      par khulne wala details panel (poora task + har step ki activity). HUD par
+//      koi button nahi aur wo click-through hai — agent ke clicks aar-paar jate hain.
+//  Ye HAR app ke upar dikhta hai. Screen jure / hate / resolution badle to Python
+//  khud nayi jagah par bana deta hai (overlay_hud.py har second screens parhta hai).
+//  Jab tak ye chal raha hai, ek-dafa wali tasveeron ka chhota nishan (look-sign.js)
+//  nahi aata: ye glow pehle se har screen par hai, aur wo agent ki tasveer mein aa jata.
 //
 //  Rendering ek alag Python process karta hai (jarvis-computer/overlay_hud.py),
 //  Electron ki window nahi. Wajah test se nikli: agent har step par screenshot
@@ -31,6 +35,7 @@
 const path = require('path');
 const readline = require('readline');
 const { pythonSpawnEnv } = require('./python-runtime');
+const { getLookSign } = require('./look-sign');
 
 const LINGER_MS = 6000;           // natija itni der dikhao, phir chhupao
 const LEAVE_MS = 450;             // is se itna pehle exit animation shuru
@@ -42,10 +47,11 @@ class ComputerOverlay {
    * @param {{ onStop?: (taskId: string) => void, spawnProcess?: Function, runtime?: object }} opts
    *   `spawnProcess` / `runtime` sirf test ke liye inject hote hain.
    */
-  constructor({ onStop, spawnProcess, runtime } = {}) {
+  constructor({ onStop, spawnProcess, runtime, lookSign } = {}) {
     this.onStop = typeof onStop === 'function' ? onStop : () => {};
     this._spawn = spawnProcess || require('child_process').spawn;
     this._runtime = runtime || require('./computer-runtime');
+    this._lookSign = lookSign || null;
     this.child = null;
     this.ready = false;
     this.state = { phase: 'idle' };
@@ -120,6 +126,15 @@ class ComputerOverlay {
 
   getState() { return { ...this.state }; }
 
+  /** Is this glow on every screen right now (a task is live and the HUD process is up)? */
+  isSteady() {
+    return ['starting', 'running', 'stopping'].includes(this.state.phase) && Boolean(this.child);
+  }
+
+  _syncSign() {
+    try { (this._lookSign || getLookSign()).setSteady(this.isSteady()); } catch { /* the sign is optional */ }
+  }
+
   // ── Python process ──────────────────────────────────────────────────────
 
   _ensureProcess() {
@@ -191,6 +206,7 @@ class ComputerOverlay {
     this.child = null;
     this.ready = false;
     this.layout = null;
+    this._syncSign();
   }
 
   _send(msg) {
@@ -200,6 +216,7 @@ class ComputerOverlay {
   }
 
   _push() {
+    this._syncSign();
     if (!this.child || !this.ready) return;
     this._send({ cmd: 'state', state: this.state });
   }
@@ -208,6 +225,7 @@ class ComputerOverlay {
     this._clearTimers();
     this.state = { phase: 'idle' };
     this._send({ cmd: 'hide' });
+    this._syncSign();
     this._armIdle();
   }
 

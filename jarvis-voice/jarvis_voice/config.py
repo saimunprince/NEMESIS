@@ -1329,6 +1329,8 @@ _SCREEN_RULES = (
     "- A command is your faster and surer hand, so PowerShell does whatever a command can do, and the mouse does what lives inside a window: "
     "buttons, menus, forms, anything an app offers only on screen. When the path is clear, send several screen actions together "
     "(click the field, type, press Return); the screenshot that comes back shows the result, and you read it before the next step.\n"
+    "- With more than one monitor, a screenshot shows every screen in one picture, side by side as they stand (black where there is "
+    "no screen). To work closely on one screen, take a screenshot of it by its number: that picture is sharper, and your positions are then in it.\n"
     "- The Jarvis window, where this conversation lives, often fills the first screenshot. When the task is in another app, go straight "
     "to it through the taskbar, Alt+Tab or the Start menu; that app comes to the front on its own. When the task is in Jarvis itself, "
     "work in it like any other app.\n"

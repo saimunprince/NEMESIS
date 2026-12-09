@@ -7,19 +7,28 @@ aim.py); yahan sirf wo kaam hota hai. Jor screen.py mein hai.
 
 Teen baatein jo is file ko seedha rakhti hain:
 
-  1. Jagah hamesha screen ka HISSA hai (0..1), pixel nahi. Tasveer kis naap ki
-     bheji gayi, ye upar wale ka masla hai; yahan (0.5, 0.5) hamesha beech hai.
-  2. Mouse Windows ke "absolute" raaste se chalta hai (0..65535 = poori primary
-     screen). Us mein display scaling (125%, 150%) ka koi dakhal nahi — wo
-     ghalti jo pixel wale raaste par har click ko khiska deti hai, yahan ho hi
-     nahi sakti.
-  3. Tasveer Pillow ka ImageGrab leta hai, jo khud asli pixels deta hai.
+  1. Jagah hamesha poore desktop ke ASLI pixel hain (desktop.py): main screen
+     ka upar-baayan kona (0, 0), baqi screens us ke gird (baayen wali ka x
+     manfi). Tasveer kis naap ki bheji gayi, ye upar wale (screen.py) ka masla
+     hai: wo tasveer ka pixel desktop ke pixel mein badalta hai.
+  2. Haathon ka thread per-monitor DPI aware hai (_thread_init): cursor, screens
+     ke naap aur windows ke rect sab asli pixels mein aate hain, scaling
+     (125%, 150%) jo bhi ho. Mouse Windows ke "absolute" raaste se poore virtual
+     desktop par chalta hai (VIRTUALDESK), aur aakhir mein SetCursorPos se
+     theek us pixel par baithta hai.
+  3. Tasveer Pillow ka ImageGrab leta hai (all_screens), jo khud asli pixels
+     deta hai. Private windows (private browsing, password manager) tasveer
+     mein kaali kar di jati hain (desktop.private_windows).
 
 Likhna Unicode ke raaste se hai (har harf seedha), clipboard ke zariye nahi:
 Urdu, Hindi aur emoji waise hi likhe jate hain aur user ka clipboard nahi badalta.
 
-Sirf Windows, sirf primary screen (asal computer agent ki tarah). Sab kaam ek
-hi thread par, ek ke baad ek: mouse ek hai.
+Sirf Windows, har screen par. Sab kaam ek hi thread par, ek ke baad ek: mouse
+ek hai.
+
+Rokna haath ke andar bhi: user pointer ko kisi screen ke aise kone mein phenk de
+jahan wo atak jata hai (desktop.stuck_corners), to chalta kaam (lambi tehreer,
+drag, intezar) wahin ruk jata hai.
 """
 
 from __future__ import annotations
@@ -33,9 +42,13 @@ import math
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable
+
+from jarvis_voice import desktop
+from jarvis_voice.desktop import Screen
 
 IS_WINDOWS = os.name == "nt"
 
@@ -78,14 +91,36 @@ def to_fraction(x: float, y: float, width: int, height: int) -> tuple[float, flo
     )
 
 
+def to_desktop(fx: float, fy: float, region: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Tasveer ka hissa (0..1) -> desktop ka asli pixel, us hisse ke andar jo tasveer mein tha."""
+    left, top, width, height = region
+    x = left + min(int(min(max(fx, 0.0), 1.0) * width), max(width - 1, 0))
+    y = top + min(int(min(max(fy, 0.0), 1.0) * height), max(height - 1, 0))
+    return x, y
+
+
+def absolute_input(x: int, y: int, virtual: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Desktop pixel -> SendInput ke 0..65535 (poora virtual desktop), us pixel ki patti ke beech mein."""
+    left, top, width, height = virtual
+    dx = ((2 * (x - left) + 1) * 32768) // max(width, 1)
+    dy = ((2 * (y - top) + 1) * 32768) // max(height, 1)
+    return min(max(dx, 0), 65535), min(max(dy, 0), 65535)
+
+
 @dataclass(frozen=True)
 class Shot:
-    """Ek tasveer, model ko bhejne ke liye tayyar."""
+    """Ek tasveer, model ko bhejne ke liye tayyar.
+
+    `region` desktop ka wo hissa hai jo tasveer mein hai (left, top, width, height
+    asli pixels mein); `hidden` = kitni private windows kaali ki gayin.
+    """
 
     data: bytes
     width: int
     height: int
     mime: str = "image/jpeg"
+    region: tuple[int, int, int, int] = (0, 0, 0, 0)
+    hidden: int = 0
 
     def b64(self) -> str:
         return base64.b64encode(self.data).decode("ascii")
@@ -171,7 +206,8 @@ def modifier_keys(text: str) -> list[int]:
 # ── Windows ka SendInput ─────────────────────────────────────────────────────
 
 _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
-_MOVE, _ABSOLUTE = 0x0001, 0x8000
+_MOVE, _ABSOLUTE, _VIRTUALDESK = 0x0001, 0x8000, 0x4000
+_SM_XVIRTUALSCREEN, _SM_YVIRTUALSCREEN, _SM_CXVIRTUALSCREEN, _SM_CYVIRTUALSCREEN = 76, 77, 78, 79
 _WHEEL, _HWHEEL, _WHEEL_NOTCH = 0x0800, 0x1000, 120
 _BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
 _KEY_EXTENDED, _KEY_UP, _KEY_UNICODE = 0x0001, 0x0002, 0x0004
@@ -201,6 +237,8 @@ if IS_WINDOWS:
     _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int]
     _user32.SendInput.restype = wintypes.UINT
     _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    _user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
     _user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
     _user32.MapVirtualKeyW.restype = wintypes.UINT
 
@@ -249,9 +287,12 @@ class Hands:
         self.available = IS_WINDOWS
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-hands", initializer=_thread_init if IS_WINDOWS else None)
         self._cancel = threading.Event()
-        # Jahan haathon ne cursor chhora (screen ka hissa). User ne is ke baad
+        # Jahan haathon ne cursor chhora (desktop ka pixel). User ne is ke baad
         # mouse hilaya ho to agla kaam nahi hota.
-        self._left_at: tuple[float, float] | None = None
+        self._left_at: tuple[int, int] | None = None
+        # Atakne wale kone (desktop.stuck_corners), thori der ke liye yaad: screen jur / hat sakti hai.
+        self._corners: list[tuple[int, int]] = []
+        self._corners_at = -1.0
 
     async def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return await asyncio.get_running_loop().run_in_executor(self._pool, functools.partial(fn, *args, **kwargs))
@@ -270,77 +311,125 @@ class Hands:
         self._left_at = None
 
     def _pause(self, seconds: float) -> None:
-        if self._cancel.wait(max(0.0, seconds)):
-            raise HandsStopped("Stopped.")
+        """Waqfa jo Stop sunta hai, aur kone mein phenka hua pointer bhi (kaam ke beech)."""
+        end = time.monotonic() + max(0.0, seconds)
+        while True:
+            left = end - time.monotonic()
+            if self._cancel.wait(max(0.0, min(left, 0.1))):
+                raise HandsStopped("Stopped.")
+            if self.thrown_to_corner():
+                raise UserTookMouse("The pointer was thrown into a screen corner.")
+            if left <= 0.1:
+                return
 
     def _check(self) -> None:
         if self._cancel.is_set():
             raise HandsStopped("Stopped.")
 
+    # ── Screens ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def screens() -> list[Screen]:
+        """Har screen abhi (asli pixels). Haathon ke thread par bulao."""
+        return desktop.read_screens()
+
+    def thrown_to_corner(self) -> bool:
+        """User ne pointer kisi atakne wale kone mein phenka? (Haathon ka apna rakha hua cursor nahi ginta.)"""
+        if not self.available:
+            return False
+        now = time.monotonic()
+        if now - self._corners_at > 1.0:
+            self._corners = desktop.stuck_corners(self.screens())
+            self._corners_at = now
+        if not self._corners:
+            return False
+        here = self.cursor()
+        return here != self._left_at and here in self._corners
+
     # ── Dekhna ──────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _grab() -> Any:
+    def _grab(region: tuple[int, int, int, int]) -> Any:
+        """Desktop ka ye hissa (asli pixels), private windows kaali. Lautata hai (tasveer, kitni kaali hui)."""
         from PIL import ImageGrab
 
-        return ImageGrab.grab()
+        left, top, width, height = region
+        image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
+        hidden = desktop.blank(image, desktop.private_windows(), (left, top))
+        return image, hidden
+
+    def _region(self, region: tuple[int, int, int, int] | None) -> tuple[int, int, int, int]:
+        if region is not None and region[2] > 0 and region[3] > 0:
+            return region
+        box = desktop.bounds(self.screens())
+        if box[2] <= 0 or box[3] <= 0:
+            raise HandsError("No screen was found.")
+        return box
 
     @staticmethod
-    def _encode(image: Any, quality: int) -> Shot:
+    def _encode(image: Any, quality: int, region: tuple[int, int, int, int], hidden: int) -> Shot:
         buffer = io.BytesIO()
         image.convert("RGB").save(buffer, format="JPEG", quality=quality)
-        return Shot(data=buffer.getvalue(), width=image.width, height=image.height)
+        return Shot(data=buffer.getvalue(), width=image.width, height=image.height, region=region, hidden=hidden)
 
-    def capture(self, max_dim: int, quality: int = 85, multiple: int = 1) -> Shot:
-        """Poori primary screen, lamba rukh `max_dim` tak."""
+    def capture(self, max_dim: int, quality: int = 85, multiple: int = 1, region: tuple[int, int, int, int] | None = None) -> Shot:
+        """Desktop ka ek hissa (na diya ho to saari screens ek saath, jaise wo rakhi hain), lamba rukh `max_dim` tak."""
         from PIL import Image
 
-        image = self._grab()
+        area = self._region(region)
+        image, hidden = self._grab(area)
         size = fit_size(image.width, image.height, max_dim, multiple)
         if size != image.size:
             image = image.resize(size, Image.LANCZOS)
-        return self._encode(image, quality)
+        return self._encode(image, quality, area, hidden)
 
-    def zoom(self, region: tuple[float, float, float, float], max_dim: int, quality: int = 90) -> Shot:
-        """Screen ka ek hissa (hisson mein: baayan, upar, daayan, neeche), bara kar ke."""
+    def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
+        """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""
         from PIL import Image
 
-        image = self._grab()
-        left, top, right, bottom = (min(max(float(value), 0.0), 1.0) for value in region)
-        box = (int(left * image.width), int(top * image.height), math.ceil(right * image.width), math.ceil(bottom * image.height))
-        if box[2] - box[0] < 8 or box[3] - box[1] < 8:
+        left, top, right, bottom = (int(value) for value in box)
+        if right - left < 8 or bottom - top < 8:
             raise HandsError("That region is too small to zoom into. Give two opposite corners of the area.")
-        crop = image.crop(box)
+        area = (left, top, right - left, bottom - top)
+        crop, hidden = self._grab(area)
         # Chhota hissa bara dikhe (parhne ke liye), magar teen guna se zyada nahi: us ke aage sirf dhundla hota hai.
         scale = min(max_dim / max(crop.width, crop.height), 3.0)
         size = (max(1, round(crop.width * scale)), max(1, round(crop.height * scale)))
-        return self._encode(crop.resize(size, Image.LANCZOS), quality)
+        return self._encode(crop.resize(size, Image.LANCZOS), quality, area, hidden)
 
     # ── Mouse ───────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _absolute(fx: float, fy: float) -> tuple[int, int]:
-        return round(min(max(fx, 0.0), 1.0) * 65535), round(min(max(fy, 0.0), 1.0) * 65535)
+    def _virtual() -> tuple[int, int, int, int]:
+        return (
+            _user32.GetSystemMetrics(_SM_XVIRTUALSCREEN), _user32.GetSystemMetrics(_SM_YVIRTUALSCREEN),
+            max(_user32.GetSystemMetrics(_SM_CXVIRTUALSCREEN), 1), max(_user32.GetSystemMetrics(_SM_CYVIRTUALSCREEN), 1),
+        )
 
-    def _move(self, fx: float, fy: float) -> None:
-        dx, dy = self._absolute(fx, fy)
-        _send(_mouse(_MOVE | _ABSOLUTE, dx, dy))
-        self._left_at = (fx, fy)
+    def _move(self, x: int, y: int) -> None:
+        """Pointer desktop ke is pixel par: input ke raaste (apps ko asli chaal dikhe), phir theek us pixel par."""
+        x, y = int(x), int(y)
+        dx, dy = absolute_input(x, y, self._virtual())
+        _send(_mouse(_MOVE | _ABSOLUTE | _VIRTUALDESK, dx, dy))
+        if self.cursor() != (x, y):
+            _user32.SetCursorPos(x, y)
+        self._left_at = (x, y)
 
-    def cursor(self) -> tuple[float, float]:
-        """Cursor abhi kahan hai (screen ka hissa)."""
+    def cursor(self) -> tuple[int, int]:
+        """Cursor abhi kahan hai (desktop ka pixel)."""
         point = wintypes.POINT()
         _user32.GetCursorPos(ctypes.byref(point))
-        width, height = max(_user32.GetSystemMetrics(0), 1), max(_user32.GetSystemMetrics(1), 1)
-        return point.x / width, point.y / height
+        return point.x, point.y
 
     def user_moved(self) -> bool:
         """Haathon ke aakhri kaam ke baad user ne khud mouse hilaya?"""
         if self._left_at is None:
             return False
-        width, height = max(_user32.GetSystemMetrics(0), 1), max(_user32.GetSystemMetrics(1), 1)
-        fx, fy = self.cursor()
-        moved = math.hypot((fx - self._left_at[0]) * width, (fy - self._left_at[1]) * height)
+        x, y = self.cursor()
+        moved = math.hypot(x - self._left_at[0], y - self._left_at[1])
+        screens = self.screens()
+        here = desktop.screen_at(screens, *self._left_at) or (screens[0] if screens else None)
+        width = here.width if here is not None else 1920
         # 1080p par 60 pixel (asal computer agent wali hadd), bari screen par usi nisbat se.
         return moved > max(40.0, width * 0.031)
 
@@ -360,16 +449,16 @@ class Hands:
                 except HandsError:
                     pass  # keep releasing the other held keys; the error from the action itself (if any) still propagates
 
-    def move(self, fx: float, fy: float) -> None:
+    def move(self, x: int, y: int) -> None:
         self._check()
-        self._move(fx, fy)
+        self._move(x, y)
 
-    def click(self, fx: float, fy: float, button: str = "left", count: int = 1, modifiers: list[int] | None = None) -> None:
+    def click(self, x: int, y: int, button: str = "left", count: int = 1, modifiers: list[int] | None = None) -> None:
         self._check()
         down, up = _BUTTONS[button]
 
         def press() -> None:
-            self._move(fx, fy)
+            self._move(x, y)
             self._pause(0.06)  # app ko cursor ke aane ki khabar ho (hover), phir dabao
             for index in range(max(1, min(int(count), 3))):
                 if index:
@@ -380,7 +469,7 @@ class Hands:
 
         self._with_modifiers(modifiers or [], press)
 
-    def drag(self, start: tuple[float, float], end: tuple[float, float], modifiers: list[int] | None = None) -> None:
+    def drag(self, start: tuple[int, int], end: tuple[int, int], modifiers: list[int] | None = None) -> None:
         self._check()
         down, up = _BUTTONS["left"]
 
@@ -394,7 +483,7 @@ class Hands:
                 steps = 14
                 for step in range(1, steps + 1):
                     ratio = step / steps
-                    self._move(start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio)
+                    self._move(round(start[0] + (end[0] - start[0]) * ratio), round(start[1] + (end[1] - start[1]) * ratio))
                     self._pause(0.02)
                 self._pause(0.1)
             finally:
@@ -402,7 +491,7 @@ class Hands:
 
         self._with_modifiers(modifiers or [], pull)
 
-    def scroll(self, direction: str, amount: int, at: tuple[float, float] | None = None, modifiers: list[int] | None = None) -> None:
+    def scroll(self, direction: str, amount: int, at: tuple[int, int] | None = None, modifiers: list[int] | None = None) -> None:
         self._check()
         notches = max(1, min(int(amount), MAX_SCROLL))
         flag, sign = {"up": (_WHEEL, 1), "down": (_WHEEL, -1), "right": (_HWHEEL, 1), "left": (_HWHEEL, -1)}[direction]

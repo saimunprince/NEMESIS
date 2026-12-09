@@ -92,7 +92,7 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
           <ul className="nx-attach-list" aria-label={t('attach.list')}>
             {files.map((f, i) => (
               <li key={`${f.path}-${i}`} className="nx-attach-chip">
-                <span>{f.name}</span>
+                <span title={f.name}>{f.name}</span>
                 <button type="button" onClick={() => setFiles((cur) => cur.filter((_, at) => at !== i))} aria-label={t('attach.remove', { name: f.name })}>
                   <Icon name="close" size={11} />
                 </button>

@@ -56,7 +56,14 @@ Config sirf environment se aati hai (Electron spawn par deta hai):
     JARVIS_COMPUTER_MAX_TRAJECTORY   kitne screenshots yaad rakhe (default 8)
 
 Safety jo yahan hai:
-  - pyautogui FAILSAFE: mouse screen ke top-left kone mein = foran band.
+  - Har screen (desktop_layout.py): agent saari screens ki ek tasveer dekhta hai
+    (jaise wo rakhi hain) aur us ke click usi screen par lagte hain jahan cheez hai.
+  - pyautogui FAILSAFE: pointer kisi screen ke aise kone mein phenko jahan wo
+    atak jata hai (desktop_layout.stuck_corners) = foran band. Jo kona doosri
+    screen par khulta hai (maslan main screen ka top-left jab doosri screen
+    baayen ho) wo nahi ginta: wahan pointer ruke baghair nikal jata hai.
+  - Private windows (private browsing, password manager) agent ki tasveer mein
+    kaali hoti hain, har screen par.
   - User ne khud mouse hilaya (steps ke darmiyan) = "interrupted", agent ruk jata hai.
   - ``stop`` command chalti hui cloud call ko kaat deti hai aur action ke
     andar ke sleep ko bhi — task ek-do second mein rukta hai, process zinda.
@@ -128,6 +135,9 @@ except Exception as err:
 import pyautogui  # noqa: E402
 from PIL import Image  # noqa: E402
 
+# Every screen: layout, emergency corners, the desktop picture (this process is DPI aware, above).
+import desktop_layout  # noqa: E402
+
 
 def _linux_grab():
     """Linux: the whole screen through the desktop portal (portal_screenshot.py). An X11 grab on
@@ -148,6 +158,25 @@ def _linux_grab():
 
 
 pyautogui.FAILSAFE = True
+
+
+def _set_failsafe_corners(screens: List["desktop_layout.Screen"]) -> List[tuple]:
+    """Emergency stop = every screen corner where a thrown pointer gets stuck (desktop_layout.stuck_corners).
+
+    pyautogui's own list is the main screen's four corners; with a screen on the
+    left, the main screen's top-left is not a corner the pointer can stop in.
+    """
+    corners = desktop_layout.stuck_corners(screens)
+    if corners:
+        pyautogui.FAILSAFE_POINTS[:] = corners
+    return corners
+
+
+if sys.platform == "win32":
+    try:
+        _set_failsafe_corners(desktop_layout.read_screens())
+    except Exception as err:  # noqa: BLE001 - pyautogui's own corners stay
+        logging.getLogger("jarvis-computer").warning("could not read the screens for the emergency corners: %s", err)
 
 # E-05: planner ke code ka AST allow-list (eval ki jagah). Overlay ke ulat ye
 # LAZMI hai — na mile to sidecar uthta hi nahi.
@@ -643,8 +672,19 @@ class ComputerAgent:
         # Stop par chalti hui cloud call kaati ja sake — engines banne se PEHLE.
         _install_abortable_clients()
 
+        # Windows: the whole desktop (every screen) is the agent's screen. `origin` is its
+        # top-left desktop pixel (negative when a screen sits left of / above the main one).
+        self.origin = (0, 0)
         self.screen_w, self.screen_h = pyautogui.size()
         self.scaled_w, self.scaled_h = _scaled_size(self.screen_w, self.screen_h, SCREENSHOT_MAX_DIM)
+        self._layout: tuple = ()
+        if sys.platform == "win32":
+            screens = desktop_layout.read_screens()
+            if screens:
+                left, top, width, height = desktop_layout.bounds(screens)
+                self.origin, self.screen_w, self.screen_h = (left, top), width, height
+                self.scaled_w, self.scaled_h = desktop_layout.picture_size(screens, (left, top, width, height))
+                self._layout = desktop_layout.layout_key(screens)
         self.platform = platform.system().lower()
 
         # Dono model ek hi OpenAI-compatible darwaze se — lab ka `open_router`
@@ -684,6 +724,7 @@ class ComputerAgent:
             height=self.screen_h,
         )
         self.grounding_agent.uia_state = self.uia_state
+        self._patch_origin()
         self._patch_text_coords()
         self.agent = AgentS3(
             planner,
@@ -701,11 +742,62 @@ class ComputerAgent:
         self._exec_ns: Dict[str, Any] = {"__builtins__": __builtins__, "pyautogui": pyautogui, "time": time}
         # E1: screen access goes through these two (tests swap in fakes).
         self._gui: Any = pyautogui
-        self._grab = _linux_grab if sys.platform.startswith("linux") else pyautogui.screenshot
+        if sys.platform.startswith("linux"):
+            self._grab = _linux_grab
+        elif sys.platform == "win32":
+            self._grab = self._grab_desktop
+            self._sync_desktop = self._sync_layout
+        else:
+            self._grab = pyautogui.screenshot
         log.info(
-            "Agent tayyar: screen %dx%d, planner=%s, grounding=%s",
-            self.screen_w, self.screen_h, PLANNER_MODEL, GROUNDING_MODEL,
+            "Agent tayyar: screen %dx%d at %s, planner=%s, grounding=%s",
+            self.screen_w, self.screen_h, self.origin, PLANNER_MODEL, GROUNDING_MODEL,
         )
+
+    # ── Har screen ──────────────────────────────────────────────────────────
+
+    def _grab_desktop(self) -> Any:
+        """Every screen in one picture (private windows blacked out). Its top-left is desktop pixel `self._grab_origin`."""
+        image, origin, hidden = desktop_layout.grab_desktop()
+        self._grab_origin = origin
+        if hidden:
+            log.info("%d private window(s) blacked out of the screenshot", hidden)
+        return image
+
+    def _patch_origin(self) -> None:
+        """Model's picture -> desktop pixel: Agent S scales to the desktop's size; this adds its top-left corner.
+
+        Every action with a place (click, type into, drag, scroll) goes through
+        `resize_coordinates`, so a click lands on whichever screen shows the thing.
+        """
+        aci = self.grounding_agent
+        inner = aci.resize_coordinates
+
+        def to_desktop(coordinates: List[int]) -> List[int]:
+            x, y = inner(coordinates)
+            return [x + self.origin[0], y + self.origin[1]]
+
+        aci.resize_coordinates = to_desktop
+
+    def _sync_layout(self, raw: Any) -> None:
+        """Before each plan: a screen added, removed, moved or rescaled? Then the picture, the model's
+        coordinates and the emergency corners follow the desktop as it is now."""
+        screens = desktop_layout.read_screens()
+        key = desktop_layout.layout_key(screens)
+        origin = getattr(self, "_grab_origin", self.origin)
+        if key == self._layout and origin == self.origin and raw.size == (self.screen_w, self.screen_h):
+            return
+        self._layout = key
+        self.origin = origin
+        self.screen_w, self.screen_h = raw.size
+        self.scaled_w, self.scaled_h = desktop_layout.picture_size(screens, (origin[0], origin[1], raw.width, raw.height))
+        aci = self.grounding_agent
+        aci.width, aci.height = self.screen_w, self.screen_h
+        if not GROUNDING_W:
+            aci.engine_params_for_grounding["grounding_width"] = self.scaled_w
+            aci.engine_params_for_grounding["grounding_height"] = self.scaled_h
+        _set_failsafe_corners(screens)
+        log.info("Screens changed: desktop %dx%d at %s, picture %dx%d", self.screen_w, self.screen_h, self.origin, self.scaled_w, self.scaled_h)
 
     # ── OCR wale coords ka naap durust karo ─────────────────────────────────
     #
@@ -720,22 +812,19 @@ class ComputerAgent:
     # barabar hota hai. Jahan screenshot chhota hota hai (2K, 4K) wahan text
     # ki selection ghalat jagah lag jati hai.
     #
-    # Yahan sirf wohi chhoot gaya step lagaya ja raha hai — koi naya hisaab
-    # nahi. Naap barabar ho (1080p) to haath bhi nahi lagta.
+    # Yahan sirf wohi chhoot gaya step lagaya ja raha hai, aur desktop ka kona
+    # (har screen: baayen wali screen par x manfi hota hai, _patch_origin).
     def _patch_text_coords(self) -> None:
-        if (self.scaled_w, self.scaled_h) == (self.screen_w, self.screen_h):
-            return
+        # Naap aur desktop ka kona har baar abhi wale (screen jur / hat sakti hai, _sync_layout).
         aci = self.grounding_agent
         inner = aci.generate_text_coords
-        sx = self.screen_w / self.scaled_w
-        sy = self.screen_h / self.scaled_h
 
         def to_screen(phrase: str, obs: Dict[str, Any], alignment: str = "") -> List[int]:
             x, y = inner(phrase, obs, alignment=alignment)
-            return [round(x * sx), round(y * sy)]
+            sx, sy = self.screen_w / self.scaled_w, self.screen_h / self.scaled_h
+            return [round(x * sx) + self.origin[0], round(y * sy) + self.origin[1]]
 
         aci.generate_text_coords = to_screen
-        log.info("OCR coords ka naap durust: x*%.4f, y*%.4f", sx, sy)
 
     # ── ek task ─────────────────────────────────────────────────────────────
     def run(self, t: Task) -> Dict[str, Any]:
@@ -772,7 +861,7 @@ class ComputerAgent:
             status = "interrupted"
         except pyautogui.FailSafeException:
             status = "stopped"
-            error = "failsafe: mouse top-left corner"
+            error = "failsafe: the pointer was thrown into a screen corner"
         except Exception as err:  # noqa: BLE001
             status = "error"
             # Rukawat (quota, sign-in, user ki apni key) aam si baat hai — usay
@@ -851,6 +940,9 @@ class ComputerAgent:
                     raise UserInterrupted()
 
             raw = self._grab()
+            sync = getattr(self, "_sync_desktop", None)
+            if sync is not None:
+                sync(raw)
             fp = action_safety.fingerprint(raw)
             # E1 state verify: this screenshot is the "after" picture of the
             # previous action.
@@ -1067,7 +1159,12 @@ class Runner:
         # tha). Agla task pehle is ke khatam hone ka intezaar karta hai —
         # mouse ek hai, do thread use nahi chala sakte.
         self._abandoned: Optional[Task] = None
+        # The whole desktop (every screen) on Windows, as the agent sees it.
         self._screen = pyautogui.size()
+        if sys.platform == "win32":
+            box = desktop_layout.bounds(desktop_layout.read_screens())
+            if box[2] > 0 and box[3] > 0:
+                self._screen = (box[2], box[3])
 
     # ── agent ka load (boot par, background mein) ────────────────────────────
 

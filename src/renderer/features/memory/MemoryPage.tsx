@@ -27,6 +27,7 @@ import {
 } from './logic';
 import { useMemory } from './useMemory';
 import { MemoryMap } from './MemoryMap';
+import '../../styles/polish-design-pages2.css';
 
 export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const mem = useMemory(ipc);

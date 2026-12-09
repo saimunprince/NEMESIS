@@ -47,6 +47,12 @@ const fs = require('fs');
 const path = require('path');
 const { Timeline, DayLedger, sanitizeFocus, KEEP_MS } = require('./awareness-timeline');
 const { FOCUS_WATCH_PS1 } = require('./awareness-focus-watch');
+const { getLookSign } = require('./look-sign');
+
+/** Jarvis's own lock (Face Lock): no look while it is on, whatever the page thinks. */
+function appLocked() {
+  try { return Boolean(require('../main/ipc/index').getFaceLockManager()?.isLocked?.()); } catch { return false; }
+}
 
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -548,25 +554,33 @@ class AwarenessManager {
   /**
    * Screen ki ek tasveer — sirf jab dimaagh maange.
    *
-   * Us screen ki jahan cursor hai, 1280px tak chhoti, JPEG. Teen inkaar:
+   * Us screen ki jahan cursor hai (sirf wohi — dimaagh ko wohi chahiye jahan
+   * user kaam kar raha hai), 1280px tak chhoti, JPEG. Inkaar:
    *
    *   private window  -> jis cheez ka title hum model ko nahi dete, us ki
    *                      tasveer dena us se bhi bura hota.
    *   Jarvis ki apni  -> us tasveer mein Jarvis ki apni baatein aur logs hote
    *   window             hain; test mein wo unhi par tabsra karne laga tha
    *                      ("Core Log keh raha hai…") — apne aap se baatein.
-   *   lock
+   *   lock            -> PC ka lock screen, ya Jarvis ka apna lock (Face Lock)
+   *
+   *  Nishan: tasveer se theek pehle purana "Jarvis is looking" hat-ta hai, aur
+   *  tasveer ke foran baad usi screen par dikhta hai (look-sign.js) — tasveer
+   *  mein khud nahi aata.
    */
   async captureScreen() {
     if (!this.running) return { ok: false, error: 'awareness_off' };
     if (this._focus && this._focus.private) return { ok: false, error: 'private_window' };
     if (this._focus && this._focus.own) return { ok: false, error: 'jarvis_window' };
     if (this._locked) return { ok: false, error: 'locked' };
+    if (appLocked()) return { ok: false, error: 'app_locked' };
+    const sign = getLookSign();
     if (process.platform === 'linux') {
       // Wayland: desktopCapturer opens a "share your screen" dialog on every call. The desktop
       // portal takes the picture quietly (linux-desktop.js).
       try {
         const { nativeImage } = require('electron');
+        await sign.beforeCapture();
         let image = nativeImage.createFromBuffer(await require('./linux-desktop').screenshotPng());
         if (image.isEmpty()) return { ok: false, error: 'no_screen_source' };
         const size = image.getSize();
@@ -574,6 +588,8 @@ class AwarenessManager {
         if (scale < 1) image = image.resize({ width: Math.round(size.width * scale), height: Math.round(size.height * scale), quality: 'good' });
         if (!this.running) return { ok: false, error: 'awareness_off' };
         const jpeg = image.toJPEG(62);
+        // The portal pictures the whole desktop: the sign on every screen.
+        try { sign.flash(screen.getAllDisplays().map((d) => d.id)); } catch { /* no screen list */ }
         return { ok: true, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, bytes: jpeg.length };
       } catch (err) {
         return { ok: false, error: err.message };
@@ -581,13 +597,18 @@ class AwarenessManager {
     }
     try {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      await sign.beforeCapture();
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: SCREENSHOT_MAX });
-      const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+      // Only the screen under the pointer. With several screens and no id to match, no guess:
+      // a wrong screen would be pictured under the wrong sign.
+      const source = sources.find((s) => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
       if (!source || source.thumbnail.isEmpty()) return { ok: false, error: 'no_screen_source' };
-      // Tasveer bante bante awareness band ho gayi ho to wo bahar na jaye.
+      // Tasveer bante bante awareness band ho gayi ho (ya Jarvis lock ho gaya) to wo bahar na jaye.
       if (!this.running) return { ok: false, error: 'awareness_off' };
+      if (appLocked()) return { ok: false, error: 'app_locked' };
       const jpeg = source.thumbnail.toJPEG(62);
-      return { ok: true, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, bytes: jpeg.length };
+      sign.flash([display.id]);
+      return { ok: true, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, bytes: jpeg.length, screen: display.id };
     } catch (err) {
       return { ok: false, error: err.message };
     }

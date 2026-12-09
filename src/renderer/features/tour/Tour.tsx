@@ -25,6 +25,16 @@ type Box = { top: number; left: number; width: number; height: number };
 const PAD = 8;
 const CARD_W = 340;
 
+/** The ring round a control: a little larger than it, and never past the window's edge (where it would be cut off). */
+export function spotBox(box: Box, view: { width: number; height: number }, pad = PAD): Box {
+  const edge = 2;
+  const left = Math.max(edge, box.left - pad);
+  const top = Math.max(edge, box.top - pad);
+  const right = Math.min(view.width - edge, box.left + box.width + pad);
+  const bottom = Math.min(view.height - edge, box.top + box.height + pad);
+  return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
 /** Where the card goes: under the target when there is room, else above it, kept on screen. */
 export function cardPlace(box: Box | null, view: { width: number; height: number }, cardHeight: number): { top: number; left: number } {
   if (!box) return { top: Math.max(16, (view.height - cardHeight) / 2), left: Math.max(16, (view.width - CARD_W) / 2) };
@@ -94,7 +104,7 @@ export function Tour({ steps = TOUR_STEPS, onClose }: { steps?: readonly TourSte
       ref={shell}
     >
       {box ? (
-        <div className="nx-tour-spot" style={{ top: box.top - PAD, left: box.left - PAD, width: box.width + PAD * 2, height: box.height + PAD * 2 }} aria-hidden="true" />
+        <div className="nx-tour-spot" style={spotBox(box, { width: window.innerWidth, height: window.innerHeight })} aria-hidden="true" />
       ) : (
         <div className="nx-tour-dim" aria-hidden="true" />
       )}

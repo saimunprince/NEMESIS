@@ -18,6 +18,7 @@ import { GestureSection } from './GestureSection';
 import { PhoneSection } from './PhoneSection';
 import { ProfileSection } from './ProfileSection';
 import { t } from '../../i18n';
+import '../../styles/polish-design-settings.css';
 
 export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'billing' | 'phone' | 'about';
 
@@ -83,6 +84,8 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
 
   useEffect(() => {
     content.current?.scrollTo?.({ top: 0 });
+    // The list scrolls at small windows: keep the open section's own entry in view.
+    page.current?.querySelector<HTMLElement>('.nx-settings-tab[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [current]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {

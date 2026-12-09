@@ -19,6 +19,8 @@ const fs = require('fs');
 const path = require('path');
 const { isMac, isLinux, macOpenApplication, macGetActiveWindow, macListWindows } = require('./platform-utils');
 const linuxDesktop = require('./linux-desktop');
+const screenShots = require('./screen-shots');
+const { getLookSign } = require('./look-sign');
 // Mouse / scroll arguments are type- and range-checked before robotjs sees them (docs/IPC_CHANNELS.md).
 const { desktop: checkDesktop } = require('../main/ipc/channel-checks');
 
@@ -245,6 +247,31 @@ async function openExternalSafe(uri) {
 }
 
 
+/** Jarvis's own lock (Face Lock): no screen is read while it is on. */
+function lockedNow() {
+    try { return Boolean(require('../main/ipc/index').getFaceLockManager()?.isLocked?.()); } catch { return false; }
+}
+
+/** The focused window as Awareness sees it ({ private, own, ... }), when Awareness runs. */
+function awarenessFocus() {
+    try { return require('../main/ipc/index').getAwarenessManager()?.currentFocus?.() || null; } catch { return null; }
+}
+
+/** The primary screen's id as text, or '' when it cannot be read. */
+function primaryDisplayId() {
+    try { return String(screen.getPrimaryDisplay().id); } catch { return ''; }
+}
+
+/**
+ * Which desktopCapturer source to use. A valid `displayId` (an index, as the caller counts screens)
+ * wins; otherwise the source of the primary screen; otherwise the first one.
+ */
+function pickScreenSource(sources, displayId, primaryId) {
+    const list = Array.isArray(sources) ? sources : [];
+    if (Number.isInteger(displayId) && displayId >= 0 && displayId < list.length) return list[displayId];
+    return list.find((s) => primaryId && String(s.display_id) === String(primaryId)) || list[0];
+}
+
 /**
  * Register all Desktop Control IPC handlers
  */
@@ -255,14 +282,35 @@ function registerDesktopHandlers() {
     //  DESKTOP SCREENSHOT (Compressed for AI)
     // ═══════════════════════════════════════════════
     ipcMain.handle('desktop-screenshot', async (event, args = {}) => {
+        // Every screen (screen-shots.js): one picture of all of them, or `screen: N` alone,
+        // with words that say which; the "Jarvis is looking" sign on the pictured screens.
+        const opts = args && typeof args === 'object' ? args : {};
+        if (lockedNow()) return { success: false, code: 'LOCKED', error: screenShots.LOCKED };
+        if (!isLinux) {
+            try {
+                return await screenShots.captureScreens({
+                    desktopCapturer, screen, nativeImage, lookSign: getLookSign(), isLocked: lockedNow, focus: awarenessFocus,
+                }, { screen: opts.screen, displayId: opts.displayId });
+            } catch (err) {
+                // Below: the older single-screen way, so a picture still comes back.
+                console.warn('[DesktopManager] every-screen picture failed, trying one screen:', err.message);
+            }
+        }
+        if (!isLinux) {
+            const refused = await screenShots.privacyRefusal({ desktopCapturer, focus: awarenessFocus });
+            if (refused) return refused;
+        }
         try {
             let rawBuffer = null;
+            let allScreens = false;
 
             // ── Linux: the desktop portal. X11 grabs (screenshot-desktop) show only XWayland windows
             // on a Wayland session, and desktopCapturer opens a "share your screen" dialog each time.
             if (isLinux) {
                 try {
+                    await getLookSign().beforeCapture();
                     rawBuffer = await linuxDesktop.screenshotPng();
+                    allScreens = true;
                     console.log('[DesktopManager] Screenshot captured via the desktop portal');
                 } catch (portalErr) {
                     console.warn('[DesktopManager] portal screenshot failed, trying the other methods:', portalErr.message);
@@ -282,6 +330,7 @@ function registerDesktopHandlers() {
                     }
                 }
 
+                await getLookSign().beforeCapture();
                 rawBuffer = await screenshotFn(options);
                 console.log('[DesktopManager] Screenshot captured via screenshot-desktop');
             } catch (sdErr) {
@@ -297,8 +346,10 @@ function registerDesktopHandlers() {
                     });
 
                     if (sources && sources.length > 0) {
-                        const sourceIndex = (args.displayId && args.displayId < sources.length) ? args.displayId : 0;
-                        const thumbnail = sources[sourceIndex].thumbnail;
+                        // No screen asked for: the main (primary) screen, as the first method gives.
+                        // The list's order is the system's own; its first entry can be another screen.
+                        const source = pickScreenSource(sources, args.displayId, primaryDisplayId());
+                        const thumbnail = source.thumbnail;
                         rawBuffer = thumbnail.toPNG();
                         console.log('[DesktopManager] Screenshot captured via desktopCapturer fallback');
                     } else {
@@ -334,11 +385,22 @@ function registerDesktopHandlers() {
 
             console.log(`[DesktopManager] Screenshot compressed: ${(rawBuffer.length / 1024).toFixed(0)}KB PNG → ${(compressedBuffer.length / 1024).toFixed(0)}KB JPEG`);
 
+            // The sign on the screen(s) this picture holds, right after it was taken.
+            let shown = [];
+            try {
+                const all = screen.getAllDisplays();
+                const primary = screen.getPrimaryDisplay();
+                const chosen = Number.isInteger(opts.displayId) && all[opts.displayId] ? all[opts.displayId] : primary;
+                shown = allScreens ? all : [chosen];
+                getLookSign().flash(shown.map((d) => d.id));
+            } catch { /* no screen list: the picture still goes */ }
+            const several = !allScreens && screen.getAllDisplays?.().length > 1;
             return {
                 success: true,
                 data: compressedBuffer.toString('base64'),
                 mimeType: 'image/jpeg',
-                resolution: { width: finalSize.width, height: finalSize.height }
+                resolution: { width: finalSize.width, height: finalSize.height },
+                note: allScreens ? '' : several ? 'It shows only one screen; the other screens could not be read this time.' : '',
             };
         } catch (err) {
             console.error('[DesktopManager] Screenshot failed:', err.message);
@@ -687,4 +749,4 @@ function registerDesktopHandlers() {
     console.log('[DesktopManager] ✅ All 8 desktop control handlers registered successfully');
 }
 
-module.exports = { registerDesktopHandlers, checkAppName, resolveWindowsLaunch, WIN_APP_MAP };
+module.exports = { registerDesktopHandlers, checkAppName, resolveWindowsLaunch, WIN_APP_MAP, pickScreenSource };

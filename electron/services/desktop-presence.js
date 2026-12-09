@@ -98,14 +98,60 @@ const clampToArea = (box, area) => ({
   y: Math.round(clamp(box.y, area.y, area.y + area.height - box.height)),
 });
 
-/** Saari screens ka mila-jula dabba (DIP). */
-const virtualBounds = () => {
-  const displays = screen.getAllDisplays();
-  const left = Math.min(...displays.map((d) => d.bounds.x));
-  const top = Math.min(...displays.map((d) => d.bounds.y));
-  const right = Math.max(...displays.map((d) => d.bounds.x + d.bounds.width));
-  const bottom = Math.max(...displays.map((d) => d.bounds.y + d.bounds.height));
+/** The box that holds every rect in the list. */
+const boxOf = (rects) => {
+  const left = Math.min(...rects.map((r) => r.x));
+  const top = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
+};
+
+/** Saari screens ka mila-jula dabba (DIP). */
+const virtualBounds = () => boxOf(screen.getAllDisplays().map((d) => d.bounds));
+
+/**
+ * A rect in the wallpaper window's own pixels. The helper stretches that window over the virtual
+ * screen in REAL pixels. With screens at different scale factors Electron's DIP rects are not in
+ * the same proportions as the real ones (a 2560 px screen at 150% is 1707 DIP wide, the 1920 px
+ * screen beside it at 100% is 1920), so every position sent to the wallpaper page is measured in
+ * real pixels. With one scale factor on all screens both give the same fractions.
+ */
+const realRect = (rect) => {
+  if (typeof screen.dipToScreenRect !== 'function') return rect; // macOS: one unit everywhere
+  try {
+    const r = screen.dipToScreenRect(null, rect);
+    if (r && r.width > 0 && r.height > 0) return r;
+  } catch { /* fall back to the DIP rect */ }
+  return rect;
+};
+
+/**
+ * Where each screen is inside the one wallpaper window, as fractions (0..1) of the box around all
+ * of them. `rects`: [{ x, y, width, height, primary }] in one unit. Screens left of or above the
+ * primary have negative x / y; the box's own corner is taken off, so no fraction is negative.
+ */
+const wallpaperLayout = (rects) => {
+  const list = (Array.isArray(rects) ? rects : []).filter((r) => r && r.width > 0 && r.height > 0);
+  if (list.length === 0) return { width: 0, height: 0, displays: [] };
+  const v = boxOf(list);
+  return {
+    width: v.width,
+    height: v.height,
+    displays: list.map((r) => ({
+      x: (r.x - v.x) / v.width,
+      y: (r.y - v.y) / v.height,
+      width: r.width / v.width,
+      height: r.height / v.height,
+      primary: r.primary === true,
+    })),
+  };
+};
+
+/** A point as fractions of the box around `rects` (same unit as the point). */
+const fractionIn = (rects, point) => {
+  const v = boxOf(rects);
+  return { x: (point.x - v.x) / v.width, y: (point.y - v.y) / v.height };
 };
 
 /**
@@ -968,37 +1014,34 @@ class DesktopPresence {
     this._broadcastState();
   }
 
+  /** Every screen in real pixels, the primary one marked. */
+  _realDisplays() {
+    const primaryId = screen.getPrimaryDisplay().id;
+    return screen.getAllDisplays().map((d) => ({ ...realRect(d.bounds), primary: d.id === primaryId }));
+  }
+
   _sendWallpaperLayout() {
     if (!this.wallpaper) return;
-    const v = virtualBounds();
-    const displays = screen.getAllDisplays().map((d) => ({
-      x: (d.bounds.x - v.x) / v.width,
-      y: (d.bounds.y - v.y) / v.height,
-      width: d.bounds.width / v.width,
-      height: d.bounds.height / v.height,
-      primary: d.id === screen.getPrimaryDisplay().id,
-    }));
-    this._sendTo(this.wallpaper, 'presence:wallpaper-layout', { width: v.width, height: v.height, displays });
+    this._sendTo(this.wallpaper, 'presence:wallpaper-layout', wallpaperLayout(this._realDisplays()));
   }
 
   /** Character kahan khara hai (saari screens ke dabbe mein 0..1) — wallpaper ki roshni wahin. */
   _sendWallpaperFocus() {
     if (!this.wallpaper) return;
-    const v = virtualBounds();
+    const displays = this._realDisplays();
+    if (displays.length === 0) return;
     const win = this.overlay;
     let focus;
     if (this.overlayOnScreen && win && !win.isDestroyed()) {
-      const b = win.getBounds();
+      const dip = win.getBounds();
+      const b = realRect(dip);
       const box = overlayBox(this.prefs.size);
-      focus = {
-        present: true,
-        x: (b.x + b.width / 2 - v.x) / v.width,
-        // Character notch ke andar, window ke upar wale hisse mein (soch ab neeche).
-        y: (b.y + box.stage * 0.5 - v.y) / v.height,
-      };
+      // Character notch ke andar, window ke upar wale hisse mein (soch ab neeche).
+      const stage = box.stage * 0.5 * (dip.height > 0 ? b.height / dip.height : 1);
+      focus = { present: true, ...fractionIn(displays, { x: b.x + b.width / 2, y: b.y + stage }) };
     } else {
-      const p = screen.getPrimaryDisplay().bounds;
-      focus = { present: false, x: (p.x + p.width * 0.7 - v.x) / v.width, y: (p.y + p.height * 0.42 - v.y) / v.height };
+      const p = displays.find((d) => d.primary) || displays[0];
+      focus = { present: false, ...fractionIn(displays, { x: p.x + p.width * 0.7, y: p.y + p.height * 0.42 }) };
     }
     this._sendTo(this.wallpaper, 'presence:wallpaper-focus', focus);
   }
@@ -1038,4 +1081,4 @@ class DesktopPresence {
   }
 }
 
-module.exports = { DesktopPresence, overlayBox };
+module.exports = { DesktopPresence, overlayBox, wallpaperLayout, fractionIn };

@@ -1,0 +1,275 @@
+/* Design polish for Memory, Skills, Character, Status, Thoughts, past chats and the extra windows
+   (design-pages2). Imported last in those pages' components. Component sheets land before app.css
+   in the built file, so every rule here carries one more class than the rule it corrects.
+   Colours only through the theme variables. */
+
+/* ── one left edge ──
+   The page title starts 22px from the window edge; the first column of each page started at 18,
+   20 or 26px, so title and content never lined up. */
+.nx-page .nx-mem-side {
+  padding-left: 22px;
+}
+
+.nx-page .nx-mem-detail {
+  padding-inline: 22px;
+}
+
+.nx-page .nx-skills-list {
+  padding-left: 22px;
+}
+
+.nx-page .nx-skills-editor {
+  padding-inline: 22px;
+}
+
+.nx-page .nx-photos-main {
+  padding-top: 16px;
+}
+
+/* ── header buttons ──
+   Buttons beside Close are as tall as Close (some were 28px beside its 32px). */
+.nx-page .nx-page-actions > .nx-btn-small {
+  height: 32px;
+}
+
+/* A "Delete for good?" question in the header is 32px too, so the header does not grow by 2px
+   (and push the page down) while it is open. */
+.nx-page .nx-page-actions > .nx-confirm {
+  padding-block: 1px;
+  flex-wrap: nowrap;
+}
+
+/* The Facts / Files / Photos switch was 36px tall beside the 32px Close, which also made the
+   Memory header 4px taller than every other page's. */
+.nx-page .nx-shelf {
+  padding: 2px;
+}
+
+.nx-page .nx-shelf-tab {
+  height: 26px;
+}
+
+/* ── Memory ── */
+
+/* The list keeps its width when it grows long enough to scroll (the search box and the cards
+   used to jump 8px narrower). */
+.nx-page .nx-mem-main {
+  scrollbar-gutter: stable;
+  padding-right: 10px;
+}
+
+/* Search button as tall as the search box (28px beside 36px). */
+.nx-page .nx-mem-search > .nx-btn {
+  height: 36px;
+  padding-inline: 14px;
+}
+
+/* A memory without spaces (a link, a file name) wraps instead of being cut at the card's edge. */
+.nx-page .nx-mem-text,
+.nx-page .nx-mem-fulltext,
+.nx-page .nx-mem-evidence blockquote,
+.nx-page .nx-mem-history li {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.nx-page .nx-mem-item {
+  min-width: 0;
+}
+
+/* Edit / Pin / Forget / Erase: one centre line, also while a "Forget this?" question is open
+   (the question box is taller than the buttons and the row used to stretch around it). */
+.nx-page .nx-mem-card .nx-set-actions,
+.nx-page .nx-photo-detail .nx-set-actions,
+.nx-page .nx-pface .nx-set-actions {
+  align-items: center;
+}
+
+/* The "Meaning search" card: its field and button share a height. */
+.nx-page .nx-mem-side .nx-set-inline > .nx-btn-small {
+  height: 32px;
+}
+
+/* ── Skills ── */
+
+/* The two-column tick lists keep their columns even when a label is long. */
+.nx-page .nx-skill-form .nx-set-hint {
+  overflow-wrap: anywhere;
+}
+
+/* ── Status ── */
+
+/* The tabs sat 1px under the page header; the content was 820px wide under a 936px tab line. */
+.nx-page .nx-page-body.nx-status {
+  padding-top: 14px;
+}
+
+.nx-page .nx-status-tab {
+  max-width: none;
+}
+
+.nx-page .nx-tabs {
+  flex-wrap: wrap;
+}
+
+.nx-page .nx-tab {
+  white-space: nowrap;
+}
+
+/* Logs: the title row starts where the other tabs' first heading starts, and the level list is
+   as tall as Copy. */
+.nx-page .nx-logs-bar {
+  margin-top: 12px;
+}
+
+.nx-page .nx-logs-filter .nx-input {
+  height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.nx-page .nx-logs-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── past chat ── */
+.nx-page .nx-pastchat-msg p {
+  overflow-wrap: anywhere;
+}
+
+.nx-page .nx-pastchat-rename > .nx-btn-small {
+  height: 32px;
+}
+
+/* A long chat name ends in "…" (with the whole name as a tooltip) instead of pushing its own
+   icon out and being cut mid-letter by the buttons. A block, because a flex box draws no "…". */
+.nx-page[data-page='nx-pastchat'] .nx-settings-title {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-page[data-page='nx-pastchat'] .nx-settings-title > svg {
+  margin-right: 10px;
+  vertical-align: -3px;
+}
+
+.nx-page[data-page='nx-pastchat'] .nx-settings-head {
+  gap: 14px;
+}
+
+.nx-page[data-page='nx-pastchat'] .nx-page-actions {
+  flex: none;
+}
+
+/* ── Memory, narrow windows ──
+   Under 1250px the left column shrank to 250px, less than its own "Conversations" tile needs:
+   the tile ran 9px out of the Overview card and the model field 13px out of its form. The column
+   keeps its 290px (the list still has 470px at the smallest window). */
+@media (max-width: 1250px) {
+  .nx-page .nx-page-body.nx-mem {
+    grid-template-columns: 290px minmax(0, 1fr) minmax(280px, 340px);
+  }
+}
+
+/* The four counters: two equal columns (they were sized by their words: 94px and 109px). */
+.nx-page .nx-mem-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nx-page .nx-mem-stats div {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.nx-page .nx-mem-stats dt {
+  overflow: hidden;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The model field never runs out of its card; when the button's word is long (Bangla) the
+   button goes under the field instead of squeezing it. */
+.nx-page .nx-mem-side .nx-set-inline .nx-input {
+  flex: 1 1 130px;
+  min-width: 130px;
+}
+
+/* "Forget this?" / "Erase it for good?" in the narrow detail column: the question takes the
+   row and wraps by itself; its two buttons stay side by side (Cancel used to drop under Erase). */
+.nx-page .nx-mem-detail .nx-confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  padding-block: 4px;
+}
+
+.nx-page .nx-mem-detail .nx-confirm-q {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-page .nx-mem-detail .nx-confirm > .nx-btn {
+  flex: none;
+}
+
+/* ── fields in a column keep their own height ──
+   The composer's ".nx-field { flex: 1 }" also reached the fields of these pages: in a column
+   taller than its content each field grew to share the spare room, which left 40-55px holes
+   between Name, "What they call you", Age and the prompt (and between a skill's fields in a
+   tall window). */
+.nx-page .nx-chr-detail > .nx-field,
+.nx-page .nx-chr-form-main > .nx-field,
+.nx-page .nx-skill-form > .nx-field,
+.nx-page .nx-skill-form > .nx-skill-grid,
+.nx-page .nx-mem-side .nx-field,
+.nx-page .nx-mem-edit .nx-field,
+.nx-page .nx-pface .nx-field {
+  flex: none;
+}
+
+/* ── the info panel and browser windows ──
+   A word without spaces (a link, a path) made the whole window scroll sideways at its real
+   560px width; only a table or a code block may scroll sideways, inside its own box. */
+.nx-win .nx-win-body {
+  overflow-x: hidden;
+}
+
+/* break-word, not anywhere: a table still keeps its words whole and scrolls in its own box */
+.nx-win .nx-md {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.nx-win .nx-md th {
+  white-space: nowrap;
+}
+
+/* These windows showed the grey system scrollbars with arrows; the same thin bar as the pages. */
+.nx-win ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nx-win ::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(var(--nx-accent-rgb), 0.22);
+}
+
+.nx-win ::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--nx-accent-rgb), 0.4);
+}
+
+.nx-win ::-webkit-scrollbar-track,
+.nx-win ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.nx-win ::-webkit-scrollbar-button {
+  display: none;
+}

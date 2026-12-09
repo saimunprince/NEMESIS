@@ -1,0 +1,142 @@
+/* Design polish for the home stage, the drawer and the top-bar pop-ups (design-home).
+   Overrides for rules that live in app.css. This file is imported from features/stage/Stage.tsx,
+   so it is bundled BEFORE app.css: every rule here is written to outweigh the rule it corrects
+   (one more class than the original) and does not depend on its place in the bundle. */
+
+/* The command bar is one pill: the text box inside it shows no box of its own when it has the
+   keyboard (the pill's own border lights up instead). */
+.nx-home .nx-omni .nx-composer:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Pop-ups of the top bar open over the orb's readings: fully opaque, in the theme's panel colour
+   (the readings showed through, and the fixed blue stayed blue in the other themes). */
+.nx-desk .nx-desk-pop,
+.nx-theme .nx-theme-pop {
+  background: linear-gradient(var(--nx-glass-strong), var(--nx-glass-strong)), var(--nx-bg);
+}
+
+/* One kind of scrollbar everywhere: the thin one of the pages, not the system's grey bar. */
+.nx-launch .nx-launch-box ul,
+.nx-drawer .nx-drawer-pane {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--nx-accent-rgb), 0.3) transparent;
+}
+
+/* The state word is as wide as its letters, so the tour rings the word and not the whole row. */
+.nx-home .nx-readout .nx-stage-state {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+/* The line under the state word: a long line is cut with "…" (the full line is its tooltip), and
+   the link at its end ("Details", "Open the classic interface") always stays in view. */
+.nx-home .nx-readout .nx-stage-activity {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  overflow: visible;
+}
+
+.nx-home .nx-readout .nx-stage-activity-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+
+.nx-home .nx-readout .nx-stage-activity > :is(button, [role='alert']) {
+  flex: none;
+}
+
+/* The words you said show their full text as a tooltip when they are cut. */
+.nx-home .nx-readout .nx-you:not(:empty) {
+  pointer-events: auto;
+}
+
+/* A file chip's remove button is as tall as the chip allows, so it is easy to press. */
+.nx-composer .nx-attach-chip button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: -3px;
+}
+
+/* A short window with files attached: the taller bar pushed the words up into the orb's ring.
+   The small line above the state word and the empty reply line give their room back. */
+@media (max-height: 760px) {
+  .nx-home:has(.nx-omni .nx-attach-list) .nx-readout .nx-eye,
+  .nx-home:has(.nx-omni .nx-attach-list) .nx-readout .nx-say:empty {
+    display: none;
+  }
+}
+
+/* First-run setup: the card keeps one height through its steps, so the progress line and the
+   Continue button do not jump from step to step; the head lines up with the text under it. */
+.nx-onb .nx-onb-card {
+  min-height: min(384px, calc(100vh - 48px));
+}
+
+.nx-onb .nx-onb-head {
+  padding: 14px 16px 0 26px;
+}
+
+.nx-onb .nx-onb-body {
+  flex: 1;
+}
+
+.nx-onb .nx-onb-foot {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* A borderless button at the start of a row of actions: its words (not its invisible padding)
+   line up with the text above it. */
+.nx-onb .nx-onb-foot .nx-btn-ghost:first-child {
+  margin-left: -12px;
+}
+
+.nx-tour .nx-tour-actions .nx-btn-ghost:first-child {
+  margin-left: -10px;
+}
+
+/* The tour's card takes the theme's panel colour (it was a fixed blue in every theme). */
+.nx-tour .nx-tour-card {
+  background: linear-gradient(var(--nx-glass-strong), var(--nx-glass-strong)), var(--nx-bg);
+}
+
+/* The launcher takes the theme's panel colour (it was a fixed blue in every theme). */
+.nx-launch .nx-launch-box {
+  background: var(--nx-glass-strong);
+}
+
+/* A narrow window with the drawer open leaves the orb's readings little room: the longest one
+   ("14.0 GB / 15.4 GB") began 30px from the window's edge. Smaller figures keep a clear margin. */
+@media (max-width: 1180px) {
+  .nx-home[data-drawer='true'] .nx-hud .nx-hud-val {
+    font-size: 12.5px;
+  }
+}
+
+/* Bangla. The letter spacing is already off (app.css), so the indent that balanced it now pushes
+   the centred words to the right; and the smallest labels are too small to read in Bengali letters. */
+html:lang(bn) .nx-home .nx-stage-state,
+html:lang(bn) .nx-boot .nx-boot-title {
+  text-indent: 0;
+}
+
+html:lang(bn) .nx-home .nx-eye {
+  font-size: 12px;
+}
+
+html:lang(bn) .nx-hud .nx-hud-key {
+  font-size: 11px;
+}
+
+/* The command bar takes the theme's panel colour (it stayed dark blue in the red and green themes). */
+.nx-home .nx-omni {
+  background: var(--nx-glass-strong);
+}

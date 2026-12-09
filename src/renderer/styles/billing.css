@@ -96,6 +96,17 @@
   user-select: text;
 }
 
+/* The value wraps; its Copy button keeps its shape (beside a long reference it was squeezed
+   until "Copy" broke into two lines). */
+.nx-bill-lines dd > span {
+  min-width: 0;
+}
+
+.nx-bill-lines dd > .nx-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .nx-bill-lines dd[data-mono='true'] > span {
   font-family: var(--nx-mono);
   letter-spacing: 0.03em;

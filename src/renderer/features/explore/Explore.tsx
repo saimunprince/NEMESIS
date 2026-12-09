@@ -5,7 +5,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { CharacterPayload } from '../../types/ipc';
 import { currentCharacter } from '../../services/persona';
 import { reducedMotion } from '../../services/motion';
-import { cardPlace } from '../tour/Tour';
+import { cardPlace, spotBox } from '../tour/Tour';
 import { CHAPTERS, EXPLORE_STEPS, chapterStart, clipUrl, readingMs, voiceFor, type ExploreStep } from './script';
 import { createClipPlayer, type ClipPlayer } from './narrator';
 import '../../styles/explore.css';
@@ -171,7 +171,7 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
   return (
     <div className="nx-explore" role="dialog" aria-modal="true" aria-labelledby="nx-explore-title" aria-describedby="nx-explore-body" ref={shell}>
       {box ? (
-        <div className="nx-explore-spot" style={{ top: box.top - PAD, left: box.left - PAD, width: box.width + PAD * 2, height: box.height + PAD * 2 }} aria-hidden="true" />
+        <div className="nx-explore-spot" style={spotBox(box, { width: window.innerWidth, height: window.innerHeight }, PAD)} aria-hidden="true" />
       ) : (
         <div className="nx-explore-dim" aria-hidden="true" />
       )}

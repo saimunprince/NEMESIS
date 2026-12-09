@@ -1,0 +1,219 @@
+/* Design pass (pages 1): Visual Hub, Your world, Notes, To-dos and the page shell they share.
+   Only overrides of rules that live in app.css. Every selector starts with :root so it wins over
+   app.css whatever the order the two files are bundled in, and stays below the theme rules
+   (:root[data-theme] …) in themes.css. */
+
+/* ── Notes ──────────────────────────────────────────────────────────────── */
+
+/* A long word in a title used to push the row out of the list and add a sideways scrollbar. */
+:root .nx-notes .nx-skills-list {
+  overflow-x: hidden;
+}
+
+/* The search box kept its height only while the list was short (it is a flex item). */
+:root .nx-notes .nx-skills-list > .nx-input {
+  flex: none;
+}
+
+:root .nx-notes .nx-skill-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+:root .nx-notes .nx-skill-name svg {
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+:root .nx-notes .nx-skill-desc {
+  overflow-wrap: anywhere;
+}
+
+:root .nx-notes .nx-skill-form .nx-input:not(.nx-textarea) {
+  text-overflow: ellipsis;
+}
+
+/* The editor's own scroll corner and resize grip were drawn white. */
+:root .nx-page ::-webkit-scrollbar-corner,
+:root .nx-page ::-webkit-resizer {
+  background: transparent;
+}
+
+/* ── To-dos ─────────────────────────────────────────────────────────────── */
+
+/* The page scrolls at the window's edge; the column inside stays 768px wide and centred.
+   (Before, the 820px column itself scrolled, so its scrollbar stood in the middle of the page.) */
+:root .nx-page-body.nx-todos {
+  max-width: none;
+  margin: 0;
+  padding-inline: max(26px, calc((100% - 768px) / 2));
+  /* The column does not jump 8px sideways when a list is long enough to scroll. */
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Title, day and time start on one line: the hint under the title no longer pushes the title
+   box 23px above the other two. */
+:root .nx-todo-form {
+  align-items: start;
+}
+
+:root .nx-todo-form .nx-todo-quick {
+  grid-column: 1;
+  align-self: center;
+}
+
+/* Save + Cancel did not fit in the 120px time column and stuck out to the left of it. */
+:root .nx-todo-form .nx-todo-form-actions {
+  grid-column: 2 / -1;
+  align-self: center;
+}
+
+:root .nx-todo-form-title {
+  min-width: 0;
+}
+
+/* The tick box was squeezed to 16px in a row with a long title. */
+:root .nx-todo-check input[type='checkbox'] {
+  flex: none;
+}
+
+/* "Delete it?" fits the row: the row no longer grows by 4px when it opens. */
+:root .nx-todo-row .nx-confirm {
+  flex-wrap: nowrap;
+  padding-block: 1px;
+}
+
+:root .nx-todo-row .nx-confirm-q {
+  white-space: nowrap;
+}
+
+/* ── Your world ─────────────────────────────────────────────────────────── */
+
+/* Neither column scrolls sideways (a long word in a headline, or the place form, used to). */
+:root .nx-world-brief,
+:root .nx-world-feed {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+:root .nx-world-hl-title,
+:root .nx-world-item h4,
+:root .nx-world-item p,
+:root .nx-world-greeting,
+:root .nx-world-plain {
+  overflow-wrap: anywhere;
+}
+
+/* The source line stays on one line and is cut with an ellipsis. */
+:root .nx-world-hl-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root .nx-world-hl-text {
+  flex: 1;
+}
+
+:root .nx-world-sources li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root .nx-world-sources .nx-chip {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Weather: the three boxes of "Change place" share the card's width (they ran 74px past the
+   window's edge at 1100px). */
+:root .nx-weather-form {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+:root .nx-weather-form label {
+  min-width: 0;
+}
+
+:root .nx-weather-form .nx-input {
+  width: 100%;
+  min-width: 0;
+}
+
+:root .nx-weather-now > div {
+  min-width: 0;
+}
+
+/* ── Visual Hub ─────────────────────────────────────────────────────────── */
+
+/* The four examples sit in rows, not in one tall column that ran under the prompt box. */
+:root .nx-visual-empty {
+  max-width: 600px;
+  padding: 16px 24px;
+}
+
+:root .nx-visual-empty > p {
+  max-width: 360px;
+}
+
+:root .nx-visual-try {
+  margin-top: 10px;
+}
+
+:root .nx-visual-try .nx-chip {
+  padding: 7px 12px;
+}
+
+/* The stage is the measure for what opens inside it (the Explain list). */
+:root .nx-visual-stage {
+  container-type: size;
+}
+
+:root .nx-visual-stage:has(> .nx-visual-empty) {
+  overflow-y: auto;
+}
+
+/* Scrollbars inside the hub follow the app, not the system. */
+:root .nx-visual ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:root .nx-visual ::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(var(--nx-accent-rgb), 0.22);
+}
+
+:root .nx-visual ::-webkit-scrollbar-track,
+:root .nx-visual ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:root .nx-visual-history ul {
+  min-width: 0;
+}
+
+:root .nx-visual-history > .nx-micro {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ── date and time pickers (To-dos, and quiet hours in Settings) ────────── */
+
+/* The first and the last item of a time column are no longer under the column's fade: there is
+   room to bring 00 or 23 clear of it. (design-settings sets the same value under .nx-settings.) */
+:root .nx-time-col {
+  padding-block: 26px;
+}
+
+/* In an edit row the calendar may open over the rows below or above it. */
+:root .nx-todo-row[data-editing='true'] {
+  position: relative;
+  z-index: 2;
+}

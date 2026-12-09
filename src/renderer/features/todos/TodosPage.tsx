@@ -131,7 +131,7 @@ export function TodosPage({ ipc, fetchImpl, onClose, onChanged }: { ipc: IpcClie
                 <li key={item.id} className="nx-todo-row" data-due={item.done ? undefined : dueKind({ ...item, focus: item.focus })}>
                   <label className="nx-check nx-todo-check">
                     <input type="checkbox" checked={item.done} onChange={(e) => void toggle(item, e.target.checked)} aria-label={t(item.done ? 'todos.reopenItem' : 'todos.doneItem', { title: item.title })} />
-                    <span className="nx-todo-row-title" data-done={item.done ? 'true' : undefined}>
+                    <span className="nx-todo-row-title" data-done={item.done ? 'true' : undefined} title={item.title}>
                       {item.title}
                     </span>
                   </label>

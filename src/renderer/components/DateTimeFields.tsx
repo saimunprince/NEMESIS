@@ -44,6 +44,50 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) => weekdayFmt.format(new Date(
 /** The field + its pop-up: opens from the button, closes on Escape, on a click outside, or when focus leaves. */
 function Popup({ open, onClose, onEscape, field, children, label }: { open: boolean; onClose: () => void; onEscape?: () => void; field: ReactNode; children: ReactNode; label: string }) {
   const wrap = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // The pop-up opens under its field. Where it would leave the window (or the scrolling area it
+  // is in) it opens above the field instead, or as near as fits; it never runs off an edge.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      const el = pop.current;
+      const host = wrap.current;
+      if (!el || !host) return;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      if (!width || !height) return;
+      const field = host.getBoundingClientRect();
+      let top = 0;
+      let left = 0;
+      let bottom = window.innerHeight;
+      let right = window.innerWidth;
+      for (let p = host.parentElement; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.overflowY === 'visible' && cs.overflowX === 'visible') continue;
+        const box = p.getBoundingClientRect();
+        top = Math.max(top, box.top);
+        left = Math.max(left, box.left);
+        bottom = Math.min(bottom, box.bottom);
+        right = Math.min(right, box.right);
+      }
+      const edge = 8;
+      // Where the stylesheet puts it, before any move (its opening animation does not count).
+      const y = field.top + el.offsetTop;
+      const x = field.left + el.offsetLeft;
+      let dy = 0;
+      if (y + height > bottom - edge) {
+        const above = field.top - edge - height;
+        dy = (above >= top + edge ? above : Math.max(top + edge, bottom - edge - height)) - y;
+      }
+      let dx = 0;
+      if (x + width > right - edge) dx = right - edge - (x + width);
+      if (x + dx < left + edge) dx = left + edge - x;
+      el.style.translate = dx || dy ? `${Math.round(dx)}px ${Math.round(dy)}px` : '';
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e: MouseEvent) => {
@@ -69,7 +113,7 @@ function Popup({ open, onClose, onEscape, field, children, label }: { open: bool
     >
       {field}
       {open && (
-        <div className="nx-pick-pop" role="dialog" aria-label={label}>
+        <div className="nx-pick-pop" role="dialog" aria-label={label} ref={pop}>
           {children}
         </div>
       )}
@@ -222,7 +266,8 @@ export function TimeField({ id, value, onChange, invalid }: FieldProps) {
     const hourEl = cols[0]?.children[hourAt] as HTMLElement | undefined;
     const minuteEl = cols[1]?.children[minuteAt] as HTMLElement | undefined;
     for (const [col, el] of [[cols[0], hourEl], [cols[1], minuteEl]] as const) {
-      if (col && el) col.scrollTop = el.offsetTop - col.offsetTop - col.clientHeight / 2 + el.offsetHeight / 2;
+      // The column is the items' offset parent where it is positioned (it is, in the app's stylesheet).
+      if (col && el) col.scrollTop = el.offsetTop - (el.offsetParent === col ? 0 : col.offsetTop) - col.clientHeight / 2 + el.offsetHeight / 2;
     }
   }, [open, value]); // eslint-disable-line react-hooks/exhaustive-deps
 

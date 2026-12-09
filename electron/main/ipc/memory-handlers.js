@@ -21,6 +21,17 @@ function broadcast(channel, payload) {
   return delivered;
 }
 
+/**
+ * A file dialog that belongs to the window that asked for it. Without a parent the dialog opens on
+ * the primary screen, which with two screens is often not the one Jarvis is on, and it can end up
+ * behind the Jarvis window.
+ */
+function showOverSender(event, method, options) {
+  let parent = null;
+  try { parent = BrowserWindow.fromWebContents(event.sender); } catch { /* no window: an unparented dialog */ }
+  return parent && !parent.isDestroyed() ? dialog[method](parent, options) : dialog[method](options);
+}
+
 function registerMemoryHandlers({ getMemoryService }) {
   // Nichor ka LLM call renderer chalata hai — wajah llm-relay.js ke sar par.
   const relay = new LlmRelay({ send: (payload) => broadcast('memory:llm-request', payload) });
@@ -35,11 +46,11 @@ function registerMemoryHandlers({ getMemoryService }) {
     return svc;
   };
 
-  const call = (fn) => async (_event, payload) => {
+  const call = (fn) => async (event, payload) => {
     const svc = service();
     if (!svc) return { ok: false, enabled: false, reason: 'not_initialised' };
     try {
-      return await fn(svc, payload && typeof payload === 'object' ? payload : {});
+      return await fn(svc, payload && typeof payload === 'object' ? payload : {}, event);
     } catch (err) {
       return { ok: false, reason: 'error', error: String(err && err.message ? err.message : err).slice(0, 200) };
     }
@@ -94,9 +105,9 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:set-paused', call((s, p) => s.setPaused(p.paused === true)));
   ipcMain.handle('memory:set-digest', call((s, p) => s.setDigestEnabled(p.enabled === true)));
   ipcMain.handle('memory:backup', call((s) => s.backup()));
-  ipcMain.handle('memory:export', call(async (s) => {
+  ipcMain.handle('memory:export', call(async (s, _p, event) => {
     const stamp = new Date().toISOString().slice(0, 10);
-    const picked = await dialog.showSaveDialog({
+    const picked = await showOverSender(event, 'showSaveDialog', {
       title: 'Export memory',
       defaultPath: `jarvis-memory-${stamp}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -105,8 +116,8 @@ function registerMemoryHandlers({ getMemoryService }) {
     return s.exportTo(picked.filePath);
   }));
   // Export ki file wapas lana: merge, jo pehle se hai wo skip, kuch nahi mit-ta.
-  ipcMain.handle('memory:import', call(async (s) => {
-    const picked = await dialog.showOpenDialog({
+  ipcMain.handle('memory:import', call(async (s, _p, event) => {
+    const picked = await showOverSender(event, 'showOpenDialog', {
       title: 'Import memory',
       properties: ['openFile'],
       filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -132,4 +143,4 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:llm-reply', call((_s, p) => ({ ok: relay.resolve(p) })));
 }
 
-module.exports = { registerMemoryHandlers };
+module.exports = { registerMemoryHandlers, showOverSender };

@@ -35,6 +35,7 @@ import {
 import { CharacterEditor } from './CharacterEditor';
 import { problemText, tc } from './strings';
 import '../../styles/character.css';
+import '../../styles/polish-design-pages2.css';
 
 type Load = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready' };
 

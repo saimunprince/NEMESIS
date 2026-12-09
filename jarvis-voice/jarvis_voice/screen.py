@@ -24,9 +24,16 @@ sakta hai. Tasveer sirf aakhri kaam ke saath wapas jati hai — beech wale kaam
 ruke baghair chalte hain aur har kaam ke baad "ab screen dekho" ka alag chakkar
 nahi lagta.
 
-Rokna: user mouse hilaye to agla kaam nahi hota aur dimagh ko bataya jata hai
-ke control user ne le liya; Stop / "ruk jao" / Esc chalta kaam wahin rok dete hain.
-User bolna shuru kare to haath thehar jate hain (us ka jumla kaam badal sakta hai).
+Har screen: screenshot (bina `screen` ke) saari screens ek tasveer mein dikhata
+hai, jaise wo rakhi hain (beech ki khali jagah kaali). `screen: 2` sirf us screen
+ki saaf tasveer deta hai, aur us ke baad har jagah usi tasveer ke pixel mein hai.
+Aakhri tasveer desktop ka kaun sa hissa thi (`_View.region`), us se har pixel
+desktop ke asli pixel mein badalta hai (hands.to_desktop).
+
+Rokna: user mouse hilaye (ya pointer kisi screen ke kone mein phenke) to agla kaam
+nahi hota aur dimagh ko bataya jata hai ke control user ne le liya; Stop /
+"ruk jao" / Esc chalta kaam wahin rok dete hain. User bolna shuru kare to haath
+thehar jate hain (us ka jumla kaam badal sakta hai).
 """
 
 from __future__ import annotations
@@ -34,12 +41,13 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from claude_agent_sdk import tool
 from loguru import logger
 
-from jarvis_voice import host
+from jarvis_voice import desktop, host
 from jarvis_voice.aim import AimError, Aimer
 from jarvis_voice.config import ScreenLimits
 from jarvis_voice.hands import (
@@ -54,6 +62,7 @@ from jarvis_voice.hands import (
     UserTookMouse,
     modifier_keys,
     parse_keys,
+    to_desktop,
     to_fraction,
 )
 
@@ -71,6 +80,46 @@ CLICKS: dict[str, tuple[str, int, str]] = {
     "triple_click": ("left", 3, "Selecting"),
 }
 _LOOKS = ("screenshot", "zoom")
+
+@dataclass(frozen=True)
+class _View:
+    """Aakhri poori tasveer jo dimagh ne dekhi: us ka naap, aur desktop ka wo hissa jo us mein tha."""
+
+    width: int
+    height: int
+    region: tuple[int, int, int, int]
+    screen: int | None = None   # sirf ek screen maangi thi to us ka number
+
+
+PRIVATE_NOTE = (
+    " {n} private window{s} (private browsing or a password manager) {verb} blacked out: you cannot see or work in {it}."
+)
+
+
+def private_note(hidden: int) -> str:
+    if hidden <= 0:
+        return ""
+    many = hidden > 1
+    return PRIVATE_NOTE.format(n=hidden, s="s" if many else "", verb="are" if many else "is", it="them" if many else "it")
+
+
+def picture_text(shot: Shot, screens: list[desktop.Screen], view: _View, aim: str) -> str:
+    """Tool ka matn: tasveer mein kaun si screens hain, saaf lafzon mein."""
+    size = f"{shot.width} by {shot.height} pixels"
+    grid = f" Give positions on the 0-{GRID} grid over this picture." if aim == "grid" else ""
+    if view.screen is not None:
+        one = next((s for s in screens if s.number == view.screen), None)
+        name = desktop.describe(screens, [one]) if one else f"screen {view.screen}"
+        return (f"Only {name} right now, {size}. Positions you give now are in this picture."
+                f" Take a screenshot without a screen number to see every screen again.{grid}{private_note(shot.hidden)}")
+    shown = desktop.covered(screens, shot.region)
+    if len(shown) <= 1:
+        return (f"The screen right now. Give positions on the 0-{GRID} grid over this picture." if aim == "grid"
+                else f"The screen right now, {size}.") + private_note(shot.hidden)
+    return (f"All {len(shown)} screens right now, {size}, side by side as they stand: {desktop.describe(screens, shown)}."
+            " Black areas belong to no screen. For a sharper picture of one screen, take a screenshot with its screen number;"
+            f" positions are then in that picture.{grid}{private_note(shot.hidden)}")
+
 
 class _NotLooked(HandsError):
     """Is jawab mein dimagh ne screen dekhi hi nahi aur pixel de diya (pichhli baar ki yaad se)."""
@@ -173,7 +222,10 @@ def tool_specs(aim: str) -> list[tuple[str, str, dict[str, Any]]]:
             "See the screen as it is right now."
             + (f" Positions you give to the other screen tools are on a 0-{GRID} grid over this picture ([0, 0] top-left, [{GRID}, {GRID}] bottom-right)."
                if aim == "grid" else " Positions you give to the other screen tools are pixels in this picture." if pointing else ""),
-            _object({}, []),
+            _object({"screen": {"type": "integer", "minimum": 1, "description": (
+                "Leave out to see every screen in one picture, as they are arranged. With more than one monitor, give a screen's number "
+                "(1 is the main screen) for a sharper picture of that screen alone."
+            )}}, []),
         ),
         (
             "zoom",
@@ -249,8 +301,11 @@ class ScreenTools:
         self._max_steps = max_steps
         self._emit = emit
         self._turn: TurnView | None = None
-        # Aakhri poori tasveer ka naap jo dimagh ne dekhi: us ke pixel isi mein hain.
-        self._view: tuple[int, int] | None = None
+        self._screens: list[desktop.Screen] = []
+        # Aakhri poori tasveer jo dimagh ne dekhi: us ke pixel isi mein hain.
+        self._view: _View | None = None
+        # Dimagh ne ek hi screen maangi ho to us ka number: kaam ke baad ki tasveer bhi usi ki.
+        self._screen: int | None = None
         self._active = False          # is jawab mein screen ka kaam shuru ho chuka
         self._step = 0
         self._task = ""
@@ -305,6 +360,7 @@ class ScreenTools:
         self._active = False
         self._step = 0
         self._view = None
+        self._screen = None
         self._broken_seq = None
 
     async def close(self, *, cancel_hands: bool = True) -> None:
@@ -378,10 +434,8 @@ class ScreenTools:
             self._step += 1
             self._notify("step", step=self._step, label=label_for(name, args))
             if name == "screenshot":
-                shot = await self._look(epoch)
-                if self.aim == "grid":
-                    return self._ok(f"The screen right now. Give positions on the 0-{GRID} grid over this picture.", shot)
-                return self._ok(f"The screen right now, {shot.width} by {shot.height} pixels.", shot)
+                shot = await self._look(epoch, choose=True, args=args)
+                return self._ok(picture_text(shot, self._screens, self._view, self.aim), shot)
             if name == "zoom":
                 return self._ok("That part of the screen, enlarged. Positions for the other tools still come from the full screenshot.", await self._zoom(args, epoch))
             done = await self._act(name, args, epoch)
@@ -434,12 +488,29 @@ class ScreenTools:
         self._notify("start", task=self._task, max_steps=self._max_steps, aim="claude" if self.aim == "grid" else self.aim)
         self._check(epoch)
 
-    async def _look(self, epoch: int) -> Shot:
+    async def _look(self, epoch: int, *, choose: bool = False, args: dict[str, Any] | None = None) -> Shot:
         await self._settled()
         self._check(epoch)
-        shot = await self._hands.run(self._hands.capture, self._limits.max_dim, self._limits.jpeg_quality)
-        self._view = (shot.width, shot.height)
+        self._screens = await self._hands.run(self._hands.screens)
+        if choose:
+            self._screen = self._pick_screen((args or {}).get("screen"))
+        one = next((s for s in self._screens if s.number == self._screen), None)
+        if one is None:
+            self._screen = None   # wo screen hat gayi: phir saari
+        shot = await self._hands.run(self._hands.capture, self._limits.max_dim, self._limits.jpeg_quality, 1, one.region if one else None)
+        self._view = _View(shot.width, shot.height, shot.region, self._screen)
         return shot
+
+    def _pick_screen(self, value: Any) -> int | None:
+        if value is None or value == "" or str(value).strip().lower() == "all":
+            return None
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = -1
+        if not any(s.number == number for s in self._screens):
+            raise HandsError(f"There is no screen {value}. This PC has {desktop.describe(self._screens) or 'one screen'}.")
+        return number if len(self._screens) > 1 else None
 
     async def _zoom(self, args: dict[str, Any], epoch: int) -> Shot:
         if self._view is None:
@@ -447,16 +518,19 @@ class ScreenTools:
         region = args.get("region")
         if not isinstance(region, (list, tuple)) or len(region) != 4:
             raise HandsError("region must be [x0, y0, x1, y1].")
-        width, height = (GRID, GRID) if self.aim == "grid" else self._view
+        view = self._view
+        width, height = (GRID, GRID) if self.aim == "grid" else (view.width, view.height)
         x0, y0, x1, y1 = (float(value) for value in region)
-        box = (min(x0, x1) / width, min(y0, y1) / height, max(x0, x1) / width, max(y0, y1) / height)
+        left, top = to_desktop(min(x0, x1) / width, min(y0, y1) / height, view.region)
+        right, bottom = to_desktop(max(x0, x1) / width, max(y0, y1) / height, view.region)
         await self._settled()
         self._check(epoch)
-        return await self._hands.run(self._hands.zoom, box, self._limits.max_dim)
+        return await self._hands.run(self._hands.zoom, (left, top, right + 1, bottom + 1), self._limits.max_dim)
 
     # ── Nishana ─────────────────────────────────────────────────────────────
 
-    def _pixel(self, args: dict[str, Any], key: str) -> tuple[float, float]:
+    def _pixel(self, args: dict[str, Any], key: str) -> tuple[int, int]:
+        """Dimagh ka pixel (aakhri tasveer mein) -> desktop ka asli pixel."""
         if self._view is None:
             raise _NotLooked()
         value = args.get(key)
@@ -466,11 +540,17 @@ class ScreenTools:
         if self.aim == "grid":
             if not (0 <= x <= GRID and 0 <= y <= GRID):
                 raise HandsError(f"({int(x)}, {int(y)}) is off the grid: both numbers go from 0 to {GRID}.")
-            return (min(x / GRID, 1.0), min(y / GRID, 1.0))
-        width, height = self._view
+            return self._on_screen(to_desktop(min(x / GRID, 1.0), min(y / GRID, 1.0), self._view.region), x, y)
+        width, height = self._view.width, self._view.height
         if not (0 <= x < width and 0 <= y < height):
             raise HandsError(f"({int(x)}, {int(y)}) is outside the screenshot, which is {width} by {height} pixels.")
-        return to_fraction(x, y, width, height)
+        return self._on_screen(to_desktop(*to_fraction(x, y, width, height), self._view.region), x, y)
+
+    def _on_screen(self, point: tuple[int, int], x: float, y: float) -> tuple[int, int]:
+        """Saari screens ki tasveer mein kaali jagah kisi screen par nahi: wahan click nahi."""
+        if self._screens and desktop.screen_at(self._screens, *point) is None:
+            raise HandsError(f"({int(x)}, {int(y)}) is in a black area between screens, not on any screen. Pick a point on a screen.")
+        return point
 
     async def _find(self, description: Any, epoch: int) -> tuple[float, float]:
         """UI-TARS se: ye cheez screen par abhi kahan hai."""
@@ -482,22 +562,27 @@ class ScreenTools:
         await self._settled()
         self._check(epoch)
         # Taaza tasveer: is jawab ke pichhle kaam ne screen badal di ho to bhi nishana abhi wali screen par lage.
-        shot = await self._hands.run(self._hands.capture, self._limits.aim_max_dim, self._limits.jpeg_quality, 28)
+        # Desktop ka wohi hissa jo dimagh dekh raha hai (ek screen ya saari).
+        region = self._view.region if self._view is not None else None
+        shot = await self._hands.run(self._hands.capture, self._limits.aim_max_dim, self._limits.jpeg_quality, 28, region)
         x, y = await self._aimer.locate(words, shot)
         self._check(epoch)
-        return to_fraction(x, y, shot.width, shot.height)
+        return to_desktop(*to_fraction(x, y, shot.width, shot.height), shot.region)
 
-    async def _spot(self, args: dict[str, Any], epoch: int, *, start: bool = False) -> tuple[float, float]:
+    async def _spot(self, args: dict[str, Any], epoch: int, *, start: bool = False) -> tuple[int, int]:
         if self.aim in ("claude", "grid"):
             return self._pixel(args, "start_coordinate" if start else "coordinate")
         return await self._find(args.get("start_target" if start else "target"), epoch)
 
-    def _where(self, spot: tuple[float, float]) -> str:
+    def _where(self, spot: tuple[int, int]) -> str:
         """Jagah, us tasveer ke pixel mein jo dimagh dekhta hai — taake wo agli tasveer par jaanch sake."""
+        if self._view is None:
+            return f"({spot[0]}, {spot[1]}) on the desktop"
+        left, top, width, height = self._view.region
+        fx, fy = (spot[0] + 0.5 - left) / max(width, 1), (spot[1] + 0.5 - top) / max(height, 1)
         if self.aim == "grid":
-            return f"({int(spot[0] * GRID)}, {int(spot[1] * GRID)})"
-        width, height = self._view or (self._limits.max_dim, round(self._limits.max_dim * 9 / 16))
-        return f"({int(spot[0] * width)}, {int(spot[1] * height)})"
+            return f"({int(fx * GRID)}, {int(fy * GRID)})"
+        return f"({int(fx * self._view.width)}, {int(fy * self._view.height)})"
 
     # ── Kaam ────────────────────────────────────────────────────────────────
 
@@ -513,20 +598,20 @@ class ScreenTools:
         if name in CLICKS:
             button, count, _verb = CLICKS[name]
             spot = await self._spot(args, epoch)
-            await self._guard(epoch)
+            await self._guard(epoch, spot)
             await hands.run(hands.click, spot[0], spot[1], button, count, held)
             return f"Clicked at {self._where(spot)}." if told else "Clicked."
 
         if name == "mouse_move":
             spot = await self._spot(args, epoch)
-            await self._guard(epoch)
+            await self._guard(epoch, spot)
             await hands.run(hands.move, spot[0], spot[1])
             return f"The pointer is at {self._where(spot)}." if told else "Moved."
 
         if name == "left_click_drag":
             start = await self._spot(args, epoch, start=True)
             end = await self._spot(args, epoch)
-            await self._guard(epoch)
+            await self._guard(epoch, start, end)
             await hands.run(hands.drag, start, end, held)
             return f"Dragged from {self._where(start)} to {self._where(end)}." if told else "Dragged."
 
@@ -536,7 +621,7 @@ class ScreenTools:
                 raise HandsError("scroll_direction must be up, down, left or right.")
             has_place = bool(args.get("coordinate")) if self.aim in ("claude", "grid") else bool(str(args.get("target") or "").strip())
             spot = await self._spot(args, epoch) if has_place else None
-            await self._guard(epoch)
+            await self._guard(epoch, *([spot] if spot else []))
             await hands.run(hands.scroll, direction, int(args.get("scroll_amount") or 3), spot, held)
             return f"Scrolled {direction}."
 
@@ -556,8 +641,9 @@ class ScreenTools:
 
         raise HandsError(f"{name} is not a screen tool.")
 
-    async def _guard(self, epoch: int) -> None:
-        """Haath lagane se theek pehle: user bol to nahi raha, roka to nahi gaya, mouse user ke haath mein to nahi."""
+    async def _guard(self, epoch: int, *points: tuple[int, int]) -> None:
+        """Haath lagane se theek pehle: user bol to nahi raha, roka to nahi gaya, mouse user ke haath mein to nahi,
+        aur screens wohi hain jin ki tasveer par jagah chuni gayi (koi screen jur / hat / khisak gayi ho to nahi)."""
         while time.monotonic() < self._hold_until:
             self._check(epoch)
             await asyncio.sleep(0.05)
@@ -566,3 +652,9 @@ class ScreenTools:
             raise HandsError(MOUSE_TAKEN)
         if await self._hands.run(self._hands.user_moved):
             raise UserTookMouse()
+        if points:
+            now = await self._hands.run(self._hands.screens)
+            if [s.region for s in now] != [s.region for s in self._screens]:
+                self._screens = now
+                self._view = None
+                raise HandsError("The screens changed since the last screenshot (a screen was added, removed or moved). Take a new screenshot.")

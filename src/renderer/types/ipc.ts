@@ -165,7 +165,7 @@ export interface PttFullState extends PttState {
   supported?: { shortcut?: boolean };
 }
 
-export type ScreenshotResult = { success: true; data: string; mimeType?: string; resolution?: { width: number; height: number } } | { success: false; error?: string } | Failure;
+export type ScreenshotResult = { success: true; data: string; mimeType?: string; resolution?: { width: number; height: number }; note?: string; screens?: { number: number; primary: boolean; width: number; height: number }[] } | { success: false; error?: string; code?: 'LOCKED' | 'PRIVATE_WINDOW' | 'NO_SUCH_SCREEN' } | Failure;
 
 export interface TaskStep {
   text: string;

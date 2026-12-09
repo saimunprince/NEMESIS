@@ -807,7 +807,7 @@ export const en = {
   'memory.viewList': "List",
   'memory.viewMap': "Map",
   'memory.map.label': "Memories grouped by type",
-  'memory.map.note': "{n} memories in {types} types. A line joins a memory to its type; an arrow points from a replaced memory to the one that replaced it.",
+  'memory.map.note': "Memories: {n}. Types: {types}. A line joins a memory to its type; an arrow points from a replaced memory to the one that replaced it.",
   'memory.map.left': "{n} more are in the list only.",
   'memory.map.key': "What the marks mean",
   'memory.map.kSize': "Bigger = more sure",

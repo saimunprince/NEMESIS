@@ -62,6 +62,7 @@ class GestureControl {
     this.lastTelemetryAt = 0;
     this.hotkeyOn = false;
     this.powerHooked = false;
+    this.displaysHooked = false;
   }
 
   setWindow(win) {
@@ -137,10 +138,14 @@ class GestureControl {
       onMove: (p) => this._moveHud(p),
       onYield: () => this._sendHud({ t: 'yield' }),
     });
+    // robotjs measures the whole desktop once and keeps it: measure again now, and whenever a
+    // screen is added, removed, moved or rescaled (_hookDisplays), or the pointer lands elsewhere.
+    this._remeasure();
     this._pickDisplay();
     this._createHud();
     this._registerHotkey();
     this._hookPower();
+    this._hookDisplays();
     this.startTimer = setTimeout(() => {
       if (this.phase === 'starting') this.stop('Gesture control took too long to start. Check the camera and try again.');
     }, START_TIMEOUT_MS);
@@ -354,6 +359,37 @@ class GestureControl {
       powerMonitor.on('lock-screen', off);
       powerMonitor.on('suspend', off);
     } catch { /* */ }
+  }
+
+  /** robotjs keeps the size and corner of the whole desktop from its first move; read them again. */
+  _remeasure() {
+    try { getRobot().updateScreenMetrics?.(); } catch { /* robotjs not loaded: start() reports that */ }
+  }
+
+  /**
+   * A screen was added, removed, moved or rescaled while gesture control is on. The hand lets go
+   * (its target was a place on the old layout), the desktop is measured again, and the screen under
+   * the pointer becomes the controlled one; the next raised hand takes over from there.
+   */
+  _onDisplaysChanged() {
+    if (this.phase === 'off' || !this.motor) return;
+    this.motor.engage(false);
+    this._remeasure();
+    const info = this._pickDisplay();
+    this._moveHud(info.dip);
+    this._sendHud({ t: 'yield' });
+    this._sendHud({ t: 'cursor', x: info.cursor.x, y: info.cursor.y, aspect: info.aspect });
+  }
+
+  _hookDisplays() {
+    if (this.displaysHooked) return;
+    this.displaysHooked = true;
+    const changed = () => this._onDisplaysChanged();
+    try {
+      screen.on('display-added', changed);
+      screen.on('display-removed', changed);
+      screen.on('display-metrics-changed', changed);
+    } catch { /* no display events: the layout is still read again each time the hand is raised */ }
   }
 
   // ── IPC ────────────────────────────────────────────────────────────────────

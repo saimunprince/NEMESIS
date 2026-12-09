@@ -70,7 +70,7 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message:
           {splitAttachments(message.text).names.length > 0 && (
             <ul className="nx-attach-list nx-msg-files">
               {splitAttachments(message.text).names.map((name, i) => (
-                <li key={`${name}-${i}`} className="nx-attach-chip">
+                <li key={`${name}-${i}`} className="nx-attach-chip" title={name}>
                   <span>{name}</span>
                 </li>
               ))}

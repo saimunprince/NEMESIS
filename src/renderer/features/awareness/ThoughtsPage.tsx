@@ -7,6 +7,7 @@ import { currentCharacter } from '../../services/persona';
 import { readThoughts, THOUGHTS_EVENT, useAwarenessView, type Thought, type ThoughtKind } from '../../services/awareness';
 import { at, type AwareKey } from './strings';
 import '../../styles/awareness.css';
+import '../../styles/polish-design-pages2.css';
 
 const KIND: Record<ThoughtKind, { label: AwareKey; icon: IconName }> = {
   said: { label: 'aware.kindSaid', icon: 'chat' },

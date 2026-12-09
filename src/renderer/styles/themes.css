@@ -19,12 +19,15 @@
   --nx-work: #3aa8ff;
   --nx-work-rgb: 58, 168, 255;
   --nx-bad-ink: #2b0707;
+  /* Solid page background (pages, Visual Hub stage); each theme uses its own darkest tone. */
+  --nx-page-bg: #02090e;
 }
 
 /* ── Hacker: phosphor green on black ───────────────────────────────────── */
 
 :root[data-theme='hacker'] {
   --nx-bg-1: #040a06;
+  --nx-page-bg: #040a06;
   --nx-bg-2: #08140b;
   --nx-glass: rgba(7, 17, 10, 0.78);
   --nx-glass-strong: rgba(5, 12, 7, 0.97);
@@ -53,6 +56,7 @@
 
 :root[data-theme='cyberpunk'] {
   --nx-bg-1: #0a050d;
+  --nx-page-bg: #0a050d;
   --nx-bg-2: #150a1c;
   --nx-glass: rgba(17, 9, 22, 0.78);
   --nx-glass-strong: rgba(12, 6, 16, 0.97);
@@ -85,6 +89,7 @@
 
 :root[data-theme='danger'] {
   --nx-bg-1: #0c0505;
+  --nx-page-bg: #0c0505;
   --nx-bg-2: #170b0b;
   --nx-glass: rgba(20, 9, 9, 0.78);
   --nx-glass-strong: rgba(14, 6, 6, 0.97);

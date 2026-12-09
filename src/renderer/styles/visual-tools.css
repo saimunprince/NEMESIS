@@ -61,7 +61,8 @@
   right: 0;
   z-index: 6;
   width: min(340px, 78vw);
-  max-height: min(320px, 46vh);
+  /* Never taller than the stage it opens in (the stage clips what sticks out). */
+  max-height: min(320px, 46vh, calc(100cqh - 50px));
   overflow: auto;
   padding: 10px;
   border: 1px solid var(--nx-line);
@@ -200,7 +201,8 @@
 
 .nx-gg-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  /* Six cards: three and three in the hub, two by three in a narrow pane; never four and two. */
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -386,6 +388,14 @@
   min-width: 0;
 }
 
+/* The brief: its date line, greeting, picks and "all sources" keep one gap between them. */
+.nx-world-briefbody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
 .nx-world-ask {
   flex: none;
 }
@@ -398,7 +408,13 @@
 }
 
 .nx-world-item-head h4 {
+  min-width: 0;
   margin: 0;
+  padding-top: 3px;
+}
+
+.nx-world-item-head {
+  margin-bottom: 4px;
 }
 
 .nx-world-daily {

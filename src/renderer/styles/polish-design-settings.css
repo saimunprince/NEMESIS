@@ -1,0 +1,108 @@
+/* Design polish for Settings (design-settings), imported in features/settings/SettingsView.tsx.
+   In the built sheet the feature styles come BEFORE app.css, so every rule here that overrides
+   app.css carries one more class than the rule it replaces. Colours only through the theme variables. */
+
+/* An empty status / hint line is still a flex child, so it added one more gap under the last
+   control of a card (cards looked bottom-heavy: 31px under, 14px over). Out of the flow while it
+   is empty; it stays in the tree, so the live region still announces. */
+.nx-set-status:empty,
+.nx-set-hint:empty {
+  position: absolute;
+}
+
+/* The section list: the keyboard ring sits on the item's own edge instead of 2px outside it,
+   where it read as a second, larger box around the first item. */
+.nx-settings-tab:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: -2px;
+}
+
+.nx-settings-tab {
+  min-width: 0;
+}
+
+.nx-settings-tab-label,
+.nx-settings-tab-note {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A button beside a field is as tall as the field (was 28px beside 32px). */
+.nx-set-inline > .nx-btn-small,
+.nx-key-edit > .nx-btn-small {
+  height: 32px;
+}
+
+/* Field-set captions start on the same left edge as every other label (a legend has 2px of its own). */
+.nx-ptt > legend,
+.nx-stars > legend {
+  padding: 0;
+}
+
+/* Push-to-talk: the four shortcuts as two even rows instead of three and one left over. */
+.nx-ptt-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nx-ptt-name,
+.nx-ptt-hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* "Also listens for ..." belongs to the wake-word switch: same indent as the switch's own hint. */
+.nx-set-hint[data-wake-name] {
+  padding-left: 44px;
+}
+
+/* Gesture guide inside Settings: titles of the cards in one row sit on one line. */
+.nx-set-section .nx-gg-card {
+  align-items: flex-start;
+}
+
+.nx-set-section .nx-gg-hand {
+  margin-top: 2px;
+}
+
+/* At the smallest window (1100x700) the 14 sections were 16px taller than the list, so the list
+   scrolled for the last half item. A little tighter there and it fits. */
+@media (max-height: 720px) {
+  .nx-settings .nx-settings-nav {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .nx-settings .nx-settings-nav ul {
+    gap: 2px;
+  }
+
+  .nx-settings .nx-settings-tab {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+}
+
+/* Quiet-hours time list: the first and last item sat under the column's fade, so a picked "00"
+   looked half-dimmed. Room above and below lets every item scroll clear of the fade. */
+.nx-settings .nx-time-col {
+  padding-block: 26px;
+}
+
+/* The time pop-up was 2% see-through (the lines under it ghosted through) and stayed dark blue
+   in every theme. Solid, in the theme's own panel colour. */
+.nx-settings .nx-pick-pop {
+  background: rgb(var(--nx-panel-rgb));
+}
+
+/* Bangla has no capitals and no mono face: the 10px micro labels came out too small to read. */
+html:lang(bn) .nx-set-group-title,
+html:lang(bn) .nx-key-badge,
+html:lang(bn) .nx-key-state {
+  font-size: 12px;
+}
+
+html:lang(bn) .nx-settings-tab-note {
+  font-size: 11px;
+}

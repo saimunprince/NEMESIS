@@ -60,7 +60,7 @@ export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past
           {showCurrent && (
             <li>
               <button type="button" className="nx-rail-item" aria-current="true">
-                <span className="nx-rail-item-title">{currentTitle}</span>
+                <span className="nx-rail-item-title" title={currentTitle}>{currentTitle}</span>
                 <span className="nx-micro nx-rail-item-meta">{t('history.current')}</span>
               </button>
             </li>
@@ -70,7 +70,7 @@ export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past
             return (
               <li key={chat.id}>
                 <button type="button" className="nx-rail-item" aria-current={current ? 'true' : undefined} onClick={() => onOpen(chat.id)}>
-                  <span className="nx-rail-item-title">{chat.title || t('history.untitled')}</span>
+                  <span className="nx-rail-item-title" title={chat.title || t('history.untitled')}>{chat.title || t('history.untitled')}</span>
                   <span className="nx-micro nx-rail-item-meta">
                     {current ? t('history.current') : count(chat.messages.filter((m) => m.role === 'user' || m.role === 'assistant').length)}
                   </span>
@@ -97,7 +97,7 @@ export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past
               {shownPast.map((chat) => (
                 <li key={chat.id}>
                   <button type="button" className="nx-rail-item" onClick={() => onOpenPast?.(chat)}>
-                    <span className="nx-rail-item-title">{chat.title}</span>
+                    <span className="nx-rail-item-title" title={chat.title}>{chat.title}</span>
                     <span className="nx-micro nx-rail-item-meta">
                       {chat.at ? `${dayFmt.format(new Date(chat.at))} · ` : ''}
                       {count(chat.messages.length)}

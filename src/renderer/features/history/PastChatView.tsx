@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon';
 import { copyText } from '../../services/copyText';
 import { chatAsText, chatFileName, deletePastChat, downloadText, renamePastChat, renamedTitle, type PastChat } from './pastChats';
 import '../../styles/chat-extras.css';
+import '../../styles/polish-design-pages2.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
@@ -65,6 +66,7 @@ export function PastChatView({ ipc, chat, onClose, onDeleted }: { ipc: IpcClient
     <PageShell
       id="nx-pastchat"
       title={title}
+      titleHint={title}
       icon="chat"
       onClose={onClose}
       actions={

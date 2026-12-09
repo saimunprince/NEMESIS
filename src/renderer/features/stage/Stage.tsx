@@ -20,6 +20,7 @@ import { LaneSwitch } from '../lane/LaneSwitch';
 import { deskLine } from '../lane/DeskStatus';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
+import '../../styles/polish-design-home.css';
 
 /** The title of the problem the last turn ended with, when nothing has happened since. */
 export function lastError(state: ChatState): string | null {
@@ -171,10 +172,11 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
         <div className="nx-pbar" aria-hidden="true">
           <i />
         </div>
-        <p className="nx-you" data-you={t('chat.you')}>{you}</p>
-        <p className="nx-say">{say}</p>
+        <p className="nx-you" data-you={t('chat.you')} title={you || undefined}>{you}</p>
+        <p className="nx-say" title={say || undefined}>{say}</p>
         <p className="nx-stage-activity">
-          {laneNote || activity || ' '}
+          {/* The line may be cut short; its link never is, and the whole line is its tooltip. */}
+          <span className="nx-stage-activity-text" title={laneNote || activity || undefined}>{laneNote || activity || ' '}</span>
           {(core === 'error' || lastError(state)) && !laneNote && (
             <button type="button" className="nx-link-btn" onClick={onDetails}>
               {t('stage.details')}

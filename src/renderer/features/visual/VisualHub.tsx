@@ -9,6 +9,7 @@ import { GestureProblem, GestureSwitch } from './GestureSwitch';
 import { GestureGuide } from './GestureGuide';
 import { HandPanel } from './HandPanel';
 import { HubPage } from './HubTools';
+import '../../styles/polish-design-pages1.css';
 
 export function useVisualHub(hub: Hub) {
   return useSyncExternalStore(hub.subscribe, hub.getState, hub.getState);

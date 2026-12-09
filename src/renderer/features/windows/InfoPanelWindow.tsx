@@ -4,6 +4,7 @@ import type { InfoPanelData } from '../../types/ipc';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { Markdown } from './markdown';
+import '../../styles/polish-design-pages2.css';
 
 type Load = { kind: 'loading' } | { kind: 'missing' } | { kind: 'ready'; data: InfoPanelData };
 

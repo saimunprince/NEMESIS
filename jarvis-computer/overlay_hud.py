@@ -3,12 +3,17 @@ Jarvis - Agent takeover overlay (glow + cursor comet + HUD)
 ==============================================================
 
 Alag process, Electron (computer-overlay.js) isay chalata hai. Screen par:
-  1. Aura   — kinaron par neela glow jo aahista ghoomta aur saans leta hai
-              (khatam par sabz, fail par laal)
+  1. Aura   — HAR screen ke kinaron par neela glow jo aahista ghoomta aur saans
+              leta hai (khatam par sabz, fail par laal). Agent har screen dekhta
+              aur chala sakta hai, is liye nishan bhi har screen par.
   2. Comet  — cursor ke peeche naram roshni, agent ke click par ripple
   3. HUD    — upar beech mein card: computer icon, step, soch, waqt, source, aur
               details panel (poora task + har step ki activity: soch, action,
-              waqt) jo mouse card par le jane se khulta hai
+              waqt) jo mouse card par le jane se khulta hai. Main screen par.
+
+Screens har second dobara parhi jati hain (desktop_layout.read_screens): screen
+jure, hate, khiske, resolution / scale ya main screen badle to glow aur HUD nayi
+jagah par ban jate hain — process 15 minute garam rehta hai, purana naap nahi.
 
 HUD par koi button NAHI, aur wo mouse ko bilkul nahi chhoota (click-through):
   Agent ko ye window screenshot mein dikhti hi nahi — to agar ye click leti,
@@ -80,6 +85,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 logging.basicConfig(level=os.environ.get("JARVIS_OVERLAY_LOG", "INFO"), stream=sys.stderr,
                     format="%(asctime)s %(levelname)s overlay: %(message)s")
 log = logging.getLogger("overlay")
+
+import desktop_layout  # noqa: E402  (har screen ka naqsha; ye process DPI aware hai, upar)
 
 # Esc = stop. Na mile to HUD waisa hi chalta hai — sirf ishara purana rehta hai.
 try:
@@ -396,9 +403,11 @@ def wrap2(text: str, fnt, max_w: float) -> List[str]:
 
 # ---------------------------------------------------------------- Aura
 class Aura:
-    def __init__(self, sw: int, sh: int, S: float):
+    """Ek screen ka glow. `x, y` us screen ka upar-baayan kona (desktop ke asli pixel)."""
+
+    def __init__(self, sw: int, sh: int, S: float, x: int = 0, y: int = 0):
         self.sw, self.sh = sw, sh
-        self.win = LayeredWindow(sw, sh, 0, 0, click_through=True)
+        self.win = LayeredWindow(sw, sh, x, y, click_through=True)
         self.buf = np.zeros((sh, sw, 4), np.uint8)
         yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
         r = 18 * S
@@ -603,14 +612,16 @@ def monitor_icon(px: int, color: Tuple[int, int, int], ss: int = 4) -> Tuple[Ima
 
 
 class Hud:
-    def __init__(self, sw: int, S: float, emit):
+    def __init__(self, sw: int, S: float, emit, ox: int = 0, oy: int = 0):
+        # (ox, oy) = main screen ka upar-baayan kona: HUD usi screen ke upar beech mein.
         self.S, self.sw, self.emit = S, sw, emit
+        self.ox, self.oy = ox, oy
         self.W = int(500 * S)
         self.WW = int(self.W + 80 * S)
         self.WH = int(660 * S)          # bitmap ki zyada se zyada unchai; flush utna hi jitna content
         self.px, self.py = int(40 * S), int(16 * S)
         # click_through: HUD mouse ko bilkul nahi chhoota — dekho file ka header.
-        self.win = LayeredWindow(self.WW, self.WH, (sw - self.WW) // 2, 0, click_through=True)
+        self.win = LayeredWindow(self.WW, self.WH, ox + (sw - self.WW) // 2, oy, click_through=True)
         self.state: Dict[str, Any] = {"phase": "idle"}
         self.expanded = False
         self._away_t0 = -1.0            # cursor card se kab hata (details band karne ki mohlat)
@@ -936,7 +947,7 @@ class Hud:
         self.static = img
         self.dirty = False
         # Window aaram ki halat mein y=0 par hoti hai (enter animation ke baad).
-        wx, wy = (self.sw - self.WW) // 2, 0
+        wx, wy = self.ox + (self.sw - self.WW) // 2, self.oy
         pl = self.layout["panel_local"]
         self.emit("layout", pill=[wx + px, wy + py, W, H],
                   panel=[wx + pl[0], wy + pl[1], pl[2], pl[3]] if pl else None)
@@ -1064,7 +1075,7 @@ class Hud:
         yoff = int(-28 * S * (1 - k))
         self.win.set_array(premul(img))
         self.win.show()
-        self.win.flush(alpha=int(255 * alpha), x=(self.sw - self.WW) // 2, y=yoff, h=img.height)
+        self.win.flush(alpha=int(255 * alpha), x=self.ox + (self.sw - self.WW) // 2, y=self.oy + yoff, h=img.height)
         return img
 
 
@@ -1073,20 +1084,64 @@ class OverlayApp:
     def __init__(self) -> None:
         self.q: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
         self._out_lock = threading.Lock()
-        self.sw, self.sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-        try:
-            self.S = user32.GetDpiForSystem() / 96.0
-        except Exception:  # noqa: BLE001
-            self.S = 1.0
-        self.aura = Aura(self.sw, self.sh, self.S)
-        self.comet = Comet(self.S)
-        self.hud = Hud(self.sw, self.S, self.emit)
+        self.auras: List[Aura] = []
+        self.comet: Optional[Comet] = None
+        self.hud: Optional[Hud] = None
+        self._layout: Tuple = ()
+        self._build(desktop_layout.read_screens(), time.perf_counter())
         self.state: Dict[str, Any] = {"phase": "idle"}
         self.running = True
         # Hook ka callback sirf queue mein ek ishara daalta hai — asal kaam
         # (stdout par likhna) isi thread par, `_apply` mein.
         self.esc = EscGuard(lambda: self.q.put({"cmd": "esc_key"})) if EscGuard is not None else None
         self._esc_armed_at = 0.0
+
+    # ── screens ───────────────────────────────────────────────────────────
+    def _build(self, screens: List["desktop_layout.Screen"], now: float) -> None:
+        """Har screen ka glow, main screen par HUD. Pehle wale (agar thay) hata kar."""
+        if not screens:  # naqsha na mila: purana tareeqa, sirf main screen
+            sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+            screens = [desktop_layout.Screen(1, 0, 0, sw, sh, True, 1.0)]
+        main = next((s for s in screens if s.primary), screens[0])
+        old_hud = self.hud
+        for win in [a.win for a in self.auras] + ([self.comet.win] if self.comet else []) + ([old_hud.win] if old_hud else []):
+            win.destroy()
+        self.sw, self.sh, self.S = main.width, main.height, main.scale
+        self.auras = [Aura(s.width, s.height, s.scale, s.left, s.top) for s in screens]
+        self.comet = Comet(self.S)
+        self.hud = Hud(main.width, main.scale, self.emit, main.left, main.top)
+        self._layout = desktop_layout.layout_key(screens)
+        state = getattr(self, "state", None)
+        if old_hud is not None and state:
+            # Chalte kaam ke beech naqsha badla: wohi halat nayi jagah par.
+            self.hud.set_esc_stop(old_hud.esc_stop)
+            self.hud.expanded = old_hud.expanded
+            self.hud.set_state(state, now)
+            self._aura_state(state, now)
+        log.info("screens: %s", [(s.left, s.top, s.width, s.height, s.scale) for s in screens])
+
+    LAYOUT_CHECK_S = 1.0
+
+    def _check_layout(self, now: float) -> None:
+        try:
+            screens = desktop_layout.read_screens()
+        except Exception:  # noqa: BLE001
+            return
+        if screens and desktop_layout.layout_key(screens) != self._layout:
+            self._build(screens, now)
+
+    def _aura_state(self, s: Dict[str, Any], now: float) -> None:
+        ph = s.get("phase", "idle")
+        for aura in self.auras:
+            if ph == "done":
+                _, tone = DONE_LABEL.get(s.get("status") or "", ("", "warn"))
+                aura.set_tone(tone, now)
+                aura.fade_to(0.0, now)
+            elif ph in ("starting", "running", "stopping"):
+                aura.set_tone("live", now)
+                aura.fade_to(1.0, now)
+            else:
+                aura.fade_to(0.0, now)
 
     # Windows ek dafa bhi der se jawab dene wale hook ko chup-chaap hata deta
     # hai, aur batata nahi. Lambe task mein Esc ka yun mar jana qubool nahi, is
@@ -1132,15 +1187,7 @@ class OverlayApp:
             # Pehle hook, phir tasveer — ishara usi frame mein sach bole.
             self._guard(live, now)
             self.hud.set_state(s, now)
-            if ph == "done":
-                _, tone = DONE_LABEL.get(s.get("status") or "", ("", "warn"))
-                self.aura.set_tone(tone, now)
-                self.aura.fade_to(0.0, now)
-            elif live:
-                self.aura.set_tone("live", now)
-                self.aura.fade_to(1.0, now)
-            else:
-                self.aura.fade_to(0.0, now)
+            self._aura_state(s, now)
         elif cmd == "esc_key":
             # Asli keyboard ka Esc (esc_guard). "stopping" mein dobara nahi bhejte.
             if self.state.get("phase") in ("starting", "running"):
@@ -1149,8 +1196,9 @@ class OverlayApp:
             self.state = {"phase": "idle"}
             self._guard(False, now)
             self.hud.hide()
-            self.aura.alpha = self.aura.alpha_target = 0.0
-            self.aura.win.hide()
+            for aura in self.auras:
+                aura.alpha = aura.alpha_target = 0.0
+                aura.win.hide()
             self.comet.win.hide()
         elif cmd == "expand":
             self.hud.set_expanded(bool(msg.get("value", True)))
@@ -1165,13 +1213,14 @@ class OverlayApp:
         """Debug: HUD + aura ko ek tasveer mein (asal screenshot mein ye nahi aate)."""
         try:
             bg = Image.new("RGBA", (self.sw, self.sh), (58, 60, 68, 255))
-            a = self.aura.buf.copy()
+            main = self.auras[0]
+            a = main.buf.copy()
             aura = Image.fromarray(np.dstack([a[..., 2], a[..., 1], a[..., 0], a[..., 3]]), "RGBA")
             # premultiplied -> straight
             arr = np.asarray(aura).astype(np.float32)
             al = np.maximum(arr[..., 3:4], 1)
             arr[..., :3] = np.clip(arr[..., :3] * 255 / al, 0, 255)
-            arr[..., 3] *= self.aura.alpha
+            arr[..., 3] *= main.alpha
             aura = Image.fromarray(arr.astype(np.uint8), "RGBA")
             bg.alpha_composite(aura)
             hud = self.hud.frame(now)
@@ -1184,7 +1233,8 @@ class OverlayApp:
 
     def run(self) -> None:
         threading.Thread(target=self._reader, name="stdin", daemon=True).start()
-        self.emit("ready", screen={"width": self.sw, "height": self.sh}, scale=self.S, pid=os.getpid())
+        self.emit("ready", screen={"width": self.sw, "height": self.sh}, scale=self.S, screens=len(self.auras), pid=os.getpid())
+        checked = time.perf_counter()
         msg = wintypes.MSG()
         pt = wintypes.POINT()
         n = 0
@@ -1207,11 +1257,14 @@ class OverlayApp:
             now = time.perf_counter()
             ph = self.state.get("phase", "idle")
             live = ph in ("starting", "running", "stopping")
+            if now - checked >= self.LAYOUT_CHECK_S:
+                checked = now
+                self._check_layout(now)
             try:
                 if ph != "idle":
-                    if n % 4 == 0 or self.aura.alpha > 0:
-                        if n % 4 == 0:
-                            self.aura.frame(now)
+                    if n % 4 == 0:
+                        for aura in self.auras:
+                            aura.frame(now)
                     user32.GetCursorPos(ctypes.byref(pt))
                     self.hud.set_pointer(pt.x, pt.y, now)
                     if n % 2 == 0:
@@ -1220,7 +1273,8 @@ class OverlayApp:
                 else:
                     self.comet.frame(now, (0, 0), False, False)
                     self.hud.frame(now)
-                    self.aura.win.hide()
+                    for aura in self.auras:
+                        aura.win.hide()
             except Exception:  # noqa: BLE001
                 log.error("frame: %s", traceback.format_exc())
             n += 1
@@ -1229,7 +1283,7 @@ class OverlayApp:
             t_prev = time.perf_counter()
         if self.esc is not None:
             self.esc.disarm()
-        for w in (self.hud.win, self.comet.win, self.aura.win):
+        for w in [self.hud.win, self.comet.win] + [a.win for a in self.auras]:
             w.destroy()
 
 

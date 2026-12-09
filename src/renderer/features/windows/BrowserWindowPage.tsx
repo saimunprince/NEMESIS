@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import '../../styles/polish-design-pages2.css';
 
 /** A typed address → an https URL, or null. Bare names get https://; http is upgraded. */
 export function cleanAddress(raw: string): string | null {

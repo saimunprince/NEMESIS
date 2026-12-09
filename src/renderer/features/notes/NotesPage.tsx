@@ -78,6 +78,7 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
                   <button
                     type="button"
                     className="nx-skill-open"
+                    title={n.title || undefined}
                     onClick={() => {
                       setNotice('');
                       setOpen({ kind: 'note', id: n.id });

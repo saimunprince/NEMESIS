@@ -74,8 +74,11 @@
   text-align: left;
   border: 1px solid var(--nx-line);
   border-radius: 14px;
-  background: rgba(5, 14, 19, 0.97);
+  /* Fully opaque, in the theme's own panel colour: it opens over the orb's readings. */
+  background: linear-gradient(var(--nx-glass-strong), var(--nx-glass-strong)), var(--nx-bg);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--nx-accent) 8%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--nx-accent-rgb), 0.3) transparent;
   font-family: var(--nx-font);
   animation: nx-aware-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

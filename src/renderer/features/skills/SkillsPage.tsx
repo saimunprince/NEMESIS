@@ -9,6 +9,7 @@ import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
+import '../../styles/polish-design-pages2.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);

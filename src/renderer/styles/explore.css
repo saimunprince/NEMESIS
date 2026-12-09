@@ -30,7 +30,8 @@
   padding: 14px 18px;
   border: 1px solid var(--nx-line-strong);
   border-radius: var(--nx-radius);
-  background: rgba(4, 16, 23, 0.97);
+  /* The theme's own panel colour (it was a fixed blue, also in the red and green themes). */
+  background: linear-gradient(var(--nx-glass-strong), var(--nx-glass-strong)), var(--nx-bg);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
   color: var(--nx-text);
   transition: top 0.25s ease, left 0.25s ease;
@@ -139,6 +140,9 @@
 }
 
 .nx-explore-sound {
+  /* Tall enough to press; the line itself stays where it was. */
+  min-height: 22px;
+  margin-block: -3px;
   padding: 0;
   border: 0;
   background: none;
@@ -162,6 +166,11 @@
 
 .nx-explore-gap {
   flex: 1;
+}
+
+/* "Skip tour" has no border: its words line up with the text above it. */
+.nx-explore-actions .nx-btn-ghost:first-child {
+  margin-left: -10px;
 }
 
 /* The top-bar button. */
