@@ -11,6 +11,7 @@ import { SessionDepsContext } from '../../hooks/useJarvis';
 import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
 import { copyText } from '../../services/copyText';
 import { Markdown } from '../windows/markdown';
+import { FileCard } from '../docs/FileCard';
 import '../../styles/chat-extras.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
@@ -126,8 +127,8 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
         </li>
       );
     }
-    case 'tool':
-      return (
+    case 'tool': {
+      const row = (
         <li className="nx-tool" data-state={message.live ? 'running' : message.failed ? 'failed' : 'done'}>
           <span className="nx-tool-mark" aria-hidden="true">
             {message.live ? <span className="nx-spinner" /> : <Icon name={message.failed ? 'close' : 'check'} size={13} />}
@@ -139,6 +140,17 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
           <span className="nx-micro nx-tool-state">{message.live ? t('chat.toolRunning') : message.failed ? t('chat.toolFailed') : t('chat.toolDone')}</span>
         </li>
       );
+      if (!message.file) return row;
+      // A Word / Excel / PowerPoint file this tool made: its card right under the tool's line.
+      return (
+        <>
+          {row}
+          <li className="nx-doc-row">
+            <FileCard file={message.file} ipc={tools.ipc} />
+          </li>
+        </>
+      );
+    }
     case 'notice':
       return (
         <li className="nx-notice">

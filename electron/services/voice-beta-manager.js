@@ -73,7 +73,7 @@ const { killProcessTree } = require('./computer-runtime');
 const { pythonSpawnEnv } = require('./python-runtime');
 const webSearch = require('./web-search');
 const engineAuth = require('./engine-auth');
-const { createApprovalRequests, answerBody } = require('./approval-requests');
+const { createApprovalRequests, answerBody, parseAsk } = require('./approval-requests');
 const { createSupervisor } = require('./supervisor');
 
 const num = (name, dflt) => Number(process.env[name]) || dflt;
@@ -907,8 +907,9 @@ class VoiceBetaManager {
       voice: config.voice,
       keys: {
         gemini,
-        // 14 Oct 2026: Settings mein sirf EK Gemini key — purani save hui backup key ab nahi chalti.
-        gemini_backup: '',
+        // The user's own spare Gemini key (Settings > AI keys > Gemini (backup)): the live voice moves to it when the
+        // main key hits its limit (engine live_keys.py). Only beside a main key.
+        gemini_backup: gemini ? config.keys.geminiBackup : '',
         anthropic: uses.has('anthropic') ? config.keys.anthropic : '',
         groq: uses.has('groq') ? config.keys.groq : '',
         openrouter: uses.has('openrouter') ? this._openRouterKey(config).key : '',
@@ -1308,6 +1309,8 @@ class VoiceBetaManager {
           this._closeBrowser('engine_stopped');
           this._approvals.clear();
           this._sendApprovalClosed(null);
+          // That also closed the app's own questions (askUser) on the banner: they count as no.
+          for (const settle of [...(this._localAsks?.values() || [])]) settle(false);
         }
         if (!settled) {
           fail('engine_failed', `Engine uthte hi band ho gaya (code ${code ?? signal}). ${this._tail()}`);
@@ -2346,9 +2349,41 @@ class VoiceBetaManager {
     if (win && !win.isDestroyed()) win.webContents.send('voice-beta:approve-closed', { id });
   }
 
+  /**
+   * A question from the app itself (mail-calendar: an email to send, an event to add) on the same
+   * banner. Answered here in main: never forwarded to the engine, and no brain can answer it.
+   * Resolves true only for Approve in time; no window, a timeout, an engine stop or anything else is no.
+   */
+  askUser({ summary, detail = '', timeoutSecs = 120 } = {}) {
+    if (!this._localAsks) this._localAsks = new Map();
+    const ask = parseAsk({ id: crypto.randomBytes(16).toString('hex'), summary, detail, timeout: timeoutSecs });
+    const win = this.mainWindow;
+    if (!ask || !win || win.isDestroyed()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const settle = (approved) => {
+        if (!this._localAsks.delete(ask.id)) return;
+        clearTimeout(timer);
+        this._sendApprovalClosed(ask.id);
+        resolve(approved === true);
+      };
+      const timer = setTimeout(() => settle(false), ask.timeoutSecs * 1000 + 2000);
+      timer.unref?.();
+      this._localAsks.set(ask.id, settle);
+      console.log('[VoiceBeta] app approval asked');
+      win.webContents.send('voice-beta:approve', ask);
+      try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
+    });
+  }
+
   /** The user's answer from the banner: forwarded only for an id the engine itself asked about. */
   async answerApproval(args = {}) {
     const body = answerBody(args);
+    const local = this._localAsks?.get(body.id);
+    if (local) {
+      try { this.mainWindow?.flashFrame?.(false); } catch { /* cosmetic */ }
+      local(body.approved);
+      return { ok: true, delivered: true };
+    }
     if (!this._approvals.take(body.id)) return { ok: false, code: 'unknown_approval' };
     this._sendApprovalClosed(body.id);
     try { this.mainWindow?.flashFrame?.(false); } catch { /* cosmetic */ }
@@ -2505,6 +2540,12 @@ class VoiceBetaManager {
 
   /** Provider se models ki list — yehi chabi ki jaanch bhi hai. `key` na ho to mehfooz wali. */
   async checkProvider({ provider, key, url } = {}) {
+    // The spare Gemini key is checked as a Gemini key (typed: that key; saved: the saved spare).
+    if (provider === 'geminiBackup') {
+      const spare = cleanKey(key) || this._read().keys.geminiBackup;
+      if (!spare) return { ok: false, code: 'gemini_key_missing' };
+      return this.checkProvider({ provider: 'gemini', key: spare });
+    }
     if (!PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
     const config = this._read();
     if (provider === 'ollama') {

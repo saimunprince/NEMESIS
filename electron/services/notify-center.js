@@ -9,8 +9,14 @@
  *     - phone: an alert also goes to the phone when the user turned phone alerts on and the
  *       caller asked for it (`phone: true`) or it is urgent
  *
+ *     - timed quiet ("be quiet", "chup thako"; ported from the owner's Zoya repo, backend/zoya_quiet.py):
+ *       hush({ hours }) makes Jarvis quiet for a while (6 h by default, 24 h at most). It works like
+ *       quiet hours (normal alerts held, urgent ones pass), survives a restart, and ends on its own;
+ *       a restart after its end does not bring it back. explain() says why Jarvis is silent and until when.
+ *
  * Settings live in <userData>/notify.json:
- *   { quietHours: { enabled, start: "22:00", end: "07:00" }, phoneAlerts: false, hardwareAlerts: true }
+ *   { quietHours: { enabled, start: "22:00", end: "07:00" }, phoneAlerts: false, hardwareAlerts: true,
+ *     hush: { until, reason, at } | null }
  * Writes are atomic (tmp + rename). A corrupt file is kept as notify.json.bad and defaults are used.
  */
 const fs = require('fs');
@@ -24,6 +30,12 @@ const MAX_TITLE = 120;
 const MAX_BODY = 500;
 const MAX_KEY = 120;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+// "Be quiet" lasts this long when the user does not say. Long enough for a meeting or a nap, short
+// enough that forgetting about it costs one evening, not two days.
+const DEFAULT_HUSH_HOURS = 6;
+// Nobody means "be quiet for a week" when they say be quiet.
+const MAX_HUSH_HOURS = 24;
+const MAX_REASON = 120;
 
 const DEFAULTS = Object.freeze({
   quietHours: Object.freeze({ enabled: false, start: '22:00', end: '07:00' }),
@@ -88,10 +100,27 @@ function merge(base, partial) {
   };
 }
 
+/** A stored hush that is still running, or null. A lapsed or broken one is dropped (never resurrected). */
+function liveHush(raw, nowMs) {
+  if (!isPlainObject(raw)) return null;
+  const until = Number(raw.until);
+  if (!Number.isFinite(until) || until <= nowMs) return null;
+  // A clock that jumped back must not stretch a hush past its ceiling.
+  const capped = Math.min(until, nowMs + MAX_HUSH_HOURS * 3600 * 1000);
+  return { until: capped, reason: clip(typeof raw.reason === 'string' ? raw.reason : '', MAX_REASON), at: Number(raw.at) || nowMs };
+}
+
+/** "21:30" (local time). */
+function hhmm(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 /** Lenient read of a stored file: keep valid fields, fall back to defaults for the rest. */
 function fromStored(raw) {
   const s = defaults();
   if (!isPlainObject(raw)) return s;
+  if (isPlainObject(raw.hush)) s.hush = raw.hush;
   if (typeof raw.phoneAlerts === 'boolean') s.phoneAlerts = raw.phoneAlerts;
   if (typeof raw.hardwareAlerts === 'boolean') s.hardwareAlerts = raw.hardwareAlerts;
   if (isPlainObject(raw.quietHours)) {
@@ -136,7 +165,13 @@ function createNotifyCenter({
   const lastFired = new Map(); // key → ms
   let held = [];
   let settings = load();
+  // The timed quiet is kept next to the settings but is not one of them (getSettings stays as it was).
+  let hush = liveHush(settings.hush, now());
+  const staleHush = Boolean(settings.hush) && !hush;
+  delete settings.hush;
   let flushTimer = null;
+  // A hush that ended while Jarvis was closed is dropped from the file, so it can never come back.
+  if (staleHush) save();
 
   function warn(msg) {
     try { (log.warn || log.log || (() => {})).call(log, `[Notify] ${msg}`); } catch { /* ignore */ }
@@ -158,7 +193,7 @@ function createNotifyCenter({
     try {
       fs.mkdirSync(userDataDir, { recursive: true });
       const tmp = `${file}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf8');
+      fs.writeFileSync(tmp, JSON.stringify(hush ? { ...settings, hush } : settings, null, 2), 'utf8');
       fs.renameSync(tmp, file);
       return true;
     } catch (err) {
@@ -180,10 +215,74 @@ function createNotifyCenter({
     return { ok: saved, ...(saved ? {} : { error: 'save_failed' }), settings: getSettings() };
   }
 
-  function isQuiet(date) {
+  function inQuietHours(date) {
     const d = date instanceof Date ? date : new Date(now());
     const q = settings.quietHours;
     return Boolean(q.enabled) && inWindow(d, q.start, q.end);
+  }
+
+  /** The running hush, or null. One that has run out is forgotten here (and on disk). */
+  function currentHush() {
+    if (!hush) return null;
+    if (hush.until > now()) return hush;
+    hush = null;
+    save();
+    return null;
+  }
+
+  function isQuiet(date) {
+    return Boolean(currentHush()) || inQuietHours(date);
+  }
+
+  /**
+   * Go quiet for a while ("be quiet", "chup thako"). Hours are clamped to (0, 24]; 6 when not given.
+   * @returns {{ ok: boolean, until: number, hours: number, reason: string, error?: string }}
+   */
+  function hushFor({ hours, reason = '' } = {}) {
+    let h = hours == null || hours === '' ? DEFAULT_HUSH_HOURS : Number(hours);
+    if (!Number.isFinite(h) || h <= 0) h = DEFAULT_HUSH_HOURS;
+    h = Math.min(h, MAX_HUSH_HOURS);
+    const t = now();
+    hush = { until: t + Math.round(h * 3600 * 1000), reason: clip(typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : '', MAX_REASON), at: t };
+    const saved = save();
+    return { ok: saved, until: hush.until, hours: h, reason: hush.reason, ...(saved ? {} : { error: 'save_failed' }) };
+  }
+
+  /** Speak again now. What was held meanwhile is delivered (unless quiet hours are on). */
+  function unhush() {
+    const was = Boolean(currentHush());
+    hush = null;
+    const saved = save();
+    if (!isQuiet()) flushHeld();
+    return { ok: saved, ended: was };
+  }
+
+  /**
+   * Why Jarvis is (or is not) quiet right now, for the indicator and for "why are you silent?".
+   * @returns {{ quiet: boolean, hush: { until: number, reason: string, leftMs: number } | null,
+   *   quietHours: { on: boolean, start: string, end: string, now: boolean }, text: string }}
+   */
+  function quietState() {
+    const t = now();
+    const h = currentHush();
+    const q = settings.quietHours;
+    const nowInHours = inQuietHours(new Date(t));
+    let text;
+    if (h) {
+      const left = Math.max(0, h.until - t);
+      const hours = left >= 3600 * 1000 ? `about ${Math.round(left / 360000) / 10} h` : `about ${Math.max(1, Math.round(left / 60000))} min`;
+      text = `You asked me to stay quiet${h.reason ? ` (${h.reason})` : ''}, so I am not speaking up on my own until ${hhmm(h.until)} (${hours} left). Then I am back by myself. Urgent reminders still come through.`;
+    } else if (nowInHours) {
+      text = `It is inside your quiet hours (${q.start} to ${q.end}), so normal alerts and my own suggestions wait until ${q.end}. Urgent reminders still come through.`;
+    } else {
+      text = q.enabled ? `I am not keeping quiet right now. Your quiet hours are ${q.start} to ${q.end}.` : 'I am not keeping quiet right now.';
+    }
+    return {
+      quiet: Boolean(h) || nowInHours,
+      hush: h ? { until: h.until, reason: h.reason, leftMs: Math.max(0, h.until - t) } : null,
+      quietHours: { on: Boolean(q.enabled), start: q.start, end: q.end, now: nowInHours },
+      text,
+    };
   }
 
   /** True when the alert went out somewhere: shown on the desktop, or handed to the phone. */
@@ -273,7 +372,7 @@ function createNotifyCenter({
     if (flushTimer) { try { timers.clearInterval(flushTimer); } catch { /* ignore */ } flushTimer = null; }
   }
 
-  return { notify, getSettings, setSettings, isQuiet, flushHeld, heldCount: () => held.length, firedCount: () => lastFired.size, recent: () => recentItems.slice(), start, stop };
+  return { notify, getSettings, setSettings, isQuiet, inQuietHours, hush: hushFor, unhush, quietState, flushHeld, heldCount: () => held.length, firedCount: () => lastFired.size, recent: () => recentItems.slice(), start, stop };
 }
 
-module.exports = { createNotifyCenter, validatePartial, inWindow, DEFAULTS, MAX_HELD, DEFAULT_COOLDOWN_MS };
+module.exports = { createNotifyCenter, validatePartial, inWindow, DEFAULTS, MAX_HELD, DEFAULT_COOLDOWN_MS, DEFAULT_HUSH_HOURS, MAX_HUSH_HOURS };

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -229,6 +230,28 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "bad_settings_file", text)
         # A bad file does not replace the previous good config.
         self.assertFalse(config.has_app_config())
+
+    def test_settings_file_without_guards_loads(self):
+        # Old settings.toml files (and the user's own copy) have no [guards]: every guard stays on.
+        self.settings_file.write_text('[voice]\nscript = "roman"\n[ears]\nlanguages = ["bn-IN"]\n', encoding="utf-8")
+        settings = config.set_app_config(payload())
+        self.assertEqual(settings.voice.script, "roman")
+        self.assertTrue(settings.guards.unheard)
+        self.assertEqual(settings.guards.unheard_window_secs, 8.0)
+        self.assertTrue(settings.guards.promise_nudge)
+        self.assertTrue(settings.guards.garbled_filter)
+        self.assertIn("bn-IN", settings.guards.languages)
+        # A [guards] section, when written, still loads.
+        self.settings_file.write_text("[guards]\npromise_nudge = false\n", encoding="utf-8")
+        settings = config.set_app_config(payload())
+        self.assertFalse(settings.guards.promise_nudge)
+        self.assertTrue(settings.guards.unheard)
+
+    def test_shipped_settings_file_has_no_live_guards_section(self):
+        # An engine already running with an older config.py rejects an unknown section,
+        # so the shipped file keeps [guards] only as comments.
+        shipped = tomllib.loads((Path(config.__file__).resolve().parent.parent / "settings.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("guards", shipped)
 
     def test_bad_payload_keeps_previous_config(self):
         config.set_app_config(payload(language="en"))

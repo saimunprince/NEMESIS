@@ -69,7 +69,7 @@ from pipecat.turns.user_start import ExternalUserTurnStartStrategy, Transcriptio
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from jarvis_voice import capabilities, errors, hostos, schedules
+from jarvis_voice import capabilities, errors, hostos, live_keys, schedules
 from jarvis_voice.bridge import AppChannel, ToolBridge
 from jarvis_voice.cloud import CloudSpeech, allow_plain_gateway, listen_http_options
 from jarvis_voice.config import (
@@ -155,7 +155,10 @@ def build_stt(settings: Settings) -> SeamlessGeminiSTTService:
         preroll_secs=float(ears.gate_preroll_secs),
     )
     if not settings.is_cloud:
-        return SeamlessGeminiSTTService(api_key=settings.keys.gemini, settings=stt_settings, cloud=False, gate=gate)
+        # User ki spare Gemini key ho to key ki hadd par kaan us par (live_keys.py).
+        return SeamlessGeminiSTTService(
+            api_key=settings.keys.gemini, settings=stt_settings, cloud=False, gate=gate, keys=live_keys.pool_for(settings)
+        )
 
     # Jarvis Cloud: wohi service, sirf pata gateway ka aur "key" Jarvis ka token.
     # Model ka naam gateway khud lagata hai — yahan wala sirf ishara hai.
@@ -331,6 +334,8 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         lean=plan,
         lean_rungs=lean_rungs,
         language=getattr(settings, "language", "auto"),
+        # settings.toml [guards]: no action on a line with no clear speech; unkept "let me check".
+        guards=settings.guards,
     )
     # Background tasks route between the same brains (brain_ladder.route("background_task")).
     from jarvis_voice.tasks.runner import get_runner
@@ -506,7 +511,7 @@ def build_speaker(
     voice = settings.voice
 
     def standard() -> LiveSpeech:
-        return LiveSpeech(api_key=settings.keys.gemini, model=voice.live_model, voice=settings.voice_name)
+        return LiveSpeech(api_key=settings.keys.gemini, model=voice.live_model, voice=settings.voice_name, keys=live_keys.pool_for(settings))
 
     if settings.is_cloud:
         return CloudSpeech(url=settings.cloud.url, token=settings.cloud.token, voice=settings.voice_name)
@@ -535,6 +540,7 @@ def build_tts(settings: Settings, notify: Callable[[dict[str, Any]], Awaitable[A
         # raasta), aur apni key par hadd khulne ka intezar 6 s tak hai — in par
         # jhooti ghalti na aaye, awaaz bas zara der se aaye.
         stop_frame_timeout_s=FIRST_AUDIO_PATIENCE_SECS,
+        garbled_filter=settings.guards.garbled_filter,
         settings=GeminiTTSService.Settings(model=settings.voice_model, voice=settings.voice_name),
     )
 
@@ -569,6 +575,7 @@ def build_offline_tts(settings: Settings) -> Any:
         chunk_next_min_chars=voice.chunk_next_min_chars,
         chunk_max_hold_secs=voice.chunk_max_hold_secs,
         stop_frame_timeout_s=FIRST_AUDIO_PATIENCE_SECS,
+        garbled_filter=settings.guards.garbled_filter,
     )
 
 

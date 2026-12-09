@@ -44,6 +44,7 @@ DOWNLOADED_FILE = "a downloaded file"
 MESSAGES = "messages from other people"
 RESEARCH = "research sources"
 TASK_RESULTS = "a background task's results"
+CALENDAR = "calendar events from other people"
 
 # Claude Code's own tools.
 _BUILTIN = {"WebFetch": WEB_PAGE, "WebSearch": WEB_SEARCH}
@@ -54,6 +55,10 @@ _APP = {
     "take_screenshot": SCREEN,
     "look_at_camera": CAMERA,
     "agent_task_status": TASK_RESULTS,
+    # The app's mail and calendar tools (electron/services/mail-calendar): other people's words.
+    "search_mail": MESSAGES,
+    "read_mail": MESSAGES,
+    "read_calendar": CALENDAR,
 }
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {

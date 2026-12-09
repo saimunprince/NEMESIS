@@ -179,7 +179,7 @@ const DIGEST = {
   /** Ek LLM call mein zyada se zyada kitna text. Us se lambi baat tukron mein. */
   maxCharsPerCall: 14000,
   maxAttempts: 3,
-  promptVersion: 'd2',
+  promptVersion: 'd3',
   /** Andaze wali yaad kitne alag sessions ke saboot par pakki hoti hai. */
   promoteAfterSessions: 2,
   /** Itne din tak doosra saboot na mile to andaza rank mein neeche (mit-ta nahi). */
@@ -204,6 +204,21 @@ const INTENTIONS = {
   sameOverlap: 0.6,
   /** Wohi jumla ya wohi din bhi ho to itna mel kaafi hai (lafz badal jate hain, din nahi). */
   sameOverlapWithCue: 0.34,
+};
+
+// ── Aane wale waqiat: khud-kaar follow-up ───────────────────────────────────
+// Ported from the owner's Zoya repo (backend/zoya_open_loops.py): user ne kisi aane wale waqiye
+// ka zikr kiya (interview, exam, appointment) to us ke ~45 minute baad ek dafa poochna ke kaisa gaya.
+const EVENTS = {
+  /** Waqiye ke itni der baad poochna — pehle kabhi nahi. */
+  askAfterMs: 45 * MIN,
+  /** Jo na poocha ja saka wo itne din baad chup-chaap khatam. */
+  dropAfterMs: 7 * DAY,
+  /** Is se purana waqiya likhne layaq nahi (aage dekhne ko kuch nahi). */
+  pastLimitMs: 2 * HOUR,
+  confidenceFloor: 0.6,
+  perSession: 5,
+  maxOpen: 30,
 };
 
 const JOBS = {
@@ -281,7 +296,7 @@ const AUTOMATED_PREFIXES = [
 
 module.exports = {
   MIN, HOUR, DAY,
-  FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, INTENTIONS, JOBS, BACKUP,
+  FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, INTENTIONS, EVENTS, JOBS, BACKUP,
   MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
   CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
 };

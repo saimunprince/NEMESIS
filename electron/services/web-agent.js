@@ -22,12 +22,22 @@
  * - One session at a time, actions run one by one, per-action timeout, max 60 actions per
  *   session, idle auto-close after 5 minutes.
  *
- * Not detected here: a click that submits a purchase or a sign-up. That is the engine's
- * approval flow's job (risk noted in the docs).
+ * - Ask before a click / typing / Enter that matters (web-safety.js, ported from ERIX): when the target
+ *   commits the user (submit, buy, pay, send, delete, sign in ...) the user is asked on the app's approval
+ *   banner (`askUser`), naming the target and the text around it, and saying so when other elements on the
+ *   page look the same. The engine's own question (browser.py, buy / pay / sign up / send) counts as the
+ *   yes (`approved`), except when the target is ambiguous. No banner available = refused. Every such
+ *   action is written to the security log ('risky_action', area 'web'). Setting: askBeforeImportant.
+ * - Page text, link targets, labels, titles and addresses go to the model with card numbers (Luhn),
+ *   tokens, keys and one-time codes masked (web-safety.js redactSnapshot). Setting: redactPageText.
  */
 const dns = require('dns');
 const net = require('net');
 const { isPublicAddress } = require('./safe-fetch');
+const webSafety = require('./web-safety');
+
+const ASK_SECS = 90;                      // the banner's own timeout; the engine waits longer (browser.py)
+const GATED = new Set(['click', 'type', 'press']);
 
 const PARTITION = 'jarvis-web-agent';      // no "persist:" prefix = in memory only
 const ISOLATED_WORLD_ID = 1977;
@@ -168,7 +178,7 @@ function validateAction(action, args) {
     case 'click': {
       const index = asIndex(a.index);
       if (index === null) return { ok: false, code: 'bad_request', message: 'index must be a number from the last read.' };
-      return { ok: true, action: name, args: { index } };
+      return { ok: true, action: name, args: { index, approved: a.approved === true } };
     }
     case 'type': {
       const index = asIndex(a.index);
@@ -176,12 +186,12 @@ function validateAction(action, args) {
       if (typeof a.text !== 'string') return { ok: false, code: 'bad_request', message: 'text is required.' };
       if (a.text.length > MAX_TYPE_CHARS) return { ok: false, code: 'bad_request', message: `text is longer than ${MAX_TYPE_CHARS} characters.` };
       if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(a.text)) return { ok: false, code: 'bad_request', message: 'text has control characters.' };
-      return { ok: true, action: name, args: { index, text: a.text } };
+      return { ok: true, action: name, args: { index, text: a.text, approved: a.approved === true } };
     }
     case 'press': {
       const key = KEYS[String(a.key ?? '').trim().toLowerCase()];
       if (!key) return { ok: false, code: 'bad_request', message: 'key must be Enter, Tab or Escape.' };
-      return { ok: true, action: name, args: { key } };
+      return { ok: true, action: name, args: { key, approved: a.approved === true } };
     }
     case 'scroll': {
       const dir = String(a.direction ?? a.dir ?? 'down').trim().toLowerCase();
@@ -310,6 +320,66 @@ function pageTarget(opts) {
   };
 }
 
+/**
+ * What a click / typing / Enter would act on, for web-safety.js: the target's label, kind and the text
+ * around it, the form it would submit, and every other indexed element's label (for the ambiguity check).
+ * `opts.focused` = the focused element (Enter). Returns { ok:true, none:true } when nothing is focused.
+ */
+function pageInspect(opts) {
+  const clean = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
+  const visible = (el) => {
+    try {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return false;
+      const st = getComputedStyle(el);
+      return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) !== 0;
+    } catch (e) { return true; } // unknown counts as visible: it can only add a question, never remove one
+  };
+  const labelOf = (el) => {
+    let t = el.getAttribute('aria-label') || '';
+    if (!t && el.id) {
+      try { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) t = l.innerText; } catch (e) { /* ignore */ }
+    }
+    if (!t && el.closest('label')) t = el.closest('label').innerText;
+    if (!t && (el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button')) t = el.innerText;
+    if (!t && el.tagName === 'INPUT' && /^(submit|button|reset|image)$/i.test(el.getAttribute('type') || '')) t = el.value || el.getAttribute('alt') || '';
+    if (!t) t = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '';
+    return clean(t, 120);
+  };
+  const kindOf = (el) => {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'a') return 'link';
+    if (tag === 'button' || el.getAttribute('role') === 'button' || /^(submit|button|reset|image)$/.test(type)) return 'button';
+    if (tag === 'select') return 'select';
+    if (tag === 'input' && /^(checkbox|radio)$/.test(type)) return type;
+    return 'field';
+  };
+  const refs = window.__jarvisRefs || [];
+  const el = opts.focused ? document.activeElement : refs[opts.index];
+  if (opts.focused && (!el || el === document.body || el === document.documentElement)) return { ok: true, none: true };
+  if (!el || !el.isConnected) return { ok: false, code: 'stale_index', message: 'That element is gone. Read the page again.' };
+  const label = labelOf(el);
+  let context = '';
+  let up = el.parentElement;
+  for (let i = 0; up && i < 6; i += 1, up = up.parentElement) {
+    const text = clean(up.innerText, 400);
+    if (text.length > label.length + 10) { context = text.slice(0, 240); break; }
+  }
+  const form = el.form || el.closest('form');
+  const out = { ok: true, index: opts.focused ? -1 : opts.index, label, kind: kindOf(el), context, name: el.getAttribute('name') || '', id: el.id || '' };
+  // The form only names the act for Enter, or for a button that has no words of its own (an icon).
+  if (form && (opts.focused || !label)) {
+    const subs = form.querySelectorAll('button:not([type]), button[type=submit], input[type=submit], input[type=image]');
+    out.formLabels = Array.from(subs).slice(0, 5).map(labelOf).filter(Boolean);
+    out.formName = clean(form.getAttribute('aria-label') || form.getAttribute('name') || form.id || '', 80);
+    out.formAction = clean(form.getAttribute('action') ? form.action : '', 300);
+  }
+  out.others = refs.slice(0, 300).map((r, i) => (i === opts.index || !r || !r.isConnected ? null
+    : { index: i, label: labelOf(r), kind: kindOf(r), visible: visible(r), enabled: !r.disabled })).filter(Boolean);
+  return out;
+}
+
 function pageClickFallback(opts) {
   const el = (window.__jarvisRefs || [])[opts.index];
   if (!el || !el.isConnected) return false;
@@ -355,11 +425,16 @@ class WebAgent {
    * @param {object} [opts.electron]  { BrowserWindow, session } (tests pass fakes)
    * @param {Function} [opts.lookup]  dns.lookup (tests)
    * @param {(kind:string, fields:object)=>void} [opts.onSecurity]  security.log
+   * @param {(q:{summary:string,detail:string,timeoutSecs:number})=>Promise<boolean>} [opts.askUser]  the approval
+   *        banner (voice-beta-manager askUser); resolves true only for Approve in time
+   * @param {() => {askBeforeImportant:boolean, redactPageText:boolean}} [opts.getSettings]  web-safety settings
    */
-  constructor({ electron, lookup, onSecurity, idleMs = IDLE_CLOSE_MS, actionTimeoutMs = ACTION_TIMEOUT_MS, openTimeoutMs = OPEN_TIMEOUT_MS, maxActions = MAX_ACTIONS } = {}) {
+  constructor({ electron, lookup, onSecurity, askUser, getSettings, idleMs = IDLE_CLOSE_MS, actionTimeoutMs = ACTION_TIMEOUT_MS, openTimeoutMs = OPEN_TIMEOUT_MS, maxActions = MAX_ACTIONS } = {}) {
     this._electron = electron || null;
     this._lookup = lookup || dns.lookup;
     this._onSecurity = typeof onSecurity === 'function' ? onSecurity : null;
+    this._askUser = typeof askUser === 'function' ? askUser : null;
+    this._getSettings = typeof getSettings === 'function' ? getSettings : null;
     this._idleMs = idleMs;
     this._actionTimeoutMs = actionTimeoutMs;
     this._openTimeoutMs = openTimeoutMs;
@@ -406,6 +481,12 @@ class WebAgent {
     this._actions += 1;
     this._touch();
     try {
+      if (GATED.has(v.action)) {
+        // Outside the action timeout: the user may take up to ASK_SECS to answer.
+        const stop = await this._gate(v.action, v.args);
+        if (stop) return stop;
+        if (!this._alive()) return refuse('no_session', 'The browser closed while waiting. Use browse_open first.');
+      }
       const timeout = v.action === 'open' ? this._openTimeoutMs : this._actionTimeoutMs;
       const wc = () => (this._alive() ? this._win.webContents : null);
       return await withTimeout(this[`_${v.action}`](v.args), timeout, () => { try { wc()?.stop(); } catch { /* ignore */ } });
@@ -430,6 +511,65 @@ class WebAgent {
 
   _security(kind, fields) {
     try { this._onSecurity?.(kind, { source: 'web-agent', ...fields }); } catch { /* never break the browser */ }
+  }
+
+  /** web-safety settings; both on when not wired or unreadable. */
+  _settings() {
+    try {
+      const s = this._getSettings?.();
+      if (s && typeof s === 'object') {
+        return { askBeforeImportant: s.askBeforeImportant !== false, redactPageText: s.redactPageText !== false };
+      }
+    } catch { /* fall through to the safe defaults */ }
+    return { ...webSafety.DEFAULTS };
+  }
+
+  /**
+   * Before a click / typing / Enter: null = go ahead, or a refusal. A target that commits the user is asked
+   * about on the approval banner; the engine's own yes (`approved`) is enough unless the target is ambiguous.
+   */
+  async _gate(action, args) {
+    if (!this._settings().askBeforeImportant) return null;
+    if (action === 'press' && args.key !== 'Enter') return null;
+    let info;
+    try {
+      info = await withTimeout(this._isolated(pageInspect, { index: action === 'press' ? -1 : args.index, focused: action === 'press' }), this._actionTimeoutMs);
+    } catch (err) {
+      return refuse('check_failed', `Could not check what that would do on the page (${String(err?.message || err).slice(0, 120)}). Read the page again.`);
+    }
+    if (!info || typeof info !== 'object') return refuse('check_failed', 'Could not check what that would do on the page. Read the page again.');
+    if (!info.ok) return refuse(info.code || 'stale_index', info.message || 'That element is gone. Read the page again.');
+    if (info.none) return null; // Enter with nothing focused submits nothing
+    const target = { ...info, key: args.key };
+    const risk = webSafety.riskOf(action, target);
+    if (risk.level !== 'dangerous') return null;
+
+    let ambiguity = null;
+    if (action !== 'press' && info.label) {
+      const self = { label: info.label, kind: info.kind, visible: true, enabled: true };
+      const others = Array.isArray(info.others) ? info.others : [];
+      const r = webSafety.resolve(info.label, [self, ...others], { want: action === 'type' ? webSafety.WANT_TYPE : webSafety.WANT_CLICK, consequence: webSafety.CONSEQUENTIAL });
+      if (r.needsUser) ambiguity = { tied: r.tied, options: r.candidates.map((c) => c.el.label || '') };
+    }
+    const host = this._alive() ? safeHost(this._win.webContents.getURL()) : '';
+    const record = (outcome) => this._security('risky_action', {
+      area: 'web', action, host, word: risk.word, target: webSafety.redactPageText(String(info.label || '').slice(0, 80)).text, ambiguous: Boolean(ambiguity), outcome,
+    });
+
+    if (args.approved === true && !ambiguity) {
+      record('approved_by_user_in_engine');
+      return null;
+    }
+    if (!this._askUser) {
+      record('refused_no_banner');
+      return refuse('needs_user', 'This would commit the user (submit, buy, pay, send, delete or sign in) and there is no way to ask them on screen right now. It was not done. Tell the user what you were about to do and let them do it themselves.');
+    }
+    const q = webSafety.approvalText({ action, target: { ...info, typed: action === 'type' ? args.text : '' }, host, risk, ambiguity });
+    let yes = false;
+    try { yes = (await this._askUser({ summary: q.summary, detail: q.detail, timeoutSecs: ASK_SECS })) === true; } catch { yes = false; }
+    record(yes ? 'approved' : 'declined');
+    if (yes) return null;
+    return refuse('declined', 'The user was asked on screen before this step (it would submit, buy, pay, send, delete or sign in) and said no or did not answer. It was not done. Do not try it again or another way; tell them briefly that you stopped before that step.');
   }
 
   /** Session rules, set once: no permissions, no downloads, every request checked. */
@@ -565,12 +705,14 @@ class WebAgent {
 
   async _summary() {
     const wc = this._win.webContents;
-    return { ok: true, url: wc.getURL(), title: String(wc.getTitle() || '').slice(0, 300) };
+    const out = { ok: true, url: wc.getURL(), title: String(wc.getTitle() || '').slice(0, 300) };
+    return this._settings().redactPageText ? webSafety.redactSnapshot(out) : out;
   }
 
   async _read() {
-    const snap = await this._isolated(pageSnapshot, { maxText: MAX_TEXT_CHARS, maxLinks: MAX_LINKS, maxControls: MAX_CONTROLS });
+    let snap = await this._isolated(pageSnapshot, { maxText: MAX_TEXT_CHARS, maxLinks: MAX_LINKS, maxControls: MAX_CONTROLS });
     if (!snap || typeof snap !== 'object') return refuse('read_failed', 'The page could not be read.');
+    if (this._settings().redactPageText) snap = webSafety.redactSnapshot(snap);
     return { ok: true, ...snap, actions: this._actions, maxActions: this._maxActions };
   }
 
@@ -696,7 +838,9 @@ module.exports = {
   pageScript,
   pageSnapshot,
   pageTarget,
+  pageInspect,
   ACTIONS,
+  ASK_SECS,
   PARTITION,
   MAX_ACTIONS,
   MAX_TEXT_CHARS,

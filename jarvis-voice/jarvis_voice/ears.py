@@ -232,9 +232,11 @@ class _Line:
 class SeamlessGeminiSTTService(GeminiSTTService):
     """Pipecat ka GeminiSTTService, magar Google ki line badalti rehti hai aur baat-cheet nahi kat-ti."""
 
-    def __init__(self, *, cloud: bool = False, gate: GateSettings | None = None, **kwargs: Any) -> None:
+    def __init__(self, *, cloud: bool = False, gate: GateSettings | None = None, keys: Any = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._cloud = cloud
+        # User ki spare Gemini key (live_keys.LiveKeyPool): key ki hadd par nayi line agli key par.
+        self._keys = None if cloud else keys
         # Khamoshi ka darwaza. `None` / band = har tukra Google ko (purana tareeqa).
         self.gate_settings = gate or GateSettings(enabled=False)
         self._gate: SpeechGate | None = None
@@ -298,6 +300,8 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             "lines": 0, "switches": 0, "recoveries": 0, "replayed_secs": 0.0, "nudges": 0, "stalls": 0,
             # Kharche ki ginti: mic se kitni awaaz aayi, Google ko kitni gayi (dobara bheji + ping samet).
             "heard_secs": 0.0, "sent_secs": 0.0, "gate_opens": 0,
+            # Key ki hadd par spare key par badalna (live_keys.py).
+            "key_switches": 0,
         }
 
     # ── Pipecat ke darwaze ───────────────────────────────────────────────────
@@ -309,7 +313,12 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         self._closing = False
         self._quiet_since = self._now()
         await self._prepare_gate()
-        line = await self._open_line()
+        try:
+            line = await self._open_line()
+        except Exception as error:  # noqa: BLE001
+            if not self._switch_key(_short(error)):
+                raise
+            line = await self._open_line()
         self._activate(line)
         await self._call_event_handler("on_connected")
         self._supervisor = asyncio.create_task(self._supervise(), name="jarvis-ears")
@@ -496,6 +505,33 @@ class SeamlessGeminiSTTService(GeminiSTTService):
     def _blob(self, audio: bytes) -> Blob:
         return Blob(data=audio, mime_type=f"audio/pcm;rate={self.sample_rate or 16000}")
 
+    def _switch_key(self, text: str) -> bool:
+        """Key ki hadd (fi-minute ya din ki): user ki apni spare key par chale jao. True = badli.
+
+        Sirf naam log hota hai ("gemini" / "gemini_backup"), key kabhi nahi. Spare na ho (ya wo
+        bhi aaram kar rahi ho) to kuch nahi badalta — pehle wala raasta (dobara koshish / ghalti).
+        """
+        pool = self._keys
+        if pool is None:
+            return False
+        try:
+            code = errors.code_for(text, "gemini", cloud=False)
+            if code not in ("gemini_rate_limit", "gemini_daily_quota"):
+                return False
+            old = pool.current()
+            picked = pool.rotate(daily=code == "gemini_daily_quota")
+            if picked is None:
+                return False
+            name, key = picked
+            self._api_key = key
+            self._create_client()
+        except Exception as error:  # noqa: BLE001 — badalna na ho sake to pehle wala raasta
+            logger.warning(f"Kaan: spare key par nahi ja sake ({type(error).__name__})")
+            return False
+        self.stats["key_switches"] += 1
+        logger.warning(f"Kaan: key '{old}' ki hadd ({code}) — ab spare key '{name}' par")
+        return True
+
     async def _open_line(self) -> _Line:
         model = self._settings.model
         context = self._client.aio.live.connect(model=model, config=self._build_live_config())
@@ -604,6 +640,9 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         self._line = None
         self._session = None
         self._close_later(line)
+        if self._switch_key(text):
+            self._start_recovery(replay_from)
+            return
         if errors.is_permanent(text, cloud=self._cloud):
             logger.warning(f"Kaan: line #{line.number} band — dobara jurna bekaar ({text})")
             await self._give_up(text, error)
@@ -637,9 +676,11 @@ class SeamlessGeminiSTTService(GeminiSTTService):
     async def _recover(self) -> None:
         last_error = "line nahi jur saki"
         last_exception: BaseException | None = None
+        switched = False
         for delay in self.recover_delays_secs:
-            if delay:
+            if delay and not switched:
                 await asyncio.sleep(delay)
+            switched = False
             if self._closing:
                 return
             line = self._standby if self._standby is not None and not self._standby.dead else None
@@ -651,6 +692,9 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                     raise
                 except Exception as error:  # noqa: BLE001
                     last_error, last_exception = _short(error), error
+                    if self._switch_key(last_error):
+                        switched = True  # spare key: agli koshish foran, waqfe ke baghair
+                        continue
                     if errors.is_permanent(last_error, cloud=self._cloud):
                         await self._give_up(last_error, error)
                         return

@@ -51,6 +51,8 @@ export interface ToolSpec {
   parameters: ObjectSchema;
   /** false = known, answered honestly, but not offered to the brain (needs UI this interface lacks). */
   offered?: boolean;
+  /** Longer than the registry's usual wait (a question on the approval banner first). The engine waits 90 s. */
+  timeoutMs?: number;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
 

@@ -107,7 +107,8 @@ describe('the living wallpaper', () => {
     expect(timeouts.mock.calls.filter(([, ms]) => Number(ms) > 5000)).toHaveLength(0);
     emit('presence:wallpaper-active', { active: true });
     expect(last().orb.setRunning).toHaveBeenLastCalledWith(true);
-    expect(timeouts.mock.calls.filter(([, ms]) => Number(ms) > 5000)).toHaveLength(1);
+    // The clock's effect may run a moment after the scene restarts: wait for it, do not race it.
+    await waitFor(() => expect(timeouts.mock.calls.filter(([, ms]) => Number(ms) > 5000)).toHaveLength(1));
     timeouts.mockRestore();
   });
 

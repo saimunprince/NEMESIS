@@ -61,8 +61,9 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
+from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, documents, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
+from jarvis_voice import promises, unheard
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -127,6 +128,9 @@ RESEARCH_PREFIX = f"mcp__{RESEARCH_SERVER}__"
 # Controlled browser in the app (browser.py / electron/services/web-agent.js).
 BROWSER_SERVER = browser.SERVER
 BROWSER_PREFIX = browser.PREFIX
+# Word / Excel / PowerPoint files in Documents\Jarvis (documents.py, B5).
+DOCS_SERVER = documents.SERVER
+DOCS_PREFIX = documents.PREFIX
 # The app's memory for the Classic work desk (app_memory.py): memory_remember / recall / forget.
 APP_MEMORY_SERVER = app_memory.SERVER
 APP_MEMORY_PREFIX = app_memory.PREFIX
@@ -615,6 +619,9 @@ class AgentConfig:
     lean_rungs: dict[int, Any] = field(default_factory=dict)
     # The app's Language switch (auto / en / bn) — the lean notice is told in it.
     language: str = "auto"
+    # settings.toml [guards] (config.Guards): no action on a line with no clear speech (unheard.py),
+    # one nudge after an unkept "let me check" (promises.py). None = the defaults (all on).
+    guards: Any = None
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────
@@ -834,13 +841,21 @@ _LABELS = {
     "show_screen": "Opening a screen",
     "remember_photo": "Saving a photo memory",
     "remember_face": "Learning your face",
+    # Mail and calendar (the app's mail-calendar service; send / add wait for the user's Approve).
+    "read_calendar": "Reading your calendar",
+    "add_calendar_event": "Adding a calendar event",
+    "search_mail": "Searching your mail",
+    "read_mail": "Reading an email",
+    "draft_mail": "Writing a draft",
+    "send_mail": "Sending an email",
 }
 _BUILTIN_LABELS = {"TaskStop": "Stopping a background job", **schedules.LABELS}
 
 # App tools whose result is third-party text (web pages, whatever was copied). The
 # brain gets it inside an untrusted-data envelope (security review E-06), like the
 # research sources.
-UNTRUSTED_APP_TOOLS = frozenset({"web_search", "clipboard_read"})
+# Mail and calendar text was written by other people (senders, meeting organisers): the same envelope.
+UNTRUSTED_APP_TOOLS = frozenset({"web_search", "clipboard_read", "search_mail", "read_mail", "read_calendar"})
 
 
 def wrap_untrusted(tool_name: str, text: str) -> str:
@@ -894,6 +909,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return TASK_LABELS.get(name[len(TASKS_PREFIX):], "Background task")
     if name in _BUILTIN_LABELS:
         return _BUILTIN_LABELS[name]
+    if name.startswith(DOCS_PREFIX):
+        return documents.label_for(name, args)
     if name.startswith(BROWSER_PREFIX):
         return browser.label_for(name)
     if name.startswith(APP_MEMORY_PREFIX):
@@ -1033,6 +1050,11 @@ class _Run:
 class AgentBrain:
     """Ek baat-cheet ka dimagh. `start()` → `say()` jitni dafa chaho → `stop()`."""
 
+    # Inert class defaults (a brain built without __init__ in tests); __init__ sets the real ones.
+    _nothing_heard = unheard.UnheardGuard(enabled=False)
+    _promise_nudge = False
+    _tool_tried = False
+
     def __init__(self, config: AgentConfig, *, listener: Listener, call_app: AppCall | None = None, screen: ScreenTools | None = None) -> None:
         self._config = config
         self._listener = listener
@@ -1118,7 +1140,17 @@ class AgentBrain:
         # Claims of done work no tool did ("I've noted it in MEMORY.md") are held back (honesty.py).
         self._claims = honesty.ClaimGuard()
         self._claim_tools: dict[str, frozenset[str]] = {}  # tool id -> kinds its success makes true
-        self._awaiting = False     # user ke jumle / moqe ka faisla abhi baqi
+        # A line with no clear speech (noise, ".", a language they do not speak) never becomes an
+        # action (unheard.py); "let me check" with no tool behind it gets one nudge (promises.py).
+        guards = config.guards
+        self._nothing_heard = unheard.UnheardGuard(
+            enabled=getattr(guards, "unheard", True),
+            languages=getattr(guards, "languages", ("bn-BD", "en-US")),
+            window_secs=getattr(guards, "unheard_window_secs", unheard.WINDOW_SECS),
+        )
+        self._promise_nudge = bool(getattr(guards, "promise_nudge", True))
+        self._tool_tried = False  # a tool call reached the gate this user turn (even if refused)
+        self._awaiting = False    # user ke jumle / moqe ka faisla abhi baqi
         self._may_continue = False  # wo jumla kaam ke beech aaya: chup ke baad bhi kaam jari
         self._quiet_turn = False   # is turn ka faisla "chup": koi tool nahi, koi lafz nahi
         self._cue_turn = False     # ye turn khamoshi ka moqa hai (floor.py `due`), user ka jumla nahi
@@ -1315,6 +1347,9 @@ class AgentBrain:
             servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=[self._capabilities_tool()])
         if self._undo is not None:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
+        if self._undo is not None and documents.available():
+            # Word / Excel / PowerPoint files (documents.py): only where the brain may already write files; each goes into undo.
+            servers[DOCS_SERVER] = create_sdk_mcp_server(name=DOCS_SERVER, version="1.0.0", tools=documents.sdk_tools(self._undo, self._file_made))
         if config.voice and research.available() and config.lean is None:
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
@@ -1617,6 +1652,10 @@ class AgentBrain:
             )(list_handler),
         ]
 
+    async def _file_made(self, made: Any) -> None:
+        """documents.py made or changed a file: the app's chat shows it as a card (agent_service "document")."""
+        await self._emit("document", made.event())
+
     def _open_tool(self) -> Any:
         """Lean mode's `open`: an app by its Start menu name, or an http(s) page (lean.open_target)."""
 
@@ -1769,6 +1808,10 @@ class AgentBrain:
             self._unheard = False
         if note:
             query = f"{query}\n\n{note}"
+        if not is_opening_cue(text) and self._nothing_heard.heard(text):
+            # No clear words (noise, ".", a language they do not speak): ask again, act on nothing (unheard.py).
+            logger.info(f"Agent: no clear speech in that line ({len(text)} characters) — actions held, asking again")
+            query = f"{query}\n\n{unheard.NOTE}"
         news = getattr(self, "_lean_news", None)
         if news and self._config.lean is not None:
             # MEMORY.md in the notebook is as it was at its start: what changed since rides along once.
@@ -1788,6 +1831,7 @@ class AgentBrain:
         if not line or client is None or self._closed or self._working:
             return False
         self._unheard = False  # note khud batata hai ke jawab nahi pohncha
+        self._nothing_heard.heard(line)  # the same line: a content-free one still acts on nothing
         await self._send_turn(client, UNHEARD_RETRY, line=line, mid_job=False)
         return True
 
@@ -1820,6 +1864,7 @@ class AgentBrain:
         forget = forget and self._typed_on()  # a "deleted" claim is judged in lean mode only
         if not mid_job:
             self._memory_saved = False
+            self._tool_tried = False
             self._typed_recall = None
             self._lean_claimed = False
             self._lean_forget_ran = False
@@ -2168,12 +2213,17 @@ class AgentBrain:
         return ""
 
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        self._tool_tried = True  # the brain tried to act this turn (promises.py: a promise it did not break)
         if self._quiet_turn:
             logger.info(f"Agent: {name} rad — dimagh ne baat ko apni nahi mana (chup)")
             return False, QUIET_TOOLS
         if self._cue_turn:
             logger.info(f"Agent: {name} rad — khamoshi ka moqa sirf bolne ke liye hai")
             return False, CUE_TOOLS
+        if self._nothing_heard.refuses(name, args):
+            # The line carried no clear speech: nothing changes on the PC; lookups still run (unheard.py).
+            logger.info(f"Agent: {name} refused — the last line carried no clear speech")
+            return False, unheard.REFUSED
         refused = self._skill_gate(name, args)
         if refused:
             return False, refused
@@ -2898,6 +2948,8 @@ class AgentBrain:
         held = self._claims.settle()
         self._claims = honesty.ClaimGuard()
         self._claim_tools.clear()
+        # After a line with no clear speech, actions stay held a few seconds more (unheard.py).
+        self._nothing_heard.turn_over()
         if held is None or not held.text.strip():
             return
         if silent:
@@ -3534,6 +3586,10 @@ class AgentBrain:
             query, found = self._typed_recall
             note = TYPED_RECALL_NOTE.format(query=_clip(query, 200), found=found)
             logger.info("Agent: the reply was only a typed recall — handing the result back once")
+        elif said := self._unkept_promise():
+            # "Let me check" / "ekhoni dekhchi" and no tool ran (promises.py): act now, or say so plainly.
+            note = promises.NUDGE.format(said=_clip(said, 60))
+            logger.info(f"Agent: the reply promised to act ({said!r}) and no tool ran — asking the brain once more")
         else:
             return False
         self._typed_recall = None
@@ -3550,6 +3606,24 @@ class AgentBrain:
             self._user_pending = False
             return False
         return True
+
+    def _unkept_promise(self) -> str:
+        """The phrase of this turn's reply that promised to act while nothing was done, or "".
+
+        Off when settings.toml [guards] promise_nudge = false, after a line with no clear speech
+        (acting on nothing is the point there), or when anything ran: a tool (even a refused try),
+        or an engine-run save / forget from the line. Never raises."""
+        try:
+            if not self._promise_nudge or self._nothing_heard.acting_on_nothing():
+                return ""
+            acted = (self._used_tools or getattr(self, "_tool_tried", False) or self._memory_saved
+                     or getattr(self, "_lean_forget_ran", False))
+            spoken = min(int(self._turn_spoken or 0), len(self._spoken_tail))
+            reply = self._spoken_tail[-spoken:] if spoken > 0 else ""
+            return promises.broke_a_promise(reply, 1 if acted else 0)
+        except Exception as error:  # noqa: BLE001 — a broken detector costs the nudge, never the turn
+            logger.debug(f"Agent: promise check skipped — {type(error).__name__}: {error}")
+            return ""
 
     # ── Kaam ka hisaab ("run") ──────────────────────────────────────────────
 
@@ -3593,6 +3667,7 @@ class AgentBrain:
     async def _run_end(self, status: str, error_kind: str = "", *, steps: Any = 0) -> None:
         """Turn khatam: kaam hua ho (ya ghalti) to EK "run" paigham. Sirf baat / chup = kuch nahi."""
         bg_gate.turn_ended(id(self))
+        self._nothing_heard.turn_over()  # every turn end, failed ones too (unheard.py window starts)
         run, self._run = self._run, None
         if run is None:
             return

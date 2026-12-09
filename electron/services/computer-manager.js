@@ -37,6 +37,7 @@ const crypto = require('crypto');
 const { resolveLaunch, resolvePython, resolveTesseract, resolveRunnerScript, describeRuntime, restoreSystemCursors, killProcessTree } = require('./computer-runtime');
 const { pythonSpawnEnv } = require('./python-runtime');
 const { createSupervisor } = require('./supervisor');
+const { recordRisk } = require('./security-log'); // tamper-evident record of each computer-control task (P4)
 
 const num = (name, dflt) => Number(process.env[name]) || dflt;
 
@@ -414,6 +415,7 @@ class ComputerManager {
     this._registerShortcut();
     this._armWatchdog(id);
     this._broadcast({ event: 'task_queued', id, task: text, source, max_steps: steps });
+    recordRisk('computer', { what: 'task_started', id, source: String(source || 'unknown').slice(0, 40), maxSteps: steps, chars: text.length }); // never the task text
 
     if (this.child && this.state === 'ready') {
       this._dispatch();
@@ -787,6 +789,7 @@ class ComputerManager {
     }
     result.finishedAt = Date.now();
     this.results.set(id, result);
+    recordRisk('computer', { what: 'task_finished', id, outcome: String(result.status || (result.ok === false ? 'error' : 'done')).slice(0, 30), steps: Number(result.steps) || 0 });
     while (this.results.size > RESULT_HISTORY) this.results.delete(this.results.keys().next().value);
     if (this._stopTimer) { clearTimeout(this._stopTimer); this._stopTimer = null; }
     this._clearWatchdog();

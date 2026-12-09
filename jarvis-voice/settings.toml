@@ -155,6 +155,23 @@ aside_hold_secs = 15.0
 # "Is se pehle ki baatein kisi aur se thin" — dimagh ke note mein itni purani tak.
 aside_memory_secs = 180.0
 
+# [guards] — optional section; leave it out and every guard is on (defaults live in config.py Guards).
+# It is kept as comments on purpose: an engine already running with an older config.py rejects an
+# unknown section. To turn a guard off, remove the leading "# " from [guards] and that one line.
+# What Jarvis refuses to do on its own:
+# unheard: after a line that carried no clear words (noise, punctuation, or a language Jarvis does
+# not hear — the [ears] languages), nothing is changed on the PC for that turn and the next few
+# seconds, and Jarvis asks to hear it again; lookups still work (jarvis_voice/unheard.py).
+# promise_nudge: a reply that said "let me check" / "ekhoni dekhchi" but ran no tool gets one engine
+# note: do it now, or say plainly it was not done (jarvis_voice/promises.py).
+# garbled_filter: a broken reply from a bad model ("systemsystemsystem the the the") is not spoken;
+# only its shape is judged, never the words, so Banglish always passes (jarvis_voice/garbled.py).
+# [guards]
+# unheard = true
+# unheard_window_secs = 8.0
+# promise_nudge = true
+# garbled_filter = true
+
 [session]
 # Connect hote hi Jarvis khud ek line bole.
 greeting = true

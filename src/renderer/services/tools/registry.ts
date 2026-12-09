@@ -24,6 +24,8 @@ import { showScreen } from './screen';
 import { manageRoutines, watchPage } from './routines';
 import { contextReminder } from './contextReminder';
 import { interpreterMode } from './interpreterMode';
+import { MAIL_TOOLS } from './mail';
+import { quietMode } from './quiet';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -47,6 +49,8 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   watchPage,
   contextReminder,
   interpreterMode,
+  ...MAIL_TOOLS,
+  quietMode,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */
@@ -95,7 +99,7 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<ToolResult>((resolve) => {
-        timer = setTimeout(() => resolve({ ok: false, text: `${tool.name} did not finish in time. Do not retry it right now; tell the user it did not work.`, summary: 'Took too long' }), timeoutMs);
+        timer = setTimeout(() => resolve({ ok: false, text: `${tool.name} did not finish in time. Do not retry it right now; tell the user it did not work.`, summary: 'Took too long' }), tool.timeoutMs ?? timeoutMs);
       });
       try {
         const result = await Promise.race([tool.run(args, ctx), timeout]);

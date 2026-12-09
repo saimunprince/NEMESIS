@@ -18,10 +18,10 @@ beforeEach(() => resetAwarenessForTests());
 
 describe('reading the brain\'s reply', () => {
   it('takes a decision out of the JSON, and anything else is silence', () => {
-    expect(parseDecision('{"action":"speak","say":"Tea?","note":"long stretch","mood":"warm"}')).toEqual({ action: 'speak', say: 'Tea?', note: 'long stretch', mood: 'warm' });
+    expect(parseDecision('{"action":"speak","say":"Tea?","note":"long stretch","mood":"warm"}')).toEqual({ action: 'speak', say: 'Tea?', note: 'long stretch', mood: 'warm', topic: 'other' });
     expect(parseDecision('Here you go: {"action":"look_screen","note":"curious"}').action).toBe('look_screen');
     expect(parseDecision('{"action":"speak","say":""}').action).toBe('silent');
-    expect(parseDecision('no idea')).toEqual({ action: 'silent', say: '', note: '', mood: '' });
+    expect(parseDecision('no idea')).toEqual({ action: 'silent', say: '', note: '', mood: '', topic: 'other' });
   });
 
   it('knows which refusals mean something must be set up', () => {

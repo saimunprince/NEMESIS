@@ -528,6 +528,12 @@ class ClaudeAgentLLMService(LLMService):
                 "type": "jarvis-activity", "state": "step_done", "id": data["id"], "ok": data["ok"],
                 "output": data.get("output", ""), "ms": data.get("ms"),
             })
+        elif event == "document":
+            # A Word / Excel / PowerPoint file the brain made or changed (documents.py): a file card in the chat.
+            await self._channel.send({
+                "type": "jarvis-document", "action": data.get("action", "made"), "kind": data.get("kind", ""),
+                "name": data.get("name", ""), "path": data.get("path", ""), "size": data.get("size", 0),
+            })
         elif event == "thinking":
             # Model ki soch — boli nahi jati, sirf app ki chat mein dikhti hai.
             await self._channel.send({"type": "jarvis-thinking", "text": data["text"]})

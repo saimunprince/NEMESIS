@@ -15,6 +15,7 @@ import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
 import { displayText, sameReply } from './displayText';
 import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
+import type { MadeFile } from '../services/docFiles';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
 
@@ -41,6 +42,8 @@ export interface Message {
    * language it was spoken in (assistant). Never handed to a new session as history.
    */
   interp?: 'heard' | 'bn' | 'en';
+  /** tool: a Word / Excel / PowerPoint file it made or changed (shown as a file card). */
+  file?: MadeFile;
   at: number;
 }
 
@@ -150,7 +153,12 @@ export type ChatAction =
   | { type: 'interpreter'; on: boolean }
   /** One translated line: shown as Jarvis's line, marked with the language it was spoken in. */
   | { type: 'interpreter-line'; id: string; text: string; to: 'bn' | 'en'; at: number }
+  /** The engine made or changed a document (jarvis-document): its card goes on that tool's line. */
+  | { type: 'file-made'; id: string; file: MadeFile; label: string; at: number }
   | { type: 'clear' };
+
+/** The engine's document tools (jarvis_voice/documents.py): their line carries the file card. */
+const DOC_TOOLS = new Set(['make_word', 'make_spreadsheet', 'make_slides', 'add_to_document']);
 
 function patchMessage(messages: Message[], id: string, patch: Partial<Message>): Message[] {
   let found = false;
@@ -426,6 +434,22 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const text = action.text.trim();
       if (!text || state.messages.some((m) => m.id === action.id)) return state;
       return { ...state, messages: [...state.messages, { id: action.id, role: 'assistant', text, interp: action.to, at: action.at }] };
+    }
+
+    case 'file-made': {
+      // Shown even after Stop: the file exists. One card per file and turn.
+      const from = turnStart(state.messages);
+      if (state.messages.slice(from).some((m) => m.file && m.file.path === action.file.path && m.file.action === action.file.action)) return state;
+      for (let i = state.messages.length - 1; i >= from; i -= 1) {
+        const m = state.messages[i];
+        if (m.role === 'tool' && m.tool && DOC_TOOLS.has(m.tool) && !m.file) {
+          const messages = state.messages.slice();
+          messages[i] = { ...m, file: action.file };
+          return { ...state, messages };
+        }
+      }
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: false, file: action.file, at: action.at };
+      return { ...state, messages: [...state.messages, message] };
     }
 
     case 'clear':

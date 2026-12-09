@@ -29,6 +29,16 @@
 //  opened (it was not in front at some point since), the user came back (was away since), the
 //  call ended (a call was seen since). Saying "when I open Excel" with Excel in front does not
 //  fire it at once.
+//
+//  Loop safety (ported from the owner's ai-os repo, src/domain/trigger/trigger.ts: a trigger never
+//  reacts to the system's own events, and each trigger has a cooldown):
+//    - Jarvis's own doings never fire a reminder: its own windows never count as "the app"; while
+//      Jarvis drives the PC (computer control / a screen job, `ownActivity`) and for 15 s after,
+//      an app coming to the front does not fire (it must leave and come back by the user's hand)
+//      and input does not count as "back"; a reminder about Jarvis itself is refused ('own_app').
+//    - per reminder: the same reminder (kind + app + text) fires at most once in 10 minutes, even
+//      when it is made again; a failed delivery is retried after 30 s, then 1, 2, 4 ... up to 10 min,
+//      not on every poll.
 // ═══════════════════════════════════════════════════════════════
 
 const fs = require('fs');
@@ -44,6 +54,12 @@ const BACK_BELOW_S = 10;
 // The microphone list can blink between two reads: a call counts as over after this long.
 const CALL_GONE_MS = 15 * 1000;
 const POLL_MS = 3000;
+const OWN_GRACE_MS = 15 * 1000;
+const SAME_COOLDOWN_MS = 10 * 60 * 1000;
+const RETRY_BASE_MS = 30 * 1000;
+const RETRY_MAX_MS = 10 * 60 * 1000;
+// Jarvis's own process names: a reminder "when I open Jarvis" could only be set off by Jarvis.
+const OWN_APPS = new Set(['jarvis', 'electron', 'nemesis', 'axe']);
 
 // What people say → the process name Windows reports for it (the rest match by name).
 const ALIASES = Object.freeze({
@@ -97,6 +113,7 @@ function validateAdd(input) {
   if (kind === 'app') {
     app = clip(input.app, MAX_APP);
     if (!app || appKey(app).length < 2) return { ok: false, code: 'no_app' };
+    if (OWN_APPS.has(appKey(app))) return { ok: false, code: 'own_app' };
   }
   return { ok: true, kind, text, app };
 }
@@ -111,6 +128,7 @@ function createContextReminders({
   powerMonitor = null,
   notify,
   isLocked = () => false,
+  ownActivity = () => false,
   now = () => Date.now(),
   log = console,
   pollMs = POLL_MS,
@@ -128,6 +146,23 @@ function createContextReminders({
   let ticking = false;
   // The PC's own lock (powerMonitor): no "back" while the lock screen is up.
   let powerLocked = false;
+  // When Jarvis last drove the PC itself (0 = never): its input and the apps it opens are not the user's.
+  let lastOwnAt = 0;
+  // The same reminder (kind + app + text) → when it last fired: at most once in SAME_COOLDOWN_MS.
+  const firedAt = new Map();
+  // Failed deliveries: item id → { failures, retryAt }. Not kept across a restart.
+  const retry = new Map();
+
+  const signature = (item) => `${item.kind}|${appKey(item.app)}|${String(item.text).toLowerCase()}`;
+
+  /** Jarvis is driving the PC now, or did within the last 15 s. Unknown counts as yes. */
+  function ownRecently() {
+    let own;
+    try { own = Boolean(ownActivity()); } catch { own = true; }
+    const t = now();
+    if (own) lastOwnAt = t;
+    return own || (lastOwnAt > 0 && t - lastOwnAt < OWN_GRACE_MS);
+  }
 
   function load() {
     if (items) return items;
@@ -191,6 +226,7 @@ function createContextReminders({
       items.splice(index, 0, gone);
       return { ok: false, code: 'not_saved' };
     }
+    retry.delete(gone.id);
     sync();
     return { ok: true };
   }
@@ -209,13 +245,24 @@ function createContextReminders({
       }
       return false;
     }
+    const t = now();
+    const r = retry.get(item.id);
+    if (r && t < r.retryAt) return false;
+    const sig = signature(item);
+    const last = firedAt.get(sig);
+    if (last != null && t - last < SAME_COOLDOWN_MS) return false; // stays due: fires when the cooldown is over
     try {
       const sent = await notify({ key: `context:${item.id}`, title: 'Reminder', body: clip(lineFor(item), 200), priority: 'urgent', phone: true });
       if (sent && sent.ok === false) throw new Error(sent.error || 'not delivered');
     } catch (err) {
+      const failures = (r ? r.failures : 0) + 1;
+      retry.set(item.id, { failures, retryAt: now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (failures - 1)) });
       log?.warn?.('[ContextReminders] notify failed:', err?.message || err);
-      return false; // tried again on the next poll
+      return false; // tried again after the back-off
     }
+    retry.delete(item.id);
+    firedAt.set(sig, now());
+    for (const [k, at] of firedAt) if (now() - at >= SAME_COOLDOWN_MS) firedAt.delete(k);
     const index = items.indexOf(item);
     if (index >= 0) items.splice(index, 1);
     save();
@@ -247,11 +294,13 @@ function createContextReminders({
       load();
       const awareness = getAwareness();
       const watching = Boolean(awareness && awareness.running);
-      // 'back' from the idle clock (the power events below cover lock and sleep).
+      const own = ownRecently();
+      // 'back' from the idle clock (the power events below cover lock and sleep). Input while Jarvis
+      // drives the PC is Jarvis's, not the user coming back.
       if (items.some((i) => i.kind === 'back')) {
         const idle = idleSeconds();
         if (!away && idle >= AWAY_AFTER_S) markAway();
-        else if (away && idle < BACK_BELOW_S && !powerLocked) {
+        else if (away && idle < BACK_BELOW_S && !powerLocked && !own) {
           away = false;
           for (const item of items) if (item.kind === 'back' && item.armed) item.due = true;
         }
@@ -279,6 +328,8 @@ function createContextReminders({
         if (item.kind === 'app' && watching) {
           const inFront = appMatches(item.app, focus);
           if (!inFront) item.armed = true;
+          // Jarvis brought it to the front: not the user's change. It has to leave and come back.
+          else if (own) item.armed = false;
           else if (item.armed) item.due = true;
         } else if (item.kind === 'call_end' && watching) {
           if (callBy) item.armed = true;
@@ -358,4 +409,4 @@ function createContextReminders({
   return { list, add, remove, tick, start, stop, unlocked, registerIpc };
 }
 
-module.exports = { createContextReminders, appMatches, appKey, validateAdd, KINDS };
+module.exports = { createContextReminders, appMatches, appKey, validateAdd, KINDS, OWN_GRACE_MS, SAME_COOLDOWN_MS };

@@ -66,7 +66,21 @@ export type EngineMessage =
   | { type: 'jarvis-unheard'; code?: string }
   | { type: 'jarvis-latency'; ms: number }
   | { type: 'jarvis-voice'; voice?: string; why?: string }
-  | InterpreterMessage;
+  | InterpreterMessage
+  | DocumentMessage;
+
+/**
+ * A Word / Excel / PowerPoint file the brain made or changed (jarvis_voice/documents.py via
+ * agent_service.py `_deliver` "document"). Checked again by services/docFiles.ts asMadeFile.
+ */
+export interface DocumentMessage {
+  type: 'jarvis-document';
+  action?: string;
+  kind?: string;
+  name?: string;
+  path?: string;
+  size?: number;
+}
 
 /**
  * Live interpreter (jarvis_voice/interpreter.py): switched on / off (why: user | voice | stopped |
@@ -93,6 +107,7 @@ const KNOWN = new Set([
   'jarvis-latency',
   'jarvis-voice',
   'jarvis-interpreter',
+  'jarvis-document',
 ]);
 
 /** Narrow an unknown server message to one this interface understands (anything else → null). */

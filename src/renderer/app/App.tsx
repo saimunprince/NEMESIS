@@ -51,6 +51,8 @@ import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
 import { useFaceLock } from '../features/facelock/useFaceLock';
 import { Onboarding } from '../features/onboarding/Onboarding';
+import { QuietIndicator } from '../features/proactive/QuietIndicator';
+import { AccountGate, type GateAccount } from '../features/signin/AccountGate';
 import { needsOnboarding } from '../features/onboarding/logic';
 import { watchBrainHealth } from '../services/brainHealth';
 import type { SectionId } from '../features/settings/SettingsView';
@@ -88,6 +90,13 @@ const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.
  *           the work lists (to-dos, background work, chats)
  */
 export function App() {
+  const deps = useContext(SessionDepsContext);
+  const ipc = deps.ipc ?? sharedIpc();
+  // Signed out, none of the shell below is mounted (features/signin/AccountGate.tsx).
+  return <AccountGate ipc={ipc}>{(account) => <Shell account={account} />}</AccountGate>;
+}
+
+function Shell({ account }: { account: GateAccount }) {
   const deps = useContext(SessionDepsContext);
   const jarvis = useJarvis();
   const dashboard = useDashboard(jarvis.state.engine, jarvis.state.connection);
@@ -366,7 +375,7 @@ export function App() {
         switching={ui.switching}
         page={settingsOpen ? null : page}
         onPage={openPage}
-        status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /></>}
+        status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
         extra={
           <>
           <FeedbackButton ipc={ipc} />
@@ -502,7 +511,7 @@ export function App() {
         />
       )}
       {setup && (
-        <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} onDone={() => {
+        <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} suggestedName={account.name} onDone={() => {
           const first = setup === 'first';
           setSetup(null);
           // A new user does not know where the tour lives yet: it starts once, straight after setup.

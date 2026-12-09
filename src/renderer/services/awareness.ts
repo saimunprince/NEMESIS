@@ -293,6 +293,8 @@ export interface Thought {
   files?: MemoryWrite[];
   learned?: string[];
   outcome?: 'answered' | 'ignored' | 'dismissed';
+  /** What kind of thing it said ('break', 'health', …): the user can turn a kind down (nudge learning). */
+  topic?: string;
 }
 
 /** Written by this interface. */
@@ -324,6 +326,7 @@ function clean(raw: Record<string, unknown>, kind: ThoughtKind): Thought {
     .map((f): MemoryWrite => ({ file: short(f.file, 120), action: f.action === 'created' ? 'created' : 'updated' }));
   const learned = (Array.isArray(raw.learned) ? raw.learned : []).map((x) => short(x, 240)).filter(Boolean).slice(0, 8);
   const outcome = raw.outcome === 'answered' || raw.outcome === 'ignored' || raw.outcome === 'dismissed' ? raw.outcome : undefined;
+  const topic = typeof raw.topic === 'string' && /^[a-z_]{1,20}$/.test(raw.topic) ? raw.topic : '';
   return {
     t: Number(raw.t),
     kind,
@@ -335,6 +338,7 @@ function clean(raw: Record<string, unknown>, kind: ThoughtKind): Thought {
     ...(files.length ? { files } : null),
     ...(learned.length ? { learned } : null),
     ...(outcome ? { outcome } : null),
+    ...(topic ? { topic } : null),
   };
 }
 
@@ -365,6 +369,29 @@ export function addThought(characterId: string, thought: Thought): void {
   } catch {
     /* no window */
   }
+}
+
+/**
+ * Mark one of this interface's thoughts (found by its time) with what the user made of it, e.g.
+ * "dismissed" from the Thoughts page. The classic diary is never changed. True when it was found.
+ */
+export function markThought(characterId: string, t: number, outcome: NonNullable<Thought['outcome']>): boolean {
+  const key = keyFor(THOUGHTS_KEY, characterId);
+  const list = readList(key);
+  const hit = list.find((x) => Number(x.t) === t);
+  if (!hit) return false;
+  hit.outcome = outcome;
+  try {
+    storage()?.setItem(key, JSON.stringify(list));
+  } catch {
+    return false;
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(THOUGHTS_EVENT, { detail: { characterId } }));
+  } catch {
+    /* no window */
+  }
+  return true;
 }
 
 // ── what Awareness is doing right now ───────────────────────────────────────

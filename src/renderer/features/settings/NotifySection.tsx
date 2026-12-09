@@ -5,6 +5,8 @@ import type { IpcClient } from '../../services/ipc';
 import type { NotifySettings } from '../../types/ipc';
 import { errorText } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
+import { QuietGroups } from '../proactive/QuietGroups';
+import { refreshProactive } from '../../services/proactive';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -44,6 +46,8 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
         setEnd(result.settings.quietHours.end);
       }
       save.saved(t('settings.savedNow'));
+      // Quiet hours changed: "Quiet for a while" says the new truth at once.
+      void refreshProactive(ipc);
     } else save.failed(errorText(result));
   };
 
@@ -77,6 +81,7 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
               </button>
             </div>
           </Group>
+          <QuietGroups ipc={ipc} />
           <Group title={t('notify.alerts')}>
             <Toggle label={t('notify.phone')} checked={settings.phoneAlerts} onChange={(on) => void apply({ phoneAlerts: on })} disabled={save.busy} hint={t('notify.phoneHint')} />
             <Toggle label={t('notify.health')} checked={settings.hardwareAlerts} onChange={(on) => void apply({ hardwareAlerts: on })} disabled={save.busy} hint={t('notify.healthHint')} />

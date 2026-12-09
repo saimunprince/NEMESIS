@@ -23,12 +23,22 @@ export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient,
     const prev = before.current;
     before.current = chat;
     if (!turnCompleted(prev, chat)) return;
-    const until = Date.now() + COMPLETED_MS;
     setNow(Date.now());
-    setCompletedUntil(until);
-    const timer = setTimeout(() => setNow(Date.now()), COMPLETED_MS + 20);
-    return () => clearTimeout(timer);
+    setCompletedUntil(Date.now() + COMPLETED_MS);
   }, [chat]);
+
+  // The pulse's own clock. It must not hang on `chat`: chat changes again right after a turn
+  // (levels, the next transcript), and a timer cleared by that change left "Done" up for good.
+  useEffect(() => {
+    if (!completedUntil) return;
+    const wait = completedUntil - Date.now();
+    if (wait <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), wait + 20);
+    return () => clearTimeout(timer);
+  }, [completedUntil]);
 
   useEffect(() => {
     let live = true;

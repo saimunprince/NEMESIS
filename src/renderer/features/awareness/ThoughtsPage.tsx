@@ -5,9 +5,12 @@ import { PageShell } from '../../components/PageShell';
 import { Blank } from '../../components/Blank';
 import { Icon, type IconName } from '../../components/Icon';
 import { currentCharacter } from '../../services/persona';
-import { readThoughts, THOUGHTS_EVENT, useAwarenessView, type Thought, type ThoughtKind } from '../../services/awareness';
+import { markThought, readThoughts, THOUGHTS_EVENT, useAwarenessView, type Thought, type ThoughtKind } from '../../services/awareness';
+import { dismissKind } from '../../services/proactive';
+import { pt } from '../proactive/strings';
 import { at, type AwareKey } from './strings';
 import '../../styles/awareness.css';
+import '../../styles/proactive.css';
 import '../../styles/polish-design-pages2.css';
 
 const KIND: Record<ThoughtKind, { label: AwareKey; icon: IconName }> = {
@@ -32,6 +35,23 @@ export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; o
   const view = useAwarenessView();
   const [who, setWho] = useState<{ id: string; name: string } | null>(null);
   const [list, setList] = useState<Thought[]>([]);
+  // "Not helpful" answers, by thought time: what the user was told after pressing it.
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState<number | null>(null);
+
+  // A thing Jarvis said on its own, turned down: counts toward silencing that kind (nudge learning).
+  const notHelpful = async (x: Thought) => {
+    if (!who) return;
+    setBusy(x.t);
+    const res = await dismissKind(ipc, `awareness:${x.topic || 'other'}`);
+    setBusy(null);
+    if (!res.ok) {
+      setNotes((n) => ({ ...n, [x.t]: res.code === 'locked' ? pt('pro.quiet.locked') : pt('pro.th.failed') }));
+      return;
+    }
+    markThought(who.id, x.t, 'dismissed');
+    setNotes((n) => ({ ...n, [x.t]: res.suppressed ? pt('pro.th.silenced') : pt('pro.th.noted') }));
+  };
 
   useEffect(() => {
     let live = true;
@@ -81,6 +101,20 @@ export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; o
                 </p>
               )}
               {x.mood && <p className="nx-thought-mood">{at('aware.mood', { mood: x.mood })}</p>}
+              {x.kind === 'said' && (!x.outcome || notes[x.t]) && (
+                <div className="nx-thought-feedback">
+                  {!x.outcome && (
+                    <button type="button" className="nx-btn nx-btn-small" disabled={busy === x.t} onClick={() => void notHelpful(x)} title={pt('pro.th.notHelpfulHint')}>
+                      {pt('pro.th.notHelpful')}
+                    </button>
+                  )}
+                  {notes[x.t] && (
+                    <span className="nx-thought-feedback-note" role="status">
+                      {notes[x.t]}
+                    </span>
+                  )}
+                </div>
+              )}
               {x.learned && x.learned.length > 0 && (
                 <div className="nx-thought-extra">
                   <span className="nx-thought-sub">{at('aware.learned')}</span>

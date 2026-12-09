@@ -8,11 +8,14 @@ export interface OpenAsk {
   id: string;
   summary: string;
   endsAt: number;
+  /** The app's own questions (an email to send, an event to add): the whole thing, as it will go. */
+  detail?: string;
 }
 
 export const DEFAULT_TIMEOUT_SECS = 90;
 const MAX_TIMEOUT_SECS = 600;
 const MAX_SUMMARY = 500;
+const MAX_DETAIL = 4100;
 
 /** A payload from main → an open question, or null when it is not one. */
 export function readAsk(raw: ApprovalAsk | null | undefined, now: number): OpenAsk | null {
@@ -21,7 +24,9 @@ export function readAsk(raw: ApprovalAsk | null | undefined, now: number): OpenA
   if (!summary) return null;
   const secs = Number(raw.timeoutSecs);
   const timeout = Number.isFinite(secs) && secs > 0 ? Math.min(Math.floor(secs), MAX_TIMEOUT_SECS) : DEFAULT_TIMEOUT_SECS;
-  return { id: raw.id, summary, endsAt: now + timeout * 1000 };
+  const rawDetail = (raw as ApprovalAsk & { detail?: unknown }).detail;
+  const detail = typeof rawDetail === 'string' ? rawDetail.trim().slice(0, MAX_DETAIL) : '';
+  return { id: raw.id, summary, endsAt: now + timeout * 1000, ...(detail ? { detail } : null) };
 }
 
 /** Add (or replace, same id) a question; newest last. */

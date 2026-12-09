@@ -52,7 +52,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
 
   // A typed key is checked once it could be a key (length, no spaces) and typing has stopped.
   const typed = checkKey(draft);
-  const draftCheck = useDraftCheck(ipc, slot.name, typed.ok && !save.busy ? typed.key : '');
+  const draftCheck = useDraftCheck(ipc, slot.checkAs ?? slot.name, typed.ok && !save.busy ? typed.key : '');
   const saved = useSavedCheck(ipc, slot.name, isSet);
   const config = voice.config;
   const wanted = slot.name === 'gemini' || config?.provider === slot.name || (config?.fallback ?? []).includes(slot.name);

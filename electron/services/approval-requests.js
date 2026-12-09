@@ -8,6 +8,8 @@
 
 const ID = /^[0-9a-f]{32}$/;
 const MAX_SUMMARY_CHARS = 400;
+// The app's own questions (askUser: an email to send, an event to add) show the whole thing below.
+const MAX_DETAIL_CHARS = 4000;
 const DEFAULT_TIMEOUT_SECS = 90;
 const MAX_TIMEOUT_SECS = 300;
 
@@ -20,7 +22,9 @@ function parseAsk(message) {
   if (!summary) return null;
   const secs = Number(message.timeout);
   const timeoutSecs = Number.isFinite(secs) && secs > 0 ? Math.min(Math.floor(secs), MAX_TIMEOUT_SECS) : DEFAULT_TIMEOUT_SECS;
-  return { id, summary, timeoutSecs };
+  const rawDetail = typeof message.detail === 'string' ? message.detail.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
+  const detail = rawDetail.length > MAX_DETAIL_CHARS ? `${rawDetail.slice(0, MAX_DETAIL_CHARS)}…` : rawDetail;
+  return detail ? { id, summary, timeoutSecs, detail } : { id, summary, timeoutSecs };
 }
 
 /** Open questions. `now` is injectable for tests. */

@@ -85,6 +85,12 @@ _MCP: dict[str, str] = {
     "mcp__phone__message_phone": "messages",
     "mcp__undo__undo_last_change": "write_files",
     "mcp__undo__list_recent_changes": "read_files",
+    # Word / Excel / PowerPoint files (documents.py): made / changed in Documents\Jarvis, read inside Documents.
+    "mcp__docs__make_word": "write_files",
+    "mcp__docs__make_spreadsheet": "write_files",
+    "mcp__docs__make_slides": "write_files",
+    "mcp__docs__add_to_document": "write_files",
+    "mcp__docs__read_document": "read_files",
 }
 
 # Whole MCP servers that belong to one permission.
@@ -123,6 +129,13 @@ _APP: dict[str, str] = {
     "send_whatsapp": "messages",
     "whatsapp_send": "messages",
     "message_phone": "messages",
+    # Mail and calendar (the user's own mailbox; sending / adding asks the user on screen too).
+    "read_calendar": "messages",
+    "add_calendar_event": "messages",
+    "search_mail": "messages",
+    "read_mail": "messages",
+    "draft_mail": "messages",
+    "send_mail": "messages",
 }
 
 APP_PREFIX = "mcp__jarvis__"

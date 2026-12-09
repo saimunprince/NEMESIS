@@ -1,0 +1,92 @@
+/* The chat's file card: a Word / Excel / PowerPoint file Jarvis made (features/docs/FileCard.tsx). Theme colours only. */
+
+.nx-doc-row {
+  display: flex;
+  align-self: flex-start;
+  max-width: 92%;
+  margin: 2px 0 2px 14px;
+  list-style: none;
+}
+
+.nx-doc-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 520px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.2);
+  border-radius: 12px;
+  background: rgba(var(--nx-accent-rgb), 0.05);
+}
+
+.nx-doc-card[data-gone] {
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+.nx-doc-badge {
+  flex: none;
+}
+
+.nx-doc-badge-page {
+  fill: rgba(var(--nx-accent-rgb), 0.12);
+  stroke: var(--nx-accent);
+  stroke-width: 1.4;
+}
+
+.nx-doc-badge-fold {
+  fill: none;
+  stroke: var(--nx-accent);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.nx-doc-badge-letter {
+  fill: var(--nx-accent);
+  font: 700 12px/1 var(--nx-font);
+}
+
+.nx-doc-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nx-doc-name {
+  overflow: hidden;
+  color: var(--nx-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nx-doc-meta {
+  color: var(--nx-dim);
+  font-size: 12px;
+}
+
+.nx-doc-note {
+  color: var(--nx-warn);
+  font-size: 12px;
+}
+
+.nx-doc-acts {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .nx-doc-card {
+    flex-wrap: wrap;
+  }
+
+  .nx-doc-acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

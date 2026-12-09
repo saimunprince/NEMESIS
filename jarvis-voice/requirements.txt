@@ -51,6 +51,7 @@ distro==1.9.0
 dnspython==2.9.0
 docopt==0.6.2
 docstring-parser==0.18.0
+et-xmlfile==2.0.0  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 fastapi==0.143.0
 flatbuffers==25.12.19
 frozenlist==1.8.0
@@ -75,6 +76,7 @@ jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 loguru==0.7.3
 loudness==0.2.0
+lxml==6.2.1  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 markdown==3.11
 mcp==2.3.0
 mcp-types==2.3.0
@@ -83,6 +85,7 @@ num2words==0.5.14
 numpy==2.4.6
 onnxruntime==1.24.4
 openai==3.28.0
+openpyxl==3.1.5  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 opentelemetry-api==1.45.1
 packaging==26.3
 pillow==12.3.0
@@ -100,8 +103,10 @@ pyjwt==2.15.1
 pylibsrtp==1.0.0
 pyopenssl==26.4.0
 pypdf==7.2.0  # deep research: text from PDF sources (pure Python, no deps; 2 Dec 2026)
+python-docx==1.2.0  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 python-dotenv==1.2.4
 python-multipart==0.0.32
+python-pptx==1.0.2  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 pywin32==312; sys_platform == "win32"
 pyyaml==6.0.3
 referencing==0.37.0
@@ -127,4 +132,5 @@ uvicorn==0.54.0
 wait-for2==0.4.1
 websockets==16.1.1
 win32-setctime==1.2.0
+xlsxwriter==3.3.5  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 yarl==1.25.1

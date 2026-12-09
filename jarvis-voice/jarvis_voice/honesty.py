@@ -169,6 +169,8 @@ def kinds_for_tool(name: str) -> frozenset[str]:
         kinds.add(OPENED)
     if full.startswith("browser__"):
         kinds.add(SENT)
+    if full.startswith("docs__"):
+        kinds.add(MEMORY)  # documents.py: "I've saved the report" is true once the Word / Excel / PowerPoint file is made
     return frozenset(kinds)
 
 

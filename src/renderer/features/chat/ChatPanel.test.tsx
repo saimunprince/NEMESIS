@@ -6,8 +6,11 @@ import { SessionDepsContext } from '../../hooks/useJarvis';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge, fakeRtc } from '../../test/fakes';
 
-function setup(answers: Record<string, unknown> = {}, rtcOptions: Parameters<typeof fakeRtc>[0] = {}) {
-  const ipc = fakeBridge(answers);
+// The app opens behind the sign-in gate (features/signin): these tests start signed in.
+const SIGNED_IN = { configured: true, signedIn: true, email: 'me@example.com', userId: 'u1', phoneUrl: '' };
+
+async function setup(answers: Record<string, unknown> = {}, rtcOptions: Parameters<typeof fakeRtc>[0] = {}) {
+  const ipc = fakeBridge({ 'cloud-account:status': SIGNED_IN, ...answers });
   const rtc = fakeRtc(rtcOptions);
   const fetchImpl = vi.fn(async () => new Response('{"ok":true}'));
   const user = userEvent.setup();
@@ -16,6 +19,7 @@ function setup(answers: Record<string, unknown> = {}, rtcOptions: Parameters<typ
       <App />
     </SessionDepsContext.Provider>,
   );
+  await screen.findByLabelText('Message to Jarvis');
   return { ipc, rtc, fetchImpl, user };
 }
 
@@ -24,14 +28,14 @@ const log = () => screen.getByRole('log');
 
 describe('chat panel', () => {
   it('shows the empty state and the engine status from voice-beta:status', async () => {
-    setup({ 'voice-beta:status': { ok: true, state: 'ready', error: null, running: true } });
+    await setup({ 'voice-beta:status': { ok: true, state: 'ready', error: null, running: true } });
     expect(screen.getByText('What can I do for you?')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy());
     expect(screen.getByText('Not connected')).toBeTruthy();
   });
 
   it('sends a typed message: start → connect → sendText, then streams the reply', async () => {
-    const { ipc, rtc, user } = setup();
+    const { ipc, rtc, user } = await setup();
     await user.type(input(), 'What is 6 times 7?{Enter}');
 
     expect(within(log()).getByText('What is 6 times 7?')).toBeTruthy();
@@ -59,7 +63,7 @@ describe('chat panel', () => {
   });
 
   it('shows tool activity lines and errors from the engine', async () => {
-    const { rtc, user } = setup({ 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: true, clip: false } });
+    const { rtc, user } = await setup({ 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: true, clip: false } });
     await user.type(input(), 'Search the news{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'working', id: '7', tool: 'web_search', label: 'Searching the web' }));
@@ -73,7 +77,7 @@ describe('chat panel', () => {
   });
 
   it('answers app tool calls at once (not wired here yet)', async () => {
-    const { rtc, user, fetchImpl } = setup();
+    const { rtc, user, fetchImpl } = await setup();
     await user.type(input(), 'hi{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-tool-call', id: 'c1', name: 'save_note', args: {} }));
@@ -84,7 +88,7 @@ describe('chat panel', () => {
   });
 
   it('Stop drops the rest of the reply and interrupts the engine', async () => {
-    const { rtc, user, fetchImpl } = setup();
+    const { rtc, user, fetchImpl } = await setup();
     await user.type(input(), 'Tell me a long story{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => {
@@ -99,7 +103,7 @@ describe('chat panel', () => {
   });
 
   it('a missing key shows a clear banner', async () => {
-    const { user } = setup({ 'voice-beta:start': { ok: false, code: 'key_missing', missing: ['gemini'] } });
+    const { user } = await setup({ 'voice-beta:start': { ok: false, code: 'key_missing', missing: ['gemini'] } });
     await user.type(input(), 'hello{Enter}');
     const banner = await screen.findByText('A key is missing: Gemini.');
     expect(banner).toBeTruthy();
@@ -110,13 +114,13 @@ describe('chat panel', () => {
 
   it('a refused WebRTC offer is explained', async () => {
     const refused = new Response(JSON.stringify({ ok: false, code: 'key_missing', missing: ['gemini'] }), { status: 409 });
-    const { user } = setup({}, { failConnect: Object.assign(new Error('WebRTC offer rejected with status 409'), { cause: refused }) });
+    const { user } = await setup({}, { failConnect: Object.assign(new Error('WebRTC offer rejected with status 409'), { cause: refused }) });
     await user.type(input(), 'hello{Enter}');
     expect(await screen.findByText('A key is missing: Gemini.')).toBeTruthy();
   });
 
   it('follows voice-beta:state events', async () => {
-    const { ipc } = setup();
+    const { ipc } = await setup();
     await waitFor(() => expect(screen.getByText('Asleep')).toBeTruthy());
     act(() => ipc.emit('voice-beta:state', { state: 'starting', error: null }));
     expect(screen.getByText('Waking up')).toBeTruthy();
@@ -125,7 +129,7 @@ describe('chat panel', () => {
   });
 
   it('voice: asks for the mic, shows listening, and ends cleanly', async () => {
-    const { rtc, user } = setup();
+    const { rtc, user } = await setup();
     const getUserMedia = vi.fn(async () => ({ getAudioTracks: () => [{ enabled: true, stop: vi.fn() }], getTracks: () => [{ stop: vi.fn() }] }));
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, enumerateDevices: async () => [] }, configurable: true });
     await user.click(await screen.findByRole('button', { name: 'Start voice' }));
@@ -141,7 +145,7 @@ describe('chat panel', () => {
   });
 
   it('voice: a refused microphone is explained', async () => {
-    const { user } = setup();
+    const { user } = await setup();
     const denied = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn().mockRejectedValue(denied) }, configurable: true });
     await user.click(await screen.findByRole('button', { name: 'Start voice' }));
@@ -151,7 +155,7 @@ describe('chat panel', () => {
   });
 
   it('Hang up ends the line through voice-beta:hangup', async () => {
-    const { ipc, rtc, user } = setup();
+    const { ipc, rtc, user } = await setup();
     await user.type(input(), 'hi{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     await user.click(screen.getByRole('button', { name: /Hang up/ }));
@@ -161,7 +165,7 @@ describe('chat panel', () => {
   });
 
   it('settings page: opens, closes on Escape, and switches back to classic', async () => {
-    const { ipc, user } = setup();
+    const { ipc, user } = await setup();
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     expect(dialog).toBeTruthy();
@@ -174,7 +178,7 @@ describe('chat panel', () => {
   });
 
   it('the top bar classic button switches too, and a failure is shown', async () => {
-    const { ipc, user } = setup({ 'ui:set': { ok: false, code: 'not_saved', message: 'disk full' } });
+    const { ipc, user } = await setup({ 'ui:set': { ok: false, code: 'not_saved', message: 'disk full' } });
     await user.click(await screen.findByRole('button', { name: /Classic interface/ }));
     expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -183,7 +187,7 @@ describe('chat panel', () => {
   });
 
   it('New chat starts over and keeps the old chat in the rail', async () => {
-    const { rtc, user } = setup();
+    const { rtc, user } = await setup();
     await user.type(input(), 'first question{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => {

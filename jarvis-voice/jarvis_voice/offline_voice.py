@@ -335,8 +335,11 @@ class OfflineTTSService(TTSService):
         chunk_min_chars: int = 220,
         chunk_next_min_chars: int = 400,
         chunk_max_hold_secs: float = 1.0,
+        garbled_filter: bool = True,
         **kwargs,
     ):
+        # A broken reply ("systemsystemsystem the the the") is not spoken (garbled.py).
+        self._garbled_filter = garbled_filter
         super().__init__(
             push_start_frame=True,
             push_stop_frames=True,
@@ -354,6 +357,11 @@ class OfflineTTSService(TTSService):
         return True
 
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        if self._garbled_filter:
+            from jarvis_voice.garbled import speakable
+
+            if not speakable(text):
+                return
         pieces = speakable_pieces(text)
         if not pieces:
             return

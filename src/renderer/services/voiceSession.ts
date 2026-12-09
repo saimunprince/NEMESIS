@@ -30,6 +30,8 @@ import { stepTarget } from '../state/turnSteps';
 import { attachInterpreter, reportInterpreter, type InterpreterProblem } from './interpreter';
 import { readLane } from './lane';
 import { interpText } from '../features/assist/strings';
+import { asMadeFile } from './docFiles';
+import { docsText } from '../features/docs/strings';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
 export interface RtcClient {
@@ -571,6 +573,11 @@ export class VoiceSession {
       case 'jarvis-tool-call':
         void this.runTool(message.id, message.name, message.args);
         break;
+      case 'jarvis-document': {
+        const file = asMadeFile(message);
+        if (file) dispatch({ type: 'file-made', id: this.opts.newId(), file, label: docsText(file.action === 'made' ? 'docs.made' : file.action === 'edited' ? 'docs.edited' : 'docs.copied'), at: now });
+        break;
+      }
       case 'jarvis-interpreter':
         if (message.state === 'on') this.markInterpreter(true);
         else if (message.state === 'off') {

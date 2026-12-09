@@ -18,6 +18,8 @@ export interface OnboardingProps {
   storage?: Storage | null;
   /** Kept alive (answers and all) but out of sight while Settings is open over it. */
   hidden?: boolean;
+  /** The signed-in account's own name (features/signin): fills the name step when the profile has none. */
+  suggestedName?: string;
 }
 
 const STEP_TITLE: Record<Step, MessageKey> = {
@@ -50,7 +52,7 @@ const safeStorage = (): Storage | null => {
 };
 
 /** The first-run setup, one short step at a time, over the whole window. */
-export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound = 0, storage, hidden }: OnboardingProps) {
+export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound = 0, storage, hidden, suggestedName = '' }: OnboardingProps) {
   const store = storage === undefined ? safeStorage() : storage;
   const [state, dispatch] = useReducer(flowReducer, undefined, () => initialState());
   const [savedLanguage, setSavedLanguage] = useState<LanguageMode>('auto');
@@ -61,6 +63,7 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   const startLanguage = useRef<UiLanguage>(language());
   const heading = useRef<HTMLHeadingElement>(null);
   const ids = useId();
+  const suggested = useRef(suggestedName);
   const { step, answers } = state;
   const index = STEPS.indexOf(step);
 
@@ -75,6 +78,7 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
       const patch: Partial<Answers> = { language: mode };
       const name = profile && typeof profile === 'object' && typeof (profile as { name?: unknown }).name === 'string' ? cleanName((profile as { name: string }).name) : '';
       if (name) patch.name = name;
+      else if (cleanName(suggested.current)) patch.name = cleanName(suggested.current);
       if (cfg && cfg.ok === true && (cfg.characterId === 'female_soulmate' || cfg.characterId === 'male_jarvis')) patch.character = cfg.characterId;
       if (mem && mem.ok === true && 'enabled' in mem && mem.enabled === true) patch.memoryOn = !(mem as { paused?: boolean }).paused;
       else setMemoryOff(true);

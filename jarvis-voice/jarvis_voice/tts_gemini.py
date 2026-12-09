@@ -53,6 +53,8 @@ from pipecat.utils.text.base_text_aggregator import Aggregation, AggregationType
 from pipecat.utils.text.skip_tags_aggregator import SkipTagsAggregator
 from pipecat.utils.types import assert_given
 
+from jarvis_voice.garbled import speakable
+
 # Dimagh ada ki har hidayat ek hi shakal mein likhta hai: "[...]". Do qismein:
 #   awaaz   "[sigh]"            usi jagah ki ek awaaz -> model ka tag "<sigh>"
 #   andaaz  "[soft and slow]"   agle jumle kaise bole jayen -> `style`
@@ -592,8 +594,10 @@ class LiveSpeech:
     hai, taake agla jawab us ka intezar na kare.
     """
 
-    def __init__(self, *, api_key: str, model: str, voice: str):
+    def __init__(self, *, api_key: str, model: str, voice: str, keys: Any = None):
         self._client = speech_client(api_key, LIVE_CONNECT_TIMEOUT_SECS)
+        # User ki spare Gemini key (live_keys.LiveKeyPool, kaan ke saath saanjhi): hadd par agli key.
+        self._keys = keys
         self._model = model
         self._config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
@@ -614,7 +618,40 @@ class LiveSpeech:
         try:
             await self._ready()
         except Exception as error:
-            raise self._unavailable(error) from error
+            unavailable = self._unavailable(error)
+            if not await self._switch_key(unavailable):
+                raise unavailable from error
+            try:
+                await self._ready()
+            except Exception as again:
+                raise self._unavailable(again) from again
+
+    async def _switch_key(self, error: SpeechUnavailable) -> bool:
+        """Key ki hadd par user ki spare key: naya client, nayi session. True = badli (key log nahi hoti)."""
+        pool = self._keys
+        if pool is None or error.code not in ("gemini_rate_limit", "gemini_daily_quota"):
+            return False
+        try:
+            old = pool.current()
+            picked = pool.rotate(daily=error.code == "gemini_daily_quota")
+            if picked is None:
+                return False
+            name, key = picked
+            client, self._client = self._client, speech_client(key, LIVE_CONNECT_TIMEOUT_SECS)
+        except Exception as failure:  # noqa: BLE001 — badalna na ho sake to pehle wali ghalti
+            logger.warning(f"Gemini Live munh: spare key par nahi ja sake ({type(failure).__name__})")
+            return False
+        self._cancel_rotation()
+        task, self._connecting = self._connecting, None
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+        await self._close_session()
+        try:
+            await client.aio.aclose()
+        except Exception as failure:  # noqa: BLE001 — the old client has nothing left to free
+            logger.debug(f"Gemini Live munh: purana client band karte waqt ({str(failure)[:120]})")
+        logger.warning(f"Gemini Live munh: key '{old}' ki hadd ({error.code}) — ab spare key '{name}' par")
+        return True
 
     async def new_reply(self) -> None:
         # Pichhla jawab abhi abhi khatam hua ho aur nayi session na khuli ho: ab kholo.
@@ -685,15 +722,21 @@ class LiveSpeech:
         self._cancel_rotation()
         finished = False
         try:
-            try:
-                session = await self._ready()
-                self._used = True
-                await session.send_client_content(
-                    turns=types.Content(role="user", parts=[types.Part(text=live_line(text, style))]),
-                    turn_complete=True,
-                )
-            except Exception as error:
-                raise self._unavailable(error) from error
+            for attempt in (1, 2):
+                try:
+                    session = await self._ready()
+                    self._used = True
+                    await session.send_client_content(
+                        turns=types.Content(role="user", parts=[types.Part(text=live_line(text, style))]),
+                        turn_complete=True,
+                    )
+                    break
+                except Exception as error:
+                    unavailable = self._unavailable(error)
+                    # Key ki hadd: ek dafa user ki spare key par (live_keys.py), phir wohi ghalti.
+                    if attempt == 1 and await self._switch_key(unavailable):
+                        continue
+                    raise unavailable from error
             got_audio = False
             async for message in session.receive():
                 if message.data:
@@ -818,9 +861,12 @@ class GeminiDirectedTTSService(GeminiTTSService):
         chunk_min_chars: int = 220,
         chunk_next_min_chars: int = 400,
         chunk_max_hold_secs: float = 1.0,
+        garbled_filter: bool = True,
         **kwargs,
     ):
         self._speaker = speaker
+        # Toota hua jawab ("systemsystemsystem the the the") bola nahi jata (garbled.py).
+        self._garbled_filter = garbled_filter
         # use_genai: parent ka `run_tts` isi par `_run_genai_tts` bulata hai (neeche).
         super().__init__(use_genai=True, **kwargs)
         self._base_style = style.strip()
@@ -870,6 +916,8 @@ class GeminiDirectedTTSService(GeminiTTSService):
 
     async def _run_genai_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
         logger.debug(f"{self}: Generating voice [{text}]")
+        if self._garbled_filter and not speakable(text):
+            return
         segments, self._style = split_reply(text, self._style, self._base_style)
         # Pipeline shuru hone se pehle size 0 hota hai; 0 par neeche ka loop kabhi khatam na hota.
         chunk_size = self.chunk_size or self.sample_rate or 24000

@@ -227,3 +227,27 @@ test('no floating window: the light rests on the primary screen wherever that is
   near(focus.y, (48 + 1080 * 0.42) / 1128);
   assert.deepEqual(fractionIn([{ x: -10, y: -10, width: 20, height: 20 }], { x: 0, y: 0 }), { x: 0.5, y: 0.5 });
 });
+
+test('the light moves to the notch the moment the notch shows, and back when it hides', () => {
+  const p = presence('ownerPc');
+  p.main = fakeWin({ x: -1700, y: 20, width: 1300, height: 900 }); // Jarvis on the left screen
+  const win = fakeWin({ x: 0, y: 0, width: 10, height: 10 });
+  win.showInactive = () => {};
+  win.setAlwaysOnTop = () => {};
+  win.setIgnoreMouseEvents = () => {};
+  win.hide = () => {};
+  p.overlay = win;
+  p.overlayLoaded = true;
+  p.wantOverlay = true;
+  p.prefs.show = 'always';
+  p._syncOverlay();
+  assert.equal(p.overlayOnScreen, true);
+  let focus = p.wallpaper.last('presence:wallpaper-focus');
+  assert.equal(focus.present, true);
+  near(focus.x, (48 + 1872 / 2) / 3840); // under the notch on the left screen, not the primary
+  p.prefs.show = 'active';
+  p._syncOverlay();
+  assert.equal(p.overlayOnScreen, false);
+  focus = p.wallpaper.last('presence:wallpaper-focus');
+  assert.equal(focus.present, false);
+});

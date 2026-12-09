@@ -88,8 +88,8 @@ if (want('voice')) {
   const root = path.join(ROOT, 'voice-runtime');
   const py = ensureVenv(root);
   run('uv', ['pip', 'install', '--python', py, '--no-deps', '-r', path.join(ROOT, 'jarvis-voice', 'requirements.txt')]);
-  // selftest-equivalent: the heavy imports must resolve
-  run(py, ['-c', 'import pipecat, aiortc, google.genai, onnxruntime, soxr, claude_agent_sdk; print("voice venv ok")']);
+  // selftest-equivalent: the heavy imports must resolve (docx / openpyxl / pptx: Word, Excel and PowerPoint output)
+  run(py, ['-c', 'import pipecat, aiortc, google.genai, onnxruntime, soxr, claude_agent_sdk, docx, openpyxl, pptx; print("voice venv ok")']);
   writeRuntimeJson(root, { requirements: 'jarvis-voice/requirements.txt' });
 }
 

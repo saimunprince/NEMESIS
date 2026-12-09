@@ -229,6 +229,7 @@ export interface FaceLockEvent {
 export interface ApprovalAsk {
   id: string;
   summary: string;
+  detail?: string;
   timeoutSecs?: number;
 }
 
@@ -668,6 +669,24 @@ export interface InvokeMap {
   'startup:get-state': [undefined, StartupState];
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
   'cloud-account:status': [undefined, AccountState | Failure];
+  'docs:open': [{ path: string }, { ok: true } | Failure];
+  'docs:reveal': [{ path: string }, { ok: true } | Failure];
+  'docs:stat': [{ path: string }, { ok: true; exists: boolean; size: number } | Failure];
+  'proactive:state': [undefined, { ok: true; quiet: import('../services/proactive').QuietState | null; silenced: import('../services/proactive').Silenced[]; followUps: { enabled: boolean }; factors: { awareness: number } } | Failure];
+  'proactive:quiet': [{ hours?: number; reason?: string } | { off: true }, { ok: boolean; quiet: import('../services/proactive').QuietState; code?: string } | Failure];
+  'proactive:dismiss': [{ kind: string }, { ok: true; suppressed: boolean; opened?: boolean; until?: number } | Failure];
+  'proactive:allow': [{ kind: string }, { ok: true; cleared: boolean } | Failure];
+  'proactive:follow-ups': [{ enabled: boolean }, { ok: true; settings: { enabled: boolean } } | Failure];
+  'mail-calendar:status': [undefined, import('../services/mailCalendar').MailStatus | Failure];
+  'mail-calendar:set-client': [{ provider: import('../services/mailCalendar').MailProviderId; clientId: string; clientSecret?: string }, import('../services/mailCalendar').MailStatus | Failure];
+  'mail-calendar:connect': [{ provider: import('../services/mailCalendar').MailProviderId }, import('../services/mailCalendar').MailStatus | Failure];
+  'mail-calendar:disconnect': [{ provider: import('../services/mailCalendar').MailProviderId }, (import('../services/mailCalendar').MailStatus & { revoked: boolean | null }) | Failure];
+  'mail-calendar:calendar': [{ from?: string; to?: string; max?: number; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; events: import('../services/mailCalendar').CalendarEvent[]; errors: import('../services/mailCalendar').ProviderProblem[]; connected: import('../services/mailCalendar').MailProviderId[]; from: string; to: string } | Failure];
+  'mail-calendar:add-event': [{ title: string; start: string; end: string; location?: string; notes?: string; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; provider: import('../services/mailCalendar').MailProviderId; event: import('../services/mailCalendar').CalendarEvent } | Failure];
+  'mail-calendar:search': [{ query?: string; max?: number; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; messages: import('../services/mailCalendar').MailSummary[]; errors: import('../services/mailCalendar').ProviderProblem[] } | Failure];
+  'mail-calendar:read': [{ id: string }, { ok: true; message: import('../services/mailCalendar').MailMessage } | Failure];
+  'mail-calendar:draft': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; account: string; draftId: string; to: string[]; subject: string } | Failure];
+  'mail-calendar:send': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; from: string; to: string[]; subject: string } | Failure];
   'context-reminders:list': [undefined, { ok: true; items: ContextReminderRaw[]; awareness: boolean } | Failure];
   'context-reminders:add': [{ kind: 'app' | 'back' | 'call_end'; text: string; app?: string }, { ok: true; item: ContextReminderRaw; awareness: boolean } | Failure];
   'context-reminders:delete': [{ id: string }, { ok: true } | Failure];
@@ -784,6 +803,9 @@ export interface InvokeMap {
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
   'phone:revoke': [string, { ok: boolean; code?: string }];
   'security:recent': [number, { ok: true; entries: SecurityEntry[] } | Failure];
+  'security:verify': [undefined, { ok: true; intact: boolean; entries: number; chained: number; legacy: number; brokenAt?: number; ts?: string; reason?: 'edited' | 'missing_or_reordered' | 'unreadable' | 'unchained' | 'cut_at_end' } | Failure];
+  'web-safety:get': [undefined, { ok: true; settings: { askBeforeImportant: boolean; redactPageText: boolean } } | Failure];
+  'web-safety:set': [{ askBeforeImportant?: boolean; redactPageText?: boolean }, { ok: true; settings: { askBeforeImportant: boolean; redactPageText: boolean } } | Failure];
 
   // Extra windows (features/windows)
   'get-info-panel-data': [string, InfoPanelData | null];
@@ -799,6 +821,7 @@ export type InvokeChannel = keyof InvokeMap;
 export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
 
 export interface EventMap {
+  'mail-calendar:event': import('../services/mailCalendar').MailEvent;
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };

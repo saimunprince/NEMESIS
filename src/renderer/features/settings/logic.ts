@@ -21,10 +21,23 @@ export interface KeySlot {
   free?: boolean;
   /** How this provider's keys usually begin: only used for a gentle hint, never to refuse a key. */
   starts?: readonly string[];
+  /** The provider a TYPED key is checked as (the spare Gemini key is a Gemini key). Default: `name`. */
+  checkAs?: string;
 }
 
 export const KEY_SLOTS: readonly KeySlot[] = [
   { name: 'gemini', label: 'Gemini', get hint() { return t('settings.keys.gemini.hint'); }, url: 'https://aistudio.google.com/apikey', free: true, starts: ['AIza', 'AQ.'] },
+  // A second key of the user's own: the live voice moves to it when the main key hits its limit
+  // (engine live_keys.py). Saved in the voice settings (voice-beta:save-config keys.geminiBackup).
+  {
+    name: 'geminiBackup',
+    get label() { return t('settings.keys.geminiBackup.label'); },
+    get hint() { return t('settings.keys.geminiBackup.hint'); },
+    url: 'https://aistudio.google.com/apikey',
+    free: true,
+    starts: ['AIza', 'AQ.'],
+    checkAs: 'gemini',
+  },
   { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); }, url: 'https://console.anthropic.com/settings/keys', starts: ['sk-ant-'] },
   { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); }, url: 'https://openrouter.ai/keys', starts: ['sk-or-'] },
   { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); } },

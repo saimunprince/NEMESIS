@@ -1,0 +1,29 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { smokeSkipsSignIn, statusForPage } = require('../../electron/services/signin-gate');
+
+const OUT = { configured: true, signedIn: false, email: '', userId: '', phoneUrl: '' };
+
+test('outside a smoke run the sign-in screen is never skipped, whatever the env says', () => {
+  assert.equal(smokeSkipsSignIn({ smoke: false, env: { AXE_SMOKE_SKIP_SIGNIN: '1', AXE_SMOKE_SKIP_ONBOARDING: '1' } }), false);
+  assert.equal(smokeSkipsSignIn({ smoke: 'true', env: { AXE_SMOKE_SKIP_SIGNIN: '1' } }), false);
+  assert.equal(smokeSkipsSignIn(), false);
+  assert.deepEqual(statusForPage(OUT, { smoke: false, env: { AXE_SMOKE_SKIP_SIGNIN: '1' } }), OUT);
+});
+
+test('smoke: AXE_SMOKE_SKIP_SIGNIN decides; unset, it follows AXE_SMOKE_SKIP_ONBOARDING', () => {
+  assert.equal(smokeSkipsSignIn({ smoke: true, env: { AXE_SMOKE_SKIP_SIGNIN: '1' } }), true);
+  assert.equal(smokeSkipsSignIn({ smoke: true, env: { AXE_SMOKE_SKIP_SIGNIN: '0', AXE_SMOKE_SKIP_ONBOARDING: '1' } }), false);
+  assert.equal(smokeSkipsSignIn({ smoke: true, env: { AXE_SMOKE_SKIP_ONBOARDING: '1' } }), true);
+  assert.equal(smokeSkipsSignIn({ smoke: true, env: {} }), false);
+});
+
+test('statusForPage adds smoke:true only, and leaves the account state as it is', () => {
+  const out = statusForPage(OUT, { smoke: true, env: { AXE_SMOKE_SKIP_ONBOARDING: '1' } });
+  assert.deepEqual(out, { ...OUT, smoke: true });
+  assert.equal(out.signedIn, false);
+  assert.notEqual(out, OUT, 'the service object is not changed');
+  assert.equal(OUT.smoke, undefined);
+  assert.equal(statusForPage(null, { smoke: true, env: { AXE_SMOKE_SKIP_SIGNIN: '1' } }), null);
+});

@@ -1,0 +1,49 @@
+/* Status → Security log: the hash-chain check line (features/websafety/LogCheckLine.tsx). Theme colours only. */
+
+.nx-logcheck {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px;
+}
+
+.nx-logcheck[data-tone='bad'] {
+  border-color: var(--nx-bad-line, var(--nx-bad));
+}
+
+.nx-logcheck-line {
+  flex: 1;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--nx-text);
+}
+
+.nx-logcheck[data-tone='dim'] .nx-logcheck-line {
+  color: var(--nx-dim);
+}
+
+.nx-logcheck[data-tone='bad'] .nx-logcheck-line {
+  color: var(--nx-bad);
+}
+
+.nx-logcheck-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--nx-dim);
+}
+
+.nx-logcheck[data-tone='good'] .nx-logcheck-dot {
+  background: var(--nx-good);
+}
+
+.nx-logcheck[data-tone='bad'] .nx-logcheck-dot {
+  background: var(--nx-bad);
+}

@@ -135,6 +135,8 @@ public static class JarvisPresence
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO info);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr rgn, uint flags);
@@ -267,15 +269,27 @@ public static class JarvisPresence
 
     // Saari screens par ek saath (virtual screen), parent ke andar ke naap mein:
     // ek hi manzar, aur character jis screen par bhi ho roshni wahin.
-    static void Place(IntPtr hwnd, IntPtr parent)
+    static string Place(IntPtr hwnd, IntPtr parent)
     {
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+        int w = GetSystemMetrics(78), h = GetSystemMetrics(79);
         POINT p = new POINT();
-        p.X = GetSystemMetrics(76);
-        p.Y = GetSystemMetrics(77);
-        int w = GetSystemMetrics(78);
-        int h = GetSystemMetrics(79);
+        p.X = vx;
+        p.Y = vy;
         ScreenToClient(parent, ref p);
         SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        // Check what is really drawn: a frame left over from Electron's window (or Windows'
+        // own inset) shrinks the client area, and the user's wallpaper peeks out along the
+        // right and bottom edges. Measure the client area on screen and grow the window by
+        // exactly the missing part, once.
+        RECT c;
+        POINT at = new POINT();
+        if (!GetClientRect(hwnd, out c) || !ClientToScreen(hwnd, ref at)) return "";
+        int dl = at.X - vx, dt = at.Y - vy;
+        int dr = (vx + w) - (at.X + c.Right), db = (vy + h) - (at.Y + c.Bottom);
+        if (dl == 0 && dt == 0 && dr == 0 && db == 0) return "";
+        SetWindowPos(hwnd, IntPtr.Zero, p.X - dl, p.Y - dt, w + dl + dr, h + dt + db, SWP_NOACTIVATE | SWP_NOZORDER);
+        return dl + "," + dt + "," + dr + "," + db;
     }
 
     static void Attach(string id, IntPtr hwnd)
@@ -315,10 +329,10 @@ public static class JarvisPresence
             }
 
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-            Place(hwnd, parent);
+            string inset = Place(hwnd, parent);
 
             bool ok = GetParent(hwnd) == parent;
-            Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", ok) + "," + S("mode", d.Raised ? "raised" : "classic")
+            Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", ok) + "," + S("mode", d.Raised ? "raised" : "classic") + "," + S("inset", inset)
                 + "," + N("parent", parent.ToInt64()) + (ok ? "" : "," + S("error", "set_parent_failed")));
         }
         catch (Exception e)

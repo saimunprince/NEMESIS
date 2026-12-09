@@ -12,6 +12,7 @@ import { AudioGroup } from './AudioGroup';
 import { clapEnabled, setClapEnabled } from '../../services/clap';
 import { RemindersGroup } from './RemindersGroup';
 import { ContextRemindersGroup } from '../assist/ContextRemindersGroup';
+import { FollowUpsGroup } from '../proactive/FollowUpsGroup';
 import { SpeechControls } from './SpeechControls';
 import { LaneSettings } from '../lane/LaneSettings';
 
@@ -204,6 +205,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
       <RemindersGroup ipc={ipc} />
       <ContextRemindersGroup ipc={ipc} />
+      <FollowUpsGroup ipc={ipc} />
     </Section>
   );
 }

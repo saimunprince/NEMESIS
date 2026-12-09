@@ -35,7 +35,7 @@
 
 const { foldText } = require('./normalize');
 const {
-  DIGEST, LIMITS, INTENTIONS, MEMORY_TYPES, SINGLE_VALUED_TYPES, TURN_FLAGS, DAY,
+  DIGEST, LIMITS, INTENTIONS, EVENTS, MEMORY_TYPES, SINGLE_VALUED_TYPES, TURN_FLAGS, DAY,
 } = require('./config');
 const { absoluteDate, relativeTime, startOfDay } = require('./timefmt');
 const { wordOverlap } = require('./store');
@@ -43,6 +43,11 @@ const { wordOverlap } = require('./store');
 const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const shortId = (uid) => String(uid || '').slice(0, 10);
+const isoMinute = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 const isoLocal = (ts) => {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, '0');
@@ -77,7 +82,11 @@ For each memory give:
 Said by the USER, or promised to the USER by the ASSISTANT. Do not list one that is already in OPEN PROMISES.
 {"what" (in the USER's language), "what_en", "who_for", "due": "YYYY-MM-DDTHH:MM" or "YYYY-MM-DD" or null, "quote", "turn"}
 
-# resolved — ids from OPEN PROMISES that this conversation shows are finished
+# events — FUTURE events the USER mentioned that happen at a knowable time and that a caring companion would ask about afterwards ("how did it go?"): an interview, exam, appointment, meeting, delivery, trip, someone visiting
+Only from USER lines. NOT vague wishes, habits, the companion's own tasks, or anything without a plausible time. Do not list one that is already in OPEN PROMISES, and do not list it again under intentions.
+{"what" (short, in the USER's language, e.g. "job interview at the bank"), "what_en", "when": "YYYY-MM-DDTHH:MM" (resolve words like kal, parson, next Friday, at 3 against the conversation date; when only the day is known use 18:00), "confidence": 0 to 1, "quote", "turn"}
+
+# resolved — ids from OPEN PROMISES that this conversation shows are finished (for an event: the USER already said how it went, or it was cancelled)
 {"id", "how": "done" | "cancelled"}
 
 # episodes — split the conversation into 1 to 4 topic segments, covering every line
@@ -96,7 +105,7 @@ Said by the USER, or promised to the USER by the ASSISTANT. Do not list one that
 Most conversations produce 0 to 3 memories. Zero is a normal and correct result. Never invent a quote.
 
 # Output
-{"memories": [], "updates": [], "intentions": [], "resolved": [], "episodes": []}`;
+{"memories": [], "updates": [], "intentions": [], "events": [], "resolved": [], "episodes": []}`;
 
 class MemoryDigest {
   /**
@@ -108,6 +117,8 @@ class MemoryDigest {
     this.store = store;
     this.search = search;
     this.llm = deps.llm;
+    /** Automatic follow-ups (Settings): when it returns false, future events are not picked up. */
+    this.eventsEnabled = typeof deps.eventsEnabled === 'function' ? deps.eventsEnabled : () => true;
   }
 
   /** Is session ke wo turns jin ka nichor baqi hai — khud-kaar aur "yaad dikhayi gayi" wale chhor kar. */
@@ -145,7 +156,9 @@ class MemoryDigest {
     const d = new Date(when);
     const lines = turns.map((t, i) => `[${i + 1}] ${t.speaker === 'user' ? 'USER' : 'ASSISTANT'}: ${oneLine(t.text)}`);
     const knownLines = known.map((m) => `- (${shortId(m.uid)}) [${m.type}] ${oneLine(m.text_original)}`);
-    const intentLines = openIntentions.map((i) => `- (${shortId(i.uid)}) ${oneLine(i.what)}${i.due_ts ? ` — due ${isoLocal(i.due_ts)}` : ''}`);
+    const intentLines = openIntentions.map((i) => (i.cue_type === 'event'
+      ? `- (${shortId(i.uid)}) event: ${oneLine(i.what)}${i.cue_text ? ` — at ${oneLine(i.cue_text).replace('T', ' ')}` : ''}`
+      : `- (${shortId(i.uid)}) ${oneLine(i.what)}${i.due_ts ? ` — due ${isoLocal(i.due_ts)}` : ''}`));
     return [
       `Conversation date: ${WEEKDAYS[d.getDay()]}, ${absoluteDate(when)} (${isoLocal(when)}), ${relativeTime(when, now) || 'today'}.`,
       session.external_content
@@ -175,7 +188,7 @@ class MemoryDigest {
       const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
       return {
         memories: arr(obj.memories), updates: arr(obj.updates), intentions: arr(obj.intentions),
-        resolved: arr(obj.resolved), episodes: arr(obj.episodes),
+        events: arr(obj.events), resolved: arr(obj.resolved), episodes: arr(obj.episodes),
       };
     } catch {
       return null;
@@ -257,7 +270,7 @@ class MemoryDigest {
    *   rejected: Array<{ kind: string, why: string, text: string }> }}
    */
   apply(session, turns, parsed, now) {
-    const out = { memories: 0, updates: 0, intentions: 0, resolved: 0, episodes: 0, rejected: [] };
+    const out = { memories: 0, updates: 0, intentions: 0, events: 0, resolved: 0, episodes: 0, rejected: [] };
     const reject = (kind, why, item) => out.rejected.push({ kind, why, text: oneLine(item.text_en || item.text_original || item.what_en || item.what || '').slice(0, 120) });
     const anchor = turns.length ? turns[0].ts : now;
     const external = !!session.external_content;
@@ -331,10 +344,56 @@ class MemoryDigest {
         }
       }
 
+      // ── aane wale waqiat (automatic follow-ups; ported from the owner's Zoya repo, backend/zoya_open_loops.py) ──
+      // "Kal 3 baje interview hai" -> ~45 minute baad ek dafa poochna ke kaisa gaya. Model sirf tajweez
+      // deta hai; yahan gate: bharosa >= 0.6, user ka asal jumla, parhne layaq waqt, 2 ghante se purana
+      // nahi, 30 se zyada khule nahi, aur pehle se likha hua dobara nahi.
+      const events = Array.isArray(parsed.events) ? parsed.events : [];
+      const madeEvents = [];
+      if (events.length && !this.eventsEnabled()) {
+        for (const item of events) reject('event', 'follow_ups_off', item);
+      } else if (events.length) {
+        const notedEvents = this.alreadyNoted(session, events.map((e) => ({ ...e, due: e.when })), turns, anchor);
+        const openEvents = () => this.store.listIntentions({ status: 'open', limit: 200 }).filter((i) => i.cue_type === 'event');
+        for (const [index, item] of events.entries()) {
+          if (notedEvents.has(index)) { reject('event', 'already_saved', item); continue; }
+          if (madeEvents.length >= EVENTS.perSession) { reject('event', 'session_cap', item); continue; }
+          const what = oneLine(item.what || item.what_en);
+          if (!what) { reject('event', 'empty', item); continue; }
+          const confidence = Number(item.confidence);
+          if (!(confidence >= EVENTS.confidenceFloor)) { reject('event', 'low_confidence', item); continue; }
+          const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, true);
+          if (!turn) { reject('event', 'quote_not_found', item); continue; }
+          const at = MemoryDigest.parseDate(item.when, anchor);
+          if (!at) { reject('event', 'bad_when', item); continue; }
+          if (at < now - EVENTS.pastLimitMs) { reject('event', 'past', item); continue; }
+          const open = openEvents();
+          if (open.length >= EVENTS.maxOpen) { reject('event', 'too_many_open', item); continue; }
+          const dueTs = at + EVENTS.askAfterMs;
+          const same = open.some((row) => {
+            const sameDay = row.due_ts && startOfDay(row.due_ts - EVENTS.askAfterMs) === startOfDay(at);
+            const overlap = Math.max(wordOverlap(what, row.what), wordOverlap(oneLine(item.what_en), row.what), row.what_en ? wordOverlap(oneLine(item.what_en), row.what_en) : 0);
+            return overlap >= (sameDay ? INTENTIONS.sameOverlapWithCue : INTENTIONS.sameOverlap);
+          });
+          if (same) { reject('event', 'already_open', item); continue; }
+          const made = this.store.addIntention({
+            what, whatEn: oneLine(item.what_en), cueType: 'event', cueText: isoMinute(at), dueTs,
+            expiryTs: dueTs + EVENTS.dropAfterMs,
+            sourceTurn: turn.id, sourceSession: session.id, quote: oneLine(item.quote), confidence: Math.min(1, confidence),
+            createdBy: 'digest', characterId: session.character_id || null, actor: 'digest', cause: 'digest:event',
+          });
+          if (made.ok && !made.duplicateOf) { out.events += 1; madeEvents.push(what); }
+        }
+      }
+
       // ── waade ──
       const noted = this.alreadyNoted(session, parsed.intentions, turns, anchor);
       for (const [index, item] of parsed.intentions.entries()) {
         if (noted.has(index)) { reject('intention', 'already_saved', item); continue; }
+        // Wohi baat jo abhi "event" ban kar likhi gayi, dobara waada nahi banti.
+        if (madeEvents.some((w) => Math.max(wordOverlap(oneLine(item.what || item.what_en), w), wordOverlap(w, oneLine(item.what || item.what_en))) >= INTENTIONS.sameOverlap)) {
+          reject('intention', 'is_event', item); continue;
+        }
         if (out.intentions >= LIMITS.digestIntentionsPerSession) { reject('intention', 'session_cap', item); continue; }
         const what = oneLine(item.what || item.what_en);
         if (!what) { reject('intention', 'empty', item); continue; }
@@ -387,7 +446,7 @@ class MemoryDigest {
    *   memories: number, updates: number, intentions: number, resolved: number, episodes: number, rejected: object[] }>}
    */
   async digestSession(sessionKey, now = this.store.now()) {
-    const total = { ok: true, calls: 0, costUsd: 0, memories: 0, updates: 0, intentions: 0, resolved: 0, episodes: 0, rejected: [] };
+    const total = { ok: true, calls: 0, costUsd: 0, memories: 0, updates: 0, intentions: 0, events: 0, resolved: 0, episodes: 0, rejected: [] };
     const session = this.store.getSession(sessionKey);
     if (!session) return { ...total, ok: false, reason: 'no_session' };
     if (this.store.isPaused()) return { ...total, ok: false, reason: 'paused' };
@@ -424,7 +483,7 @@ class MemoryDigest {
       const parsed = MemoryDigest.parse(reply && reply.text);
       if (!parsed) return { ...total, ok: false, reason: 'bad_json' };
       const res = this.apply(session, turns, parsed, now);
-      for (const k of ['memories', 'updates', 'intentions', 'resolved', 'episodes']) total[k] += res[k];
+      for (const k of ['memories', 'updates', 'intentions', 'events', 'resolved', 'episodes']) total[k] += res[k];
       total.rejected.push(...res.rejected);
     }
     // Agar aakhri turns khud-kaar the (jo pending mein nahi the) to nishan wahan tak le jao.

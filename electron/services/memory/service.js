@@ -36,10 +36,15 @@ const { runMaintenance } = require('./consolidate');
 const { queryTokens } = require('./normalize');
 const { parseWhen, parseFactTime, dueText } = require('./timefmt');
 const {
-  DIGEST, LIMITS, INTENTIONS, AGENT, HOUR, DAY, MIN, MINDS, TURN_FLAGS,
+  DIGEST, LIMITS, INTENTIONS, EVENTS, AGENT, HOUR, DAY, MIN, MINDS, TURN_FLAGS,
 } = require('./config');
 
 const OFF = (reason) => ({ ok: false, enabled: false, reason });
+const isoMinute = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 const MAINTENANCE_EVERY_MS = 6 * HOUR;
 
 
@@ -89,6 +94,13 @@ class MemoryService extends EventEmitter {
     this._embedCfg = { getBaseUrl: null, embed: null, fetchImpl: null, model: null };
     this.embeddings = null;
     this._indexTimer = null;
+    // Automatic follow-ups switch (follow-ups.js sets it): off = the digest picks up no future events.
+    this._eventsGate = () => true;
+  }
+
+  /** follow-ups.js: is "pick up future events and ask how they went" on? Read at every digest. */
+  setEventFollowUpsGate(fn) {
+    this._eventsGate = typeof fn === 'function' ? fn : () => true;
   }
 
   // ── zindagi ───────────────────────────────────────────────────────────────
@@ -122,7 +134,10 @@ class MemoryService extends EventEmitter {
       this.search = new MemorySearch(this.store);
       this.context = new MemoryContext(this.store, this.search);
       this.jobs = new JobQueue(this.store);
-      this.digest = new MemoryDigest(this.store, this.search, { llm: (req) => this._callLlm(req) });
+      this.digest = new MemoryDigest(this.store, this.search, {
+        llm: (req) => this._callLlm(req),
+        eventsEnabled: () => { try { return this._eventsGate() !== false; } catch { return true; } },
+      });
       this.agent = new RecallAgent(this.store, this.search);
       this._startEmbeddings();
       this.ready = true;
@@ -550,9 +565,11 @@ class MemoryService extends EventEmitter {
    * `remember` ki tarah: koi LLM nahi, koi khamosh nakaami nahi — `message`
    * model ko batata hai ke waqai kya hua, aur waqt kaun sa laga.
    *
-   * @param {{ what: string, when?: string, done?: boolean, source?: 'voice',
+   * @param {{ what: string, when?: string, done?: boolean, event?: boolean, source?: 'voice',
    *   characterId?: string|null, channel?: string, sessionId?: string }} input
    *   when: timefmt.parseWhen ki shaklein ("+10m", "tomorrow 17:00", ...). Khali = bina waqt ke.
+   *   event: `when` ek aane wale waqiye ka waqt hai (interview, exam): us ke ~45 minute baad ek dafa
+   *   poocha jata hai ke kaisa gaya (follow-ups.js), aur 7 din baad chup-chaap khatam.
    * @returns {{ ok: boolean, id?: number, dueTs?: number|null, duplicate?: boolean, closed?: string,
    *   reason?: string, message: string }}
    */
@@ -566,7 +583,12 @@ class MemoryService extends EventEmitter {
 
     const now = this.now();
     const whenRaw = String(input.when || '').trim();
-    const dueTs = whenRaw ? parseWhen(whenRaw, now) : null;
+    const event = input.event === true;
+    if (event && !whenRaw) {
+      return { ok: false, reason: 'bad_when', message: 'Not saved: an event to ask about later needs its time ("tomorrow 15:00").' };
+    }
+    const eventTs = whenRaw ? parseWhen(whenRaw, now) : null;
+    const dueTs = event && eventTs != null ? eventTs + EVENTS.askAfterMs : eventTs;
     if (whenRaw && dueTs == null) {
       return {
         ok: false,
@@ -589,9 +611,10 @@ class MemoryService extends EventEmitter {
     const [evidence] = key ? this._evidenceFor(what, key) : [];
     const made = this.store.addIntention({
       what,
-      cueType: 'time',
+      cueType: event ? 'event' : 'time',
+      ...(event ? { cueText: isoMinute(eventTs) } : null),
       dueTs,
-      expiryTs: dueTs ? dueTs + INTENTIONS.expiryAfterDueMs : now + INTENTIONS.expiryUndatedMs,
+      expiryTs: event ? dueTs + EVENTS.dropAfterMs : dueTs ? dueTs + INTENTIONS.expiryAfterDueMs : now + INTENTIONS.expiryUndatedMs,
       sourceTurn: evidence ? evidence.turnId : null,
       sourceSession: key,
       quote: evidence ? evidence.quote : '',
@@ -609,8 +632,31 @@ class MemoryService extends EventEmitter {
       ok: true,
       id: made.id,
       dueTs,
-      message: dueTs ? `Saved. It is due ${dueText(dueTs, now)}.` : 'Saved to follow-ups, with no time set.',
+      message: event
+        ? `Saved. You will ask how it went once, about ${Math.round(EVENTS.askAfterMs / MIN)} minutes after it (${dueText(dueTs, now)}).`
+        : dueTs ? `Saved. It is due ${dueText(dueTs, now)}.` : 'Saved to follow-ups, with no time set.',
     };
+  }
+
+  /**
+   * follow-ups.js: the event follow-up whose time to ask has come and that was never asked about
+   * (oldest first), or null. Expired ones (7 days past) are closed on the way.
+   */
+  dueEventFollowUp() {
+    if (!this.ensure() || this.store.isPaused()) return null;
+    const now = this.now();
+    this.store.expireIntentions(now);
+    const row = this.store.q(`select * from intentions where status = 'open' and cue_type = 'event' and due_ts is not null
+      and due_ts <= ? and (expiry_ts is null or expiry_ts > ?) and coalesce(surfaced_count, 0) = 0 order by due_ts limit 1`).get(now, now);
+    return row || null;
+  }
+
+  /** follow-ups.js: it was asked — never again. It stays open so the next digest can close it. */
+  markFollowUpAsked(id) {
+    if (!this.ensure()) return false;
+    this.store.markIntentionSurfaced(Number(id));
+    this._changed('intentions');
+    return true;
   }
 
   /**

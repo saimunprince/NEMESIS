@@ -251,6 +251,21 @@ class AgentLimits:
 
 
 @dataclass
+class Guards:
+    """settings.toml ka [guards]: what Jarvis refuses to do on its own (unheard.py, promises.py, garbled.py)."""
+
+    # After a line with no clear speech (noise, punctuation, a language they do not speak): no actions.
+    unheard: bool = True
+    unheard_window_secs: float = 8.0
+    # A reply that said "let me check" but ran no tool: one engine note to act or say it did not.
+    promise_nudge: bool = True
+    # A broken reply ("systemsystemsystem the the the") is not spoken.
+    garbled_filter: bool = True
+    # Not a settings.toml line: filled from [ears] languages + clip_languages (the scripts they speak).
+    languages: list[str] = field(default_factory=lambda: ["bn-BD", "en-US"])
+
+
+@dataclass
 class ScreenLimits:
     """settings.toml ka [screen]: dimagh ke screen wale haath (hands.py, screen.py)."""
 
@@ -498,6 +513,7 @@ class Settings:
     agent_limits: AgentLimits = field(default_factory=AgentLimits)
     screen_limits: ScreenLimits = field(default_factory=ScreenLimits)
     floor_limits: FloorLimits = field(default_factory=FloorLimits)
+    guards: Guards = field(default_factory=Guards)
     brain: Brain = field(default_factory=Brain)
     character: Character = field(default_factory=Character)
     keys: Keys = field(default_factory=Keys)
@@ -620,7 +636,7 @@ class Settings:
 
 _FILE_SECTIONS = {
     "ears": "ears", "turn": "turn", "voice": "voice", "brain": "limits", "session": "session", "agent": "agent_limits", "screen": "screen_limits",
-    "floor": "floor_limits",
+    "floor": "floor_limits", "guards": "guards",
 }
 
 
@@ -636,9 +652,12 @@ def _file_settings() -> Settings:
         section = getattr(settings, attribute)
         known = {f.name for f in fields(section)}
         for key, value in values.items():
-            if key not in known:
+            if key not in known or (section_name == "guards" and key == "languages"):
                 raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] mein '{key}' koi setting nahi hai")
             setattr(section, key, value)
+    # The unheard guard knows the scripts Jarvis hears from the ears' own languages (unheard.py).
+    heard = [*settings.ears.languages, *settings.ears.clip_languages]
+    settings.guards.languages = list(dict.fromkeys(str(code) for code in heard if str(code or "").strip()))
     # settings.toml names the Windows shell tool; off Windows the CLI has Bash instead (hostos.py).
     settings.agent_limits.tools = hostos.shell_tools(settings.agent_limits.tools)
     if settings.voice.script not in _SCRIPT_RULES:

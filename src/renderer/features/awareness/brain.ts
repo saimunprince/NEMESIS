@@ -18,6 +18,7 @@ import {
   type ThoughtKind,
 } from '../../services/awareness';
 import { CAMERA_KEYS, cameraPhoto, readSavedCamera } from '../../services/camera';
+import { awarenessGapFactor, isQuietNow, isSilenced, noteNudge, refreshProactive } from '../../services/proactive';
 
 /**
  * The mind of Awareness in this interface.
@@ -31,6 +32,11 @@ import { CAMERA_KEYS, cameraPhoto, readSavedCamera } from '../../services/camera
  * It does nothing while Jarvis is locked, while Windows is locked, while the user is away or on a
  * call, or while a conversation turn is under way. Every decision is written to the app's
  * awareness log and kept as a thought for the Thoughts page.
+ *
+ * It does not speak (it may still think and note) while the user asked Jarvis to be quiet or inside
+ * their quiet hours, and never about a kind of thing ("topic") the user turned down three times in a
+ * week (nudge learning, ported from the owner's Zoya repo; "Not helpful" on the Thoughts page or
+ * "stop suggesting that" by voice). Turned-down topics also widen the gap between two things said.
  */
 
 export const HEARTBEAT_MS = 20 * 60_000;
@@ -59,7 +65,22 @@ export interface Decision {
   say: string;
   note: string;
   mood: string;
+  /** What kind of thing it would say; 'other' when the brain did not say. */
+  topic: Topic;
 }
+
+/** The kinds of thing Awareness says, so the user can turn one kind down (nudge kind 'awareness:<topic>'). */
+export const TOPICS = ['break', 'health', 'focus', 'work', 'reminder', 'chat', 'other'] as const;
+export type Topic = (typeof TOPICS)[number];
+const TOPIC_WORDS: Record<Topic, string> = {
+  break: 'taking a break',
+  health: 'health and rest',
+  focus: 'focus and distractions',
+  work: 'help with their work',
+  reminder: 'things they meant to do',
+  chat: 'small talk',
+  other: 'other remarks',
+};
 
 const one = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
@@ -76,11 +97,12 @@ export function parseDecision(text: string): Decision {
       /* try the next shape */
     }
   }
-  if (!raw) return { action: 'silent', say: '', note: '', mood: '' };
+  if (!raw) return { action: 'silent', say: '', note: '', mood: '', topic: 'other' };
   const say = one(raw.say, 400).replace(/^["“]+|["”]+$/g, '');
   let action: Decision['action'] = raw.action === 'speak' || raw.action === 'look_screen' || raw.action === 'look_camera' ? raw.action : 'silent';
   if (action === 'speak' && !say) action = 'silent';
-  return { action, say: action === 'speak' ? say : '', note: one(raw.note, 240), mood: one(raw.mood, 40) };
+  const topic: Topic = (TOPICS as readonly string[]).includes(String(raw.topic)) ? (raw.topic as Topic) : 'other';
+  return { action, say: action === 'speak' ? say : '', note: one(raw.note, 240), mood: one(raw.mood, 40), topic };
 }
 
 export interface Trigger {
@@ -111,11 +133,11 @@ ${persona.awareness.trim()}`] : []),
     'You may read your memory notes, and write a note when you learned something about them that is worth keeping.',
     'Answer with one JSON object and nothing else:',
     // The webcam is named only when the user has switched Camera on.
-    `{"action": "silent" | "speak" | "look_screen"${opts.camera ? ' | "look_camera"' : ''}, "say": "what is on your mind to say, if speak", "note": "one line: what you noticed and why you chose this", "mood": "one word for how you feel"}`,
+    `{"action": "silent" | "speak" | "look_screen"${opts.camera ? ' | "look_camera"' : ''}, "say": "what is on your mind to say, if speak", "topic": ${TOPICS.map((x) => `"${x}"`).join(' | ')} (the kind of thing you would say), "note": "one line: what you noticed and why you chose this", "mood": "one word for how you feel"}`,
   ].join('\n');
 }
 
-export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts: { canLook: boolean; canSpeak: boolean; looked: boolean; canCamera?: boolean; sawCamera?: boolean }): string {
+export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts: { canLook: boolean; canSpeak: boolean; looked: boolean; canCamera?: boolean; sawCamera?: boolean; quiet?: boolean; silenced?: readonly Topic[] }): string {
   const a = snapshot.active;
   const front = !a ? 'not known' : a.own ? 'Jarvis itself' : a.private ? `${a.app} (a private window: you cannot see it)` : `${a.app}${a.title ? `: ${a.title}` : ''}`;
   return [
@@ -127,7 +149,14 @@ export function momentPrompt(snapshot: AwarenessSnapshot, trigger: Trigger, opts
     snapshot.recentDays.length ? `EARLIER DAYS (most recent first):\n${snapshot.recentDays.join('\n')}` : '',
     opts.sawCamera ? 'A picture taken through their webcam just now is attached. You cannot look again: decide now, silent or speak.' : opts.looked ? 'A picture of their screen as it is now is attached. You cannot look again: decide now, silent or speak.' : opts.canLook ? 'You may look at their screen once before deciding (action "look_screen"). Do it only when seeing it would change what you do.' : 'You cannot look at the screen right now: decide, silent or speak.',
     opts.canCamera && !opts.looked && !opts.sawCamera ? 'Instead of the screen you may look at them through their webcam once before deciding (action "look_camera"). One look per moment, screen or webcam. Do it only when seeing them would change what you do.' : '',
-    opts.canSpeak ? '' : 'RIGHT NOW YOU CANNOT SPEAK ALOUD (you have said enough for a while). Stay silent; you may still note what is worth remembering.',
+    opts.canSpeak
+      ? ''
+      : opts.quiet
+        ? 'RIGHT NOW YOU CANNOT SPEAK ALOUD (they asked you to keep quiet for now). Stay silent; you may still note what is worth remembering.'
+        : 'RIGHT NOW YOU CANNOT SPEAK ALOUD (you have said enough for a while). Stay silent; you may still note what is worth remembering.',
+    opts.canSpeak && opts.silenced?.length
+      ? `They turned these kinds of remarks down lately, so do not speak about them for now: ${opts.silenced.map((x) => TOPIC_WORDS[x]).join(', ')}.`
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -159,6 +188,14 @@ export interface BrainDeps {
   camera?: () => boolean;
   /** One picture through the webcam. */
   photo?: typeof cameraPhoto;
+  /** Asked to be quiet, or inside quiet hours (services/proactive.ts). */
+  quiet?: () => boolean;
+  /** Is this nudge kind silenced (the user turned it down three times in a week)? */
+  silenced?: (kind: string) => boolean;
+  /** Read the quiet state and silenced kinds again before a thought. */
+  refreshGates?: () => Promise<unknown>;
+  /** Awareness's gap between two things said, times this (turned-down remarks wait longer). */
+  gapFactor?: () => number;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -338,6 +375,13 @@ export class AwarenessBrain {
       }
       // The tick can be 10 s old: read the gates again from the snapshot.
       if (snapshot.locked || this.deps.locked() || snapshot.micInCallBy || snapshot.away) return;
+      // Quiet and turned-down kinds, fresh from the main process (a failed read keeps the last answer).
+      try {
+        await (this.deps.refreshGates ?? (() => refreshProactive(ipc)))();
+      } catch {
+        /* the last answer stands */
+      }
+      if (!live()) return;
       setAwarenessView({ phase: 'thinking', code: '', until: 0 });
       const persona = await this.deps.persona();
       if (!live()) return;
@@ -346,10 +390,14 @@ export class AwarenessBrain {
       const canCamera = cameraOn();
       const system = systemPrompt(persona, { camera: canCamera });
       const now = this.now();
-      const canSpeak = this.counters.spoken < DAILY_SPOKEN && now - this.counters.spokeAt >= SPEAK_GAP_MS;
+      const quiet = this.quiet();
+      const silenced = TOPICS.filter((x) => this.silenced(`awareness:${x}`));
+      const gap = SPEAK_GAP_MS * this.gapFactor();
+      const canSpeak = !quiet && silenced.length < TOPICS.length && this.counters.spoken < DAILY_SPOKEN && now - this.counters.spokeAt >= gap;
+      const gates = { quiet, silenced };
       const canLook = Boolean(snapshot.active && !snapshot.active.private && !snapshot.active.own);
 
-      let result: SoulResult = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook, canSpeak, looked: false, canCamera }), signal: control.signal });
+      let result: SoulResult = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook, canSpeak, looked: false, canCamera, ...gates }), signal: control.signal });
       if (!live()) return;
       if (!result.ok) return this.fail(result.code);
       const writes: MemoryWrite[] = [...result.writes];
@@ -370,7 +418,7 @@ export class AwarenessBrain {
             sawCamera = true;
             // The log says that a look happened and where it went; never the picture.
             awarenessLog(ipc, 'info', 'Awareness: looked through the webcam.', { camera: shot.label, route });
-            result = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook: false, canSpeak, looked: false, sawCamera: true }), images: [shot.dataUrl], signal: control.signal });
+            result = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook: false, canSpeak, looked: false, sawCamera: true, ...gates }), images: [shot.dataUrl], signal: control.signal });
             if (!live()) return;
             if (!result.ok) return this.fail(result.code);
             writes.push(...result.writes.filter((w) => !writes.some((x) => x.file === w.file)));
@@ -393,7 +441,7 @@ export class AwarenessBrain {
           if (shot.ok && !this.deps.locked()) {
             looked = true;
             awarenessLog(ipc, 'info', 'Awareness: looked at the screen.', { bytes: shot.bytes });
-            result = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook: false, canSpeak, looked: true }), images: [shot.dataUrl], signal: control.signal });
+            result = await soulThink(ipc, { system, prompt: momentPrompt(snapshot, trigger, { canLook: false, canSpeak, looked: true, ...gates }), images: [shot.dataUrl], signal: control.signal });
             if (!live()) return;
             if (!result.ok) return this.fail(result.code);
             writes.push(...result.writes.filter((w) => !writes.some((x) => x.file === w.file)));
@@ -410,18 +458,23 @@ export class AwarenessBrain {
       this.counters.thoughts += 1;
       this.counters.lastAt = this.now();
       let kind: ThoughtKind = writes.length ? 'kept' : 'quiet';
+      let heldFor = '';
       if (decision.action === 'speak') {
-        const delivered = canSpeak && (await this.speak(decision, live));
+        // Asked again now: quiet may have started, or the kind been turned down, while it thought.
+        const kindName = `awareness:${decision.topic}`;
+        heldFor = this.quiet() ? 'quiet' : this.silenced(kindName) ? 'turned down' : '';
+        const delivered = canSpeak && !heldFor && (await this.speak(decision, live));
         if (!live()) return;
         kind = delivered ? 'said' : 'held';
         if (delivered) {
           this.counters.spoken += 1;
           this.counters.spokeAt = this.now();
+          noteNudge(kindName, decision.say, this.now());
         }
       }
       this.save();
-      addThought(persona.id, { t: this.counters.lastAt, kind, text: decision.note, ...(decision.say ? { say: decision.say } : null), ...(decision.mood ? { mood: decision.mood } : null), ...(looked ? { looked: true } : null), ...(sawCamera ? { camera: true } : null), ...(writes.length ? { files: writes } : null) });
-      const line = kind === 'said' ? 'Awareness: speaking up.' : kind === 'held' ? 'Awareness: wanted to speak but held back.' : 'Awareness: stayed quiet.';
+      addThought(persona.id, { t: this.counters.lastAt, kind, text: decision.note, ...(decision.say ? { say: decision.say, topic: decision.topic } : null), ...(decision.mood ? { mood: decision.mood } : null), ...(looked ? { looked: true } : null), ...(sawCamera ? { camera: true } : null), ...(writes.length ? { files: writes } : null) });
+      const line = kind === 'said' ? 'Awareness: speaking up.' : kind === 'held' ? `Awareness: wanted to speak but held back${heldFor ? ` (${heldFor})` : ''}.` : 'Awareness: stayed quiet.';
       awarenessLog(ipc, kind === 'said' ? 'success' : 'info', line, { trigger: trigger.kind, character: persona.name, note: decision.note, looked, camera: sawCamera, route: result.route, memory: writes.map((w) => `${w.action === 'created' ? '+' : '~'}${w.file}`) });
       setAwarenessView({ route: result.route || awarenessView().route, mood: decision.mood });
     } catch (err) {
@@ -431,6 +484,31 @@ export class AwarenessBrain {
         this.thinking = null;
         if (this.on && awarenessView().running) setAwarenessView(this.phaseView());
       }
+    }
+  }
+
+  private quiet(): boolean {
+    try {
+      return (this.deps.quiet ?? (() => isQuietNow(this.now())))();
+    } catch {
+      return false;
+    }
+  }
+
+  private silenced(kind: string): boolean {
+    try {
+      return (this.deps.silenced ?? ((k: string) => isSilenced(k, this.now())))(kind);
+    } catch {
+      return false;
+    }
+  }
+
+  private gapFactor(): number {
+    try {
+      const f = (this.deps.gapFactor ?? awarenessGapFactor)();
+      return Number.isFinite(f) ? Math.max(0.5, Math.min(3, f)) : 1;
+    } catch {
+      return 1;
     }
   }
 

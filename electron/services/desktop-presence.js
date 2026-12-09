@@ -651,6 +651,8 @@ class DesktopPresence {
       this.overlayOnScreen = true;
       this._sendTo(win, 'presence:visible', { visible: true });
       this._startGhostWatch();
+      // The wallpaper's character stands under the notch, on whichever screen it is now.
+      this._sendWallpaperFocus();
       return;
     }
 
@@ -660,6 +662,7 @@ class DesktopPresence {
       this.pointerInside = false;
       this._stopGhostWatch();
       this._sendTo(win, 'presence:visible', { visible: false });
+      this._sendWallpaperFocus();
       if (this.hideTimer) clearTimeout(this.hideTimer);
       this.hideTimer = setTimeout(() => {
         this.hideTimer = null;
@@ -949,7 +952,7 @@ class DesktopPresence {
     }
     // Windows ki wallpaper se hamari tak narm cross-fade.
     this._fadeWallpaper(win, 0, 1, WALLPAPER_FADE_IN_MS);
-    console.log(`[Presence] Living wallpaper laga (${result.mode}).`);
+    console.log(`[Presence] Living wallpaper laga (${result.mode})${result.inset ? ` — edges fixed by ${result.inset} px (left,top,right,bottom)` : ''}.`);
     this.wallpaperStatus = 'on';
     this.wallpaperRetries = 0;
     this._sendTo(win, 'presence:state', this._state());

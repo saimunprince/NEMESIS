@@ -3,6 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { addAsk, dropAsk, expired, readAsk, secondsLeft, type OpenAsk } from './logic';
+import '../../styles/mail-calendar.css';
 
 /**
  * The engine's questions before an irreversible action, one card each at the top of the window.
@@ -88,6 +89,11 @@ function ApprovalCard({ ask, left, onAnswer }: { ask: OpenAsk; left: number; onA
       <p id={`${titleId}-text`} className="nx-approve-text">
         {ask.summary}
       </p>
+      {ask.detail && (
+        <pre className="nx-approve-detail" tabIndex={0}>
+          {ask.detail}
+        </pre>
+      )}
       <p className="nx-approve-hint">{t('approve.hint')}</p>
       <div className="nx-approve-actions">
         <button type="button" ref={deny} className="nx-btn" onClick={() => onAnswer(false)}>

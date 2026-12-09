@@ -3,7 +3,8 @@
  * chat shows today's weather, headlines, to-dos, reminders, what routines found since yesterday and
  * today's personal brief if one was written. Everything comes from what the app already has
  * (weather:get, world-feed:get, the to-do store, voice-beta:reminders, routines:list, the World
- * page's kept brief). Nothing is invented and nothing is asked of the AI brain, so it never counts
+ * page's kept brief) and, only when the user connected a calendar (Settings → Mail & calendar), today's
+ * events from it (mail-calendar:calendar; no calendar connected = no calendar part at all). Nothing is invented and nothing is asked of the AI brain, so it never counts
  * against "Write my brief"; a part that cannot be read says "Unavailable".
  *
  * Off by default. Settings live in this window's localStorage, like the World page's daily picks.
@@ -19,6 +20,8 @@ import { listRoutines, TIME_RE } from '../../services/routines';
 import type { ChatAction } from '../../state/chatMachine';
 import type { Reminder } from '../../types/ipc';
 import { rx } from './strings';
+import { readCalendar, todayRange } from '../../services/mailCalendar';
+import { mx } from '../mail/strings';
 
 const SETTINGS_KEY = 'jarvis-next:daily-brief';
 const SHOWN_KEY = 'jarvis-next:daily-brief-shown';
@@ -204,6 +207,27 @@ async function routinesPart(ipc: IpcClient, now: Date): Promise<string> {
   return lines.length ? lines.join('\n') : rx('dbrief.noRoutines');
 }
 
+const MAX_EVENTS = 8;
+/** Event text is someone else's: shown as plain text in the Markdown message (no links, images or emphasis). */
+const plain = (s: string) => s.replace(/[\\`*_[\]()<>!#|~]/g, (c) => `\\${c}`);
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString(language() === 'bn' ? 'bn-BD' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** Today's events, or null when no calendar is connected (then the brief has no calendar part). */
+async function calendarPart(ipc: IpcClient, now: Date): Promise<string | null> {
+  try {
+    const res = await readCalendar(ipc, { ...todayRange(now), max: MAX_EVENTS + 1 });
+    if (!res.ok) return ['not_connected', 'not_allowed', 'no_bridge', 'empty'].includes(res.code) ? null : rx('dbrief.unavailable');
+    if (!res.events.length) return mx('dbrief.noEvents');
+    const lines = res.events
+      .slice(0, MAX_EVENTS)
+      .map((e) => bullet(`${e.allDay ? mx('dbrief.allDay') : `${hhmm(e.start)}–${hhmm(e.end)}`} — ${plain(e.title)}${e.location ? ` (${plain(e.location)})` : ''}`));
+    if (res.events.length > MAX_EVENTS) lines.push(rx('dbrief.more', { count: res.events.length - MAX_EVENTS }));
+    return lines.join('\n');
+  } catch {
+    return rx('dbrief.unavailable');
+  }
+}
+
 function personalPart(now: Date): string {
   const kept = loadBrief(now);
   if (!kept) return rx('dbrief.personalNone');
@@ -215,17 +239,19 @@ function personalPart(now: Date): string {
 /** Today's daily brief as one chat message (Markdown). */
 export async function buildDailyBrief({ ipc, fetchImpl, now = new Date(), place }: BriefDeps): Promise<string> {
   const where = place === undefined ? savedPlace() ?? zonePlace(thisZone()) : place;
-  const [weather, headlines, todos, reminders, routines] = await Promise.all([
+  const [weather, headlines, todos, reminders, routines, calendar] = await Promise.all([
     weatherPart(ipc, where, now),
     headlinesPart(ipc),
     todosPart(ipc, fetchImpl, now),
     remindersPart(ipc, now),
     routinesPart(ipc, now),
+    calendarPart(ipc, now),
   ]);
   const date = new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
   return [
     `**${rx('dbrief.heading', { date })}**`,
     `**${rx('dbrief.weather')}**\n${weather}`,
+    ...(calendar === null ? [] : [`**${mx('dbrief.calendar')}**\n${calendar}`]),
     `**${rx('dbrief.headlines')}**\n${headlines}`,
     `**${rx('dbrief.todos')}**\n${todos}`,
     `**${rx('dbrief.reminders')}**\n${reminders}`,

@@ -183,6 +183,11 @@ class MemoryContext {
 
   _dueLabel(i, now) {
     if (!i.due_ts) return '';
+    // An event the user mentioned (interview, exam): ask once, after it, how it went.
+    if (i.cue_type === 'event') {
+      const at = i.cue_text ? oneLine(i.cue_text).replace('T', ' ') : absoluteDate(i.due_ts);
+      return i.due_ts <= now ? `(event at ${at} is over: ask once how it went, unless they already told you) ` : `(event at ${at}; ask how it went afterwards) `;
+    }
     const diff = i.due_ts - now;
     if (diff < -DAY) return `(overdue, was due ${relativeTime(i.due_ts, now)}) `;
     if (diff < 0) return '(due now) ';

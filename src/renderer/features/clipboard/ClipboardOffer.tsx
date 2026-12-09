@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import { dismissKind, isSilenced } from '../../services/proactive';
 
 /**
  * Clipboard quick actions (opt-in, Settings → Safety): when main offers newly copied text, a small
  * card at the bottom right offers Summarise / Translate / Explain / Fix writing. The text stays in
  * memory only and goes to the user's AI only on a click. Untouched, the card goes away by itself.
+ * Closing an untouched offer with × counts as "not now" (nudge learning, kind 'clipboard'): after three
+ * in a week the offers stay away for 14 days (Settings → Notifications → Allow again).
  */
 export const AUTO_HIDE_MS = 12_000;
 const ACTIONS: readonly { id: string; label: MessageKey }[] = [
@@ -58,6 +61,7 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
         const now = viewRef.current.kind;
         if (now === 'working' || now === 'answer' || now === 'error') return;
         if (now === 'offer' && !timer.current) return; // touched: the user is looking at it
+        if (isSilenced('clipboard')) return; // turned down three times this week
         ticket.current += 1;
         setView({ kind: 'offer', text });
         startTimer();
@@ -119,7 +123,16 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
     >
       <div className="nx-clip-head">
         <h2 className="nx-micro nx-clip-title">{title}</h2>
-        <button type="button" className="nx-icon-btn nx-icon-btn-small" onClick={close} aria-label={t('common.close')} title={t('common.close')}>
+        <button
+          type="button"
+          className="nx-icon-btn nx-icon-btn-small"
+          onClick={() => {
+            if (viewRef.current.kind === 'offer') void dismissKind(ipc, 'clipboard').catch(() => undefined);
+            close();
+          }}
+          aria-label={t('common.close')}
+          title={t('common.close')}
+        >
           <Icon name="close" size={14} />
         </button>
       </div>

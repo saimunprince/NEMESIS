@@ -10,6 +10,7 @@ import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
 import { LogsView } from '../logs/LogsView';
 import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
+import { LogCheckLine } from '../websafety/LogCheckLine';
 
 type Tab = 'brain' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
@@ -365,6 +366,7 @@ function SecurityTab({ ipc }: { ipc: IpcClient }) {
   return (
     <div className="nx-status-tab">
       <Heading>{t('status.securityLog')}</Heading>
+      <LogCheckLine ipc={ipc} />
       {entries.kind === 'loading' ? (
         <Loading />
       ) : entries.kind === 'none' ? (

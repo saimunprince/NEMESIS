@@ -175,7 +175,7 @@ test('Face Lock holds a due reminder and shows it after unlock', async (t) => {
   assert.equal(ctx.sent.length, 1);
 });
 
-test('a failed notification is tried again, not lost', async (t) => {
+test('a failed notification is tried again after a back-off, not lost', async (t) => {
   const ctx = setup(t, { notifyOk: false });
   ctx.svc.add({ kind: 'back', text: 'Stretch' });
   ctx.idle = 200;
@@ -185,6 +185,10 @@ test('a failed notification is tried again, not lost', async (t) => {
   assert.equal(ctx.sent.length, 0);
   assert.equal(ctx.svc.list().items.length, 1);
   ctx.notifyOk = true;
+  // Not on every poll: the next try waits 30 s.
+  await ctx.svc.tick();
+  assert.equal(ctx.sent.length, 0);
+  ctx.clock += 30_000;
   await ctx.svc.tick();
   assert.equal(ctx.sent.length, 1);
 });

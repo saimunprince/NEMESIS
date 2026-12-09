@@ -32,6 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const cron = require('./cron');
+const { recordRisk } = require('./security-log'); // tamper-evident record of each routine run (P4)
 
 const FILE_NAME = 'routines.json';
 const MINUTE_MS = 60 * 1000;
@@ -49,6 +50,12 @@ const MIN_WATCH_HOURS = 1;
 const TICK_MS = 30 * 1000;
 const RUN_TIMEOUT_MS = 6 * 60 * 1000;
 const LOOKBACK_MS = 8 * DAY_MS;
+// Circuit breaker (origin: ERIX core/loopguard/guard.py, adapted): after BREAKER_FAILS failed runs in a row a
+// routine waits before it tries again (1 h, then 2 h, 4 h ... at most 24 h), the user is told once, and the
+// first good run closes it again.
+const BREAKER_FAILS = 3;
+const BREAKER_BASE_MS = HOUR_MS;
+const BREAKER_MAX_MS = DAY_MS;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ID_RE = /^r-[a-z0-9]{6,32}$/;
 const KINDS = new Set(['prompt', 'watch']);
@@ -217,6 +224,8 @@ function publicRoutine(r, nowMs, extra = {}) {
     lastResult: r.lastResult || '',
     lastError: r.lastError || '',
     waiting: r.waitingLock ? 'locked' : null,
+    // Resting after failures in a row: until when, and how many failed.
+    backoff: r.breaker && Number(r.breaker.openUntil) > nowMs ? { until: Number(r.breaker.openUntil), failures: Number(r.breaker.failures) || 0 } : null,
     history: (r.history || []).map((h) => ({ ...h })),
     ...extra,
   };
@@ -367,6 +376,8 @@ function createRoutines({
       if (safeLocked()) return { ok: false, code: 'locked' };
     }
     Object.assign(routine, v, { updatedAt: nowMs });
+    // The user changed the routine: a fresh start, no waiting from earlier failures.
+    routine.breaker = null;
     if (v.schedule) {
       // A new schedule starts from now: no run for slots that passed under the old one.
       routine.anchor = nowMs;
@@ -511,9 +522,11 @@ function createRoutines({
       routine.lastError = '';
       if (entry.status !== 'nochange') routine.lastResult = clip(entry.text, MAX_RESULT_CHARS);
     }
+    const quietFailure = trip(routine, entry);
     addHistory(routine, entry);
+    recordRisk('routine', { what: 'run', id: routine.id, routineKind: routine.kind, trigger: entry.trigger, outcome: entry.status, error: entry.error || undefined });
     // Something worth telling: a result, a change, or why it did not run.
-    const tell = entry.status === 'ok' || entry.status === 'changed' || entry.status === 'error' || entry.status === 'skipped';
+    const tell = (entry.status === 'ok' || entry.status === 'changed' || entry.status === 'error' || entry.status === 'skipped') && !quietFailure;
     if (tell) {
       if (safeLocked()) routine.pending = { at: entry.at, status: entry.status };
       else deliver(routine, routine.history[0]);
@@ -522,9 +535,36 @@ function createRoutines({
     changed(routine);
   }
 
+  /**
+   * Circuit breaker bookkeeping for one finished run. A failure counts; a skip (daily limit) does not; any
+   * good run closes the breaker. Returns true for a failure the user was already told about (no new alert).
+   */
+  function trip(routine, entry) {
+    const b = routine.breaker || null;
+    if (entry.status === 'skipped') return false;
+    if (entry.status !== 'error') {
+      if (b && b.level > 0) entry.note = [entry.note, `Working again after ${b.failures} failed tries in a row.`].filter(Boolean).join(' ');
+      routine.breaker = null;
+      return false;
+    }
+    const next = { failures: (b?.failures || 0) + 1, level: b?.level || 0, openUntil: 0, trippedAt: b?.trippedAt || 0 };
+    routine.breaker = next;
+    if (next.failures < BREAKER_FAILS) return false;
+    const told = next.level > 0;
+    next.level += 1;
+    const wait = Math.min(BREAKER_BASE_MS * 2 ** (next.level - 1), BREAKER_MAX_MS);
+    next.openUntil = entry.at + wait;
+    if (!told) next.trippedAt = entry.at;
+    const hours = Math.round(wait / HOUR_MS);
+    entry.breaker = { until: next.openUntil };
+    entry.note = [entry.note, `Failed ${next.failures} times in a row; Jarvis waits ${hours} hour${hours === 1 ? '' : 's'} before trying again (until ${whenLabel(next.openUntil, entry.at)}).`].filter(Boolean).join(' ');
+    if (!told) entry.text = [entry.text, entry.note].filter(Boolean).join('\n');
+    return told;
+  }
+
   function deliver(routine, entry) {
     const failed = entry.status === 'error' || entry.status === 'skipped';
-    const title = failed ? `Routine did not run: ${routine.name}` : `${routine.kind === 'watch' ? 'Page changed' : 'Routine'}: ${routine.name}`;
+    const title = entry.breaker && failed ? `Routine paused for a while: ${routine.name}` : failed ? `Routine did not run: ${routine.name}` : `${routine.kind === 'watch' ? 'Page changed' : 'Routine'}: ${routine.name}`;
     const body = clip(entry.text || entry.error || '', 480);
     const delivered = [];
     if (routine.delivery.desktop) {
@@ -604,6 +644,13 @@ function createRoutines({
       if (routine.paused || routine.done) continue;
       const slot = dueSlot(routine, nowMs);
       if (slot === null) continue;
+      if (routine.breaker && Number(routine.breaker.openUntil) > nowMs) {
+        // Resting after failures: this slot passes without a run (and without an alert).
+        routine.lastSlot = Math.max(Number(routine.lastSlot) || 0, slot);
+        routine.waitingLock = false;
+        dirty = true;
+        continue;
+      }
       if (locked) {
         if (!routine.waitingLock) { routine.waitingLock = true; dirty = true; }
         continue;
@@ -640,5 +687,5 @@ function createRoutines({
 
 module.exports = {
   createRoutines, cleanSchedule, cleanInput, dueSlot, nextSlot, cronOf, publicRoutine,
-  MAX_ROUTINES, MAX_PROMPT, DEFAULT_MAX_RUNS, MAX_RUNS_LIMIT, FILE_NAME,
+  MAX_ROUTINES, MAX_PROMPT, DEFAULT_MAX_RUNS, MAX_RUNS_LIMIT, FILE_NAME, BREAKER_FAILS, BREAKER_BASE_MS, BREAKER_MAX_MS,
 };

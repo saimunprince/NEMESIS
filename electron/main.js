@@ -1049,7 +1049,7 @@ function registerMainHandlers() {
     return services.localData ? { success: true, token: services.localData.token(), local: true } : CLOUD_OFF('not_logged_in');
   });
   handle('jarvis-cloud-supabase-config', () => services.account?.config() || (services.localData ? services.localData.config() : { url: null, anonKey: null }));
-  handle('cloud-account:status', () => services.account.status());
+  handle('cloud-account:status', () => require('./services/signin-gate').statusForPage(services.account.status(), { smoke: SMOKE, env: process.env }));
   // Where the phone opens Jarvis: the hosted page when one is set, and this PC's own page for
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
@@ -1270,7 +1270,13 @@ function buildServices() {
   try { services.faceLock.attachPowerMonitor(powerMonitor); } catch (err) { console.warn('[FaceLock] powerMonitor:', err?.message); }
 
   // Controlled browser for the brain (browse_* tools): own session, public sites only.
-  services.webAgent = new (require('./services/web-agent').WebAgent)({ onSecurity: (kind, fields) => securityLog?.record(kind, fields) });
+  // Web agent safety (P3/P4 ports): settings + security:verify; important web actions ask on the approval banner.
+  services.webSafety = require('./main/ipc/web-safety-handlers').registerWebSafety({ userDataDir, getSecurityLog: () => securityLog, isLocked });
+  services.webAgent = new (require('./services/web-agent').WebAgent)({
+    onSecurity: (kind, fields) => securityLog?.record(kind, fields),
+    getSettings: () => services.webSafety.get(),
+    askUser: (q) => (isLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
+  });
   services.voiceBeta = new VoiceBetaManager({
     webAgent: services.webAgent,
     // The Classic work desk's memory_* tools (engine app_memory.py) save to the same memory store.
@@ -1321,6 +1327,7 @@ function buildServices() {
       powerMonitor,
       notify: notifyReminder,
       isLocked,
+      ownActivity: () => Boolean(services.computer?.current || services.voiceBeta?._computerBusy || services.voiceBeta?._screen),
       log: console,
     });
     services.contextReminders.registerIpc(ipcMain);
@@ -1333,12 +1340,24 @@ function buildServices() {
   try {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } }
-      if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } }
+      if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
 
   buildNotifyServices(userDataDir);
+  // What Jarvis does on its own: timed quiet, silenced suggestion kinds, automatic follow-ups.
+  try {
+    services.proactive = require('./main/ipc/proactive-handlers').registerProactive({
+      userDataDir,
+      getNotifyCenter: () => services.notifyCenter,
+      getMemory: () => services.memory,
+      isLocked,
+      log: console,
+    });
+  } catch (err) {
+    console.warn('[Proactive] could not start:', err?.message || err);
+  }
 
   // Routines (A1/A2): scheduled jobs on the brief's brain and page watches.
   try {
@@ -1354,6 +1373,28 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[Routines] could not start:', err?.message || err); }
+  // Word / Excel / PowerPoint files Jarvis made (B5): the chat's file card opens / reveals them (Documents\Jarvis only).
+  try {
+    services.docs = require('./main/ipc/docs-handlers').registerDocs({
+      getDocumentsDir: () => app.getPath('documents'),
+      openPath: (p) => shell.openPath(p),
+      showItemInFolder: (p) => shell.showItemInFolder(p),
+      isLocked,
+      log: console,
+    });
+  } catch (err) { console.warn('[Docs] could not start:', err?.message || err); }
+  // Mail & calendar (B2): the user's own Google / Microsoft account, off until they connect.
+  try {
+    services.mailCalendar = require('./main/ipc/mail-calendar-handlers').registerMailCalendar({
+      userDataDir,
+      keyStore,
+      openBrowser: (url) => shell.openExternal(url),
+      isLocked,
+      askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
+      getWindow: () => mainWindow,
+      log: console,
+    });
+  } catch (err) { console.warn('[Mail] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -1466,6 +1507,8 @@ async function shutdownServices() {
     ['gesture', () => services.gesture?.shutdown()],
     ['routines', () => services.routines?.stop()],
     ['contextReminders', () => services.contextReminders?.stop()],
+    ['mailCalendar', () => services.mailCalendar?.stop()],
+    ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],
     ['memory', () => services.memory?.shutdown()],
