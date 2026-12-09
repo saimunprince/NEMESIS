@@ -100,8 +100,8 @@ test('status: a saved session without a refresh token is ignored', (t) => {
 // ── profile ─────────────────────────────────────────────────────────────────
 
 test('profile: name and https picture from the token\'s user_metadata', (t) => {
-  const { account } = setup(t, { session: savedSession({ user_metadata: { full_name: '  Prince  ', avatar_url: 'https://img.example/a.png' } }) });
-  assert.deepEqual(account.profile(), { email: 'me@x.com', name: 'Prince', avatarUrl: 'https://img.example/a.png' });
+  const { account } = setup(t, { session: savedSession({ user_metadata: { full_name: '  Alex  ', avatar_url: 'https://img.example/a.png' } }) });
+  assert.deepEqual(account.profile(), { email: 'me@x.com', name: 'Alex', avatarUrl: 'https://img.example/a.png' });
 });
 
 test('profile: falls back to name / picture; rejects non-https pictures; clips the name', (t) => {

@@ -43,3 +43,67 @@ All of it in one go: `pnpm test:all` (plus `pnpm ui:test`). CI: `.github/workflo
 - PDF sources: text extraction checked on a small real PDF; large real-world PDFs not yet tried.
 - The installer is built locally and has not been rebuilt since 3 Dec 2026; a clean-machine install test has not been done.
 - Whether CI passes on GitHub was not checked (see `docs/OPEN_QUESTIONS.md`).
+
+## Consolidation audit, 9 Dec 2026, commit acd6f94
+
+Every suite below ran against the same clean checkout of acd6f94 (a separate `git worktree`, fresh `pnpm install --frozen-lockfile`, fresh venvs from the requirements files). Toolchain, install, build and dependency-scan results, plus findings BL-01 to BL-12, are in `docs/PRODUCTION_READINESS.md`, section of the same name. Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16.
+
+### Results on the clean checkout
+
+| Check | Command | Time | Result | Lead's number |
+|---|---|---|---|---|
+| Typecheck | `npx tsc -p src/renderer/tsconfig.json` | 16 s | exit 0, no errors | clean |
+| UI tests | `pnpm ui:test --maxWorkers=2` | 120 s / 151 s / 106 s (3 runs) | 1010 passed, 99 files, each run | 1010 (99 files) |
+| Node tests | `node --test "tests/node/*.test.js"` | 16 s / 16 s / 15 s | 1144 tests: 1141 pass, 3 skipped, 0 fail, each run | 1142 pass / 2 skipped |
+| Engine tests | `voice-runtime/venv/Scripts/python.exe -m unittest discover -s jarvis-voice/tests -t jarvis-voice` | 84 s | 1249 run, OK, 23 skipped | 1249 OK / 13 skipped |
+| jarvis-computer tests | `cd jarvis-computer && ../computer-runtime/venv/Scripts/python.exe -m unittest discover -s tests` | 18 s | 136 run, OK | 136 OK |
+| IPC contract | `node tools/check-ipc.js` | 3 s | allowlist 382, handled 382, owed 0, unreachable 0 | 382/382 |
+| UI build | `pnpm ui:build` | 7 s | exit 0 (chunk-size warning) | OK |
+
+**Why the counts differ (explained, machine-dependent):**
+- Node, 1 extra skip: `verifyModel: the installed models match the pinned hashes` skips with "models not installed". The offline models are not in git, so a clean checkout lacks them. The other 2 skips ("POSIX folders") are the same as the lead's.
+- Engine, 23 skips instead of 13: on the clean checkout, 11 tests skip because the offline speech and wake-word models are missing ("offline models or sherpa-onnx not installed" 4, "offline speech models are not installed" 1, "wake word model not installed" 2, "wake word model or sherpa-onnx missing" 4). On the dev tree (run the same day, same command), those 11 run and one other test skips instead ("model test_wavs trimmed"). The other 12 skips are the same on both: Linux launcher 3, POSIX folders 5, wording for Linux and macOS 1, symlinks not allowed 1, live Ollama 2. 23 = 12 + 11, and 13 = 12 + 1.
+- No test failed anywhere.
+
+### Flaky tests
+
+UI suite 3 runs at `--maxWorkers=2` plus 1 run at default workers while the Node and engine suites ran at the same time (50 s, all 1010 passed; Node 1141/3 and engine OK/23 also passed in parallel). Node suite 3 runs. Per-test status compared from the Vitest JSON reports: **0 unstable tests**. The known candidate `features/presence/wallpaper.test.tsx` passed all 13 of its tests in all 4 runs; its slowest test ("says it is ready once, after the scene is up") took 322 / 338 / 314 ms, far below the timeout. One wallpaper test varied 4 / 39 / 2 ms ("reads the PC's clock") but passed. Slowest UI test: `features/signin/signin.test.tsx` "after signing in the first-run setup comes next" at up to 3.1 s, the closest to a timeout and the first to watch. Run time alone varied 106-151 s for the same command, so UI time is load-dependent. Flakiness under heavier load than this was not reproduced.
+
+### Coverage
+
+| Area | Tool | Line | Branch | Notes |
+|---|---|---|---|---|
+| UI (`src/renderer`, 315 files, 48,696 lines) | none | Blocked | Blocked | `@vitest/coverage-v8` not installed; needs owner approval (BL-05) |
+| Node: files loaded by `tests/node` (146 files, 47,580 lines counted) | `node --test --experimental-test-coverage` (built in), tests and node_modules excluded | 78.8% | 77.3% | functions 73.3% |
+| Node: all of `electron/**/*.js` | same | lower than above | | 32 of 167 files (11,383 lines) are never loaded and are not in the 78.8% (BL-07) |
+| Engine (`jarvis-voice`, 73 files, 22,723 executable lines) | stdlib `python -m trace --count --summary` (coverage.py not installed) | ~71.8% | not available | trace counts executed lines, no branches; 163 s vs 84 s untraced |
+| jarvis-computer (10 files loaded, 4,066 executable lines) | stdlib `trace` | ~57.4% | not available | never imported by tests: `bench/run.py`, `bench/scenarios.py`, `bench/password_window.py`, `linux_windows.py`, `portal_screenshot.py` |
+
+Node areas under 50% line coverage (files loaded by tests): media-finder 26.1%, voice-runtime (the Electron launcher `electron/services/voice-runtime.js`) 37.9%, awareness-manager 39.4%, web-search 40.0%, awareness-timeline 43.4%, computer-manager 45.1%, shell-runner 45.4%, visual-page-capture 45.6%, platform-utils 48.5%, media-browser 49.6%. The rest of `electron/services` is mostly 80-100%. Areas: `electron/main/ipc` 79.8% / 81.6% branch, `electron/services/memory` 81.6% / 74.9%, `electron/services/mail-calendar` 96.2% / 77.4%, `tools` 89.4% / 82.5%.
+
+**20 largest source files with the lowest coverage** (the 60 largest non-test files in electron, jarvis-voice and jarvis-computer, sorted by line coverage; UI not measurable):
+
+| # | File | Lines | Line coverage | Measured by |
+|---|---|---|---|---|
+| 1 | `electron/preload.js` | 2304 | 0.0% | Node, never loaded |
+| 2 | `electron/main.js` | 1808 | 0.0% | Node, never loaded |
+| 3 | `electron/services/world-feed.js` | 999 | 0.0% | Node, never loaded |
+| 4 | `electron/services/file-memory/store.js` | 902 | 0.0% | Node, never loaded |
+| 5 | `electron/services/file-memory/migrate.js` | 503 | 0.0% | Node, never loaded |
+| 6 | `electron/services/push-to-talk.js` | 486 | 0.0% | Node, never loaded |
+| 7 | `jarvis-voice/jarvis_voice/soul.py` | 558 | 25% | stdlib trace |
+| 8 | `electron/services/media-finder.js` | 717 | 26.1% | Node |
+| 9 | `jarvis-voice/jarvis_voice/agent_service.py` | 575 | 28% | stdlib trace |
+| 10 | `jarvis-voice/jarvis_voice/ears.py` | 1049 | 29% | stdlib trace |
+| 11 | `jarvis-voice/jarvis_voice/clip_ears.py` | 485 | 34% | stdlib trace |
+| 12 | `jarvis-voice/server.py` | 881 | 35% | stdlib trace |
+| 13 | `jarvis-computer/runner.py` | 1445 | 36% | stdlib trace |
+| 14 | `electron/services/awareness-manager.js` | 684 | 39.4% | Node |
+| 15 | `electron/services/memory/recall-agent.js` | 505 | 42.5% | Node |
+| 16 | `jarvis-voice/jarvis_voice/work.py` | 558 | 43% | stdlib trace |
+| 17 | `jarvis-voice/jarvis_voice/pipeline.py` | 1123 | 44% | stdlib trace |
+| 18 | `electron/main/ipc/system-handlers.js` | 779 | 44.9% | Node |
+| 19 | `electron/services/computer-manager.js` | 1064 | 45.1% | Node |
+| 20 | `jarvis-computer/overlay_hud.py` | 1561 | 47% | stdlib trace |
+
+Also low among large files: `electron/services/desktop-presence.js` 50.8%, `desktop-manager.js` 51.2%, `voice-beta-manager.js` (3074 lines) 70.5%, `jarvis-voice/jarvis_voice/agent.py` (3779 lines) 73%. The prebuilt classic bundle (`dist/jv-home.js` 45.5%, `dist/jv-polish.js` 51.2%) is left out of the table because it is not hand-written source.

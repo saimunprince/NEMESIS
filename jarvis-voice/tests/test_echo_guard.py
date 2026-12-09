@@ -42,7 +42,7 @@ def lean_prompt() -> str:
         .replace("\n{{GENDER_RULE}}", "")
         .replace("{{TOOLS}}", "- Your tools: `remember` (save a memory), `recall` (look in your memory). Each one says what it does.")
         .replace("{{MEMORY}}", "")
-        .replace("{{PC_FACTS}}", "You are talking with Prince. It was Monday, 07 December 2026, 10:00 PM when this conversation opened.")
+        .replace("{{PC_FACTS}}", "You are talking with Alex. It was Monday, 07 December 2026, 10:00 PM when this conversation opened.")
     )
 
 

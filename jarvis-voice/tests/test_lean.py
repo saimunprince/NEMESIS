@@ -54,7 +54,7 @@ def _payload(provider: str = "ollama", **agent) -> dict:
         "keys": {"gemini": "g", "anthropic": "a"},
         "agent": {
             "tools": [{"name": t.name, "description": t.description, "parameters": t.schema} for t in APP_TOOLS],
-            "user_name": "Prince", **agent,
+            "user_name": "Alex", **agent,
         },
         "stay_quiet": True,
     }
@@ -219,13 +219,13 @@ class TestToolSelection(unittest.TestCase):
 class TestHistory(unittest.TestCase):
     def test_newest_lines_that_fit_oldest_first(self) -> None:
         turns = [HistoryTurn("user" if i % 2 == 0 else "assistant", f"line {i} " + "word " * 20) for i in range(30)]
-        lines = lean.trim_history(turns, 200, "Prince")
+        lines = lean.trim_history(turns, 200, "Alex")
         self.assertTrue(lines)
         self.assertTrue(lines[-1].startswith("You: line 29"))
         self.assertLessEqual(sum(lean.estimate_tokens(line) + 1 for line in lines), 200)
         numbers = [int(line.split("line ")[1].split()[0]) for line in lines]
         self.assertEqual(numbers, sorted(numbers))
-        self.assertTrue(any(line.startswith("Prince: ") for line in lines))
+        self.assertTrue(any(line.startswith("Alex: ") for line in lines))
 
     def test_long_line_is_cut_and_empty_budget(self) -> None:
         lines = lean.trim_history([HistoryTurn("user", "a " * 2000)], 10_000)
@@ -278,7 +278,7 @@ class TestPlan(ClearCache):
     def test_memory_folder_uses_engine_memory_tools(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        Path(folder, "MEMORY.md").write_text("- [Name](name.md) — they are Prince\n", encoding="utf-8")
+        Path(folder, "MEMORY.md").write_text("- [Name](name.md) — they are Alex\n", encoding="utf-8")
         plan = self._plan(_settings(memory_dir=folder, memory="# Memory\n\nofficial text " * 100))
         # No CLI file tools: the engine's `remember` / `recall` stand in (the app's are not sent twice).
         self.assertEqual(plan.builtin_tools, [])
@@ -411,8 +411,8 @@ class TestBrainRotation(ClearCache):
 
         asyncio.run(run())
         self.assertEqual(rotated, ["yes"])
-        prompt = brain._config.lean.prompt_with(lean.trim_history(brain._lean_turns, 500, "Prince"))
-        self.assertIn("Prince: what is six times seven", prompt)
+        prompt = brain._config.lean.prompt_with(lean.trim_history(brain._lean_turns, 500, "Alex"))
+        self.assertIn("Alex: what is six times seven", prompt)
         self.assertIn("You: Forty two.", prompt)
 
     def test_overflow_teaches_the_window(self) -> None:

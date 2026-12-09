@@ -20,17 +20,17 @@ test('a preview that adds something stays', () => {
 });
 
 test('a local-only account shows the profile name, else the part before @local', () => {
-  assert.equal(localName('sanmu@local', 'Prince'), 'Prince');
-  assert.equal(localName('sanmu@local', '  Rahim   Ahmed '), 'Rahim Ahmed');
-  assert.equal(localName('sanmu@local', ''), 'sanmu');
+  assert.equal(localName('pcuser@local', 'Alex'), 'Alex');
+  assert.equal(localName('pcuser@local', '  Rahim   Ahmed '), 'Rahim Ahmed');
+  assert.equal(localName('pcuser@local', ''), 'pcuser');
   assert.equal(localName('someone@gmail.com', ''), '');
 });
 
 test('only a bare name@local is rewritten', () => {
-  assert.equal(friendlyIdentity('sanmu@local', ''), 'sanmu');
-  assert.equal(friendlyIdentity(' sanmu@local ', 'Prince'), 'Prince');
-  assert.equal(friendlyIdentity('prince@gmail.com', 'Prince'), 'prince@gmail.com');
-  assert.equal(friendlyIdentity('Linked by sanmu@local', 'Prince'), 'Linked by sanmu@local');
+  assert.equal(friendlyIdentity('pcuser@local', ''), 'pcuser');
+  assert.equal(friendlyIdentity(' pcuser@local ', 'Alex'), 'Alex');
+  assert.equal(friendlyIdentity('alex@gmail.com', 'Alex'), 'alex@gmail.com');
+  assert.equal(friendlyIdentity('Linked by pcuser@local', 'Alex'), 'Linked by pcuser@local');
   assert.equal(friendlyIdentity(undefined, 'x'), '');
 });
 

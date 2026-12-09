@@ -50,10 +50,10 @@ class TestSaveMemory(unittest.TestCase):
 
     def test_appends_to_an_existing_index_without_a_final_newline(self) -> None:
         folder = _folder(self)
-        Path(folder, "MEMORY.md").write_text("- [Name](name.md) — They are Prince.", encoding="utf-8")
+        Path(folder, "MEMORY.md").write_text("- [Name](name.md) — They are Alex.", encoding="utf-8")
         self.assertTrue(lean.save_memory(folder, "They live in Dhaka.")[0])
         lines = Path(folder, "MEMORY.md").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "- [Name](name.md) — They are Prince.")
+        self.assertEqual(lines[0], "- [Name](name.md) — They are Alex.")
         self.assertEqual(lines[1], "- [Live dhaka](live_dhaka.md) — They live in Dhaka.")
 
     def test_same_fact_twice_is_not_duplicated(self) -> None:

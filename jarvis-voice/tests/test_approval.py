@@ -260,7 +260,9 @@ class BrainReview(unittest.TestCase):
         brain = self.brain(False)
         self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Restart-Computer"))), (True, ""))
         self.assertEqual(self.channel.sent, [])
-        self.assertIsNone(brain._options().hooks["PreToolUse"][0].timeout)
+        # SA-02 / SA-04 (owner, 9 Dec 2026): a tainted turn or a send off the PC asks even with the
+        # setting off, so every brain's hook may wait for the banner.
+        self.assertGreater(brain._options().hooks["PreToolUse"][0].timeout, self.approval.APPROVALS.timeout_secs)
 
     def test_on_asks_and_timeout_refuses(self):
         brain = self.brain(True)

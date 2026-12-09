@@ -1107,7 +1107,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -1293,7 +1293,7 @@ function buildServices() {
   services.webAgent = new (require('./services/web-agent').WebAgent)({
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
     getSettings: () => services.webSafety.get(),
-    askUser: (q) => (isLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
+    askUser: (q) => (heldOrLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
   });
   // Chrome control (B9): the user's own signed-in Chrome, tabs they hand over, sites they allow; off until switched on.
   try {

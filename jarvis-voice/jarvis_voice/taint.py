@@ -6,9 +6,10 @@ sources), a later shell command, background task start, scheduled prompt, or fil
 change outside Jarvis's own data folders, note to a running background task, or screen typing /
 key press, in the SAME turn needs the user's approval on screen (approval.APPROVALS).
 
-Only active when the user turned on "Ask before irreversible actions"
-(`approve_irreversible`); agent.py checks that. The hard-deny list in safety.py is
-applied first and is never relaxed by an approval here.
+Active in every turn that read untrusted content, whatever "Ask before irreversible
+actions" (`approve_irreversible`) says (owner decision 9 Dec 2026, SECURITY_AUDIT.md
+SA-02); a turn that read nothing untrusted gets no extra question. The hard-deny list
+in safety.py is applied first and is never relaxed by an approval here.
 
 This module is pure (no I/O): which tools taint, which calls are gated, and the
 banner text. agent.py keeps the per-turn state and clears it at turn end.
@@ -158,15 +159,25 @@ def _clip(text: Any, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def gated_action(name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = ()) -> str:
+def gated_action(
+    name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = (), sources: Iterable[str] = (),
+) -> str:
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
     Every shell command, background task start or note to a running task, scheduled prompt,
     and screen typing / key press is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder).
     A file change with no path fails closed.
+
+    `sources` = what tainted the turn. When the screen is the only source (owner, 9 Dec 2026),
+    screen typing and key presses are not gated (shell, file changes, background tasks and
+    scheduled prompts still are): screen control stays usable, and typed
+    text still gets safety.py's deny list (SA-03).
     """
     args = args or {}
+    names = {s for s in sources if s}
+    if names and names <= {SCREEN} and name in (SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL):
+        return ""
     if name in SHELL_TOOLS:
         return f"run: {_clip(args.get('command'), SUMMARY_LIMIT)}"
     if name == START_TASK_TOOL:

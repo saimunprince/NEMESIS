@@ -477,7 +477,7 @@
     return m ? m[1] : '';
   }
 
-  /** "sanmu@local" → the name; anything else stays as it is. */
+  /** "pcuser@local" → the name; anything else stays as it is. */
   const friendlyIdentity = (text, profileName) => {
     const raw = String(text ?? '');
     return /^\s*[^\s@]+@local\s*$/i.test(raw) ? localName(raw, profileName) || raw : raw;

@@ -172,3 +172,113 @@ The choice belongs to the owner. Whatever is chosen applies only to the original
 - Not verified: espeak-ng linkage inside sherpa-onnx binaries; GigaSpeech's access terms; CMU Indic licence; that shipped model files are byte-identical to their upstream releases; licences of the GCC runtime DLLs and PocketSphinx data beyond their upstream reputation.
 - `gui-agents` 0.3.2 (Agent S3) declares Apache-2.0 only through a classifier; it has no `License` field and its PyPI record has none either.
 - Services were identified by searching the source for endpoints; a service reached only through user configuration would not appear.
+
+## Consolidation audit, 9 Dec 2026, commit acd6f94
+
+Scope: point 2 of the owner's consolidation plan (ownership, third-party licences, distribution restrictions). `git rev-parse HEAD` = `acd6f9493a2b...` (matches the baseline). Nothing in the code was changed. Engineering record, not legal advice. Provenance detail (reference vendor, the four third-party repos, the owner's repos) is in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), section "Consolidation audit, 9 Dec 2026"; this section states the licensing consequence. Rows added to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) are listed at the end.
+
+### A. What the installer ships (from `electron-builder.yml` at acd6f94)
+
+| Shipped item | Config line | Contents that matter for licensing |
+|---|---|---|
+| `electron/**`, `dist/**`, `phone/**`, `package.json` into `app.asar` | `electron-builder.yml` 24-30 | npm production tree (via `package.json`), the classic UI (`dist/assets`, `dist/index.html`: vendor build output), `dist/next` (new UI build), `dist/audio`, `dist/avatar`, `dist/earth`, `dist/onboarding`, `dist/tour` (narration mp3), `dist/facelock` (SFace, MediaPipe face model, ONNX Runtime Web, fonts), `dist/mediapipe`, `dist/vendor/mermaid.min.js` |
+| `jarvis-voice`, `jarvis-computer`, `wake_word_bg.py`, `extensions/jarvis-chrome` | 32-43 | engine source (partly reference-derived, see SOURCE_PROVENANCE.md) |
+| `videos` | 44-45 | 6 mp4 files, byte-identical to the reference installer's videos |
+| `voice-runtime`, `computer-runtime`, `wake-runtime` | 46-51 | whole venvs, including `claude.exe` (342,408,352 bytes), sherpa-onnx native modules, PyAV `av.libs` (x264/x265), and `voice-runtime/models/offline/` (Whisper base and small, Piper Lessac, Mimic 3 Bengali, GigaSpeech KWS, Silero VAD; about 648 MB) |
+| `release/stage/python-runtime` | 52-53 | CPython 3.11 (PSF) and its bundled libraries |
+
+Not shipped: `src/` (only its build in `dist/next`), `docs/`, `tests/`, `tools/`, `supabase/`. **No licence texts, NOTICE files or third-party notices are in the `files` or `extraResources` lists.** The only installer on disk, `release/Jarvis-Setup-1.0.0.exe` (935,948,257 bytes, 3 Dec 2026), predates acd6f94 (its `win-unpacked/resources` has no `jarvis-chrome`), so no installer built from acd6f94 was inspected. Its root holds only Electron's `LICENSE.electron.txt` and `LICENSES.chromium.html`.
+
+No Kokoro voice, openWakeWord or Porcupine model is in this repository or its runtimes (`git grep -il kokoro` hits only docs, two research tests, the MediaPipe WASM binary and the reference bundles; no such model folder exists under `voice-runtime/models`).
+
+### B. Dependency inventory, re-read at acd6f94
+
+Method: npm from `pnpm-lock.yaml` (importer `.`, snapshot closure) with each licence read from `node_modules/.pnpm/<pkg>/node_modules/<pkg>/package.json` and the licence files beside it; Python from `importlib.metadata` run by each venv's own interpreter (`-I`). No network. Script and raw output were kept in the session scratchpad, outside the repository.
+
+| Tree | Entries | Use | Result |
+|---|---:|---|---|
+| npm production closure | 331 installed (plus 9 non-Windows `@napi-rs/canvas-*` optional binaries not installed) | runtime, in `app.asar` | Unchanged since 3 Dec: 264 MIT, 21 ISC, 17 BSD-3-Clause, 12 Apache-2.0, 5 BSD-2-Clause, 2 BlueOak-1.0.0, 2 0BSD, 1 each Unlicense, Python-2.0 (`argparse`), MPL-2.0 (`web-push`), MIT/X11, BSD, MIT AND Zlib, MIT OR GPL-3.0-or-later (`jszip`, MIT chosen), and 1 with **no licence** (`buffers` 0.1.1). No GPL-only, AGPL, SSPL or non-commercial package. |
+| npm packages compiled into the new UI (`dist/next`) | 32 in the closure of `react`, `react-dom`, `three`, `@pipecat-ai/client-js`, `@pipecat-ai/small-webrtc-transport`, `@mediapipe/tasks-vision`, `@fontsource/orbitron` | bundled (they are devDependencies, but their code ships) | MIT, BSD-2-Clause, Apache-2.0 (`@mediapipe/tasks-vision`, `rxjs`), 0BSD (`tslib`), OFL-1.1 (Orbitron). All permit closed-source commercial use with notice. `@pipecat-ai/client-js` and `@mediapipe/tasks-vision` ship **no licence file** in their packages. |
+| Other npm devDependencies | about 376 | build and test only, not shipped | Includes MPL-2.0 `lightningcss` (build tool) and WTFPL items; no obligation for the product. |
+| voice-runtime venv | 106 (100 on 3 Dec) | runtime, shipped | New since 3 Dec: `et_xmlfile` 2.0.0 MIT, `lxml` 6.2.1 BSD-3-Clause, `openpyxl` 3.1.5 MIT, `python-docx` 1.2.0 MIT, `python-pptx` 1.0.2 MIT, `xlsxwriter` 3.3.5 BSD-2-Clause (`jarvis-voice/requirements.txt`, "owner approved 9 Dec 2026"). The venv matches `requirements.txt` exactly apart from pip, setuptools and wheel. LGPL: `num2words` (LGPL, version unstated), `soxr` (LGPL-2.1-or-later), and new: libiconv (LGPL-2.1) linked inside lxml's Windows wheel (`lxml-6.2.1.dist-info/licenses/LICENSES.txt`, "Binary wheels"; no separate DLL in `lxml/`). |
+| computer-runtime venv | 49 | runtime, shipped | Same versions as the 3 Dec table. `mouseinfo` 0.1.3 GPLv3+ (0 licence files), `pymsgbox` 2.0.1 (licence field is a copyright line; classifier GPLv3+), `tqdm` and `certifi` MPL-2.0. `jarvis-computer/requirements.txt` lines 7-13 use `>=` ranges, so a rebuild can change versions and licences. |
+| wake-runtime venv | 7 | runtime, shipped | Unchanged (PyAudio MIT, SpeechRecognition BSD-3-Clause with GPL FLAC executables inside). |
+
+Packaged binaries and models, re-checked on disk:
+
+- `claude_agent_sdk/_bundled/claude.exe` still present (342,408,352 bytes): proprietary.
+- `av.libs/` still holds `libx264-165-*.dll` and `libx265-*.dll` (GPL-2.0-or-later).
+- `speech_recognition/` still holds `flac-win32.exe`, `flac-linux-x86`, `flac-linux-x86_64`, `flac-mac` (GPL-2.0-or-later).
+- **espeak-ng is linked into sherpa-onnx (now verified).** `sherpa_onnx/lib/_sherpa_onnx.cp311-win_amd64.pyd` (21 matches for "espeak") and `sherpa-onnx-c-api.dll` (22) contain the espeak-ng API (`espeak_Initialize`, `espeak_ng_SetParameter`, `espeak_ng_SetOutputHooks`, ...), its internal error strings ("espeak: Bad intonation data", "espeak: No envelope"), the "eSpeak NG" product string and `piper-phonemize`. No separate espeak DLL exists. Command: `grep -a -o "espeak_[A-Za-z_]\{3,30\}" _sherpa_onnx.cp311-win_amd64.pyd | sort -u`.
+- Offline models: unchanged since 3 Dec; still no licence file beside any of them (only `README.md` for the KWS and Bengali models, `MODEL_CARD` for Lessac). They were fetched from `https://github.com/k2-fsa/sherpa-onnx/releases/download` (`tools/fetch-offline-models.js` line 32), not from the reference.
+- `dist/mediapipe/wasm/vision_wasm_internal.wasm` is byte-identical to `node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm` 0.10.35, and the `.js` loader is identical after line-ending normalisation (SHA-256 prefix `e7fd9858e8e8f221`). This upgrades that item from "by file name" to verified against the upstream npm release. `face_landmarker.task`, `hand_landmarker.task`, `sface.onnx` and the ONNX Runtime Web files remain unverified against upstream.
+- The built new UI (`dist/next/assets/*.js`, built from the working tree at 18:00 on 9 Dec) contains **no licence banners**: `grep -c "Copyright\|@license"` returns 0 for all three chunks; only one `SPDX`/`BSD` hit in `index-*.js`. The Orbitron `woff`/`woff2` files ship without the OFL text.
+
+### C. Status of the 3 Dec risk list at acd6f94
+
+| Risk | Status | Evidence |
+|---|---|---|
+| R1 reference code and media | **Open**, and wider: the new UI also carries vendor content (SOURCE_PROVENANCE.md, PROV-02) | classic UI is still the default (`electron/main.js` 343-349 returns `'classic'`) |
+| R2 `claude.exe` | Open | file present, section B |
+| R3 Lessac voice | Open | model folder present |
+| R4 espeak-ng | Open, **linkage now verified** | section B |
+| R5 x264/x265 | Open | DLLs present |
+| R6 FLAC | Open | executables present; `wake_word_bg.py` 628 still calls `recognize_google` |
+| R7 MouseInfo / PyMsgBox | Open | both installed in computer-runtime |
+| R8 LGPL | Open, one more item (libiconv in lxml) | section B |
+| R9 GigaSpeech KWS, R10 Bengali voice | Open | models present |
+| R11 models without licence files | Open; MediaPipe WASM now verified upstream | section B |
+| R12 `buffers` | Open | `package.json` has no `license` field |
+| R13 classic renderer bundle | Open | unchanged files under `dist/assets` |
+| R14 MPL-2.0 | Open (notice only) | `web-push`, `certifi`, `tqdm` |
+| R15 Apache NOTICE files | Open. The Apache packages that ship a NOTICE are all Python: `aiofiles`, `propcache`, `requests`, `wait_for2`, `yarl` (voice) and `requests` (computer); they reach the installer inside the venvs but are not collected anywhere. No shipped npm package has a NOTICE file. | `find .../site-packages -maxdepth 3 -iname "NOTICE*"` |
+| R16 fonts | Open; also Orbitron in `dist/next` | section B |
+
+### D. Findings
+
+Format: ID · file · lines · severity · root cause · user impact · proposed fix · acceptance criteria · verification.
+
+**LIC-01** · `electron-builder.yml` · 24-53; `electron/main.js` · 343-349 · **Critical** · The installer packs the reference vendor's compiled UI, media, engine code and videos (SOURCE_PROVENANCE.md, PROV-01), and the classic UI is still the default page. · Nobody, including the owner, can lawfully license or sell this build to anyone; `supabase/billing.sql` line 1 ("the lifetime licence") shows a paid release is planned. · Replace every reference-derived file that ships, or obtain written permission from the vendor; until then make the new UI the default and stop shipping `dist/assets`, `dist/index.html`, `dist/audio`, `dist/avatar`, `dist/earth`, `dist/onboarding`, `dist/tour`, `videos/`. · A provenance re-run over the files the installer actually contains finds 0 REFERENCE_UNCHANGED and 0 REFERENCE_MODIFIED files. · Open.
+
+**LIC-02** · `electron-builder.yml` · 46-47 (`voice-runtime`) · **Critical** · `claude-agent-sdk` 0.2.178 carries Anthropic's proprietary `claude.exe` and the whole venv is copied into the installer. · Redistribution of a proprietary binary under terms the project has not checked. · Legal review of Anthropic's terms for the Agent SDK; engineering options: exclude `claude_agent_sdk/_bundled/` from the packaged venv and have the user install Claude Code, or fetch it at first run. · Installer contains no `claude.exe`, or written confirmation that redistribution is allowed is filed in `docs/DECISIONS.md`. · Open.
+
+**LIC-03** · `electron-builder.yml` · 24-30 and 32-53; `src/renderer/vite.config.mts` · 25-33 · **High** · No step collects licence texts or notices: the installer ships none beyond Electron's two files, and the Vite build drops every licence comment from `dist/next` (section B). `@pipecat-ai/client-js` 1.18.0 and `@mediapipe/tasks-vision` 0.10.35 ship no licence file to copy, and the Orbitron OFL text is not copied. · Every MIT, BSD, ISC, Apache-2.0, OFL, MPL, LGPL and GPL component in the installer is redistributed without its required notice: a licence breach on the first copy given to anyone. · Add a build step in `tools/prepare-dist.js` (no new dependency) that writes a `licenses/` folder: the licence file of every shipped npm package (closure from `pnpm-lock.yaml`), of every venv package (`*.dist-info/licenses`), Apache NOTICE files, the GPL/LGPL texts with a written source offer, the model cards, OFL for the fonts, and the full texts for the two packages that ship none; add `licenses/` and THIRD_PARTY_NOTICES.md to `extraResources`; show them from Settings > About. Fail the build when a shipped package has no licence or a GPL/AGPL/SSPL/non-commercial licence not on an allowlist. · A built installer contains `licenses/` with one entry per shipped component; the check fails on a test package with no licence. · Open.
+
+**LIC-04** · `voice-runtime/venv/Lib/site-packages/sherpa_onnx/lib/_sherpa_onnx.cp311-win_amd64.pyd`, `sherpa-onnx-c-api.dll`; imported at `jarvis-voice/jarvis_voice/offline_voice.py` 194, 220 and `wake_word_bg.py` 363, 524 · n/a (binary) · **High** · sherpa-onnx 1.13.8 statically contains GPL-3.0-or-later espeak-ng (verified, section B). `jarvis-voice/requirements.txt` 117-119 pins 1.x on purpose because 2.x dropped this frontend. · The voice engine process loads GPL code in-process. If GPL reaches that process, it cannot be shipped with proprietary or reference-derived code in the same process. · Legal review (LICENSING section 7, item 4). Engineering options: make the offline voices an optional separate download outside the installer; or move offline TTS into its own small process with only open-source code; or upgrade to sherpa-onnx 2.x with voices that need no espeak (needs a voice choice and an owner decision). · Legal answer filed, or no shipped binary contains `espeak_` symbols in a process that also loads non-GPL-compatible code. · Open.
+
+**LIC-05** · `voice-runtime/models/offline/vits-piper-en_US-lessac-medium-int8/` · n/a · **High** · Voice trained on research-only data (R3). · A commercial release ships a voice whose training data excludes commercial use. · Replace with a voice trained on CC0, CC BY or public-domain data before any paid release. · Model folder absent from the installer, or a legal opinion filed. · Open.
+
+**LIC-06** · `voice-runtime/venv/Lib/site-packages/av.libs/libx264-165-*.dll`, `libx265-*.dll` · n/a · **Medium** · PyAV wheel bundles GPL encoders; only needed through `aiortc`. · GPL source-offer duty and codec-patent questions for an audio-only use. · Test removing the two DLLs from the packaged runtime (audio path only), or drop the WebRTC transport from the shipped runtime. · Packaged runtime has no x264/x265 DLL and the voice tests pass. · Open.
+
+**LIC-07** · `computer-runtime/venv` (`mouseinfo` 0.1.3, `pymsgbox` 2.0.1); `jarvis-computer/requirements.txt` · 7-13 · **Medium** · GPL-3.0+ packages pulled in by PyAutoGUI; requirements unpinned. · GPL obligations for code the product does not call; licence set can change on rebuild. · After a test run, exclude both packages from the packaged runtime; pin `jarvis-computer/requirements.txt` with `==` as the voice engine does. · Packaged runtime lacks both; requirements are fully pinned. · Open.
+
+**LIC-08** · `src/renderer/i18n/en.ts` · 7 (`'app.brand': 'J.A.R.V.I.S.'`); `src/renderer/features/home/orbScene.ts` · 4-5; `package.json` productName; `tools/lang-rules.js` · 199-201 · **Medium** · The product and brand use the names of Marvel characters (J.A.R.V.I.S., Ultron); the lang-rules show the reference prompts described the persona as "J.A.R.V.I.S. from Iron Man" (those lines are replacement patterns that remove that wording). · Trademark and character-rights exposure in a commercial product; not a copyright licence question and not answerable from the repository. · Legal review of the product name and brand before release; consider a distinct name. · Decision filed in `docs/DECISIONS.md`. · Open.
+
+**LIC-09** · `src/renderer/features/home/orbScene.ts` · 4-5; `docs/THIRD_PARTY_NOTICES.md` section 2a · **Medium** · The orb is a port of the owner's design file, itself "refactored from the Ultron orb by Sagar Tamang (MIT)". The design file and Sagar Tamang's licence text and copyright line are not in the repository. · MIT requires the copyright and permission notice in copies; it is missing. · Owner supplies the design file and the upstream source; add the exact MIT notice to THIRD_PARTY_NOTICES.md and the shipped `licenses/`. · Notice text present with a source URL. · Open, **needs owner confirmation**.
+
+**LIC-10** · `voice-runtime/models/offline/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/`, `vits-mimic3-bn-multi_low/` · n/a · **Medium** · Wake-word model trained on GigaSpeech (access terms not verified, R9); Bengali voice with no stated licence and CC BY-SA training data (R10). · Possible non-commercial restriction; unknown licence. · Legal review; or replace. · Decision filed. · Open.
+
+**LIC-11** · `voice-runtime/venv` (`num2words`, `soxr`, `soundfile`, `av.libs`, `lxml`) · n/a · **Low** · LGPL libraries, now including libiconv linked into lxml 6.2.1 (added 9 Dec). · LGPL texts and a source offer must ship; static linkage inside lxml is lxml's (open-source) binary, so relinking remains possible by rebuilding lxml. · Covered by the LIC-03 build step: LGPL-2.1/3.0 texts plus a source offer naming each library and version. · `licenses/` holds them. · Open.
+
+**LIC-12** · `wake-runtime/venv/Lib/site-packages/speech_recognition/flac-*`; `wake_word_bg.py` · 628 · **Low** · GPL FLAC executables (three are for other OSes) and the library's built-in Google Web Speech key. · GPL source offer; a key that the library itself marks for personal or testing use. · Remove the non-Windows FLAC binaries from the packaged runtime; ship `LICENSE-FLAC.txt` and a source offer; decide on the online fallback (legal). · Packaged runtime holds only `flac-win32.exe` with its licence, or no FLAC. · Open.
+
+**LIC-13** · `pnpm-lock.yaml` (`buffers@0.1.1`, via `exceljs`) · n/a · **Low** · No licence stated (R12). · No grant to redistribute. · Accept knowingly (owner) or replace the Excel path. · Decision filed. · Open.
+
+**LIC-14** · model folders under `voice-runtime/models/offline/`, `dist/facelock/`, `dist/mediapipe/` · n/a · **Low** · Licence asserted from upstream, no licence file beside the model (R11). · Weak record of the grant. · Ship the upstream licence file with each model; hash-match `sface.onnx`, `face_landmarker.task`, `hand_landmarker.task` and the ONNX Runtime Web files against upstream releases. · Licence file beside every model; hashes recorded. · Open (MediaPipe WASM verified, section B).
+
+**LIC-15** · `release/` · n/a · **Info** · The only installer on disk is from 3 Dec. · What ships at acd6f94 was read from the build config, not from a built installer. · Build an installer from the baseline and list its `resources/` and `app.asar` (`npx asar list`). · Listing filed. · Not verified: building an installer was outside this task.
+
+Counts: Critical 2, High 3, Medium 5, Low 4, Info 1. Provenance findings (PROV-xx) are counted in SOURCE_PROVENANCE.md.
+
+### E. What can and cannot be concluded
+
+- **Can:** licences of every installed npm and Python package (from files on disk); which binaries and models the build config ships; that espeak-ng is inside sherpa-onnx's binaries; that the MediaPipe WASM matches upstream 0.10.35.
+- **Cannot, from the repository:** whether Anthropic allows `claude.exe` redistribution; whether data restrictions follow trained models (Lessac, GigaSpeech); whether GPL reaches the voice engine process; trademark questions. These are **needs legal review**.
+- **Needs owner confirmation:** the source and licence of the orb design file and Sagar Tamang's original (LIC-09); acceptance of `buffers` (LIC-13); the owner-repo authorship points in SOURCE_PROVENANCE.md (PROV-03, PROV-05).
+- **Not verified:** the contents of an installer built from acd6f94 (LIC-15); upstream hashes of SFace, the MediaPipe `.task` models and ONNX Runtime Web; GigaSpeech and CMU Indic terms (no network used).
+
+### F. Changes made to THIRD_PARTY_NOTICES.md in this audit
+
+- Section 2a renamed to the whole new UI and given React, React DOM, scheduler, `@pipecat-ai/client-js`, `@pipecat-ai/small-webrtc-transport`, `@mediapipe/tasks-vision` and the transitive packages that can reach the bundle, with a note that the built files carry no banners.
+- Section 3: rows for `et_xmlfile`, `lxml`, `openpyxl`, `python-docx`, `python-pptx`, `xlsxwriter`; package count 106.
+- Section 7: espeak-ng row now states the verified linkage; rows for libiconv and libxml2/libxslt/libexslt inside lxml.

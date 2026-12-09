@@ -69,8 +69,8 @@ function seed(store) {
   const add = (text) => { store.tick(); return store.addMemory({ text, type: 'fact', origin: 'stated' }).id; };
   return {
     car: add('My sedan is a red Honda Civic'),
-    tea: add('Prince likes green tea in the morning'),
-    city: add('Prince lives in Dhaka with his family'),
+    tea: add('Alex likes green tea in the morning'),
+    city: add('Alex lives in Dhaka with his family'),
     work: add('Works on the Jarvis desktop app every evening'),
   };
 }
@@ -218,7 +218,7 @@ test('indexer embeds missing memories in batches, then only changed ones', async
   assert.equal(first.indexed, 4);
   assert.deepEqual({ indexed: idx.status().indexed, total: idx.status().total }, { indexed: 4, total: 4 });
   assert.equal((await idx.run()).indexed, 0, 'nothing left to do');
-  store.updateMemory(ids.tea, { text: 'Prince prefers black coffee now' });
+  store.updateMemory(ids.tea, { text: 'Alex prefers black coffee now' });
   calls.length = 0;
   assert.equal((await idx.run()).indexed, 1, 'edited memory is embedded again');
   assert.match(calls[0].texts[0], /black coffee/);
@@ -350,7 +350,7 @@ function service(t, now = () => Date.UTC(2026, 10, 5)) {
   const svc = new MemoryService({ baseDir: tmpDir(t), now });
   assert.equal(svc.init().ok, true, svc.reason);
   t.after(() => svc.shutdown());
-  for (const text of ['My sedan is a red Honda Civic', 'Prince likes green tea in the morning', 'Prince lives in Dhaka']) {
+  for (const text of ['My sedan is a red Honda Civic', 'Alex likes green tea in the morning', 'Alex lives in Dhaka']) {
     svc.remember({ text, source: 'user' });
   }
   return svc;

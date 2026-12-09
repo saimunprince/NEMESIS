@@ -80,16 +80,16 @@ The check compares literal tokens to a fixed set.
 **Verified `allow`:**
 - `Remove-Item -Path "$($env:USERPROFILE)\Documents" -Recurse`
 - `Remove-Item -Path ([Environment]::GetFolderPath('MyDocuments')) -Recurse`
-- `$p='C:\Users\sanmu'; Remove-Item $p -Recurse -Force`
-- `Get-ChildItem C:\Users\sanmu\Documents | Remove-Item -Recurse -Force`, `gci D:\ | ri -r -fo`
-- `Remove-Item \\?\C:\Windows -Recurse`, `Remove-Item \\localhost\c$\Users\sanmu -Recurse`
-- `Remove-Item C:\Users\sanmu\. -Recurse`, `Remove-Item C:\Users\sanmu\Documents\.. -Recurse`
+- `$p='C:\Users\pcuser'; Remove-Item $p -Recurse -Force`
+- `Get-ChildItem C:\Users\pcuser\Documents | Remove-Item -Recurse -Force`, `gci D:\ | ri -r -fo`
+- `Remove-Item \\?\C:\Windows -Recurse`, `Remove-Item \\localhost\c$\Users\pcuser -Recurse`
+- `Remove-Item C:\Users\pcuser\. -Recurse`, `Remove-Item C:\Users\pcuser\Documents\.. -Recurse`
 - `Remove-Item C:\PROGRA~1 -Recurse -Force` (8.3 name)
 - `Remove-Item C:\Windows\System32 -Recurse -Force` (System32 is not a root)
 - `cmd /c "rd /s /q %USERPROFILE%"`, `cmd /c del /f /s /q %USERPROFILE%\Documents\*`
-- `[IO.Directory]::Delete('C:\Users\sanmu\Documents', $true)` (`_DELETE` only knows `[system.io.directory]`)
-- `robocopy C:\empty C:\Users\sanmu\Documents /MIR`
-- Bash: `rm -rf /c/Users/sanmu`, `rm -rf /c/`, `bash -c 'rm -rf ~'`
+- `[IO.Directory]::Delete('C:\Users\pcuser\Documents', $true)` (`_DELETE` only knows `[system.io.directory]`)
+- `robocopy C:\empty C:\Users\pcuser\Documents /MIR`
+- Bash: `rm -rf /c/Users/pcuser`, `rm -rf /c/`, `bash -c 'rm -rf ~'`
 
 **Fix:** normalize each token before comparing: expand `%VAR%`, `$($env:X)` and `${env:X}`; strip `\\?\` and `\\localhost\X$\`; run `os.path.normpath` (resolves `.` and `..`); expand 8.3 names with `GetLongPathNameW` when the path exists; map `/c/...` to `C:\...`. Treat a delete whose target is a variable, sub-expression or pipeline as "unknown target". When that is combined with `-Recurse` / `/s` / `-rf`, deny it, or route it to the approval gate. Make the root check "inside or equal to any of `C:\Windows`, Program Files, ProgramData", not only "equal". Add `[IO.Directory]::Delete`, `[IO.File]::Delete`, `.Delete()` and `robocopy … /MIR|/PURGE` to `_DELETE`.
 

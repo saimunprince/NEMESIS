@@ -130,6 +130,18 @@ class Gate(unittest.TestCase):
         for name in ("mcp__tasks__pause_task", "mcp__tasks__resume_task", "mcp__computer__scroll", "mcp__computer__wait"):
             self.assertEqual(taint.gated_action(name, {"text": "x", "note": "y"}, self.safe), "", name)
 
+    def test_screen_only_taint_gates_shell_and_files_only(self):
+        screen = [taint.SCREEN]
+        self.assertEqual(taint.gated_action("mcp__computer__type", {"text": "x"}, self.safe, screen), "")
+        self.assertEqual(taint.gated_action("mcp__computer__key", {"text": "enter"}, self.safe, screen), "")
+        # Background tasks have their own shell; scheduled prompts persist: both still ask.
+        self.assertTrue(taint.gated_action("mcp__tasks__start_task", {"goal": "x"}, self.safe, screen))
+        self.assertTrue(taint.gated_action("CronCreate", {"cron": "0 9 * * *", "prompt": "x"}, self.safe, screen))
+        self.assertEqual(taint.gated_action("PowerShell", {"command": "Get-Date"}, self.safe, screen), "run: Get-Date")
+        self.assertTrue(taint.gated_action("Write", {"file_path": os.path.join(tempfile.gettempdir(), "x.bat")}, self.safe, screen))
+        mixed = [taint.SCREEN, taint.WEB_PAGE]
+        self.assertTrue(taint.gated_action("mcp__computer__type", {"text": "x"}, self.safe, mixed))
+
     def test_other_tools_are_not_gated(self):
         for name in ("Read", "Glob", "WebFetch", "mcp__jarvis__remember", "mcp__computer__left_click"):
             self.assertEqual(taint.gated_action(name, {"file_path": r"C:\x"}, self.safe), "", name)
@@ -270,18 +282,25 @@ class BrainFlow(unittest.TestCase):
         self.assertEqual(self.decide(brain, "mcp__computer__key", {"text": "ctrl+v"}), (True, ""))
         self.assertIn("now wants to press keys on the screen: ctrl+v", self.channel.sent[-1]["summary"])
 
-    def test_screenshot_then_typing_asks(self):
+    def test_screenshot_then_typing_does_not_ask(self):
+        # Owner, 9 Dec 2026: the screen alone gates only shell commands and file changes.
         brain = self.brain(True)
         self.decide(brain, "mcp__computer__screenshot")
-        self.assertFalse(self.decide(brain, "mcp__computer__type", {"text": "x"})[0])
+        self.assertEqual(self.decide(brain, "mcp__computer__type", {"text": "x"}), (True, ""))
+        self.assertEqual(self.decide(brain, "mcp__computer__key", {"text": "enter"}), (True, ""))
+        self.assertEqual(self.channel.sent, [])
+        self.assertFalse(self.decide(brain, "PowerShell", {"command": "Get-Date"})[0])
         self.assertIn("Jarvis read the screen", self.channel.sent[-1]["summary"])
 
-    def test_screen_typing_not_asked_with_setting_off(self):
+    def test_screen_typing_asked_with_setting_off_after_web_taint(self):
+        # SA-02 (owner, 9 Dec 2026): the taint gate no longer depends on "Ask before irreversible".
+        # A web page (not the screen alone) still gates typing and key presses.
         brain = self.brain(False)
         self.decide(brain, "WebFetch", {"url": "https://example.com"})
-        self.assertEqual(self.decide(brain, "mcp__computer__type", {"text": "x"}), (True, ""))
-        self.assertEqual(self.decide(brain, "mcp__tasks__steer_task", {"id": "t", "note": "x"}), (True, ""))
-        self.assertEqual(self.channel.sent, [])
+        self.decide(brain, "mcp__computer__screenshot")  # adding the screen does not relax it
+        self.assertEqual(self.decide(brain, "mcp__computer__type", {"text": "x"}), (False, taint.REFUSED))
+        self.assertEqual(self.decide(brain, "mcp__tasks__steer_task", {"id": "t", "note": "x"}), (False, taint.REFUSED))
+        self.assertEqual(len(self.channel.sent), 2)
 
     def test_memory_folder_write_stays_ungated(self):
         async def listener(*_args, **_kwargs):
@@ -320,11 +339,19 @@ class BrainFlow(unittest.TestCase):
         self.assertTrue(message.startswith("REFUSED"))
         self.assertEqual(self.channel.sent, [])
 
-    def test_setting_off_means_no_new_prompts(self):
+    def test_setting_off_clean_turn_has_no_new_prompts(self):
         brain = self.brain(False)
-        self.decide(brain, "WebFetch", {"url": "https://example.com"})
         self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (True, ""))
         self.assertEqual(self.channel.sent, [])
+
+    def test_setting_off_tainted_turn_still_asks(self):
+        # SA-02 (owner, 9 Dec 2026).
+        brain = self.brain(False)
+        self.decide(brain, "WebFetch", {"url": "https://example.com"})
+        self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (False, taint.REFUSED))
+        self.assertEqual(
+            self.channel.sent[0]["summary"], "Jarvis read a web page this turn and now wants to run: Get-Date"
+        )
 
     def test_denied_tainting_tool_does_not_taint(self):
         brain = self.brain(True)

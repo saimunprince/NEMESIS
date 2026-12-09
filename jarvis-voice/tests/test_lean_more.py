@@ -37,8 +37,8 @@ def _payload(main: str = "anthropic", fallback: bool = True) -> dict:
         "keys": {"gemini": "g", "anthropic": "sk-test"},
         "agent": {
             "tools": [{"name": t.name, "description": t.description, "parameters": t.schema} for t in APP_TOOLS],
-            "user_name": "Prince",
-            "history": [{"role": "user", "text": "hi there"}, {"role": "assistant", "text": "Hello Prince."}],
+            "user_name": "Alex",
+            "history": [{"role": "user", "text": "hi there"}, {"role": "assistant", "text": "Hello Alex."}],
         },
         "stay_quiet": True,
     }
@@ -159,7 +159,7 @@ class TestFallbackPlans(ClearCache):
         self.assertIsNone(brain._screen)
         self.assertEqual([tool.name for tool in cfg.app_tools], [tool.name for tool in plan.app_tools])
         self.assertTrue(cfg.system_prompt.startswith(plan.base_prompt))
-        self.assertIn("Prince: remember my colour is teal", cfg.system_prompt)
+        self.assertIn("Alex: remember my colour is teal", cfg.system_prompt)
         self.assertIn("You: Saved.", cfg.system_prompt)
         self.assertNotIn("what is my colour", cfg.system_prompt)  # it goes again as the query
         options = _FakeClient.instances[-1].options
@@ -198,7 +198,7 @@ def _work_settings(provider: str = "ollama", aim: str = "claude"):
         brain["url"] = OLLAMA_URL
     return config.work_settings({
         "mode": "custom", "voice": "live", "brain": brain, "screen": {"aim": aim},
-        "keys": {"gemini": "g", "anthropic": "sk-test"}, "agent": {"user_name": "Prince"},
+        "keys": {"gemini": "g", "anthropic": "sk-test"}, "agent": {"user_name": "Alex"},
     })
 
 

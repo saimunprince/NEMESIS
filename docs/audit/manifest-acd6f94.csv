@@ -1,0 +1,1329 @@
+path,class,area,lines,tested,depth,notes
+.github/workflows/ci.yml,reviewed,build,105,no,full,
+.gitignore,reviewed,build,16,no,full,
+.gitleaks.toml,reviewed,build,18,no,full,
+README.md,excluded,docs,69,n/a,none,"documentation, not code; other audits own these docs"
+build/icon.ico,excluded,build,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to dist/icon.ico
+build/icon.png,excluded,build,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to dist/icon.png
+build/logo-source.webp,excluded,build,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded)
+dist-src/icons-DBEHCk3H.deob.js,generated,classic UI,4282,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED) | large file >1500 (4282 lines)
+dist-src/index-jctDx1f9.deob.js,generated,classic UI,121750,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED) | large file >1500 (121750 lines)
+dist/assets/icons-DBEHCk3H.js,generated,classic UI,814,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/index-CnqAhXdy.css,generated,classic UI,1,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/index-jctDx1f9.js,generated,classic UI,1679,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/markdown-BE2dNmuO.js,generated,classic UI,37,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/particles.worker-BuS4w4Gk.js,generated,classic UI,1,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/react-iPBG5svX.js,generated,classic UI,9,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/assets/ticker.worker-CVyXeOnM.js,generated,classic UI,1,n/a,none,reference vendor build output (SOURCE_PROVENANCE: GENERATED)
+dist/audio-processor-worklet.js,vendor-derived,classic UI,38,no,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-02 UNUSED: no file in the tree names it (git grep at acd6f94 hits docs only)"
+dist/audio/02_hologram_panel_open.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/03_data_scan.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/04_ui_click.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/05_access_granted.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/06_soft_error.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/10_room_tone_ambience_LOOP.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/access_granted.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/action.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/alert.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/apperance_loading.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/button.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/hover.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/hover_button.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/initialize.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/loading.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/audio/mic.wav,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/avatar/female-light-bob.jpg,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/avatar/female-light-silk.jpg,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/avatar/female-light.jpg,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/earth/earth-day.jpg,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/earth/earth-night.jpg,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/facelock/face_landmarker.task,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/facelock/fonts/barlow-condensed-latin-300-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/barlow-condensed-latin-300-normal.woff2
+dist/facelock/fonts/barlow-condensed-latin-400-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/barlow-condensed-latin-400-normal.woff2
+dist/facelock/fonts/barlow-condensed-latin-500-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/barlow-condensed-latin-500-normal.woff2
+dist/facelock/fonts/barlow-condensed-latin-600-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/barlow-condensed-latin-600-normal.woff2
+dist/facelock/fonts/jetbrains-mono-latin-400-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/jetbrains-mono-latin-400-normal.woff2
+dist/facelock/fonts/jetbrains-mono-latin-500-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/onboarding/fonts/jetbrains-mono-latin-500-normal.woff2
+dist/facelock/ort-wasm-simd-threaded.wasm,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/facelock/ort.wasm.bundle.min.js,vendor-derived,classic UI,9,no,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/facelock/sface.onnx,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/icon.ico,excluded,classic UI,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to build/icon.ico
+dist/icon.png,excluded,classic UI,,n/a,none,media (binary asset); not code | MA-09 byte-identical to build/icon.png
+dist/index.html,vendor-derived,classic UI,244,indirect,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+dist/jv-home.css,reviewed,classic UI,165,indirect,header,
+dist/jv-home.js,reviewed,classic UI,1420,yes,header,
+dist/jv-polish.css,reviewed,classic UI,446,indirect,header,ORIGINAL with an unresolved overlap flag in SOURCE_PROVENANCE
+dist/jv-polish.js,reviewed,classic UI,1320,yes,header,MA-01 comment L480 carries the owner's Windows user name
+dist/logo.png,excluded,classic UI,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to phone/logo.png
+dist/logo_withoutbackground.png,excluded,classic UI,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to phone/emblem.png
+dist/mediapipe/hand_landmarker.task,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/mediapipe/wasm/vision_wasm_internal.js,vendor-derived,classic UI,8827,no,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/mediapipe/wasm/vision_wasm_internal.wasm,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/onboarding/fonts/barlow-condensed-latin-300-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/barlow-condensed-latin-300-normal.woff2
+dist/onboarding/fonts/barlow-condensed-latin-400-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/barlow-condensed-latin-400-normal.woff2
+dist/onboarding/fonts/barlow-condensed-latin-500-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/barlow-condensed-latin-500-normal.woff2
+dist/onboarding/fonts/barlow-condensed-latin-600-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/barlow-condensed-latin-600-normal.woff2
+dist/onboarding/fonts/barlow-latin-400-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/onboarding/fonts/barlow-latin-500-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/onboarding/fonts/barlow-latin-600-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+dist/onboarding/fonts/jetbrains-mono-latin-400-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/jetbrains-mono-latin-400-normal.woff2
+dist/onboarding/fonts/jetbrains-mono-latin-500-normal.woff2,vendor-derived,classic UI,,n/a,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked | MA-09 byte-identical to dist/facelock/fonts/jetbrains-mono-latin-500-normal.woff2
+dist/onboarding/memory/love.webp,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/memory/mithai.webp,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/memory/pet.webp,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/memory/rooftop.webp,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/memory/trip.webp,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/music/onboarding-score.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+dist/onboarding/voice/female_assistant-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_assistant-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-age.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_bestie-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-age.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-back.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-close.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-first.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-later.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-day.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-end.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-good.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-honest.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-listen.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-night.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-push.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-smile.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-note-wrong.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-q-mask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-q-moment.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-q-need.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-daily.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-day.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-good.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-honest.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-listen.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-night.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-often.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-push.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-rarely.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-smile.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-sometimes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-reply-wrong.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-saw.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-see.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_girlfriend-truth.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_listener-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-age.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/female_partner-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-age.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_boyfriend-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-age.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_bro-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-back.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-close.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-first.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-later.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-day.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-end.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-good.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-honest.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-listen.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-night.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-push.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-smile.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-note-wrong.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-q-mask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-q-moment.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-q-need.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-daily.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-day.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-good.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-honest.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-listen.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-night.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-often.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-push.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-rarely.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-smile.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-sometimes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-reply-wrong.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-saw.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-see.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_jarvis-truth.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-ask.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-awake.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-calls.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-contact.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-name.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-reply-alone.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-reply-dream.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-reply-heavy.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-reply-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/onboarding/voice/male_mentor-sample.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-awareness.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-character.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-chat.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-classic.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-engine.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-explore.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-facelock.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-floating.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-intro.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-lanes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-looks.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-memory.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-new.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-notes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-outro.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-photos.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-ptt.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-remote.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-skills.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-support.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-visual.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-whatsnew.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-wn-audio.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-wn-awareness.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-wn-photos.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-wn-remote.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-wn-startup.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/female_girlfriend-world.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-awareness.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-character.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-chat.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-classic.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-engine.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-explore.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-facelock.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-floating.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-intro.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-lanes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-memory.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-new.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-notes.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-outro.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-photos.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-ptt.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-remote.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-skills.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-support.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-talk.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-visual.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-whatsnew.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-wn-audio.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-wn-awareness.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-wn-photos.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-wn-remote.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-wn-startup.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/tour/voice/male_jarvis-world.mp3,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): new TTS recording of a translated reference narration line"
+dist/vendor/mermaid.min.js,vendor-derived,classic UI,3298,no,none,third-party library/model/font copied from the reference package (SOURCE_PROVENANCE: THIRD_PARTY); no licence file tracked
+docs/ARCHITECTURE.md,excluded,docs,58,n/a,none,"documentation, not code; other audits own these docs"
+docs/ARCHITECTURE_MAP.md,excluded,docs,221,n/a,none,"documentation, not code; other audits own these docs | hard-coded model name(s): claude-agent-sdk"
+docs/CHANGELOG.md,excluded,docs,151,n/a,none,"documentation, not code; other audits own these docs"
+docs/COMPUTER_BENCHMARK.md,excluded,docs,80,n/a,none,"documentation, not code; other audits own these docs"
+docs/DATA_FLOW.md,excluded,docs,235,n/a,none,"documentation, not code; other audits own these docs"
+docs/DECISIONS.md,excluded,docs,36,n/a,none,"documentation, not code; other audits own these docs"
+docs/EXTERNAL_REPOSITORY_AUDIT.md,excluded,docs,80,n/a,none,"documentation, not code; other audits own these docs"
+docs/FEATURE_GAP_ANALYSIS.md,excluded,docs,51,n/a,none,"documentation, not code; other audits own these docs"
+docs/IMPLEMENTATION_ROADMAP.md,excluded,docs,56,n/a,none,"documentation, not code; other audits own these docs"
+docs/IMPLEMENTATION_STATUS.md,excluded,docs,385,n/a,none,"documentation, not code; other audits own these docs"
+docs/IMPROVEMENT_ROADMAP.md,excluded,docs,73,n/a,none,"documentation, not code; other audits own these docs"
+docs/IPC_CHANNELS.md,excluded,docs,456,n/a,none,"documentation, not code; other audits own these docs"
+docs/LICENSING_AND_ATTRIBUTION.md,excluded,docs,174,n/a,none,"documentation, not code; other audits own these docs | hard-coded model name(s): claude-agent-sdk"
+docs/MASTER_IMPLEMENTATION_STATUS.md,excluded,docs,246,n/a,none,"documentation, not code; other audits own these docs"
+docs/OPEN_QUESTIONS.md,excluded,docs,25,n/a,none,"documentation, not code; other audits own these docs"
+docs/PARITY.md,excluded,docs,79,n/a,none,"documentation, not code; other audits own these docs"
+docs/PERFORMANCE_BASELINE.md,excluded,docs,74,n/a,none,"documentation, not code; other audits own these docs"
+docs/PLAN.md,excluded,docs,49,n/a,none,"documentation, not code; other audits own these docs"
+docs/PRODUCTION_READINESS.md,excluded,docs,29,n/a,none,"documentation, not code; other audits own these docs"
+docs/REPOSITORY_AUDIT.md,excluded,docs,135,n/a,full,"documentation, not code; other audits own these docs"
+docs/SECURITY_AUDIT.md,excluded,docs,55,n/a,none,"documentation, not code; other audits own these docs"
+docs/SECURITY_REVIEW_ELECTRON.md,excluded,docs,160,n/a,none,"documentation, not code; other audits own these docs"
+docs/SECURITY_REVIEW_ENGINE.md,excluded,docs,283,n/a,none,"documentation, not code; other audits own these docs | MA-01 L83-92 carry the owner's Windows user name in example paths (not edited: owned by another audit)"
+docs/SKILLS_DEVELOPER_GUIDE.md,excluded,docs,185,n/a,none,"documentation, not code; other audits own these docs"
+docs/SOURCE_PROVENANCE.md,excluded,docs,504,n/a,none,"documentation, not code; other audits own these docs"
+docs/SYSTEM_BOUNDARIES.md,excluded,docs,269,n/a,none,"documentation, not code; other audits own these docs"
+docs/TESTING_STRATEGY.md,excluded,docs,45,n/a,none,"documentation, not code; other audits own these docs"
+docs/THIRD_PARTY_NOTICES.md,excluded,docs,651,n/a,none,"documentation, not code; other audits own these docs"
+docs/THREAT_MODEL.md,excluded,docs,180,n/a,none,"documentation, not code; other audits own these docs"
+docs/VOICE_BENCHMARK.md,excluded,docs,165,n/a,none,"documentation, not code; other audits own these docs"
+electron-builder.yml,reviewed,build,68,no,full,"MA-10 extraResources L33-38 copy jarvis-voice/ and jarvis-computer/ with only __pycache__ filtered, so their tests/ and bench/ ship in the installer"
+electron/cloud.json,reviewed,electron main,5,indirect,full,"Supabase URL and publishable (public) key, allowed by .gitleaks.toml"
+electron/main.js,reviewed,electron main,1807,yes,skim,"MA-06 header L9-13 is stale (says no Supabase/sign-in/telemetry and no Vite source; cloud-account.js, events.js and src/renderer exist); MA-04 legacy model id gemini-2.5-flash at L1195 outside the model catalogue | skim: read L1-60 and L610-760 (IPC sender gate, CSP, permissions, navigation) | large file >1500 (1807 lines) | hard-coded model name(s): gemini-2.5-flash"
+electron/main/bootstrap/jarvis-bootstrap.js,vendor-derived,electron main,58,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/awareness-handlers.js,vendor-derived,electron main,53,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/channel-checks.js,reviewed,electron main,385,yes,header,
+electron/main/ipc/chrome-control-handlers.js,reviewed,electron main,94,yes,header,
+electron/main/ipc/computer-handlers.js,vendor-derived,electron main,70,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/connectors-handlers.js,reviewed,electron main,96,yes,header,
+electron/main/ipc/diagnostics-handlers.js,reviewed,electron main,42,indirect,header,
+electron/main/ipc/doc-index-handlers.js,reviewed,electron main,124,yes,header,
+electron/main/ipc/docs-handlers.js,reviewed,electron main,65,yes,header,
+electron/main/ipc/facelock-handlers.js,vendor-derived,electron main,97,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/file-memory-handlers.js,vendor-derived,electron main,116,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/home-handlers.js,reviewed,electron main,105,yes,header,
+electron/main/ipc/index.js,vendor-derived,electron main,107,yes,full,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/key-reveal-handlers.js,reviewed,electron main,45,yes,header,
+electron/main/ipc/lessons-handlers.js,reviewed,electron main,46,yes,header,
+electron/main/ipc/mail-calendar-handlers.js,reviewed,electron main,238,yes,header,
+electron/main/ipc/meeting-handlers.js,reviewed,electron main,104,yes,header,
+electron/main/ipc/memory-handlers.js,vendor-derived,electron main,146,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/notification-reader-handlers.js,reviewed,electron main,58,yes,header,
+electron/main/ipc/onboarding-handlers.js,vendor-derived,electron main,75,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | hard-coded model name(s): gpt-4-turbo"
+electron/main/ipc/proactive-handlers.js,reviewed,electron main,124,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/main/ipc/routines-handlers.js,reviewed,electron main,113,yes,header,
+electron/main/ipc/skills-handlers.js,vendor-derived,electron main,280,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/system-handlers.js,vendor-derived,electron main,778,yes,skim,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-04 legacy model id gemini-2.5-flash at L352 outside the model catalogue | skim: read L340-356 | hard-coded model name(s): gemini-2.5-flash"
+electron/main/ipc/tutorial-handlers.js,vendor-derived,electron main,62,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/validate.js,reviewed,electron main,276,yes,header,
+electron/main/ipc/visual-memory-handlers.js,vendor-derived,electron main,126,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/voice-beta-handlers.js,vendor-derived,electron main,93,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/weather-handlers.js,vendor-derived,electron main,47,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/web-safety-handlers.js,reviewed,electron main,40,yes,header,
+electron/main/ipc/whatsapp-handlers.js,vendor-derived,electron main,217,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/ipc/world-feed-handlers.js,vendor-derived,electron main,135,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/main/shared/paths.js,vendor-derived,electron main,29,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/preload.js,vendor-derived,preload,2303,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | large file >1500 (2303 lines)"
+electron/services/api-bridge.js,reviewed,electron main,268,yes,header,
+electron/services/app-config.js,reviewed,electron main,90,yes,header,
+electron/services/approval-requests.js,reviewed,electron main,65,yes,header,
+electron/services/awareness-focus-watch.js,vendor-derived,electron main,172,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/awareness-manager.js,vendor-derived,electron main,683,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/awareness-timeline.js,vendor-derived,electron main,309,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/billing.js,reviewed,electron main,185,yes,header,
+electron/services/chat-store.js,vendor-derived,electron main,211,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/chrome-control.js,reviewed,electron main,761,yes,header,
+electron/services/clipboard-actions.js,reviewed,electron main,310,yes,header,ORIGINAL with an unresolved overlap flag in SOURCE_PROVENANCE
+electron/services/clipboard-compat.js,reviewed,electron main,57,yes,header,
+electron/services/cloud-account.js,reviewed,electron main,263,yes,header,
+electron/services/command-policy.js,reviewed,electron main,802,yes,skim,skim: read the flagged lines
+electron/services/computer-manager.js,vendor-derived,electron main,1063,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/computer-overlay.js,vendor-derived,electron main,377,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/computer-runtime.js,vendor-derived,electron main,207,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/context-reminders.js,reviewed,electron main,412,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/cron.js,reviewed,electron main,145,yes,header,
+electron/services/desktop-manager.js,vendor-derived,electron main,752,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/desktop-presence-native.js,vendor-derived,electron main,833,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/desktop-presence.js,vendor-derived,electron main,1087,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/dev-env.js,reviewed,electron main,22,yes,header,
+electron/services/diagnostics.js,reviewed,electron main,237,yes,header,
+electron/services/doc-extract.js,reviewed,electron main,129,yes,header,
+electron/services/doc-files.js,reviewed,electron main,152,yes,header,
+electron/services/doc-index.js,vendor-derived,electron main,622,yes,header,ported from the owner's ai-os (src/infrastructure/tools/builtin/knowledge-tools.ts) (allowed by the brief); header origin note
+electron/services/engine-auth.js,reviewed,electron main,96,yes,header,
+electron/services/events.js,reviewed,electron main,32,indirect,header,
+electron/services/facelock-core.js,vendor-derived,electron main,254,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-11 header L3 names facelock-core.test.js, which is not in the repo; no test imports this file (Face Lock PIN and match maths)"
+electron/services/facelock-manager.js,vendor-derived,electron main,259,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-11 no test imports it (ipc-facelock.test.js uses a stand-in manager)"
+electron/services/file-content-search.js,vendor-derived,electron main,121,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/file-memory/migrate.js,vendor-derived,electron main,502,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/file-memory/official.js,vendor-derived,electron main,460,no,skim,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-07 holds Claude Code CLI 2.1.318 memory text word for word (header L1-12): third-party text | skim: read L1-12"
+electron/services/file-memory/rules.js,vendor-derived,electron main,49,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-07 built from official.js pieces (Claude Code CLI text)"
+electron/services/file-memory/service.js,vendor-derived,electron main,304,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/file-memory/store.js,vendor-derived,electron main,901,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/follow-ups.js,vendor-derived,electron main,171,yes,header,ported from the owner's Zoya (backend/zoya_open_loops.py) (allowed by the brief); header origin note
+electron/services/frame-guard.js,vendor-derived,electron main,61,no,full,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L6 points at src/lib/visual/frame.ts which does not exist"
+electron/services/fs-policy.js,reviewed,electron main,436,yes,header,
+electron/services/gesture-control.js,vendor-derived,electron main,455,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/gesture-motor.js,vendor-derived,electron main,277,yes,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/hardware-monitor.js,reviewed,electron main,184,yes,header,
+electron/services/home-assistant.js,vendor-derived,electron main,688,yes,header,ported from the owner's ERIX (core/home/homeassistant.py and the trust gate of core/home/engine.py) (allowed by the brief); header origin note
+electron/services/key-proxy.js,reviewed,electron main,159,yes,header,
+electron/services/key-reveal.js,reviewed,electron main,103,yes,header,
+electron/services/key-store.js,vendor-derived,electron main,277,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/launch-at-login.js,vendor-derived,electron main,302,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/lessons-store.js,reviewed,electron main,89,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/linux-desktop.js,reviewed,electron main,215,yes,header,
+electron/services/local-data.js,reviewed,electron main,301,yes,header,
+electron/services/log-redact.js,reviewed,electron main,49,yes,header,
+electron/services/log.js,reviewed,electron main,96,yes,header,
+electron/services/login-result-page.js,vendor-derived,electron main,254,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/look-sign.js,reviewed,electron main,155,yes,header,
+electron/services/machine-id.js,vendor-derived,electron main,132,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/mail-calendar/http.js,reviewed,electron main,94,yes,header,
+electron/services/mail-calendar/ics-rrule.js,reviewed,electron main,260,yes,header,
+electron/services/mail-calendar/ics-sources.js,reviewed,electron main,275,yes,header,
+electron/services/mail-calendar/ics-zones.js,reviewed,electron main,289,yes,header,
+electron/services/mail-calendar/ics.js,reviewed,electron main,364,yes,header,
+electron/services/mail-calendar/index.js,reviewed,electron main,638,yes,header,
+electron/services/mail-calendar/oauth.js,reviewed,electron main,105,yes,header,
+electron/services/mail-calendar/providers.js,reviewed,electron main,328,yes,header,
+electron/services/mail-calendar/text.js,reviewed,electron main,91,yes,header,
+electron/services/mail-calendar/watch.js,vendor-derived,electron main,573,yes,header,"ported from the owner's red-hawk (actions/email_followup.py, actions/email_snooze.py, actions/vip_inbox.py) (allowed by the brief); header origin note"
+electron/services/mcp/client.js,vendor-derived,electron main,117,yes,header,ported from the owner's ERIX (core/mcp/client.py) (allowed by the brief); header origin note
+electron/services/mcp/connectors.js,reviewed,electron main,548,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/mcp/http.js,reviewed,electron main,142,yes,header,
+electron/services/mcp/protocol.js,vendor-derived,electron main,63,no,header,ported from the owner's ERIX (core/mcp/protocol.py) (allowed by the brief); header origin note
+electron/services/mcp/stdio.js,vendor-derived,electron main,236,yes,header,ported from the owner's ERIX (core/mcp/stdio.py) (allowed by the brief); header origin note
+electron/services/media-browser.js,vendor-derived,electron main,335,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/media-finder.js,vendor-derived,electron main,716,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/meeting-notes.js,reviewed,electron main,388,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/memory/config.js,vendor-derived,electron main,302,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/consolidate.js,vendor-derived,electron main,76,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/memory/context.js,vendor-derived,electron main,297,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/db.js,vendor-derived,electron main,309,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/digest.js,vendor-derived,electron main,495,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/embeddings.js,reviewed,electron main,465,yes,header,
+electron/services/memory/jobs.js,vendor-derived,electron main,127,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/memory/lexicon.js,vendor-derived,electron main,206,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/llm-relay.js,vendor-derived,electron main,74,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/normalize.js,vendor-derived,electron main,699,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/recall-agent.js,vendor-derived,electron main,504,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/schema.js,vendor-derived,electron main,438,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/search.js,vendor-derived,electron main,641,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/secrets.js,vendor-derived,electron main,846,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/service.js,vendor-derived,electron main,1068,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/store.js,vendor-derived,electron main,1267,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/memory/timefmt.js,vendor-derived,electron main,204,yes,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/notification-reader.js,reviewed,electron main,333,yes,header,
+electron/services/notify-center.js,reviewed,electron main,378,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/nudge-learning.js,vendor-derived,electron main,228,yes,header,ported from the owner's Zoya (backend/zoya_nudge_learning.py + backend/zoya_nudge_feedback.py) (allowed by the brief); header origin note
+electron/services/os-reminders.js,reviewed,electron main,375,yes,header,
+electron/services/page-watch.js,reviewed,electron main,201,yes,header,
+electron/services/path-guard.js,reviewed,electron main,20,yes,full,
+electron/services/phone-push.js,reviewed,electron main,317,yes,header,
+electron/services/phone-server.js,reviewed,electron main,163,yes,header,
+electron/services/platform-utils.js,vendor-derived,electron main,272,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/process-policy.js,reviewed,electron main,51,yes,full,
+electron/services/process-tree.js,reviewed,electron main,62,yes,header,
+electron/services/push-to-talk-gesture.js,vendor-derived,electron main,101,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/push-to-talk-keys.js,vendor-derived,electron main,124,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/push-to-talk.js,vendor-derived,electron main,485,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/python-runtime.js,vendor-derived,electron main,161,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/reminder-watch.js,reviewed,electron main,234,yes,header,
+electron/services/routines.js,reviewed,electron main,691,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/safe-fetch.js,reviewed,electron main,277,yes,header,
+electron/services/screen-shots.js,reviewed,electron main,209,yes,header,
+electron/services/security-log.js,reviewed,electron main,260,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/shell-runner.js,vendor-derived,electron main,412,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-11 os_exec Windows runner (PowerShell, cmd.exe fallback); no test imports it"
+electron/services/signin-gate.js,reviewed,electron main,33,yes,full,
+electron/services/skills/library.js,vendor-derived,electron main,832,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/speech-languages.js,reviewed,electron main,48,yes,header,
+electron/services/static-server.js,vendor-derived,electron main,184,yes,full,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-05 media read streams at L120 and L141 have no error listener: a read error becomes an uncaught exception (logged by main.js L146) and the response is never ended; not run"
+electron/services/supervisor.js,reviewed,electron main,168,yes,header,
+electron/services/system-metrics.js,reviewed,electron main,198,yes,header,
+electron/services/url-guard.js,reviewed,electron main,26,yes,full,
+electron/services/visual-memory/faces.js,vendor-derived,electron main,346,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/visual-memory/photo-codec.js,vendor-derived,electron main,194,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/visual-memory/photos.js,vendor-derived,electron main,438,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+electron/services/visual-memory/service.js,vendor-derived,electron main,262,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/visual-page-capture.js,vendor-derived,electron main,193,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | MA-06 comment L22 points at src/lib/visual/frame.ts which does not exist"
+electron/services/voice-beta-manager.js,vendor-derived,electron main,3073,yes,skim,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | skim: grep for model ids | large file >1500 (3073 lines) | hard-coded model name(s): claude-haiku-5-5 gemini-3.5-flash-lite"
+electron/services/voice-reminders.js,vendor-derived,electron main,70,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/voice-runtime.js,vendor-derived,electron main,161,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L7 names scripts/setup-voice-runtime.js which does not exist (now tools/setup-runtimes.js)"
+electron/services/weather.js,vendor-derived,electron main,179,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+electron/services/web-agent.js,reviewed,electron main,848,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+electron/services/web-safety.js,vendor-derived,electron main,328,yes,header,"ported from the owner's ERIX (core/browser/resolve.py, core/browser/risk.py, core/browser/redact.py) (allowed by the brief); header origin note"
+electron/services/web-search.js,vendor-derived,electron main,355,indirect,skim,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | skim: grep for model ids | hard-coded model name(s): gemini-3.5-flash-lite gemini-2.5-flash gemini-3.8-flash claude-haiku-5-5"
+electron/services/window-state.js,reviewed,electron main,207,yes,header,
+electron/services/world-feed.js,vendor-derived,electron main,998,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+examples/skills/daily-standup-notes/SKILL.md,excluded,docs,27,n/a,none,"example skill content, not code"
+examples/skills/project-readme-check/SKILL.md,excluded,docs,27,n/a,none,"example skill content, not code"
+examples/skills/project-readme-check/checklist.md,excluded,docs,9,n/a,none,"example skill content, not code"
+examples/skills/unit-converter/SKILL.md,excluded,docs,40,n/a,none,"example skill content, not code"
+extensions/jarvis-chrome/background.js,reviewed,extension,29,indirect,header,
+extensions/jarvis-chrome/bridge.js,reviewed,extension,291,yes,header,
+extensions/jarvis-chrome/manifest.json,reviewed,extension,15,indirect,header,
+extensions/jarvis-chrome/page.js,reviewed,extension,284,no,header,
+extensions/jarvis-chrome/popup.css,reviewed,extension,11,indirect,header,
+extensions/jarvis-chrome/popup.html,reviewed,extension,32,indirect,header,
+extensions/jarvis-chrome/popup.js,reviewed,extension,67,indirect,header,
+jarvis-computer/action_guard.py,reviewed,jarvis-computer,308,yes,full,
+jarvis-computer/action_safety.py,reviewed,jarvis-computer,371,yes,header,
+jarvis-computer/bench/bookkeeping.py,reviewed,jarvis-computer,449,yes,header,
+jarvis-computer/bench/password_window.py,reviewed,jarvis-computer,67,no,header,manual benchmark helper started by bench/scenarios.py as a process
+jarvis-computer/bench/run.py,reviewed,jarvis-computer,102,no,header,
+jarvis-computer/bench/scenarios.py,reviewed,jarvis-computer,688,no,header,
+jarvis-computer/desktop_layout.py,reviewed,jarvis-computer,287,yes,header,
+jarvis-computer/esc_guard.py,vendor-derived,jarvis-computer,238,no,header,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file | loaded by overlay_hud.py only"
+jarvis-computer/jarvis_overlay.py,vendor-derived,jarvis-computer,411,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-computer/linux_windows.py,reviewed,jarvis-computer,114,no,header,
+jarvis-computer/overlay_hud.py,vendor-derived,jarvis-computer,1560,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | started as its own process by electron/services/computer-overlay.js (L15), so no import reaches it | large file >1500 (1560 lines)"
+jarvis-computer/portal_screenshot.py,reviewed,jarvis-computer,122,no,header,
+jarvis-computer/requirements.txt,vendor-derived,jarvis-computer,23,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-computer/runner.py,vendor-derived,jarvis-computer,1444,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-computer/tests/smoke_uia_notepad.py,reviewed,tests,187,n/a,header,
+jarvis-computer/tests/test_action_guard.py,reviewed,tests,304,n/a,header,
+jarvis-computer/tests/test_action_safety.py,reviewed,tests,313,n/a,header,
+jarvis-computer/tests/test_bench_bookkeeping.py,reviewed,tests,325,n/a,header,
+jarvis-computer/tests/test_desktop_layout.py,reviewed,tests,198,n/a,header,
+jarvis-computer/tests/test_pointer_hud.py,reviewed,tests,148,n/a,header,
+jarvis-computer/tests/test_runner_e1.py,reviewed,tests,216,n/a,header,
+jarvis-computer/tests/test_uia.py,reviewed,tests,531,n/a,header,
+jarvis-computer/uia.py,reviewed,jarvis-computer,852,yes,header,
+jarvis-computer/x11_auth.py,reviewed,jarvis-computer,60,no,header,
+jarvis-voice/agent_prompt.md,vendor-derived,engine,28,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/agents/coding-readonly.md,reviewed,engine,25,no,header,
+jarvis-voice/agents/general.md,reviewed,engine,25,no,header,
+jarvis-voice/agents/memory.md,reviewed,engine,24,no,header,
+jarvis-voice/agents/planning.md,reviewed,engine,24,no,header,
+jarvis-voice/agents/researcher.md,reviewed,engine,27,no,header,
+jarvis-voice/agents/security-review.md,reviewed,engine,27,no,header,
+jarvis-voice/characters/female_soulmate.toml,vendor-derived,engine,43,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L1 names src/config/soul-config.ts (a reference-app path, not in this repo)"
+jarvis-voice/characters/male_jarvis.toml,vendor-derived,engine,19,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L1 names src/config/soul-config.ts (a reference-app path, not in this repo)"
+jarvis-voice/jarvis_voice/__init__.py,vendor-derived,engine,6,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/agent.py,vendor-derived,engine,3778,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | large file >1500 (3778 lines) | hard-coded model name(s): claude-agent-sdk"
+jarvis-voice/jarvis_voice/agent_service.py,vendor-derived,engine,574,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/aim.py,vendor-derived,engine,146,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/app_memory.py,reviewed,engine,224,yes,header,
+jarvis-voice/jarvis_voice/approval.py,reviewed,engine,117,yes,header,
+jarvis-voice/jarvis_voice/audit.py,reviewed,engine,118,yes,header,
+jarvis-voice/jarvis_voice/bg_gate.py,reviewed,engine,171,yes,header,
+jarvis-voice/jarvis_voice/brain_ladder.py,reviewed,engine,251,yes,header,
+jarvis-voice/jarvis_voice/bridge.py,vendor-derived,engine,90,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/browser.py,reviewed,engine,490,yes,header,
+jarvis-voice/jarvis_voice/capabilities.py,reviewed,engine,213,yes,header,
+jarvis-voice/jarvis_voice/chrome.py,reviewed,engine,223,yes,header,
+jarvis-voice/jarvis_voice/clip_ears.py,vendor-derived,engine,484,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/cloud.py,vendor-derived,engine,144,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/config.py,vendor-derived,engine,1751,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | large file >1500 (1751 lines) | hard-coded model name(s): gemini-3.5-transcribe-live gemini-3.5-transcribe gemini-3.8-flash-tts gemini-3.8-live (+3)"
+jarvis-voice/jarvis_voice/connectors.py,reviewed,engine,294,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+jarvis-voice/jarvis_voice/desktop.py,reviewed,engine,274,yes,header,
+jarvis-voice/jarvis_voice/documents.py,reviewed,engine,991,yes,header,
+jarvis-voice/jarvis_voice/ears.py,vendor-derived,engine,1048,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/echo_guard.py,reviewed,engine,317,yes,header,
+jarvis-voice/jarvis_voice/errors.py,vendor-derived,engine,179,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/floor.py,vendor-derived,engine,543,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/garbled.py,vendor-derived,engine,102,yes,header,ported from the owner's ERIX (core/voice/garbled.py) (allowed by the brief); header origin note
+jarvis-voice/jarvis_voice/gemini_relay.py,vendor-derived,engine,1209,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | hard-coded model name(s): gemini-3.5-flash-lite gemini-3.1-flash-lite gemini-3-flash-preview"
+jarvis-voice/jarvis_voice/hands.py,vendor-derived,engine,590,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/honesty.py,reviewed,engine,317,yes,header,
+jarvis-voice/jarvis_voice/host.py,vendor-derived,engine,46,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/hostos.py,reviewed,engine,74,yes,header,
+jarvis-voice/jarvis_voice/images.py,reviewed,engine,575,yes,header,
+jarvis-voice/jarvis_voice/interpreter.py,reviewed,engine,380,yes,header,
+jarvis-voice/jarvis_voice/lean.py,reviewed,engine,1665,yes,header,large file >1500 (1665 lines)
+jarvis-voice/jarvis_voice/lessons.py,vendor-derived,engine,303,yes,header,"ported from the owner's red-hawk (core/lessons.py, with the core/reflexion.py idea) (allowed by the brief); header origin note"
+jarvis-voice/jarvis_voice/life.py,vendor-derived,engine,368,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/live_keys.py,vendor-derived,engine,132,yes,header,ported from the owner's ERIX (core/live/keys.py) (allowed by the brief); header origin note
+jarvis-voice/jarvis_voice/logcid.py,reviewed,engine,118,yes,header,
+jarvis-voice/jarvis_voice/loudness_guard.py,vendor-derived,engine,152,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/meeting.py,reviewed,engine,174,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+jarvis-voice/jarvis_voice/model_catalog.py,reviewed,engine,365,yes,skim,skim: read L257 | hard-coded model name(s): gemini-3.8-flash claude-sonnet-5-5 gemini-3.8-flahs gemini-2.5-flash-image (+1)
+jarvis-voice/jarvis_voice/offline_voice.py,reviewed,engine,387,yes,header,
+jarvis-voice/jarvis_voice/pipeline.py,vendor-derived,engine,1122,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/promises.py,vendor-derived,engine,122,yes,header,ported from the owner's ERIX (core/voice/promises.py) (allowed by the brief); header origin note
+jarvis-voice/jarvis_voice/provider_health.py,reviewed,engine,208,yes,header,
+jarvis-voice/jarvis_voice/providers.py,vendor-derived,engine,251,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | hard-coded model name(s): claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5 gemini-3.5-flash-lite (+4)"
+jarvis-voice/jarvis_voice/pseudo_calls.py,reviewed,engine,460,yes,header,
+jarvis-voice/jarvis_voice/research.py,reviewed,engine,1000,yes,header,
+jarvis-voice/jarvis_voice/research_history.py,reviewed,engine,157,yes,header,
+jarvis-voice/jarvis_voice/research_sources.py,reviewed,engine,196,yes,header,
+jarvis-voice/jarvis_voice/safe_fetch.py,reviewed,engine,348,yes,header,
+jarvis-voice/jarvis_voice/safety.py,vendor-derived,engine,1422,yes,skim,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | skim: read the flagged lines"
+jarvis-voice/jarvis_voice/schedules.py,vendor-derived,engine,132,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/screen.py,vendor-derived,engine,859,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/skill_perms.py,reviewed,engine,225,yes,header,
+jarvis-voice/jarvis_voice/soul.py,vendor-derived,engine,557,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | hard-coded model name(s): claude-haiku-5-5"
+jarvis-voice/jarvis_voice/speech_languages.py,reviewed,engine,102,yes,header,
+jarvis-voice/jarvis_voice/taint.py,reviewed,engine,224,yes,header,
+jarvis-voice/jarvis_voice/tasks/__init__.py,reviewed,engine,10,yes,header,
+jarvis-voice/jarvis_voice/tasks/agents.py,reviewed,engine,193,yes,header,
+jarvis-voice/jarvis_voice/tasks/guard.py,reviewed,engine,214,yes,header,
+jarvis-voice/jarvis_voice/tasks/runner.py,reviewed,engine,1065,yes,header,
+jarvis-voice/jarvis_voice/tasks/store.py,reviewed,engine,393,yes,header,
+jarvis-voice/jarvis_voice/tasks/tools.py,reviewed,engine,298,yes,header,
+jarvis-voice/jarvis_voice/tts_gemini.py,vendor-derived,engine,947,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/turns.py,vendor-derived,engine,336,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/uia.py,reviewed,engine,585,yes,header,
+jarvis-voice/jarvis_voice/undo.py,reviewed,engine,551,yes,header,
+jarvis-voice/jarvis_voice/unheard.py,vendor-derived,engine,200,yes,header,ported from the owner's zoya (backend/zoya_unheard.py) (allowed by the brief); header origin note
+jarvis-voice/jarvis_voice/usage.py,reviewed,engine,158,yes,header,
+jarvis-voice/jarvis_voice/visual.py,vendor-derived,engine,458,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/whisper_tokens.py,reviewed,engine,111,yes,header,
+jarvis-voice/jarvis_voice/work.py,vendor-derived,engine,557,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/jarvis_voice/world.py,vendor-derived,engine,459,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/lean_prompt.md,reviewed,engine,32,indirect,header,
+jarvis-voice/prompt.md,vendor-derived,engine,43,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+jarvis-voice/requirements.txt,vendor-derived,engine,136,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L1 names scripts/setup-voice-runtime.js which does not exist | hard-coded model name(s): claude-agent-sdk"
+jarvis-voice/server.py,vendor-derived,engine,880,yes,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | MA-06 comment L360 names scripts/setup-voice-runtime.js which does not exist"
+jarvis-voice/settings.toml,vendor-derived,engine,192,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | hard-coded model name(s): gemini-3.5-transcribe-live gemini-3.8-flash-tts gemini-3.8-live"
+jarvis-voice/tests/__init__.py,reviewed,tests,8,n/a,header,
+jarvis-voice/tests/test_app_memory.py,reviewed,tests,198,n/a,header,
+jarvis-voice/tests/test_approval.py,reviewed,tests,296,n/a,header,
+jarvis-voice/tests/test_audit.py,reviewed,tests,122,n/a,header,
+jarvis-voice/tests/test_bg_gate.py,reviewed,tests,269,n/a,header,
+jarvis-voice/tests/test_brain_start_failed.py,reviewed,tests,211,n/a,header,
+jarvis-voice/tests/test_browser.py,reviewed,tests,176,n/a,header,
+jarvis-voice/tests/test_browser_confirm.py,reviewed,tests,241,n/a,header,
+jarvis-voice/tests/test_browser_safety.py,reviewed,tests,106,n/a,header,
+jarvis-voice/tests/test_capabilities.py,reviewed,tests,176,n/a,header,
+jarvis-voice/tests/test_chrome_tools.py,reviewed,tests,108,n/a,header,
+jarvis-voice/tests/test_claude_config_and_world.py,reviewed,tests,210,n/a,header,
+jarvis-voice/tests/test_config.py,reviewed,tests,285,n/a,header,
+jarvis-voice/tests/test_connectors.py,reviewed,tests,289,n/a,header,
+jarvis-voice/tests/test_documents.py,reviewed,tests,475,n/a,header,
+jarvis-voice/tests/test_echo_guard.py,reviewed,tests,275,n/a,header,
+jarvis-voice/tests/test_engine_hardening.py,reviewed,tests,483,n/a,header,
+jarvis-voice/tests/test_errors_context.py,reviewed,tests,20,n/a,header,
+jarvis-voice/tests/test_eyes.py,reviewed,tests,281,n/a,header,
+jarvis-voice/tests/test_floor.py,reviewed,tests,105,n/a,header,
+jarvis-voice/tests/test_garbled.py,vendor-derived,tests,153,n/a,header,ported from the owner's ERIX (tests/test_garbled.py) (allowed by the brief); header origin note
+jarvis-voice/tests/test_gemini_relay.py,reviewed,tests,172,n/a,header,
+jarvis-voice/tests/test_gemini_relay_pseudo.py,reviewed,tests,206,n/a,header,
+jarvis-voice/tests/test_guards_agent.py,reviewed,tests,214,n/a,header,
+jarvis-voice/tests/test_home_tools.py,reviewed,tests,51,n/a,header,
+jarvis-voice/tests/test_honesty.py,reviewed,tests,345,n/a,header,
+jarvis-voice/tests/test_hostos.py,reviewed,tests,60,n/a,header,
+jarvis-voice/tests/test_images.py,reviewed,tests,448,n/a,header,
+jarvis-voice/tests/test_interpreter.py,reviewed,tests,280,n/a,header,
+jarvis-voice/tests/test_lean.py,reviewed,tests,429,n/a,header,
+jarvis-voice/tests/test_lean_forget.py,reviewed,tests,225,n/a,header,
+jarvis-voice/tests/test_lean_forget_agent.py,reviewed,tests,150,n/a,header,
+jarvis-voice/tests/test_lean_forget_line.py,reviewed,tests,247,n/a,header,
+jarvis-voice/tests/test_lean_memory_rule.py,reviewed,tests,66,n/a,header,
+jarvis-voice/tests/test_lean_more.py,reviewed,tests,351,n/a,header,
+jarvis-voice/tests/test_lean_open_linux.py,reviewed,tests,86,n/a,header,
+jarvis-voice/tests/test_lean_remember.py,reviewed,tests,241,n/a,header,
+jarvis-voice/tests/test_lean_their_words.py,reviewed,tests,218,n/a,header,
+jarvis-voice/tests/test_lean_typed_links.py,reviewed,tests,199,n/a,header,
+jarvis-voice/tests/test_lessons.py,vendor-derived,tests,161,n/a,header,ported from the owner's red-hawk (tests/test_lessons.py) (allowed by the brief); header origin note
+jarvis-voice/tests/test_lessons_agent.py,reviewed,tests,117,n/a,header,
+jarvis-voice/tests/test_live_keys.py,vendor-derived,tests,300,n/a,header,ported from the owner's ERIX (tests/test_live_keys.py) (allowed by the brief); header origin note
+jarvis-voice/tests/test_log_redact.py,reviewed,tests,166,n/a,header,
+jarvis-voice/tests/test_mail_assist_tools.py,reviewed,tests,67,n/a,header,
+jarvis-voice/tests/test_mail_tools.py,reviewed,tests,72,n/a,header,
+jarvis-voice/tests/test_meeting.py,reviewed,tests,156,n/a,header,
+jarvis-voice/tests/test_model_catalog.py,reviewed,tests,236,n/a,header,
+jarvis-voice/tests/test_notification_tool.py,reviewed,tests,49,n/a,header,
+jarvis-voice/tests/test_offline_voice.py,reviewed,tests,229,n/a,header,
+jarvis-voice/tests/test_offline_voice_tokens.py,reviewed,tests,189,n/a,header,
+jarvis-voice/tests/test_ollama_provider.py,reviewed,tests,474,n/a,header,
+jarvis-voice/tests/test_promises.py,vendor-derived,tests,106,n/a,header,ported from the owner's ERIX (tests/test_promises.py) (allowed by the brief); header origin note
+jarvis-voice/tests/test_provider_health.py,reviewed,tests,218,n/a,header,
+jarvis-voice/tests/test_pseudo_calls.py,reviewed,tests,95,n/a,header,
+jarvis-voice/tests/test_research.py,reviewed,tests,217,n/a,header,
+jarvis-voice/tests/test_research_e4.py,reviewed,tests,395,n/a,header,
+jarvis-voice/tests/test_route.py,reviewed,tests,109,n/a,header,
+jarvis-voice/tests/test_safe_fetch.py,reviewed,tests,160,n/a,header,
+jarvis-voice/tests/test_safe_fetch_pdf.py,reviewed,tests,54,n/a,header,
+jarvis-voice/tests/test_safety.py,reviewed,tests,427,n/a,header,"owner's local checkout path as fixture text (L225, L298-317); harmless string"
+jarvis-voice/tests/test_safety_posix.py,reviewed,tests,116,n/a,header,
+jarvis-voice/tests/test_schedules.py,reviewed,tests,102,n/a,header,
+jarvis-voice/tests/test_screens.py,reviewed,tests,273,n/a,header,
+jarvis-voice/tests/test_session_end.py,reviewed,tests,94,n/a,header,
+jarvis-voice/tests/test_skill_perms.py,reviewed,tests,247,n/a,header,
+jarvis-voice/tests/test_speak_first.py,reviewed,tests,244,n/a,header,
+jarvis-voice/tests/test_speech_languages.py,reviewed,tests,116,n/a,header,
+jarvis-voice/tests/test_square_for_me.py,reviewed,tests,18,n/a,header,
+jarvis-voice/tests/test_taint.py,reviewed,tests,352,n/a,header,
+jarvis-voice/tests/test_tasks.py,reviewed,tests,591,n/a,header,
+jarvis-voice/tests/test_tasks_guard_dns.py,reviewed,tests,35,n/a,header,
+jarvis-voice/tests/test_tasks_lifecycle.py,reviewed,tests,540,n/a,header,
+jarvis-voice/tests/test_tasks_route.py,reviewed,tests,235,n/a,header,
+jarvis-voice/tests/test_undo.py,reviewed,tests,290,n/a,header,
+jarvis-voice/tests/test_unheard.py,vendor-derived,tests,135,n/a,header,ported from the owner's zoya (tests/test_she_asks_instead_of_guessing.py) (allowed by the brief); header origin note
+jarvis-voice/tests/test_unreachable_brain.py,reviewed,tests,396,n/a,header,
+jarvis-voice/tests/test_usage.py,reviewed,tests,117,n/a,header,
+jarvis-voice/tests/test_voice_bench.py,reviewed,tests,162,n/a,header,
+jarvis-voice/tests/test_voice_bench_resume.py,reviewed,tests,109,n/a,header,
+jarvis-voice/tests/test_wake_kws.py,reviewed,tests,286,n/a,header,
+jarvis-voice/tests/test_work_jobs.py,reviewed,tests,64,n/a,header,
+jarvis-voice/work_prompt.md,vendor-derived,engine,29,no,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+package.json,vendor-derived,build,82,no,skim,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | skim: read L1-80"
+phone/app.js,reviewed,phone,648,no,header,
+phone/emblem.png,excluded,phone,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to dist/logo_withoutbackground.png
+phone/index.html,reviewed,phone,130,indirect,header,
+phone/logo.png,excluded,phone,,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded) | MA-09 byte-identical to dist/logo.png
+phone/manifest.json,excluded,phone,9,n/a,none,media; provenance UNKNOWN per SOURCE_PROVENANCE (artwork source not recorded)
+phone/style.css,reviewed,phone,174,no,header,ORIGINAL with an unresolved overlap flag in SOURCE_PROVENANCE
+phone/sw.js,reviewed,phone,20,no,header,
+pnpm-lock.yaml,generated,build,6613,n/a,none,pnpm lockfile | large file >1500 (6613 lines)
+src/renderer/app/App.tsx,reviewed,renderer new UI,527,yes,header,
+src/renderer/components/Blank.tsx,reviewed,renderer new UI,14,no,header,
+src/renderer/components/Core.test.ts,reviewed,tests,52,n/a,header,
+src/renderer/components/Core.tsx,reviewed,renderer new UI,375,yes,header,
+src/renderer/components/DateTimeFields.tsx,reviewed,renderer new UI,356,yes,header,
+src/renderer/components/Dialog.tsx,reviewed,renderer new UI,74,no,header,
+src/renderer/components/Icon.tsx,reviewed,renderer new UI,50,no,header,
+src/renderer/components/PageShell.tsx,reviewed,renderer new UI,100,no,header,
+src/renderer/components/TopBar.tsx,reviewed,renderer new UI,116,no,header,
+src/renderer/components/ViewSwitch.tsx,reviewed,renderer new UI,88,yes,header,
+src/renderer/components/dateTime.test.tsx,reviewed,tests,115,n/a,header,
+src/renderer/components/viewSwitch.test.tsx,reviewed,tests,62,n/a,header,
+src/renderer/features/approval/ApprovalBanner.tsx,reviewed,renderer new UI,108,yes,header,
+src/renderer/features/approval/approval.test.tsx,reviewed,tests,75,n/a,header,
+src/renderer/features/approval/logic.ts,reviewed,renderer new UI,50,yes,header,
+src/renderer/features/assist/ContextRemindersGroup.tsx,reviewed,renderer new UI,85,yes,header,
+src/renderer/features/assist/InterpreterButton.tsx,reviewed,renderer new UI,60,yes,header,
+src/renderer/features/assist/InterpreterFlag.tsx,reviewed,renderer new UI,22,yes,header,
+src/renderer/features/assist/MemoriesChip.tsx,reviewed,renderer new UI,86,yes,header,
+src/renderer/features/assist/assist.test.tsx,reviewed,tests,341,n/a,header,
+src/renderer/features/assist/memoryFocus.ts,reviewed,renderer new UI,34,yes,header,
+src/renderer/features/assist/strings.ts,reviewed,renderer new UI,96,yes,header,MA-03 36 of 36 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/awareness/AwarenessMenu.tsx,reviewed,renderer new UI,284,yes,header,
+src/renderer/features/awareness/CameraControl.tsx,reviewed,renderer new UI,96,yes,header,
+src/renderer/features/awareness/ThoughtsPage.tsx,reviewed,renderer new UI,148,yes,header,
+src/renderer/features/awareness/awarenessMenu.test.tsx,reviewed,tests,110,n/a,header,
+src/renderer/features/awareness/brain.test.ts,reviewed,tests,147,n/a,header,
+src/renderer/features/awareness/brain.ts,reviewed,renderer new UI,524,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+src/renderer/features/awareness/camera.test.tsx,reviewed,tests,151,n/a,header,
+src/renderer/features/awareness/fakeIpc.ts,reviewed,renderer new UI,40,yes,header,test helper kept under features/ (only test files import it)
+src/renderer/features/awareness/strings.ts,reviewed,renderer new UI,149,indirect,header,MA-03 3 of 63 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/billing/BillingButton.tsx,reviewed,renderer new UI,45,yes,header,
+src/renderer/features/billing/BillingPanel.tsx,reviewed,renderer new UI,377,yes,header,
+src/renderer/features/billing/billing.test.tsx,reviewed,tests,236,n/a,header,
+src/renderer/features/billing/strings.ts,reviewed,renderer new UI,132,yes,header,
+src/renderer/features/boot/BootSequence.tsx,reviewed,renderer new UI,104,yes,header,
+src/renderer/features/boot/boot.test.tsx,reviewed,tests,96,n/a,header,
+src/renderer/features/boot/logic.ts,reviewed,renderer new UI,79,yes,header,
+src/renderer/features/camera/CameraAskButton.tsx,reviewed,renderer new UI,18,yes,header,
+src/renderer/features/camera/CameraLookPreview.tsx,reviewed,renderer new UI,55,yes,header,
+src/renderer/features/camera/look.test.tsx,reviewed,tests,224,n/a,header,
+src/renderer/features/camera/strings.ts,reviewed,renderer new UI,54,indirect,header,MA-03 17 of 17 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/character/CharacterEditor.tsx,reviewed,renderer new UI,135,no,header,
+src/renderer/features/character/CharacterPage.tsx,reviewed,renderer new UI,379,yes,header,
+src/renderer/features/character/CharacterRow.tsx,reviewed,renderer new UI,50,yes,header,
+src/renderer/features/character/character.test.tsx,reviewed,tests,405,n/a,header,
+src/renderer/features/character/presetStrings.test.ts,reviewed,tests,40,n/a,header,
+src/renderer/features/character/presetStrings.ts,reviewed,renderer new UI,117,yes,header,MA-03 39 of 39 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/character/strings.ts,reviewed,renderer new UI,19,yes,header,
+src/renderer/features/chat/ChatPanel.test.tsx,reviewed,tests,203,n/a,header,
+src/renderer/features/chat/ChatPanel.tsx,reviewed,renderer new UI,82,no,header,
+src/renderer/features/chat/Composer.tsx,reviewed,renderer new UI,151,yes,header,
+src/renderer/features/chat/MessageList.test.tsx,reviewed,tests,19,n/a,header,
+src/renderer/features/chat/MessageList.tsx,reviewed,renderer new UI,260,yes,header,
+src/renderer/features/chat/attach.test.tsx,reviewed,tests,59,n/a,header,
+src/renderer/features/chat/replyActions.test.tsx,reviewed,tests,130,n/a,header,
+src/renderer/features/chat/replyText.ts,reviewed,renderer new UI,56,no,header,
+src/renderer/features/chat/retry.ts,reviewed,renderer new UI,23,yes,header,
+src/renderer/features/chat/strings.ts,reviewed,renderer new UI,198,yes,header,MA-03 87 of 87 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/chrome/ChromeFlag.tsx,reviewed,renderer new UI,26,yes,header,
+src/renderer/features/chrome/ChromeGroup.tsx,reviewed,renderer new UI,170,yes,header,
+src/renderer/features/chrome/chrome.test.tsx,reviewed,tests,111,n/a,header,
+src/renderer/features/chrome/strings.ts,reviewed,renderer new UI,134,yes,header,MA-03 50 of 50 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/clipboard/ClipboardOffer.tsx,reviewed,renderer new UI,186,yes,header,
+src/renderer/features/command/ActionTrail.test.tsx,reviewed,tests,21,n/a,header,
+src/renderer/features/command/ActionTrail.tsx,reviewed,renderer new UI,33,yes,header,
+src/renderer/features/command/IntelligenceAwareness.tsx,reviewed,renderer new UI,64,no,header,
+src/renderer/features/command/PrivacyStrip.tsx,reviewed,renderer new UI,105,yes,header,
+src/renderer/features/command/SystemAwareness.tsx,reviewed,renderer new UI,58,no,header,
+src/renderer/features/command/Waveform.tsx,reviewed,renderer new UI,82,no,header,
+src/renderer/features/command/command.test.ts,reviewed,tests,48,n/a,header,
+src/renderer/features/command/logic.ts,reviewed,renderer new UI,80,yes,header,
+src/renderer/features/connectors/ConnectorFlag.tsx,reviewed,renderer new UI,22,yes,header,
+src/renderer/features/connectors/ConnectorsSection.tsx,reviewed,renderer new UI,461,yes,header,
+src/renderer/features/connectors/connectors.test.tsx,reviewed,tests,215,n/a,header,
+src/renderer/features/connectors/strings.ts,reviewed,renderer new UI,203,yes,header,MA-03 84 of 84 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/docs/FileCard.tsx,reviewed,renderer new UI,92,yes,header,
+src/renderer/features/docs/docs.test.tsx,reviewed,tests,168,n/a,header,
+src/renderer/features/docs/strings.ts,reviewed,renderer new UI,63,yes,header,MA-03 18 of 18 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/explore/Explore.tsx,reviewed,renderer new UI,243,yes,header,
+src/renderer/features/explore/ExploreButton.tsx,reviewed,renderer new UI,13,yes,header,
+src/renderer/features/explore/explore.test.tsx,reviewed,tests,185,n/a,header,
+src/renderer/features/explore/narrator.ts,reviewed,renderer new UI,80,yes,header,
+src/renderer/features/explore/script.ts,reviewed,renderer new UI,82,yes,header,
+src/renderer/features/facelock/CameraSelect.tsx,reviewed,renderer new UI,60,no,header,
+src/renderer/features/facelock/EnrolDialog.tsx,reviewed,renderer new UI,284,no,header,
+src/renderer/features/facelock/FaceLockSection.tsx,reviewed,renderer new UI,209,yes,header,
+src/renderer/features/facelock/FaceScan.tsx,reviewed,renderer new UI,154,no,header,
+src/renderer/features/facelock/FaceUnlock.tsx,reviewed,renderer new UI,122,no,header,
+src/renderer/features/facelock/LockScreen.tsx,reviewed,renderer new UI,118,yes,header,
+src/renderer/features/facelock/faceStrings.ts,reviewed,renderer new UI,332,no,header,MA-03 143 of 143 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/facelock/facelock.test.tsx,reviewed,tests,148,n/a,header,
+src/renderer/features/facelock/faceui.test.tsx,reviewed,tests,304,n/a,header,
+src/renderer/features/facelock/logic.ts,reviewed,renderer new UI,101,yes,header,
+src/renderer/features/facelock/scan.test.ts,reviewed,tests,135,n/a,header,
+src/renderer/features/facelock/scan.ts,reviewed,renderer new UI,308,yes,header,
+src/renderer/features/facelock/useFaceLock.ts,reviewed,renderer new UI,30,no,header,
+src/renderer/features/feedback/FeedbackButton.tsx,reviewed,renderer new UI,26,yes,header,
+src/renderer/features/feedback/FeedbackDialog.tsx,reviewed,renderer new UI,270,no,header,
+src/renderer/features/feedback/feedback.test.tsx,reviewed,tests,365,n/a,header,
+src/renderer/features/feedback/strings.ts,reviewed,renderer new UI,128,yes,header,MA-03 3 of 53 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/feedback/useVoiceNote.ts,reviewed,renderer new UI,248,yes,header,
+src/renderer/features/history/HistoryRail.tsx,reviewed,renderer new UI,114,yes,header,
+src/renderer/features/history/PastChatView.tsx,reviewed,renderer new UI,131,yes,header,
+src/renderer/features/history/manage.test.tsx,reviewed,tests,127,n/a,header,
+src/renderer/features/history/pastChats.test.tsx,reviewed,tests,69,n/a,header,
+src/renderer/features/history/pastChats.ts,reviewed,renderer new UI,157,yes,header,
+src/renderer/features/home/Hud.tsx,reviewed,renderer new UI,84,no,header,
+src/renderer/features/home/OrbLayer.tsx,reviewed,renderer new UI,143,no,header,
+src/renderer/features/home/gauges.ts,reviewed,renderer new UI,100,yes,header,
+src/renderer/features/home/home.test.ts,reviewed,tests,62,n/a,header,
+src/renderer/features/home/orbScene.ts,reviewed,renderer new UI,776,yes,header,
+src/renderer/features/images/ImageCard.tsx,reviewed,renderer new UI,97,no,header,
+src/renderer/features/images/ImageFlag.tsx,reviewed,renderer new UI,17,yes,header,
+src/renderer/features/images/PicturesGroup.tsx,reviewed,renderer new UI,155,yes,header,
+src/renderer/features/images/images.test.tsx,reviewed,tests,234,n/a,header,
+src/renderer/features/images/strings.ts,reviewed,renderer new UI,97,yes,header,MA-03 35 of 35 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/lane/DeskStatus.tsx,reviewed,renderer new UI,38,no,header,
+src/renderer/features/lane/LaneSettings.tsx,reviewed,renderer new UI,71,yes,header,
+src/renderer/features/lane/LaneSwitch.tsx,reviewed,renderer new UI,60,yes,header,
+src/renderer/features/lane/deskChat.ts,reviewed,renderer new UI,70,no,header,
+src/renderer/features/lane/lane.test.tsx,reviewed,tests,313,n/a,header,
+src/renderer/features/lane/strings.ts,reviewed,renderer new UI,140,yes,header,MA-03 55 of 55 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/lane/useDesk.ts,reviewed,renderer new UI,14,no,header,
+src/renderer/features/launcher/Launcher.tsx,reviewed,renderer new UI,102,yes,header,
+src/renderer/features/launcher/launcher.test.tsx,reviewed,tests,66,n/a,header,
+src/renderer/features/lessons/LessonsGroup.tsx,reviewed,renderer new UI,93,yes,header,
+src/renderer/features/logs/LogsView.tsx,reviewed,renderer new UI,89,yes,header,
+src/renderer/features/logs/logs.test.tsx,reviewed,tests,62,n/a,header,
+src/renderer/features/mail/IcsCalendars.tsx,reviewed,renderer new UI,174,yes,header,
+src/renderer/features/mail/MailExtras.tsx,reviewed,renderer new UI,238,yes,header,
+src/renderer/features/mail/MailFlag.tsx,reviewed,renderer new UI,35,yes,header,
+src/renderer/features/mail/MailSection.tsx,reviewed,renderer new UI,178,yes,header,
+src/renderer/features/mail/extrasStrings.ts,reviewed,renderer new UI,141,yes,header,MA-03 54 of 54 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/mail/freeTime.ts,vendor-derived,renderer new UI,107,yes,header,ported from the owner's red-hawk (actions/smart_schedule.py) (allowed by the brief); header origin note
+src/renderer/features/mail/ics.test.tsx,reviewed,tests,169,n/a,header,
+src/renderer/features/mail/icsStrings.ts,reviewed,renderer new UI,85,yes,header,MA-03 28 of 28 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/mail/mail.test.tsx,reviewed,tests,270,n/a,header,
+src/renderer/features/mail/mailAssist.test.tsx,reviewed,tests,336,n/a,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+src/renderer/features/mail/strings.ts,reviewed,renderer new UI,155,yes,skim,MA-03 59 of 59 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows) | skim: read L1-25 and the lookup function
+src/renderer/features/meeting/MeetingNotes.tsx,reviewed,renderer new UI,462,yes,header,
+src/renderer/features/meeting/meeting.test.tsx,reviewed,tests,278,n/a,header,
+src/renderer/features/meeting/strings.ts,reviewed,renderer new UI,192,yes,header,MA-03 81 of 81 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/memory/MemoryFace.tsx,reviewed,renderer new UI,357,yes,header,
+src/renderer/features/memory/MemoryFiles.tsx,reviewed,renderer new UI,133,yes,header,
+src/renderer/features/memory/MemoryMap.tsx,reviewed,renderer new UI,94,yes,header,
+src/renderer/features/memory/MemoryPage.tsx,reviewed,renderer new UI,560,yes,header,
+src/renderer/features/memory/MemoryPhotos.tsx,reviewed,renderer new UI,189,yes,header,
+src/renderer/features/memory/face.test.tsx,reviewed,tests,150,n/a,header,
+src/renderer/features/memory/logic.ts,reviewed,renderer new UI,295,yes,header,
+src/renderer/features/memory/map.test.tsx,reviewed,tests,82,n/a,header,
+src/renderer/features/memory/map.ts,reviewed,renderer new UI,132,yes,header,
+src/renderer/features/memory/memory.test.tsx,reviewed,tests,189,n/a,header,
+src/renderer/features/memory/shelves.test.tsx,reviewed,tests,122,n/a,header,
+src/renderer/features/memory/useMemory.ts,reviewed,renderer new UI,132,no,header,
+src/renderer/features/mydocs/DocIndexFlag.tsx,reviewed,renderer new UI,25,yes,header,
+src/renderer/features/mydocs/MyDocumentsGroup.tsx,reviewed,renderer new UI,196,yes,header,
+src/renderer/features/mydocs/mydocs.test.tsx,reviewed,tests,201,n/a,header,
+src/renderer/features/mydocs/strings.ts,reviewed,renderer new UI,181,yes,header,MA-03 72 of 72 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/notes/NotesPage.tsx,reviewed,renderer new UI,186,yes,header,
+src/renderer/features/notes/notesTodos.test.tsx,reviewed,tests,216,n/a,header,
+src/renderer/features/notifreader/NotifReaderFlag.tsx,reviewed,renderer new UI,19,yes,header,
+src/renderer/features/notifreader/NotifReaderGroup.tsx,reviewed,renderer new UI,159,yes,header,
+src/renderer/features/notifreader/notifreader.test.tsx,reviewed,tests,161,n/a,header,
+src/renderer/features/notifreader/strings.ts,reviewed,renderer new UI,101,yes,header,MA-03 31 of 31 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/onboarding/MicCheck.tsx,reviewed,renderer new UI,115,no,header,
+src/renderer/features/onboarding/Onboarding.tsx,reviewed,renderer new UI,320,yes,header,
+src/renderer/features/onboarding/logic.ts,reviewed,renderer new UI,153,yes,header,
+src/renderer/features/onboarding/onboarding.test.tsx,reviewed,tests,153,n/a,header,
+src/renderer/features/panels/Panels.test.tsx,reviewed,tests,112,n/a,header,
+src/renderer/features/panels/Panels.tsx,reviewed,renderer new UI,186,yes,header,
+src/renderer/features/presence/DesktopMenu.tsx,reviewed,renderer new UI,116,yes,header,
+src/renderer/features/presence/PresenceOverlay.tsx,reviewed,renderer new UI,181,yes,header,
+src/renderer/features/presence/WallpaperPage.tsx,reviewed,renderer new UI,235,yes,header,
+src/renderer/features/presence/desktopMenu.test.tsx,reviewed,tests,65,n/a,header,
+src/renderer/features/presence/presence.test.tsx,reviewed,tests,98,n/a,header,
+src/renderer/features/presence/protocol.ts,reviewed,renderer new UI,70,yes,header,
+src/renderer/features/presence/usePresenceHost.ts,reviewed,renderer new UI,77,yes,header,
+src/renderer/features/presence/wallpaper.test.tsx,reviewed,tests,212,n/a,header,
+src/renderer/features/presence/wallpaper.ts,reviewed,renderer new UI,92,yes,header,
+src/renderer/features/presence/wallpaperLayout.test.tsx,reviewed,tests,191,n/a,header,
+src/renderer/features/proactive/FollowUpsGroup.tsx,reviewed,renderer new UI,94,yes,header,
+src/renderer/features/proactive/QuietGroups.tsx,reviewed,renderer new UI,77,yes,header,
+src/renderer/features/proactive/QuietIndicator.tsx,reviewed,renderer new UI,52,yes,header,
+src/renderer/features/proactive/proactive.test.tsx,reviewed,tests,282,n/a,header,
+src/renderer/features/proactive/strings.ts,reviewed,renderer new UI,130,yes,header,MA-03 49 of 49 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/profile/ProfileMenu.tsx,reviewed,renderer new UI,245,yes,header,
+src/renderer/features/profile/logic.ts,reviewed,renderer new UI,71,yes,header,
+src/renderer/features/profile/profileMenu.test.tsx,reviewed,tests,371,n/a,header,
+src/renderer/features/routines/RoutinesPage.tsx,reviewed,renderer new UI,365,yes,header,
+src/renderer/features/routines/chat.ts,reviewed,renderer new UI,23,yes,header,
+src/renderer/features/routines/dailyBrief.ts,reviewed,renderer new UI,325,yes,header,
+src/renderer/features/routines/logic.ts,reviewed,renderer new UI,151,yes,header,
+src/renderer/features/routines/routines.test.tsx,reviewed,tests,263,n/a,header,
+src/renderer/features/routines/strings.ts,reviewed,renderer new UI,272,yes,header,MA-03 115 of 115 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/settings/AboutSection.tsx,reviewed,renderer new UI,56,no,header,
+src/renderer/features/settings/AccountSection.tsx,reviewed,renderer new UI,128,no,header,
+src/renderer/features/settings/AudioGroup.tsx,reviewed,renderer new UI,95,yes,header,
+src/renderer/features/settings/BillingSection.tsx,reviewed,renderer new UI,34,yes,header,
+src/renderer/features/settings/BrainModel.tsx,reviewed,renderer new UI,64,no,header,
+src/renderer/features/settings/BrainSection.tsx,reviewed,renderer new UI,285,yes,header,
+src/renderer/features/settings/FeedbackGroup.tsx,reviewed,renderer new UI,76,no,header,
+src/renderer/features/settings/GestureSection.tsx,reviewed,renderer new UI,98,no,header,
+src/renderer/features/settings/InterfaceSection.tsx,reviewed,renderer new UI,131,no,header,
+src/renderer/features/settings/KeysSection.tsx,reviewed,renderer new UI,188,no,header,
+src/renderer/features/settings/LanguageControl.tsx,reviewed,renderer new UI,55,no,header,
+src/renderer/features/settings/NotifySection.tsx,reviewed,renderer new UI,97,no,header,
+src/renderer/features/settings/PhoneSection.tsx,reviewed,renderer new UI,104,no,header,
+src/renderer/features/settings/ProfileSection.tsx,reviewed,renderer new UI,101,yes,header,
+src/renderer/features/settings/RemindersGroup.tsx,reviewed,renderer new UI,47,no,header,
+src/renderer/features/settings/SafetySection.tsx,reviewed,renderer new UI,88,no,header,
+src/renderer/features/settings/SettingsView.tsx,reviewed,renderer new UI,185,yes,header,
+src/renderer/features/settings/SpeechControls.tsx,reviewed,renderer new UI,43,no,header,
+src/renderer/features/settings/SpeechLanguages.tsx,reviewed,renderer new UI,155,yes,header,
+src/renderer/features/settings/StartupSection.tsx,reviewed,renderer new UI,62,no,header,
+src/renderer/features/settings/VoiceSection.tsx,reviewed,renderer new UI,215,no,header,
+src/renderer/features/settings/extras.test.tsx,reviewed,tests,440,n/a,header,
+src/renderer/features/settings/logic.ts,reviewed,renderer new UI,320,yes,header,
+src/renderer/features/settings/parity.test.tsx,reviewed,tests,213,n/a,header,
+src/renderer/features/settings/providerCheck.ts,reviewed,renderer new UI,161,yes,header,
+src/renderer/features/settings/savedKey.test.tsx,reviewed,tests,208,n/a,header,
+src/renderer/features/settings/savedKey.tsx,reviewed,renderer new UI,220,yes,header,
+src/renderer/features/settings/savedKeyStrings.ts,reviewed,renderer new UI,38,yes,header,MA-03 9 of 9 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/settings/settings.test.tsx,reviewed,tests,236,n/a,header,
+src/renderer/features/settings/spareKey.test.tsx,reviewed,tests,105,n/a,header,
+src/renderer/features/settings/ui.tsx,reviewed,renderer new UI,123,no,header,
+src/renderer/features/settings/useBrainHealth.ts,reviewed,renderer new UI,32,no,header,
+src/renderer/features/settings/useVoiceConfig.ts,reviewed,renderer new UI,36,yes,header,
+src/renderer/features/settings/wakeName.ts,reviewed,renderer new UI,54,yes,header,
+src/renderer/features/signin/AccountGate.tsx,reviewed,renderer new UI,147,yes,header,
+src/renderer/features/signin/SignInScreen.tsx,reviewed,renderer new UI,240,no,header,
+src/renderer/features/signin/logic.ts,reviewed,renderer new UI,108,yes,header,
+src/renderer/features/signin/signin.test.tsx,reviewed,tests,239,n/a,header,
+src/renderer/features/signin/strings.ts,reviewed,renderer new UI,72,indirect,header,MA-03 24 of 24 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/skills/SkillsPage.tsx,reviewed,renderer new UI,361,yes,header,
+src/renderer/features/skills/logic.ts,reviewed,renderer new UI,116,yes,header,
+src/renderer/features/skills/search.test.tsx,reviewed,tests,42,n/a,header,
+src/renderer/features/skills/skills.test.tsx,reviewed,tests,145,n/a,header,
+src/renderer/features/smarthome/HomeFlag.tsx,reviewed,renderer new UI,18,yes,header,
+src/renderer/features/smarthome/HomeSection.tsx,reviewed,renderer new UI,282,yes,header,
+src/renderer/features/smarthome/smarthome.test.tsx,reviewed,tests,222,n/a,header,
+src/renderer/features/smarthome/strings.ts,reviewed,renderer new UI,183,yes,header,MA-03 74 of 74 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/smarthome/url.ts,reviewed,renderer new UI,37,yes,header,
+src/renderer/features/stage/Stage.tsx,reviewed,renderer new UI,305,yes,header,
+src/renderer/features/status/StatusPage.tsx,reviewed,renderer new UI,376,yes,header,
+src/renderer/features/status/logic.ts,reviewed,renderer new UI,174,yes,header,
+src/renderer/features/tasks/logic.ts,reviewed,renderer new UI,71,yes,header,
+src/renderer/features/tasks/tasks.test.tsx,reviewed,tests,69,n/a,header,
+src/renderer/features/theme/ThemeMenu.tsx,reviewed,renderer new UI,116,yes,header,
+src/renderer/features/theme/themeMenu.test.tsx,reviewed,tests,85,n/a,header,
+src/renderer/features/todos/TodosPage.tsx,reviewed,renderer new UI,305,yes,header,
+src/renderer/features/todos/quick.test.tsx,reviewed,tests,27,n/a,header,
+src/renderer/features/todos/quickDue.test.tsx,reviewed,tests,107,n/a,header,
+src/renderer/features/todos/quickDue.ts,reviewed,renderer new UI,179,yes,header,
+src/renderer/features/tour/Tour.tsx,reviewed,renderer new UI,136,yes,header,
+src/renderer/features/tour/tour.test.tsx,reviewed,tests,40,n/a,header,
+src/renderer/features/visual/GestureGuide.tsx,reviewed,renderer new UI,99,yes,header,
+src/renderer/features/visual/GestureSwitch.tsx,reviewed,renderer new UI,52,indirect,header,
+src/renderer/features/visual/HandPanel.tsx,reviewed,renderer new UI,118,yes,header,
+src/renderer/features/visual/HubTools.tsx,reviewed,renderer new UI,248,no,header,
+src/renderer/features/visual/VisualFrame.tsx,reviewed,renderer new UI,56,yes,header,
+src/renderer/features/visual/VisualHub.test.tsx,reviewed,tests,73,n/a,header,
+src/renderer/features/visual/VisualHub.tsx,reviewed,renderer new UI,176,yes,header,
+src/renderer/features/visual/gesture.test.tsx,reviewed,tests,84,n/a,header,
+src/renderer/features/visual/gesture.ts,reviewed,renderer new UI,65,yes,header,
+src/renderer/features/visual/guide.test.tsx,reviewed,tests,86,n/a,header,
+src/renderer/features/visual/tools.test.tsx,reviewed,tests,230,n/a,header,
+src/renderer/features/visual/tools.ts,reviewed,renderer new UI,184,yes,header,
+src/renderer/features/websafety/LogCheckLine.tsx,reviewed,renderer new UI,59,yes,header,
+src/renderer/features/websafety/WebSafetyGroup.tsx,reviewed,renderer new UI,59,yes,header,
+src/renderer/features/websafety/strings.ts,reviewed,renderer new UI,54,yes,header,MA-03 15 of 15 English keys also in i18n/en.ts or en-screens.ts (fallback text that never shows)
+src/renderer/features/websafety/websafety.test.tsx,reviewed,tests,89,n/a,header,
+src/renderer/features/whatsnew/WhatsNew.tsx,reviewed,renderer new UI,71,yes,header,
+src/renderer/features/whatsnew/whatsnew.test.tsx,reviewed,tests,83,n/a,header,
+src/renderer/features/windows/BrowserWindowPage.tsx,reviewed,renderer new UI,84,yes,header,
+src/renderer/features/windows/InfoPanelWindow.tsx,reviewed,renderer new UI,70,yes,header,
+src/renderer/features/windows/markdown.tsx,reviewed,renderer new UI,197,yes,header,
+src/renderer/features/windows/route.ts,reviewed,renderer new UI,20,yes,header,
+src/renderer/features/windows/windows.test.tsx,reviewed,tests,171,n/a,header,
+src/renderer/features/world/WeatherCard.tsx,reviewed,renderer new UI,180,yes,header,
+src/renderer/features/world/WorldPage.tsx,reviewed,renderer new UI,357,yes,header,
+src/renderer/features/world/ask.test.tsx,reviewed,tests,162,n/a,header,
+src/renderer/features/world/ask.ts,reviewed,renderer new UI,33,yes,header,
+src/renderer/features/world/logic.ts,reviewed,renderer new UI,41,yes,header,
+src/renderer/features/world/picks.ts,reviewed,renderer new UI,63,yes,header,
+src/renderer/features/world/weather.test.tsx,reviewed,tests,86,n/a,header,
+src/renderer/features/world/world.test.tsx,reviewed,tests,149,n/a,header,
+src/renderer/hooks/useAlignedBlanks.ts,reviewed,renderer new UI,48,no,header,
+src/renderer/hooks/useCoreState.test.ts,reviewed,tests,30,n/a,header,
+src/renderer/hooks/useCoreState.ts,reviewed,renderer new UI,71,yes,header,
+src/renderer/hooks/useDashboard.ts,reviewed,renderer new UI,117,yes,header,
+src/renderer/hooks/useDoubleClap.ts,reviewed,renderer new UI,55,yes,header,
+src/renderer/hooks/useJarvis.ts,reviewed,renderer new UI,237,yes,header,
+src/renderer/hooks/useSystemMetrics.ts,reviewed,renderer new UI,51,no,header,
+src/renderer/hooks/useUiSwitch.ts,reviewed,renderer new UI,25,no,header,
+src/renderer/i18n/bn-screens.ts,reviewed,renderer new UI,297,no,header,
+src/renderer/i18n/bn.ts,reviewed,renderer new UI,2631,no,header,large file >1500 (2631 lines)
+src/renderer/i18n/en-screens.ts,reviewed,renderer new UI,307,no,header,
+src/renderer/i18n/en.ts,reviewed,renderer new UI,2662,no,header,large file >1500 (2662 lines)
+src/renderer/i18n/i18n.test.ts,reviewed,tests,49,n/a,header,
+src/renderer/i18n/index.ts,reviewed,renderer new UI,53,yes,full,MA-03 the shared tables win over the per-feature fallback tables
+src/renderer/index.html,reviewed,renderer new UI,13,indirect,header,
+src/renderer/main.tsx,reviewed,renderer new UI,37,no,header,
+src/renderer/services/attachments.ts,reviewed,renderer new UI,97,yes,header,
+src/renderer/services/audioDevices.ts,reviewed,renderer new UI,117,yes,header,
+src/renderer/services/awareness.ts,reviewed,renderer new UI,467,yes,header,
+src/renderer/services/billing.ts,reviewed,renderer new UI,200,yes,header,
+src/renderer/services/brainErrors.ts,reviewed,renderer new UI,16,no,header,
+src/renderer/services/brainHealth.ts,reviewed,renderer new UI,39,yes,header,
+src/renderer/services/camera.test.ts,reviewed,tests,94,n/a,header,
+src/renderer/services/camera.ts,reviewed,renderer new UI,318,yes,header,
+src/renderer/services/cameraLook.ts,reviewed,renderer new UI,141,yes,header,
+src/renderer/services/characterPresets.ts,reviewed,renderer new UI,101,yes,header,
+src/renderer/services/chatPersist.test.ts,reviewed,tests,91,n/a,header,
+src/renderer/services/chatPersist.ts,reviewed,renderer new UI,91,yes,header,
+src/renderer/services/chromeControl.ts,reviewed,renderer new UI,132,yes,header,
+src/renderer/services/clap.test.tsx,reviewed,tests,83,n/a,header,
+src/renderer/services/clap.ts,reviewed,renderer new UI,100,yes,header,
+src/renderer/services/connectors.ts,reviewed,renderer new UI,143,yes,header,
+src/renderer/services/contextReminders.ts,reviewed,renderer new UI,61,no,header,
+src/renderer/services/copyText.ts,reviewed,renderer new UI,8,no,header,
+src/renderer/services/docFiles.ts,reviewed,renderer new UI,86,yes,header,
+src/renderer/services/docIndex.ts,reviewed,renderer new UI,123,yes,header,
+src/renderer/services/engine.ts,reviewed,renderer new UI,49,yes,header,
+src/renderer/services/errors.ts,reviewed,renderer new UI,69,no,header,
+src/renderer/services/face/engine.test.ts,reviewed,tests,149,n/a,header,
+src/renderer/services/face/engine.ts,reviewed,renderer new UI,367,yes,header,
+src/renderer/services/face/geometry.test.ts,reviewed,tests,69,n/a,header,
+src/renderer/services/face/geometry.ts,reviewed,renderer new UI,266,yes,header,
+src/renderer/services/face/mesh.ts,reviewed,renderer new UI,67,yes,header,
+src/renderer/services/face/meshLoader.test.ts,reviewed,tests,74,n/a,header,
+src/renderer/services/face/meshLoader.ts,reviewed,renderer new UI,52,yes,header,
+src/renderer/services/feedback.ts,reviewed,renderer new UI,131,yes,header,
+src/renderer/services/homeAssistant.ts,reviewed,renderer new UI,144,yes,header,
+src/renderer/services/imageActivity.ts,reviewed,renderer new UI,54,yes,header,
+src/renderer/services/interpreter.ts,reviewed,renderer new UI,86,yes,header,
+src/renderer/services/ipc.test.ts,reviewed,tests,71,n/a,header,
+src/renderer/services/ipc.ts,reviewed,renderer new UI,57,yes,header,
+src/renderer/services/lane.ts,reviewed,renderer new UI,57,yes,header,
+src/renderer/services/lessons.ts,reviewed,renderer new UI,38,indirect,header,
+src/renderer/services/logs.test.ts,reviewed,tests,81,n/a,header,
+src/renderer/services/logs.ts,reviewed,renderer new UI,199,yes,header,
+src/renderer/services/mailCalendar.ts,reviewed,renderer new UI,360,yes,header,
+src/renderer/services/meeting.ts,reviewed,renderer new UI,104,yes,header,
+src/renderer/services/meetingCapture.ts,reviewed,renderer new UI,184,yes,header,
+src/renderer/services/micManager.ts,reviewed,renderer new UI,204,yes,header,
+src/renderer/services/motion.ts,reviewed,renderer new UI,44,no,header,
+src/renderer/services/notifReader.ts,reviewed,renderer new UI,114,yes,header,
+src/renderer/services/ownerConfig.ts,reviewed,renderer new UI,85,yes,header,
+src/renderer/services/persona.ts,reviewed,renderer new UI,486,yes,header,
+src/renderer/services/personalData.ts,reviewed,renderer new UI,179,yes,header,
+src/renderer/services/proactive.ts,reviewed,renderer new UI,267,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+src/renderer/services/quality.ts,reviewed,renderer new UI,83,yes,header,
+src/renderer/services/routines.ts,reviewed,renderer new UI,191,yes,header,
+src/renderer/services/sfx.ts,reviewed,renderer new UI,89,yes,header,
+src/renderer/services/speechLanguages.ts,reviewed,renderer new UI,32,yes,header,
+src/renderer/services/stubs/daily-js.ts,reviewed,renderer new UI,16,no,header,"used through the vite alias (vite.config.mts L23), not by an import"
+src/renderer/services/theme.test.ts,reviewed,tests,193,n/a,header,
+src/renderer/services/theme.ts,reviewed,renderer new UI,187,yes,header,
+src/renderer/services/todos.ts,reviewed,renderer new UI,75,yes,header,
+src/renderer/services/tools/camera.ts,reviewed,renderer new UI,38,yes,header,
+src/renderer/services/tools/clipboard.ts,reviewed,renderer new UI,37,indirect,header,
+src/renderer/services/tools/contextReminder.ts,reviewed,renderer new UI,74,yes,header,
+src/renderer/services/tools/dataStore.ts,reviewed,renderer new UI,64,yes,header,
+src/renderer/services/tools/followUp.ts,reviewed,renderer new UI,34,yes,header,
+src/renderer/services/tools/forget.ts,reviewed,renderer new UI,25,indirect,header,
+src/renderer/services/tools/home.ts,reviewed,renderer new UI,147,yes,header,
+src/renderer/services/tools/infoPanel.ts,reviewed,renderer new UI,31,no,header,
+src/renderer/services/tools/interpreterMode.ts,reviewed,renderer new UI,43,yes,header,
+src/renderer/services/tools/labels.ts,reviewed,renderer new UI,23,no,header,
+src/renderer/services/tools/mail.ts,reviewed,renderer new UI,270,yes,header,
+src/renderer/services/tools/mailAssist.ts,vendor-derived,renderer new UI,366,yes,header,"ported from the owner's red-hawk (actions/smart_schedule.py, meeting_prep.py, email_followup.py, email_snooze.py) (allowed by the brief); header origin note"
+src/renderer/services/tools/media.ts,reviewed,renderer new UI,63,indirect,header,
+src/renderer/services/tools/myDocuments.ts,reviewed,renderer new UI,77,yes,header,
+src/renderer/services/tools/notes.ts,reviewed,renderer new UI,81,indirect,header,
+src/renderer/services/tools/notification.ts,reviewed,renderer new UI,21,no,header,
+src/renderer/services/tools/notifications.ts,reviewed,renderer new UI,56,no,header,
+src/renderer/services/tools/quiet.ts,reviewed,renderer new UI,74,yes,header,part of the logic or an idea ported from an owner repo (origin note in the file); kept as reviewed
+src/renderer/services/tools/recall.ts,reviewed,renderer new UI,50,yes,header,
+src/renderer/services/tools/registry.test.ts,reviewed,tests,184,n/a,header,
+src/renderer/services/tools/registry.ts,reviewed,renderer new UI,122,yes,header,
+src/renderer/services/tools/remember.ts,reviewed,renderer new UI,31,indirect,header,
+src/renderer/services/tools/routines.ts,reviewed,renderer new UI,187,yes,header,
+src/renderer/services/tools/screen.ts,reviewed,renderer new UI,39,yes,header,
+src/renderer/services/tools/screenshot.test.ts,reviewed,tests,43,n/a,header,
+src/renderer/services/tools/screenshot.ts,reviewed,renderer new UI,42,yes,header,
+src/renderer/services/tools/todos.ts,reviewed,renderer new UI,89,yes,header,
+src/renderer/services/tools/types.ts,reviewed,renderer new UI,83,yes,header,
+src/renderer/services/tools/validate.ts,reviewed,renderer new UI,55,yes,header,
+src/renderer/services/tools/visual.ts,reviewed,renderer new UI,35,indirect,header,
+src/renderer/services/tools/webSearch.ts,reviewed,renderer new UI,23,no,header,
+src/renderer/services/uiCommands.test.ts,reviewed,tests,47,n/a,header,
+src/renderer/services/uiCommands.ts,reviewed,renderer new UI,100,yes,header,
+src/renderer/services/visual/designer.ts,reviewed,renderer new UI,49,yes,header,
+src/renderer/services/visual/html.ts,reviewed,renderer new UI,54,yes,header,
+src/renderer/services/visual/hub.ts,reviewed,renderer new UI,256,yes,header,
+src/renderer/services/visual/visual.test.ts,reviewed,tests,221,n/a,header,
+src/renderer/services/voiceSession.test.ts,reviewed,tests,144,n/a,header,
+src/renderer/services/voiceSession.ts,reviewed,renderer new UI,608,yes,header,
+src/renderer/services/weather/place.ts,reviewed,renderer new UI,150,yes,header,
+src/renderer/services/webSafety.ts,reviewed,renderer new UI,48,yes,header,
+src/renderer/services/workDesk.test.ts,reviewed,tests,150,n/a,header,
+src/renderer/services/workDesk.ts,reviewed,renderer new UI,316,yes,header,
+src/renderer/services/world/brief.ts,reviewed,renderer new UI,176,yes,header,
+src/renderer/state/chatMachine.test.ts,reviewed,tests,241,n/a,header,
+src/renderer/state/chatMachine.ts,reviewed,renderer new UI,486,yes,header,
+src/renderer/state/chats.ts,reviewed,renderer new UI,57,yes,header,
+src/renderer/state/coreState.test.ts,reviewed,tests,107,n/a,header,
+src/renderer/state/coreState.ts,reviewed,renderer new UI,144,yes,header,
+src/renderer/state/displayText.test.ts,reviewed,tests,27,n/a,header,
+src/renderer/state/displayText.ts,reviewed,renderer new UI,29,yes,header,
+src/renderer/state/turnSteps.test.ts,reviewed,tests,66,n/a,header,
+src/renderer/state/turnSteps.ts,reviewed,renderer new UI,86,yes,header,
+src/renderer/styles/app.css,reviewed,renderer new UI,6710,indirect,header,A-2 style: 6710 lines plus 8 polish-*.css override layers on top | large file >1500 (6710 lines)
+src/renderer/styles/assist.css,reviewed,renderer new UI,230,no,header,
+src/renderer/styles/awareness.css,reviewed,renderer new UI,396,no,header,
+src/renderer/styles/billing.css,reviewed,renderer new UI,190,no,header,
+src/renderer/styles/camera-look.css,reviewed,renderer new UI,121,no,header,
+src/renderer/styles/character.css,reviewed,renderer new UI,341,no,header,
+src/renderer/styles/chat-extras.css,reviewed,renderer new UI,311,no,header,
+src/renderer/styles/chrome-control.css,reviewed,renderer new UI,86,no,header,
+src/renderer/styles/connectors.css,reviewed,renderer new UI,214,no,header,
+src/renderer/styles/dialog.css,reviewed,renderer new UI,146,no,header,
+src/renderer/styles/docs.css,reviewed,renderer new UI,92,no,header,
+src/renderer/styles/explore.css,reviewed,renderer new UI,199,no,header,
+src/renderer/styles/face.css,reviewed,renderer new UI,292,no,header,
+src/renderer/styles/feedback.css,reviewed,renderer new UI,259,no,header,
+src/renderer/styles/gesture.css,reviewed,renderer new UI,43,no,header,
+src/renderer/styles/ics.css,reviewed,renderer new UI,88,no,header,
+src/renderer/styles/images.css,reviewed,renderer new UI,99,no,header,
+src/renderer/styles/lane.css,reviewed,renderer new UI,173,no,header,
+src/renderer/styles/mail-calendar.css,reviewed,renderer new UI,102,no,header,
+src/renderer/styles/mail-extras.css,reviewed,renderer new UI,122,no,header,
+src/renderer/styles/meeting.css,reviewed,renderer new UI,184,no,header,
+src/renderer/styles/mydocs.css,reviewed,renderer new UI,97,no,header,
+src/renderer/styles/notifreader.css,reviewed,renderer new UI,98,no,header,
+src/renderer/styles/polish-consistency.css,reviewed,renderer new UI,83,no,header,
+src/renderer/styles/polish-design-home.css,reviewed,renderer new UI,326,no,header,
+src/renderer/styles/polish-design-left.css,reviewed,renderer new UI,34,no,header,
+src/renderer/styles/polish-design-pages1.css,reviewed,renderer new UI,382,no,header,
+src/renderer/styles/polish-design-pages2.css,reviewed,renderer new UI,385,no,header,
+src/renderer/styles/polish-design-settings.css,reviewed,renderer new UI,217,no,header,
+src/renderer/styles/proactive.css,reviewed,renderer new UI,110,no,header,
+src/renderer/styles/profile.css,reviewed,renderer new UI,279,no,header,
+src/renderer/styles/routines.css,reviewed,renderer new UI,226,no,header,
+src/renderer/styles/saved-key.css,reviewed,renderer new UI,17,no,header,
+src/renderer/styles/settings-extra.css,reviewed,renderer new UI,176,no,header,
+src/renderer/styles/signin.css,reviewed,renderer new UI,193,no,header,
+src/renderer/styles/smarthome.css,reviewed,renderer new UI,135,no,header,
+src/renderer/styles/themes.css,reviewed,renderer new UI,350,indirect,header,
+src/renderer/styles/viewswitch.css,reviewed,renderer new UI,61,no,header,
+src/renderer/styles/visual-tools.css,reviewed,renderer new UI,426,no,header,
+src/renderer/styles/wallpaper.css,reviewed,renderer new UI,347,no,header,
+src/renderer/styles/websafety.css,reviewed,renderer new UI,49,no,header,
+src/renderer/test/cameraFakes.ts,reviewed,tests,49,n/a,header,
+src/renderer/test/fakes.ts,reviewed,tests,68,n/a,header,
+src/renderer/test/node-files.d.ts,reviewed,tests,9,n/a,header,
+src/renderer/test/setup.ts,reviewed,tests,30,n/a,header,
+src/renderer/tsconfig.json,reviewed,renderer new UI,19,no,full,
+src/renderer/types/engine.ts,reviewed,renderer new UI,119,yes,header,
+src/renderer/types/ipc.ts,reviewed,renderer new UI,941,yes,header,
+src/renderer/vite.config.mts,reviewed,renderer new UI,42,no,skim,skim: read L1-42
+supabase/README.md,excluded,supabase,26,n/a,none,"documentation, not code; other audits own these docs"
+supabase/billing.sql,reviewed,supabase,106,no,header,
+supabase/feedback-voice.sql,reviewed,supabase,83,indirect,header,
+supabase/push-devices.sql,reviewed,supabase,22,no,header,
+supabase/push.sql,reviewed,supabase,31,no,header,
+supabase/schema.sql,reviewed,supabase,160,no,header,
+tests/node/_ipc-electron-stub.js,reviewed,tests,39,n/a,header,
+tests/node/_mcp-standin.js,reviewed,tests,71,n/a,header,
+tests/node/_memory-sqlite-shim.js,reviewed,tests,75,n/a,header,
+tests/node/_monitors-fixtures.js,reviewed,tests,100,n/a,header,
+tests/node/api-bridge.test.js,reviewed,tests,83,n/a,header,
+tests/node/app-config.test.js,reviewed,tests,157,n/a,header,
+tests/node/approval.test.js,reviewed,tests,93,n/a,header,
+tests/node/billing.test.js,reviewed,tests,231,n/a,header,
+tests/node/brain-card.test.js,reviewed,tests,144,n/a,header,
+tests/node/chrome-control-handlers.test.js,reviewed,tests,105,n/a,header,
+tests/node/chrome-control.test.js,reviewed,tests,448,n/a,header,
+tests/node/clipboard-actions.test.js,reviewed,tests,233,n/a,header,
+tests/node/clipboard-compat.test.js,reviewed,tests,41,n/a,header,
+tests/node/cloud-account.test.js,reviewed,tests,247,n/a,header,
+tests/node/command-policy-posix.test.js,reviewed,tests,57,n/a,header,
+tests/node/command-policy.test.js,reviewed,tests,315,n/a,header,owner's local checkout path as fixture text (L67); harmless string
+tests/node/computer-byok.test.js,reviewed,tests,71,n/a,header,
+tests/node/context-reminders.test.js,reviewed,tests,203,n/a,header,
+tests/node/cron.test.js,reviewed,tests,78,n/a,header,
+tests/node/desktop-open-app.test.js,reviewed,tests,70,n/a,header,
+tests/node/dev-env.test.js,reviewed,tests,38,n/a,header,
+tests/node/diagnostics.test.js,reviewed,tests,184,n/a,header,"MA-01 owner's real e-mail and first name used as test data (L55, L130, L137, L163)"
+tests/node/doc-files-images.test.js,reviewed,tests,130,n/a,header,
+tests/node/doc-index.test.js,reviewed,tests,465,n/a,header,
+tests/node/docs-files.test.js,reviewed,tests,140,n/a,header,
+tests/node/electron45-api-guard.test.js,reviewed,tests,59,n/a,header,
+tests/node/engine-auth.test.js,reviewed,tests,101,n/a,header,
+tests/node/eyes-pointer.test.js,reviewed,tests,140,n/a,header,
+tests/node/feedback-voice.test.js,reviewed,tests,227,n/a,header,
+tests/node/fetch-offline-models.test.js,reviewed,tests,48,n/a,header,
+tests/node/fs-policy-drives.test.js,reviewed,tests,223,n/a,header,
+tests/node/hardware-monitor.test.js,reviewed,tests,140,n/a,header,
+tests/node/home-assistant.test.js,reviewed,tests,342,n/a,header,
+tests/node/home-handlers.test.js,reviewed,tests,101,n/a,header,
+tests/node/ipc-channel-checks.test.js,reviewed,tests,292,n/a,header,
+tests/node/ipc-checked-handlers.test.js,reviewed,tests,188,n/a,header,
+tests/node/ipc-facelock.test.js,reviewed,tests,122,n/a,header,
+tests/node/ipc-validate.test.js,reviewed,tests,173,n/a,header,
+tests/node/ipc-visual-memory.test.js,reviewed,tests,104,n/a,header,
+tests/node/ipc-whatsapp.test.js,reviewed,tests,92,n/a,header,
+tests/node/jv-home-presence.test.js,reviewed,tests,101,n/a,header,
+tests/node/jv-home.test.js,reviewed,tests,131,n/a,header,
+tests/node/jv-polish-clean-reply.test.js,reviewed,tests,38,n/a,header,
+tests/node/jv-polish-consistency.test.js,reviewed,tests,63,n/a,header,MA-01 owner's Windows user name used as test data (L23-33)
+tests/node/jv-polish-skill-perms.test.js,reviewed,tests,76,n/a,header,
+tests/node/jv-round10.test.js,reviewed,tests,95,n/a,header,
+tests/node/jv-round11-facelock.test.js,reviewed,tests,65,n/a,header,
+tests/node/jv-round8.test.js,reviewed,tests,50,n/a,header,
+tests/node/jv-round9-perf.test.js,reviewed,tests,52,n/a,header,
+tests/node/jv-stale-stream.test.js,reviewed,tests,70,n/a,header,
+tests/node/jv-turn-card.test.js,reviewed,tests,135,n/a,header,
+tests/node/key-proxy.test.js,reviewed,tests,151,n/a,header,
+tests/node/key-reveal.test.js,reviewed,tests,180,n/a,header,
+tests/node/key-store.test.js,reviewed,tests,191,n/a,header,
+tests/node/lazy-requires.test.js,reviewed,tests,25,n/a,header,
+tests/node/lessons-store.test.js,reviewed,tests,85,n/a,header,
+tests/node/linux-desktop.test.js,reviewed,tests,150,n/a,header,
+tests/node/live-keys-spare.test.js,reviewed,tests,74,n/a,header,
+tests/node/local-brain-background.test.js,reviewed,tests,94,n/a,header,
+tests/node/local-data.test.js,reviewed,tests,93,n/a,header,
+tests/node/log-format.test.js,reviewed,tests,128,n/a,header,
+tests/node/log-redact.test.js,reviewed,tests,63,n/a,header,
+tests/node/mail-calendar-handlers.test.js,reviewed,tests,136,n/a,header,
+tests/node/mail-calendar-ics-sources.test.js,reviewed,tests,334,n/a,header,
+tests/node/mail-calendar-ics.test.js,reviewed,tests,277,n/a,header,
+tests/node/mail-calendar.test.js,reviewed,tests,617,n/a,header,
+tests/node/mail-watch-handlers.test.js,reviewed,tests,100,n/a,header,
+tests/node/mail-watch.test.js,reviewed,tests,415,n/a,header,
+tests/node/mcp-connectors-bridge.test.js,reviewed,tests,85,n/a,header,
+tests/node/mcp-connectors.test.js,reviewed,tests,369,n/a,header,
+tests/node/meeting-notes.test.js,reviewed,tests,205,n/a,header,
+tests/node/memory-bench.test.js,reviewed,tests,211,n/a,header,
+tests/node/memory-embeddings.test.js,reviewed,tests,430,n/a,header,
+tests/node/memory-migrations.test.js,reviewed,tests,137,n/a,header,
+tests/node/memory-provenance.test.js,reviewed,tests,278,n/a,header,
+tests/node/memory-temporal-entities.test.js,reviewed,tests,310,n/a,header,
+tests/node/monitors-gesture.test.js,reviewed,tests,117,n/a,header,
+tests/node/monitors-presence.test.js,reviewed,tests,253,n/a,header,
+tests/node/monitors-screen-source.test.js,reviewed,tests,62,n/a,header,
+tests/node/monitors-window-state.test.js,reviewed,tests,192,n/a,header,
+tests/node/notification-reader.test.js,reviewed,tests,207,n/a,header,
+tests/node/notify-center.test.js,reviewed,tests,196,n/a,header,
+tests/node/os-reminders.test.js,reviewed,tests,239,n/a,header,
+tests/node/patch-bundle-todo-english.test.js,reviewed,tests,29,n/a,header,
+tests/node/path-guard.test.js,reviewed,tests,39,n/a,header,
+tests/node/phone-devices.test.js,reviewed,tests,214,n/a,header,
+tests/node/phone-push.test.js,reviewed,tests,195,n/a,header,
+tests/node/phone-server-bind.test.js,reviewed,tests,106,n/a,header,
+tests/node/proactive-context-loop.test.js,reviewed,tests,119,n/a,header,
+tests/node/proactive-follow-ups.test.js,reviewed,tests,241,n/a,header,
+tests/node/proactive-handlers.test.js,reviewed,tests,69,n/a,header,
+tests/node/proactive-nudges.test.js,reviewed,tests,143,n/a,header,
+tests/node/proactive-quiet.test.js,reviewed,tests,100,n/a,header,
+tests/node/proactive-routines-breaker.test.js,reviewed,tests,112,n/a,header,
+tests/node/reminder-watch.test.js,reviewed,tests,220,n/a,header,
+tests/node/risk-log-wiring.test.js,reviewed,tests,46,n/a,header,
+tests/node/routines-brain.test.js,reviewed,tests,56,n/a,header,
+tests/node/routines-handlers.test.js,reviewed,tests,70,n/a,header,
+tests/node/routines-page-watch.test.js,reviewed,tests,70,n/a,header,
+tests/node/routines-service.test.js,reviewed,tests,291,n/a,header,
+tests/node/screens-look-sign.test.js,reviewed,tests,168,n/a,header,
+tests/node/screens-shots.test.js,reviewed,tests,208,n/a,header,
+tests/node/security-log.test.js,reviewed,tests,243,n/a,header,
+tests/node/signin-gate.test.js,reviewed,tests,46,n/a,header,
+tests/node/skill-dev.test.js,reviewed,tests,321,n/a,header,
+tests/node/skill-manifest.test.js,reviewed,tests,272,n/a,header,
+tests/node/skills-save-confirm.test.js,reviewed,tests,137,n/a,header,
+tests/node/static-server-range.test.js,reviewed,tests,64,n/a,header,
+tests/node/status-panel.test.js,reviewed,tests,112,n/a,header,
+tests/node/supervisor.test.js,reviewed,tests,346,n/a,header,
+tests/node/system-handlers-policy.test.js,reviewed,tests,378,n/a,header,
+tests/node/system-metrics.test.js,reviewed,tests,160,n/a,header,
+tests/node/url-guard.test.js,reviewed,tests,41,n/a,header,
+tests/node/voice-beta-ollama.test.js,reviewed,tests,115,n/a,header,
+tests/node/voice-beta-run-record.test.js,reviewed,tests,64,n/a,header,
+tests/node/voice-beta-tasks-stop.test.js,reviewed,tests,63,n/a,header,
+tests/node/voice-languages-meeting.test.js,reviewed,tests,113,n/a,header,
+tests/node/voice-memory-bridge.test.js,reviewed,tests,70,n/a,header,
+tests/node/voice-reminders.test.js,reviewed,tests,65,n/a,header,
+tests/node/web-agent-safety.test.js,reviewed,tests,220,n/a,header,
+tests/node/web-agent.test.js,reviewed,tests,364,n/a,header,
+tests/node/web-safety-handlers.test.js,reviewed,tests,41,n/a,header,
+tests/node/web-safety.test.js,vendor-derived,tests,194,n/a,header,"ported from the owner's ERIX (tests/test_browser_resolve.py, tests/test_browser_risk.py) (allowed by the brief); header origin note"
+tools/check-ipc.js,reviewed,tools,34,no,header,
+tools/check-native.js,reviewed,tools,16,no,header,
+tools/check-voice.py,reviewed,tools,112,no,header,manual script; not in package.json or CI | hard-coded model name(s): gemini-2.5-flash-lite gemini-3.1-flash-lite gemini-2.5-flash
+tools/fetch-offline-models.js,reviewed,tools,244,yes,header,
+tools/gen-voice.py,reviewed,tools,207,no,header,manual script; records narration with Gemini TTS; not in package.json or CI | hard-coded model name(s): gemini-3.8-flash-tts gemini-3.8-live
+tools/install-linux-desktop.js,reviewed,tools,67,no,header,
+tools/lang-rules.js,reviewed,tools,220,no,header,ORIGINAL with an unresolved overlap flag in SOURCE_PROVENANCE
+tools/make-logo.py,reviewed,tools,77,no,header,manual script; not in package.json or CI
+tools/narration-check.py,reviewed,tools,29,no,header,manual script; reads dist-src deob bundle; not in package.json or CI
+tools/native-probe.js,reviewed,tools,12,no,header,
+tools/pack-phone.js,reviewed,tools,52,no,header,manual script; not in package.json or CI
+tools/patch-bundle.js,reviewed,tools,512,yes,skim,ORIGINAL with an unresolved overlap flag in SOURCE_PROVENANCE | MA-06 header L3 says run after tools/rebrand.js which does not exist; quotes reference-bundle strings (SOURCE_PROVENANCE 2.I) | skim: grep for tools/rebrand.js
+tools/prepare-dist.js,reviewed,tools,26,no,header,
+tools/run-py-tests.js,reviewed,tools,31,no,header,
+tools/setup-runtimes.js,reviewed,tools,136,no,header,
+tools/skill-dev/index.js,reviewed,tools,466,indirect,header,
+tools/skill-dev/perms-map.js,reviewed,tools,197,indirect,header,
+tools/voice-bench/audio/.gitignore,excluded,tools,3,n/a,none,placeholder for generated benchmark audio
+tools/voice-bench/benchlib.py,reviewed,tools,402,yes,header,
+tools/voice-bench/dataset.json,excluded,tools,72,n/a,none,benchmark fixture data
+tools/voice-bench/make_audio.py,reviewed,tools,89,yes,header,manual script run by hand (run.py L116 tells the user to run it)
+tools/voice-bench/record.py,reviewed,tools,116,indirect,header,
+tools/voice-bench/results/tts-20261204-153224.json,generated,tools,3041,n/a,none,offline speech benchmark output | large file >1500 (3041 lines)
+tools/voice-bench/results/tts-20261204-153224.md,generated,tools,66,n/a,none,offline speech benchmark output
+tools/voice-bench/results/tts-20261207-181141.json,generated,tools,34986,n/a,none,offline speech benchmark output | large file >1500 (34986 lines) | MA-09 byte-identical to tools/voice-bench/results/tts-latest.json
+tools/voice-bench/results/tts-20261207-181141.md,generated,tools,84,n/a,none,offline speech benchmark output | MA-09 byte-identical to tools/voice-bench/results/tts-latest.md
+tools/voice-bench/results/tts-latest.json,generated,tools,34986,n/a,none,offline speech benchmark output | MA-09 byte-identical copy of tts-20261207-181141.json (34986 lines) | large file >1500 (34986 lines)
+tools/voice-bench/results/tts-latest.md,generated,tools,84,n/a,none,offline speech benchmark output | MA-09 byte-identical copy of tts-20261207-181141.md
+tools/voice-bench/results/tts-partial.jsonl,generated,tools,1118,n/a,none,offline speech benchmark output
+tools/voice-bench/run.py,reviewed,tools,333,no,header,
+tools/voice-checked.json,vendor-derived,tools,1238,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+tools/voice-lines.en.json,vendor-derived,tools,222,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+tools/voice-lines.src.json,vendor-derived,tools,215,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+tools/voice-meta.json,vendor-derived,tools,207,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file | hard-coded model name(s): gemini-3.8-flash-tts"
+tools/voice-recheck.json,generated,tools,1,n/a,none,output of tools/check-voice.py
+tools/voice-recorded.json,vendor-derived,tools,208,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+videos/README.md,vendor-derived,docs,36,no,none,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"
+videos/light-female-1.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+videos/light-female-1r.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+videos/light-female-bob-1.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+videos/light-female-bob-1r.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+videos/light-female-silk-1.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+videos/light-female-silk-1r.mp4,vendor-derived,classic UI,,n/a,none,"reference vendor, REFERENCE_UNCHANGED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): copy of a reference-app file"
+wake_word_bg.py,vendor-derived,engine,690,indirect,header,"reference vendor, REFERENCE_MODIFIED (SOURCE_PROVENANCE appendix @e64eab8, not re-measured): derived from a reference-app file"

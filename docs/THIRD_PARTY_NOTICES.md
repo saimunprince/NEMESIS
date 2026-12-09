@@ -380,11 +380,18 @@ Build-only tools that are not shipped: `electron-builder` 26.x (MIT), `@electron
 | React / React DOM | 19.2.5 | MIT | https://react.dev/ |
 
 
-## 2a. Own UI home screen (`src/renderer/features/home`, bundled into `dist/next/`)
+## 2a. Own UI (`src/renderer`, bundled into `dist/next/`)
+
+Updated 2026-12-09 (commit acd6f94): the rows above three.js were added. The built files in `dist/next/assets/` contain no licence banners at all (no `Copyright`, `@license` or `SPDX` text in the three JS chunks, checked 2026-12-09), so the notices below are the only place these licences are recorded; a release must ship them (see LICENSING_AND_ATTRIBUTION.md, LIC-03).
 
 | Name | Version | Licence | Where | URL |
 |---|---|---|---|---|
 | three.js | 0.170.0 | MIT, "Copyright © 2010-2024 three.js authors" (`node_modules/three/LICENSE`) | bundled in the `orbScene` chunk, with its addons OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, ShaderPass | https://github.com/mrdoob/three.js |
+| React, React DOM, scheduler | 18.3.1, 18.3.1, 0.23.2 | MIT (`node_modules/react/LICENSE`) | the main `index` chunk | https://github.com/facebook/react |
+| @pipecat-ai/client-js | 1.18.0 | BSD-2-Clause (`package.json`; **no licence file ships in the package**, the distributor must supply the text) | the main `index` chunk (voice session client) | https://github.com/pipecat-ai/pipecat-client-web |
+| @pipecat-ai/small-webrtc-transport | 1.11.4 | BSD-2-Clause (`LICENSE` in the package) | the main `index` chunk | https://github.com/pipecat-ai/pipecat-client-web-transports |
+| @mediapipe/tasks-vision | 0.10.35 | Apache-2.0 (`package.json`; **no licence or NOTICE file ships in the package**) | the `meshLoader` chunk; its WASM is the copy in `dist/mediapipe/wasm/` (identical to the package's `wasm/` files after line-ending normalisation, checked 2026-12-09) | https://github.com/google-ai-edge/mediapipe |
+| Transitive packages that can reach the bundle | as locked | MIT: @babel/runtime 7.29.17, bowser 2.15.1, clone-deep 4.0.1, dequal 2.0.3, events 3.3.0, is-plain-object 2.0.4, isobject 3.0.1, kind-of 6.0.3, lodash 4.18.1, shallow-clone 3.0.1, typed-emitter 2.1.0, uuid 11.1.1, @sentry/* 8.55.2 (not found in the built bundle); 0BSD: tslib 2.9.1; Apache-2.0: rxjs 7.8.2; BSD-2-Clause: @daily-co/daily-js 0.94.0 (replaced by a stub at build time, `src/renderer/vite.config.mts` alias) | the dependency closure from `pnpm-lock.yaml`; tree-shaking drops some of it. A build-time licence report is needed for an exact list | per package |
 | Ultron orb by Sagar Tamang | not known | MIT, as stated in the design file the owner supplied ("Sagar Tamang's Ultron orb (MIT)"). **The original licence text and copyright line are not in this repository and were not read from upstream**; they must be added here before a release. | `orbScene.ts` is a TypeScript port of the orb scene in that design file, changed for this app | not recorded |
 
 ## 3. Voice engine (voice-runtime/venv)
@@ -416,6 +423,7 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | dnspython | 2.9.0 | ISC | https://www.dnspython.org |
 | docopt | 0.6.2 | MIT | http://docopt.org |
 | docstring_parser | 0.18.0 | MIT | https://github.com/rr-/docstring_parser |
+| et_xmlfile | 2.0.0 | MIT | https://foss.heptapod.net/openpyxl/et_xmlfile |
 | fastapi | 0.143.0 | MIT | https://github.com/fastapi/fastapi |
 | flatbuffers | 25.12.19 | Apache-2.0 | https://github.com/google/flatbuffers |
 | frozenlist | 1.8.0 | Apache-2.0 | https://github.com/aio-libs/frozenlist |
@@ -440,6 +448,7 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | jsonschema-specifications | 2025.9.1 | MIT | https://github.com/python-jsonschema/jsonschema-specifications |
 | loguru | 0.7.3 | MIT (classifier only) | https://github.com/Delgan/loguru |
 | loudness | 0.2.0 | MIT | https://github.com/iver56/loudness |
+| lxml | 6.2.1 | BSD-3-Clause (the Windows wheel also carries zlib, libiconv, libxml2, libxslt and libexslt; see section 7) | https://github.com/lxml/lxml |
 | Markdown | 3.11 | BSD-3-Clause | https://Python-Markdown.github.io/ |
 | mcp | 2.3.0 | MIT | https://modelcontextprotocol.io |
 | mcp-types | 2.3.0 | MIT | https://modelcontextprotocol.io |
@@ -448,6 +457,7 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
 | onnxruntime | 1.24.4 | MIT | https://onnxruntime.ai |
 | openai | 3.28.0 | Apache-2.0 | https://github.com/openai/openai-python |
+| openpyxl | 3.1.5 | MIT | https://foss.heptapod.net/openpyxl/openpyxl |
 | opentelemetry-api | 1.45.1 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
 | pillow | 12.3.0 | MIT-CMU | https://python-pillow.github.io |
@@ -466,8 +476,10 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | pylibsrtp | 1.0.0 | BSD-3-Clause | https://github.com/aiortc/pylibsrtp |
 | pyOpenSSL | 26.4.0 | Apache-2.0 | https://github.com/pyca/pyopenssl |
 | pypdf | 7.2.0 | BSD-3-Clause | https://github.com/py-pdf/pypdf |
+| python-docx | 1.2.0 | MIT | https://github.com/python-openxml/python-docx |
 | python-dotenv | 1.2.4 | BSD-3-Clause | https://github.com/theskumar/python-dotenv |
 | python-multipart | 0.0.32 | Apache-2.0 | https://github.com/Kludex/python-multipart |
+| python-pptx | 1.0.2 | MIT | https://github.com/scanny/python-pptx |
 | pywin32 | 312 | PSF-2.0 | https://github.com/mhammond/pywin32 |
 | PyYAML | 6.0.3 | MIT | https://github.com/yaml/pyyaml |
 | referencing | 0.37.0 | MIT | https://github.com/python-jsonschema/referencing |
@@ -492,9 +504,10 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | websockets | 16.1.1 | BSD-3-Clause | https://github.com/python-websockets/websockets |
 | wheel | 0.48.0 | MIT | https://github.com/pypa/wheel |
 | win32_setctime | 1.2.0 | MIT | https://github.com/Delgan/win32-setctime |
+| xlsxwriter | 3.3.5 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 | yarl | 1.25.1 | Apache-2.0 | https://github.com/aio-libs/yarl |
 
-Packages: 100
+Packages: 106 (100 on 2026-12-03; et_xmlfile, lxml, openpyxl, python-docx, python-pptx and xlsxwriter added 2026-12-09, versions read from that venv's metadata)
 
 ## 4. Computer-control engine (computer-runtime/venv)
 
@@ -590,12 +603,14 @@ These are binaries that sit inside the packages listed above and carry their own
 | Claude Code CLI (`claude.exe`, 342 MB) | bundled with claude-agent-sdk 0.2.178 | Proprietary: Anthropic Commercial Terms of Service. Not open source. The MIT licence of the SDK wrapper does not cover it. | voice-runtime `claude_agent_sdk/_bundled/` | https://www.anthropic.com/legal/commercial-terms |
 | CMU PocketSphinx English model data | bundled with SpeechRecognition 3.17.0 | BSD-style (per SpeechRecognition's licence notes) | wake-runtime `speech_recognition/pocketsphinx-data/` | https://github.com/cmusphinx/pocketsphinx |
 | dav1d | bundled with av 17.1.0 | BSD-2-Clause | voice-runtime `av.libs/` | https://code.videolan.org/videolan/dav1d |
-| espeak-ng (phonemizer code linked into sherpa-onnx) | bundled with sherpa-onnx 1.13.8 | GPL-3.0-or-later (linkage inside the sherpa-onnx binaries not verified here; see risk list) | voice-runtime `sherpa_onnx/lib/` | https://github.com/espeak-ng/espeak-ng |
+| espeak-ng (phonemizer code linked into sherpa-onnx) | bundled with sherpa-onnx 1.13.8 | GPL-3.0-or-later. **Linked in, checked 2026-12-09:** `_sherpa_onnx.cp311-win_amd64.pyd` and `sherpa-onnx-c-api.dll` contain the espeak-ng API symbols (`espeak_Initialize`, `espeak_ng_SetParameter`, ...) and its internal messages ("eSpeak NG", "espeak: Bad intonation data"); there is no separate espeak DLL. See LICENSING_AND_ATTRIBUTION.md, LIC-04 | voice-runtime `sherpa_onnx/lib/` | https://github.com/espeak-ng/espeak-ng |
 | FFmpeg (libavcodec, libavformat, libavutil, libavfilter, libavdevice, libswscale, libswresample) | bundled with av 17.1.0 | Reports itself as "LGPL version 3 or later"; built with `--enable-libx264 --enable-libx265` (see risk list) | voice-runtime `av.libs/` | https://ffmpeg.org/ |
 | FLAC encoder (`flac-win32.exe`, `flac-linux-x86`, `flac-linux-x86_64`, `flac-mac`) | bundled with SpeechRecognition 3.17.0 | GPL-2.0-or-later (`LICENSE-FLAC.txt` in the package) | wake-runtime `speech_recognition/` | https://xiph.org/flac/ |
 | GCC runtime (`libgcc_s_seh-1`, `libstdc++-6`, `libwinpthread-1`) | bundled with av 17.1.0 | GPL-3.0 with GCC Runtime Library Exception; winpthreads MIT/BSD | voice-runtime `av.libs/` | https://gcc.gnu.org/ |
 | LAME (`libmp3lame`) | bundled with av 17.1.0 | LGPL-2.0-or-later | voice-runtime `av.libs/` | https://lame.sourceforge.io/ |
 | libiconv | bundled with av 17.1.0 | LGPL-2.1-or-later | voice-runtime `av.libs/` | https://www.gnu.org/software/libiconv/ |
+| libiconv (inside lxml's `etree` module) | bundled with lxml 6.2.1 | LGPL-2.1 (per lxml's `LICENSES.txt`, "Binary wheels"; no separate DLL ships, so it is linked into the lxml extension) | voice-runtime `lxml/` | https://www.gnu.org/software/libiconv/ |
+| libxml2, libxslt, libexslt (inside lxml) | bundled with lxml 6.2.1 | MIT (libxml2, libxslt, libexslt; texts in lxml's `LICENSES.txt`) | voice-runtime `lxml/` | https://gitlab.gnome.org/GNOME/libxml2 |
 | libsndfile (`libsndfile_x64.dll`) | bundled with soundfile 0.13.1 | LGPL-2.1-or-later (`COPYING` in the package) | voice-runtime `_soundfile_data/` | https://github.com/libsndfile/libsndfile |
 | libsoxr (compiled into soxr) | bundled with soxr 1.0.0 | LGPL-2.1-or-later | voice-runtime `soxr/` | https://sourceforge.net/projects/soxr/ |
 | libvpl | bundled with av 17.1.0 | MIT | voice-runtime `av.libs/` | https://github.com/intel/libvpl |

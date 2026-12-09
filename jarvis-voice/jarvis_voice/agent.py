@@ -133,6 +133,9 @@ RESEARCH_PREFIX = f"mcp__{RESEARCH_SERVER}__"
 # Controlled browser in the app (browser.py / electron/services/web-agent.js).
 BROWSER_SERVER = browser.SERVER
 BROWSER_PREFIX = browser.PREFIX
+# SA-03: how much of the current typed line is kept for the check, and the keys that end a line.
+TYPED_LINE_CHARS = 2000
+_SUBMIT_KEY = re.compile(r"(?:^|\+)(?:enter|return|kp_enter)$", re.I)
 # Tabs of the user's own signed-in Chrome they handed over (chrome.py / electron/services/chrome-control.js).
 CHROME_SERVER = chrome.SERVER
 CHROME_PREFIX = chrome.PREFIX
@@ -1200,6 +1203,9 @@ class AgentBrain:
         self._active_skills: dict[str, list[str]] = {}
         # Taint gate (taint.py, E-06): untrusted content read this turn, in plain words; cleared at turn end.
         self._taint: list[str] = []
+        # SA-03: text typed on the screen since the last Enter this turn (a command split over several
+        # `type` calls is checked whole); cleared at turn end.
+        self._typed_line = ""
         self._held: str | None = None  # jumla jis ka faisla baqi: ijazat aur screen ka taala tab, jab baat Jarvis se nikle
         # Saanjha waqt (life.py): user waqai bola? (salaam ke ishare nahi gine jate)
         self._user_lines = 0
@@ -1307,13 +1313,13 @@ class AgentBrain:
         # Pehra fail-closed: hook gire (exception / ghalat jawab) to tool NAHI chalta —
         # SDK 0.2.177+ / CLI 2.1.317+ ka official `on_failure="block"`.
         hooks: dict[str, Any] = {"PreToolUse": [HookMatcher(hooks=[self._pre_tool_use], on_failure="block")]}
-        if config.approve_irreversible or browser.available() or config.connectors:
-            # (A connector whose permission asks waits on the same banner, connectors.py.)
-            # The hook may wait for the user's answer (up to the approval timeout); the SDK's default is 60 s.
-            # With the browser on, purchases / sign-ups ask even when "Ask before irreversible actions" is off.
-            hooks["PreToolUse"] = [HookMatcher(
-                hooks=[self._pre_tool_use], on_failure="block", timeout=approval.APPROVALS.timeout_secs + 30,
-            )]
+        # The hook may wait for the user's answer (up to the approval timeout); the SDK's default is 60 s.
+        # Every brain can ask now (owner, 9 Dec 2026): a tainted turn's shell / file change / typing
+        # (SA-02) and any send off the PC (SA-04) ask even when "Ask before irreversible actions" is off;
+        # so do purchases / sign-ups in the browser and connectors whose permission asks (connectors.py).
+        hooks["PreToolUse"] = [HookMatcher(
+            hooks=[self._pre_tool_use], on_failure="block", timeout=approval.APPROVALS.timeout_secs + 30,
+        )]
         if self._undo is not None:
             # Undo (undo.py): note each changed file's new state, or drop the snapshot of a failed call.
             hooks["PostToolUse"] = [HookMatcher(hooks=[self._post_tool_use])]
@@ -2240,6 +2246,20 @@ class AgentBrain:
             self._taint.append(found)
             logger.info(f"Agent: turn tainted — {found} ({name})")
 
+    def _typed_args(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """SA-03: a `type` call is checked together with the text typed before it on the same line."""
+        if name != safety.SCREEN_TYPE_TOOL or not self._typed_line:
+            return args
+        return {**args, "text": self._typed_line + str(args.get("text") or "")}
+
+    def _note_typed(self, name: str, args: dict[str, Any]) -> None:
+        """Keep the current typed line (SA-03): Enter / Return, or a line break in the text, starts a new one."""
+        if name == safety.SCREEN_TYPE_TOOL:
+            line = re.split(r"[\r\n]", self._typed_line + str(args.get("text") or ""))[-1]
+            self._typed_line = line[-TYPED_LINE_CHARS:]
+        elif name == safety.SCREEN_KEY_TOOL and _SUBMIT_KEY.search(str(args.get("text") or "").strip()):
+            self._typed_line = ""
+
     def _safe_dirs(self) -> list[str]:
         """Jarvis's own data folders: file changes there skip the taint gate."""
         dirs = [self._config.memory_dir] if self._config.memory_dir else []
@@ -2298,7 +2318,8 @@ class AgentBrain:
         refused = self._skill_gate(name, args)
         if refused:
             return False, refused
-        verdict = safety.review_tool(name, args, memory_dir=self._config.memory_dir)
+        checked = self._typed_args(name, args)
+        verdict = safety.review_tool(name, checked, memory_dir=self._config.memory_dir)
         if verdict.action == "allow":
             # Chalne wala tool, magar model ne abhi tak kuch bola nahi: pehle bole.
             # Sirf usi paigham ke tools lautaye jate hain (ek saath kai hon to sab);
@@ -2327,20 +2348,30 @@ class AgentBrain:
                         logger.info(f"Agent: {name} refused — the user did not confirm the purchase / sign-up / send")
                         return False, browser.CONFIRM_DECLINED
                     return True, ""
-            if self._config.approve_irreversible:
-                # Optional (off by default): the user approves on screen; no answer = no.
-                summary = safety.approval_summary(name, args, self._config.memory_dir)
-                tainted = ""
-                if self._taint:
-                    # Taint gate (E-06): after untrusted content this turn, every shell command and
-                    # every file change outside Jarvis's own folders needs approval, saying why.
-                    action = taint.gated_action(name, args, self._safe_dirs())
-                    if action:
-                        tainted = taint.audit_label(self._taint)
-                        summary = taint.summary(self._taint, action, safety.irreversible(name, args, self._config.memory_dir))
-                if summary and not await approval.APPROVALS.ask(summary, taint=tainted):
-                    logger.info(f"Agent: {name} refused — the user did not approve it" + (f" (turn tainted: {tainted})" if tainted else ""))
-                    return False, taint.REFUSED if tainted else approval.DECLINED
+            # "Ask before irreversible actions" (optional, off by default): the irreversible kinds ask.
+            summary = (
+                safety.approval_summary(name, args, self._config.memory_dir) if self._config.approve_irreversible else ""
+            )
+            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC always asks, in every turn.
+            sends = safety.sends_off_pc(name, checked)
+            if sends and not summary:
+                summary = safety.send_summary(name, checked)
+            tainted = ""
+            if self._taint:
+                # Taint gate (E-06; SA-02, owner 9 Dec 2026: whatever the setting says): after untrusted
+                # content this turn, every shell command, file change outside Jarvis's own folders,
+                # task start / note, schedule and screen typing / key press needs approval, saying why.
+                # Screen alone (owner, 9 Dec 2026): only shell and file changes ask (taint.gated_action).
+                action = taint.gated_action(name, args, self._safe_dirs(), self._taint)
+                if action:
+                    tainted = taint.audit_label(self._taint)
+                    kind = safety.irreversible(name, args, self._config.memory_dir) or sends
+                    summary = taint.summary(self._taint, action, kind)
+            # No answer within the timeout, or no app to show the banner = no.
+            if summary and not await approval.APPROVALS.ask(summary, taint=tainted):
+                logger.info(f"Agent: {name} refused — the user did not approve it" + (f" (turn tainted: {tainted})" if tainted else ""))
+                return False, taint.REFUSED if tainted else approval.DECLINED
+            self._note_typed(name, args)
             return True, ""
         if verdict.action == "redo":
             # User ko beech mein nahi laana: sirf shakl ghalat hai (safety.review_memory_delete).
@@ -3317,6 +3348,7 @@ class AgentBrain:
         self._cue_turn = False
         self._active_skills.clear()
         self._taint.clear()
+        self._typed_line = ""
         self._hush_rest = False
         self._job_steps = 0
         self._held_words = None

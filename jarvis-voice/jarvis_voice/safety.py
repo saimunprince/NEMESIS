@@ -1100,10 +1100,147 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
         return _deny(PROTECTED_WRITE_WHY)
     if _writes_protected(views, _claude_config):
         return _deny(CLAUDE_CONFIG_WHY)
+    if _touches_jarvis_data(views, memory_dir):
+        return _deny(JARVIS_DATA_WHY)
     memory = review_memory_delete(text, memory_dir)
     if memory is not None:
         return memory
     return ALLOW
+
+
+# ── Jarvis's own data folder: never opened by a command (SA-04, owner 9 Dec 2026) ──
+#
+# The app's profile (%APPDATA%\Jarvis, and the pre-rename %APPDATA%\axe) holds chats,
+# saved keys, connector secrets, mail / calendar settings and the security log. A shell
+# command never reads, copies, changes or deletes anything there. One exception: the
+# brain's own memory folder (`memory_dir`, %APPDATA%\Jarvis\Memory\<account>), whose
+# notes it manages itself (review_memory_delete); the rest of Memory stays closed.
+# Best-effort like the rest of this file: a recursive listing of all of %APPDATA% or a
+# path built at run time is not seen (docs/SECURITY_AUDIT.md SA-04).
+
+JARVIS_DATA_WHY = "that is Jarvis's own data folder (chats, saved keys, settings); commands never open it"
+# Files only Jarvis has, matched by name wherever they appear (a relative path after `cd`).
+_JARVIS_DATA_NAMES = re.compile(
+    r"(?:^|(?<=[\\\s'\"(=,:;|>]))(?:chats\.json|connectors-secrets\.json|chrome-control-secret\.json|mail-calendar\.json"
+    r"|home-assistant\.json|voice-beta\.log|axe-main\.log)" + _END,
+    re.I | re.M,
+)
+
+
+def jarvis_data_roots() -> list[str]:
+    """The app's profile folders, as comparable paths (lower case, backslashes)."""
+    raw: list[str] = []
+    appdata = os.environ.get("APPDATA", "").strip()
+    if appdata:
+        raw += [os.path.join(appdata, "Jarvis"), os.path.join(appdata, "axe")]
+    home = os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip()
+    if home and os.path.basename(home.rstrip("\\/")).lower() == "voice-beta-agent":
+        # The engine's home is <userData>\voice-beta-agent: its parent is the profile (dev builds too).
+        raw.append(os.path.dirname(home.rstrip("\\/")))
+    out: list[str] = []
+    for item in raw:
+        path = _clean_path(item, False)
+        if path and path not in out:
+            out.append(path)
+    return out
+
+
+def _parts(path: str) -> list[str]:
+    return [part for part in path.split("\\") if part]
+
+
+def _reaches(path: str, root: str) -> bool:
+    """`path` is `root`, inside it, or a wildcard that names it (`%APPDATA%\\jar*\\chats.json`)."""
+    have, want = _parts(path), _parts(root)
+    if len(have) >= len(want):
+        return all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(want)))
+    last = have[-1] if have else ""
+    # A shorter path reaches the folder only through a wildcard that is not a bare "*".
+    return (
+        bool(have) and bool(re.search(r"[*?\[]", last)) and last.strip("*") != ""
+        and all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(have)))
+    )
+
+
+def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
+    roots = jarvis_data_roots()
+    keep = _clean_path(memory_dir, False) if memory_dir else ""
+    for view in views.slashed:
+        if _JARVIS_DATA_NAMES.search(view):
+            return True
+        for statement in _shell_statements(view):
+            for path in _path_tokens(statement, views.bash):
+                if keep and (path == keep or path.startswith(keep + "\\")):
+                    continue
+                if any(_reaches(path, root) for root in roots):
+                    return True
+    return False
+
+
+# ── Sending files or data off this PC: always asked (SA-04, owner 9 Dec 2026) ──
+#
+# Not a deny: the user may really want to upload something. agent.py asks on the approval
+# banner before any of these runs, in every turn, whatever "Ask before irreversible" says.
+# No answer in time = no. Same list for text typed on the screen (SA-03).
+
+SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে ফাইল বা ডেটা বাইরে পাঠানো)"
+_WEB_CMDLET = r"\b(?:invoke-restmethod|irm|invoke-webrequest|iwr|curl|wget)\b"
+_UPLOAD = re.compile(
+    # PowerShell web cmdlets (and PowerShell 5's curl / wget aliases): a file, a body, a form, or a sending method.
+    _WEB_CMDLET + r"[^\n;|]*\s-(?:infile|body|form)\b"
+    r"|" + _WEB_CMDLET + r"[^\n;|]*\s-method\s*:?\s*['\"]?(?:post|put|patch)\b"
+    # curl.exe long options (short ones are case-sensitive: _CURL_SHORT), wget's sending options.
+    r"|\bcurl(?:\.exe)?\b[^\n;|]*\s(?:--upload-file|--form(?:-string)?|--data(?:-[a-z]+)?|--json)\b"
+    r"|\bwget(?:\.exe)?\b[^\n;|]*\s--(?:post-data|post-file|body-data|body-file|method\s*[= ]\s*(?:post|put|patch))\b"
+    # Copy programs that only make sense with another machine.
+    r"|" + _AT_COMMAND + r"(?:scp|pscp|sftp|psftp|ftp|tftp|nc|ncat|netcat)(?:\.exe)?(?=\s|$)"
+    r"|\brsync\b[^\n;|]*\s(?:[\w.-]+@)?[\w.-]{2,}:"
+    # Windows transfers, mail, remoting, .NET / script HTTP clients.
+    r"|\bstart-bitstransfer\b[^\n;|]*-transfertype\s*:?\s*['\"]?upload"
+    r"|\bbitsadmin(?:\.exe)?\b[^\n]*\s/(?:upload|transfer\b[^\n]*\s/upload)\b"
+    r"|\bsend-mailmessage\b|\bsmtpclient\b|-tosession\b"
+    r"|\.upload(?:file|data|string|values)(?:async|taskasync)?\s*\(|\.(?:post|put|patch)async\s*\("
+    r"|\b(?:requests|httpx|session)\.(?:post|put|patch)\s*\("
+    r"|\bgit(?:\.exe)?\b[^\n;|]*\spush\b"
+    # Copying or moving to a network share.
+    r"|\b(?:copy-item|copy|cp|cpi|move-item|move|mv|mi|xcopy|robocopy)\b[^\n;|]*\s['\"]?" + _UNC,
+    re.I | re.M,
+)
+# curl's short options, on the original text (-T upload, -F form, -d data; -t / -f / -D mean other things).
+_CURL_SHORT = re.compile(
+    r"\bcurl(?:\.exe)?\b[^\n;|]*\s(?:-[a-zA-Z]*[TFd](?=[\s@'\"=]|$)|-[a-zA-Z]*X\s*['\"]?(?i:post|put|patch)\b)", re.M
+)
+
+
+def sends_off_pc(tool_name: str, tool_input: Mapping[str, Any] | None) -> str:
+    """SEND_OFF_PC when this shell command (or text typed on the screen) sends files or data off the PC, else ""."""
+    tool_input = tool_input or {}
+    if tool_name in SHELL_TOOLS:
+        text = str(tool_input.get("command") or "")
+    elif tool_name in SCREEN_TEXT_TOOLS:
+        text = str(tool_input.get("text") or "")
+    else:
+        return ""
+    if not text.strip():
+        return ""
+    if _CURL_SHORT.search(text):
+        return SEND_OFF_PC
+    views = _views(text, tool_name == "Bash")
+    if any(_UPLOAD.search(view) for view in views.all):
+        return SEND_OFF_PC
+    return ""
+
+
+def send_summary(tool_name: str, tool_input: Mapping[str, Any] | None, limit: int = 240) -> str:
+    """The banner for a send off the PC: the kind, then the command (shortened). "" = not a send."""
+    kind = sends_off_pc(tool_name, tool_input)
+    if not kind:
+        return ""
+    raw = (tool_input or {}).get("command") if tool_name in SHELL_TOOLS else (tool_input or {}).get("text")
+    command = " ".join(str(raw or "").split())
+    if len(command) > limit:
+        command = command[: limit - 1] + "…"
+    return f"{kind}: {command}"
 
 
 # ── Files ────────────────────────────────────────────────────────────────────
@@ -1403,6 +1540,21 @@ def approval_summary(tool_name: str, tool_input: Mapping[str, Any] | None, memor
 # likhta hai) aur user ke Esc / mouse par hai.
 
 SCREEN_PREFIX = "mcp__computer__"
+# Typing and key presses (SA-03, owner 9 Dec 2026): the text may be a command going into a
+# terminal, the Run box or a PowerShell window, so it gets the shell's deny list. The window
+# with focus is not known here, so the check runs on every typed text; agent.py also checks
+# the text typed so far on the same line (a command split over several calls).
+SCREEN_TYPE_TOOL = SCREEN_PREFIX + "type"
+SCREEN_KEY_TOOL = SCREEN_PREFIX + "key"
+SCREEN_TEXT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL})
+
+
+def review_typed(text: str, memory_dir: str = "") -> Verdict:
+    """Text typed on the screen, checked like a shell command. Only a deny counts (no "redo" for typing)."""
+    verdict = review_powershell(str(text or ""), memory_dir)
+    if verdict.action == "deny":
+        return _deny(f"the typed text is a command that is never run: {verdict.reason}")
+    return ALLOW
 
 
 # ── Darwaza ──────────────────────────────────────────────────────────────────
@@ -1419,4 +1571,6 @@ def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir
         return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash")
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
         return review_file(tool_name, tool_input, memory_dir)
+    if tool_name in SCREEN_TEXT_TOOLS:
+        return review_typed(str(tool_input.get("text") or ""), memory_dir)
     return ALLOW

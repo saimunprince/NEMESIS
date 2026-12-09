@@ -10,7 +10,7 @@ Sizes use 1 MB = 1,048,576 bytes.
 
 This is a technical record of where each file came from. It is not legal advice. It is written for the project owner and for a lawyer who reviews the project before any release.
 
-**Headline.** 387 of the 604 tracked files (64 %, 45.0 MB) are the reference vendor's work or are derived from it: 55 are byte-identical copies, 323 are modified or content-derived, and 9 are the vendor's compiled user interface or de-obfuscated copies of it. 185 files (2.0 MB) were written for this project. 23 files (75.9 MB) are third-party libraries, models and fonts that reached this repository through the reference's package. 9 files could not be determined. The same reference material is also in the pushed git history. The repository `saimunprince/NEMESIS` is reported by the owner to be public (not checked by this audit).
+**Headline.** 387 of the 604 tracked files (64 %, 45.0 MB) are the reference vendor's work or are derived from it: 55 are byte-identical copies, 323 are modified or content-derived, and 9 are the vendor's compiled user interface or de-obfuscated copies of it. 185 files (2.0 MB) were written for this project. 23 files (75.9 MB) are third-party libraries, models and fonts that reached this repository through the reference's package. 9 files could not be determined. The same reference material is also in the pushed git history. The repository on GitHub is reported by the owner to be public (not checked by this audit).
 
 **A separate matter.** `docs/EXTERNAL_REPOSITORY_AUDIT.md` covers four GitHub repositories that were read for ideas only; it records that no code was copied from them. That document does not address the reference application, and nothing in it reduces the findings here. This document covers only the reference application.
 
@@ -502,3 +502,116 @@ All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 
 | `wake_word_bg.py` | REFERENCE_MODIFIED | 19055 | `1590a245085f` | `app/resources/wake_word_bg.py` | 77 | 23% of this file found in counterpart; 83% of counterpart retained |
 | `dist/onboarding/voice/*.mp3` (149 files) | REFERENCE_MODIFIED | 7746048 | (per file, not listed) | `asar/dist/onboarding/voice/<same name>.mp3` | n/a | content-level: new TTS recording of a translated reference narration line; same file names as the reference; audio bytes differ |
 | `dist/tour/voice/*.mp3` (57 files) | REFERENCE_MODIFIED | 3313320 | (per file, not listed) | `asar/dist/tour/voice/<same name>.mp3` | n/a | content-level: new TTS recording of a translated reference narration line; same file names as the reference; audio bytes differ |
+
+## Consolidation audit, 9 Dec 2026, commit acd6f94
+
+Scope: point 2 of the owner's consolidation plan. Read-only; nothing in the code was changed or deleted. Files were read from the commit (`git show acd6f94:<path>`), not from the working tree, except where a command below says otherwise. Same conventions as above: the reference product is called "the reference" or "vendor"; no vendor text is reproduced. The licensing consequences are in [LICENSING_AND_ATTRIBUTION.md](LICENSING_AND_ATTRIBUTION.md), section "Consolidation audit, 9 Dec 2026".
+
+### C1. Reference application, re-checked at acd6f94
+
+Method: SHA-256 (raw, then CRLF-normalised) of all 1,328 files in `git ls-tree -r acd6f94` against 425 files in the extracted reference tree (the roots of section 7 plus `installer/resources/videos`), then 8-token-run overlap for text files with product names neutralised. Differences from section 7: the same-name "50 % of counterpart retained" test was not re-run, and a token run found in more than one reference file (for example in both the minified and the de-obfuscated renderer bundle) counts toward the "any file" share but not toward any single file. The figures are therefore close to, but not directly comparable with, the 3 Dec totals.
+
+| Result at acd6f94 | Files | Note |
+|---|---:|---|
+| Byte-identical (or identical after line-ending normalisation) to a reference file, excluding the third-party files of section 4 | 55 (23,480,431 bytes) | `dist/assets` 6, `dist/audio` 16, `dist/avatar` 3, `dist/earth` 2, `dist/onboarding/memory` 5, `dist/onboarding/music` 1, `dist/audio-processor-worklet.js`, `dist-src` 1, `electron/main/ipc/onboarding-handlers.js`, `electron/services` 12 (`chat-store`, `facelock-core`, `facelock-manager`, `file-memory/official`, `file-memory/rules`, `memory/consolidate`, `memory/jobs`, `platform-utils`, `push-to-talk-gesture`, `visual-memory/photo-codec`, `visual-memory/photos`, `visual-page-capture`), `jarvis-computer/esc_guard.py`, `videos` 6. The 3 Dec note above gives 50 after the 8 Dec deletions; the difference comes from the wider reference roots and the line-ending test used here and was not chased file by file |
+| Third-party files identical to the reference's copies | 23 | fonts, `dist/facelock`, `dist/mediapipe`, `dist/vendor/mermaid.min.js` |
+| Text files (not CSS) with 15 % or more of their token runs in the reference | 127 | electron 74, jarvis-voice 36, jarvis-computer 4, tools 3, src 3, dist 2, root 2 (`package.json`, `wake_word_bg.py`), dist-src 1, phone 1, videos 1 (`README.md`) |
+| CSS files at 15 % or more | 34 | 33 under `src/renderer/styles/`, plus `extensions/jarvis-chrome/popup.css`; single-file overlap 5.8-15.9 % against the reference's one 357 KB stylesheet. Same judgement call as `dist/jv-polish.css` above: common CSS idioms are likely, not resolved |
+| Narration recordings with reference file names | 206 | unchanged since 3 Dec (`dist/onboarding/voice` 149, `dist/tour/voice` 57) |
+
+Files new since the audited commit `e64eab8` that cross 15 % "any file" overlap: `src/renderer/services/characterPresets.ts` (65.1 %), `src/renderer/index.html` (a 13-line Vite boilerplate page), `src/renderer/state/displayText.ts`, `electron/main/ipc/diagnostics-handlers.js`, `electron/services/doc-extract.js`, `lessons-store.js`, `look-sign.js`, `mail-calendar/http.js`, `mail-calendar/text.js`, `page-watch.js`, `jarvis-voice/jarvis_voice/app_memory.py`. Apart from `characterPresets.ts`, each has at most 6.4 % against any single reference file, which is the background level of section 7; they are flagged, not reclassified.
+
+**The new UI (`src/renderer`, 461 text files) is otherwise independent of the reference by this test**, with two exceptions that ship:
+
+1. `src/renderer/services/characterPresets.ts`: 65.1 % of its token runs occur in the reference's de-obfuscated renderer bundle (`readable/renderer-deob/index-jctDx1f9.js` in the reference tree; 69.0 % against this repository's own `dist-src/index-jctDx1f9.deob.js`). Lines 4-6 say the ids, names, taglines, tags and texts are "the same as the classic interface uses", except the Girlfriend personality. These are the vendor's nine persona presets (prompt and awareness texts), carried into the new UI.
+2. `src/renderer/features/explore/script.ts` lines 6 and 81 play `dist/tour/voice/<character>-<clip>.mp3`, the TTS re-recordings of translated reference narration (section 2, item F).
+
+The new UI's face lock loads `dist/facelock/*` and `dist/mediapipe/wasm` (`src/renderer/services/face/engine.ts` 18-20, `mesh.ts` 41-42): third-party files that reached the repository through the reference package. The MediaPipe WASM was verified identical to the `@mediapipe/tasks-vision` 0.10.35 npm release; the others were not hash-matched to upstream.
+
+### C2. The four third-party reference repositories
+
+Rule (brief): no code from Mark-LVII, Mark-XXXIX-OR, Mark-X.1 or AI-Assistant-for-Computer may be in the product.
+
+- **No local clone of any of the four exists.** Searched `C:\ai-agent` (depth 4) and `C:\Users\<user>`, `C:\www` and `C:\` (depth 4) for folders named after them: none. Fetching was not allowed. A direct comparison is therefore **Blocked** for all four.
+- **Proxy corpus found locally.** The owner's ERIX repository contains 24 commits authored by `FatihMakes` (the author of the four repositories, per `EXTERNAL_REPOSITORY_AUDIT.md`), from `a8674a2` (2 Mar 2026, ERIX's first commit) to `d178f6b` (5 Jul 2026), touching 47 files whose names match Mark-XXXIX-OR's layout (`agent/planner.py`, `executor.py`, `error_handler.py`, `task_queue.py`, `actions/screen_processor.py`, `send_message.py`, `computer_settings.py`, `dev_agent.py`, `memory/memory_manager.py`, ...). The owner's red-hawk repository's first commit `2f30117` (4 May 2026) adds the same file set (33 files, 12,357 lines), and its next commit is "Rebrand Jarvis to Red Hawk". Every version of those files (202 blobs) was used as a corpus. It is close to Mark-XXXIX-OR but is not proven identical to it; it says nothing about Mark-LVII, Mark-X.1 or AI-Assistant-for-Computer.
+- **Result:** 871 tracked text files under `electron`, `jarvis-voice`, `jarvis-computer`, `src`, `tools`, `phone`, `extensions`, `supabase`, `examples` and `wake_word_bg.py` were compared. Highest code overlap 5.3 % (`jarvis-voice/jarvis_voice/whisper_tokens.py`, 2.4 % against one file); highest of any file 40.2 % for the 13-line `src/renderer/index.html` against a FatihMakes HTML page (shared HTML boilerplate). No file shows copying from this corpus. **Verified for the proxy corpus only.**
+- **Identifier search** (working tree, `docs`, `dist`, `dist-src` excluded) for names from `EXTERNAL_REPOSITORY_AUDIT.md`: `JarvisLive`, `_execute_tool`, `or_client`, `screen_processor`, `needs_clarification`, `memory_update`, `OpenSky`, `cmd_control`, `computer_settings`, `background_monitor`, `screenview`, `screenact`, `stt_whisper`, `tts_piper`, `def untrusted`, `dev_agent`, `vosk`, `edge_tts`, `serpapi`, `PyQt`, `Mark-*`, `FatihMakes`: no hits. Hits for generic words (`Charon` is a Gemini voice name, `task_queue`, `hey_jarvis` in a wake-word test, `WakeToRun` in `electron/services/os-reminders.js`) were read: they are independent JavaScript or Python written around the ideas the external audit lists as "ideas only" (Task Scheduler reminders, finish-early, `[?]` citation markers). Idea-level similarity is not something this test can rule out or confirm.
+
+### C3. Ports from the owner's repositories
+
+The brief allows ports from zoya, ERIX, ai-os and red-hawk, but not third-party code inside them. Thirty-two tracked source files carry an origin note naming one of them (20 in `electron/`, 7 in `jarvis-voice/jarvis_voice/`, 5 in `src/renderer/`; `git grep` for "ported from the owner's", "origin: ERIX", "idea ported" and the repo names), plus their tests. They cite 31 source files. The cited source files were checked in the local clones at their current HEAD (zoya `783f785`, ERIX `346a599`, ai-os `b480379`, red-hawk `757d8e7`).
+
+| Owner repo | Cited source file | Added in | Author identity on every commit | Overlap with the FatihMakes corpus | Ported into |
+|---|---|---|---|---:|---|
+| ERIX | `core/browser/redact.py`, `resolve.py`, `risk.py` | `f8079be`, `5dd8329`, `8f49d1e` (15-16 Aug 2026) | owner | 1.3 %, 0.6 %, 1.1 % | `electron/services/web-safety.js`, `web-agent.js` |
+| ERIX | `core/guard/policy.py` | `760b556` (11 Jul) | owner | 1.2 % | `web-safety.js` |
+| ERIX | `core/home/homeassistant.py`, `engine.py` | `1bb56c5`, `2684c96` (11 Jul) | owner | 1.8 %, 0.9 % | `electron/services/home-assistant.js` |
+| ERIX | `core/live/keys.py` | `66b2b45` (30 Jul) | owner | 2.9 % | `jarvis-voice/jarvis_voice/live_keys.py` |
+| ERIX | `core/loopguard/guard.py` | `c7766df` (15 Jul) | owner | 2.8 % | `electron/services/routines.js` (circuit breaker) |
+| ERIX | `core/mcp/client.py`, `protocol.py`, `stdio.py` | `92ab780` (11 Jul) | owner | 1.2 %, 1.0 %, 1.4 % | `electron/services/mcp/client.js`, `protocol.js`, `stdio.js` |
+| ERIX | `core/voice/garbled.py`, `promises.py` | `e95752f`, `5f01fa7` (9 Aug) | owner | 2.2 %, 0.8 % | `jarvis-voice/jarvis_voice/garbled.py`, `promises.py` |
+| red-hawk | `core/lessons.py`, `core/reflexion.py` | `1c67463` (3 Jun), `7559c4b` (27 May) | owner | 6.3 %, 8.3 % | `jarvis-voice/jarvis_voice/lessons.py`, `electron/services/lessons-store.js` |
+| red-hawk | `core/risk_gate.py` | `44826ed` (3 Jun) | owner | 3.0 % | `electron/services/security-log.js` (hash chain) |
+| red-hawk | `core/mcp_client.py` | `858b44c` (10 May) | owner | 6.1 % | trust levels in `electron/services/mcp/connectors.js`, `jarvis-voice/jarvis_voice/connectors.py` |
+| red-hawk | `actions/email_followup.py`, `email_snooze.py`, `vip_inbox.py`, `smart_schedule.py`, `meeting_prep.py` | 4-5 Jun | owner | 5.2 %, 5.5 %, 8.2 %, 2.1 %, 3.3 % | `electron/services/mail-calendar/watch.js`, `src/renderer/features/mail/freeTime.ts`, `src/renderer/services/tools/mailAssist.ts` |
+| red-hawk | `actions/meeting_mode.py`, `live_transcription.py` | `bd0e582` (26 May), `024581c` (30 May) | owner | 9.8 %, 6.5 % | `electron/services/meeting-notes.js`, `jarvis-voice/jarvis_voice/meeting.py` ("idea ported") |
+| zoya | `backend/zoya_nudge_learning.py`, `zoya_nudge_feedback.py` | `4153f0a`, `c60f848` (20-21 Jun) | owner | 0.7 %, 4.3 % | `electron/services/nudge-learning.js` |
+| zoya | `backend/zoya_open_loops.py` | `1182620` (18 Jul) | owner | 3.0 % | `electron/services/follow-ups.js`, `memory/config.js`, `memory/digest.js` |
+| zoya | `backend/zoya_quiet.py`, `zoya_unheard.py` | `ac44fa5` (1 Aug), `d285428` (2 Aug) | owner | 2.4 %, 1.4 % | `electron/services/notify-center.js`, `src/renderer/services/tools/quiet.ts`, `jarvis-voice/jarvis_voice/unheard.py` |
+| ai-os | `src/domain/trigger/trigger.ts` | `482f6d9` (11 Jul) | owner | 0.0 % | `electron/services/context-reminders.js` (loop safety) |
+| ai-os | `src/infrastructure/tools/builtin/knowledge-tools.ts` | `5e6b958` (3 Jul) | owner | 0.0 % | `electron/services/doc-index.js` |
+
+Readings:
+
+- None of the cited files is among the 47 FatihMakes-authored files, and none existed in red-hawk's first commit. The red-hawk figures of 5-10 % come from helpers and conventions red-hawk kept from its Mark-XXXIX-OR-derived base (a frozen-path `_base_dir()` helper, the `(parameters, response, player, ...)` action signature, comment rulers); those helpers do not appear in this repository (all NEMESIS files at or below 5.3 % against the corpus).
+- Python-to-Python ports carry their source as expected: `promises.py` 45.7 %, `garbled.py` 33.0 %, `live_keys.py` 25.8 % against the cited ERIX file (single-file overlap). JavaScript ports of Python files cannot be token-compared; for them the evidence is the authorship of the source file only.
+- A whole-tree comparison of NEMESIS source against all tracked `.py/.ts/.tsx/.js` files of the four owner repos found no unannotated port: the only single-file overlaps above 10 % are the annotated ERIX ports and `src/renderer/features/smarthome/url.ts` against ai-os `src/infrastructure/net/ssrf.ts` (11.9 %), which is the standard private-IP range test (shared runs are the RFC 1918 / CGNAT range expressions).
+- Two ERIX files say an idea came from `github.com/domdoss/Warden` "idea only, no code" (`core/voice/garbled.py` line 12, `promises.py` line 15). Not checked against Warden (no local copy).
+- Licences of the owner repos: zoya `LICENSE` MIT, owner's copyright; ERIX `LICENSE` CC BY-NC 4.0 with the owner as copyright holder for the whole repository, although its history starts with FatihMakes' files; ai-os has no `LICENSE` file (`package.json` says ISC) and a `THIRD_PARTY_NOTICES.md` recording two designs adapted from OpenClaw (MIT) in files that were not ported; red-hawk has no licence file. As the copyright holder, the owner is not bound by his own CC BY-NC grant, but only for the parts he wrote.
+
+### C4. Media, fonts and icons at acd6f94
+
+| Asset | Files | Source as far as the repository shows | Licence | Status |
+|---|---|---|---|---|
+| Interface sounds | `dist/audio/*.wav` (16) | reference, byte-identical | none recorded | vendor material; names such as `02_hologram_panel_open`, `05_access_granted`, `10_room_tone_ambience_LOOP` suggest a sci-fi sound pack; whether any comes from a film cannot be told from the files (no audio fingerprinting was done) |
+| Character images | `dist/avatar/*.jpg` (3) | reference, byte-identical | none | vendor material |
+| Character videos | `videos/*.mp4` (6) | reference installer, byte-identical; `videos/README.md` (a modified reference file) says they were generated with Gemini | none | vendor material; nothing in them identifies a film; not inspected frame by frame |
+| Earth textures | `dist/earth/*.jpg` (2) | reference, byte-identical | none | vendor material; upstream (often NASA imagery) not identified |
+| Onboarding images, music | `dist/onboarding/memory/*.webp` (5), `dist/onboarding/music/onboarding-score.mp3` | reference, byte-identical | none | vendor material |
+| Narration | `dist/onboarding/voice` (149), `dist/tour/voice` (57) mp3 | TTS re-recordings of translated reference lines (`tools/gen-voice.py`) | TTS service terms not reviewed | reference-derived; the new UI's tour uses the tour set (C1) |
+| New UI sounds | none (synthesised at run time, `src/renderer/services/sfx.ts` line 64, `createOscillator`) | own code | - | original |
+| Logo and icons | `build/logo-source.webp`, `build/icon.ico`, `build/icon.png`, `dist/icon.ico`, `dist/icon.png`, `dist/logo.png`, `dist/logo_withoutbackground.png`, `phone/logo.png`, `phone/emblem.png` | no byte match in the reference; all derived from `build/logo-source.webp` by `tools/make-logo.py` (docstring lines 1-11); `phone/logo.png` and `phone/emblem.png` have the same sizes as `dist/logo.png` and `dist/logo_withoutbackground.png` | none recorded | **Needs owner confirmation**: who made `logo-source.webp`, with what tool, under what terms |
+| Fonts (classic UI, face lock) | Barlow, Barlow Condensed, JetBrains Mono `.woff2` (15) | reference package, byte-identical | SIL OFL 1.1 by name | OFL text not shipped |
+| Orbitron (new UI) | `@fontsource/orbitron` 5.3.1, bundled into `dist/next/assets` | npm | SIL OFL 1.1 (`node_modules/@fontsource/orbitron/LICENSE`) | OFL text not shipped |
+| Icons in the new UI | none as files; inline SVG in components | own code | - | no icon library in `package.json` or `src/renderer` imports |
+| Orb scene | `src/renderer/features/home/orbScene.ts` | port of the owner's design file `J.A.R.V.I.S.html`, "refactored from the Ultron orb by Sagar Tamang (MIT)" (lines 4-5) | MIT as stated; text missing | design file not in the repository; **needs owner confirmation** |
+
+Names: the product brand is "J.A.R.V.I.S." (`src/renderer/i18n/en.ts` line 7) and the orb is credited to an "Ultron" design; both are Marvel character names. This is a trademark question, recorded as LIC-08 in LICENSING_AND_ATTRIBUTION.md.
+
+### C5. Findings
+
+Format: ID · file · lines · severity · root cause · user impact · proposed fix · acceptance criteria · verification.
+
+**PROV-01** · `dist/assets/*`, `dist/index.html`, `dist-src/*`, `dist/audio`, `dist/avatar`, `dist/earth`, `dist/onboarding`, `dist/tour`, `videos/*`, 74 `electron/` files, 36 `jarvis-voice/` files, 4 `jarvis-computer/` files, `wake_word_bg.py`, `package.json` (C1) · n/a · **Critical** · The port of decision 0004 has not been replaced; the reference material is still at HEAD, in pushed history (section 5) and in the installer config. · No right to distribute or publish; the 3 Dec blockers 1-10 (section 6) all still stand. · Replace each part with independently written work or obtain written permission; then start a clean repository (section 5). · A re-run of C1 over the shipped files finds no reference-identical or reference-derived file. · Open.
+
+**PROV-02** · `src/renderer/services/characterPresets.ts` · 1-6 and the `PRESETS` table; `src/renderer/features/explore/script.ts` · 6, 81 · **High** · The new UI, meant as the independent replacement for the vendor UI, imports the vendor's nine persona presets (65.1 % token overlap with the reference bundle) and plays reference-derived tour narration. · The new UI cannot be released as "own work" while these remain; replacing the classic UI alone would not clear PROV-01. · Write new persona texts (names, taglines, tags, prompts, awareness) and new tour lines and recordings from scratch, without reference to the vendor's; keep the id strings only if the owner's lawyer agrees. · `characterPresets.ts` at background overlap (under 8 %) against the reference bundle; no `dist/tour/voice` file loaded by `src/renderer`. · Open.
+
+**PROV-03** · ERIX (`/c/ai-agent/ERIX`, 24 FatihMakes commits, 47 files; `LICENSE` lines 1-5) and red-hawk (`2f30117`, 33 files) · n/a · **Medium** · The "owner's repos" contain third-party code from FatihMakes' Mark-XXXIX-OR lineage, while the porting rule treats the repos as wholly the owner's. ERIX's `LICENSE` claims the owner's copyright for the whole repository. · No current violation was found (C3), but a future port of e.g. `agent/planner.py`, `actions/*`, `memory/memory_manager.py`, `core/gemini.py`, `ui.py` or `main.py` from either repo would bring in third-party, non-commercial code. · Treat only files first added by the owner after the FatihMakes base as portable; record the list of FatihMakes-origin paths in DECISIONS.md or the porting note; owner to correct ERIX's `LICENSE` and add attribution in ERIX and red-hawk. · A porting checklist names the forbidden paths; every origin note in NEMESIS cites a file outside them. · Open; **needs owner confirmation** that no other third-party code was pasted into the cited files.
+
+**PROV-04** · all tracked source (C2) · n/a · **Info** · No local copy of Mark-LVII, Mark-X.1 or AI-Assistant-for-Computer, and Mark-XXXIX-OR only through a proxy. · Copying from those three cannot be ruled out by comparison; the identifier search found nothing. · Owner places read-only clones next to the repository (or allows fetching) and the C2 comparison is re-run against each. · Overlap table for all four repositories filed. · **Blocked** (no local clone; fetching not allowed). Proxy corpus: verified no copying (max 5.3 %).
+
+**PROV-05** · the 31 cited owner-repo files (C3) · n/a · **Medium** · Authorship rests on git author identity only. Commit messages such as "4 features in parallel" (red-hawk `f58c449`, `c67afb4`, `14eb3b1`) and "research-driven A→Z (+ Mythos pack)" (`7559c4b`) suggest generated or research-derived code; git cannot show whether any text was pasted from elsewhere. · If any cited file contains someone else's code, the port carries it. · Owner confirms in writing that the cited files are his own work (including any AI-assisted output he directed) and contain no third-party code; the question of copyright in AI-generated code goes to the lawyer. · Confirmation filed. · **Needs owner confirmation**.
+
+**PROV-06** · logo set (C4) and `src/renderer/features/home/orbScene.ts` · 4-5 · **Medium** · Source artwork and the orb design file are not in the repository and have no recorded author or licence. · Ownership of the visible brand and home screen is unproven. · Owner records who made `build/logo-source.webp` (tool, terms) and supplies the design file with the Sagar Tamang source and licence. · Recorded in this document. · **Needs owner confirmation**.
+
+**PROV-07** · `dist/audio/*`, `videos/*`, `dist/earth/*` · n/a · **Low** · Vendor media whose own upstream (sound packs, image sources) is unknown (already in section 6). · Even vendor permission might not cover fourth-party media. · Replace with media the owner creates or licenses with a recorded licence. · Every shipped media file has a recorded source and licence. · Open; whether any item is a film asset is **not verifiable** from the files.
+
+Counts: Critical 1, High 1, Medium 3, Low 1, Info 1 (Blocked).
+
+### C6. What can and cannot be concluded
+
+- **Verified:** reference material still ships (C1); the new UI carries the vendor's presets and tour narration (C1); no copying from the FatihMakes/Mark-XXXIX-OR proxy corpus (C2); the 31 cited owner-repo files were added under the owner's git identity after the FatihMakes base and do not contain it (C3); no unannotated port from the owner repos was found by token comparison.
+- **Blocked:** comparison with Mark-LVII, Mark-X.1 and AI-Assistant-for-Computer (no local clones, no fetching).
+- **Needs owner confirmation:** that the owner wrote (or directed) the cited files and pasted no third-party code into them; the origin of the logo source and the orb design file; that ERIX and red-hawk's FatihMakes-derived base is not considered portable.
+- **Needs legal review:** idea-level or structural similarity (not measurable by text comparison), copyright in AI-generated code, and the treatment of translated and re-recorded narration (section 2, item F).
+- **Limits:** cross-language ports (Python to JavaScript) cannot be token-compared; tokens shared by several reference files are not credited to a single file; the working-tree `git grep` was used for origin notes and identifier searches (the working tree had uncommitted edits by other agents in `electron/main.js`, `electron/preload.js` and two docs at the time; none of the files cited here).

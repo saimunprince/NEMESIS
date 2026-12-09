@@ -34,7 +34,7 @@ test('JSON stores: every save-* channel of jsonPair has a rule', () => {
 test('JSON stores: payloads the renderer sends pass unchanged', () => {
   const memories = [{ id: '1', content: 'likes tea', category: 'personal', timestamp: Date.now() }];
   assert.strictEqual(c.checkJsonStore('save-memories', memories), memories);
-  const profile = { location: '', name: 'Prince', age: '', profession: 'dev', bio: '' };
+  const profile = { location: '', name: 'Alex', age: '', profession: 'dev', bio: '' };
   assert.strictEqual(c.checkJsonStore('save-user-profile', profile), profile);
   assert.ok(c.checkJsonStore('save-dashboard-settings', { interests: ['Tech'], refreshInterval: 60 }));
   assert.ok(c.checkJsonStore('save-history', [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }]));

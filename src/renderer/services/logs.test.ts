@@ -10,8 +10,8 @@ describe('log redaction', () => {
     expect(redact('password="hunter2secret"')).not.toContain('hunter2');
     expect(redact('token 0123456789abcdef0123456789abcdef0123 end')).toBe('token [hidden] end');
     expect(redact('mail me@example.com now')).toBe('mail [hidden] now');
-    expect(redact('C:\\Users\\prince\\AppData\\x.json')).toBe('C:\\Users\\[hidden]\\AppData\\x.json');
-    expect(redact('/home/prince/.config/x')).toBe('/home/[hidden]/.config/x');
+    expect(redact('C:\\Users\\alex\\AppData\\x.json')).toBe('C:\\Users\\[hidden]\\AppData\\x.json');
+    expect(redact('/home/alex/.config/x')).toBe('/home/[hidden]/.config/x');
     expect(redact('The engine did not start.')).toBe('The engine did not start.');
   });
 

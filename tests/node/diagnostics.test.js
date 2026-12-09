@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const d = require('../../electron/services/diagnostics');
 
-const HOME = 'C:\\Users\\prince';
+const HOME = 'C:\\Users\\alex';
 const R = (s, extra = {}) => d.redactText(s, { home: HOME, ...extra });
 
 // Fake secrets of real shapes (none is a live credential).
@@ -52,7 +52,7 @@ test('JWTs are removed, also inside JSON and URLs', () => {
 });
 
 test('emails are removed', () => {
-  for (const e of ['laralink007@gmail.com', 'first.last+tag@sub.example.co.uk', 'A_B@x-y.io']) {
+  for (const e of ['someone@example.com', 'first.last+tag@sub.example.co.uk', 'A_B@x-y.io']) {
     const out = R(`user ${e} signed in`);
     assert.strictEqual(out, 'user <email> signed in');
   }
@@ -69,9 +69,9 @@ test('phone numbers are removed, timestamps and versions are not', () => {
 });
 
 test('home folder becomes ~ in every spelling, other user folders become <user>', () => {
-  assert.strictEqual(R('C:\\Users\\prince\\AppData\\Roaming\\Jarvis\\logs'), '~\\AppData\\Roaming\\Jarvis\\logs');
-  assert.strictEqual(R('c:/users/Prince/Desktop'), '~/Desktop');
-  assert.strictEqual(R('{"p":"C:\\\\Users\\\\prince\\\\x.json"}'), '{"p":"~\\\\x.json"}');
+  assert.strictEqual(R('C:\\Users\\alex\\AppData\\Roaming\\Jarvis\\logs'), '~\\AppData\\Roaming\\Jarvis\\logs');
+  assert.strictEqual(R('c:/users/Alex/Desktop'), '~/Desktop');
+  assert.strictEqual(R('{"p":"C:\\\\Users\\\\alex\\\\x.json"}'), '{"p":"~\\\\x.json"}');
   assert.strictEqual(R('C:\\Users\\prince2\\x'), 'C:\\Users\\<user>\\x');
   assert.strictEqual(R('D:\\Users\\someone\\file.txt'), 'D:\\Users\\<user>\\file.txt');
   assert.strictEqual(R('C:\\Users\\Public\\x'), 'C:\\Users\\Public\\x');
@@ -92,7 +92,7 @@ test('redactValue drops strings under sensitive names, keeps booleans and number
     mode: 'cloud',
     keys: { gemini: { set: true, hint: '…wxyz', source: 'file' }, openrouter: { set: false, hint: '' } },
     cloud: { email: 'a@b.co', phone: '+8801712345678', signedIn: true, accessToken: 'abc', sessions: 2 },
-    nested: { list: ['C:\\Users\\prince\\a', 'ok'] },
+    nested: { list: ['C:\\Users\\alex\\a', 'ok'] },
     password: 'x', apiKey: 'plain', userPin: '1234', count: 3,
   }, { home: HOME });
   assert.deepStrictEqual(out.keys, { gemini: { set: true, hint: '<redacted>', source: '<redacted>' }, openrouter: { set: false, hint: '' } });
@@ -127,14 +127,14 @@ test('tailFile returns the last lines and reads only the end of big files', () =
 test('buildBundle + renderBundle: full bundle has no secret, email, phone or home path', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diag-'));
   const settingsFile = path.join(dir, 'app-config.json');
-  fs.writeFileSync(settingsFile, JSON.stringify({ name: 'Prince', email: 'laralink007@gmail.com', theme: 'dark', openrouterKey: SAMPLES.openrouter }));
+  fs.writeFileSync(settingsFile, JSON.stringify({ name: 'Alex', email: 'someone@example.com', theme: 'dark', openrouterKey: SAMPLES.openrouter }));
   const encFile = path.join(dir, 'voice_beta.json');
   fs.writeFileSync(encFile, JSON.stringify({ enc: 'jarvis-dpapi-v1', data: 'djEwSECRETCIPHERTEXT' }));
   const logFile = path.join(dir, 'axe-main.log');
   fs.writeFileSync(logFile, [
-    `[Main] key ${SAMPLES.google} loaded from C:\\Users\\prince\\AppData\\Roaming\\Jarvis`,
+    `[Main] key ${SAMPLES.google} loaded from C:\\Users\\alex\\AppData\\Roaming\\Jarvis`,
     `[Net] Authorization: Bearer ${SAMPLES.jwt}`,
-    '[Cloud] signed in as laralink007@gmail.com phone +8801712345678',
+    '[Cloud] signed in as someone@example.com phone +8801712345678',
     `[Engine] token ${SAMPLES.engineToken}`,
     `[Odd] gateway says my-custom-gateway-secret!!`,
   ].join('\n'));
@@ -144,7 +144,7 @@ test('buildBundle + renderBundle: full bundle has no secret, email, phone or hom
     settingsLive: { voice: () => ({ mode: 'custom', keys: { anthropic: { set: true, hint: '…ABCD' } } }) },
     logFiles: { app: logFile },
     engineHealth: async () => ({ state: 'ready', health: { ok: true, sessions: 0 } }),
-    probes: { ok: () => ({ running: true, dir: 'C:\\Users\\prince\\x' }), broken: () => { throw new Error('boom'); }, slow: () => new Promise(() => {}) },
+    probes: { ok: () => ({ running: true, dir: 'C:\\Users\\alex\\x' }), broken: () => { throw new Error('boom'); }, slow: () => new Promise(() => {}) },
     knownSecrets: ['my-custom-gateway-secret!!'],
     home: HOME,
     now: () => new Date('2026-12-04T10:00:00Z'),
@@ -160,7 +160,7 @@ test('buildBundle + renderBundle: full bundle has no secret, email, phone or hom
   assert.strictEqual(bundle.logs.app.lines.length, 5);
   for (const format of ['json', 'txt']) {
     const text = d.renderBundle(bundle, { format, home: HOME, knownSecrets: ['my-custom-gateway-secret!!'] });
-    for (const bad of [...Object.values(SAMPLES), 'laralink007', '8801712345678', 'Users\\prince', 'Users\\\\prince', 'SECRETCIPHERTEXT', 'my-custom-gateway-secret', '…ABCD']) {
+    for (const bad of [...Object.values(SAMPLES), 'someone007', '8801712345678', 'Users\\alex', 'Users\\\\alex', 'SECRETCIPHERTEXT', 'my-custom-gateway-secret', '…ABCD']) {
       assert.ok(!text.includes(bad), `${format}: leaked ${bad}`);
     }
     if (format === 'json') assert.strictEqual(JSON.parse(text).kind, 'jarvis-diagnostics');
