@@ -4943,7 +4943,7 @@ html[data-motion='reduced'] *::after {
   align-items: center;
   gap: 6px 10px;
   padding: 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(var(--nx-line-rgb), 0.1);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.025);
   overflow-wrap: anywhere;
@@ -4997,7 +4997,7 @@ html[data-motion='reduced'] *::after {
   gap: 8px 24px;
   margin: 0 0 6px;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(var(--nx-line-rgb), 0.1);
   border-radius: 10px;
 }
 

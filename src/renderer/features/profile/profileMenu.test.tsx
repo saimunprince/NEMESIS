@@ -122,18 +122,31 @@ describe('the profile button', () => {
 });
 
 describe('the profile panel', () => {
-  it('header: the saved name and the access state the app holds', async () => {
+  it('header: the saved name and whether the Jarvis account is signed in', async () => {
     const { invoke } = setup();
     await openPanel();
     const panel = screen.getByRole('dialog', { name: 'Profile' });
     expect(panel.querySelector('.nx-prof-name')?.textContent).toBe('rahim Ahmed');
-    expect(invoke).toHaveBeenCalledWith('auth-get-stored');
-    expect(panel.querySelector('.nx-prof-state')?.textContent).toBe(k('prof.approved'));
+    expect(invoke).toHaveBeenCalledWith('cloud-account:status');
+    expect(panel.querySelector('.nx-prof-state')?.textContent).toBe(`${k('account.signedIn')} · me@x.io`);
     expect(panel.querySelector('.nx-prof-state')?.getAttribute('data-state')).toBe('approved');
   });
 
+  it('header: says Not signed in after a sign-out, and Local account when accounts are not set up', async () => {
+    setup({ 'cloud-account:status': { configured: true, signedIn: false, email: '' } });
+    await openPanel();
+    let panel = screen.getByRole('dialog', { name: 'Profile' });
+    expect(panel.querySelector('.nx-prof-state')?.textContent).toBe(k('account.notSignedIn'));
+    expect(panel.querySelector('.nx-prof-state')?.getAttribute('data-state')).toBe('not-approved');
+    cleanup();
+    setup({ 'cloud-account:status': { configured: false, signedIn: false, email: '' } });
+    await openPanel();
+    panel = screen.getByRole('dialog', { name: 'Profile' });
+    expect(panel.querySelector('.nx-prof-state')?.textContent).toBe(k('prof.localOnly'));
+  });
+
   it('header: Unavailable when the app does not say, never a made-up state', async () => {
-    setup({ 'load-user-profile': { ok: false, code: 'not_allowed' }, 'auth-get-stored': { ok: false, code: 'x' } });
+    setup({ 'load-user-profile': { ok: false, code: 'not_allowed' }, 'cloud-account:status': { ok: false, code: 'x' } });
     await openPanel();
     const panel = screen.getByRole('dialog', { name: 'Profile' });
     expect(panel.querySelector('.nx-prof-name')?.textContent).toBe('Unavailable');
@@ -284,6 +297,29 @@ describe('the profile panel', () => {
     const slot = document.querySelector('.nx-prof-billing') as HTMLElement;
     expect(slot.textContent).toBe('slot content');
     expect(slot.previousElementSibling?.className).toBe('nx-prof-head');
+  });
+
+  it('closes when a slot button opens a dialog (Manage Billing), not for other slot buttons', async () => {
+    const onOpen = vi.fn();
+    setup(
+      {},
+      {
+        billing: (
+          <>
+            <button type="button">plain</button>
+            <button type="button" aria-haspopup="dialog" onClick={onOpen}>
+              Manage Billing
+            </button>
+          </>
+        ),
+      },
+    );
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'plain' }));
+    expect(document.querySelector('.nx-prof-pop')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Billing' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.nx-prof-pop')).toBeNull();
   });
 
   it('closes on Escape and on a click outside', async () => {

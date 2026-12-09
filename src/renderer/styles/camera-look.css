@@ -1,0 +1,121 @@
+/* "Look at this": the one-photo camera preview (features/camera/CameraLookPreview.tsx) and the
+   camera button by the chat box (features/camera/CameraAskButton.tsx). Colours only from the theme. */
+
+.nx-look {
+  position: fixed;
+  right: 18px;
+  bottom: 84px;
+  z-index: 60;
+  width: 248px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.35);
+  background: rgba(var(--nx-panel-rgb), 0.96);
+  color: var(--nx-text);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  font: 500 12px/1.35 var(--nx-font);
+  overflow: hidden;
+  animation: nx-look-in 160ms ease-out both;
+}
+
+.nx-look-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.nx-look-head > span:not(.nx-look-dot) {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-look-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--nx-faint);
+}
+
+.nx-look-dot[data-on='true'] {
+  background: var(--nx-bad);
+  box-shadow: 0 0 8px var(--nx-bad);
+}
+
+.nx-look-close {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--nx-line);
+  background: transparent;
+  color: var(--nx-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.nx-look-close:hover,
+.nx-look-close:focus-visible {
+  color: var(--nx-text);
+  border-color: var(--nx-line-strong);
+}
+
+.nx-look-media {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--nx-bg);
+  transform: scaleX(-1); /* a mirror, as people expect to see themselves */
+}
+
+.nx-look[data-phase='taken'] .nx-look-media {
+  transform: none; /* the photo as the assistant sees it */
+}
+
+.nx-look-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--nx-text);
+  pointer-events: none;
+  animation: nx-look-flash 420ms ease-out both;
+}
+
+.nx-look-note {
+  margin: 8px 0 0;
+  color: var(--nx-dim);
+  font-size: 11.5px;
+}
+
+.nx-look[data-phase='failed'] .nx-look-note {
+  color: var(--nx-warn);
+}
+
+@keyframes nx-look-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes nx-look-flash {
+  from { opacity: 0.85; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-look,
+  .nx-look-flash {
+    animation: none;
+  }
+
+  .nx-look-flash {
+    display: none;
+  }
+}
+
+/* The camera button by the chat box. */
+.nx-look-btn svg {
+  display: block;
+}

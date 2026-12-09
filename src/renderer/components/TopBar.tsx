@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { language, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
 import { VersionButton } from '../features/whatsnew/WhatsNew';
+import { rx } from '../features/routines/strings';
 
 const clockFmt = new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -19,13 +20,14 @@ function Clock() {
   );
 }
 
-export type PageId = 'visual' | 'world' | 'notes' | 'todos' | 'memory' | 'skills' | 'character' | 'status';
+export type PageId = 'visual' | 'world' | 'notes' | 'todos' | 'routines' | 'memory' | 'skills' | 'character' | 'status';
 
 const PAGES: readonly { id: PageId; icon: IconName; label: () => string }[] = [
   { id: 'visual', icon: 'visual', label: () => t('nav.visual') },
   { id: 'world', icon: 'globe', label: () => t('nav.world') },
   { id: 'notes', icon: 'note', label: () => t('nav.notes') },
   { id: 'todos', icon: 'todo', label: () => t('nav.todos') },
+  { id: 'routines', icon: 'clock', label: () => rx('nav.routines') },
   { id: 'memory', icon: 'memory', label: () => t('nav.memory') },
   { id: 'skills', icon: 'skill', label: () => t('nav.skills') },
   { id: 'character', icon: 'person', label: () => t('nav.character') },

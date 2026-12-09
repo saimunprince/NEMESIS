@@ -188,6 +188,7 @@ const { createMediaBrowser } = require('./services/media-browser');
 const { registerDesktopHandlers } = require('./services/desktop-manager');
 const { LaunchAtLogin, isQuietLaunch, waitForQuietMoment, RENDERER_QUIET_ARG } = require('./services/launch-at-login');
 const { restoreWindowState, trackWindowState, besideWindow } = require('./services/window-state');
+const { createContextReminders } = require('./services/context-reminders');
 const { ComputerManager } = require('./services/computer-manager');
 const { ComputerOverlay } = require('./services/computer-overlay');
 const { AwarenessManager } = require('./services/awareness-manager');
@@ -1233,7 +1234,7 @@ function buildServices() {
   // then gets the user's saved OpenRouter key from the key store here (never via the renderer).
   // Every user may use their own keys in this build (same rule as voiceBeta `isAllowed`).
   services.computer.setByokProvider({ allowed: () => true, getKey: () => keys.openrouter() || null });
-  services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } } });
+  services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } }, isLocked });
   services.computer.setOverlay(services.overlay);
   ipcIndex.setComputerManager(services.computer);
 
@@ -1312,16 +1313,47 @@ function buildServices() {
 
   // Reminders the voice brain set: shown here when they come due and no voice conversation is live.
   startReminderWatch(userDataDir);
+  // Reminders tied to a situation (an app opened, back at the PC, a call ended).
+  try {
+    services.contextReminders = createContextReminders({
+      file: path.join(userDataDir, 'context-reminders.json'),
+      getAwareness: () => services.awareness,
+      powerMonitor,
+      notify: notifyReminder,
+      isLocked,
+      log: console,
+    });
+    services.contextReminders.registerIpc(ipcMain);
+    services.contextReminders.start();
+  } catch (err) {
+    console.warn('[ContextReminders] could not start:', err?.message || err);
+  }
 
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } }
+      if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } }
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
 
   buildNotifyServices(userDataDir);
+
+  // Routines (A1/A2): scheduled jobs on the brief's brain and page watches.
+  try {
+    services.routines = require('./main/ipc/routines-handlers').registerRoutines({
+      userDataDir,
+      getVoiceBeta: () => services.voiceBeta,
+      notify: (alert) => (services.notifyCenter ? services.notifyCenter.notify(alert) : { ok: false, error: 'no_notify' }),
+      sendToPhone: (text, opts) => services.phonePush.send(text, opts),
+      phoneReady: () => Boolean(services.account && services.account.status().signedIn),
+      isLocked,
+      getWindow: () => mainWindow,
+      dialog: require('electron').dialog,
+      log: console,
+    });
+  } catch (err) { console.warn('[Routines] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -1432,6 +1464,8 @@ async function shutdownServices() {
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],
     ['gesture', () => services.gesture?.shutdown()],
+    ['routines', () => services.routines?.stop()],
+    ['contextReminders', () => services.contextReminders?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],
     ['memory', () => services.memory?.shutdown()],

@@ -6,6 +6,7 @@ import '@fontsource/orbitron/latin-700.css';
 import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
+import './styles/polish-consistency.css';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
 import { initTheme } from './services/theme';

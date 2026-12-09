@@ -84,11 +84,7 @@
   }
 }
 
-/* Quiet-hours time list: the first and last item sat under the column's fade, so a picked "00"
-   looked half-dimmed. Room above and below lets every item scroll clear of the fade. */
-.nx-settings .nx-time-col {
-  padding-block: 26px;
-}
+/* (Quiet-hours time list padding now lives in polish-design-pages1.css: :root .nx-pick .nx-time-col.) */
 
 /* The time pop-up was 2% see-through (the lines under it ghosted through) and stayed dark blue
    in every theme. Solid, in the theme's own panel colour. */
@@ -105,4 +101,117 @@ html:lang(bn) .nx-key-state {
 
 html:lang(bn) .nx-settings-tab-note {
   font-size: 11px;
+}
+
+/* ── Round 5 (r5-settings) ─────────────────────────────────────────────── */
+
+/* The column was 760px and pinned to the left of the pane: at 1872 wide about 800px of empty
+   pane sat to its right and the page looked unfinished. A little wider, and centred in the pane
+   (at 1100-1280 wide the pane is narrower than the column, so nothing changes there).
+   980px = the role table's wide centred column (Status). */
+.nx-settings .nx-settings-content > .nx-set-section {
+  max-width: 980px;
+  margin-inline: auto;
+}
+
+/* Forms (Profile, Account): a label sat as far from its own field as from the field above it,
+   so it read as belonging to neither. More air between fields than inside one. */
+.nx-set-form > .nx-set-field + .nx-set-field,
+.nx-set-form > .nx-set-label:not(:first-child) {
+  margin-top: 8px;
+}
+
+/* Startup notes: the same small accent dot and indent as the Jarvis Remote list, instead of the
+   browser's grey disc hanging 4px inside the card edge. */
+.nx-set-group .nx-set-notes {
+  padding-left: 0;
+  list-style: none;
+}
+
+.nx-set-group .nx-set-notes li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.nx-set-group .nx-set-notes li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.6em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--nx-accent);
+  opacity: 0.8;
+}
+
+/* Feedback stars: each star is centred in a 36px target, so the row started 9px right of the
+   card's left edge. The first star's outline now lines up with the labels above it. */
+.nx-set-group .nx-stars-row {
+  margin-left: -9px;
+}
+
+/* Gesture control: the hand guide sat bare on the page under two cards, its title and its
+   footnote at the card edge instead of the card's text edge. It gets the same card. */
+.nx-set-section > .nx-gg {
+  padding: 14px 16px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.2);
+  border-radius: 12px;
+  background: rgba(var(--nx-panel-rgb), 0.72);
+}
+
+/* At the smallest window Jarvis Remote was 2px taller than the pane, so a scrollbar appeared for
+   nothing. Less empty room under the last card there (40px was more than any other page uses). */
+@media (max-height: 720px) {
+  .nx-settings .nx-settings-content {
+    padding-bottom: 24px;
+  }
+}
+
+/* At 1280x820 the 14 sections with their notes were ~80px taller than the list, so the list
+   scrolled and "Jarvis Remote" sat half cut at its bottom edge. Tighter rows whenever the notes
+   show (wider than 1100) and the window is not tall: the whole list fits from about 780px up. */
+@media (max-height: 900px) and (min-width: 1101px) {
+  .nx-settings .nx-settings-nav {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .nx-settings .nx-settings-nav ul {
+    gap: 2px;
+  }
+
+  .nx-settings .nx-settings-tab {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .nx-settings .nx-settings-tab-note {
+    line-height: 1.35;
+  }
+}
+
+/* Push-to-talk: a legend takes no part in its fieldset's flex gap, so the caption sat 0px above
+   the four cards (every other caption has 6px to its control). */
+.nx-set-group .nx-ptt > legend {
+  margin-bottom: 6px;
+}
+
+/* The section list starts on the page's 22px body inset like the "Settings" title above it and
+   every other page (the selected pill was at 14px). 8px on the right keeps the longest note
+   ("Version, diagnostics, feedback") whole in the 250px column. */
+.nx-settings .nx-settings-nav {
+  padding-left: 22px;
+  padding-right: 8px;
+}
+
+.nx-settings .nx-settings-tab-note {
+  letter-spacing: 0.04em;
+}
+
+/* Account in the Settings pane: the 380px form left its three buttons no room in Bangla, and
+   "Google দিয়ে চালিয়ে যান" dropped to a line of its own under a wide empty card. The pane has the
+   room; the narrow Profile panel keeps 380 (and wraps there, as it must at 350px). */
+.nx-settings .nx-set-form {
+  max-width: 460px;
 }

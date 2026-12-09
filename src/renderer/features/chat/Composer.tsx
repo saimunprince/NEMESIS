@@ -5,7 +5,9 @@ import type { ChatState } from '../../state/chatMachine';
 import type { IpcClient } from '../../services/ipc';
 import { useLane } from '../../services/lane';
 import { lx } from '../lane/strings';
-import { MAX_ATTACHMENTS, pastedPictures, pickAttachments, withAttachments, type Attachment } from '../../services/attachments';
+import { MAX_ATTACHMENTS, pastedPictures, pickAttachments, withAttachments, withCameraAsk, type Attachment } from '../../services/attachments';
+import { CameraAskButton } from '../camera/CameraAskButton';
+import { lk } from '../camera/strings';
 
 interface Props {
   state: ChatState;
@@ -40,6 +42,16 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
     if (attaching) return;
     if (!text.trim() && !files.length) return;
     onSend(withAttachments(text, files));
+    setText('');
+    setFiles([]);
+    setAttachError('');
+    box.current?.focus();
+  };
+
+  // The camera button: the same message, plus "take one photo and look" for the assistant.
+  const askWithCamera = () => {
+    if (attaching) return;
+    onSend(withCameraAsk(withAttachments(text.trim() || lk('look.defaultAsk'), files)));
     setText('');
     setFiles([]);
     setAttachError('');
@@ -124,6 +136,8 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
           {t('composer.hint')}
         </span>
       </div>
+      {/* Only the new voice has the camera tool; the classic work desk does not. */}
+      {lane !== 'classic' && <CameraAskButton onAsk={askWithCamera} disabled={attaching} />}
       {busy && (
         <button type="button" className="nx-icon-btn nx-stop-btn" onClick={onStop} aria-label={t('composer.stop')} title={t('composer.stopHint')}>
           <Icon name="stop" size={16} />

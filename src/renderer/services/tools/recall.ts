@@ -1,5 +1,29 @@
 import { brief, fail, messageOf, ok, type ToolSpec } from './types';
 
+const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * The saved memories (kind "memory", not past conversation lines) whose text is really in what the
+ * brain read. The memory service may leave items out of its text when it runs out of room
+ * (context.js formatRecall), so an item counts only when its line is there word for word.
+ */
+export function memoriesIn(items: unknown, text: string): { id: number; text: string }[] {
+  if (!Array.isArray(items) || !text) return [];
+  const read = oneLine(text);
+  const seen = new Set<number>();
+  const out: { id: number; text: string }[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const it = item as { kind?: unknown; id?: unknown; text?: unknown };
+    const id = Number(it.id);
+    const line = oneLine(it.text);
+    if (it.kind !== 'memory' || !Number.isInteger(id) || id <= 0 || !line || seen.has(id) || !read.includes(line)) continue;
+    seen.add(id);
+    out.push({ id, text: line.length > 400 ? `${line.slice(0, 399)}…` : line });
+  }
+  return out;
+}
+
 /** `recall` → memory:recall (memory service `recallHybrid`: word search, plus meaning search when available). */
 export const recall: ToolSpec = {
   name: 'recall',
@@ -20,6 +44,7 @@ export const recall: ToolSpec = {
     const items = Array.isArray(result.items) ? result.items.length : 0;
     const text = typeof result.text === 'string' ? result.text.trim() : '';
     if (!items || !text) return ok(`Nothing in memory matches "${query}".`, `Nothing found for "${brief(query, 40)}"`);
-    return ok(text, `Found ${items} ${items === 1 ? 'match' : 'matches'} for "${brief(query, 40)}"`);
+    const memories = memoriesIn(result.items, text);
+    return { ...ok(text, `Found ${items} ${items === 1 ? 'match' : 'matches'} for "${brief(query, 40)}"`), ...(memories.length ? { memories } : null) };
   },
 };

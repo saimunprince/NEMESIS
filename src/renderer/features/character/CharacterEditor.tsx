@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { Group, Segmented } from '../settings/ui';
 import { BUILT_INS, COMPANION_ID, MAX_AWARENESS, MAX_NAME, MAX_PROMPT, customProblem, type CustomInput, type Gender, type Store } from '../../services/persona';
@@ -20,9 +20,24 @@ export function CharacterEditor({ initial, storage, busy, onSave, onCancel }: { 
   // The Companion is this interface's own and has no awareness text: the nine shared ones are the templates.
   const templates = BUILT_INS.filter((b) => b.gender === draft.gender && b.id !== COMPANION_ID);
 
+  // A problem with one field is said under that field, which is marked; the rest by the buttons.
+  const shown = tried ? problem : '';
+  const at: 'name' | 'prompt' | '' = shown === 'name' || shown === 'duplicate' ? 'name' : shown === 'prompt' ? 'prompt' : '';
+  const nameRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const invalid = (field: 'name' | 'prompt') => (at === field ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}-err` } : {});
+  const fieldError = (field: 'name' | 'prompt') =>
+    at === field && shown ? (
+      <p id={`${ids}-${field}-err`} className="nx-set-hint" data-kind="error" role="alert">
+        {problemText(shown)}
+      </p>
+    ) : null;
+
   const submit = (use: boolean) => {
     setTried(true);
     if (!problem) onSave(draft, use);
+    else if (problem === 'name' || problem === 'duplicate') nameRef.current?.focus();
+    else if (problem === 'prompt') promptRef.current?.focus();
   };
 
   return (
@@ -38,7 +53,8 @@ export function CharacterEditor({ initial, storage, busy, onSave, onCancel }: { 
             <label className="nx-set-label" htmlFor={`${ids}-name`}>
               {t('character.name')}
             </label>
-            <input id={`${ids}-name`} className="nx-input nx-chr-short" data-autofocus value={draft.name} maxLength={MAX_NAME} onChange={(e) => set({ name: e.target.value })} placeholder={tc('char.placeholderName')} />
+            <input id={`${ids}-name`} ref={nameRef} {...invalid('name')} className="nx-input nx-chr-short" data-autofocus value={draft.name} maxLength={MAX_NAME} onChange={(e) => set({ name: e.target.value })} placeholder={tc('char.placeholderName')} />
+            {fieldError('name')}
           </div>
 
           <Segmented<Gender>
@@ -55,10 +71,11 @@ export function CharacterEditor({ initial, storage, busy, onSave, onCancel }: { 
             <label className="nx-set-label" htmlFor={`${ids}-prompt`}>
               {tc('char.prompt')}
             </label>
-            <textarea id={`${ids}-prompt`} className="nx-input nx-textarea" rows={9} value={draft.prompt} maxLength={MAX_PROMPT} onChange={(e) => set({ prompt: e.target.value })} placeholder={tc('char.promptPlaceholder')} />
+            <textarea id={`${ids}-prompt`} ref={promptRef} {...invalid('prompt')} className="nx-input nx-textarea" rows={9} value={draft.prompt} maxLength={MAX_PROMPT} onChange={(e) => set({ prompt: e.target.value })} placeholder={tc('char.promptPlaceholder')} />
             <p className="nx-set-hint nx-chr-count">
               {draft.prompt.length}/{MAX_PROMPT}
             </p>
+            {fieldError('prompt')}
             <p className="nx-set-hint">{tc('char.promptNote')}</p>
           </div>
 
@@ -97,9 +114,9 @@ export function CharacterEditor({ initial, storage, busy, onSave, onCancel }: { 
         </div>
       </div>
 
-      {tried && problem && (
+      {shown && !at && (
         <p className="nx-set-hint" data-kind="error" role="alert">
-          {problemText(problem)}
+          {problemText(shown)}
         </p>
       )}
       <div className="nx-set-actions">

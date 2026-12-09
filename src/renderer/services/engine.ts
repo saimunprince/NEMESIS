@@ -41,6 +41,8 @@ export function createEngineClient(endpoint: EngineEndpoint, fetchImpl: FetchLik
       post(endpoint, '/beta/tool-result', { id, ok, text, ...(image ? { image } : null) }, fetchImpl),
     /** Awareness: a line for Jarvis to say first, in its own words (/beta/cue). `delivered` is false while the brain is busy. */
     cue: (text: string) => post(endpoint, '/beta/cue', { text }, fetchImpl),
+    /** Live interpreter on / off (/beta/interpreter): `{ ok, on, code? }`; code no_session | ptt | no_translator. */
+    interpreter: (on: boolean) => post(endpoint, '/beta/interpreter', { on }, fetchImpl),
   };
 }
 

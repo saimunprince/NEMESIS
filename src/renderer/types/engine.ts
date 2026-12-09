@@ -65,7 +65,22 @@ export type EngineMessage =
   | { type: 'jarvis-idle' }
   | { type: 'jarvis-unheard'; code?: string }
   | { type: 'jarvis-latency'; ms: number }
-  | { type: 'jarvis-voice'; voice?: string; why?: string };
+  | { type: 'jarvis-voice'; voice?: string; why?: string }
+  | InterpreterMessage;
+
+/**
+ * Live interpreter (jarvis_voice/interpreter.py): switched on / off (why: user | voice | stopped |
+ * ended), one translated line (`heard` → `text`, spoken in `to`), or a line that was not translated.
+ */
+export interface InterpreterMessage {
+  type: 'jarvis-interpreter';
+  state: 'on' | 'off' | 'line' | 'failed';
+  why?: string;
+  heard?: string;
+  text?: string;
+  to?: 'bn' | 'en';
+  code?: string;
+}
 
 const KNOWN = new Set([
   'jarvis-activity',
@@ -77,6 +92,7 @@ const KNOWN = new Set([
   'jarvis-unheard',
   'jarvis-latency',
   'jarvis-voice',
+  'jarvis-interpreter',
 ]);
 
 /** Narrow an unknown server message to one this interface understands (anything else → null). */

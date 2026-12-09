@@ -27,14 +27,19 @@ import {
 } from './logic';
 import { useMemory } from './useMemory';
 import { MemoryMap } from './MemoryMap';
+import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import '../../styles/polish-design-pages2.css';
+import { onMemoryFocus, takeMemoryFocus } from '../assist/memoryFocus';
 
 export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const mem = useMemory(ipc);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(takeMemoryFocus);
   const [view, setView] = useState<'list' | 'map'>('list');
   const [shelf, setShelf] = useState<'facts' | 'files' | 'photos'>('facts');
+  // "Open in Memory" from a reply's memories chip (features/assist/MemoriesChip).
+  useEffect(() => onMemoryFocus((id) => { setShelf('facts'); setSelected(id); }), []);
   const status = mem.state.kind === 'ready' ? mem.state.status : null;
+  useAlignedBlanks('nx-memory');
 
   return (
     <PageShell

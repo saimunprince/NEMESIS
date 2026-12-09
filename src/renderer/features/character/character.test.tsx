@@ -300,6 +300,11 @@ describe('Character page', () => {
     await user.type(screen.getByLabelText(t('character.name')), 'A');
     await user.click(screen.getByRole('button', { name: tc('char.saveChanges') }));
     expect(await screen.findByText(tc('char.errName'))).toBeTruthy();
+    // said under the Name field, which is marked and described by it
+    const nameField = screen.getByLabelText(t('character.name'));
+    expect(nameField.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(nameField.getAttribute('aria-describedby')!)?.textContent).toBe(tc('char.errName'));
+    expect(screen.getByRole('alert').textContent).toBe(tc('char.errName'));
     expect(invoke).not.toHaveBeenCalledWith('voice-beta:save-config', expect.anything());
   });
 
@@ -315,6 +320,10 @@ describe('Character page', () => {
     // No name yet: nothing is saved.
     await user.click(screen.getByRole('button', { name: tc('char.saveUse') }));
     expect(await screen.findByText(tc('char.errName'))).toBeTruthy();
+    const ownName = screen.getByLabelText(t('character.name'));
+    expect(ownName.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(ownName.getAttribute('aria-describedby')!)?.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).toBe(ownName);
     expect(listCustom(storage)).toEqual([]);
 
     await user.type(screen.getByLabelText(t('character.name')), 'Captain');

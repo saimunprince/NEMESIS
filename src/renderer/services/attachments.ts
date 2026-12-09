@@ -26,8 +26,23 @@ export function withAttachments(text: string, files: readonly Attachment[]): str
   return `${clean}${clean ? '\n\n' : ''}${HEAD}\n${files.map((f) => `- ${f.path}`).join('\n')}]`;
 }
 
+/**
+ * The camera button by the chat box: the message asks the brain to take ONE webcam photo with its
+ * look_at_camera tool (services/tools/camera.ts) before it answers. The note is for the brain only;
+ * the chat shows the user's own words.
+ */
+const CAMERA_NOTE = '[Camera button: they pressed it to show you something. Call look_at_camera once now to see it, then answer.]';
+const CAMERA_BLOCK = /\n*\[Camera button: they pressed it to show you something\.[^\n\]]*\]\s*$/;
+
+export function withCameraAsk(text: string): string {
+  const clean = text.trim();
+  return `${clean}${clean ? '\n\n' : ''}${CAMERA_NOTE}`;
+}
+
 /** A sent message split back into its words and the names of its files (for showing it). */
 export function splitAttachments(text: string): { text: string; names: string[] } {
+  const cam = CAMERA_BLOCK.exec(text);
+  if (cam) text = text.slice(0, cam.index).trimEnd();
   const m = BLOCK.exec(text);
   if (!m) return { text, names: [] };
   const names = m[1]

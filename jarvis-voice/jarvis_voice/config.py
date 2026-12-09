@@ -1281,6 +1281,7 @@ def pc_facts(settings: Settings) -> str:
 SCREEN_TOOL_NAMES = (
     "screenshot", "zoom", "left_click", "double_click", "right_click", "triple_click",
     "mouse_move", "left_click_drag", "scroll", "type", "key", "wait",
+    "find_elements", "click_element", "point_at",
 )
 _SCREEN_HANDS = (
     "- **Your screen hands** — {names} — let you see this screen and work the mouse and keyboard like a person sitting at this desk. "
@@ -1338,7 +1339,11 @@ _SCREEN_RULES = (
     "they named and the text must be what they asked for. Only then send it, as its own step — never in the same batch that picks the chat. "
     "If the app is still loading, wait for it; if more than one contact could match, ask them which one.\n"
     "- Passwords, card numbers and one-time codes are theirs to type: when a screen asks for one, tell them and wait.\n"
-    "- When a screen tool says they took the mouse, the controls are theirs again: stop there, tell them where you are, and carry on when they ask."
+    "- When a screen tool says they took the mouse, the controls are theirs again: stop there, tell them where you are, and carry on when they ask.\n"
+    "- A control with a clear name (a button, a menu item, a tab, a box) is surer to hit with `click_element` by its name than by position; "
+    "`find_elements` lists the names Windows knows for the window in front. When no name fits, click by position as usual.\n"
+    "- When they ask you to show them how or where to do something themselves, use `point_at`: it draws a ring and a label where to click, "
+    "step by step, and clicks nothing. Then tell them what to do; do the clicking only if they ask you to."
 )
 # App ka apna screenshot (Electron se) haathon ke saath nahi diya jata: screen
 # dekhne ka ek hi raasta ho, wohi jis ke pixel par click lagta hai.

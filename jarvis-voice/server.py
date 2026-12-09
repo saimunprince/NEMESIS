@@ -478,6 +478,18 @@ async def interrupt():
     return {"ok": True, "stopped": await pipeline.interrupt_work()}
 
 
+@app.post("/beta/interpreter")
+async def interpreter_mode(request: Request):
+    """Live interpreter (Bangla <-> English) on / off for the running conversation (interpreter.py)."""
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON parha nahi gaya")
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return refuse(400, "bad_request", "on: true | false")
+    return await pipeline.set_interpreter(body["on"])
+
+
 @app.post("/beta/compact")
 async def compact():
     """Chat box ka "Compact now": purani baat ki summary abhi (Claude Code ka official `/compact`)."""

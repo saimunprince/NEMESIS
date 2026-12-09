@@ -35,6 +35,8 @@ export interface ToolResult {
   image?: { data: string; mimeType: string };
   /** A short line for the chat (never the full text, never secrets). */
   summary?: string;
+  /** Saved memories this result handed to the brain (`recall`): the chat's "Used N memories" chip. */
+  memories?: { id: number; text: string }[];
 }
 
 export interface ToolContext {

@@ -524,6 +524,11 @@ class AwarenessManager {
     return this._focus || null;
   }
 
+  /** The call app using the microphone right now (e.g. "Teams"), or null. Cheap; null while Awareness is off. */
+  micInCall() {
+    return this.running ? this._micInCallBy || null : null;
+  }
+
   snapshot() {
     const now = Date.now();
     let idle = 0;

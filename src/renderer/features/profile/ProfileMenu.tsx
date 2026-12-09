@@ -12,7 +12,7 @@ import { SafetySection } from '../settings/SafetySection';
 import { SpeechControls } from '../settings/SpeechControls';
 import { Group, LoadError, Loading } from '../settings/ui';
 import { useVoiceConfig } from '../settings/useVoiceConfig';
-import { PROFILE_EVENT, approvedState, initialOf, photoUrl, profileFailed, savedName, type Approval } from './logic';
+import { PROFILE_EVENT, accountLine, initialOf, photoUrl, profileFailed, savedName, type AccountLine } from './logic';
 import '../../styles/profile.css';
 
 /** What one read gave: still asking, no usable answer, or the value. */
@@ -54,15 +54,18 @@ export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, setti
   const [open, setOpen] = useState(false);
   const [name, setName] = useState<Read<string>>(ASKING);
   const [photo, setPhoto] = useState('');
-  const [approval, setApproval] = useState<Read<Approval>>(ASKING);
+  const [account, setAccount] = useState<Read<AccountLine>>(ASKING);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
 
   // The saved name and the account picture: read as the bar appears, and again when the profile is saved.
   const loadWho = useCallback(async () => {
-    const [profile, account] = await Promise.all([ipc.invoke('load-user-profile'), ask(ipc, 'auth-get-profile')]);
+    const [profile, picture, status] = await Promise.all([ipc.invoke('load-user-profile'), ask(ipc, 'auth-get-profile'), ipc.invoke('cloud-account:status')]);
     setName(profileFailed(profile) ? NONE : { kind: 'ready', value: savedName(profile) });
-    setPhoto(photoUrl(account));
+    setPhoto(photoUrl(picture));
+    // The header says whether the Jarvis account is signed in, so a sign-out shows at once.
+    const line = accountLine(status);
+    setAccount(line ? { kind: 'ready', value: line } : NONE);
   }, [ipc]);
 
   useEffect(() => {
@@ -74,19 +77,12 @@ export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, setti
 
   useEffect(() => {
     if (!open) return undefined;
-    let live = true;
-    setApproval(ASKING);
     void loadWho();
-    void ask(ipc, 'auth-get-stored').then((r) => {
-      const state = approvedState(r);
-      if (live) setApproval(state ? { kind: 'ready', value: state } : NONE);
-    });
     const onDown = (e: MouseEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => {
-      live = false;
       document.removeEventListener('mousedown', onDown);
     };
   }, [ipc, open, loadWho]);
@@ -98,14 +94,18 @@ export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, setti
 
   const known = name.kind === 'ready' ? name.value : '';
   const nameLine = name.kind === 'asking' ? t('desk.asking') : name.kind === 'none' ? t('cmd.unavailable') : known || t('prof.noName' as MessageKey);
-  const approvalLine =
-    approval.kind === 'asking'
+  const acc = account.kind === 'ready' ? account.value : null;
+  const accountText =
+    account.kind === 'asking'
       ? t('desk.asking')
-      : approval.kind === 'none'
+      : !acc
         ? t('cmd.unavailable')
-        : approval.value === 'approved'
-          ? t('prof.approved' as MessageKey)
-          : t('prof.notApproved' as MessageKey);
+        : acc.kind === 'in'
+          ? acc.email ? `${t('account.signedIn')} · ${acc.email}` : t('account.signedIn')
+          : acc.kind === 'out'
+            ? t('account.notSignedIn')
+            : t('prof.localOnly' as MessageKey);
+  const accountState = acc?.kind === 'in' ? 'approved' : acc?.kind === 'out' ? 'not-approved' : undefined;
 
   return (
     <div
@@ -139,14 +139,25 @@ export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, setti
               <strong className="nx-prof-name" data-empty={known ? undefined : 'true'}>
                 {nameLine}
               </strong>
-              <span className="nx-prof-state nx-micro" data-state={approval.kind === 'ready' ? approval.value : undefined}>
-                {approval.kind === 'ready' && approval.value === 'approved' && <Icon name="check" size={12} />}
-                {approvalLine}
+              <span className="nx-prof-state nx-micro" data-state={accountState} title={accountText}>
+                {acc?.kind === 'in' && <Icon name="check" size={12} />}
+                {accountText}
               </span>
             </div>
           </div>
           {/* BILLING SLOT (see ProfileMenuProps.billing) */}
-          {billing && <div className="nx-prof-billing">{billing}</div>}
+          {billing && (
+            <div
+              className="nx-prof-billing"
+              // A button here that opens a dialog (Manage Billing) closes the panel, so the panel
+              // is not left open over the dialog.
+              onClick={(e) => {
+                if ((e.target as Element).closest?.('button[aria-haspopup="dialog"]')) setOpen(false);
+              }}
+            >
+              {billing}
+            </div>
+          )}
           <Cards
             ipc={ipc}
             conversationLive={conversationLive}

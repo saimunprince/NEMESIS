@@ -27,6 +27,9 @@ import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
 import { stepTarget } from '../state/turnSteps';
+import { attachInterpreter, reportInterpreter, type InterpreterProblem } from './interpreter';
+import { readLane } from './lane';
+import { interpText } from '../features/assist/strings';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
 export interface RtcClient {
@@ -96,6 +99,9 @@ export class VoiceSession {
   private unsubscribe: (() => void) | null = null;
   /** Bumped on every hang-up so late callbacks of an old call are ignored. */
   private generation = 0;
+  /** Live interpreter mode is on in the engine (services/interpreter.ts mirrors it for the page). */
+  private interpreterOn = false;
+  private unsubscribeLock: (() => void) | null = null;
 
   constructor(options: SessionOptions) {
     this.opts = {
@@ -123,9 +129,64 @@ export class VoiceSession {
       dispatch({ type: 'engine', state: payload.state, error: payload.error?.message || payload.error?.code || null });
       if ((payload.state === 'stopped' || payload.state === 'error') && this.online) this.dropCall();
     });
+    // The live interpreter keeps the microphone open: it stops the moment the app locks.
+    this.unsubscribeLock?.();
+    this.unsubscribeLock = ipc.on('facelock:event', (event) => {
+      if (!this.disposed && this.interpreterOn && event?.status?.locked === true) void this.setInterpreter(false);
+    });
+    attachInterpreter(this);
     const status = await ipc.invoke('voice-beta:status');
     if (status.ok) dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
     await this.readListenMode();
+  }
+
+  /**
+   * Live interpreter (Bangla <-> English) on or off. On needs: the app unlocked, the Jarvis Voice
+   * lane, an open microphone (opened here if it is off, so the mic flag shows the whole time) and
+   * an engine brain that can translate. The lock is checked again after every wait.
+   */
+  async setInterpreter(on: boolean): Promise<{ ok: boolean; on: boolean; problem?: InterpreterProblem }> {
+    if (!on) {
+      const engine = this.engine;
+      const was = this.interpreterOn;
+      this.markInterpreter(false);
+      if (engine && was) await engine.interpreter(false);
+      return { ok: true, on: false };
+    }
+    if (this.disposed) return { ok: false, on: false, problem: 'offline' };
+    if (readLane() === 'classic') return { ok: false, on: false, problem: 'classic' };
+    if (await this.appLocked()) return { ok: false, on: false, problem: 'locked' };
+    if (!this.voiceOn) await this.startVoice();
+    if (!this.voiceOn || !this.engine) return { ok: false, on: false, problem: this.online ? 'mic' : 'offline' };
+    if (await this.appLocked()) return { ok: false, on: false, problem: 'locked' };
+    const engine = this.engine;
+    const generation = this.generation;
+    const answer = await engine.interpreter(true);
+    if (generation !== this.generation || this.disposed) return { ok: false, on: false, problem: 'offline' };
+    if (!answer || answer.ok !== true || answer.on !== true) {
+      const code = String(answer?.code || '');
+      const problem: InterpreterProblem = code === 'ptt' || code === 'no_translator' ? code : code === 'no_session' ? 'offline' : 'failed';
+      return { ok: false, on: false, problem };
+    }
+    // Locked while the engine was switching: switched straight back off.
+    if (await this.appLocked()) {
+      await engine.interpreter(false);
+      return { ok: false, on: false, problem: 'locked' };
+    }
+    this.markInterpreter(true);
+    return { ok: true, on: true };
+  }
+
+  private markInterpreter(on: boolean): void {
+    if (this.interpreterOn === on) return;
+    this.interpreterOn = on;
+    this.opts.dispatch({ type: 'interpreter', on });
+    reportInterpreter(on);
+  }
+
+  private async appLocked(): Promise<boolean> {
+    const status = await this.opts.ipc.invoke('facelock:status');
+    return Boolean(status && typeof status === 'object' && (status as { locked?: unknown }).locked === true);
   }
 
   /** Push-to-talk or open mic: read when the page starts and again for every new conversation. */
@@ -201,6 +262,12 @@ export class VoiceSession {
   /** Voice off: the microphone leaves the call; typed chat goes on. */
   stopVoice(): void {
     if (!this.voiceOn && !this.mic) return;
+    // No microphone, no interpreter: switched off with it.
+    if (this.interpreterOn) {
+      const engine = this.engine;
+      this.markInterpreter(false);
+      void engine?.interpreter(false);
+    }
     this.voiceOn = false;
     try {
       this.client?.enableMic(false);
@@ -243,6 +310,9 @@ export class VoiceSession {
     this.disposed = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeLock?.();
+    this.unsubscribeLock = null;
+    attachInterpreter(null);
     if (this.online || this.client) {
       this.dropCall();
       void this.opts.ipc.invoke('voice-beta:hangup');
@@ -293,6 +363,7 @@ export class VoiceSession {
 
   private dropCall(): void {
     this.generation += 1;
+    this.markInterpreter(false);
     this.online = false;
     this.voiceOn = false;
     this.replyId = null;
@@ -462,6 +533,7 @@ export class VoiceSession {
       ok: result.ok,
       summary: result.summary || (result.ok ? t('chat.toolDone') : t('chat.toolFailed')),
       at: this.opts.now(),
+      ...(result.ok && result.memories?.length ? { memories: result.memories } : null),
     });
   }
 
@@ -498,6 +570,19 @@ export class VoiceSession {
         break;
       case 'jarvis-tool-call':
         void this.runTool(message.id, message.name, message.args);
+        break;
+      case 'jarvis-interpreter':
+        if (message.state === 'on') this.markInterpreter(true);
+        else if (message.state === 'off') {
+          const was = this.interpreterOn;
+          this.markInterpreter(false);
+          // Switched off from the engine's side (a spoken "stop translating", Stop, the lock): say so.
+          if (was && message.why && message.why !== 'user') dispatch({ type: 'notice', id: this.opts.newId(), text: interpText('interp.ended'), at: now });
+        } else if (message.state === 'line' && typeof message.text === 'string' && message.text.trim()) {
+          dispatch({ type: 'interpreter-line', id: this.opts.newId(), text: message.text, to: message.to === 'bn' ? 'bn' : 'en', at: now });
+        } else if (message.state === 'failed') {
+          dispatch({ type: 'error', id: this.opts.newId(), text: interpText(message.code === 'behind' ? 'interp.behind' : 'interp.failedLine'), detail: typeof message.heard === 'string' ? message.heard.slice(0, 200) : undefined, at: now });
+        }
         break;
       default:
         break;

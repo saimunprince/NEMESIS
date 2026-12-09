@@ -217,3 +217,166 @@
   position: relative;
   z-index: 2;
 }
+
+/* ══ Round 5 (by eye) ═════════════════════════════════════════════════════ */
+
+/* ── Notes ── */
+
+/* The list starts on the page title's left edge (22px), as the editor does (16px before). */
+:root .nx-page .nx-notes .nx-skills-list {
+  padding-left: 22px;
+}
+
+/* The editor fills the page's height: the text box grows into the room under it instead of
+   stopping at 325px with half the window empty below (Save and Close follow it down). */
+:root .nx-notes .nx-skills-editor {
+  display: flex;
+  flex-direction: column;
+}
+
+:root .nx-notes .nx-skills-editor > .nx-skill-form {
+  flex: 1 0 auto;
+}
+
+:root .nx-notes .nx-skill-form > .nx-field:has(> .nx-note-body) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+:root .nx-notes .nx-skill-form .nx-input.nx-note-body {
+  flex: 1 0 300px;
+  min-height: 300px;
+}
+
+/* An empty state's last word no longer sits alone on its own line. */
+:root .nx-notes .nx-blank,
+:root .nx-todos .nx-blank,
+:root .nx-world .nx-set-empty {
+  text-wrap: balance;
+}
+
+/* ── To-dos ── */
+
+/* Edit and Delete on a row are one pair: same 30px box, same border weight (Edit was a bare
+   26px icon beside a 34x28 framed Delete). */
+:root .nx-todo-row-actions .nx-icon-btn-small,
+:root .nx-todo-row-actions > .nx-btn-danger {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+:root .nx-todo-row-actions .nx-icon-btn-small {
+  border: 1px solid var(--nx-line);
+}
+
+/* The edit form's columns stand under the add form's (the row was 6px narrower inside). */
+:root .nx-todo-row[data-editing='true'] {
+  padding: 14px 18px;
+}
+
+/* ── Your world ── */
+
+/* A scrollbar coming or going no longer moves the column's cards sideways by 8px
+   (e.g. the weather card when the headlines fail). The 8px kept for it comes out of the right
+   padding, so the content still ends 22px from the column's edge. */
+:root .nx-world-brief,
+:root .nx-world-feed {
+  scrollbar-gutter: stable;
+  padding-right: 14px;
+}
+
+/* "Talk to Jarvis" starts on the hint text's left edge, not 11px inside it. */
+:root .nx-world-hint .nx-btn-ghost {
+  margin-left: -11px;
+}
+
+/* Headline pictures and text start on the "Headlines" title's left edge (the rows' hover box
+   pushed them 7px in). */
+:root .nx-world-headlines {
+  margin-left: -7px;
+}
+
+/* A headline with no picture shows a quiet newspaper mark, not an empty dark box. */
+:root .nx-world-noimg {
+  display: grid;
+  place-items: center;
+}
+
+:root .nx-world-noimg::after {
+  content: '';
+  width: 22px;
+  height: 22px;
+  background: rgba(var(--nx-accent-rgb), 0.35);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h13v14H6a2 2 0 0 1-2-2z'/%3E%3Cpath d='M17 9h3v8a2 2 0 0 1-2 2'/%3E%3Cpath d='M7 9h7M7 12h7M7 15h4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h13v14H6a2 2 0 0 1-2-2z'/%3E%3Cpath d='M17 9h3v8a2 2 0 0 1-2 2'/%3E%3Cpath d='M7 9h7M7 12h7M7 15h4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ── Visual Hub ── */
+
+/* Draw is as tall as the prompt box beside it (28px beside 32px). */
+:root .nx-visual-ask .nx-btn {
+  height: 32px;
+}
+
+/* The tool row's three groups are marked by a thin line, not by a wider gap alone. */
+:root .nx-vt-group + .nx-vt-group::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  margin-top: -8px;
+  background: var(--nx-line);
+}
+
+/* Gesture guide cards: the titles of one row sit on one line (they were centred, so a card
+   with a one-line text had its title 8px lower than its neighbours'). */
+:root .nx-gg-card {
+  align-items: flex-start;
+}
+
+:root .nx-gg-card .nx-gg-hand {
+  margin-top: 2px;
+}
+
+/* A page that failed before anything was drawn: the message sits in the middle of the empty
+   stage, not as a strip at the top of a large blank box. */
+:root .nx-visual-stage > .nx-visual-error:only-child {
+  margin: auto;
+  max-width: 560px;
+}
+
+/* ── time picker ── */
+
+/* Hours and minutes line up row for row: any item can reach the middle of its column, so a
+   column with nothing picked yet (minutes start at 00) no longer sits 7px off the other.
+   (196px column, 30px items: (196 - 30) / 2 = 83.) Also in Settings' quiet hours. */
+:root .nx-pick .nx-time-col {
+  padding-block: 83px;
+}
+
+:root .nx-visual-stage > .nx-visual-error:only-child {
+  text-wrap: balance;
+}
+
+/* "Pick a note" sits in the middle of the editor side (it stood at 40% of the height). */
+:root .nx-notes .nx-skills-editor > .nx-blank {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+/* The editor's button row keeps its height when "Delete this note?" opens (the text box above
+   shrank by 4px). */
+:root .nx-notes .nx-skill-form .nx-skill-actions {
+  min-height: 36px;
+}
+
+/* "Keep my words" after the to-do guess: the space before it is enough; the extra 8px margin
+   indented it when it wrapped to a line of its own (Bangla). */
+:root .nx-todo-guess .nx-link-btn {
+  margin-left: 0;
+}

@@ -1,0 +1,230 @@
+/* fb-assist: live interpreter switch and flag, the "Used N memories" chip, reminders for a situation.
+   Colours only through theme variables. */
+
+/* ── Interpreter switch (home, next to the microphone) ─────────────────────── */
+
+.nx-interp-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.nx-rb-interp .nx-interp-glyph {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.nx-rb-interp .nx-interp-glyph span {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* On: the same "live" colour as the open microphone — the microphone is in use for it. */
+.nx-rb-interp[data-on='true'] {
+  border-color: var(--nx-bad);
+  background: rgba(var(--nx-bad-rgb), 0.16);
+  color: var(--nx-bad);
+}
+
+.nx-interp-note {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 8px;
+  background: rgba(var(--nx-panel-rgb), 0.96);
+  color: var(--nx-text);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+/* ── Privacy strip flag ────────────────────────────────────────────────────── */
+
+.nx-flag-interp {
+  gap: 6px;
+}
+
+.nx-flag-interp-stop {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: 600 11px/1 var(--nx-mono);
+  cursor: pointer;
+}
+
+.nx-flag-interp-stop:hover {
+  background: rgba(var(--nx-bad-rgb), 0.16);
+}
+
+.nx-flag-interp-stop:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+/* ── Interpreter lines in the chat ─────────────────────────────────────────── */
+
+.nx-msg-interp .nx-msg-text {
+  border-left: 2px solid rgba(var(--nx-accent-rgb), 0.5);
+  padding-left: 10px;
+  white-space: pre-wrap;
+}
+
+/* ── "Used N memories" chip ────────────────────────────────────────────────── */
+
+.nx-memchip-box {
+  position: relative;
+  margin-top: 6px;
+}
+
+.nx-memchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.3);
+  border-radius: 12px;
+  background: rgba(var(--nx-accent-rgb), 0.06);
+  color: var(--nx-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.nx-memchip:hover,
+.nx-memchip[aria-expanded='true'] {
+  border-color: var(--nx-accent);
+  color: var(--nx-text);
+}
+
+.nx-memchip:focus-visible,
+.nx-memchip-link:focus-visible,
+.nx-memchip-close:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+.nx-memchip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nx-accent);
+}
+
+.nx-memchip-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  width: min(380px, 80vw);
+  max-height: 300px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 12px;
+  background: rgba(var(--nx-panel-rgb), 0.98);
+  color: var(--nx-text);
+}
+
+.nx-memchip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.nx-memchip-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--nx-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nx-dim);
+  cursor: pointer;
+}
+
+.nx-memchip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-memchip-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.nx-memchip-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nx-memchip-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nx-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nx-memchip-link:hover {
+  text-decoration: underline;
+}
+
+/* ── Reminders for a situation (Settings → Voice) ──────────────────────────── */
+
+.nx-ctxr {
+  position: relative;
+  padding-right: 84px;
+}
+
+.nx-ctxr-when {
+  color: var(--nx-dim);
+}
+
+.nx-ctxr-note {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--nx-warn);
+}
+
+.nx-ctxr-del {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.nx-ctxr-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--nx-bad);
+}

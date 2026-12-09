@@ -30,6 +30,13 @@
 //  Process pehle task par uthta hai (~1 s), phir garam rehta hai; 15 minute
 //  koi task na ho to band. Python na mile to overlay chup-chaap nahi chalta —
 //  agent par koi asar nahi.
+//
+//  "Show me how" (voice ka point_at, jarvis-voice screen.py): ek ring + label
+//  jahan click karna hai, step ba step, aur card par Next / Done. Kuch click
+//  nahi hota, mouse nahi hilta. Step ki ginti yahan rehti hai (`pointer`); Python
+//  sirf banata hai aur Next / Done batata hai. Ring hat-ti hai: Done, aakhri
+//  step ke baad Next, agent ka naya kaam (task_queued), Jarvis lock hona, ya
+//  POINTER_MAX_MS tak koi Next na dabe.
 // ═══════════════════════════════════════════════════════════════
 
 const path = require('path');
@@ -41,14 +48,19 @@ const LINGER_MS = 6000;           // natija itni der dikhao, phir chhupao
 const LEAVE_MS = 450;             // is se itna pehle exit animation shuru
 const IDLE_MS = 15 * 60 * 1000;
 const HISTORY_MAX = 40;          // itne steps HUD ke details panel ke liye yaad rakho
+const POINTER_MAX_MS = 5 * 60 * 1000;   // "show me how" ki ring itni der baghair Next ke rahe, phir khud hat jaye
+const POINTER_MAX_STEPS = 8;
 
 class ComputerOverlay {
   /**
    * @param {{ onStop?: (taskId: string) => void, spawnProcess?: Function, runtime?: object }} opts
    *   `spawnProcess` / `runtime` sirf test ke liye inject hote hain.
    */
-  constructor({ onStop, spawnProcess, runtime, lookSign } = {}) {
+  constructor({ onStop, spawnProcess, runtime, lookSign, isLocked } = {}) {
     this.onStop = typeof onStop === 'function' ? onStop : () => {};
+    this.isLocked = typeof isLocked === 'function' ? isLocked : () => false;
+    this.pointer = null;            // "show me how": { steps: [{ x, y, label }], index } — warna null
+    this._pointerTimer = null;
     this._spawn = spawnProcess || require('child_process').spawn;
     this._runtime = runtime || require('./computer-runtime');
     this._lookSign = lookSign || null;
@@ -69,7 +81,15 @@ class ComputerOverlay {
     if (this._destroyed || !ev || !ev.event) return;
     const s = this.state;
     switch (ev.event) {
+      case 'pointer':
+        this.showPointer(ev.steps);
+        return;
+      case 'pointer_clear':
+        this.clearPointer();
+        return;
       case 'task_queued':
+        // Agent ab khud chalayega: "show me how" ki ring us screen par nahi rehni jo badalne wali hai.
+        this.clearPointer();
         this._clearTimers();
         this.state = {
           phase: 'starting', id: ev.id, task: ev.task, source: ev.source || 'unknown',
@@ -125,6 +145,58 @@ class ComputerOverlay {
   }
 
   getState() { return { ...this.state }; }
+
+  // ── "Show me how" ───────────────────────────────────────────────────────
+
+  /** Ring + label at each step (desktop real pixels), first step now. Returns false when nothing is shown. */
+  showPointer(steps) {
+    if (this._destroyed) return false;
+    const clean = (Array.isArray(steps) ? steps : []).slice(0, POINTER_MAX_STEPS).map((st) => ({
+      x: Math.round(Number(st?.x)), y: Math.round(Number(st?.y)),
+      label: String(st?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+    })).filter((st) => Number.isFinite(st.x) && Number.isFinite(st.y) && Math.abs(st.x) <= 100000 && Math.abs(st.y) <= 100000);
+    // Lock par kuch nahi dikhta (Jarvis ki koi cheez screen par nahi).
+    if (!clean.length || this.isLocked()) { this.clearPointer(); return false; }
+    this.pointer = { steps: clean, index: 0 };
+    this._armPointer();
+    this._ensureProcess();
+    this._pushPointer();
+    return true;
+  }
+
+  /** Take the ring down (Done, a new agent task, the lock, the session ending). */
+  clearPointer() {
+    if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
+    if (!this.pointer) return;
+    this.pointer = null;
+    this._pushPointer();
+    if (this.state.phase === 'idle') this._armIdle();
+  }
+
+  getPointer() { return this.pointer ? { steps: this.pointer.steps.map((st) => ({ ...st })), index: this.pointer.index } : null; }
+
+  _armPointer() {
+    if (this._pointerTimer) clearTimeout(this._pointerTimer);
+    this._pointerTimer = setTimeout(() => { this._pointerTimer = null; this.clearPointer(); }, POINTER_MAX_MS);
+    this._pointerTimer.unref?.();
+  }
+
+  _pushPointer() {
+    if (!this.child || !this.ready) return;
+    this._send({ cmd: 'pointer', pointer: this.pointer });
+  }
+
+  /** The card's Next / Done (Python), or the place left every screen. */
+  _onPointerAction(action) {
+    if (!this.pointer) return;
+    if (action === 'next' && this.pointer.index < this.pointer.steps.length - 1 && !this.isLocked()) {
+      this.pointer = { ...this.pointer, index: this.pointer.index + 1 };
+      this._armPointer();
+      this._pushPointer();
+      return;
+    }
+    this.clearPointer();
+  }
 
   /** Is this glow on every screen right now (a task is live and the HUD process is up)? */
   isSteady() {
@@ -182,6 +254,10 @@ class ComputerOverlay {
       case 'ready':
         this.ready = true;
         this._push();
+        if (this.pointer) this._pushPointer();
+        break;
+      case 'pointer':
+        this._onPointerAction(String(ev.action || ''));
         break;
       case 'layout':
         this.layout = { pill: ev.pill || null, stop: ev.stop || null, panel: ev.panel || null };
@@ -206,6 +282,9 @@ class ComputerOverlay {
     this.child = null;
     this.ready = false;
     this.layout = null;
+    // Ring ab screen par nahi: state bhi jhoot na bole.
+    if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
+    this.pointer = null;
     this._syncSign();
   }
 
@@ -251,7 +330,7 @@ class ComputerOverlay {
     if (this._idle) clearTimeout(this._idle);
     this._idle = setTimeout(() => {
       this._idle = null;
-      if (this.state.phase === 'idle') this._kill('idle');
+      if (this.state.phase === 'idle' && !this.pointer) this._kill('idle');
     }, IDLE_MS);
     this._idle.unref?.();
   }
@@ -280,6 +359,8 @@ class ComputerOverlay {
   destroy() {
     this._destroyed = true;
     this._clearTimers();
+    if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
+    this.pointer = null;
     this.state = { phase: 'idle' };
     if (this.child) {
       const child = this.child;
@@ -293,4 +374,4 @@ class ComputerOverlay {
   }
 }
 
-module.exports = { ComputerOverlay, LINGER_MS };
+module.exports = { ComputerOverlay, LINGER_MS, POINTER_MAX_MS };

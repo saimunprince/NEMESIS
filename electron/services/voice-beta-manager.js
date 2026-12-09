@@ -494,6 +494,7 @@ class VoiceBetaManager {
     this._visualRuns = new Set();   // Visual Hub ke chalte visuals (engine band ho to renderer ko "nakaam")
     this._soulRuns = new Set();     // Ruh ki chalti sochein (engine band ho to renderer ko "nakaam")
     this._worldRuns = new Set();    // Your world ke chalte briefs (engine band ho to renderer ko "nakaam")
+    this._routineWaiters = new Map(); // routines.js: run id -> resolve(done event); these runs never reach the window
     this._approvals = createApprovalRequests(); // open "Ask before irreversible actions" questions (W9)
     // Sidecar supervision (B6): an unexpected engine exit brings it back with backoff.
     // A stop we asked for (stop / idle / sign-out / quit) never restarts it.
@@ -1242,6 +1243,8 @@ class VoiceBetaManager {
           fail('engine_failed', String(message.message || message.code || 'engine fatal'), true);
         } else if (message.event === 'screen') {
           if (this.child === child) this._onScreen(message);
+        } else if (message.event === 'pointer') {
+          if (this.child === child) this._onPointer(message);
         } else if (message.event === 'work') {
           if (this.child === child) this._onWork(message);
         } else if (message.event === 'visual') {
@@ -1296,6 +1299,7 @@ class VoiceBetaManager {
           this.port = null;
           this.token = null;
           this._endScreen('stopped');
+          this._overlayEvent({ event: 'pointer_clear' });
           this._failOpenWork('The engine stopped before the work finished.');
           this._failOpenVisuals();
           this._failOpenWorlds();
@@ -1352,6 +1356,19 @@ class VoiceBetaManager {
   }
 
   /**
+   * "Show me how" (engine screen.py point_at): ring + label at each step, drawn by the
+   * HUD process (computer-overlay.js -> overlay_hud.py). Nothing is clicked. `clear` when
+   * the hands act, or the conversation ends.
+   */
+  _onPointer(message) {
+    if (message.phase === 'show') {
+      this._overlayEvent({ event: 'pointer', steps: Array.isArray(message.steps) ? message.steps.slice(0, 8) : [] });
+    } else {
+      this._overlayEvent({ event: 'pointer_clear' });
+    }
+  }
+
+  /**
    * Asal computer agent (chat / phone / asal voice ka diya hua kaam) ki khabar.
    * Mouse ek hai: jab wo chale to Beta ke haath screen nahi chherte, aur Beta
    * beech mein ho to ruk jata hai (us ka dimagh agle qadam par wajah sunta hai).
@@ -1387,6 +1404,8 @@ class VoiceBetaManager {
 
   /** Chalta kaam roko (HUD ka Esc). Baat-cheet chalti rehti hai. */
   async interruptWork() {
+    // "Roko" (HUD ka Esc, Jarvis ka lock): "show me how" ki ring bhi hat jaye.
+    this._overlayEvent({ event: 'pointer_clear' });
     if (!this.child || this.state !== 'ready') return { ok: true, stopped: false };
     try {
       const result = await this._request('POST', '/beta/interrupt');
@@ -1793,6 +1812,37 @@ class VoiceBetaManager {
     }
   }
 
+  /**
+   * A routine (electron/services/routines.js) on the brief's brain: the same route, tools and guard
+   * as "Write my brief" (memory folder read-only + the app's web search; no screen, no shell, no
+   * files elsewhere), but run by the main process and answered here instead of on the World page.
+   * Resolves { ok: true, text, sources } or { ok: false, code, message }. Never throws.
+   */
+  async runRoutine({ run, system, prompt, timeoutMs = 6 * 60 * 1000 } = {}) {
+    const runId = String(run || '');
+    if (!WORK_ID.test(runId)) return { ok: false, code: 'bad_request' };
+    let resolveDone;
+    const done = new Promise((resolve) => { resolveDone = resolve; });
+    // Before the run starts: the engine's first event may come before worldRun answers.
+    this._routineWaiters.set(runId, resolveDone);
+    const started = await this.worldRun({ run: runId, system, prompt });
+    if (!started.ok) {
+      this._routineWaiters.delete(runId);
+      return { ok: false, code: started.code || 'engine_failed', message: started.message || '' };
+    }
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+    const event = await Promise.race([done, timeout]);
+    clearTimeout(timer);
+    if (!event) {
+      this._routineWaiters.delete(runId);
+      void this.worldStop({ run: runId });
+      return { ok: false, code: 'timeout', message: 'The routine took too long and was stopped.' };
+    }
+    if (event.status !== 'done') return { ok: false, code: event.error || event.status || 'failed', message: event.detail || '' };
+    return { ok: true, text: String(event.text || ''), sources: Array.isArray(event.sources) ? event.sources : [] };
+  }
+
   /** Chalta brief roko. Hamesha khula. */
   async worldStop({ run } = {}) {
     const runId = String(run || '');
@@ -1959,6 +2009,15 @@ class VoiceBetaManager {
   }
 
   _sendWorld(event) {
+    // A routine's run (routines.js) is answered here and never shown on the World page.
+    const waiter = this._routineWaiters.get(event?.run);
+    if (waiter) {
+      if (event.kind === 'done') {
+        this._routineWaiters.delete(event.run);
+        waiter(event);
+      }
+      return;
+    }
     try {
       const win = this.mainWindow;
       if (win && !win.isDestroyed()) win.webContents.send('voice-beta:world', event);

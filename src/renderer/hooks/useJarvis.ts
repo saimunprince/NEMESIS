@@ -10,6 +10,8 @@ import { readLane, useLane, type Lane } from '../services/lane';
 import { deskFor } from '../services/workDesk';
 import { createDeskChat } from '../features/lane/deskChat';
 import { lx } from '../features/lane/strings';
+import { attachRoutineChat } from '../features/routines/chat';
+import { useDailyBrief } from '../features/routines/dailyBrief';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -127,6 +129,10 @@ export function useJarvis(): Jarvis {
     [desk, deps.ipc, dispatch],
   );
   useEffect(() => deskChat.attach(), [deskChat]);
+
+  // Routines (features/routines): their results, and the automatic daily brief, arrive as replies in the chat.
+  useEffect(() => attachRoutineChat({ ipc: deps.ipc ?? sharedIpc(), dispatch, newId: () => `routine-${Date.now().toString(36)}-${++chatCounter}` }), [deps.ipc, dispatch]);
+  useDailyBrief({ ipc: deps.ipc ?? sharedIpc(), fetchImpl: deps.fetchImpl, dispatch, newId: () => `dbrief-${Date.now().toString(36)}-${++chatCounter}` });
 
   const laneBefore = useRef<Lane | null>(null);
   useEffect(() => {

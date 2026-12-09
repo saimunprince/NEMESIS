@@ -87,3 +87,46 @@ export function memoryMap(items: readonly MemoryView[], size = MAP_SIZE, max = M
   const replacements = shown.filter((m) => m.replacedBy != null && onMap.has(m.replacedBy)).map((m) => ({ from: m.id, to: m.replacedBy as number }));
   return { hubs, nodes, replacements, left: items.length - shown.length };
 }
+
+export interface MapBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Hub label: 11px mono capitals with 0.08em spacing (about 8px a letter), its baseline 19 above the hub. */
+const LABEL_CHAR = 8;
+const LABEL_RISE = 19 + 12;
+const PAD = 24;
+/** A drawing of a few memories still gets a box this wide, so it is not blown up or squeezed. */
+const MIN_BOX = 280;
+
+/**
+ * The part of the picture that holds something: every memory, every hub and its label, with a
+ * margin. The page draws only this part, so a few memories sit in the middle of the space instead
+ * of in one corner of a mostly empty square.
+ */
+export function mapBox(map: MemoryMap, label: (hub: MapHub) => string = (h) => `${h.type} · ${h.count}`): MapBox {
+  if (!map.hubs.length) return { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE };
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const take = (ax: number, ay: number, bx: number, by: number) => {
+    x0 = Math.min(x0, ax);
+    y0 = Math.min(y0, ay);
+    x1 = Math.max(x1, bx);
+    y1 = Math.max(y1, by);
+  };
+  for (const n of map.nodes) take(n.x - n.r, n.y - n.r, n.x + n.r, n.y + n.r);
+  for (const h of map.hubs) {
+    const half = Math.max(13, (label(h).length * LABEL_CHAR) / 2);
+    take(h.x - half, h.y - LABEL_RISE, h.x + half, h.y + 13);
+  }
+  const width = Math.max(x1 - x0 + PAD * 2, MIN_BOX);
+  const height = Math.max(y1 - y0 + PAD * 2, MIN_BOX * 0.75);
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  return { x: round(cx - width / 2), y: round(cy - height / 2), width: round(width), height: round(height) };
+}

@@ -1,0 +1,83 @@
+/* One value per role across every page (header, buttons, inputs, cards, empty states). Loaded last, after themes.css.
+   The role table these rules follow: scratchpad design-consistency/roles.md (r5). Every selector starts with :root
+   so it outweighs the same selector in app.css and in the area polish files. */
+
+/* ── Scrollbars: one bar everywhere ─────────────────────────────────────────────────────────────
+   8px, round thumb in the theme's line colour, clear track, no arrow buttons. The pages and Settings
+   already drew this; the Logs list, the Visual Hub (accent thumb) and any scroll box without its own
+   rule drew Chromium's thin bar with arrows or a different colour. Boxes that hide their bar
+   (scrollbar-width: none) keep hiding it: that property wins over these pseudo-elements. */
+:root ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:root ::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(var(--nx-line-rgb), 0.2);
+}
+
+:root ::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--nx-line-rgb), 0.32);
+}
+
+:root ::-webkit-scrollbar-track,
+:root ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:root ::-webkit-scrollbar-button {
+  display: none;
+}
+
+:root .nx-visual ::-webkit-scrollbar-thumb,
+:root[data-theme] .nx-page ::-webkit-scrollbar-thumb,
+:root .nx-page ::-webkit-scrollbar-thumb,
+:root .nx-settings ::-webkit-scrollbar-thumb {
+  background: rgba(var(--nx-line-rgb), 0.2);
+}
+
+:root .nx-visual ::-webkit-scrollbar-thumb:hover,
+:root .nx-page ::-webkit-scrollbar-thumb:hover,
+:root .nx-settings ::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--nx-line-rgb), 0.32);
+}
+
+/* These set Chromium's own thin bar (scrollbar-width/-color), which ignores the rules above. */
+:root .nx-logs-list,
+:root .nx-scroll,
+:root .nx-visual-history ul {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+/* ── Cards: radius 12 ───────────────────────────────────────────────────────────────────────────
+   Group cards (.nx-set-group, Settings key rows, Profile cards) are 12px; the Character prompt card
+   was 11, the Weather card and the Billing licence card 14. */
+:root .nx-chr-prompt,
+:root .nx-weather,
+:root .nx-bill-card {
+  border-radius: 12px;
+}
+
+/* ── Chips that switch something on (To-dos quick due) ─────────────────────────────────────────
+   Pill chips elsewhere (Character "what they call you", Visual Hub examples) are sentence case in
+   the interface font; the To-dos ones alone were 11px mono capitals. */
+:root .nx-todo-quick .nx-chip {
+  height: 30px;
+  padding: 0 13px;
+  font: 500 12.5px/1 var(--nx-font);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── Reading column ─────────────────────────────────────────────────────────────────────────────
+   To-dos: 768px of content, centred, and the page scrolls at the window's edge. Thoughts was 736px
+   wide (780 minus its padding) and scrolled inside the column, so a long list put its scrollbar in
+   the middle of the page. Same frame as To-dos now. */
+:root .nx-page-body.nx-thoughts {
+  max-width: none;
+  margin: 0;
+  padding-inline: max(22px, calc((100% - 768px) / 2));
+  scrollbar-gutter: stable both-edges;
+}

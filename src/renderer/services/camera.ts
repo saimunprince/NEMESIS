@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * The webcam, for everything in this interface that uses it (Awareness looks, the camera test,
- * Face Lock, "remember my face").
+ * Face Lock, "remember my face", one photo the user asked the assistant to look at).
  *
  * One rule: every stream is opened through `openCamera`, which records who holds the camera until
  * the stream is released. The privacy strip reads that record (`useCameraUses`), so the camera can
@@ -11,7 +11,7 @@ import { useSyncExternalStore } from 'react';
  * Nothing here sends a picture anywhere. Callers decide what happens to a frame.
  */
 
-export type CameraUse = 'awareness' | 'test' | 'facelock' | 'face-memory';
+export type CameraUse = 'awareness' | 'test' | 'facelock' | 'face-memory' | 'look';
 export type CameraKind = 'real' | 'virtual' | 'infrared';
 
 export interface CameraDevice {
@@ -199,6 +199,8 @@ export interface PhotoOptions {
   /** Longest side sent on, in pixels. */
   maxWidth?: number;
   jpeg?: number;
+  /** The live stream while the camera warms up, for an on-screen preview (null once it is off again). */
+  onStream?: (stream: MediaStream | null) => void;
   /** Tests only: no real waiting. */
   wait?: (ms: number) => Promise<void>;
 }
@@ -265,12 +267,17 @@ function isBlack(canvas: HTMLCanvasElement): boolean {
   return sum / pixels < BLACK_BELOW;
 }
 
-async function photoFrom(device: CameraDevice | null, opts: Required<Pick<PhotoOptions, 'why' | 'maxWidth' | 'jpeg' | 'wait'>>): Promise<CameraPhoto> {
+type PhotoOpts = Required<Pick<PhotoOptions, 'why' | 'maxWidth' | 'jpeg' | 'wait'>> & Pick<PhotoOptions, 'onStream'>;
+
+async function photoFrom(device: CameraDevice | null, opts: PhotoOpts): Promise<CameraPhoto> {
   let cam: OpenCamera | null = null;
   let label = device?.label || '';
+  // A bigger photo is asked for only when it is sent on bigger.
+  const ideal = opts.maxWidth > 640 ? { width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 640 }, height: { ideal: 480 } };
   try {
-    cam = await openCamera(opts.why, { ...(device?.id ? { deviceId: { exact: device.id } } : {}), width: { ideal: 640 }, height: { ideal: 480 } });
+    cam = await openCamera(opts.why, { ...(device?.id ? { deviceId: { exact: device.id } } : {}), ...ideal });
     label = label || cam.label;
+    opts.onStream?.(cam.stream);
     await opts.wait(WARM_MS);
     let frame = await grab(cam.stream, opts.maxWidth, opts.wait);
     if (frame && isBlack(frame)) {
@@ -285,12 +292,13 @@ async function photoFrom(device: CameraDevice | null, opts: Required<Pick<PhotoO
   } finally {
     // The camera is off again before the picture goes anywhere.
     cam?.release();
+    if (cam) opts.onStream?.(null);
   }
 }
 
 /** One JPEG through the webcam: the chosen camera, else the first real webcam that gives a picture. */
 export async function cameraPhoto(options: PhotoOptions): Promise<CameraPhoto> {
-  const opts = { why: options.why, maxWidth: options.maxWidth ?? 640, jpeg: options.jpeg ?? 0.72, wait: options.wait ?? sleep };
+  const opts: PhotoOpts = { why: options.why, maxWidth: options.maxWidth ?? 640, jpeg: options.jpeg ?? 0.72, wait: options.wait ?? sleep, onStream: options.onStream };
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return { ok: false, error: 'missing', label: '' };
   const devices = await listCameras();
   if (!devices.length) return photoFrom(null, opts);

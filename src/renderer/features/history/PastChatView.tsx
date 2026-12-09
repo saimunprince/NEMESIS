@@ -75,10 +75,10 @@ export function PastChatView({ ipc, chat, onClose, onDeleted }: { ipc: IpcClient
             <Icon name="edit" size={14} /> {s('pastChat.rename')}
           </button>
           <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" onClick={() => void copy()} title={s('pastChat.copyHint')}>
-            {s('pastChat.copy')}
+            <Icon name="copy" size={14} /> {s('pastChat.copy')}
           </button>
           <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" onClick={exportIt} title={s('pastChat.exportHint')}>
-            {s('pastChat.export')}
+            <Icon name="download" size={14} /> {s('pastChat.export')}
           </button>
           <ConfirmButton label={<><Icon name="trash" size={14} /> {t('pastChat.delete')}</>} question={t('pastChat.deleteQ')} yes={t('common.delete')} disabled={busy} onConfirm={() => void remove()} />
         </>

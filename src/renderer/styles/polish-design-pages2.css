@@ -30,6 +30,8 @@
    Buttons beside Close are as tall as Close (some were 28px beside its 32px). */
 .nx-page .nx-page-actions > .nx-btn-small {
   height: 32px;
+  padding-inline: 12px;
+  font-size: 12.5px;
 }
 
 /* A "Delete for good?" question in the header is 32px too, so the header does not grow by 2px
@@ -85,9 +87,60 @@
   align-items: center;
 }
 
+/* History rows: "You saved it" (12px text) and its date (10.5px mono) sat top-aligned, the date
+   2px above the words' baseline. */
+.nx-page .nx-mem-history li {
+  align-items: baseline;
+}
+
 /* The "Meaning search" card: its field and button share a height. */
 .nx-page .nx-mem-side .nx-set-inline > .nx-btn-small {
   height: 32px;
+}
+
+/* The map fills the column below the filters: the drawing (only the part that holds memories,
+   see mapBox) sits in the middle of that room and the key stays at the bottom. It used to be a
+   fixed 720-unit square drawn 640px tall, so four memories sat in its lower half under a blank
+   band, and the column scrolled at 1032px. */
+.nx-page .nx-mem-map {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nx-page .nx-mem-map-stage {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  min-height: 200px;
+  padding-block: 8px;
+}
+
+.nx-page .nx-mem-map svg {
+  height: auto;
+  max-height: 100%;
+  margin: 0;
+  overflow: visible;
+}
+
+/* The left column ran 4px past its own height at 1872x1032 (932 in 928), which drew a scroll bar
+   the full height of the page for nothing. */
+.nx-page .nx-mem-side {
+  padding-bottom: 24px;
+}
+
+/* Photos: the detail column is as wide as on Facts (440 vs 400: its edge jumped 40px when
+   switching tabs), and "No pictures yet" sits under the 760px "Remember a picture" card it
+   points to ("add one above") instead of in the middle of the whole 1400px column. */
+.nx-page .nx-page-body.nx-photos {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+}
+
+.nx-page .nx-photos-main > .nx-blank {
+  width: 100%;
+  max-width: 760px;
 }
 
 /* ── Skills ── */
@@ -272,4 +325,61 @@
 
 .nx-win ::-webkit-scrollbar-button {
   display: none;
+}
+
+/* ── Character ── */
+
+/* The prompt's length read as part of its label ("Personality prompt 801"): a small counter. */
+.nx-page .nx-set-label > .nx-chr-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--nx-line);
+  border-radius: 6px;
+  font: 500 10.5px/16px var(--nx-mono);
+  color: var(--nx-faint);
+  vertical-align: 1px;
+}
+
+/* In the editor the "0/4000" counters sit at the right end, right under their box. */
+.nx-page .nx-chr-editor .nx-field > .nx-chr-count {
+  margin-top: -1px;
+  font: 500 10.5px/1.4 var(--nx-mono);
+  color: var(--nx-faint);
+  text-align: right;
+}
+
+/* Choice chips are one size everywhere on the page (role table: chip h30): "Jaan / Baby" beside
+   the field were stretched to 32px, the Age chips under them 28px. */
+.nx-page .nx-chr-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  height: 30px;
+  min-width: 40px;
+  padding-block: 0;
+}
+
+/* The note under the Logs title left "hidden." alone on its second line. */
+.nx-page .nx-logs .nx-set-hint,
+.nx-page .nx-status-tab > .nx-set-hint {
+  text-wrap: pretty;
+}
+
+/* Info panel / browser window: the title bar's icon and the "Updated" line started 15px from
+   the window edge, the text between them 21px; the minimise/close glyphs ended 16px from the
+   right edge, the text 21px. One inset for all three. */
+.nx-win .nx-win-bar {
+  padding-inline: 20px 14px;
+}
+
+.nx-win .nx-win-foot {
+  padding-inline: 20px;
+}
+
+/* Memory detail: a fact's value sat right on its small-caps label (in Bangla the label's lower
+   strokes touched the value's top). */
+.nx-page .nx-mem-facts dd {
+  margin-top: 3px;
 }

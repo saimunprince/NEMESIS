@@ -57,3 +57,15 @@ export function approvedState(raw: unknown): Approval | null {
   const flag = (raw as { approved?: unknown }).approved;
   return flag === true ? 'approved' : flag === false ? 'not-approved' : null;
 }
+
+/** What the panel's header says about the Jarvis account (`cloud-account:status`). */
+export type AccountLine = { kind: 'in'; email: string } | { kind: 'out' } | { kind: 'local' };
+
+/** in = signed in, out = signed out, local = accounts are not set up in this copy; null when the answer does not say. */
+export function accountLine(raw: unknown): AccountLine | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { configured?: unknown; signedIn?: unknown; email?: unknown };
+  if (typeof r.signedIn !== 'boolean') return null;
+  if (r.configured === false) return { kind: 'local' };
+  return r.signedIn ? { kind: 'in', email: typeof r.email === 'string' ? r.email : '' } : { kind: 'out' };
+}

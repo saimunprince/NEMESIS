@@ -1,9 +1,11 @@
 import { splitAttachments } from '../../services/attachments';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { cx, type CxKey } from './strings';
 import { Icon } from '../../components/Icon';
-import type { Message } from '../../state/chatMachine';
+import type { MemoryRef, Message } from '../../state/chatMachine';
+import { MemoriesChip, memoriesByReply } from '../assist/MemoriesChip';
+import { ax } from '../assist/strings';
 import { replyMarkdown, replyText } from './replyText';
 import { SessionDepsContext } from '../../hooks/useJarvis';
 import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
@@ -51,7 +53,7 @@ interface RowTools {
 }
 
 // Memoised: the chat state keeps the identity of messages that did not change, so a new token redraws one row, not all.
-const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message: Message; tools: RowTools; onRetry?: () => void; retryBusy?: boolean }) {
+const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: { message: Message; tools: RowTools; onRetry?: () => void; retryBusy?: boolean; memories?: MemoryRef[] }) {
   const retry = onRetry && (
     <button type="button" className="nx-msg-act" onClick={onRetry} disabled={retryBusy} title={retryBusy ? s('chat.retryWait') : s('chat.retryHint')}>
       {s('chat.retry')}
@@ -63,7 +65,11 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message:
         <li className="nx-msg nx-msg-user">
           <span className="nx-micro nx-msg-who">
             {t('chat.you')}
-            {message.via === 'voice' && <span className="nx-msg-flag"> · {t('chat.spoken')}</span>}
+            {message.interp === 'heard' ? (
+              <span className="nx-msg-flag"> · {ax('interp.heard')}</span>
+            ) : (
+              message.via === 'voice' && <span className="nx-msg-flag"> · {t('chat.spoken')}</span>
+            )}
             <MsgTime at={message.at} />
           </span>
           <p className="nx-msg-text">{splitAttachments(message.text).text}</p>
@@ -80,6 +86,24 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message:
       );
     case 'assistant': {
       const shown = replyText(message.text);
+      if (message.interp === 'bn' || message.interp === 'en') {
+        // A live interpreter line: plain text (never Markdown), in the language it was spoken in.
+        return (
+          <li className="nx-msg nx-msg-bot nx-msg-interp">
+            <span className="nx-micro nx-msg-who">
+              {ax('interp.label')}
+              <span className="nx-msg-flag"> · {ax(message.interp === 'bn' ? 'interp.toBn' : 'interp.toEn')}</span>
+              <MsgTime at={message.at} />
+            </span>
+            <p className="nx-msg-text" lang={message.interp}>
+              {message.text}
+            </p>
+            <div className="nx-msg-acts">
+              <CopyButton ipc={tools.ipc} text={message.text} label={s('chat.copyReply')} />
+            </div>
+          </li>
+        );
+      }
       return (
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
@@ -98,6 +122,7 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message:
               {retry}
             </div>
           )}
+          {!message.live && memories && memories.length > 0 && <MemoriesChip memories={memories} />}
         </li>
       );
     }
@@ -136,6 +161,24 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy }: { message:
   }
 });
 
+/** `memoriesByReply`, keeping each reply's list the same object while it does not change (rows are memoised). */
+function useMemoriesByReply(messages: Message[]): Map<string, MemoryRef[]> {
+  const kept = useRef(new Map<string, { sig: string; list: MemoryRef[] }>());
+  return useMemo(() => {
+    const next = new Map<string, MemoryRef[]>();
+    const keep = new Map<string, { sig: string; list: MemoryRef[] }>();
+    for (const [id, list] of memoriesByReply(messages)) {
+      const sig = list.map((m) => m.id).join(',');
+      const before = kept.current.get(id);
+      const entry = before && before.sig === sig ? before : { sig, list };
+      keep.set(id, entry);
+      next.set(id, entry.list);
+    }
+    kept.current = keep;
+    return next;
+  }, [messages]);
+}
+
 /**
  * The conversation, oldest first. Follows new text unless the user has scrolled up to read (then
  * "Jump to latest" shows). `retryId`: the row that gets "Retry" (the last reply or error of the
@@ -160,6 +203,8 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
   const retryRef = useRef(onRetry);
   retryRef.current = onRetry;
   const retry = useCallback(() => retryRef.current?.(), []);
+  // Which saved memories each reply used (the `recall` results just before it).
+  const used = useMemoriesByReply(messages);
 
   useEffect(() => {
     const el = scroller.current;
@@ -189,7 +234,7 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
     <div ref={scroller} className="nx-scroll" tabIndex={0} aria-label={t('chat.label')}>
       <ol className="nx-log" role="log" aria-live="polite" aria-relevant="additions text">
         {messages.map((m) => (
-          <Row key={m.id} message={m} tools={tools.current!} onRetry={onRetry && m.id === retryId ? retry : undefined} retryBusy={m.id === retryId ? retryBusy : undefined} />
+          <Row key={m.id} message={m} tools={tools.current!} onRetry={onRetry && m.id === retryId ? retry : undefined} retryBusy={m.id === retryId ? retryBusy : undefined} memories={used.get(m.id)} />
         ))}
       </ol>
       {children}

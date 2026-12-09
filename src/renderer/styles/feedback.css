@@ -207,6 +207,8 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  /* The first star's outline (not its 36px button) lines up with the text above it. */
+  margin-left: -6px;
 }
 
 .nx-fb-stars:disabled .nx-star {

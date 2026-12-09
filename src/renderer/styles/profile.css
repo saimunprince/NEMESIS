@@ -228,3 +228,52 @@
   width: 100%;
   justify-content: center;
 }
+
+/* Round 5: one kind of block. A Settings section (Profile, Safety, AI brain, Account) had its title
+   above its cards and a lone button between cards ("Save AI brain"), while Language, Status, Voice and
+   Interface were cards with the title inside. Now every block is one card with its title inside;
+   a section's own groups are parts of its card, split by a line, with quieter titles. */
+.nx-prof-cards .nx-set-section {
+  gap: 10px;
+  padding: 14px 12px 12px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.2);
+  border-radius: 12px;
+  background: rgba(var(--nx-panel-rgb), 0.72);
+}
+
+.nx-prof-cards .nx-set-section-head {
+  padding: 0;
+}
+
+.nx-prof-cards .nx-set-section .nx-set-group {
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--nx-line);
+  border-radius: 0;
+  background: none;
+}
+
+.nx-prof-cards .nx-set-section .nx-set-group-title {
+  color: var(--nx-dim);
+}
+
+.nx-prof-cards .nx-set-section > .nx-btn {
+  align-self: flex-start;
+}
+
+/* Every card title the same small caps (role table: 0.16em). */
+.nx-prof-cards :is(.nx-set-section-title, .nx-set-group-title) {
+  letter-spacing: 0.16em;
+}
+
+/* The panel always scrolls: its right padding gives the scrollbar's 8px back, so the cards sit
+   in the middle of the panel. */
+.nx-prof .nx-prof-pop {
+  padding-right: 8px;
+}
+
+/* The Settings button at the foot: its word (not its invisible padding) ends where the cards end. */
+.nx-prof-foot .nx-btn-ghost {
+  margin-right: -8px;
+  padding-right: 8px;
+}

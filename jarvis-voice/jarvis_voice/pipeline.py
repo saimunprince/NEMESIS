@@ -647,6 +647,9 @@ class SessionState:
     # (worker nahi): `end_all_sessions` lagata hai, `run_session` pipeline se pehle dekhti hai.
     connection: Any = None
     ended: bool = False
+    # Live interpreter (interpreter.py): the gate between the ears and the brain. None = no
+    # session pipeline yet.
+    interpreter: Any = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -673,8 +676,17 @@ def resolve_tool(call_id: str, payload: dict[str, Any]) -> bool:
 
 
 async def interrupt_work() -> bool:
-    """Stop button: jo kaam chal raha hai roko (baat-cheet chalti rehti hai)."""
+    """Stop button: jo kaam chal raha hai roko (baat-cheet chalti rehti hai).
+
+    The live interpreter stops too: the app's Stop and its lock (Face Lock -> main process
+    `interruptWork`) both come here.
+    """
     stopped = False
+    for state in active_sessions():
+        gate = state.interpreter
+        if gate is not None and gate.mode.active:
+            await gate.mode.turn_off("stopped")
+            stopped = True
     for state in active_sessions():
         brain = getattr(state.llm, "brain", None)
         if brain is not None and brain.working:
@@ -693,6 +705,25 @@ async def compact_now() -> bool:
         if brain is not None and hasattr(brain, "compact_now"):
             return await brain.compact_now()
     return False
+
+
+async def set_interpreter(on: bool) -> dict[str, Any]:
+    """Live interpreter on / off for the running conversation (server.py /beta/interpreter).
+
+    Codes when it cannot go on: no_session (no conversation), ptt (push-to-talk: the turn
+    detector would wait for sentences the interpreter keeps from it), no_translator (this
+    brain cannot run the harness, so there is nothing to translate with).
+    """
+    for state in active_sessions():
+        gate = state.interpreter
+        if gate is None:
+            continue
+        if not on:
+            return await gate.mode.turn_off("user")
+        if state.settings.push_to_talk:
+            return {"ok": False, "on": False, "code": "ptt"}
+        return await gate.mode.turn_on()
+    return {"ok": not on, "on": False, **({"code": "no_session"} if on else {})}
 
 
 async def awareness_cue(text: str) -> bool:
@@ -948,7 +979,17 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         if watch_context is not None:
             watch_context(context)
 
-        processors = [transport.input(), stt, aggregators.user(), llm, tts, transport.output(), aggregators.assistant()]
+        # Live interpreter (interpreter.py): passes every frame through until the app switches it on.
+        from jarvis_voice import interpreter
+
+        gate = interpreter.build_gate(
+            notify=channel.send,
+            make_translator=lambda: interpreter.sdk_translator(settings),
+            sample_rate=AUDIO_IN_SAMPLE_RATE,
+        )
+        state.interpreter = gate
+
+        processors = [transport.input(), stt, gate, aggregators.user(), llm, tts, transport.output(), aggregators.assistant()]
 
         latency = UserBotLatencyObserver()
 

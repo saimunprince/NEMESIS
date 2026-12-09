@@ -36,9 +36,18 @@ Protocol — NDJSON, ek line ek paigham:
         {"cmd":"state","state":{"phase":"running","id":"t1","task":"...","source":"voice",
                                  "step":3,"maxSteps":50,"thought":"...","startedAt":1712345678901}}
         {"cmd":"hide"}    {"cmd":"expand","value":true}    {"cmd":"snapshot","path":"..."}  (debug)    {"cmd":"shutdown"}
+        {"cmd":"pointer","pointer":{"steps":[{"x":10,"y":20,"label":"Click File"}],"index":0}|null}
     stdout (yahan -> Electron)
         {"event":"ready"}   {"event":"layout","pill":[x,y,w,h],"panel":[x,y,w,h]|null}
         {"event":"stop","id":"t1","via":"esc"}    # user ne asli keyboard par Esc dabaya
+        {"event":"pointer","action":"next"|"done"|"gone"}  # "show me how" card: Next / Done, ya jagah ab kisi screen par nahi
+
+  4. Pointer — "show me how" (voice ka point_at): jahan click karna hai wahan ek
+              ring aur teer, saath ek chhota card (Step 1 of 3, kya karna hai,
+              Next / Done). Ring click-through hai; sirf card ke do button click
+              lete hain. Mouse kabhi nahi hilta, kuch click nahi hota. Ye bhi
+              screenshot mein nahi aata (WDA_EXCLUDEFROMCAPTURE). "hide" se nahi
+              chhupta: sirf Electron ka `pointer: null` ya user ka Done.
 
 Akela chala kar dekhne ke liye:
     python overlay_hud.py --demo
@@ -113,6 +122,9 @@ SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOREDRAW, SWP_NOMOVE = 0x0001, 0x0010, 0x0008, 0
 WDA_EXCLUDEFROMCAPTURE = 0x11
 PM_REMOVE = 0x0001
 IDC_ARROW = 32512
+IDC_HAND = 32649
+WM_SETCURSOR, WM_MOUSEACTIVATE, WM_LBUTTONUP = 0x0020, 0x0021, 0x0202
+MA_NOACTIVATE = 3
 
 
 class BLENDFUNCTION(ctypes.Structure):
@@ -164,6 +176,7 @@ user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
 user32.DispatchMessageW.restype = ctypes.c_longlong
 user32.LoadCursorW.restype = wintypes.HANDLE
 user32.LoadCursorW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+user32.SetCursor.argtypes = [wintypes.HANDLE]
 gdi32.CreateCompatibleDC.restype = HDC
 gdi32.CreateCompatibleDC.argtypes = [HDC]
 gdi32.CreateDIBSection.restype = wintypes.HBITMAP
@@ -1079,6 +1092,215 @@ class Hud:
         return img
 
 
+# ---------------------------------------------------------------- Pointer ("show me how")
+POINTER_MAX_STEPS = 8
+POINTER_LABEL_CHARS = 160
+
+
+def clean_pointer(raw: Any) -> Optional[Dict[str, Any]]:
+    """Electron ka bheja pointer -> {"steps":[{x,y,label}], "index":i}, ya None. Ghalat cheez kabhi crash na kare."""
+    if not isinstance(raw, dict):
+        return None
+    steps = []
+    items = raw.get("steps")
+    for item in (items if isinstance(items, list) else [])[:POINTER_MAX_STEPS]:
+        try:
+            x, y = int(item["x"]), int(item["y"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if abs(x) > 100000 or abs(y) > 100000:
+            continue
+        label = " ".join(str(item.get("label") or "").split())[:POINTER_LABEL_CHARS]
+        steps.append({"x": x, "y": y, "label": label})
+    if not steps:
+        return None
+    try:
+        index = int(raw.get("index") or 0)
+    except (TypeError, ValueError):
+        index = 0
+    return {"steps": steps, "index": max(0, min(index, len(steps) - 1))}
+
+
+def place_card(px: int, py: int, screen: Tuple[int, int, int, int], cw: int, ch: int, off: int, margin: int) -> Tuple[int, int, int, int]:
+    """Card kahan: ring ke ek kone ki taraf (pehle neeche-daayen), poora screen ke andar.
+
+    `screen` = (left, top, width, height). Lautata hai (x, y, dx, dy): card ka
+    upar-baayan kona aur ring se card ki simt (+1 / -1); teer usi simt se aata hai.
+    """
+    left, top, width, height = screen
+    right, bottom = left + width, top + height
+    for dx, dy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        x = px + off if dx > 0 else px - off - cw
+        y = py + off if dy > 0 else py - off - ch
+        if left + margin <= x and x + cw <= right - margin and top + margin <= y and y + ch <= bottom - margin:
+            return x, y, dx, dy
+    # Kahin poora na aaye (bohat chhoti screen): neeche-daayen, screen ke andar dhakel kar.
+    x = min(max(px + off, left + margin), right - margin - cw)
+    y = min(max(py + off, top + margin), bottom - margin - ch)
+    return x, y, 1, 1
+
+
+class Pointer:
+    """Ring + teer (click-through) aur Next / Done wala card, us screen par jahan wo jagah hai."""
+
+    CARD_W = 300
+    RING = 26          # ring ka radius (design units)
+    MARK = 210         # ring wali window ka naap (teer bhi isi mein)
+
+    def __init__(self, emit) -> None:
+        self.emit = emit
+        self.data: Optional[Dict[str, Any]] = None
+        self.marker: Optional["LayeredWindow"] = None
+        self.card: Optional["LayeredWindow"] = None
+        self.buttons: Dict[str, Tuple[int, int, int, int]] = {}
+        self.t0 = 0.0
+
+    # ── state ─────────────────────────────────────────────────────────────
+    def set(self, raw: Any, screens: List["desktop_layout.Screen"], now: float) -> None:
+        self._close()
+        self.data = clean_pointer(raw)
+        if self.data is None:
+            return
+        step = self.data["steps"][self.data["index"]]
+        x, y = step["x"], step["y"]
+        here = desktop_layout.screen_at(screens, x, y) if screens else None
+        if here is None:
+            # Wo jagah ab kisi screen par nahi (screen hat gayi): dikhane ko kuch nahi.
+            self.data = None
+            self.emit("pointer", action="gone")
+            return
+        S = here.scale or 1.0
+        card, buttons = self._render_card(step["label"], self.data["index"], len(self.data["steps"]), S)
+        cx, cy, dx, dy = place_card(x, y, (here.left, here.top, here.width, here.height), card.width, card.height, int(46 * S), int(10 * S))
+        mark = self._render_marker(S, dx, dy)
+        m = mark.width
+        self.marker = LayeredWindow(m, m, x - m // 2, y - m // 2, click_through=True)
+        self.card = LayeredWindow(card.width, card.height, cx, cy, click_through=False, handler=self._on_card)
+        self.buttons = buttons
+        self.t0 = now
+        self.marker.set_array(premul(mark))
+        self.card.set_array(premul(card))
+        self.card.show()
+        self.card.flush(alpha=255)
+        self.marker.show()
+        self.marker.flush(alpha=255)
+
+    def _close(self) -> None:
+        for win in (self.marker, self.card):
+            if win is not None:
+                win.destroy()
+        self.marker = self.card = None
+        self.buttons = {}
+
+    def destroy(self) -> None:
+        self._close()
+        self.data = None
+
+    # ── input (card ke button) ────────────────────────────────────────────
+    def hit(self, x: int, y: int) -> Optional[str]:
+        for name, (l, t, r, b) in self.buttons.items():
+            if l <= x < r and t <= y < b:
+                return name
+        return None
+
+    def _on_card(self, msg: int, wp: int, lp: int):
+        if msg == WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE  # card par click se user ki apni app ka focus na hate
+        if msg == WM_SETCURSOR:
+            user32.SetCursor(user32.LoadCursorW(None, ctypes.cast(IDC_HAND, wintypes.LPCWSTR)))
+            return 1
+        if msg == WM_LBUTTONUP:
+            x, y = ctypes.c_short(lp & 0xFFFF).value, ctypes.c_short((lp >> 16) & 0xFFFF).value
+            which = self.hit(x, y)
+            if which:
+                self.emit("pointer", action=which)
+            return 0
+        return None
+
+    # ── har frame: ring ki saans ──────────────────────────────────────────
+    def frame(self, now: float) -> None:
+        if self.marker is None:
+            return
+        wave = 0.5 + 0.5 * math.sin((now - self.t0) * 2 * math.pi / 1.4)
+        self.marker.flush(alpha=int(150 + 105 * wave))
+
+    # ── drawing ───────────────────────────────────────────────────────────
+    def _render_marker(self, S: float, dx: int, dy: int) -> Image.Image:
+        """Ring, beech mein nuqta, aur card ki taraf se aata hua teer."""
+        ss = 3
+        m = int(self.MARK * S)
+        big = Image.new("RGBA", (m * ss, m * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        c = m * ss / 2
+        accent = hexrgb(ACCENT["live"])
+        r = self.RING * S * ss
+        glow = 6 * S * ss
+        d.ellipse([(c - r - glow, c - r - glow), (c + r + glow, c + r + glow)], outline=accent + (90,), width=int(10 * S * ss))
+        d.ellipse([(c - r, c - r), (c + r, c + r)], outline=(255, 255, 255, 255), width=int(3.2 * S * ss))
+        inner = 3 * S * ss
+        d.ellipse([(c - r + inner, c - r + inner), (c + r - inner, c + r - inner)], outline=accent + (255,), width=int(2.6 * S * ss))
+        dot = 4.5 * S * ss
+        d.ellipse([(c - dot, c - dot), (c + dot, c + dot)], fill=accent + (255,))
+        # Teer: card ki simt se aa kar ring ke kinare par.
+        ux, uy = dx / math.sqrt(2), dy / math.sqrt(2)
+        tip = (c + ux * (r + 7 * S * ss), c + uy * (r + 7 * S * ss))
+        tail = (c + ux * (m * ss / 2 - 6 * S * ss), c + uy * (m * ss / 2 - 6 * S * ss))
+        d.line([tail, tip], fill=(255, 255, 255, 255), width=int(5 * S * ss))
+        d.line([tail, tip], fill=accent + (255,), width=int(3 * S * ss))
+        head = 13 * S * ss
+        nx, ny = -uy, ux
+        base = (tip[0] + ux * head, tip[1] + uy * head)
+        d.polygon([tip, (base[0] + nx * head * 0.6, base[1] + ny * head * 0.6), (base[0] - nx * head * 0.6, base[1] - ny * head * 0.6)],
+                  fill=accent + (255,), outline=(255, 255, 255, 255))
+        return big.resize((m, m), Image.LANCZOS)
+
+    def _render_card(self, label: str, index: int, total: int, S: float) -> Tuple[Image.Image, Dict[str, Tuple[int, int, int, int]]]:
+        """Card: "SHOW ME HOW · STEP 2 OF 3", kya karna hai, "only pointing" ki line, aur Next / Done."""
+        W = int(self.CARD_W * S)
+        pad = int(16 * S)
+        f_kick, f_label, f_note, f_btn = font("sb", 10.5 * S), font("sb", 14.5 * S), font("reg", 11 * S), font("sb", 12.5 * S)
+        lines = wrap_lines(label or "Here", f_label, W - 2 * pad, 4)
+        line_h = int(20 * S)
+        btn_h = int(30 * S)
+        H = pad + int(24 * S) + line_h * len(lines) + int(8 * S) + int(28 * S) + btn_h + pad
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (W, H), (10, 18, 32, 244)), (0, 0), rr_mask(W, H, 14 * S))
+        accent = hexrgb(ACCENT["live"])
+        border = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(border).rounded_rectangle([(0, 0), (W - 1, H - 1)], radius=14 * S, outline=255, width=max(1, int(1.2 * S)))
+        img.paste(Image.new("RGBA", (W, H), accent + (190,)), (0, 0), border)
+        d = ImageDraw.Draw(img)
+        y = pad
+        kicker = "SHOW ME HOW" + (f"  ·  STEP {index + 1} OF {total}" if total > 1 else "")
+        spaced_text(d, (pad, y), kicker, f_kick, accent + (255,), 1.2 * S)
+        y += int(24 * S)
+        for line in lines:
+            d.text((pad, y), line, font=f_label, fill=(240, 246, 252, 255))
+            y += line_h
+        y += int(8 * S)
+        d.text((pad, y), "Only pointing: nothing is clicked for you.", font=f_note, fill=(160, 178, 196, 255))
+        y += int(28 * S)
+        buttons: Dict[str, Tuple[int, int, int, int]] = {}
+        last = index >= total - 1
+        names = [("done", "Done", True)] if last else [("done", "Done", False), ("next", "Next", True)]
+        x_right = W - pad
+        for key, text, filled in reversed(names):
+            bw = int(f_btn.getlength(text) + 28 * S)
+            x0 = x_right - bw
+            box = (x0, y, x_right, y + btn_h)
+            if filled:
+                d.rounded_rectangle([(box[0], box[1]), (box[2] - 1, box[3] - 1)], radius=8 * S, fill=accent + (255,))
+                color = (6, 14, 26, 255)
+            else:
+                d.rounded_rectangle([(box[0], box[1]), (box[2] - 1, box[3] - 1)], radius=8 * S, outline=(255, 255, 255, 90), width=max(1, int(S)))
+                color = (226, 236, 246, 255)
+            tw = f_btn.getlength(text)
+            d.text((x0 + (bw - tw) / 2, y + (btn_h - 12.5 * S) / 2 - 2 * S), text, font=f_btn, fill=color)
+            buttons[key] = box
+            x_right = x0 - int(8 * S)
+        return img, buttons
+
+
 # ---------------------------------------------------------------- app
 class OverlayApp:
     def __init__(self) -> None:
@@ -1087,6 +1309,8 @@ class OverlayApp:
         self.auras: List[Aura] = []
         self.comet: Optional[Comet] = None
         self.hud: Optional[Hud] = None
+        self.pointer = Pointer(self.emit)
+        self._screens: List["desktop_layout.Screen"] = []
         self._layout: Tuple = ()
         self._build(desktop_layout.read_screens(), time.perf_counter())
         self.state: Dict[str, Any] = {"phase": "idle"}
@@ -1110,7 +1334,11 @@ class OverlayApp:
         self.auras = [Aura(s.width, s.height, s.scale, s.left, s.top) for s in screens]
         self.comet = Comet(self.S)
         self.hud = Hud(main.width, main.scale, self.emit, main.left, main.top)
+        self._screens = list(screens)
         self._layout = desktop_layout.layout_key(screens)
+        if self.pointer.data is not None:
+            # Screens badlin: ring aur card nayi jagah par (ya ghaib, agar wo jagah ab kisi screen par nahi).
+            self.pointer.set(self.pointer.data, self._screens, now)
         state = getattr(self, "state", None)
         if old_hud is not None and state:
             # Chalte kaam ke beech naqsha badla: wohi halat nayi jagah par.
@@ -1200,6 +1428,8 @@ class OverlayApp:
                 aura.alpha = aura.alpha_target = 0.0
                 aura.win.hide()
             self.comet.win.hide()
+        elif cmd == "pointer":
+            self.pointer.set(msg.get("pointer"), self._screens, now)
         elif cmd == "expand":
             self.hud.set_expanded(bool(msg.get("value", True)))
         elif cmd == "snapshot":
@@ -1275,6 +1505,8 @@ class OverlayApp:
                     self.hud.frame(now)
                     for aura in self.auras:
                         aura.win.hide()
+                if n % 2 == 0:
+                    self.pointer.frame(now)
             except Exception:  # noqa: BLE001
                 log.error("frame: %s", traceback.format_exc())
             n += 1
@@ -1283,6 +1515,7 @@ class OverlayApp:
             t_prev = time.perf_counter()
         if self.esc is not None:
             self.esc.disarm()
+        self.pointer.destroy()
         for w in [self.hud.win, self.comet.win] + [a.win for a in self.auras]:
             w.destroy()
 

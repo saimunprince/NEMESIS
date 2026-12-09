@@ -12,7 +12,7 @@ import type { PageId } from '../components/TopBar';
 export type ScreenId = PageId | 'settings' | 'home';
 export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'account';
 
-export const SCREENS: readonly ScreenId[] = ['home', 'visual', 'world', 'notes', 'todos', 'memory', 'skills', 'character', 'status', 'settings'];
+export const SCREENS: readonly ScreenId[] = ['home', 'visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status', 'settings'];
 export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice', 'safety', 'facelock', 'notify', 'startup', 'interface', 'account'];
 
 export interface UiCommand {
@@ -51,6 +51,7 @@ const NAMES: Record<ScreenId, readonly string[]> = {
   world: ['world', 'world view', 'globe', 'map', 'দুনিয়া', 'বিশ্ব'],
   notes: ['notes', 'my notes', 'note', 'নোট', 'নোটস'],
   todos: ['to-dos', 'todos', 'to do list', 'todo list', 'to-do list', 'my to-dos', 'tasks list', 'করণীয়', 'টুডু'],
+  routines: ['routines', 'my routines', 'routine', 'scheduled jobs', 'রুটিন'],
   memory: ['memory', 'memories', 'my memory', 'my memories', 'মেমোরি', 'স্মৃতি'],
   skills: ['skills', 'my skills', 'স্কিল', 'দক্ষতা'],
   character: ['character', 'persona', 'personality', 'চরিত্র'],

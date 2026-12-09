@@ -668,6 +668,15 @@ export interface InvokeMap {
   'startup:get-state': [undefined, StartupState];
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
   'cloud-account:status': [undefined, AccountState | Failure];
+  'context-reminders:list': [undefined, { ok: true; items: ContextReminderRaw[]; awareness: boolean } | Failure];
+  'context-reminders:add': [{ kind: 'app' | 'back' | 'call_end'; text: string; app?: string }, { ok: true; item: ContextReminderRaw; awareness: boolean } | Failure];
+  'context-reminders:delete': [{ id: string }, { ok: true } | Failure];
+  'routines:list': [undefined, import('../services/routines').RoutineList | Failure];
+  'routines:create': [{ routine: import('../services/routines').RoutineInput; source?: 'page' | 'tool' }, { ok: true; routine: import('../services/routines').Routine } | Failure];
+  'routines:update': [{ id: string; patch: Record<string, unknown>; source?: 'page' | 'tool' }, { ok: true; routine: import('../services/routines').Routine } | Failure];
+  'routines:delete': [{ id: string }, { ok: true } | Failure];
+  'routines:run-now': [{ id: string }, { ok: true; started: boolean } | Failure];
+  'routines:set-settings': [{ maxRunsPerDay: number }, { ok: true; settings: { maxRunsPerDay: number } } | Failure];
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
   'cloud-account:sign-up': [{ email: string; password: string }, Loose & Partial<AccountState> & { needsConfirmation?: boolean }];
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
@@ -786,7 +795,11 @@ export interface InvokeMap {
 export type InvokeChannel = keyof InvokeMap;
 
 /** Events main → this page. */
+/** A reminder tied to a situation (electron/services/context-reminders.js). */
+export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
+
 export interface EventMap {
+  'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };
   'presence:command': { type: string; state?: 'down' | 'up'; held?: number; mode?: string; lane?: string };

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
@@ -58,6 +58,9 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
   const [userName, setUserName] = useState('');
   const save = useSaveState();
   const ids = useId();
+  // A name that cannot be kept is said under the Name field, which is marked (not by the buttons).
+  const [nameError, setNameError] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const all = listCharacters(storage);
   const selected = all.find((c) => c.id === selectedId) ?? all.find((c) => c.id === activeId) ?? all[0];
@@ -70,6 +73,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
     setDraft(touch);
     setKept(touch);
     setAsking(false);
+    setNameError(false);
   };
 
   const read = async () => {
@@ -107,7 +111,13 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
 
   /** Keep the name, age and "what they call you", and put the character in use if it is not. */
   const use = async () => {
-    if (touchProblem(draft)) return save.failed(problemText('touchName'));
+    if (touchProblem(draft)) {
+      save.reset();
+      setNameError(true);
+      nameRef.current?.focus();
+      return;
+    }
+    setNameError(false);
     save.saving();
     if (!saveTouch(selected, draft, storage)) return save.failed(t('character.keepError'));
     if (!isActive) {
@@ -239,7 +249,25 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
               <label className="nx-set-label" htmlFor={`${ids}-name`}>
                 {t('character.name')}
               </label>
-              <input id={`${ids}-name`} className="nx-input nx-chr-short" value={draft.name} maxLength={MAX_NAME} placeholder={defaultName} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
+              <input
+                id={`${ids}-name`}
+                ref={nameRef}
+                className="nx-input nx-chr-short"
+                value={draft.name}
+                maxLength={MAX_NAME}
+                placeholder={defaultName}
+                aria-invalid={nameError || undefined}
+                aria-describedby={nameError ? `${ids}-name-err` : undefined}
+                onChange={(e) => {
+                  setDraft((d) => ({ ...d, name: e.target.value }));
+                  setNameError(false);
+                }}
+              />
+              {nameError && (
+                <p id={`${ids}-name-err`} className="nx-set-hint" data-kind="error" role="alert">
+                  {problemText('touchName')}
+                </p>
+              )}
               <p className="nx-set-hint">{selected.id === COMPANION_ID ? t('character.herNameHint') : tc('char.nameHint')}</p>
             </div>
 
@@ -312,7 +340,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                 </>
               )}
               {dirty && (
-                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDraft(kept); save.reset(); }}>
+                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDraft(kept); setNameError(false); save.reset(); }}>
                   {t('common.undoChanges')}
                 </button>
               )}

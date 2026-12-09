@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryMap } from './MemoryMap';
-import { MAP_SIZE, memoryMap } from './map';
+import { MAP_SIZE, mapBox, memoryMap } from './map';
 import type { MemoryView } from './logic';
 
 const mem = (id: number, extra: Partial<MemoryView> = {}): MemoryView => ({ id, text: `memory ${id}`, type: 'fact', source: 'user_said', confidence: 1, status: 'active', pinned: false, createdAt: null, updatedAt: null, replacedBy: null, ...extra });
@@ -34,6 +34,35 @@ describe('memory map layout', () => {
       expect(n.y).toBeGreaterThan(0);
       expect(n.y).toBeLessThan(MAP_SIZE);
     }
+  });
+});
+
+describe('memory map box', () => {
+  it('holds every memory and hub, centred on them, and is never tiny', () => {
+    const few = memoryMap([mem(1), mem(2), mem(3), mem(4)]);
+    const box = mapBox(few);
+    for (const n of few.nodes) {
+      expect(n.x - n.r).toBeGreaterThan(box.x);
+      expect(n.x + n.r).toBeLessThan(box.x + box.width);
+      expect(n.y - n.r).toBeGreaterThan(box.y);
+      expect(n.y + n.r).toBeLessThan(box.y + box.height);
+    }
+    // the hub's label sits above the hub and is inside too
+    expect(few.hubs[0].y - 31).toBeGreaterThanOrEqual(box.y);
+    expect(box.width).toBeGreaterThanOrEqual(280);
+    expect(box.height).toBeLessThan(MAP_SIZE);
+    const many = memoryMap(Array.from({ length: 300 }, (_, i) => mem(i + 1, { type: `t${i % 7}` })));
+    const big = mapBox(many);
+    expect(big.width).toBeGreaterThan(MAP_SIZE * 0.8);
+  });
+
+  it('draws the svg with that box', () => {
+    render(<MemoryMap items={[mem(1), mem(2)]} selected={null} onSelect={() => {}} empty="-" />);
+    const svg = screen.getByRole('group');
+    const [, , w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    expect(w).toBeLessThan(MAP_SIZE);
+    expect(h).toBeLessThan(MAP_SIZE);
+    expect(svg.style.aspectRatio.replace(/\s/g, '')).toBe(`${w}/${h}`);
   });
 });
 

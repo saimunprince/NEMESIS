@@ -34,7 +34,20 @@ export interface Message {
   detail?: string;
   /** tool: the app tool's name (memory, notes…), so its result can find its line. */
   tool?: string;
+  /** tool (`recall`): the saved memories its result handed to the brain (the "Used N memories" chip). */
+  memories?: MemoryRef[];
+  /**
+   * Live interpreter: 'heard' = a line someone said (user), 'bn' / 'en' = its translation and the
+   * language it was spoken in (assistant). Never handed to a new session as history.
+   */
+  interp?: 'heard' | 'bn' | 'en';
   at: number;
+}
+
+/** One saved memory a reply used: its id in the memory store and its text. */
+export interface MemoryRef {
+  id: number;
+  text: string;
 }
 
 export type Connection = 'offline' | 'starting' | 'connecting' | 'online' | 'error';
@@ -71,6 +84,8 @@ export interface ChatState {
   muted: boolean;
   /** Banner-level problem (connection or engine). */
   problem: { title: string; detail?: string } | null;
+  /** Live interpreter mode is on: what is heard is translated, not answered. */
+  interpreter: boolean;
 }
 
 export const initialChatState: ChatState = {
@@ -93,6 +108,7 @@ export const initialChatState: ChatState = {
   streamingId: null,
   muted: false,
   problem: null,
+  interpreter: false,
 };
 
 export type ChatAction =
@@ -113,7 +129,7 @@ export type ChatAction =
   | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
-  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number }
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[] }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }
@@ -130,6 +146,10 @@ export type ChatAction =
   | { type: 'error'; id: string; text: string; detail?: string; fatal?: boolean; at: number }
   | { type: 'dismiss-problem' }
   | { type: 'load'; messages: Message[] }
+  /** Live interpreter switched on / off (engine `jarvis-interpreter` on / off, or the call ended). */
+  | { type: 'interpreter'; on: boolean }
+  /** One translated line: shown as Jarvis's line, marked with the language it was spoken in. */
+  | { type: 'interpreter-line'; id: string; text: string; to: 'bn' | 'en'; at: number }
   | { type: 'clear' };
 
 function patchMessage(messages: Message[], id: string, patch: Partial<Message>): Message[] {
@@ -204,6 +224,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         holding: false,
         queue: [],
         problem: { title: action.title, detail: action.detail },
+        interpreter: false,
       };
 
     case 'disconnected':
@@ -215,6 +236,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         botSpeaking: false,
         userSpeaking: false,
         queue: [],
+        interpreter: false,
       };
 
     case 'user-typed': {
@@ -270,7 +292,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'bot-output': {
       // Fallback for engines that send only the aggregated output: used when no text streamed in.
-      if (state.muted || !action.text.trim()) return state;
+      // While interpreting, the spoken translations come back this way too: they are shown as
+      // interpreter lines instead (interpreter-line).
+      if (state.muted || state.interpreter || !action.text.trim()) return state;
       const last = state.messages[state.messages.length - 1];
       if (last && last.role === 'assistant' && (last.live || last.text)) return state;
       // The aggregated copy of a line that already streamed in (it can arrive after a tool line).
@@ -305,6 +329,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'tool-summary': {
       if (state.muted) return state;
+      const memories = action.ok && action.memories && action.memories.length ? action.memories : null;
       // The engine's own activity line for this tool (latest one without a result yet).
       let index = -1;
       for (let i = state.messages.length - 1; i >= 0; i -= 1) {
@@ -316,10 +341,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       if (index >= 0) {
         const messages = state.messages.slice();
-        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true }) };
+        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null) };
         return { ...state, messages };
       }
-      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true }), at: action.at };
+      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null), at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
 
@@ -340,6 +365,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const text = action.text.trim();
       if (!text) return state;
       const message: Message = { id: action.id, role: 'user', text, via: 'voice', at: action.at };
+      // Interpreting: the line goes to the translator, not the brain — no turn starts.
+      if (state.interpreter) return { ...state, hearing: '', messages: [...state.messages, { ...message, interp: 'heard' }] };
       const base = state.turn === 'idle' ? state : endTurn(state, true);
       return { ...base, steps: [], hearing: '', messages: [...base.messages, message], turn: 'waiting', muted: false };
     }
@@ -354,7 +381,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, botSpeaking: action.on };
 
     case 'voice':
-      return { ...state, voice: action.state, ...(action.state === 'off' ? { userSpeaking: false, holding: false, hearing: '' } : null) };
+      // The interpreter needs the microphone: it ends when the microphone does.
+      return { ...state, voice: action.state, ...(action.state === 'off' ? { userSpeaking: false, holding: false, hearing: '', interpreter: false } : null) };
 
     case 'holding':
       return { ...state, holding: action.on };
@@ -391,6 +419,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'load':
       return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
 
+    case 'interpreter':
+      return state.interpreter === action.on ? state : { ...state, interpreter: action.on };
+
+    case 'interpreter-line': {
+      const text = action.text.trim();
+      if (!text || state.messages.some((m) => m.id === action.id)) return state;
+      return { ...state, messages: [...state.messages, { id: action.id, role: 'assistant', text, interp: action.to, at: action.at }] };
+    }
+
     case 'clear':
       return { ...state, messages: [], turn: 'idle', streamingId: null, muted: false, thought: '', queue: [] };
 
@@ -417,7 +454,8 @@ export function presenceOf(state: ChatState): Presence {
 /** The turns worth handing to a new session as history (the engine keeps at most the last 40). */
 export function historyOf(messages: Message[]): { role: 'user' | 'assistant'; text: string }[] {
   return messages
-    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text.trim())
+    // Interpreter lines were never the brain's conversation: they are not handed back to it.
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.interp && m.text.trim())
     .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
     .slice(-40);
 }

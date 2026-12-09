@@ -1,13 +1,19 @@
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import { InterpreterFlag } from '../assist/InterpreterFlag';
 import type { Subsystems } from '../../state/coreState';
 import { useCameraUses, type CameraUse } from '../../services/camera';
 import { ft, type FaceKey } from '../facelock/faceStrings';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
+import { ipc as sharedIpc } from '../../services/ipc';
+import { useRoutineRunning } from '../../services/routines';
+import { rx } from '../routines/strings';
+import { lk } from '../camera/strings';
+import { CameraLookPreview } from '../camera/CameraLookPreview';
 
 /** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
-const CAMERA_FLAG: Record<CameraUse, FaceKey> = {
+const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
   awareness: 'privacy.camAwareness',
   test: 'privacy.camTest',
   facelock: 'privacy.camFaceLock',
@@ -33,6 +39,8 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
   // A job of the classic work desk acts on this PC in the background: shown for as long as it runs.
   const { jobs } = useDesk();
   const screenOn = sub.vision || jobs.some((j) => j.screen === true);
+  // A routine runs in the background (main process): shown for as long as it runs. It never uses the screen.
+  const routine = useRoutineRunning(sharedIpc());
   return (
     <div className="nx-privacy" role="status" aria-label={t('privacy.label')}>
       {!micOn && wake ? (
@@ -43,13 +51,16 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
       ) : (
         <Flag on={micOn} tone="live" label={micOn ? t('privacy.micOn') : t('privacy.micOff')} title={micOn ? t('privacy.micOnHint') : t('privacy.micOffHint')} />
       )}
+      {/* Live interpreter: on only while the engine interprets; the mic flag stays on beside it. */}
+      <InterpreterFlag />
       {/* Gesture control holds the camera from the moment it starts until it is off. */}
       {camera && <Flag on tone="warn" label={t('privacy.camGesture' as MessageKey)} title={t('privacy.camGestureHint' as MessageKey)} />}
       {/* A camera this page opened itself: shown from before it turns on until after it is off. */}
       {cameraUses.map((use) => (
-        <Flag key={use} on tone="live" label={ft(CAMERA_FLAG[use])} title={ft('privacy.camHint')} />
+        <Flag key={use} on tone="live" label={use === 'look' ? lk('look.flag') : ft(CAMERA_FLAG[use])} title={ft('privacy.camHint')} />
       ))}
       {jobs.length > 0 && <Flag on tone="warn" label={lx('lane.flagJob')} title={lx('lane.flagJobHint')} />}
+      {routine && <Flag on tone="warn" label={rx('routines.flag')} title={rx('routines.flagHint', { name: routine.name })} />}
       <Flag on={screenOn} tone="warn" label={screenOn ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}
@@ -63,6 +74,8 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
           <span>{t('privacy.mute')}</span>
         </button>
       )}
+      {/* One photo the user asked for (look_at_camera / the camera button): the live preview, then the photo. */}
+      <CameraLookPreview />
     </div>
   );
 }

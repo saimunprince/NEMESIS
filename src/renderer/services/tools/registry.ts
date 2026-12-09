@@ -14,12 +14,16 @@ import { manageNotes } from './notes';
 import { manageTasks } from './todos';
 import { webSearch } from './webSearch';
 import { takeScreenshot } from './screenshot';
+import { lookAtCamera } from './camera';
 import { clipboardRead, clipboardWrite } from './clipboard';
 import { sendNotification } from './notification';
 import { mediaControl, playMedia } from './media';
 import { showVisual } from './visual';
 import { openInfoPanel } from './infoPanel';
 import { showScreen } from './screen';
+import { manageRoutines, watchPage } from './routines';
+import { contextReminder } from './contextReminder';
+import { interpreterMode } from './interpreterMode';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -30,6 +34,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   manageTasks,
   webSearch,
   takeScreenshot,
+  lookAtCamera,
   clipboardRead,
   clipboardWrite,
   sendNotification,
@@ -38,6 +43,10 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   showVisual,
   openInfoPanel,
   showScreen,
+  manageRoutines,
+  watchPage,
+  contextReminder,
+  interpreterMode,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */

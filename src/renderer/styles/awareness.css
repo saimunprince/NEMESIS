@@ -120,7 +120,9 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  width: 100%;
+  /* The row's hover box reaches 10px past the text, so its icon lines up with the title above. */
+  width: calc(100% + 20px);
+  margin-inline: -10px;
   margin-top: 12px;
   padding: 10px;
   border: 0;

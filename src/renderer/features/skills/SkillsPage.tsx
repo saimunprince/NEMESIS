@@ -9,6 +9,7 @@ import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
+import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import '../../styles/polish-design-pages2.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
@@ -36,6 +37,7 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   const searchId = useId();
   // Saving reopens the editor on the saved skill, so the confirmation is kept here, outside it.
   const [notice, setNotice] = useState('');
+  useAlignedBlanks('nx-skills');
   const show = (next: Open) => {
     setNotice('');
     setOpen(next);

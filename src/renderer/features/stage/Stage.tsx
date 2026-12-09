@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
 import type { CoreState, Subsystems } from '../../state/coreState';
 import type { Jarvis } from '../../hooks/useJarvis';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Waveform } from '../command/Waveform';
 import { OrbLayer } from '../home/OrbLayer';
 import { Hud } from '../home/Hud';
@@ -20,7 +20,31 @@ import { LaneSwitch } from '../lane/LaneSwitch';
 import { deskLine } from '../lane/DeskStatus';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
+import { InterpreterButton } from '../assist/InterpreterButton';
 import '../../styles/polish-design-home.css';
+
+/**
+ * The suggestions keep to one row (as wide as the command bar): a chip that would start a second
+ * row is left out, so the row never stacks up between the words and the bar. Measured again
+ * whenever the row changes size (window, drawer, language).
+ */
+function useOneRow() {
+  const watch = useRef<ResizeObserver | null>(null);
+  return useCallback((box: HTMLDivElement | null) => {
+    watch.current?.disconnect();
+    watch.current = null;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const fit = () => {
+      const chips = Array.from(box.children) as HTMLElement[];
+      for (const chip of chips) chip.hidden = false;
+      const top = chips[0]?.offsetTop ?? 0;
+      for (const chip of chips) if (chip.offsetTop > top + 2) chip.hidden = true;
+    };
+    fit();
+    watch.current = new ResizeObserver(fit);
+    watch.current.observe(box);
+  }, []);
+}
 
 /** The title of the problem the last turn ended with, when nothing has happened since. */
 export function lastError(state: ChatState): string | null {
@@ -151,6 +175,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const send = (text: string) => {
     if (!onCommand?.(text)) jarvis.send(text);
   };
+  const oneRow = useOneRow();
 
   return (
     <section className="nx-home" aria-labelledby="nx-stage-state" data-core={core} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
@@ -190,7 +215,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
           {ui.error && <span role="alert"> {lx('lane.switchFailed', { error: ui.error })}</span>}
         </p>
         {state.messages.length === 0 && !hubOpen && (
-          <div className="nx-sugg">
+          <div className="nx-sugg" ref={oneRow}>
             {SUGGESTIONS.map((key) => (
               <button key={key} type="button" onClick={() => jarvis.send(t(key))}>
                 {t(key)}
@@ -217,6 +242,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
         >
           <Icon name={voiceOn ? 'mic' : 'micOff'} size={19} />
         </button>
+        {!covered && <InterpreterButton disabled={classic} />}
         {voiceOn && state.listenMode === 'ptt' && (
           <button
             type="button"

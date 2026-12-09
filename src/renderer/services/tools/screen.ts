@@ -7,6 +7,7 @@ const TITLES: Record<ScreenId, string> = {
   world: 'World',
   notes: 'Notes',
   todos: 'To-dos',
+  routines: 'Routines',
   memory: 'Memory',
   skills: 'Skills',
   character: 'Character',
@@ -19,7 +20,7 @@ export const showScreen: ToolSpec = {
   name: 'show_screen',
   description:
     'Open one of this app\'s own screens for the user when they ask to see it ("show my memory", "open settings", "go back"): ' +
-    'home (the main screen with the core), visual, world, notes, todos, memory, skills, character, status, settings. ' +
+    'home (the main screen with the core), visual, world, notes, todos, routines, memory, skills, character, status, settings. ' +
     'For settings, "part" may name the section. It only changes what is on screen. Do not use it to answer a question about the content; read the data with the proper tool for that.',
   parameters: {
     type: 'object',

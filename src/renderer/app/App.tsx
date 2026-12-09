@@ -9,6 +9,7 @@ import { CharacterPage } from '../features/character/CharacterPage';
 import { WorldPage } from '../features/world/WorldPage';
 import { NotesPage } from '../features/notes/NotesPage';
 import { TodosPage } from '../features/todos/TodosPage';
+import { RoutinesPage } from '../features/routines/RoutinesPage';
 import { useVisualHub } from '../features/visual/VisualHub';
 import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
@@ -284,6 +285,7 @@ export function App() {
   useEffect(() => {
     const onOpen = (e: Event) => {
       if ((e as CustomEvent).detail === 'character') openPage('character');
+      else if ((e as CustomEvent).detail === 'memory') openPage('memory');
     };
     window.addEventListener(OPEN_PAGE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PAGE_EVENT, onOpen);
@@ -304,7 +306,7 @@ export function App() {
   const commands: LauncherCommand[] = launcher
     ? [
         { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
-        ...(['visual', 'world', 'notes', 'todos', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
+        ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
         { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
         ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
         ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
@@ -481,6 +483,7 @@ export function App() {
       {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
       {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
       {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
+      {page === 'routines' && <RoutinesPage ipc={ipc} onClose={closePage} />}
       {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}

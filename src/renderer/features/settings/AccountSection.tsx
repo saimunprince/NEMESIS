@@ -3,6 +3,7 @@ import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { AccountState } from '../../types/ipc';
 import { errorText } from './logic';
+import { announceProfileChange } from '../profile/logic';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 
 const isAccount = (v: unknown): v is AccountState => Boolean(v && typeof v === 'object' && typeof (v as AccountState).signedIn === 'boolean');
@@ -32,6 +33,8 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
     const r = (result ?? {}) as { ok?: boolean; needsConfirmation?: boolean };
     if (r.ok) {
       if (isAccount(result)) setAccount(result);
+      // The profile panel's header and picture follow the account at once.
+      announceProfileChange();
       act.saved(r.needsConfirmation ? t('account.confirmEmail') : done);
     } else act.failed(errorText(result));
   };
@@ -87,6 +90,7 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
               {t('account.signOut')}
             </button>
           </div>
+          <SaveStatus state={act.state} />
         </div>
       )}
       {account && account.configured && !account.signedIn && (
@@ -115,9 +119,10 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
               </button>
             </div>
           </form>
+          <SaveStatus state={act.state} />
         </div>
       )}
-      <SaveStatus state={act.state} />
+      {!(account && account.configured) && <SaveStatus state={act.state} />}
     </Section>
   );
 }

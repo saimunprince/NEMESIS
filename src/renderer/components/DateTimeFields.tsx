@@ -247,6 +247,16 @@ export function DateField({ id, value, onChange, invalid }: FieldProps) {
   );
 }
 
+/**
+ * Puts a time column at `top` at once. The column scrolls smoothly in the stylesheet (for the
+ * wheel and the arrow keys); a smooth jump when the picker opens could be cut short (a late hour
+ * such as 22 then stopped well short of the middle, under the minute's line), so this one is instant.
+ */
+export function centreIn(col: HTMLElement, top: number): void {
+  if (typeof col.scrollTo === 'function') col.scrollTo({ top, behavior: 'instant' });
+  else col.scrollTop = top;
+}
+
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 
@@ -267,7 +277,7 @@ export function TimeField({ id, value, onChange, invalid }: FieldProps) {
     const minuteEl = cols[1]?.children[minuteAt] as HTMLElement | undefined;
     for (const [col, el] of [[cols[0], hourEl], [cols[1], minuteEl]] as const) {
       // The column is the items' offset parent where it is positioned (it is, in the app's stylesheet).
-      if (col && el) col.scrollTop = el.offsetTop - (el.offsetParent === col ? 0 : col.offsetTop) - col.clientHeight / 2 + el.offsetHeight / 2;
+      if (col && el) centreIn(col, el.offsetTop - (el.offsetParent === col ? 0 : col.offsetTop) - col.clientHeight / 2 + el.offsetHeight / 2);
     }
   }, [open, value]); // eslint-disable-line react-hooks/exhaustive-deps
 

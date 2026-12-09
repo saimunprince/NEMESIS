@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { language } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
+import { Blank } from '../../components/Blank';
 import { Icon, type IconName } from '../../components/Icon';
 import { currentCharacter } from '../../services/persona';
 import { readThoughts, THOUGHTS_EVENT, useAwarenessView, type Thought, type ThoughtKind } from '../../services/awareness';
@@ -55,7 +56,7 @@ export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; o
     <PageShell id="nx-thoughts" title={at('aware.page', { name })} icon="spark" onClose={onClose}>
       <div className="nx-page-body nx-thoughts">
         <p className="nx-set-hint">{at('aware.pageHint', { name })}</p>
-        {who && list.length === 0 && <p className="nx-thoughts-empty">{at(view.enabled ? 'aware.empty' : 'aware.emptyOff', { name })}</p>}
+        {who && list.length === 0 && <Blank icon="spark">{at(view.enabled ? 'aware.empty' : 'aware.emptyOff', { name })}</Blank>}
         {list.length > 0 && <p className="nx-thoughts-count">{at('aware.count', { n: list.length })}</p>}
         <ol className="nx-thoughts-list">
           {list.map((x) => (

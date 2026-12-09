@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DateField, dayText, monthGrid, parseDay, parseTime, TimeField } from './DateTimeFields';
+import { centreIn, DateField, dayText, monthGrid, parseDay, parseTime, TimeField } from './DateTimeFields';
 
 describe('date and time helpers', () => {
   it('reads real days only', () => {
@@ -96,5 +96,20 @@ describe('time field', () => {
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(field.value).toBe('');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('time column centring', () => {
+  it('jumps at once (not a smooth scroll that can be cut short), with scrollTop as the fallback', () => {
+    const col = document.createElement('div');
+    const scrollTo = vi.fn();
+    Object.defineProperty(col, 'scrollTo', { value: scrollTo, configurable: true });
+    centreIn(col, 704);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 704, behavior: 'instant' });
+
+    const plain = document.createElement('div');
+    Object.defineProperty(plain, 'scrollTo', { value: undefined, configurable: true });
+    centreIn(plain, 96);
+    expect(plain.scrollTop).toBe(96);
   });
 });
