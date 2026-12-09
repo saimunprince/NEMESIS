@@ -89,6 +89,8 @@ export type SpeechMode = 'cloud' | 'auto' | 'offline';
 
 /** voice-beta:get-config (keys are never sent, only whether they are set and a short hint). */
 export interface VoiceConfig {
+  imageModel?: string;
+  speechLanguages?: string[];
   ok: true;
   mode: 'cloud' | 'custom';
   provider: string;
@@ -114,6 +116,8 @@ export type ConfigResult = VoiceConfig | Failure;
 
 /** The fields voice-beta:save-config accepts (voice-beta-manager `saveConfig`). */
 export interface ConfigPatch {
+  imageModel?: string;
+  speechLanguages?: string[];
   keys?: Partial<Record<KeyName, string>>;
   provider?: string;
   ollamaUrl?: string;
@@ -538,7 +542,7 @@ export interface StoredChat {
 
 export interface VisualRunArgs {
   run: string;
-  kind: 'page';
+  kind: 'page' | 'meeting';
   system: string;
   prompt: string;
 }
@@ -675,12 +679,16 @@ export interface InvokeMap {
   'docindex:remove-folder': [{ path: string }, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:reindex': [{ full?: boolean }, { ok: true; started: boolean } | Failure];
   'docindex:search': [{ query: string; limit?: number }, import('../services/docIndex').DocSearchResult | Failure];
+  'keys:show-saved': [{ slot: KeyName; confirmed: true }, { ok: true; key: string } | Failure];
+  'keys:copy-saved': [{ slot: KeyName; confirmed: true }, { ok: true; clearsInMs: number } | Failure];
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
   'docs:open': [{ path: string }, { ok: true } | Failure];
   'docs:reveal': [{ path: string }, { ok: true } | Failure];
   'docs:stat': [{ path: string }, { ok: true; exists: boolean; size: number } | Failure];
+  'docs:preview': [{ path: string }, { ok: true; dataUrl: string } | Failure];
+  'docs:copy-image': [{ path: string }, { ok: true } | Failure];
   'proactive:state': [undefined, { ok: true; quiet: import('../services/proactive').QuietState | null; silenced: import('../services/proactive').Silenced[]; followUps: { enabled: boolean }; factors: { awareness: number } } | Failure];
   'proactive:quiet': [{ hours?: number; reason?: string } | { off: true }, { ok: boolean; quiet: import('../services/proactive').QuietState; code?: string } | Failure];
   'proactive:dismiss': [{ kind: string }, { ok: true; suppressed: boolean; opened?: boolean; until?: number } | Failure];
@@ -690,10 +698,19 @@ export interface InvokeMap {
   'mail-calendar:set-client': [{ provider: import('../services/mailCalendar').MailProviderId; clientId: string; clientSecret?: string }, import('../services/mailCalendar').MailStatus | Failure];
   'mail-calendar:connect': [{ provider: import('../services/mailCalendar').MailProviderId }, import('../services/mailCalendar').MailStatus | Failure];
   'mail-calendar:disconnect': [{ provider: import('../services/mailCalendar').MailProviderId }, (import('../services/mailCalendar').MailStatus & { revoked: boolean | null }) | Failure];
-  'mail-calendar:calendar': [{ from?: string; to?: string; max?: number; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; events: import('../services/mailCalendar').CalendarEvent[]; errors: import('../services/mailCalendar').ProviderProblem[]; connected: import('../services/mailCalendar').MailProviderId[]; from: string; to: string } | Failure];
+  'mail-calendar:calendar': [{ from?: string; to?: string; max?: number; provider?: import('../services/mailCalendar').CalendarSourceId }, { ok: true; events: import('../services/mailCalendar').CalendarEvent[]; errors: import('../services/mailCalendar').ProviderProblem[]; connected: import('../services/mailCalendar').CalendarSourceId[]; from: string; to: string; notes?: import('../services/mailCalendar').CalendarNote[] } | Failure];
   'mail-calendar:add-event': [{ title: string; start: string; end: string; location?: string; notes?: string; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; provider: import('../services/mailCalendar').MailProviderId; event: import('../services/mailCalendar').CalendarEvent } | Failure];
   'mail-calendar:search': [{ query?: string; max?: number; provider?: import('../services/mailCalendar').MailProviderId }, { ok: true; messages: import('../services/mailCalendar').MailSummary[]; errors: import('../services/mailCalendar').ProviderProblem[] } | Failure];
   'mail-calendar:read': [{ id: string }, { ok: true; message: import('../services/mailCalendar').MailMessage } | Failure];
+  'mail-calendar:ics-list': [undefined, import('../services/mailCalendar').IcsList | Failure];
+  'mail-calendar:ics-add': [{ url: string; name?: string }, import('../services/mailCalendar').IcsList | Failure];
+  'mail-calendar:ics-add-file': [{ name?: string } | undefined, import('../services/mailCalendar').IcsList | Failure];
+  'mail-calendar:ics-remove': [{ id: string }, import('../services/mailCalendar').IcsList | Failure];
+  'mail-calendar:ics-refresh': [{ id?: string } | undefined, import('../services/mailCalendar').IcsList | Failure];
+  'notif-reader:status': [undefined, import('../services/notifReader').NotifStatus | Failure];
+  'notif-reader:set': [{ enabled?: boolean; mode?: import('../services/notifReader').NotifMode; apps?: string[] }, import('../services/notifReader').NotifStatus | Failure];
+  'notif-reader:apps': [undefined, { ok: true; apps: import('../services/notifReader').NotifApp[] } | Failure];
+  'notif-reader:summary': [{ hours?: number; max?: number; markSeen?: boolean }, import('../services/notifReader').NotifSummary | Failure];
   'mail-calendar:draft': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; account: string; draftId: string; to: string[]; subject: string } | Failure];
   'mail-calendar:send': [import('../services/mailCalendar').OutgoingMail, { ok: true; provider: import('../services/mailCalendar').MailProviderId; from: string; to: string[]; subject: string } | Failure];
   'mail-calendar:watch': [undefined, import('../services/mailCalendar').MailWatchState | Failure];
@@ -791,6 +808,36 @@ export interface InvokeMap {
   'voice-beta:usage': [{ days: number }, UsageResult];
   'system:metrics': [undefined, SystemMetrics | Failure];
   'get-wake-word-enabled': [undefined, boolean | Failure];
+  'chrome:status': [undefined, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:set': [{ enabled: boolean }, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:add-site': [{ site: string }, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:remove-site': [{ site: string }, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:pair': [undefined, { ok: true; code: string; status: import('../services/chromeControl').ChromeStatus } | Failure];
+  'chrome:unpair': [undefined, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:stop': [undefined, import('../services/chromeControl').ChromeStatus | Failure];
+  'chrome:open-extension-folder': [undefined, { ok: true; path: string } | Failure];
+  'connectors:list': [undefined, import('../services/connectors').ConnectorList | Failure];
+  'connectors:preview': [{ draft: import('../services/connectors').ConnectorDraft }, import('../services/connectors').ConnectorPreview | Failure];
+  'connectors:add': [{ draft: import('../services/connectors').ConnectorDraft; confirmLine?: string }, { ok: true; connector: import('../services/connectors').Connector; test: import('../services/connectors').TestResult } | Failure];
+  'connectors:set': [{ id: string; enabled?: boolean; policy?: import('../services/connectors').ConnectorPolicy; name?: string }, { ok: true; connector: import('../services/connectors').Connector } | Failure];
+  'connectors:remove': [{ id: string }, { ok: true } | Failure];
+  'connectors:test': [{ id: string }, { ok: true; status: import('../services/connectors').ConnectorStatus; tools: import('../services/connectors').ConnectorTool[] } | Failure];
+  'connectors:busy': [undefined, { ok: true; busy: import('../services/connectors').BusyConnector[] } | Failure];
+  'meeting:status': [void, import('../services/meeting').MeetingStatus];
+  'meeting:settings-set': [Partial<Pick<import('../services/meeting').MeetingSettings, 'offer' | 'keepAudio' | 'summary'>>, ({ ok: true } & import('../services/meeting').MeetingSettings) | import('../services/meeting').MeetingFail];
+  'meeting:start': [{ app?: string; keepAudio?: boolean; summary?: boolean }, { ok: true; session: import('../services/meeting').MeetingSession } | import('../services/meeting').MeetingFail];
+  'meeting:piece': [{ id: string; seq: number; audio: string; rate: number }, import('../services/meeting').MeetingPiece | import('../services/meeting').MeetingFail];
+  'meeting:stop': [{ id: string }, { ok: true; session: import('../services/meeting').MeetingSession | null } | import('../services/meeting').MeetingFail];
+  'meeting:finish': [{ id: string; summary?: boolean }, import('../services/meeting').MeetingResult | import('../services/meeting').MeetingFail];
+  'meeting:close': [{ id: string; deleteAudio?: boolean }, { ok: true } | import('../services/meeting').MeetingFail];
+  'meeting:reveal': [{ file: string }, { ok: true } | import('../services/meeting').MeetingFail];
+  'home:status': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
+  'home:set-connection': [{ url: string; token?: string }, import('../services/homeAssistant').HomeStatus | Failure];
+  'home:forget': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
+  'home:set-allow': [Partial<import('../services/homeAssistant').HomeAllow>, import('../services/homeAssistant').HomeStatus | Failure];
+  'home:test': [undefined, import('../services/homeAssistant').HomeTest | Failure];
+  'home:state': [{ query?: string; area?: string; domain?: string; entity?: string; max?: number }, { ok: true; entities: import('../services/homeAssistant').HomeEntity[]; matched: number; visible: number; areasKnown: boolean } | Failure];
+  'home:action': [{ entity: string; action: string; value?: number; option?: string }, { ok: true; done: true; entity: import('../services/homeAssistant').HomeEntity | null; approved: boolean } | Failure];
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'phone-link:info': [undefined, PhoneLinkInfo | Failure];
@@ -837,6 +884,11 @@ export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'
 export interface EventMap {
   'docindex:event': import('../services/docIndex').DocIndexEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;
+  'chrome:event': import('../services/chromeControl').ChromeEvent;
+  'connectors:event': import('../services/connectors').ConnectorEvent;
+  'notif-reader:event': import('../services/notifReader').NotifEvent;
+  'meeting:event': import('../services/meeting').MeetingEvent;
+  'home:event': import('../services/homeAssistant').HomeEvent;
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };

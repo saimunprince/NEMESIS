@@ -91,6 +91,9 @@ _MCP: dict[str, str] = {
     "mcp__docs__make_slides": "write_files",
     "mcp__docs__add_to_document": "write_files",
     "mcp__docs__read_document": "read_files",
+    # Pictures (images.py): the prompt / picture goes to Google (web); the PNG lands in Documents\Jarvis\Images.
+    "mcp__images__make_image": "web",
+    "mcp__images__edit_image": "web",
 }
 
 # Whole MCP servers that belong to one permission.
@@ -138,6 +141,8 @@ _APP: dict[str, str] = {
     "send_mail": "messages",
     # Meaning search over the folders the user chose to index (reads their files).
     "search_my_documents": "read_files",
+    # Windows notifications (read only): other people's messages.
+    "what_did_i_miss": "messages",
     # Mail reminders and calendar help (the user's own mailbox and calendar, read only).
     "find_free_time": "messages",
     "meeting_prep": "messages",
@@ -176,6 +181,11 @@ def permission_for(tool_name: str, *, in_memory: bool = False) -> str | None:
         return None
     if name.startswith("mcp__"):
         server = name[len("mcp__"):].split("__", 1)[0]
+        # User-added MCP connectors (connectors.py): a program on this PC runs code; a server by URL is the web.
+        if server.startswith("extl_"):
+            return "shell"
+        if server.startswith("ext_"):
+            return "web"
         if server in _MCP_SERVERS:
             return _MCP_SERVERS[server]
         if "memory" in server:

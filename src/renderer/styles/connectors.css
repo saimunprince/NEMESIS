@@ -1,0 +1,214 @@
+/* Settings → Connectors (features/connectors) and its privacy flag. Theme colours only. */
+
+.nx-conn-note {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: var(--nx-radius, 10px);
+  color: var(--nx-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.nx-conn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nx-conn-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-radius, 10px);
+}
+
+.nx-conn-item[data-enabled='false'] .nx-conn-name {
+  color: var(--nx-dim);
+}
+
+.nx-conn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.nx-conn-name {
+  font-weight: 600;
+  color: var(--nx-text);
+}
+
+.nx-conn-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 999px;
+  color: var(--nx-dim);
+}
+
+/* Data leaves this PC: never hidden, never dimmed. */
+.nx-conn-badge[data-remote='true'] {
+  border-color: var(--nx-warn);
+  color: var(--nx-warn);
+}
+
+.nx-conn-target {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.nx-conn-target code,
+.nx-conn-tools code,
+.nx-conn-mono,
+.nx-conn-line {
+  font-family: var(--nx-mono);
+}
+
+.nx-conn-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-conn-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nx-text);
+}
+
+.nx-conn-status[data-state='connected'] {
+  color: var(--nx-good);
+}
+
+.nx-conn-status[data-state='error'] {
+  color: var(--nx-bad);
+  overflow-wrap: anywhere;
+}
+
+.nx-conn-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nx-conn-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.nx-conn-tools summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-conn-tools ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.nx-conn-tag {
+  font-size: 11px;
+  color: var(--nx-warn);
+}
+
+.nx-conn-tag[data-read='true'] {
+  color: var(--nx-good);
+}
+
+.nx-conn-desc {
+  display: block;
+  color: var(--nx-dim);
+  overflow-wrap: anywhere;
+}
+
+.nx-conn-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nx-conn-env {
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nx-conn-env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.nx-conn-secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--nx-text);
+}
+
+.nx-conn-warn {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--nx-warn);
+  border-radius: var(--nx-radius, 10px);
+  color: var(--nx-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.nx-conn-confirm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-accent);
+  border-radius: var(--nx-radius, 10px);
+  background: var(--nx-accent-soft);
+}
+
+.nx-conn-confirm-title {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nx-text);
+}
+
+.nx-conn-line {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--nx-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .nx-conn-env-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

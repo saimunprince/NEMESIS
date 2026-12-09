@@ -19,6 +19,8 @@
  *     size cap, no redirects).
  *   - Mail and event text is someone else's text: it is cut and made plain here (text.js); the
  *     engine wraps it as untrusted data before the brain sees it (agent.py UNTRUSTED_APP_TOOLS).
+ *   - .ics calendars (B3, ics-sources.js): read-only links / files the user added; read_calendar
+ *     includes them (provider 'ics') next to the connected accounts, or alone when none is connected.
  */
 const path = require('path');
 const { apiRequest } = require('./http');
@@ -26,6 +28,7 @@ const { loopbackSignIn } = require('./oauth');
 const { PROVIDERS } = require('./providers');
 const { line, block, addressList } = require('./text');
 const { recordRisk } = require('../security-log');
+const { createIcsSources } = require('./ics-sources');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_RANGE_MS = 62 * DAY_MS;
@@ -134,6 +137,8 @@ function createMailCalendar({
   providers = PROVIDERS,
   signInWaitMs,
   onSignedOut = () => {},
+  icsFetchImpl,
+  icsFs,
 } = {}) {
   if (!userDataDir) throw new Error('mail-calendar: userDataDir is required');
   if (!keyStore) throw new Error('mail-calendar: keyStore is required');
@@ -173,6 +178,19 @@ function createMailCalendar({
   function end(kind) { busy[kind] = Math.max(0, busy[kind] - 1); safeEmit({ type: 'busy', ...busyState() }); }
 
   const connectedIds = () => ids.filter((pid) => Boolean(load(pid).refreshToken));
+
+  // .ics calendars (read-only): their reading shows the same "Reading calendar" flag.
+  const ics = createIcsSources({
+    userDataDir,
+    keyStore,
+    isLocked: locked,
+    onBusy: (kind, on) => (on ? begin(kind) : end(kind)),
+    now,
+    log,
+    ...(icsFetchImpl ? { fetchImpl: icsFetchImpl } : null),
+    ...(icsFs ? { fsImpl: icsFs } : null),
+  });
+  const icsCount = () => { try { return ics.count(); } catch { return 0; } };
   const signedOut = (pid) => { try { onSignedOut(pid); } catch (err) { warn(`${pid}: clearing its reminders failed (${err?.message || err})`); } };
 
   function status() {
@@ -184,6 +202,7 @@ function createMailCalendar({
       locked: isLockedNow,
       secure,
       busy: busyState(),
+      icsCalendars: icsCount(),
       providers: ids.map((pid) => {
         const p = providers[pid];
         const rec = load(pid);
@@ -407,9 +426,32 @@ function createMailCalendar({
     return list.length ? { list } : { error: 'not_connected' };
   }
 
+  /** The accounts to read and whether the .ics calendars are read too. */
+  function calendarTargets(requested) {
+    if (requested === 'ics') return icsCount() ? { list: [], ics: true } : { error: 'not_connected' };
+    if (requested) return targets(requested);
+    const list = connectedIds();
+    const withIcs = icsCount() > 0;
+    return list.length || withIcs ? { list, ics: withIcs } : { error: 'not_connected' };
+  }
+
+  async function readIcs(fromMs, toMs) {
+    const res = await ics.events({ fromMs, toMs, max: 200 });
+    if (!res.ok) return [{ pid: 'ics', error: res.code }];
+    return res.results.map((r) => ({
+      pid: 'ics',
+      calendar: r.name,
+      events: r.events ? r.events.map((e) => ({ ...e, calendar: r.name })) : undefined,
+      error: r.error || '',
+      message: r.message,
+      stale: r.stale === true,
+      notes: r.notes || [],
+    }));
+  }
+
   async function readCalendar({ from, to, max, provider } = {}) {
     if (locked()) return fail('locked');
-    const t = targets(provider);
+    const t = calendarTargets(provider);
     if (t.error) return fail(t.error, t.error === 'not_connected' ? { connected: [] } : {});
     const fromMs = msOf(from) ?? now();
     const toMs = msOf(to) ?? fromMs + DAY_MS;
@@ -418,15 +460,24 @@ function createMailCalendar({
     begin('calendar');
     let results;
     try {
-      results = await Promise.all(t.list.map(async (pid) => {
+      const accounts = Promise.all(t.list.map(async (pid) => {
         try { return { pid, events: await providers[pid].listEvents(caller(pid), { fromMs, toMs, max: limit }) }; } catch (err) { return { pid, error: codeOf(err) }; }
       }));
+      const links = t.ics ? readIcs(fromMs, toMs).catch(() => [{ pid: 'ics', error: 'failed' }]) : Promise.resolve([]);
+      results = [...(await accounts), ...(await links)];
     } finally { end('calendar'); }
     if (locked()) return fail('locked');
     const events = results.flatMap((r) => (r.events || []).map((e) => ({ ...e, provider: r.pid }))).sort((a, b) => a.start - b.start).slice(0, limit);
-    const problems = results.filter((r) => r.error).map((r) => ({ provider: r.pid, code: r.error, message: MESSAGES[r.error] }));
-    if (problems.length === results.length) return { ...fail(problems[0].code), errors: problems, connected: t.list };
-    return { ok: true, events, errors: problems, connected: t.list, from: fromMs, to: toMs };
+    const problems = results.filter((r) => r.error).map((r) => ({
+      provider: r.pid,
+      code: r.events ? 'stale' : r.error,
+      message: r.pid === 'ics' ? (r.message || MESSAGES[r.error] || MESSAGES.failed) + (r.events ? ' The copy read earlier is used.' : '') : MESSAGES[r.error],
+      ...(r.calendar ? { calendar: r.calendar } : null),
+    }));
+    const notes = results.filter((r) => r.notes && r.notes.length).map((r) => ({ provider: r.pid, calendar: r.calendar, notes: r.notes }));
+    const connected = [...t.list, ...(t.ics ? ['ics'] : [])];
+    if (results.length && results.every((r) => !r.events)) return { ...fail(problems[0]?.code || 'failed'), errors: problems, connected };
+    return { ok: true, events, errors: problems, notes, connected, from: fromMs, to: toMs };
   }
 
   async function searchMail({ query, max, provider } = {}) {
@@ -574,13 +625,14 @@ function createMailCalendar({
   function stop() {
     for (const c of connecting.values()) { try { c.abort(); } catch { /* done */ } }
     connecting.clear();
+    ics.clear();
   }
 
   /** Which providers are connected now, and the user's own addresses (mail watch, meeting prep). */
   const connected = () => connectedIds();
   const ownAddresses = () => (locked() ? [] : connectedIds().map((pid) => String(load(pid).address || '').toLowerCase()).filter(Boolean));
 
-  return { status, setClient, connect, disconnect, readCalendar, searchMail, readMail, draftMail, sendMail, addEvent, stop, connected, ownAddresses };
+  return { status, setClient, connect, disconnect, readCalendar, searchMail, readMail, draftMail, sendMail, addEvent, stop, connected, ownAddresses, ics };
 }
 
 module.exports = { createMailCalendar, MESSAGES, MAX_RANGE_MS, MAX_EVENTS, MAX_MAIL_RESULTS };

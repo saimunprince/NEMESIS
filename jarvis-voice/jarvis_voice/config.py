@@ -47,6 +47,7 @@ from typing import Any
 from jarvis_voice import hostos
 from jarvis_voice import life as life_module
 from jarvis_voice import skill_perms
+from jarvis_voice import speech_languages
 from jarvis_voice.floor import FloorLimits
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -501,6 +502,12 @@ class AppConfig:
     speech: str = "cloud"
     # Offline ears model (OFFLINE_EARS): base (fast, default) or small (more accurate, slower).
     offline_ears: str = "base"
+    # More speech languages (speech_languages.py): the user's added languages beside Bangla and English.
+    extra_languages: list[str] = field(default_factory=list)
+    # Pictures (images.py): the model the user chose in Settings ('' = the catalogue's default, model_catalog.image_model).
+    image_model: str = ""
+    # User-added MCP connectors (connectors.py): switched on and tested in the app. Empty = none (as before).
+    connectors: list[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -544,6 +551,14 @@ class Settings:
     # offline_voice.choose_speech (auto probes the cloud at session start).
     speech: str = "cloud"
     offline_ears: str = "base"
+    # More speech languages (AppConfig.extra_languages); also in ears / guards languages (_with_languages).
+    extra_languages: list[str] = field(default_factory=list)
+    # What this session really runs on ("cloud" | "offline"), set by the pipeline after choose_speech.
+    speech_now: str = ""
+    # Pictures (AppConfig.image_model): '' = the catalogue's default.
+    image_model: str = ""
+    # User-added MCP connectors (AppConfig.connectors).
+    connectors: list[Any] = field(default_factory=list)
 
     @property
     def push_to_talk(self) -> bool:
@@ -929,7 +944,24 @@ def parse_app_config(payload: Any) -> AppConfig:
         fallback=_parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else [],
         speech=speech,
         offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
+        # Unknown codes are dropped quietly (an older engine list must never stop a session).
+        extra_languages=speech_languages.parse_extra(payload.get("extra_languages")),
+        # Pictures: {"model": id} from Settings; a bad / missing id = the catalogue's default (images.py).
+        image_model=_image_model(payload.get("images")),
+        # User-added MCP connectors (connectors.parse): malformed ones are dropped quietly.
+        connectors=_connectors(payload.get("connectors")),
     )
+
+
+def _connectors(raw: Any) -> list[Any]:
+    from jarvis_voice import connectors
+
+    return connectors.parse(raw)
+
+
+def _image_model(raw: Any) -> str:
+    model = _text(raw.get("model"), MAX_MODEL_CHARS) if isinstance(raw, dict) and isinstance(raw.get("model"), str) else ""
+    return model if model and _MODEL_ID.fullmatch(model) and "/" not in model else ""
 
 
 def _parse_fallback(raw: Any, main: Brain, keys: Keys) -> list[Brain]:
@@ -979,7 +1011,23 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     _resolve_models(settings)
     settings.speech = app.speech
     settings.offline_ears = app.offline_ears
+    _with_languages(settings, app.extra_languages)
+    settings.image_model = app.image_model
+    settings.connectors = list(app.connectors)
     return _with_life(settings)
+
+
+def _with_languages(settings: Settings, extra: list[str]) -> None:
+    """The user's added speech languages join the ears' hints and the unheard guard's scripts.
+    An empty hint list (settings.toml: let the service detect) stays empty. On Jarvis Cloud the
+    push-to-talk clip model's languages are the gateway's (clip_ears.CloudClipTranscriber)."""
+    settings.extra_languages = list(extra)
+    if not extra:
+        return
+    ears = settings.ears
+    ears.languages = speech_languages.merged(ears.languages, extra) if ears.languages else []
+    ears.clip_languages = speech_languages.merged(ears.clip_languages, extra) if ears.clip_languages else []
+    settings.guards.languages = speech_languages.merged(settings.guards.languages, extra)
 
 
 def _resolve_models(settings: Settings) -> None:
@@ -1160,6 +1208,7 @@ def system_prompt(settings: Settings) -> str:
         .replace("{{CHARACTER}}", settings.character.prompt)
         .replace("{{SCRIPT_RULE}}", _SCRIPT_RULES[voice.script].format(example=script_example))
         .replace("{{LANGUAGE_RULE}}", LANGUAGE_RULES.get(getattr(settings, "language", "auto"), LANGUAGE_RULES["auto"]))
+        .replace("{{SPOKEN_LANGUAGES}}", speech_languages.rule_for(settings))
         .replace("\n{{GENDER_RULE}}", f"\n- {gender['rule']}" if gender["rule"] else "")
         .replace("{{NATURAL_VOICE}}", f" — {extras['natural_voice']} —" if extras["natural_voice"] else "")
         .replace("\n\n{{PERFORM_EXAMPLES}}", f"\n\n{extras['examples']}" if extras["examples"] else "")

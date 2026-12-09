@@ -9,6 +9,7 @@ import { useVoiceConfig } from './useVoiceConfig';
 import { brainPatch, formatHint, KEY_SLOTS, PTT_CHOICES, pttChoiceId, pttProblem, tx } from './logic';
 import { checkProvider, DRAFT_CHECK_DELAY_MS, forgetProviderCheck, issueFor, parseCheck } from './providerCheck';
 import { syncWakeName, wakeNameFor } from './wakeName';
+import { sk } from './savedKeyStrings';
 import type { VoiceConfig } from '../../types/ipc';
 
 const SECRET = 'AIzaSyD-THIS-IS-A-FULL-SECRET-KEY-9f3k';
@@ -206,12 +207,13 @@ describe('AI keys: live status, get a key, paste, show', () => {
     expect(await within(row('gemini')).findByText(tx('keys.linkFailed'))).toBeTruthy();
   });
 
-  it('opening the keys never reads a saved key back, and no row offers to show one (the app has no channel for it)', async () => {
+  it('opening the keys never reads a saved key back; only a saved row offers Show saved key', async () => {
     const { invoke } = setup('keys');
     await screen.findByLabelText('Gemini');
     const asked = invoke.mock.calls.map(([channel]) => String(channel));
-    expect(asked.filter((c) => /^get-.*token/.test(c) || /reveal|read-saved/.test(c))).toEqual([]);
-    expect(screen.queryByRole('button', { name: tx('keys.saved.showFor', { name: 'Gemini' }) })).toBeNull();
+    expect(asked.filter((c) => /^get-.*token/.test(c) || /reveal|show-saved|copy-saved/.test(c))).toEqual([]);
+    expect(within(row('gemini')).getByRole('button', { name: sk('keys.saved.showAria', { name: 'Gemini' }) })).toBeTruthy();
+    expect(within(row('anthropic')).queryByRole('button', { name: sk('keys.saved.showAria', { name: 'Anthropic (Claude)' }) })).toBeNull();
     expect(document.querySelector('[data-saved-key]')).toBeNull();
   });
 

@@ -12,7 +12,8 @@ import type { IpcClient } from './ipc';
  * page sends it). The main process keeps it only when the owner switched voice notes on
  * (supabase/feedback-voice.sql + app_config "feedback_voice"): the sound goes to a private bucket
  * and the row carries its path. It counts as delivered only when the answer says
- * `voiceStored: true`. Without that the result says the note was not kept.
+ * `voiceStored: true`. Without that the result says the note was not kept, and why
+ * (`voiceReason`, e.g. 'bucket_missing' when supabase/feedback-voice.sql was not run).
  */
 
 export type FeedbackFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
@@ -39,9 +40,13 @@ export interface FeedbackInput {
   voice?: VoiceNote | null;
 }
 
+/** Why a voice note was not kept (electron/services/api-bridge.js). */
+export type VoiceReason = 'voice_off' | 'signed_out' | 'bucket_missing' | 'upload_failed' | 'voice_columns_missing' | 'voice_refused' | 'unknown';
+const VOICE_REASONS: readonly VoiceReason[] = ['voice_off', 'signed_out', 'bucket_missing', 'upload_failed', 'voice_columns_missing', 'voice_refused'];
+
 export type FeedbackResult =
-  /** `voice`: 'none' = no note was attached; 'stored' = the server kept it; 'dropped' = the words went, the note did not. */
-  | { ok: true; voice: 'none' | 'stored' | 'dropped' }
+  /** `voice`: 'none' = no note was attached; 'stored' = the server kept it; 'dropped' = the words went, the note did not (`voiceReason` says why). */
+  | { ok: true; voice: 'none' | 'stored' | 'dropped'; voiceReason?: VoiceReason }
   | { ok: false; reason: string };
 
 /** A blob as base64 (no "data:" prefix). */
@@ -85,9 +90,12 @@ export async function submitFeedback(input: FeedbackInput, fetchImpl: FeedbackFe
   }
   try {
     const res = await fetchImpl(FEEDBACK_ROUTE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const answer = (await res.json().catch(() => null)) as { success?: unknown; error?: unknown; voiceStored?: unknown } | null;
+    const answer = (await res.json().catch(() => null)) as { success?: unknown; error?: unknown; voiceStored?: unknown; voiceReason?: unknown } | null;
     if (res.ok && answer && answer.success === true) {
-      return { ok: true, voice: !input.voice ? 'none' : answer.voiceStored === true ? 'stored' : 'dropped' };
+      if (!input.voice) return { ok: true, voice: 'none' };
+      if (answer.voiceStored === true) return { ok: true, voice: 'stored' };
+      const reason = VOICE_REASONS.find((r) => r === answer.voiceReason) ?? 'unknown';
+      return { ok: true, voice: 'dropped', voiceReason: reason };
     }
     return { ok: false, reason: typeof answer?.error === 'string' ? answer.error.slice(0, 300) : '' };
   } catch {

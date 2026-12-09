@@ -5,6 +5,7 @@ import { errorText, savedNote } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { WebSafetyGroup } from '../websafety/WebSafetyGroup';
+import { ChromeGroup } from '../chrome/ChromeGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -81,6 +82,7 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
         )}
       </Group>
       <WebSafetyGroup ipc={ipc} />
+      <ChromeGroup ipc={ipc} />
     </Section>
   );
 }

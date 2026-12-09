@@ -7,6 +7,7 @@ import { errorText } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
 import { QuietGroups } from '../proactive/QuietGroups';
 import { refreshProactive } from '../../services/proactive';
+import { NotifReaderGroup } from '../notifreader/NotifReaderGroup';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -89,6 +90,8 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
           <SaveStatus state={save.state} />
         </>
       )}
+      {/* "What did I miss?": reading the Windows notification centre (B10), off by default. */}
+      <NotifReaderGroup ipc={ipc} />
     </Section>
   );
 }

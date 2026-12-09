@@ -34,7 +34,8 @@ from loguru import logger
 from jarvis_voice import bg_gate, host
 from jarvis_voice.config import ConfigError, Settings, agent_capable, agent_home, agent_thinking, brain_access, work_settings
 
-KINDS = frozenset({"page"})
+# "meeting": the summary of a meeting the user recorded (app meeting-notes.js) — text, no page.
+KINDS = frozenset({"page", "meeting"})
 # Hisaab mein ye kharcha "visual" ke naam (gateway ka `x-jarvis-purpose`).
 PURPOSE = "visual"
 # System prompt Windows ki command line par jata hai (SDK `--system-prompt`): ~32k ki hadd se kaafi neeche.
@@ -42,7 +43,7 @@ MAX_SYSTEM_CHARS = 20_000
 # User ka paigham stdin se jata hai; "isay badlo" mein screen wala page (~90k) bhi hota hai.
 MAX_PROMPT_CHARS = 160_000
 # Model ke jawab ki hadd (Claude Code ka apna switch). Bhara hua page ~6–10 hazaar tokens.
-MAX_OUTPUT_TOKENS = {"page": 16_000}
+MAX_OUTPUT_TOKENS = {"page": 16_000, "meeting": 4_000}
 # Poore kaam ki ghari (app ki apni ghari is se pehle bajti hai — ye sirf aakhri pehra hai).
 RUN_TIMEOUT_SECS = 200.0
 # Ek waqt mein itne visuals (naya aaye to sab se purana rukta hai).
@@ -419,7 +420,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
             f"pehla lafz {first_ms} ms, {output_tokens} tokens{', garam dimagh' if warm else ''}"
         )
         await _disconnect(client)
-        if status == "done":
+        if status == "done" and current.kind == "page":
             _warm_next(settings, current.kind, system)
 
 

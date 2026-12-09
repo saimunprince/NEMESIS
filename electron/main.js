@@ -711,7 +711,12 @@ function setupSession() {
     callback(allowed);
   });
   ses.setPermissionCheckHandler((wc, permission) => own(wc) && ['media', 'camera', 'microphone', 'clipboard-sanitized-write', 'notifications', 'clipboard-read'].includes(permission));
-  ses.setDisplayMediaRequestHandler((_req, callback) => { console.log('[Permissions] getDisplayMedia blocked.'); callback({}); });
+  // System sound for meeting notes only: own page, within 20 s of the user's Start click, once per click (meeting-notes.js displayMedia).
+  ses.setDisplayMediaRequestHandler((req, callback) => {
+    const m = services.meetingNotes;
+    if (!m) { console.log('[Permissions] getDisplayMedia blocked.'); callback({}); return; }
+    m.displayMedia(req, callback, { isOwnUrl: isLocalAppUrl, desktopCapturer: require('electron').desktopCapturer });
+  });
 }
 
 app.on('web-contents-created', (_e, contents) => {
@@ -1290,7 +1295,19 @@ function buildServices() {
     getSettings: () => services.webSafety.get(),
     askUser: (q) => (isLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
   });
+  // Chrome control (B9): the user's own signed-in Chrome, tabs they hand over, sites they allow; off until switched on.
+  try {
+    services.chromeControl = require('./main/ipc/chrome-control-handlers').registerChromeControl({
+      userDataDir,
+      isLocked: heldOrLocked,
+      askUser: (q) => (heldOrLocked() || !services.voiceBeta?.askUser ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
+      getWindow: () => mainWindow,
+      log: console,
+    });
+    void services.chromeControl.start();
+  } catch (err) { console.warn('[ChromeControl] could not start:', err?.message || err); }
   services.voiceBeta = new VoiceBetaManager({
+    chromeControl: services.chromeControl,
     webAgent: services.webAgent,
     // The Classic work desk's memory_* tools (engine app_memory.py) save to the same memory store.
     memory: services.memory,
@@ -1352,7 +1369,7 @@ function buildServices() {
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
@@ -1410,6 +1427,26 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[Mail] could not start:', err?.message || err); }
+  // Windows notification reader (B10): "what did I miss?", off until switched on in Settings > Notifications.
+  try {
+    services.notifReader = require('./main/ipc/notification-reader-handlers').registerNotificationReader({
+      userDataDir,
+      isLocked: heldOrLocked,
+      getWindow: () => mainWindow,
+      log: console,
+    });
+  } catch (err) { console.warn('[Notifications] could not start:', err?.message || err); }
+  // Smart home (B4): the user's own Home Assistant on their network, off until they connect.
+  try {
+    services.home = require('./main/ipc/home-handlers').registerHome({
+      userDataDir,
+      keyStore,
+      isLocked: heldOrLocked,
+      askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
+      getWindow: () => mainWindow,
+      log: console,
+    });
+  } catch (err) { console.warn('[Home] could not start:', err?.message || err); }
   // My documents (P12): meaning search over folders the user picks in Settings → AI brain; off until switched on.
   try {
     services.docIndex = require('./main/ipc/doc-index-handlers').registerDocIndex({
@@ -1430,6 +1467,31 @@ function buildServices() {
   try {
     services.lessons = require('./main/ipc/lessons-handlers').registerLessons({ userDataDir, isLocked: heldOrLocked, log: console });
   } catch (err) { console.warn('[Lessons] could not start:', err?.message || err); }
+  // User-added MCP connectors (B1): Settings > Connectors; none until the user adds one.
+  try {
+    services.connectors = require('./main/ipc/connectors-handlers').registerConnectors({
+      userDataDir,
+      keyStore,
+      isLocked: heldOrLocked,
+      getWindow: () => mainWindow,
+      log: console,
+    });
+    services.voiceBeta?.setConnectors?.(services.connectors);
+  } catch (err) { console.warn('[Connectors] could not start:', err?.message || err); }
+  // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
+  try {
+    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, log: console });
+  } catch (err) { console.warn('[KeyReveal] could not start:', err?.message || err); }
+  // Meeting notes (B7): offered when a call app holds the mic, never starts by itself; stops on lock / sign-out hold.
+  try {
+    services.meetingNotes = require('./main/ipc/meeting-handlers').registerMeetingNotes({
+      userDataDir,
+      voiceBeta: services.voiceBeta,
+      isLocked: heldOrLocked,
+      send: (channel, payload) => { try { mainWindow?.webContents.send(channel, payload); } catch { /* window gone */ } },
+      log: console,
+    });
+  } catch (err) { console.warn('[MeetingNotes] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -1551,6 +1613,8 @@ async function shutdownServices() {
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
+    ['chromeControl', () => services.chromeControl?.shutdown()],
+    ['connectors', () => services.connectors?.shutdown()],
     ['keys', () => keyStore.flush()],
   ];
   for (const [name, fn] of steps) {
@@ -1727,6 +1791,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', (event) => {
   try { services.localData?.stop(); } catch { /* ignore */ }
   try { services.phone?.stop(); } catch { /* ignore */ }
+  try { void services.keyReveal?.clearNow(); } catch { /* ignore */ }
   if (quitting) return;
   quitting = true;
   event.preventDefault();

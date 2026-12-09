@@ -12,9 +12,12 @@
  *
  * A voice note sent with feedback (`audio` base64, `audio_mime`, `audio_seconds`) is kept only
  * when the owner switched it on (app_config "feedback_voice" true, after running
- * supabase/feedback-voice.sql): the sound goes to the private bucket "feedback-voice" and the row
- * carries its path. The answer says `voiceStored: true` only when both were saved. The sound and
- * the tokens are never written to the log.
+ * supabase/feedback-voice.sql) and the user is signed in: the sound goes, with the user's own
+ * sign-in, to the private bucket "feedback-voice" as "<user id>/<48 hex>.<ext>" (the folder the
+ * storage policy allows that user), and the row carries that path in `voice_path` and the length in
+ * `voice_seconds`. The answer says `voiceStored: true` only when both were saved; otherwise
+ * `voiceStored: false` and `voiceReason`: voice_off, signed_out, bucket_missing, upload_failed,
+ * voice_columns_missing or voice_refused. The sound and the tokens are never written to the log.
  */
 const crypto = require('crypto');
 
@@ -23,8 +26,15 @@ const VOICE_BUCKET = 'feedback-voice';
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const MAX_VOICE_SECONDS = 120;
 const VOICE_TYPES = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TIMEOUT_MS = 20000;
 const text = (value, limit) => String(value ?? '').trim().slice(0, limit);
+/** What a voice note sent alone (no rating, no words) gets back when it could not be kept. */
+const VOICE_ONLY_ERRORS = {
+  signed_out: 'Sign in to send a voice note, or write a few words.',
+  bucket_missing: 'Voice notes are not set up on the server yet. Please write a few words instead.',
+  upload_failed: 'The voice note could not be saved. Please try again later, or write a few words.',
+};
 
 /**
  * Checks a voice note. Returns { ok, bytes, mime, seconds, ext } or { ok: false, error }.
@@ -84,28 +94,46 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
     }
   }
 
-  /** Puts a voice note in the private bucket under a name nobody can guess. Returns { ok, path }. */
-  async function uploadVoice(voice) {
-    const project = account.publicConfig();
-    if (!project) return { ok: false };
+  /** The signed-in user's id and token, or null when signed out. */
+  async function signedInUser() {
+    let userId = '';
+    try { userId = String(account.status?.()?.userId || '').toLowerCase(); } catch { userId = ''; }
+    if (!USER_ID.test(userId)) return null;
     const token = await account.token();
-    const name = `${crypto.randomBytes(24).toString('hex')}.${voice.ext}`;
+    return token ? { userId, token } : null;
+  }
+
+  /**
+   * Puts a voice note in the private bucket, in the user's own folder, under a name nobody can
+   * guess. Returns { ok, path } or { ok: false, reason } (reason 'bucket_missing' or 'upload_failed').
+   */
+  async function uploadVoice(voice, user) {
+    const project = account.publicConfig();
+    if (!project) return { ok: false, reason: 'upload_failed' };
+    const name = `${user.userId}/${crypto.randomBytes(24).toString('hex')}.${voice.ext}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      // Signed out, the project's public key stands in as the bearer (the "anon" role).
       const res = await fetch(`${project.url}/storage/v1/object/${VOICE_BUCKET}/${name}`, {
         method: 'POST',
-        headers: { apikey: project.key, Authorization: `Bearer ${token || project.key}`, 'Content-Type': voice.mime, 'x-upsert': 'false' },
+        headers: { apikey: project.key, Authorization: `Bearer ${user.token}`, 'Content-Type': voice.mime, 'x-upsert': 'false' },
         body: voice.bytes,
         signal: controller.signal,
       });
       if (res.ok) return { ok: true, path: name };
+      // Storage answers {"statusCode":"404","error":"Bucket not found",…} when the SQL was not run.
+      let answer = null;
+      try { answer = await res.json(); } catch { /* no body */ }
+      const said = `${answer?.error || ''} ${answer?.message || ''}`;
+      if (/bucket not found/i.test(said)) {
+        log.warn(`[Bridge] voice note upload: the bucket "${VOICE_BUCKET}" does not exist (run supabase/feedback-voice.sql)`);
+        return { ok: false, reason: 'bucket_missing' };
+      }
       log.warn(`[Bridge] voice note upload: HTTP ${res.status}`);
-      return { ok: false };
+      return { ok: false, reason: 'upload_failed' };
     } catch (err) {
       log.warn('[Bridge] voice note upload:', err?.name === 'AbortError' ? 'timed out' : (err?.message || err));
-      return { ok: false };
+      return { ok: false, reason: 'upload_failed' };
     } finally {
       clearTimeout(timer);
     }
@@ -138,7 +166,7 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
 
       // Every answer from here says whether the voice note was kept, and why not.
       const withoutVoice = async (voiceReason) => {
-        if (!rating && !message) return { ok: false, error: 'The voice note could not be saved. Please try again later, or write a few words.' };
+        if (!rating && !message) return { ok: false, error: VOICE_ONLY_ERRORS[voiceReason] || VOICE_ONLY_ERRORS.upload_failed };
         const kept = await insert('feedback', row);
         return kept.ok ? { ok: true, body: { success: true, voiceStored: false, voiceReason } } : kept;
       };
@@ -147,12 +175,17 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
       const voice = readVoice(body);
       if (!voice.ok) return { ok: false, status: 400, error: voice.error };
       if (!account.publicConfig()) return { ok: false, error: 'This build has no server set up.' };
-      const up = await uploadVoice(voice);
-      if (!up.ok) return withoutVoice('upload_failed');
+      // Only a signed-in user may store a voice note (storage policy: their own folder).
+      const user = await signedInUser();
+      if (!user) return withoutVoice('signed_out');
+      const up = await uploadVoice(voice, user);
+      if (!up.ok) return withoutVoice(up.reason);
       const saved = await insert('feedback', { ...row, voice_path: up.path, voice_seconds: voice.seconds });
       if (saved.ok) return { ok: true, body: { success: true, voiceStored: true } };
       // The table has no voice columns yet (supabase/feedback-voice.sql not run): keep the words.
       if (saved.code === 'PGRST204') return withoutVoice('voice_columns_missing');
+      // Row-level security refused the voice row (42501): keep the words.
+      if (saved.code === '42501') return withoutVoice('voice_refused');
       return saved;
     },
     async interview(body) {

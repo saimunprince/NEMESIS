@@ -4,6 +4,7 @@ import { connectMail, disconnectMail, mailStatus, onMailEvent, setMailClient, ty
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from '../settings/ui';
 import { mailError, mx, type MailKey } from './strings';
 import { MailExtras } from './MailExtras';
+import { IcsCalendars } from './IcsCalendars';
 import '../../styles/mail-calendar.css';
 
 /**
@@ -42,7 +43,8 @@ export function MailSection({ ipc }: { ipc: IpcClient }) {
       )}
       {state?.locked && <p className="nx-set-empty">{mx('mail.locked')}</p>}
       {state && !state.locked && state.providers.map((p) => <ProviderCard key={p.id} ipc={ipc} provider={p} onStatus={setState} />)}
-      {state && !state.locked && state.providers.some((p) => p.connected) && <MailExtras ipc={ipc} />}
+      {state && !state.locked && <IcsCalendars ipc={ipc} onChange={() => void load()} />}
+      {state && !state.locked && (state.providers.some((p) => p.connected) || (state.icsCalendars ?? 0) > 0) && <MailExtras ipc={ipc} />}
     </Section>
   );
 }

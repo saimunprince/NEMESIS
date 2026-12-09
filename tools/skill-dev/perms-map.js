@@ -67,6 +67,9 @@ const MCP = {
   mcp__docs__make_slides: 'write_files',
   mcp__docs__add_to_document: 'write_files',
   mcp__docs__read_document: 'read_files',
+  // Pictures (jarvis_voice/images.py).
+  mcp__images__make_image: 'web',
+  mcp__images__edit_image: 'web',
 };
 
 // Whole MCP servers that belong to one permission.
@@ -111,6 +114,8 @@ const APP = {
   send_mail: 'messages',
   // Meaning search over the folders the user chose to index (reads their files).
   search_my_documents: 'read_files',
+  // Windows notifications (read only): other people's messages.
+  what_did_i_miss: 'messages',
   // Mail reminders and calendar help (the user's own mailbox and calendar, read only).
   find_free_time: 'messages',
   meeting_prep: 'messages',
@@ -147,6 +152,9 @@ function permissionFor(toolName, { inMemory = false } = {}) {
   }
   if (name.startsWith('mcp__')) {
     const server = name.slice('mcp__'.length).split('__')[0];
+    // User-added MCP connectors (jarvis_voice/connectors.py): a program on this PC runs code; a server by URL is the web.
+    if (server.startsWith('extl_')) return 'shell';
+    if (server.startsWith('ext_')) return 'web';
     if (has(MCP_SERVERS, server)) return MCP_SERVERS[server];
     if (server.includes('memory')) return 'memory';
     if (server.includes('whatsapp')) return 'messages';

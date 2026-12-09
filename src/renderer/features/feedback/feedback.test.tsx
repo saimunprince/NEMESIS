@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FeedbackButton } from './FeedbackButton';
 import { FB_BN, FB_EN } from './strings';
@@ -332,6 +332,26 @@ describe('Feedback voice note (a copy whose server keeps them)', () => {
     fireEvent.click(sendButton());
     expect(await screen.findByText(/The voice note was not kept/)).toBeTruthy();
     expect(screen.queryByText('Sent, with your voice note. Thank you.')).toBeNull();
+  });
+
+  it('names the reason: storage not set up on the server, signed out, a failed upload', async () => {
+    const cases: [string, RegExp][] = [
+      ['bucket_missing', /voice note storage is not set up on the server yet/],
+      ['signed_out', /sign in to send voice notes/],
+      ['upload_failed', /could not be saved this time/],
+    ];
+    for (const [voiceReason, text] of cases) {
+      const fetchImpl = fakeFetch({ ok: true, body: { success: true, voiceStored: false, voiceReason } });
+      setup({ answers: voiceOn, media: fakeMedia().media, fetch: fetchImpl });
+      await openDialog();
+      await record(5);
+      fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+      fireEvent.click(screen.getByRole('radio', { name: '4 stars' }));
+      fireEvent.click(sendButton());
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(document.querySelector('[data-reason]')?.getAttribute('data-reason')).toBe(voiceReason);
+      cleanup();
+    }
   });
 });
 

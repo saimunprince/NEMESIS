@@ -7,11 +7,12 @@ const http = require('http');
 const { createApiBridge, readVoice } = require('../../electron/services/api-bridge');
 
 const PROJECT = { url: 'https://proj.supabase.co', key: 'public-key' };
+const USER = '1b2c3d4e-0000-4abc-8def-0123456789ab';
 const SOUND = Buffer.from('not really sound, but bytes all the same');
 const note = (extra = {}) => ({ rating: 4, message: 'hello', audio: SOUND.toString('base64'), audio_mime: 'audio/webm;codecs=opus', audio_seconds: 12.34, ...extra });
 
 /** A bridge on a real local port, with Supabase replaced by `answer(url, init)`. */
-async function setup(t, { on = true, token = 'user-jwt', answer = () => ({ ok: true, status: 200 }) } = {}) {
+async function setup(t, { on = true, token = 'user-jwt', userId = USER, answer = () => ({ ok: true, status: 200 }) } = {}) {
   const calls = [];
   const logged = [];
   const original = globalThis.fetch;
@@ -22,7 +23,7 @@ async function setup(t, { on = true, token = 'user-jwt', answer = () => ({ ok: t
   };
   const log = { warn: (...parts) => logged.push(parts.join(' ')) };
   const bridge = createApiBridge({
-    account: { publicConfig: () => PROJECT, token: async () => token },
+    account: { publicConfig: () => PROJECT, token: async () => token, status: () => ({ signedIn: Boolean(token), userId: token ? userId : '' }) },
     appConfig: { get: (key) => (key === 'feedback_voice' ? on : undefined) },
     appVersion: '1.0.0', billing: null, log,
   });
@@ -43,14 +44,14 @@ async function setup(t, { on = true, token = 'user-jwt', answer = () => ({ ok: t
   return { send, calls, uploads, rows, logged };
 }
 
-test('accepted: the sound goes to the private bucket and the row carries its path', async (t) => {
+test('accepted: the sound goes to the private bucket, in the user’s own folder, and the row carries its path', async (t) => {
   const s = await setup(t);
   const res = await s.send(note());
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { success: true, voiceStored: true });
   assert.equal(s.uploads().length, 1);
   const up = s.uploads()[0];
-  const m = up.url.match(/^https:\/\/proj\.supabase\.co\/storage\/v1\/object\/feedback-voice\/([0-9a-f]{48})\.webm$/);
+  const m = up.url.match(/^https:\/\/proj\.supabase\.co\/storage\/v1\/object\/feedback-voice\/1b2c3d4e-0000-4abc-8def-0123456789ab\/([0-9a-f]{48})\.webm$/);
   assert.ok(m, up.url);
   assert.equal(up.init.method, 'POST');
   assert.equal(up.init.headers['Content-Type'], 'audio/webm');
@@ -58,20 +59,65 @@ test('accepted: the sound goes to the private bucket and the row carries its pat
   assert.equal(up.init.headers.Authorization, 'Bearer user-jwt');
   assert.ok(Buffer.isBuffer(up.init.body) && up.init.body.equals(SOUND));
   assert.equal(s.rows().length, 1);
-  assert.equal(s.rows()[0].voice_path, `${m[1]}.webm`);
+  assert.equal(s.rows()[0].voice_path, `${USER}/${m[1]}.webm`);
+  // The same shape supabase/feedback-voice.sql checks (policy and column constraint).
+  const sql = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'supabase', 'feedback-voice.sql'), 'utf8');
+  const shape = sql.match(/voice_path ~ '([^']+)'/)[1];
+  assert.match(s.rows()[0].voice_path, new RegExp(shape));
+  assert.ok(sql.includes(`(storage.foldername(name))[1] = auth.uid()::text`));
+  assert.equal('user_id' in s.rows()[0], false, 'the server fills user_id from the sign-in');
   assert.equal(s.rows()[0].voice_seconds, 12.3);
   assert.equal(s.rows()[0].message, 'hello');
   assert.equal('audio' in s.rows()[0], false);
 });
 
-test('each note gets its own random name; signed out, the public key is the bearer', async (t) => {
-  const s = await setup(t, { token: null });
+test('each note gets its own random name', async (t) => {
+  const s = await setup(t);
   await s.send(note());
   await s.send(note({ audio_mime: 'audio/mp4' }));
   const [a, b] = s.uploads().map((c) => c.url.split('/').pop());
   assert.notEqual(a.split('.')[0], b.split('.')[0]);
   assert.match(b, /\.m4a$/);
-  assert.equal(s.uploads()[0].init.headers.Authorization, 'Bearer public-key');
+});
+
+test('signed out: nothing is uploaded (the public key is never the bearer), the words still go', async (t) => {
+  const s = await setup(t, { token: null });
+  const res = await s.send(note());
+  assert.deepEqual(res.body, { success: true, voiceStored: false, voiceReason: 'signed_out' });
+  assert.equal(s.uploads().length, 0);
+  assert.equal(s.rows().length, 1);
+  assert.equal('voice_path' in s.rows()[0], false);
+  // A token without a usable user id counts as signed out too.
+  const odd = await setup(t, { userId: '../other' });
+  assert.equal((await odd.send(note())).body.voiceReason, 'signed_out');
+  assert.equal(odd.uploads().length, 0);
+  // A voice note alone, signed out: a plain error, not a false "sent".
+  const alone = await s.send(note({ rating: 0, message: '' }));
+  assert.equal(alone.body.success, false);
+  assert.match(alone.body.error, /Sign in/);
+});
+
+test('bucket missing (SQL not run): the words go, the answer says bucket_missing, the log says what to run', async (t) => {
+  const s = await setup(t, { answer: (url) => (url.includes('/storage/') ? { ok: false, status: 400, json: { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' } } : { ok: true, status: 201 }) });
+  const res = await s.send(note());
+  assert.deepEqual(res.body, { success: true, voiceStored: false, voiceReason: 'bucket_missing' });
+  assert.equal(s.rows().length, 1);
+  assert.ok(s.logged.some((l) => l.includes('feedback-voice.sql')));
+  const alone = await s.send(note({ rating: 0, message: '' }));
+  assert.equal(alone.body.success, false);
+  assert.match(alone.body.error, /not set up/);
+});
+
+test('row-level security refuses the voice row: the words go again without it', async (t) => {
+  const s = await setup(t, {
+    answer: (url, init) => {
+      if (url.includes('/storage/')) return { ok: true, status: 200 };
+      return 'voice_path' in JSON.parse(init.body) ? { ok: false, status: 403, json: { code: '42501' } } : { ok: true, status: 201 };
+    },
+  });
+  const res = await s.send(note());
+  assert.deepEqual(res.body, { success: true, voiceStored: false, voiceReason: 'voice_refused' });
+  assert.equal(s.rows().length, 2);
 });
 
 test('a voice note alone (no words, no rating) is accepted when voice is on', async (t) => {

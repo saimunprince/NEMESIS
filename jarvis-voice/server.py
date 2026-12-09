@@ -211,6 +211,9 @@ async def lifespan(_app: FastAPI):
         await visual.close_all()
         await world.close_all()
         await soul.close_all()
+        from jarvis_voice import meeting
+
+        await meeting.close()
         await gemini_relay.close()
         await handler.close()
 
@@ -718,6 +721,36 @@ async def memory_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/chrome/result")
+async def chrome_result(request: Request):
+    """The app's answer to a `chrome` event (chrome-control.js, B9): wakes the waiting chrome_* call."""
+    from jarvis_voice import chrome
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": chrome.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
+@app.post("/connector/result")
+async def connector_result(request: Request):
+    """The app's answer to a `connector` event (user-added MCP connectors, B1): wakes the waiting call."""
+    from jarvis_voice import connectors
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": connectors.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/world/stop")
 async def world_stop(request: Request):
     try:
@@ -762,6 +795,26 @@ async def soul_stop(request: Request):
         return {"ok": True, "stopped": await soul.stop(run_id)}
     except ConfigError as error:
         return refuse(400, error.code, str(error))
+
+
+# ── Meeting notes (meeting.py): one piece of a meeting the user chose to record, written down ──
+
+
+@app.post("/meeting/transcribe")
+async def meeting_transcribe(request: Request):
+    from jarvis_voice import meeting
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON parha nahi gaya")
+    try:
+        result = await meeting.transcribe(body)
+    except ConfigError as error:
+        return refuse(400, error.code, str(error))
+    if not result.get("ok"):
+        return refuse(409, str(result.get("code") or "meeting_unavailable"))
+    return result
 
 
 @app.post("/api/offer")

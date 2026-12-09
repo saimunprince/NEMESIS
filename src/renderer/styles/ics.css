@@ -1,0 +1,88 @@
+/* .ics calendar links (features/mail/IcsCalendars.tsx), Settings → Mail & calendar.
+   Colours only through the theme variables. */
+
+.nx-ics-group {
+  border-top: 1px solid var(--nx-line);
+  padding-top: 14px;
+}
+
+.nx-ics-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-ics-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-radius, 8px);
+}
+
+.nx-ics-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nx-ics-name {
+  color: var(--nx-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nx-ics-where {
+  color: var(--nx-dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.nx-ics-kind {
+  font-family: var(--nx-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nx-label, var(--nx-dim));
+  border: 1px solid var(--nx-line);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 4px;
+}
+
+.nx-ics-state {
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+
+.nx-ics-state[data-tone='good'] {
+  color: var(--nx-text);
+}
+
+.nx-ics-state[data-tone='warn'] {
+  color: var(--nx-warn);
+}
+
+.nx-ics-state[data-tone='bad'],
+.nx-ics-error {
+  color: var(--nx-bad);
+}
+
+.nx-ics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .nx-ics-row {
+    flex-direction: column;
+  }
+}

@@ -46,7 +46,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
   const state = voice.config?.keys?.[slot.name];
   const inputId = `nx-key-${slot.name}`;
   const isSet = state?.set === true;
-  // The saved key, shown only after a click (rows whose key the app can read back; none today).
+  // The saved key, shown only after a click and a confirm, for 20 s at most (savedKey.tsx).
   const savedKeyChannel = SAVED_KEY_CHANNELS[slot.name];
   const reveal = useSavedKey(ipc, slot.name, savedKeyChannel);
 

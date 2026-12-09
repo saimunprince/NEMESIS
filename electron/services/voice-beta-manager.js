@@ -75,6 +75,8 @@ const webSearch = require('./web-search');
 const engineAuth = require('./engine-auth');
 const { createApprovalRequests, answerBody, parseAsk } = require('./approval-requests');
 const { createSupervisor } = require('./supervisor');
+// More speech languages (B8): the user's added languages beside Bangla and English.
+const { cleanSpeechLanguages, validSpeechLanguages } = require('./speech-languages');
 
 const num = (name, dflt) => Number(process.env[name]) || dflt;
 
@@ -126,6 +128,9 @@ const VOICES = ['live', 'tts'];
 // Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
 const SPEECH = ['cloud', 'offline', 'auto'];
 const EARS = ['base', 'small']; // offline Whisper: base (fast) / small (more accurate, slower)
+// Pictures (engine images.py): the user's chosen picture model id; '' = the engine catalogue's default
+// (jarvis_voice/model_catalog.py IMAGE_MODELS). Only the id's shape is checked here: the list lives in the engine.
+const IMAGE_MODEL_ID = /^[a-z0-9][a-z0-9._-]{1,79}$/;
 const GATEWAY_TIMEOUT_MS = 15 * 1000;
 // Har provider ka pehla model. User Settings mein badal sakta hai; list engine
 // provider se khud laata hai (key ke saath), ye sirf shuruaat hai.
@@ -241,7 +246,13 @@ function taskSummary(raw) {
 }
 const WORK_INTENTS = new Set(['task', 'update', 'resume']);
 // Visual Hub ka drawer (engine visual.py): wohi dimagh, bina tools ke, sirf likhai.
-const VISUAL_KINDS = new Set(['page']);
+// 'meeting': the summary of a meeting the user recorded (meeting-notes.js) — answered here, never sent to the window.
+const VISUAL_KINDS = new Set(['page', 'meeting']);
+// Meeting notes (meeting-notes.js): one piece of audio (base64 PCM16, <= 60 s at 48 kHz) and the summary's waits.
+const MAX_MEETING_AUDIO_B64 = Math.ceil((60 * 48000 * 2 * 4) / 3) + 16;
+const MEETING_RATES = [16000, 24000, 48000];
+const MEETING_PIECE_TIMEOUT_MS = 60 * 1000;
+const MEETING_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
 const VISUAL_STATUSES = new Set(['done', 'failed', 'stopped']);
 const MAX_VISUAL_SYSTEM_CHARS = 20000;
 const MAX_VISUAL_PROMPT_CHARS = 160000;
@@ -445,7 +456,7 @@ class VoiceBetaManager {
    * @param {typeof fetch} [opts.fetchImpl]  test ke liye
    * @param {() => {ok: boolean, python: string|null, server: string|null, missing: string[]}} [opts.describeRuntime]
    */
-  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent, memory } = {}) {
+  constructor({ userDataDir, getAppGeminiKey, getAppOpenRouterKey, isAllowed, describeRuntime, getCloudState, getCloudAccess, fetchImpl, availableProviders, recordRun, getLanguage, phoneReady, sendToPhone, onSecurity, onTask, webAgent, chromeControl, memory } = {}) {
     this._available = availableProviders || AVAILABLE_PROVIDERS;
     // Where each finished run's counts go. main.js passes its own; without one they are dropped.
     this._recordRun = typeof recordRun === 'function' ? recordRun : () => {};
@@ -460,6 +471,8 @@ class VoiceBetaManager {
     this._onTaskHook = typeof onTask === 'function' ? onTask : null; // phone task card
     // Wave E2: the controlled browser (web-agent.js) the brain drives through `browse_*` tools.
     this._webAgent = webAgent && typeof webAgent.run === 'function' ? webAgent : null;
+    // B9: tabs of the user's own Chrome they handed over (chrome-control.js) for the brain's `chrome_*` tools.
+    this._chrome = chromeControl && typeof chromeControl.run === 'function' ? chromeControl : null;
     // The app's memory store (memory/service.js) for the Classic work desk's memory_* tools.
     this._memory = memory && typeof memory.remember === 'function' ? memory : null;
     this.userDataDir = userDataDir;
@@ -529,6 +542,8 @@ class VoiceBetaManager {
 
   /** User ki skills (services/skills/library.js) — engine ko har session / kaam par taaza. */
   setSkills(library) { this.skills = library || null; }
+  /** User-added MCP connectors (electron/services/mcp/connectors.js, B1): main.js hands the service in. */
+  setConnectors(service) { this.connectors = service && typeof service.forEngine === 'function' ? service : null; }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -588,6 +603,9 @@ class VoiceBetaManager {
       askBeforeIrreversible: stored.askBeforeIrreversible === true,
       speech: SPEECH.includes(stored.speech) ? stored.speech : 'cloud',
       offlineEars: EARS.includes(stored.offlineEars) ? stored.offlineEars : 'base',
+      imageModel: IMAGE_MODEL_ID.test(String(stored.imageModel || '')) ? stored.imageModel : '',
+      // More speech languages (Settings > Voice): none until the user adds one.
+      speechLanguages: cleanSpeechLanguages(stored.speechLanguages) || [],
       characterId: CHARACTER_ID.test(String(stored.characterId || '')) ? stored.characterId : null,
       // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
       ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
@@ -692,6 +710,19 @@ class VoiceBetaManager {
   }
 
   /** Renderer ke liye settings — is mein koi chabi nahi. */
+  /**
+   * The saved key a Settings › AI keys row stands for (the same one `getConfig().keys[name]` says
+   * is set), or '' when there is none. Only for "Show saved key" (electron/services/key-reveal.js),
+   * which asks for it on the user's explicit, confirmed request. Never logged.
+   */
+  savedKey(name) {
+    if (!KEY_NAMES.includes(name)) return '';
+    const config = this._read();
+    if (name === 'gemini') return this._geminiKey(config).key || '';
+    if (name === 'openrouter') return this._openRouterKey(config).key || '';
+    return config.keys[name] || '';
+  }
+
   getConfig() {
     const config = this._read();
     const gemini = this._geminiKey(config);
@@ -724,6 +755,8 @@ class VoiceBetaManager {
       askBeforeIrreversible: config.askBeforeIrreversible,
       speech: config.speech,
       offlineEars: config.offlineEars,
+      imageModel: config.imageModel,
+      speechLanguages: [...config.speechLanguages],
       characterId: config.characterId,
       // Not secret (a LAN address); the key-like `set` mirrors the other providers.
       ollama: { url: config.ollamaUrl, set: Boolean(config.ollamaUrl) },
@@ -799,6 +832,15 @@ class VoiceBetaManager {
       if (!EARS.includes(patch.offlineEars)) return { ok: false, code: 'bad_offline_ears' };
       config.offlineEars = patch.offlineEars;
     }
+    if (patch.speechLanguages !== undefined) {
+      if (!validSpeechLanguages(patch.speechLanguages)) return { ok: false, code: 'bad_speech_languages' };
+      config.speechLanguages = [...patch.speechLanguages];
+    }
+    if (patch.imageModel !== undefined) {
+      const model = typeof patch.imageModel === 'string' ? patch.imageModel.trim().toLowerCase() : null;
+      if (model === null || (model && !IMAGE_MODEL_ID.test(model))) return { ok: false, code: 'bad_image_model' };
+      config.imageModel = model;
+    }
     if (patch.speech !== undefined) {
       if (!SPEECH.includes(patch.speech)) return { ok: false, code: 'bad_speech' };
       config.speech = patch.speech;
@@ -871,6 +913,7 @@ class VoiceBetaManager {
   _enginePayload(config, character, cloud = null, agent = null) {
     const extra = this._agentPayload(agent);
     const skills = this._skillsPayload();
+    const connectors = this._connectorsPayload();
     if (cloud) {
       // Cloud par haath sirf tab jab gateway dimagh Claude de (wohi kaam karta
       // hai). Nishana Claude ka apna: UI-TARS user ki OpenRouter key maangta hai.
@@ -888,10 +931,13 @@ class VoiceBetaManager {
         approve_irreversible: config.askBeforeIrreversible === true,
         speech: config.speech || 'cloud',
         offline_ears: config.offlineEars || 'base',
+        // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.
+        extra_languages: [...(config.speechLanguages || [])],
         listen: this._listen(),
         clip: this._clipEars(config, cloud),
         ...(extra ? { agent: extra } : null),
         ...(skills ? { skills } : null),
+        ...(connectors ? { connectors } : null),
       };
     }
     const provider = this._provider(config);
@@ -931,12 +977,18 @@ class VoiceBetaManager {
       approve_irreversible: config.askBeforeIrreversible === true,
       speech: config.speech || 'cloud',
       offline_ears: config.offlineEars || 'base',
+      // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.
+      extra_languages: [...(config.speechLanguages || [])],
       // Push-to-talk: engine (config.py `listen`) baari app ke "shuru / khatam" par kaat-ta hai.
       listen: this._listen(),
       // Push-to-talk ki baari clip se likhi jaye (engine clip_ears.py) — `_clipEars`.
       clip: this._clipEars(config, null),
+      // Pictures (engine images.py) on the Gemini key above: the model chosen in Settings ('' = catalogue default).
+      images: { model: config.imageModel || '' },
       ...(extra ? { agent: extra } : null),
       ...(skills ? { skills } : null),
+      // User-added MCP connectors (engine connectors.py): switched on and tested in Settings → Connectors.
+      ...(connectors ? { connectors } : null),
     };
   }
 
@@ -1177,6 +1229,7 @@ class VoiceBetaManager {
       const { env } = launch;
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
+      if (this._chrome) env.JARVIS_VOICE_CHROME = '1';
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
 
@@ -1264,6 +1317,10 @@ class VoiceBetaManager {
           if (this.child === child) this._onTask(message);
         } else if (message.event === 'browser') {
           if (this.child === child) void this._onBrowser(message);
+        } else if (message.event === 'chrome') {
+          if (this.child === child) void this._onChrome(message);
+        } else if (message.event === 'connector') {
+          if (this.child === child) void this._onConnector(message);
         } else if (message.event === 'memory') {
           if (this.child === child) void this._onMemory(message);
         } else if (message.event === 'model_resolved') {
@@ -1704,6 +1761,17 @@ class VoiceBetaManager {
     const run = String(message.run || '');
     const kind = String(message.kind || '');
     if (!WORK_ID.test(run)) return;
+    const waiter = this._meetingWaiters?.get(run);
+    if (waiter) {
+      if (kind === 'delta' && typeof message.text === 'string') waiter.text += message.text;
+      if (kind === 'done') {
+        this._meetingWaiters.delete(run);
+        this._visualRuns.delete(run);
+        waiter.resolve({ status: VISUAL_STATUSES.has(message.status) ? message.status : 'failed', error: clean(message.error, 40), text: waiter.text });
+        this._idleAfterVisual();
+      }
+      return;
+    }
     if (kind === 'delta') {
       const text = typeof message.text === 'string' ? message.text.slice(0, MAX_VISUAL_DELTA_CHARS) : '';
       if (text) this._sendVisual({ run, kind, text });
@@ -1737,6 +1805,12 @@ class VoiceBetaManager {
 
   /** Engine band ho gaya: chalte visuals renderer mein "atke" na rahein. */
   _failOpenVisuals() {
+    // A meeting summary waiting on the engine: answered "failed" (meeting-notes.js keeps the transcript).
+    for (const [run, waiter] of this._meetingWaiters || []) {
+      this._visualRuns.delete(run);
+      waiter.resolve({ status: 'failed', error: 'engine_stopped', text: waiter.text });
+    }
+    this._meetingWaiters?.clear();
     for (const run of this._visualRuns) {
       this._sendVisual({ run, kind: 'done', status: 'failed', error: 'engine_stopped', detail: '', truncated: false, outputTokens: 0, ms: 0, firstMs: 0, warm: false });
     }
@@ -1813,6 +1887,109 @@ class VoiceBetaManager {
     } finally {
       this._idleAfterVisual();
     }
+  }
+
+  // ── Meeting notes (meeting-notes.js; engine meeting.py + visual.py kind "meeting") ──
+
+  /**
+   * Which speech path writes a meeting down, decided like the voice's own (Settings > Voice > speech),
+   * and which brain writes the summary. No engine, no network. Never throws.
+   * route: 'google' (own Gemini key) | 'cloud' (Jarvis Cloud) | 'offline' (this PC) | 'auto' (offline
+   * when there is no way online, else google / cloud) | '' with `code`.
+   */
+  meetingRoute() {
+    try {
+      const config = this._read();
+      const mode = this._mode(config);
+      const speech = config.speech || 'cloud';
+      const work = this._workRoute(config);
+      const brain = work.ok ? (work.mode === 'cloud' ? 'cloud' : work.provider) : '';
+      const base = { brain, brainCode: work.ok ? '' : work.code, mode, speech, languages: [...config.speechLanguages] };
+      if (speech === 'offline') return { ...base, route: 'offline' };
+      const online = mode === 'cloud' ? (this._cloudState().signedIn ? 'cloud' : '') : (this._geminiKey(config).key ? 'google' : '');
+      if (speech === 'auto') return { ...base, route: online ? 'auto' : 'offline', online };
+      if (!online) return { ...base, route: '', code: mode === 'cloud' ? 'cloud_signin' : 'gemini_key_missing' };
+      return { ...base, route: online, online };
+    } catch {
+      return { route: '', code: 'unavailable' };
+    }
+  }
+
+  /**
+   * One piece of a meeting written down (engine POST /meeting/transcribe). Resolves
+   * { ok, text, route, silent? } or { ok: false, code }. Never throws.
+   */
+  async meetingTranscribe({ audio, rate } = {}) {
+    if (typeof audio !== 'string' || !audio || audio.length > MAX_MEETING_AUDIO_B64 || !MEETING_RATES.includes(rate)) {
+      return { ok: false, code: 'bad_request' };
+    }
+    const config = this._read();
+    this._cancelIdleStop();
+    try {
+      await this._ensureEngine();
+      const speech = config.speech || 'cloud';
+      // Only what writing a meeting down needs: the speech path, never the brain's keys.
+      const common = {
+        character: { id: 'meeting', name: 'Jarvis', gender: 'male', prompt: 'Jarvis' },
+        speech,
+        offline_ears: config.offlineEars || 'base',
+        language: this._language(),
+        extra_languages: [...(config.speechLanguages || [])],
+      };
+      let payload = null;
+      if (speech !== 'offline' && this._mode(config) === 'cloud') {
+        const opened = await this._workCloudSession(config);
+        if (opened.ok) payload = { mode: 'cloud', cloud: opened.cloud, brain: { thinking: 'low' }, ...common };
+        else if (speech === 'cloud') return { ok: false, code: opened.code };
+      }
+      if (!payload) {
+        const gemini = speech === 'offline' ? '' : this._geminiKey(config).key;
+        // The engine's config wants a brain; this one is never called (meeting.py only reads the speech path).
+        payload = { mode: 'custom', voice: 'live', keys: { gemini }, brain: { provider: 'gemini', model: 'meeting-notes', thinking: 'low' }, ...common };
+        if (speech === 'auto' && !gemini) payload.speech = 'offline';
+      }
+      let timer;
+      const res = await Promise.race([
+        this._request('POST', '/meeting/transcribe', { audio, rate, config: payload }),
+        new Promise((resolve) => { timer = setTimeout(() => resolve({ status: 504, data: { code: 'timeout' } }), MEETING_PIECE_TIMEOUT_MS); }),
+      ]).finally(() => clearTimeout(timer));
+      if (res.status !== 200 || !res.data?.ok) return { ok: false, code: clean(res.data?.code, 40) || 'meeting_failed' };
+      return { ok: true, text: String(res.data.text || '').slice(0, 20000), route: clean(res.data.route, 20), silent: Boolean(res.data.silent) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_failed' };
+    } finally {
+      this._idleAfterVisual();
+    }
+  }
+
+  /**
+   * The meeting's summary on the user's own brain: the tool-less visual drawer (kind "meeting"),
+   * answered here instead of on the window. Resolves { ok, text } or { ok: false, code }. Never throws.
+   */
+  async meetingSummary({ system, prompt, timeoutMs = MEETING_SUMMARY_TIMEOUT_MS } = {}) {
+    const run = `meeting-${crypto.randomBytes(6).toString('hex')}`;
+    if (!WORK_ID.test(run)) return { ok: false, code: 'bad_request' };
+    if (!this._meetingWaiters) this._meetingWaiters = new Map();
+    let resolveDone;
+    const done = new Promise((resolve) => { resolveDone = resolve; });
+    // Before the run starts: the engine's first event may come before visualRun answers.
+    this._meetingWaiters.set(run, { text: '', resolve: resolveDone });
+    const started = await this.visualRun({ run, kind: 'meeting', system, prompt });
+    if (!started.ok) {
+      this._meetingWaiters.delete(run);
+      return { ok: false, code: started.code || 'engine_failed' };
+    }
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+    const event = await Promise.race([done, timeout]);
+    clearTimeout(timer);
+    if (!event) {
+      this._meetingWaiters.delete(run);
+      void this.visualStop({ run });
+      return { ok: false, code: 'timeout' };
+    }
+    if (event.status !== 'done') return { ok: false, code: event.error || event.status || 'failed' };
+    return { ok: true, text: event.text.slice(0, 40000) };
   }
 
   /**
@@ -2005,6 +2182,70 @@ class VoiceBetaManager {
       return { ok: true, status: clean(out.status, 20), text: String(out.text || '').slice(0, MEMORY_RESULT_MAX) };
     }
     return { ok: false, code: 'bad_action', message: 'Unknown memory action.' };
+  }
+
+  /**
+   * The switched-on, tested connectors with their tool lists (no secrets, no command lines). Nothing
+   * while locked or signed out (the service checks) or when there are none: the field is left out.
+   */
+  _connectorsPayload() {
+    if (!this.connectors) return null;
+    try {
+      const list = this.connectors.forEngine();
+      return Array.isArray(list) && list.length > 0 ? list : null;
+    } catch (err) {
+      console.warn('[VoiceBeta] connectors not ready:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
+   * Engine event `{"event":"connector","id","connector","tool","args"}` (jarvis_voice/connectors.py, B1):
+   * run the call in the connectors service (it checks the lock, that the connector is on and the tool
+   * known, shows the privacy flag, cuts the answer) and POST the result to `/connector/result`. The
+   * engine already asked the user per the connector's permission. Never throws; args are never logged.
+   */
+  async _onConnector(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this.connectors) {
+      result = { ok: false, code: 'unavailable', text: 'Connectors are not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this.connectors.call(String(message.connector || '').slice(0, 16), String(message.tool || '').slice(0, 64), args);
+      } catch (err) {
+        result = { ok: false, code: 'connector_failed', text: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/connector/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  /**
+   * Engine event `{"event":"chrome","id","action","args"}` (jarvis_voice/chrome.py, B9): run it in Chrome
+   * control (chrome-control.js asks the user, redacts, checks the allowlist) and POST the result to
+   * `/chrome/result`. Never throws.
+   */
+  async _onChrome(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this._chrome) {
+      result = { ok: false, code: 'unavailable', message: 'Chrome control is not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this._chrome.run(String(message.action || ''), args);
+      } catch (err) {
+        result = { ok: false, code: 'chrome_failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/chrome/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 
   _closeBrowser(reason) {

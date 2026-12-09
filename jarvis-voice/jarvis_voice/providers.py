@@ -129,6 +129,8 @@ async def _gemini_models(key: str) -> dict[str, Any]:
         # Sunna aur bolna isi key par hain: ye models na hon to baat-cheet nahi chalegi.
         "ears": Ears().model in names,
         "voice": Voice().model in names,
+        # Picture models (images.py, B6): the catalogue's, marked offered on this key, + other image models on it.
+        "images": model_catalog.image_choices(names),
     }
 
 

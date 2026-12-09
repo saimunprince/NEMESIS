@@ -32,6 +32,8 @@ import { readLane } from './lane';
 import { interpText } from '../features/assist/strings';
 import { asMadeFile } from './docFiles';
 import { docsText } from '../features/docs/strings';
+import { imagesText } from '../features/images/strings';
+import { IMAGE_TOOLS, imageEnded, imagesIdle, imageStarted } from './imageActivity';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
 export interface RtcClient {
@@ -366,6 +368,7 @@ export class VoiceSession {
   private dropCall(): void {
     this.generation += 1;
     this.markInterpreter(false);
+    imagesIdle();
     this.online = false;
     this.voiceOn = false;
     this.replyId = null;
@@ -544,6 +547,10 @@ export class VoiceSession {
     const now = this.opts.now();
     switch (message.type) {
       case 'jarvis-activity':
+        // A picture request is on its way to Google while make_image / edit_image runs (the privacy strip's flag).
+        if (message.state === 'working' && IMAGE_TOOLS.has(shortToolName(message.tool))) imageStarted(String(message.id));
+        else if (message.state === 'step_done') imageEnded(String(message.id));
+        else if (message.state === 'idle') imagesIdle();
         if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), at: now });
         else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined });
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
@@ -575,7 +582,10 @@ export class VoiceSession {
         break;
       case 'jarvis-document': {
         const file = asMadeFile(message);
-        if (file) dispatch({ type: 'file-made', id: this.opts.newId(), file, label: docsText(file.action === 'made' ? 'docs.made' : file.action === 'edited' ? 'docs.edited' : 'docs.copied'), at: now });
+        const label = file && file.kind === 'png'
+          ? imagesText(file.action === 'made' ? 'images.made' : 'images.copied')
+          : file && docsText(file.action === 'made' ? 'docs.made' : file.action === 'edited' ? 'docs.edited' : 'docs.copied');
+        if (file && label) dispatch({ type: 'file-made', id: this.opts.newId(), file, label, at: now });
         break;
       }
       case 'jarvis-interpreter':

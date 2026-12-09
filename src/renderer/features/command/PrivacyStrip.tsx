@@ -12,7 +12,13 @@ import { rx } from '../routines/strings';
 import { lk } from '../camera/strings';
 import { CameraLookPreview } from '../camera/CameraLookPreview';
 import { MailFlag } from '../mail/MailFlag';
+import { MeetingNotes } from '../meeting/MeetingNotes';
 import { DocIndexFlag } from '../mydocs/DocIndexFlag';
+import { HomeFlag } from '../smarthome/HomeFlag';
+import { ImageFlag } from '../images/ImageFlag';
+import { ConnectorFlag } from '../connectors/ConnectorFlag';
+import { ChromeFlag } from '../chrome/ChromeFlag';
+import { NotifReaderFlag } from '../notifreader/NotifReaderFlag';
 
 /** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
 const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
@@ -45,6 +51,8 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
   const routine = useRoutineRunning(sharedIpc());
   return (
     <div className="nx-privacy" role="status" aria-label={t('privacy.label')}>
+      {/* Meeting notes: the red "Recording meeting" badge + Stop for as long as it records; the offer / start card. */}
+      <MeetingNotes />
       {!micOn && wake ? (
         // The wake word listener holds the microphone whenever it is switched on.
         <Flag on tone="warn" label={t('privacy.micWake')} title={t('privacy.micWakeHint')} />
@@ -67,6 +75,16 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
       <MailFlag />
       {/* Indexing the folders chosen in Settings → Brain → My documents (and where their text goes): only while it runs. */}
       <DocIndexFlag />
+      {/* Talking to the user's Home Assistant (main home-assistant.js): only while a request runs. */}
+      <HomeFlag />
+      {/* A picture request (make_image / edit_image) on its way to Google: only while it runs. */}
+      <ImageFlag />
+      {/* A user-added connector on another computer is working (the request leaves this PC): only while it runs. */}
+      <ConnectorFlag />
+      {/* Jarvis holds a tab of the user's own signed-in Chrome (main chrome-control.js): site + Stop, only while it does. */}
+      <ChromeFlag />
+      {/* Reading the Windows notification centre (main notification-reader.js, opt-in): while it reads and a few seconds after. */}
+      <NotifReaderFlag />
       <Flag on={screenOn} tone="warn" label={screenOn ? t('privacy.screenOn') : t('privacy.screenOff')} title={t('privacy.screenHint')} />
       <Flag
         on={place !== null}

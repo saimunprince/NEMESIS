@@ -320,6 +320,8 @@ class Desk:
             # Optional on-screen approval before irreversible actions (off by default).
             approve_irreversible=getattr(settings, "approve_irreversible", False),
             lean=plan,
+            # User-added MCP connectors (connectors.py): the same ones the New lane has.
+            connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],
         )
         self._free = not settings.is_cloud and brain_settings.provider == "gemini"
         logger.info(f"Work[{self.id}]: naya dimagh — {brain_settings.model} ({settings.mode}{', Gemini pul' if self._free else ''})")

@@ -10,6 +10,15 @@ import { useEffect, useState } from 'react';
 import type { IpcClient } from './ipc';
 
 export type MailProviderId = 'google' | 'microsoft';
+/** Where a calendar event came from: an account, or an .ics link / file the user added (B3, read-only). */
+export type CalendarSourceId = MailProviderId | 'ics';
+
+/** "Google", "Microsoft", or the .ics calendar's own name. */
+export function calendarSourceName(provider: CalendarSourceId, calendar?: string): string {
+  if (provider === 'google') return 'Google';
+  if (provider === 'microsoft') return 'Microsoft';
+  return calendar ? `"${calendar}" (.ics)` : 'An .ics calendar';
+}
 
 export interface MailProvider {
   id: MailProviderId;
@@ -34,11 +43,15 @@ export interface MailStatus {
   busy: { mail: boolean; calendar: boolean };
   providers: MailProvider[];
   revoked?: boolean | null;
+  /** How many .ics calendars are added (0 when none, or an older main). */
+  icsCalendars?: number;
 }
 
 export interface CalendarEvent {
   id: string;
-  provider: MailProviderId;
+  provider: CalendarSourceId;
+  /** The .ics calendar's name (provider 'ics' only). */
+  calendar?: string;
   title: string;
   start: number;
   end: number;
@@ -71,12 +84,21 @@ export interface MailMessage extends MailSummary {
 }
 
 export interface ProviderProblem {
-  provider: MailProviderId;
+  provider: CalendarSourceId;
   code: string;
   message?: string;
+  /** The .ics calendar's name (provider 'ics' only). */
+  calendar?: string;
 }
 
-export type MailFail = { ok: false; code: string; message?: string; connected?: MailProviderId[] };
+/** What could not be read exactly in an .ics calendar: 'zone' (unknown time zone, the PC's clock used), 'rule' (a repeat rule Jarvis does not know, first time only), 'cut' (too many events). */
+export interface CalendarNote {
+  provider: CalendarSourceId;
+  calendar?: string;
+  notes: string[];
+}
+
+export type MailFail = { ok: false; code: string; message?: string; connected?: CalendarSourceId[] };
 
 export type MailEvent =
   | { type: 'busy'; mail: boolean; calendar: boolean }
@@ -94,7 +116,7 @@ function asFail(res: unknown): MailFail {
     ok: false,
     code: typeof r.code === 'string' && r.code ? r.code : 'failed',
     ...(typeof r.message === 'string' && r.message ? { message: r.message } : null),
-    ...(Array.isArray(r.connected) ? { connected: r.connected as MailProviderId[] } : null),
+    ...(Array.isArray(r.connected) ? { connected: r.connected as CalendarSourceId[] } : null),
   };
 }
 
@@ -122,14 +144,69 @@ export async function disconnectMail(ipc: IpcClient, provider: MailProviderId): 
 
 export async function readCalendar(
   ipc: IpcClient,
-  args: { from?: number; to?: number; max?: number; provider?: MailProviderId },
-): Promise<{ ok: true; events: CalendarEvent[]; errors: ProviderProblem[]; connected: MailProviderId[] } | MailFail> {
+  args: { from?: number; to?: number; max?: number; provider?: CalendarSourceId },
+): Promise<{ ok: true; events: CalendarEvent[]; errors: ProviderProblem[]; connected: CalendarSourceId[]; notes: CalendarNote[] } | MailFail> {
   const res = await invokeOf(ipc)('mail-calendar:calendar', args);
   if (isOk(res) && Array.isArray((res as { events?: unknown }).events)) {
-    const r = res as { events: CalendarEvent[]; errors?: ProviderProblem[]; connected?: MailProviderId[] };
-    return { ok: true, events: r.events, errors: Array.isArray(r.errors) ? r.errors : [], connected: Array.isArray(r.connected) ? r.connected : [] };
+    const r = res as { events: CalendarEvent[]; errors?: ProviderProblem[]; connected?: CalendarSourceId[]; notes?: CalendarNote[] };
+    return {
+      ok: true,
+      events: r.events,
+      errors: Array.isArray(r.errors) ? r.errors : [],
+      connected: Array.isArray(r.connected) ? r.connected : [],
+      notes: Array.isArray(r.notes) ? r.notes : [],
+    };
   }
   return asFail(res);
+}
+
+// ── .ics calendars (B3): read-only links and files, Settings → Mail & calendar ──
+
+export interface IcsSource {
+  id: string;
+  name: string;
+  kind: 'url' | 'file';
+  /** The link's host name only (the rest of a private link is a secret and never comes here), or the file's name. */
+  where: string;
+  /** When it was last read (0 = not yet). */
+  fetchedAt: number;
+  /** How many events the file has (null = not read yet). */
+  events: number | null;
+  /** Why the last read failed ('' = it worked). */
+  error: string;
+  /** The last read failed; the copy read before is still used. */
+  stale: boolean;
+}
+
+export interface IcsList {
+  ok: true;
+  sources: IcsSource[];
+  refreshMin: number;
+  max: number;
+  added?: string;
+}
+
+const asIcsList = (res: unknown): IcsList | MailFail => (isOk(res) && Array.isArray((res as { sources?: unknown }).sources) ? (res as IcsList) : asFail(res));
+
+export async function icsList(ipc: IpcClient): Promise<IcsList | MailFail> {
+  return asIcsList(await invokeOf(ipc)('mail-calendar:ics-list'));
+}
+
+export async function icsAddLink(ipc: IpcClient, url: string, name?: string): Promise<IcsList | MailFail> {
+  return asIcsList(await invokeOf(ipc)('mail-calendar:ics-add', { url, ...(name ? { name } : null) }));
+}
+
+/** Opens the system's file dialog in main (the path never comes from this page). */
+export async function icsAddFile(ipc: IpcClient, name?: string): Promise<IcsList | MailFail> {
+  return asIcsList(await invokeOf(ipc)('mail-calendar:ics-add-file', name ? { name } : {}));
+}
+
+export async function icsRemove(ipc: IpcClient, id: string): Promise<IcsList | MailFail> {
+  return asIcsList(await invokeOf(ipc)('mail-calendar:ics-remove', { id }));
+}
+
+export async function icsRefresh(ipc: IpcClient, id?: string): Promise<IcsList | MailFail> {
+  return asIcsList(await invokeOf(ipc)('mail-calendar:ics-refresh', id ? { id } : {}));
 }
 
 export async function addCalendarEvent(

@@ -1,21 +1,21 @@
 import { dayKey } from '../../services/world/brief';
 
 /**
- * Daily picks: how often the brief may be written in a day. With Awareness on it is written once
- * a day without asking (when this page is open); by hand it can be refreshed a few times. The
- * numbers are the classic interface's own. Each run uses the user's brain quota, hence the limits.
+ * Daily picks. With Awareness on the brief is written once a day without asking (when this page is
+ * open); the automatic tries are capped so a failing brain is not asked again and again. By hand
+ * ("Write my brief" / "Get fresh picks") there is no daily cap (owner decision, 9 Dec 2026): the
+ * guard is one run at a time (WorldPage.tsx), and each run still uses the user's brain quota.
  */
 
 /** Automatic tries a day (the second is for a first try that failed). */
 export const AUTO_RUNS_A_DAY = 2;
-/** "Get fresh picks" by hand, a day. */
-export const MANUAL_RUNS_A_DAY = 3;
 /** After a failed run the next automatic try waits this long. */
 export const RETRY_AFTER_MS = 30 * 60_000;
 
 export interface PicksCount {
   day: string;
   auto: number;
+  /** Runs by hand today: counted, not capped. */
   manual: number;
   failedAt?: number;
 }
@@ -48,11 +48,6 @@ export function savePicks(count: PicksCount, storage: Pick<Storage, 'setItem'> |
   } catch {
     /* not kept */
   }
-}
-
-/** Refreshes by hand still open today. */
-export function manualLeft(count: PicksCount): number {
-  return Math.max(0, MANUAL_RUNS_A_DAY - count.manual);
 }
 
 /**

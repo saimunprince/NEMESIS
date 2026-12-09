@@ -1,0 +1,17 @@
+/* Settings › AI keys › Show saved key: the confirm step (savedKey.tsx). Colours from the theme only. */
+.nx-key-confirm {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  background: rgba(var(--nx-panel-rgb), 0.6);
+}
+
+.nx-key-confirm .nx-set-hint {
+  flex-basis: 100%;
+  margin: 0;
+}

@@ -1,0 +1,184 @@
+/* Meeting notes (features/meeting/MeetingNotes.tsx) and speech languages (features/settings/SpeechLanguages.tsx).
+   Colours only through the theme variables. The recording badge is red (--nx-bad) in every theme. */
+
+.nx-meet-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nx-meet-flag {
+  color: var(--nx-bad);
+  font-weight: 700;
+}
+
+.nx-meet-flag .nx-flag-dot {
+  animation: nx-meet-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes nx-meet-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-meet-flag .nx-flag-dot { animation: none; }
+}
+
+.nx-meet-card {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 141;
+  width: min(380px, calc(100vw - 36px));
+  max-height: calc(100vh - 120px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px 13px 13px;
+  /* It sits inside the privacy strip: none of the strip's one-line, upper-case type applies here. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: var(--nx-font);
+  font-weight: 400;
+  line-height: 1.45;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 12px;
+  background: var(--nx-glass-strong);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 24px rgba(var(--nx-accent-rgb), 0.1);
+  color: var(--nx-text);
+  font-size: 12.5px;
+}
+
+.nx-meet-live {
+  border-color: var(--nx-bad-line);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 24px rgba(var(--nx-bad-rgb), 0.18);
+}
+
+.nx-meet-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--nx-label);
+}
+
+.nx-meet-text,
+.nx-meet-dim,
+.nx-meet-consent,
+.nx-meet-warn,
+.nx-meet-err {
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+
+.nx-meet-dim {
+  color: var(--nx-dim);
+}
+
+.nx-meet-consent {
+  padding: 6px 9px;
+  border-left: 2px solid var(--nx-bad);
+  background: rgba(var(--nx-bad-rgb), 0.08);
+}
+
+.nx-meet-warn {
+  color: var(--nx-warn);
+}
+
+.nx-meet-err {
+  color: var(--nx-bad);
+}
+
+.nx-meet-rec {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  font: 700 11px/1 var(--nx-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nx-bad);
+}
+
+.nx-meet-rec .nx-flag-dot {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.nx-meet-peek {
+  max-height: 4.4em;
+  margin: 0 0 9px;
+  padding: 6px 9px;
+  overflow: hidden;
+  border-left: 2px solid rgba(var(--nx-accent-rgb), 0.5);
+  background: rgba(var(--nx-panel-rgb), 0.4);
+  color: var(--nx-dim);
+  overflow-wrap: anywhere;
+}
+
+.nx-meet-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 0 7px;
+  cursor: pointer;
+}
+
+.nx-meet-check input {
+  margin-top: 2px;
+  accent-color: var(--nx-accent);
+}
+
+.nx-meet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Settings › Voice › Speech languages */
+.nx-slang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-slang-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.nx-slang-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-slang-name strong {
+  margin-right: 6px;
+}
+
+.nx-slang-native {
+  color: var(--nx-dim);
+}
+
+.nx-slang-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--nx-dim);
+}
+
+.nx-slang-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}

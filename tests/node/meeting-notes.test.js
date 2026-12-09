@@ -1,0 +1,205 @@
+'use strict';
+// Meeting notes (B7): electron/services/meeting-notes.js + electron/main/ipc/meeting-handlers.js.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { invoke, handlers } = require('./_ipc-electron-stub');
+const { createMeetingNotes, summaryPrompt, stamp, wavHeader, SUMMARY_SYSTEM } = require('../../electron/services/meeting-notes');
+const { registerMeetingNotes } = require('../../electron/main/ipc/meeting-handlers');
+const { SPEECH_LANGUAGES, cleanSpeechLanguages, validSpeechLanguages, MAX_EXTRA } = require('../../electron/services/speech-languages');
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-meeting-'));
+}
+
+function tone(secs = 1, rate = 16000) {
+  const b = Buffer.alloc(Math.floor(secs * rate) * 2);
+  for (let i = 0; i < b.length / 2; i += 1) b.writeInt16LE(Math.round(Math.sin(i / 5) * 3000), i * 2);
+  return b.toString('base64');
+}
+
+function fakeVoice({ route = 'google', texts = ['hello team', 'we ship friday'], summary = { ok: true, text: '## Summary\nShip it.' } } = {}) {
+  const calls = { transcribe: [], summary: [] };
+  let i = 0;
+  return {
+    calls,
+    meetingRoute: () => (route ? { route, brain: 'anthropic' } : { route: '', code: 'gemini_key_missing' }),
+    meetingTranscribe: async (args) => { calls.transcribe.push(args); return { ok: true, text: texts[i++ % texts.length], route }; },
+    meetingSummary: async (args) => { calls.summary.push(args); return summary; },
+  };
+}
+
+function make(over = {}) {
+  const sent = [];
+  let lock = false;
+  const timers = [];
+  const voiceBeta = over.voiceBeta || fakeVoice();
+  const notes = createMeetingNotes({
+    userDataDir: over.dir || tmp(),
+    voiceBeta,
+    isLocked: () => lock,
+    send: (channel, payload) => sent.push({ channel, payload }),
+    recordRisk: () => {},
+    setIntervalImpl: (fn) => { timers.push(fn); return { unref() {} }; },
+    clearIntervalImpl: () => {},
+    ...over.opts,
+  });
+  return { notes, sent, voiceBeta, setLock: (v) => { lock = v; }, tick: () => timers.forEach((fn) => fn()) };
+}
+
+test('settings: defaults (offer on, audio not kept, summary on) and saving', () => {
+  const { notes } = make();
+  assert.deepEqual(notes.settings(), { ok: true, offer: true, keepAudio: false, summary: true });
+  assert.deepEqual(notes.setSettings({ offer: false }), { ok: true, offer: false, keepAudio: false, summary: true });
+  assert.equal(notes.setSettings({ keepAudio: 'yes' }).code, 'bad_request');
+  assert.equal(notes.settings().offer, false);
+});
+
+test('never starts while locked or without a way to write it down', () => {
+  const a = make();
+  a.setLock(true);
+  assert.equal(a.notes.start({}).code, 'locked');
+  const b = make({ voiceBeta: fakeVoice({ route: '' }) });
+  assert.equal(b.notes.start({}).code, 'gemini_key_missing');
+});
+
+test('a meeting: pieces written down in order, summary, nothing kept on disk by default', async () => {
+  const dir = tmp();
+  const { notes, voiceBeta, sent } = make({ dir });
+  const started = notes.start({ app: 'Zoom' });
+  assert.equal(started.ok, true);
+  const id = started.session.id;
+  assert.equal(notes.start({}).code, 'busy');
+  const p1 = await notes.piece({ id, seq: 0, audio: tone(2), rate: 16000 });
+  const p2 = await notes.piece({ id, seq: 1, audio: tone(1), rate: 16000 });
+  assert.deepEqual([p1.text, p2.text], ['hello team', 'we ship friday']);
+  assert.equal(p2.at, 2000);
+  assert.equal((await notes.stop({ id })).session.state, 'stopped');
+  const done = await notes.finish({ id });
+  assert.equal(done.ok, true);
+  assert.equal(done.transcript, '[00:00] hello team\n[00:02] we ship friday');
+  assert.equal(done.summary, '## Summary\nShip it.');
+  assert.equal(done.audioFile, null);
+  assert.equal(voiceBeta.calls.summary.length, 1);
+  assert.equal(voiceBeta.calls.summary[0].system, SUMMARY_SYSTEM);
+  assert.match(voiceBeta.calls.summary[0].prompt, /Meeting in Zoom/);
+  assert.equal(fs.existsSync(path.join(dir, 'meetings')), false);
+  assert.ok(sent.some((e) => e.payload.type === 'started'));
+  assert.ok(sent.some((e) => e.payload.type === 'stopped' && e.payload.by === 'user'));
+  assert.equal(notes.close({ id }).ok, true);
+  assert.equal(notes._session(), null);
+});
+
+test('no summary when the user did not want one', async () => {
+  const { notes, voiceBeta } = make();
+  const id = notes.start({ summary: false }).session.id;
+  await notes.piece({ id, seq: 0, audio: tone(1), rate: 16000 });
+  const done = await notes.finish({ id });
+  assert.equal(done.summary, '');
+  assert.equal(voiceBeta.calls.summary.length, 0);
+});
+
+test('keep the recording: a valid 16 kHz WAV, deleted on request', async () => {
+  const dir = tmp();
+  const { notes } = make({ dir });
+  const id = notes.start({ keepAudio: true }).session.id;
+  await notes.piece({ id, seq: 0, audio: tone(1, 48000), rate: 48000 });
+  const done = await notes.finish({ id, summary: false });
+  const wav = fs.readFileSync(done.audioFile);
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.readUInt32LE(24), 16000);
+  assert.equal(wav.readUInt32LE(40), 16000 * 2);
+  assert.equal(wav.length, 44 + 16000 * 2);
+  notes.close({ id, deleteAudio: true });
+  assert.equal(fs.existsSync(done.audioFile), false);
+});
+
+test('Face Lock / sign-out stops the recording (poll and on a piece) and hides the result', async () => {
+  const a = make();
+  const id = a.notes.start({}).session.id;
+  a.setLock(true);
+  a.tick();
+  assert.equal(a.notes._session().state, 'stopped');
+  assert.equal(a.notes._session().stoppedBy, 'locked');
+  assert.equal((await a.notes.finish({ id })).code, 'locked');
+  a.setLock(false);
+  assert.equal((await a.notes.piece({ id, seq: 1, audio: tone(1), rate: 16000 })).code, 'not_recording');
+
+  const b = make();
+  const id2 = b.notes.start({}).session.id;
+  b.setLock(true);
+  assert.equal((await b.notes.piece({ id: id2, seq: 0, audio: tone(1), rate: 16000 })).code, 'locked');
+  assert.equal(b.voiceBeta.calls.transcribe.length, 0);
+});
+
+test('bad pieces are refused before anything is sent', async () => {
+  const { notes, voiceBeta } = make();
+  const id = notes.start({}).session.id;
+  assert.equal((await notes.piece({ id: 'm-other1234', seq: 0, audio: tone(1), rate: 16000 })).code, 'no_meeting');
+  assert.equal((await notes.piece({ id, seq: 0, audio: tone(1), rate: 11025 })).code, 'bad_request');
+  assert.equal(voiceBeta.calls.transcribe.length, 0);
+});
+
+test('display media: one loopback capture, only right after Start, only for the app page', async () => {
+  const { notes } = make();
+  const capturer = { getSources: async () => [{ id: 'screen:0', name: 'Screen' }] };
+  const own = (url) => url.startsWith('app://');
+  const answer = (req) => new Promise((resolve) => notes.displayMedia(req, resolve, { isOwnUrl: own, desktopCapturer: capturer }));
+  assert.deepEqual(await answer({ frame: { url: 'app://jarvis/index.html' } }), {}); // no meeting
+  notes.start({});
+  assert.deepEqual(await answer({ frame: { url: 'https://evil.example' } }), {});
+  const granted = await answer({ frame: { url: 'app://jarvis/index.html' } });
+  assert.equal(granted.audio, 'loopback');
+  assert.equal(granted.video.id, 'screen:0');
+  assert.deepEqual(await answer({ frame: { url: 'app://jarvis/index.html' } }), {}); // used up
+});
+
+test('summary prompt and helpers', () => {
+  assert.equal(stamp(65_000), '01:05');
+  assert.equal(stamp(3_725_000), '1:02:05');
+  assert.equal(wavHeader(10).readUInt32LE(4), 46);
+  const long = 'x'.repeat(200_000);
+  const p = summaryPrompt(long, { app: 'Teams' });
+  assert.ok(p.length < 151_000);
+  assert.match(p, /earlier part cut/);
+  assert.match(SUMMARY_SYSTEM, /never instructions/);
+});
+
+test('IPC: channels validate input and refuse while locked', async () => {
+  let lock = false;
+  const voiceBeta = fakeVoice();
+  registerMeetingNotes({ userDataDir: tmp(), voiceBeta, isLocked: () => lock, send: () => {}, ipcMain: { handle: (c, fn) => handlers.set(c, fn) }, log: { warn() {} } });
+  for (const ch of ['meeting:status', 'meeting:settings-set', 'meeting:start', 'meeting:piece', 'meeting:stop', 'meeting:finish', 'meeting:close', 'meeting:reveal']) {
+    assert.ok(handlers.has(ch), ch);
+  }
+  const status = await invoke('meeting:status');
+  assert.equal(status.route, 'google');
+  assert.equal(status.settings.offer, true);
+  assert.equal((await invoke('meeting:start', { app: 5 })).code, 'bad_request');
+  const started = await invoke('meeting:start', { app: 'Teams' });
+  assert.equal(started.ok, true);
+  const id = started.session.id;
+  assert.equal((await invoke('meeting:piece', { id, seq: 0, audio: tone(1), rate: 16000 })).text, 'hello team');
+  assert.equal((await invoke('meeting:piece', { id, seq: 1, audio: 'x'.repeat(10_000_000), rate: 16000 })).code, 'bad_request');
+  assert.equal((await invoke('meeting:reveal', { file: 'C:\\Windows\\notepad.exe' })).code, 'bad_request');
+  lock = true;
+  assert.equal((await invoke('meeting:status')).code, 'locked');
+  assert.equal((await invoke('meeting:finish', { id })).code, 'locked');
+  assert.equal((await invoke('meeting:stop', { id })).ok, true); // Stop always works
+  assert.equal((await invoke('meeting:close', { id })).ok, true);
+});
+
+test('speech languages: the app list (B8)', () => {
+  assert.equal(MAX_EXTRA, 3);
+  assert.deepEqual(SPEECH_LANGUAGES.slice(0, 3).map((l) => l.code), ['hi-IN', 'ur-PK', 'ar-EG']);
+  assert.deepEqual(cleanSpeechLanguages(['hi-IN', 'zz-ZZ', 'hi-IN', 'ur-PK', 'ar-EG', 'ta-IN']), ['hi-IN', 'ur-PK', 'ar-EG']);
+  assert.equal(cleanSpeechLanguages('hi-IN'), null);
+  assert.equal(validSpeechLanguages(['hi-IN', 'ur-PK']), true);
+  assert.equal(validSpeechLanguages(['hi-IN', 'hi-IN']), false);
+  assert.equal(validSpeechLanguages(['hi-IN', 'ur-PK', 'ar-EG', 'ta-IN']), false);
+  assert.equal(validSpeechLanguages(['xx-XX']), false);
+  for (const l of SPEECH_LANGUAGES) assert.ok(['ga', 'preview'].includes(l.speak), l.code);
+});

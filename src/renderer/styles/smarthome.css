@@ -1,0 +1,135 @@
+/* Smart home (features/smarthome): Settings → Smart home. Colours only through theme variables. */
+
+.nx-sh-card {
+  border-top: 1px solid var(--nx-line);
+  padding-top: 14px;
+}
+
+.nx-sh-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.nx-sh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--nx-dim);
+  flex: none;
+}
+
+.nx-sh-status[data-tone='good'] .nx-sh-dot {
+  background: var(--nx-accent);
+  box-shadow: 0 0 6px rgba(var(--nx-accent-rgb), 0.6);
+}
+
+.nx-sh-version {
+  color: var(--nx-dim);
+}
+
+.nx-sh-warn {
+  color: var(--nx-warn);
+}
+
+.nx-sh-how {
+  margin-top: 8px;
+}
+
+.nx-sh-how > summary {
+  cursor: pointer;
+  color: var(--nx-text);
+  font-size: 12.5px;
+}
+
+.nx-sh-how > summary:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+.nx-sh-steps {
+  margin: 8px 0 6px;
+  padding-left: 20px;
+  color: var(--nx-dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.nx-sh-steps li + li {
+  margin-top: 3px;
+}
+
+.nx-sh-domains {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px 14px;
+  margin: 8px 0 12px;
+}
+
+.nx-sh-domain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nx-sh-domain[data-risk='approve'] .nx-set-label::after {
+  content: ' •';
+  color: var(--nx-warn);
+}
+
+.nx-sh-approve {
+  margin: 0;
+  color: var(--nx-warn);
+}
+
+.nx-sh-pick {
+  border: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.nx-sh-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 6px 0;
+}
+
+.nx-sh-devices {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  max-height: 260px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.nx-sh-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--nx-text);
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nx-sh-check input:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+.nx-sh-id {
+  color: var(--nx-dim);
+  font-family: var(--nx-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+.nx-sh-filter {
+  margin-top: 4px;
+  max-width: 320px;
+}

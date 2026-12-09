@@ -66,6 +66,9 @@ from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, d
 from jarvis_voice import hostos, logcid
 from jarvis_voice import promises, unheard
 from jarvis_voice import lessons
+from jarvis_voice import images
+from jarvis_voice import connectors
+from jarvis_voice import chrome
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -130,9 +133,15 @@ RESEARCH_PREFIX = f"mcp__{RESEARCH_SERVER}__"
 # Controlled browser in the app (browser.py / electron/services/web-agent.js).
 BROWSER_SERVER = browser.SERVER
 BROWSER_PREFIX = browser.PREFIX
+# Tabs of the user's own signed-in Chrome they handed over (chrome.py / electron/services/chrome-control.js).
+CHROME_SERVER = chrome.SERVER
+CHROME_PREFIX = chrome.PREFIX
 # Word / Excel / PowerPoint files in Documents\Jarvis (documents.py, B5).
 DOCS_SERVER = documents.SERVER
 DOCS_PREFIX = documents.PREFIX
+# Pictures on the user's own Gemini key, saved in Documents\Jarvis\Images (images.py, B6).
+IMAGES_SERVER = images.SERVER
+IMAGES_PREFIX = images.PREFIX
 # The app's memory for the Classic work desk (app_memory.py): memory_remember / recall / forget.
 APP_MEMORY_SERVER = app_memory.SERVER
 APP_MEMORY_PREFIX = app_memory.PREFIX
@@ -624,6 +633,10 @@ class AgentConfig:
     # settings.toml [guards] (config.Guards): no action on a line with no clear speech (unheard.py),
     # one nudge after an unkept "let me check" (promises.py). None = the defaults (all on).
     guards: Any = None
+    # Pictures (images.py, B6): images.ImageSettings (the user's Gemini key + the catalogue's model). None = no picture tools.
+    images: Any = None
+    # User-added MCP connectors (connectors.py, B1): the app's switched-on, tested connectors. Empty = none.
+    connectors: list[Any] = field(default_factory=list)
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────
@@ -858,6 +871,11 @@ _LABELS = {
     "mail_reminders": "Checking mail reminders",
     # Meaning search over the folders the user chose (electron/services/doc-index.js).
     "search_my_documents": "Searching your documents",
+    # "What did I miss?": the Windows notification centre (the app's notification-reader, opt-in, read-only).
+    "what_did_i_miss": "Reading your notifications",
+    # Smart home (the app's home-assistant service; locks, alarms, covers, heating wait for the user's Approve).
+    "home_state": "Checking your smart home",
+    "home_action": "Switching a smart-home device",
 }
 _BUILTIN_LABELS = {"TaskStop": "Stopping a background job", **schedules.LABELS}
 
@@ -868,6 +886,8 @@ _BUILTIN_LABELS = {"TaskStop": "Stopping a background job", **schedules.LABELS}
 UNTRUSTED_APP_TOOLS = frozenset({"web_search", "clipboard_read", "search_mail", "read_mail", "read_calendar"})
 # The user's own documents may hold text anyone wrote (a downloaded PDF, a forwarded file): the same envelope.
 UNTRUSTED_APP_TOOLS = UNTRUSTED_APP_TOOLS | {"search_my_documents"}
+# Windows notifications: messages and alerts other people and apps wrote.
+UNTRUSTED_APP_TOOLS = UNTRUSTED_APP_TOOLS | {"what_did_i_miss"}
 # Meeting prep (attendees, their mail, event notes) and snoozed mail (senders, subjects): other people's words.
 UNTRUSTED_APP_TOOLS = UNTRUSTED_APP_TOOLS | {"meeting_prep", "snooze_mail", "mail_reminders"}
 
@@ -925,8 +945,14 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return _BUILTIN_LABELS[name]
     if name.startswith(DOCS_PREFIX):
         return documents.label_for(name, args)
+    if name.startswith(IMAGES_PREFIX):
+        return images.label_for(name)
+    if connectors.is_tool(name):
+        return connectors.label_for(name)
     if name.startswith(BROWSER_PREFIX):
         return browser.label_for(name)
+    if name.startswith(CHROME_PREFIX):
+        return chrome.label_for(name)
     if name.startswith(APP_MEMORY_PREFIX):
         return app_memory.label_for(name)
     if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:
@@ -1281,7 +1307,8 @@ class AgentBrain:
         # Pehra fail-closed: hook gire (exception / ghalat jawab) to tool NAHI chalta —
         # SDK 0.2.177+ / CLI 2.1.317+ ka official `on_failure="block"`.
         hooks: dict[str, Any] = {"PreToolUse": [HookMatcher(hooks=[self._pre_tool_use], on_failure="block")]}
-        if config.approve_irreversible or browser.available():
+        if config.approve_irreversible or browser.available() or config.connectors:
+            # (A connector whose permission asks waits on the same banner, connectors.py.)
             # The hook may wait for the user's answer (up to the approval timeout); the SDK's default is 60 s.
             # With the browser on, purchases / sign-ups ask even when "Ask before irreversible actions" is off.
             hooks["PreToolUse"] = [HookMatcher(
@@ -1366,10 +1393,19 @@ class AgentBrain:
         if self._undo is not None and documents.available():
             # Word / Excel / PowerPoint files (documents.py): only where the brain may already write files; each goes into undo.
             servers[DOCS_SERVER] = create_sdk_mcp_server(name=DOCS_SERVER, version="1.0.0", tools=documents.sdk_tools(self._undo, self._file_made))
+        if self._undo is not None and config.images is not None and config.lean is None:
+            # Pictures (images.py): the user's own Gemini key; each picture goes into undo and shows as a card.
+            servers[IMAGES_SERVER] = create_sdk_mcp_server(name=IMAGES_SERVER, version="1.0.0", tools=images.sdk_tools(config.images, self._undo, self._file_made))
+        if config.connectors and config.lean is None:
+            # User-added MCP connectors (connectors.py): one server each, named by its id (never a built-in's name).
+            servers.update(connectors.sdk_servers(config.connectors, self._fit_result))
         if config.voice and research.available() and config.lean is None:
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
+        if chrome.available() and config.lean is None:
+            # The app asks the user itself before anything that commits them (chrome-control.js); page text is untrusted (taint "chrome").
+            servers[CHROME_SERVER] = create_sdk_mcp_server(name=CHROME_SERVER, version="1.0.0", tools=chrome.sdk_tools())
         if self._app_memory_on():
             servers[APP_MEMORY_SERVER] = create_sdk_mcp_server(name=APP_MEMORY_SERVER, version="1.0.0", tools=app_memory.sdk_tools())
         if config.tasks and config.lean is None:
@@ -2278,6 +2314,9 @@ class AgentBrain:
                 self._handed_back.append((name, dict(args)))
                 logger.info(f"Agent: {name} lautaya — pehle bolna hai")
                 return False, SPEAK_FIRST
+            if connectors.is_tool(name):
+                # User-added connector (connectors.py): its own permission (ask / reads / all), on the approval banner.
+                return await self._connector_gate(name, args)
             if name.startswith(BROWSER_PREFIX):
                 # Product rule (browser.py): buying, paying, signing up, deleting an account or sending on
                 # a website always asks on screen, whatever the "Ask before irreversible actions" setting.
@@ -2349,6 +2388,19 @@ class AgentBrain:
             # mein (`durable`) — engine dobara chale to bhi bajta hai (schedules.py).
             output["updatedInput"] = {**args, "durable": True}
         return {"hookSpecificOutput": output}
+
+    async def _connector_gate(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        """A connector tool: known in this session, and approved on screen when its permission asks."""
+        found = connectors.find(self._config.connectors, name)
+        if found is None:
+            return False, connectors.UNKNOWN
+        connector, item = found
+        if connectors.needs_approval(connector, item, tainted=bool(self._taint)):
+            tainted = taint.audit_label(self._taint)
+            if not await approval.APPROVALS.ask(connectors.approval_text(connector, item, args), taint=tainted):
+                logger.info(f"Agent: connector {connector.id}/{item.name} refused — the user did not approve it")
+                return False, connectors.DECLINED
+        return True, ""
 
     async def _can_use_tool(self, name: str, args: dict[str, Any], context: Any) -> Any:
         # Yahan sirf wo call aati hai jis par upar wala hook faisla na de saka

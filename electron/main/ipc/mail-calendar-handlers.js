@@ -21,13 +21,20 @@
  *   mail-calendar:snooze        { id, until }                               → { ok, item }
  *   mail-calendar:watch-cancel  { id }                                      → watch state
  *
+ *   .ics calendars (B3, read-only; read_calendar includes them as provider 'ics'):
+ *   mail-calendar:ics-list      → { ok, sources: [{ id, name, kind, where, fetchedAt, events, error, stale }], refreshMin, max }
+ *   mail-calendar:ics-add       { url, name? }    a private https / webcal link (kept in the key store)  → list | { ok:false, code, message }
+ *   mail-calendar:ics-add-file  { name? }         the system file dialog (.ics) opens here, in main    → list | { ok:false, code }
+ *   mail-calendar:ics-remove    { id }            → list
+ *   mail-calendar:ics-refresh   { id? }           read again now (else every 15 min at most)           → list
+ *
  *   event 'mail-calendar:event' { type: 'busy', mail, calendar } | { type: 'changed' }
  *                               | { type: 'nudge', kind: 'mail:vip', text } → the main window
  *
  * Every argument is checked here (type, size, shape) before the service sees it; the service
  * checks meaning (addresses, times, ids).
  */
-const { ipcMain: electronIpcMain } = require('electron');
+const { ipcMain: electronIpcMain, dialog: electronDialog } = require('electron');
 const { createMailCalendar } = require('../../services/mail-calendar');
 const { createMailWatch } = require('../../services/mail-calendar/watch');
 const { objectArg, stringArg, numberArg, enumArg, arrayArg, boolArg, guard } = require('./validate');
@@ -36,6 +43,9 @@ const PROVIDERS = ['google', 'microsoft'];
 const bad = (err) => ({ ok: false, code: 'bad_request', message: `invalid input (${err.field}: ${err.code})` });
 
 const provider = (args, optional = true) => enumArg(args.provider ?? undefined, PROVIDERS, { field: 'provider', optional });
+// Reading the calendar may also name the .ics calendars alone.
+const calendarProvider = (args) => enumArg(args.provider ?? undefined, [...PROVIDERS, 'ics'], { field: 'provider', optional: true });
+const icsId = (value) => stringArg(value, { field: 'id', max: 20, pattern: /^c[0-9a-f]{10}$/ });
 const time = (value, field) => {
   if (typeof value === 'string') return stringArg(value, { field, max: 40 });
   return numberArg(value, { field, optional: true, min: 0, max: 8.64e15 });
@@ -68,7 +78,7 @@ const mailArgs = (raw) => {
  * @param {() => any} [o.getNotifyCenter]     notify-center (mail reminders and VIP alerts go through it)
  * @param {() => any} [o.getNudges]           nudge-learning (the user can silence VIP alerts)
  */
-function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, askUser, getWindow, resultPage, ipcMain = electronIpcMain, fetchImpl, log = console, getNotifyCenter, getNudges, startWatch = true } = {}) {
+function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, askUser, getWindow, resultPage, ipcMain = electronIpcMain, fetchImpl, log = console, getNotifyCenter, getNudges, startWatch = true, icsFetchImpl, showOpenDialog } = {}) {
   const emit = (event) => {
     try {
       const win = getWindow?.();
@@ -91,6 +101,7 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
     emit,
     ...(fetchImpl ? { fetchImpl } : null),
     log,
+    ...(icsFetchImpl ? { icsFetchImpl } : null),
     // A provider's sign-in is gone: its follow-ups, snoozes and VIP marks go with it.
     onSignedOut: (pid) => watch?.forgetProvider(pid),
   });
@@ -124,7 +135,7 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
       from: time(args.from, 'from'),
       to: time(args.to, 'to'),
       max: numberArg(args.max, { field: 'max', optional: true, integer: true, min: 1, max: 50 }),
-      provider: provider(args),
+      provider: calendarProvider(args),
     });
   }, bad));
   ipcMain.handle('mail-calendar:add-event', guard((_e, raw) => {
@@ -149,6 +160,35 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
   ipcMain.handle('mail-calendar:read', guard((_e, raw) => service.readMail({ id: stringArg(objectArg(raw, { optional: false, depth: 1 }).id, { field: 'id', max: 700 }) }), bad));
   ipcMain.handle('mail-calendar:draft', guard((_e, raw) => service.draftMail(mailArgs(raw)), bad));
   ipcMain.handle('mail-calendar:send', guard((_e, raw) => service.sendMail(mailArgs(raw)), bad));
+
+  // ── .ics calendars ──
+  const ics = service.ics;
+  ipcMain.handle('mail-calendar:ics-list', () => ics.list());
+  ipcMain.handle('mail-calendar:ics-add', guard((_e, raw) => {
+    const args = objectArg(raw, { optional: false, depth: 1 });
+    return ics.addUrl({ url: stringArg(args.url, { field: 'url', max: 2000 }), name: stringArg(args.name ?? '', { field: 'name', max: 120 }) });
+  }, bad));
+  ipcMain.handle('mail-calendar:ics-add-file', guard(async (event, raw) => {
+    const args = objectArg(raw, { depth: 1 });
+    const name = stringArg(args.name ?? '', { field: 'name', max: 120 });
+    if (isLocked?.()) return { ok: false, code: 'locked', message: 'Jarvis is locked. Unlock it first.' };
+    // The path comes from the system dialog here, never from the page.
+    const options = { title: 'Pick a calendar file', properties: ['openFile'], filters: [{ name: 'Calendar (.ics)', extensions: ['ics'] }] };
+    let picked;
+    try {
+      const open = showOpenDialog || ((win, o) => (win ? electronDialog.showOpenDialog(win, o) : electronDialog.showOpenDialog(o)));
+      const win = getWindow?.();
+      picked = await open(win && !win.isDestroyed?.() ? win : null, options);
+    } catch { picked = { canceled: true }; }
+    const filePath = !picked?.canceled && Array.isArray(picked?.filePaths) ? picked.filePaths[0] : '';
+    if (!filePath) return { ok: false, code: 'cancelled', message: 'No file was picked.' };
+    return ics.addFile({ name, filePath });
+  }, bad));
+  ipcMain.handle('mail-calendar:ics-remove', guard((_e, raw) => ics.remove({ id: icsId(objectArg(raw, { optional: false, depth: 1 }).id) }), bad));
+  ipcMain.handle('mail-calendar:ics-refresh', guard((_e, raw) => {
+    const args = objectArg(raw, { depth: 1 });
+    return ics.refresh(args.id === undefined || args.id === null ? {} : { id: icsId(args.id) });
+  }, bad));
 
   // ── mail reminders ──
   const ms = (value, field, optional = false) => numberArg(value, { field, optional, min: 0, max: 8.64e15 });

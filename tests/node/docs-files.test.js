@@ -115,7 +115,7 @@ test('createDocFiles: a failed open says so', async () => {
   } finally { t.done(); }
 });
 
-test('registerDocs: three channels, input checked before anything runs', async () => {
+test('registerDocs: five channels, input checked before anything runs', async () => {
   const t = setup();
   try {
     const file = t.put(path.join(t.jarvis, 'Notes.docx'));
@@ -129,7 +129,7 @@ test('registerDocs: three channels, input checked before anything runs', async (
       isLocked: () => false,
       log: { warn() {} },
     });
-    assert.deepEqual([...handlers.keys()].sort(), ['docs:open', 'docs:reveal', 'docs:stat']);
+    assert.deepEqual([...handlers.keys()].sort(), ['docs:copy-image', 'docs:open', 'docs:preview', 'docs:reveal', 'docs:stat']);
     assert.deepEqual(await handlers.get('docs:open')({}, { path: file }), { ok: true });
     assert.deepEqual(await handlers.get('docs:open')({}, null), { ok: false, code: 'bad_request' });
     assert.deepEqual(await handlers.get('docs:open')({}, { path: 42 }), { ok: false, code: 'bad_request' });

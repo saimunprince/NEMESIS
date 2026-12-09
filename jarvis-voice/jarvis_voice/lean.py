@@ -602,6 +602,7 @@ def full_estimate(settings: Any, system_prompt: str, builtin_tools: list[str]) -
 
 def lean_prompt(settings: Any, tools_line: str, memory_rule: str) -> str:
     """lean_prompt.md filled in for this session (no earlier chat lines)."""
+    from jarvis_voice import speech_languages
     from jarvis_voice.config import GENDERS, LANGUAGE_RULES
 
     voice = settings.voice
@@ -617,6 +618,7 @@ def lean_prompt(settings: Any, tools_line: str, memory_rule: str) -> str:
         .replace("{{NAME}}", settings.character.name or "Jarvis")
         .replace("{{CHARACTER}}", _character(settings.character.prompt))
         .replace("{{LANGUAGE_RULE}}", LANGUAGE_RULES.get(getattr(settings, "language", "auto"), LANGUAGE_RULES["auto"]))
+        .replace("{{SPOKEN_LANGUAGES}}", speech_languages.rule_for(settings, lean=True))
         .replace("{{SCRIPT_RULE}}", LEAN_SCRIPT_RULES[voice.script])
         .replace("\n{{GENDER_RULE}}", f"\n- {gender['rule']}" if gender["rule"] else "")
         .replace("{{TOOLS}}", tools_line)

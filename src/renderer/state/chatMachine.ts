@@ -158,7 +158,8 @@ export type ChatAction =
   | { type: 'clear' };
 
 /** The engine's document tools (jarvis_voice/documents.py): their line carries the file card. */
-const DOC_TOOLS = new Set(['make_word', 'make_spreadsheet', 'make_slides', 'add_to_document']);
+// + the picture tools (jarvis_voice/images.py, B6): their line carries the picture card.
+const DOC_TOOLS = new Set(['make_word', 'make_spreadsheet', 'make_slides', 'add_to_document', 'make_image', 'edit_image']);
 
 function patchMessage(messages: Message[], id: string, patch: Partial<Message>): Message[] {
   let found = false;

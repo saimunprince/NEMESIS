@@ -10,7 +10,7 @@ import { WeatherCard } from './WeatherCard';
 import { feedView, profileIsEmpty, relativeTime, type FeedView } from './logic';
 import { awarenessEnabled } from '../../services/awareness';
 import { askLine } from './ask';
-import { autoDue, loadPicks, manualLeft, savePicks, type PicksCount } from './picks';
+import { autoDue, loadPicks, savePicks, type PicksCount } from './picks';
 import '../../styles/visual-tools.css';
 
 /** New strings are added to the tables by their keeper; until then the key is not in the type. */
@@ -49,13 +49,12 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
   runRef.current = run;
   /** The run this page still wants (null once stopped, or when the page closes). */
   const wanted = useRef<string | null>(null);
-  // Today's count of runs: the picks are refreshed a few times a day at most (picks.ts).
-  const [count, setCount] = useState<PicksCount>(() => loadPicks(new Date()));
+  /** One run at a time: set from the click until the run has a state, so a double click starts one. */
+  const starting = useRef(false);
   const [awareness] = useState(awarenessEnabled);
+  // Today's count of runs (picks.ts): automatic tries are capped, runs by hand are not.
   const bump = (change: (c: PicksCount) => PicksCount) => {
-    const next = change(loadPicks(new Date()));
-    savePicks(next);
-    setCount(next);
+    savePicks(change(loadPicks(new Date())));
   };
 
   useEffect(() => {
@@ -85,11 +84,17 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
   );
 
   const start = async (by: 'auto' | 'manual' = 'manual') => {
-    if (by === 'manual' && manualLeft(loadPicks(new Date())) <= 0) return;
+    // One at a time: no second run while one is starting or running (double clicks, repeats).
+    if (starting.current || runRef.current.phase === 'running') return;
+    starting.current = true;
     const id = newRunId();
     wanted.current = id;
-    setRun({ phase: 'running', run: id, steps: [], memory: null, startedAt: Date.now() });
+    const running: BriefRun = { phase: 'running', run: id, steps: [], memory: null, startedAt: Date.now() };
+    runRef.current = running;
+    setRun(running);
+    // invoke never throws (services/ipc.ts), so the flag always comes down.
     const res = await ipc.invoke('voice-beta:world-run', { run: id, system: BRIEF_SYSTEM, prompt: briefPrompt(new Date()) });
+    starting.current = false;
     // Stopped while it was still starting: that stop came before main knew the run, so say it again.
     if (res.ok && wanted.current !== id) void ipc.invoke('voice-beta:world-stop', { run: id });
     // A run that started is counted; one that could not start is only remembered as a failure.
@@ -119,7 +124,6 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
     if (due) void startRef.current('auto');
   }, [awareness, profileEmpty]);
 
-  const left = manualLeft(count);
   const memoryMissing = profileEmpty === true || (run.phase === 'done' && run.memory === false);
 
   return (
@@ -133,7 +137,7 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
             <Icon name="stop" size={13} /> {t('composer.stop')}
           </button>
         ) : (
-          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void start()} disabled={left <= 0} title={left <= 0 ? tx('world.freshTomorrow') : undefined}>
+          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void start()}>
             <Icon name={run.phase === 'done' ? 'refresh' : 'spark'} size={13} /> {run.phase === 'done' ? tx('world.fresh') : t('world.write')}
           </button>
         )}
@@ -141,7 +145,6 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
 
       <p className="nx-set-hint nx-world-daily" data-on={awareness ? 'true' : undefined}>
         {awareness ? tx('world.dailyOn') : tx('world.dailyOff')}
-        {left <= 0 ? ` ${tx('world.freshTomorrow')}` : ''}
       </p>
 
       {memoryMissing && (

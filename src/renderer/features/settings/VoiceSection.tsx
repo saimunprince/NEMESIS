@@ -14,6 +14,7 @@ import { RemindersGroup } from './RemindersGroup';
 import { ContextRemindersGroup } from '../assist/ContextRemindersGroup';
 import { FollowUpsGroup } from '../proactive/FollowUpsGroup';
 import { SpeechControls } from './SpeechControls';
+import { MeetingNotesGroup, SpeechLanguagesGroup } from './SpeechLanguages';
 import { LaneSettings } from '../lane/LaneSettings';
 
 interface Props {
@@ -153,6 +154,9 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
           <SaveStatus state={save.state} />
         </Group>
       )}
+      {/* More speech languages (B8) and meeting notes (B7). */}
+      <SpeechLanguagesGroup voice={voice} conversationLive={conversationLive} />
+      <MeetingNotesGroup ipc={ipc} />
 
       <Group title={t('voice.listening')}>
         {!ptt && !pttError && <Loading what={t('load.listening')} />}

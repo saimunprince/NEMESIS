@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<h1>Jarvis</h1>
+<p id="status" role="status">Checking…</p>
+
+<section id="pairBox" hidden>
+  <p>Paste the pairing code from Jarvis (Settings → Safety → Chrome control → Pair Chrome).</p>
+  <input id="code" type="text" autocomplete="off" spellcheck="false" placeholder="JARVIS-12345-…" aria-label="Pairing code">
+  <button id="pair" type="button">Pair</button>
+</section>
+
+<section id="tabBox" hidden>
+  <p id="site"></p>
+  <button id="hand" type="button" class="primary">Let Jarvis use this tab</button>
+  <button id="release" type="button" class="stop" hidden>Stop: take this tab back</button>
+  <p class="small">Jarvis can then read this tab and click or type in it. It asks you in Jarvis before anything is sent, bought, posted, deleted or signed in to, and it never types passwords or card numbers. Only sites you allowed in Jarvis work.</p>
+</section>
+
+<p id="msg" role="alert"></p>
+<footer>
+  <button id="stopAll" type="button" class="stop" hidden>Stop all tabs</button>
+  <button id="unpair" type="button" class="link" hidden>Unpair</button>
+</footer>
+<script src="popup.js"></script>
+</body>
+</html>

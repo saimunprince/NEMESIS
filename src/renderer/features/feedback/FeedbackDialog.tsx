@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import { MAX_MESSAGE, MAX_VOICE_SECONDS, readSender, submitFeedback, type FeedbackFetch, type FeedbackResult, type Sender } from '../../services/feedback';
+import { MAX_MESSAGE, MAX_VOICE_SECONDS, readSender, submitFeedback, type FeedbackFetch, type FeedbackResult, type Sender, type VoiceReason } from '../../services/feedback';
 import { readOwnerConfig } from '../../services/ownerConfig';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
@@ -27,7 +27,15 @@ const PROBLEMS: Record<Exclude<VoiceProblem, ''>, FbKey> = {
   short: 'fb.voiceShort',
 };
 
-type View = { kind: 'form' } | { kind: 'sending' } | { kind: 'done'; voice: 'none' | 'stored' | 'dropped' } | { kind: 'error'; text: string };
+type View = { kind: 'form' } | { kind: 'sending' } | { kind: 'done'; voice: 'none' | 'stored' | 'dropped'; reason?: VoiceReason } | { kind: 'error'; text: string };
+
+/** What the done screen says about a voice note that was not kept, by the server's reason. */
+function droppedText(reason: VoiceReason | undefined): string {
+  if (reason === 'bucket_missing') return ft('fb.sentNoVoiceBucket');
+  if (reason === 'signed_out') return ft('fb.sentNoVoiceSignedOut');
+  if (reason === 'upload_failed' || reason === 'voice_refused') return ft('fb.sentNoVoiceFailed');
+  return ft('fb.sentNoVoice');
+}
 
 function failureText(result: Extract<FeedbackResult, { ok: false }>): string {
   if (result.reason === 'network') return ft('fb.failedNetwork');
@@ -81,7 +89,7 @@ export function FeedbackDialog({ ipc, onClose, fetchImpl, media }: FeedbackDialo
       fetchImpl ?? ((url, init) => window.fetch(url, init)),
     );
     if (!live.current) return;
-    setView(result.ok ? { kind: 'done', voice: result.voice } : { kind: 'error', text: failureText(result) });
+    setView(result.ok ? { kind: 'done', voice: result.voice, reason: result.voiceReason } : { kind: 'error', text: failureText(result) });
   };
 
   const togglePlay = () => {
@@ -97,9 +105,9 @@ export function FeedbackDialog({ ipc, onClose, fetchImpl, media }: FeedbackDialo
   if (view.kind === 'done') {
     return (
       <Dialog titleId="nx-fb-title" title={ft('fb.title')} kicker={ft('fb.kicker')} className="nx-fb" onClose={onClose}>
-        <p className="nx-fb-done" role="status" data-voice={view.voice}>
+        <p className="nx-fb-done" role="status" data-voice={view.voice} data-reason={view.reason}>
           <Icon name={view.voice === 'dropped' ? 'alert' : 'check'} size={18} />
-          <span>{ft(view.voice === 'stored' ? 'fb.sentVoice' : view.voice === 'dropped' ? 'fb.sentNoVoice' : 'fb.sent')}</span>
+          <span>{view.voice === 'dropped' ? droppedText(view.reason) : ft(view.voice === 'stored' ? 'fb.sentVoice' : 'fb.sent')}</span>
         </p>
         <div className="nx-dlg-foot">
           <span />

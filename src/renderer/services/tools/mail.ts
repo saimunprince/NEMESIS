@@ -10,6 +10,8 @@ import {
   type MailFail,
   type MailProviderId,
   type ProviderProblem,
+  type CalendarNote,
+  calendarSourceName,
 } from '../mailCalendar';
 
 /**
@@ -32,7 +34,7 @@ const ACCOUNT = { type: 'string', enum: ['google', 'microsoft'], description: 'W
 
 const REFUSALS: Record<string, string> = {
   locked: 'Jarvis is locked; nothing was read or changed. Tell the user to unlock first.',
-  not_connected: 'No mail or calendar account is connected. Tell the user they can connect Google or Microsoft in Settings → Mail & calendar. Do not guess what is in their mail or calendar.',
+  not_connected: 'No mail or calendar account is connected. Tell the user they can connect Google or Microsoft, or add a calendar link (.ics), in Settings → Mail & calendar. Do not guess what is in their mail or calendar.',
   choose_account: 'Both a Google and a Microsoft account are connected: ask the user which one, then call again with account.',
   declined: 'The user did not approve it on screen (or did not answer in time), so it was NOT done. Do not try again unless they ask.',
   expired: 'The sign-in to that account has ended. Tell the user to connect it again in Settings → Mail & calendar.',
@@ -74,11 +76,23 @@ export function eventLine(e: CalendarEvent): string {
   const when = e.allDay
     ? `${fmtDay(e.start)}${sameDay ? '' : ` to ${fmtDay(e.end - 1)}`}, all day`
     : `${fmtWhen(e.start)}–${sameDay ? fmtTime(e.end) : fmtWhen(e.end)}`;
-  return `- ${when}: ${e.title}${e.location ? ` (at ${e.location})` : ''}${e.organizer ? `; organiser ${e.organizer}` : ''} [${e.provider}]`;
+  return `- ${when}: ${e.title}${e.location ? ` (at ${e.location})` : ''}${e.organizer ? `; organiser ${e.organizer}` : ''} [${e.provider === 'ics' ? `.ics: ${e.calendar || 'calendar'}` : e.provider}]`;
+}
+
+const NOTE_TEXT: Record<string, string> = {
+  zone: 'a time zone in it is unknown, so those times follow this PC\'s clock and may be off',
+  rule: 'it has a repeat rule Jarvis cannot read, so only the first time of that event is listed',
+  cut: 'it has very many events in this range, so not all were read',
+};
+
+/** What could not be read exactly in an .ics calendar, in plain words ('' when nothing). */
+export function calendarNotes(list: CalendarNote[] | undefined): string {
+  const parts = (list ?? []).flatMap((n) => n.notes.filter((k) => NOTE_TEXT[k]).map((k) => `${calendarSourceName(n.provider, n.calendar)}: ${NOTE_TEXT[k]}`));
+  return parts.length ? `\n(Note: ${parts.join('; ')}.)` : '';
 }
 
 function problems(list: ProviderProblem[]): string {
-  return list.length ? `\n(${list.map((p) => `${p.provider === 'google' ? 'Google' : 'Microsoft'} could not be read: ${p.message || p.code}`).join('; ')})` : '';
+  return list.length ? `\n(${list.map((p) => `${calendarSourceName(p.provider, p.calendar)} could not be read: ${p.message || p.code}`).join('; ')})` : '';
 }
 
 const account = (args: Record<string, unknown>): MailProviderId | undefined => (args.account === 'google' || args.account === 'microsoft' ? args.account : undefined);
@@ -92,7 +106,7 @@ const splitAddresses = (raw: unknown): string[] =>
 export const readCalendar: ToolSpec = {
   name: 'read_calendar',
   description:
-    'Read the events in the user\'s connected calendar (Google Calendar or Outlook) for a time range: "what\'s on tomorrow?", "am I free on Friday afternoon?". ' +
+    'Read the events in the user\'s connected calendars (Google Calendar, Outlook, and read-only .ics calendar links / files added in Settings) for a time range: "what\'s on tomorrow?", "am I free on Friday afternoon?". ' +
     'from / to are local times "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (a bare date means that whole day). Without from it starts now; without to it covers one day. At most 62 days.',
   parameters: {
     type: 'object',
@@ -125,8 +139,8 @@ export const readCalendar: ToolSpec = {
     const res = await readCalendarIpc(ipc, { from, to, ...(args.max !== undefined ? { max: Number(args.max) } : null), ...(account(args) ? { provider: account(args) } : null) });
     if (!res.ok) return fail(refusal(res), res.code === 'not_connected' ? 'Calendar not connected' : 'Calendar unavailable');
     const head = `Calendar ${fmtWhen(from)} to ${fmtWhen(to)}:`;
-    if (!res.events.length) return ok(`${head} no events.${problems(res.errors)}`, 'No events');
-    return ok(`${head}\n${res.events.map(eventLine).join('\n')}${problems(res.errors)}\n\n${UNTRUSTED_NOTE}`, `${res.events.length} event${res.events.length === 1 ? '' : 's'}`);
+    if (!res.events.length) return ok(`${head} no events.${problems(res.errors)}${calendarNotes(res.notes)}`, 'No events');
+    return ok(`${head}\n${res.events.map(eventLine).join('\n')}${problems(res.errors)}${calendarNotes(res.notes)}\n\n${UNTRUSTED_NOTE}`, `${res.events.length} event${res.events.length === 1 ? '' : 's'}`);
   },
 };
 

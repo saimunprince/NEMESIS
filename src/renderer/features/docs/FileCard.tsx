@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { docExists, openDoc, revealDoc, sizeText, type DocKind, type MadeFile } from '../../services/docFiles';
 import { docsError, docsText } from './strings';
+import { ImageCard } from '../images/ImageCard';
 import '../../styles/docs.css';
 
 /** The letter on the type badge (W / X / P), drawn here so no shared icon set changes. */
-const LETTER: Record<DocKind, string> = { docx: 'W', xlsx: 'X', pptx: 'P' };
+const LETTER: Record<DocKind, string> = { docx: 'W', xlsx: 'X', pptx: 'P', png: '' };
 
 function TypeBadge({ kind }: { kind: DocKind }) {
   return (
@@ -25,6 +26,11 @@ function TypeBadge({ kind }: { kind: DocKind }) {
  * deletes it), and says so instead of offering buttons that cannot work.
  */
 export function FileCard({ file, ipc }: { file: MadeFile; ipc: IpcClient }) {
+  // A picture Jarvis made (B6): the same card in its picture form (preview, AI-generated, Copy).
+  return file.kind === 'png' ? <ImageCard file={file} ipc={ipc} /> : <DocCard file={file} ipc={ipc} />;
+}
+
+function DocCard({ file, ipc }: { file: MadeFile; ipc: IpcClient }) {
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState<'' | 'open' | 'reveal'>('');
   const [error, setError] = useState('');
@@ -51,7 +57,7 @@ export function FileCard({ file, ipc }: { file: MadeFile; ipc: IpcClient }) {
     else setError(docsError(res.code));
   };
 
-  const kind = docsText(`docs.kind.${file.kind}`);
+  const kind = docsText(`docs.kind.${file.kind as Exclude<DocKind, 'png'>}`);
   const size = sizeText(file.size);
   return (
     <div className="nx-doc-card" data-kind={file.kind} data-gone={gone || undefined} role="group" aria-label={docsText('docs.cardLabel', { kind, name: file.name })}>

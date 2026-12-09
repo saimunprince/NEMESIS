@@ -9,6 +9,7 @@ import type { VoiceConfigApi } from './useVoiceConfig';
 import { useBrainHealth } from './useBrainHealth';
 import { MyDocumentsGroup } from '../mydocs/MyDocumentsGroup';
 import { LessonsGroup } from '../lessons/LessonsGroup';
+import { PicturesGroup } from '../images/PicturesGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -278,6 +279,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}
       <MyDocumentsGroup ipc={ipc} />
       <LessonsGroup ipc={ipc} />
+      <PicturesGroup ipc={ipc} voice={voice} />
     </Section>
   );
 }

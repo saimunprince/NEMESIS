@@ -6,7 +6,8 @@ import type { IpcClient } from './ipc';
  * its folder or checks it is still there through electron/main/ipc/docs-handlers.js. The main
  * process accepts only files inside Documents\Jarvis.
  */
-export type DocKind = 'docx' | 'xlsx' | 'pptx';
+/** png = a picture Jarvis made (engine jarvis_voice/images.py, feature B6), in Documents\Jarvis\Images. */
+export type DocKind = 'docx' | 'xlsx' | 'pptx' | 'png';
 
 export interface MadeFile {
   kind: DocKind;
@@ -20,7 +21,7 @@ export interface MadeFile {
   action: 'made' | 'edited' | 'copied';
 }
 
-const KINDS: readonly DocKind[] = ['docx', 'xlsx', 'pptx'];
+const KINDS: readonly DocKind[] = ['docx', 'xlsx', 'pptx', 'png'];
 const ACTIONS: readonly MadeFile['action'][] = ['made', 'edited', 'copied'];
 
 /** The engine's document message as a MadeFile, or null when it is not a usable one. */
@@ -62,6 +63,19 @@ export async function openDoc(ipc: IpcClient, path: string): Promise<DocResult> 
 
 export async function revealDoc(ipc: IpcClient, path: string): Promise<DocResult> {
   return result(await call(ipc, 'docs:reveal', { path }));
+}
+
+/** A picture's preview (a data: URL of the PNG, from the main process). */
+export async function previewDoc(ipc: IpcClient, path: string): Promise<{ ok: true; dataUrl: string } | { ok: false; code: string }> {
+  const raw = (await call(ipc, 'docs:preview', { path })) as { ok?: unknown; dataUrl?: unknown } | null;
+  if (raw && raw.ok === true && typeof raw.dataUrl === 'string' && raw.dataUrl.startsWith('data:image/png;base64,')) return { ok: true, dataUrl: raw.dataUrl };
+  const r = result(raw);
+  return r.ok ? { ok: false, code: 'not_picture' } : r;
+}
+
+/** The picture itself onto the clipboard. */
+export async function copyImageDoc(ipc: IpcClient, path: string): Promise<DocResult> {
+  return result(await call(ipc, 'docs:copy-image', { path }));
 }
 
 /** Is the file still there? null = cannot tell (not connected, refused). */

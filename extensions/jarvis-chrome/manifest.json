@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Jarvis: use my Chrome",
+  "version": "1.0.0",
+  "description": "Lets Jarvis on this PC work in the tabs you hand it, on sites you allowed in Jarvis. Talks only to Jarvis on 127.0.0.1.",
+  "minimum_chrome_version": "116",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Jarvis" },
+  "permissions": ["storage", "scripting", "alarms", "activeTab"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:*"
+  }
+}

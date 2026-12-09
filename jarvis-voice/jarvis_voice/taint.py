@@ -46,6 +46,8 @@ RESEARCH = "research sources"
 TASK_RESULTS = "a background task's results"
 CALENDAR = "calendar events from other people"
 DOCUMENTS = "text from the user's documents"
+# A user-added MCP connector (connectors.py): whatever its server returns is third-party text.
+CONNECTOR = "a connector's results"
 
 # Claude Code's own tools.
 _BUILTIN = {"WebFetch": WEB_PAGE, "WebSearch": WEB_SEARCH}
@@ -62,6 +64,8 @@ _APP = {
     "read_calendar": CALENDAR,
     # Meaning search over the folders the user chose: a PDF or a forwarded file may hold anyone's words.
     "search_my_documents": DOCUMENTS,
+    # Windows notifications (what_did_i_miss): messages from other people and apps.
+    "what_did_i_miss": MESSAGES,
     # Mail reminders / meeting prep: attendees, their mail, senders and subjects.
     "meeting_prep": MESSAGES,
     "snooze_mail": MESSAGES,
@@ -78,6 +82,8 @@ _MCP_SERVERS = {
     "computer": SCREEN,
     # The app's controlled browser (browser.py): every page it reads is someone else's text.
     "browser": WEB_PAGE,
+    # Tabs of the user's own signed-in Chrome (chrome.py): someone else's text too.
+    "chrome": WEB_PAGE,
 }
 # Messaging servers / tools (email, WhatsApp, chat): whatever they return was written by someone else.
 _MESSAGING_SERVER = re.compile(r"mail|gmail|outlook|inbox|whatsapp|telegram|signal|sms|slack|discord", re.I)
@@ -129,6 +135,8 @@ def source(name: str, args: Mapping[str, Any] | None = None) -> str:
         return MESSAGES if _MESSAGING_READ.search(short) else ""
     if server in _MCP_SERVERS:
         return _MCP_SERVERS[server]
+    if server.startswith(("ext_", "extl_")):
+        return CONNECTOR
     if _MESSAGING_SERVER.search(server) or _MESSAGING_READ.search(short):
         return MESSAGES
     return ""

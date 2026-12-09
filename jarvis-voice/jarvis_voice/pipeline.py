@@ -236,6 +236,17 @@ def agent_ladder(settings: Settings, home: str) -> list[Any]:
     return rungs
 
 
+def _images(settings: Settings) -> Any:
+    """The picture tools' key + model (images.py), or None (no own Gemini key). Never stops a session."""
+    try:
+        from jarvis_voice import images
+
+        return images.settings_for(settings)
+    except Exception as error:  # noqa: BLE001
+        logger.warning(f"Agent: picture tools off — {error}")
+        return None
+
+
 def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge | None) -> LLMService:
     """Dimagh jo kaam bhi karta hai: Claude Agent SDK (agent.py)."""
     # Yahan import: SDK sirf isi raaste par chahiye, aur purane runtime (jis mein
@@ -336,6 +347,10 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         language=getattr(settings, "language", "auto"),
         # settings.toml [guards]: no action on a line with no clear speech; unkept "let me check".
         guards=settings.guards,
+        # Pictures (images.py): only on the user's own Gemini key, never in lean mode.
+        images=_images(settings) if plan is None else None,
+        # User-added MCP connectors (connectors.py): not in lean mode (the small window).
+        connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],
     )
     # Background tasks route between the same brains (brain_ladder.route("background_task")).
     from jarvis_voice.tasks.runner import get_runner
@@ -947,6 +962,8 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         # Offline speech (offline_voice.py): "auto" probes the cloud speech, then the
         # models load — both blocking, so both in a thread.
         speech = await asyncio.to_thread(choose_speech, settings)
+        # The prompt (built below) tells an offline session to answer added languages in English (speech_languages.py).
+        settings.speech_now = speech
         if speech == "offline":
             from jarvis_voice import offline_voice
 

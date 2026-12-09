@@ -2,20 +2,34 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
 import { tx } from './logic';
+import { sk } from './savedKeyStrings';
+import '../../styles/saved-key.css';
 
 /**
- * "Show saved key": the saved key of one row, on screen for a short moment, only after a click.
+ * "Show saved key" (owner decision, 9 Dec 2026): the saved key of one row, on screen for a short
+ * moment, only after a click and a confirm.
  *
- * The app does not hand a saved key to the page today. 'get-gemini-token' and
- * 'get-openrouter-token' answer a fixed stand-in (electron/services/key-proxy.js, security review
- * E-10), and Anthropic and Groq have no read channel at all. A stand-in is not the key, so no row
- * offers this until main gets a channel that answers the real key, and its name is listed here.
- * The channel is called with `{ slot }` and must answer `{ ok: true, key }` or `{ ok: false, code }`.
+ * Main hands a saved key to the page only here: 'keys:show-saved' (electron/main/ipc/
+ * key-reveal-handlers.js) answers `{ ok: true, key }` for `{ slot, confirmed: true }`, and refuses
+ * while Jarvis is locked or signed out. 'keys:copy-saved' puts the key on the clipboard from main
+ * (the page does not pass it back) and main empties the clipboard 30 s later if it still holds it.
+ * Both write a `key_viewed` entry (no key) to the security log.
+ *
+ * 'get-gemini-token' and 'get-openrouter-token' still answer a fixed stand-in
+ * (electron/services/key-proxy.js, security review E-10): a stand-in is never shown as a key.
  */
-export const SAVED_KEY_CHANNELS: Partial<Record<KeyName, string>> = {};
+export const SHOW_SAVED_CHANNEL = 'keys:show-saved';
+export const COPY_SAVED_CHANNEL = 'keys:copy-saved';
+export const SAVED_KEY_CHANNELS: Partial<Record<KeyName, string>> = {
+  gemini: SHOW_SAVED_CHANNEL,
+  geminiBackup: SHOW_SAVED_CHANNEL,
+  anthropic: SHOW_SAVED_CHANNEL,
+  groq: SHOW_SAVED_CHANNEL,
+  openrouter: SHOW_SAVED_CHANNEL,
+};
 
 /** How long a shown key stays on screen. */
-export const REVEAL_MS = 30_000;
+export const REVEAL_MS = 20_000;
 
 /** The stand-ins main gives the page instead of a key: never shown as a key. */
 const STAND_IN = /jarvis[\s_-]*key[\s_-]*proxy|jarvis00keyproxy/i;
@@ -29,26 +43,35 @@ export function keyFromReply(reply: unknown): string {
   return !key || key.length > 500 || /\s/.test(key) || STAND_IN.test(key) ? '' : key;
 }
 
+const codeOf = (reply: unknown): string => (reply && typeof reply === 'object' && typeof (reply as { code?: unknown }).code === 'string' ? (reply as { code: string }).code : '');
+
 export interface SavedKeyReveal {
   /** The key while it is on screen, else null. It lives nowhere else in the page. */
   key: string | null;
   busy: boolean;
-  /** Why nothing is shown ('' when there is nothing to say). */
+  /** The confirm step is open (nothing has been asked for yet). */
+  confirming: boolean;
+  /** Why nothing is shown, or what Copy did ('' when there is nothing to say). */
   note: string;
+  /** Opens the confirm step. */
+  ask: () => void;
+  /** Confirmed: fetches the key and shows it. */
   show: () => Promise<void>;
+  copy: () => Promise<void>;
   hide: () => void;
 }
 
-const ask = (ipc: IpcClient, channel: string, arg?: unknown): Promise<unknown> => (ipc.invoke as unknown as (c: string, a?: unknown) => Promise<unknown>)(channel, arg);
+const call = (ipc: IpcClient, channel: string, arg?: unknown): Promise<unknown> => (ipc.invoke as unknown as (c: string, a?: unknown) => Promise<unknown>)(channel, arg);
 
 /**
- * Fetches the key only when `show` is called. It is dropped again after 30 seconds, on Hide, when
- * the window loses focus or is hidden, when Jarvis locks, and when the row goes away. Nothing is
- * fetched while Jarvis is locked.
+ * Fetches the key only when `show` is called after the confirm. It is dropped again after
+ * 20 seconds, on Hide, when the window loses focus or is hidden, when Jarvis locks, and when the
+ * row goes away. Nothing is fetched while Jarvis is locked (asked here first; main refuses too).
  */
 export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | undefined): SavedKeyReveal {
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState('');
   // Every show and hide takes a new number: an answer that comes back for an old one is dropped.
   const turn = useRef(0);
@@ -62,29 +85,70 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     if (!alive.current) return;
     setKey(null);
     setBusy(false);
+    setConfirming(false);
   }, []);
+
+  const ask = useCallback(() => {
+    if (!channel) return;
+    setNote('');
+    setConfirming(true);
+  }, [channel]);
+
+  const isLocked = useCallback(async () => {
+    try {
+      const lock = (await call(ipc, 'facelock:status')) as { locked?: unknown } | null;
+      return lock?.locked === true;
+    } catch {
+      return false; // main checks again and refuses while locked
+    }
+  }, [ipc]);
 
   const show = useCallback(async () => {
     if (!channel) return;
     const mine = ++turn.current;
+    setConfirming(false);
     setNote('');
     setBusy(true);
     let found = '';
-    let locked = false;
-    try {
-      const lock = (await ask(ipc, 'facelock:status')) as { locked?: unknown } | null;
-      locked = lock?.locked === true;
-      if (!locked && mine === turn.current) found = keyFromReply(await ask(ipc, channel, { slot: name }));
-    } catch {
-      found = '';
+    let code = '';
+    const locked = await isLocked();
+    if (!locked && mine === turn.current) {
+      try {
+        const reply = await call(ipc, channel, { slot: name, confirmed: true });
+        found = keyFromReply(reply);
+        code = codeOf(reply);
+      } catch {
+        found = '';
+      }
     }
     if (!alive.current || mine !== turn.current) return; // hidden, locked or gone meanwhile
     setBusy(false);
-    if (locked) return setNote(tx('keys.saved.locked'));
-    if (!found) return setNote(tx('keys.saved.failed'));
+    if (locked || code === 'locked') return setNote(tx('keys.saved.locked'));
+    if (!found) return setNote(code === 'not_set' ? sk('keys.saved.notSet') : tx('keys.saved.failed'));
     setKey(found);
     timer.current = setTimeout(hide, REVEAL_MS);
-  }, [ipc, name, channel, hide]);
+  }, [ipc, name, channel, hide, isLocked]);
+
+  const copy = useCallback(async () => {
+    const mine = turn.current;
+    setNote('');
+    let reply: unknown = null;
+    if (!(await isLocked())) {
+      try {
+        reply = await call(ipc, COPY_SAVED_CHANNEL, { slot: name, confirmed: true });
+      } catch {
+        reply = null;
+      }
+    } else reply = { ok: false, code: 'locked' };
+    if (!alive.current) return;
+    const ok = Boolean(reply && typeof reply === 'object' && (reply as { ok?: unknown }).ok === true);
+    if (codeOf(reply) === 'locked') {
+      hide();
+      return setNote(tx('keys.saved.locked'));
+    }
+    if (mine !== turn.current && !ok) return;
+    setNote(ok ? sk('keys.saved.copied') : sk('keys.saved.copyFailed'));
+  }, [ipc, name, hide, isLocked]);
 
   useEffect(() => {
     alive.current = true;
@@ -105,10 +169,10 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     };
   }, [ipc, hide]);
 
-  return { key, busy, note, show, hide };
+  return { key, busy, confirming, note, ask, show, copy, hide };
 }
 
-/** The button, and the key itself while it is shown. Draws nothing for a row without a read channel. */
+/** The button, the confirm step, and the key itself while it is shown. Draws nothing for a row without a saved key. */
 export function SavedKey({ reveal, label, available }: { reveal: SavedKeyReveal; label: string; available: boolean }) {
   if (!available) return null;
   const shown = reveal.key !== null;
@@ -117,19 +181,36 @@ export function SavedKey({ reveal, label, available }: { reveal: SavedKeyReveal;
       <button
         type="button"
         className="nx-btn nx-btn-small nx-btn-ghost"
-        onClick={() => (shown ? reveal.hide() : void reveal.show())}
+        onClick={() => (shown || reveal.confirming ? reveal.hide() : reveal.ask())}
         disabled={reveal.busy}
         aria-pressed={shown}
-        aria-label={tx(shown ? 'keys.saved.hideFor' : 'keys.saved.showFor', { name: label })}
+        aria-expanded={reveal.confirming}
+        aria-label={shown ? tx('keys.saved.hideFor', { name: label }) : sk('keys.saved.showAria', { name: label })}
       >
         {tx(shown ? 'keys.saved.hide' : 'keys.saved.show')}
       </button>
-      {shown && (
-        <output className="nx-key-saved" data-saved-key aria-label={tx('keys.saved.label', { name: label })}>
-          {reveal.key}
-        </output>
+      {reveal.confirming && (
+        <div className="nx-key-confirm" role="alertdialog" aria-label={sk('keys.saved.showAria', { name: label })} data-saved-confirm>
+          <p className="nx-set-hint">{sk('keys.saved.confirm', { name: label })}</p>
+          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void reveal.show()}>
+            {sk('keys.saved.confirmYes')}
+          </button>
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={reveal.hide}>
+            {sk('keys.saved.cancel')}
+          </button>
+        </div>
       )}
-      {!shown && reveal.note && (
+      {shown && (
+        <>
+          <output className="nx-key-saved" data-saved-key aria-label={tx('keys.saved.label', { name: label })}>
+            {reveal.key}
+          </output>
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void reveal.copy()} aria-label={sk('keys.saved.copyFor', { name: label })}>
+            {sk('keys.saved.copy')}
+          </button>
+        </>
+      )}
+      {reveal.note && (
         <span className="nx-set-hint" role="status">
           {reveal.note}
         </span>

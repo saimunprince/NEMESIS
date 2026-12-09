@@ -28,6 +28,8 @@ import { MAIL_TOOLS } from './mail';
 import { MAIL_ASSIST_TOOLS } from './mailAssist';
 import { quietMode } from './quiet';
 import { searchMyDocuments } from './myDocuments';
+import { HOME_TOOLS } from './home';
+import { NOTIFICATION_TOOLS } from './notifications';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -55,6 +57,8 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   ...MAIL_ASSIST_TOOLS,
   quietMode,
   searchMyDocuments,
+  ...HOME_TOOLS,
+  ...NOTIFICATION_TOOLS,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */

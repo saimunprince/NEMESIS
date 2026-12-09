@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t, type MessageKey } from '../../i18n';
 import { createIpcClient } from '../../services/ipc';
@@ -9,7 +9,8 @@ import { Composer } from '../chat/Composer';
 import { saveBrief } from '../../services/world/brief';
 import { WorldPage } from './WorldPage';
 import { askLine, fillComposer } from './ask';
-import { AUTO_RUNS_A_DAY, MANUAL_RUNS_A_DAY, RETRY_AFTER_MS, autoDue, loadPicks, manualLeft, savePicks } from './picks';
+import { AUTO_RUNS_A_DAY, RETRY_AFTER_MS, autoDue, loadPicks, savePicks } from './picks';
+import * as picks from './picks';
 
 const tx = (key: string) => t(key as MessageKey);
 const FEED = { ok: true, items: [{ id: 'h1', title: 'Storm reaches the coast', url: 'https://news.example/storm', source: 'Example News' }], fetchedAt: Date.now(), stale: false, refreshing: false };
@@ -83,7 +84,7 @@ describe('daily picks', () => {
   it('count per day and start again the next day', () => {
     const today = new Date(2026, 11, 8, 10, 0);
     savePicks({ ...loadPicks(today), manual: 2, auto: 1 });
-    expect(manualLeft(loadPicks(today))).toBe(MANUAL_RUNS_A_DAY - 2);
+    expect(loadPicks(today)).toMatchObject({ auto: 1, manual: 2 });
     expect(loadPicks(new Date(2026, 11, 9, 9, 0))).toMatchObject({ auto: 0, manual: 0 });
   });
 
@@ -121,17 +122,41 @@ describe('daily picks', () => {
     expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-run', expect.anything());
   });
 
-  it('fresh picks by hand stop at the day’s limit', async () => {
+  it('fresh picks by hand have no daily limit (owner, 9 Dec 2026)', async () => {
+    expect('MANUAL_RUNS_A_DAY' in picks).toBe(false);
+    expect('manualLeft' in picks).toBe(false);
     saveBrief({ greeting: 'Hi.', items: [{ title: 'Rain today', summary: '', why: '', sources: [] }], sources: [], plain: '' } as never, Date.now(), true);
-    savePicks({ ...loadPicks(new Date()), manual: MANUAL_RUNS_A_DAY - 1 });
+    savePicks({ ...loadPicks(new Date()), manual: 50 });
     const fake = fakeBridge({ 'world-feed:get': FEED, 'memory:status': KNOWN, 'voice-beta:world-run': { ok: true, run: 'x', memory: true }, 'voice-beta:world-stop': { ok: true } });
     render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
-    const fresh = await screen.findByRole('button', { name: new RegExp(tx('world.fresh').replace(/[.]/g, '\\.')) });
+    const fresh = (await screen.findByRole('button', { name: tx('world.fresh') })) as HTMLButtonElement;
+    expect(fresh.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain(tx('world.freshTomorrow'));
     await userEvent.click(fresh);
     await waitFor(() => expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-run', expect.anything()));
     await userEvent.click(await screen.findByRole('button', { name: /Stop/ }));
     const write = (await screen.findByRole('button', { name: /Write my brief/ })) as HTMLButtonElement;
-    expect(write.disabled).toBe(true);
-    expect(screen.getByText(new RegExp(tx('world.freshTomorrow').replace(/[.]/g, '\\.')))).toBeTruthy();
+    expect(write.disabled).toBe(false);
+    expect(loadPicks(new Date()).manual).toBe(51);
   });
+
+  it('one run at a time: a double click starts one brief', async () => {
+    let answer: (value: unknown) => void = () => {};
+    const fake = fakeBridge({ 'world-feed:get': FEED, 'memory:status': KNOWN, 'voice-beta:world-run': () => new Promise((resolve) => (answer = resolve)), 'voice-beta:world-stop': { ok: true } });
+    render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    const write = await screen.findByRole('button', { name: /Write my brief/ });
+    act(() => {
+      fireEvent.click(write);
+      fireEvent.click(write);
+    });
+    const runs = () => fake.invoke.mock.calls.filter(([c]) => c === 'voice-beta:world-run');
+    await waitFor(() => expect(runs()).toHaveLength(1));
+    await act(async () => {
+      answer({ ok: true, run: 'x', memory: true });
+      await Promise.resolve();
+    });
+    expect(runs()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Write my brief/ })).toBeNull();
+  });
+
 });

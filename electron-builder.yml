@@ -36,6 +36,9 @@ extraResources:
   - from: jarvis-computer
     to: jarvis-computer
     filter: ["**/*", "!**/__pycache__/**"]
+  # Chrome control (B9): the unpacked extension the user loads once in chrome://extensions.
+  - from: extensions/jarvis-chrome
+    to: jarvis-chrome
   - from: wake_word_bg.py
     to: wake_word_bg.py
   - from: videos

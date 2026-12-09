@@ -12,6 +12,7 @@ import {
   type MailFail,
   type MailProviderId,
   type ProviderProblem,
+  calendarSourceName,
 } from '../mailCalendar';
 import { localTime } from './mail';
 import { freeSlots, humanDuration, parseWorkRange } from '../../features/mail/freeTime';
@@ -68,7 +69,7 @@ const zone = () => {
 };
 
 function problems(list: ProviderProblem[]): string {
-  return list.length ? `\n(${list.map((p) => `${p.provider === 'google' ? 'Google' : 'Microsoft'} could not be read: ${p.message || p.code}`).join('; ')})` : '';
+  return list.length ? `\n(${list.map((p) => `${calendarSourceName(p.provider, p.calendar)} could not be read: ${p.message || p.code}`).join('; ')})` : '';
 }
 
 /** Local midnight of the day `ms` falls in, plus `days` calendar days (not 24-hour steps). */
@@ -82,7 +83,7 @@ const localDayStart = (ms: number, days = 0) => {
 export const findFreeTime: ToolSpec = {
   name: 'find_free_time',
   description:
-    'Find open time slots in the user\'s connected calendars (Google and/or Outlook, all of them together) inside their working hours: ' +
+    'Find open time slots in the user\'s connected calendars (Google, Outlook and any .ics calendar links / files, all of them together) inside their working hours: ' +
     '"when am I free for 30 minutes this week?", "find me an hour tomorrow". Events shown as free or that the user declined do not count as busy. ' +
     'Times are the PC\'s local time. Working hours and days come from Settings → Mail & calendar unless work_hours is given.',
   parameters: {
@@ -143,7 +144,7 @@ export const findFreeTime: ToolSpec = {
     const head =
       `Free ${humanDuration(duration)} slots, ${fmtWhen(from)} to ${fmtWhen(until)} (${zone()}), working hours ${work.start}–${work.end}, ${dayList}` +
       `${fromSettings ? '' : ' (the default: the user\'s own working hours could not be read)'}. ` +
-      `Calendars read: ${res.connected.join(' and ')}; ${busy.length} busy event(s).`;
+      `Calendars read: ${res.connected.map((c) => (c === 'ics' ? '.ics calendar links / files' : c)).join(' and ')}; ${busy.length} busy event(s).`;
     const tail = `${cut ? `\nThe calendar has more than ${MAX_EVENTS} events in that range, so only the time up to ${fmtWhen(until)} was checked; ask for a shorter range for later days.` : ''}${problems(res.errors)}${res.errors.length ? '\nA calendar could not be read, so these slots may not be free there.' : ''}`;
     if (!slots.length) return ok(`${head}\nNo open slot that long.${tail}`, 'No free slot');
     const lines = slots.slice(0, 30).map((s) => {
@@ -208,10 +209,12 @@ export const meetingPrep: ToolSpec = {
 
     const st = await mailStatus(ipc);
     const own = st.ok ? st.providers.map((p) => p.address).filter(Boolean) : [];
+    // A calendar from an .ics link alone: no mailbox to look in.
+    const mailbox = !st.ok || st.providers.some((p) => p.connected);
     const people = otherPeople(e, own);
     // Recent mail with each person: one search each, side by side (the privacy strip shows "Reading mail").
     const threads = await Promise.all(
-      people.map(async (p) => {
+      (mailbox ? people : []).map(async (p) => {
         const found = await searchMailIpc(ipc, { query: `from:${p.email}`, max: 3 });
         return { p, found };
       }),
@@ -227,6 +230,7 @@ export const meetingPrep: ToolSpec = {
     if (e.notes) lines.push(`Event notes: ${e.notes}`);
     lines.push('');
     if (!people.length) lines.push('Recent mail: nobody else with an address is on this event.');
+    else if (!mailbox) lines.push('Recent mail: no mail account is connected (this calendar comes from an .ics link or file), so no mail was looked up.');
     let mailOk = 0;
     for (const { p, found } of threads) {
       const who = p.name ? `${p.name} <${p.email}>` : p.email;

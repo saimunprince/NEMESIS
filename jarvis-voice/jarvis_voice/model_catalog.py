@@ -311,3 +311,55 @@ def _reset_for_tests() -> None:
     with _lock:
         _emitted.clear()
         _inflight.clear()
+
+
+# ── Picture models (images.py, feature B6) ───────────────────────────────────
+#
+# Image-capable Gemini models on the user's own Gemini key. The first entry is the default; Settings
+# (AI brain → Pictures) lets the user pick another entry, or another image model their key offers
+# (providers._gemini_models "images"). Ids live only here: images.py never names one.
+#   edits = the model also changes a picture it is given (edit_image).
+
+IMAGE_MODELS: tuple[dict[str, Any], ...] = (
+    {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image", "note": "Default: fast; also edits pictures", "edits": True},
+    {"id": "gemini-3-pro-image-preview", "label": "Gemini 3 Pro Image (preview)", "note": "Sharper text in pictures; usually needs billing", "edits": True},
+)
+DEFAULT_IMAGE_MODEL: str = IMAGE_MODELS[0]["id"]
+# A model id the user may choose (same shape as config._MODEL_ID: no paths, no spaces).
+_IMAGE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{1,79}")
+# Names on a key that are image models answered through generateContent (Imagen uses predict).
+_IMAGE_NAME = re.compile(r"(^|-)image(-|$)")
+
+
+def image_models() -> list[dict[str, Any]]:
+    """The catalogue's picture models (copies)."""
+    return [dict(entry) for entry in IMAGE_MODELS]
+
+
+def image_model(wanted: Any = "") -> str:
+    """The picture model to use: the user's choice when it is a usable id, else the default."""
+    text = str(wanted or "").strip().lower()
+    return text if _IMAGE_ID.fullmatch(text) else DEFAULT_IMAGE_MODEL
+
+
+def image_model_edits(model: str) -> bool:
+    """Can this model change a picture? A model outside the catalogue is tried (the model says no if it cannot)."""
+    for entry in IMAGE_MODELS:
+        if entry["id"] == model:
+            return bool(entry["edits"])
+    return True
+
+
+def image_choices(offered: dict[str, list[str]] | None) -> list[dict[str, Any]]:
+    """Settings' list: the catalogue (each marked offered on this key or not), then other image
+    models the key offers through generateContent. `offered` = {model name: supported actions}."""
+    names = offered or {}
+    out = [{**entry, "offered": entry["id"] in names} for entry in IMAGE_MODELS]
+    known = {entry["id"] for entry in IMAGE_MODELS}
+    for name in sorted(names, reverse=True):
+        if name in known or not _IMAGE_NAME.search(name) or "generateContent" not in (names.get(name) or []):
+            continue
+        if not _IMAGE_ID.fullmatch(name) or "tts" in name or "embedding" in name:
+            continue
+        out.append({"id": name, "label": name, "note": "", "edits": True, "offered": True})
+    return out
