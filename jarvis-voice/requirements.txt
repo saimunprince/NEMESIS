@@ -40,7 +40,7 @@ anthropic==1.13.0
 anyio==4.15.1
 attrs==26.1.0
 av==17.1.0
-certifi==2026.7.22
+certifi==2026.10.18
 cffi==2.1.1
 charset-normalizer==3.5.2
 claude-agent-sdk==0.2.178
@@ -48,7 +48,7 @@ click==8.5.0
 colorama==0.4.6
 cryptography==50.0.2
 distro==1.9.0
-dnspython==2.9.0
+dnspython==2.9.2
 docopt==0.6.2
 docstring-parser==0.18.0
 et-xmlfile==2.0.0  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
@@ -86,14 +86,14 @@ numpy==2.4.6
 onnxruntime==1.24.4
 openai==3.28.0
 openpyxl==3.1.5  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
 packaging==26.3
-pillow==12.3.0
+pillow==13.0.0  # fixes 42 advisories (owner approved 10 Dec 2026). pipecat-ai 1.12.0 declares Pillow<13 but only calls Image.open / Image.frombytes, which were checked on 13.0.0
 pipecat-ai==1.12.0
 propcache==0.5.4
 proto-plus==1.29.0
 protobuf==6.33.6
-pyasn1==0.6.4
+pyasn1==0.6.5
 pyasn1-modules==0.4.2
 pycparser==3.11
 pydantic==2.14.0
