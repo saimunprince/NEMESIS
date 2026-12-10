@@ -1,0 +1,201 @@
+# Linux Support
+
+What JARVIS does on Linux today, what is missing for Arch-based distributions, and the ordered work to get there. Arch on both X11 and Wayland comes first because the owner's home PC runs it.
+
+> **Honest state, 10 December 2026.** A Linux port exists and was run from the source tree on one PC: Ubuntu 26.04, GNOME on Wayland, at commit `4aaea35` (3 December 2026). Nothing has been run on Arch, on KDE, Hyprland or Sway, or on a plain X11 session. There is no Linux package. Every statement below about behaviour on Linux is **predicted from source** unless it says otherwise. Findings such as `EL-01` or `PY-01` are in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md); per-feature status is in [PLATFORM_COMPATIBILITY_MATRIX.md](PLATFORM_COMPATIBILITY_MATRIX.md).
+
+## 1. What exists today
+
+The user-facing description is already written and is not repeated here:
+
+- How to run it and what differs from Windows: `README.md`, section "Linux".
+- What the port changed: `docs/CHANGELOG.md`, "Unreleased (3 December 2026): Linux".
+- Profile folder and open items: `docs/PLAN.md`, sections "Linux" and "Open".
+
+What an engineer needs on top of that is where the Linux code lives:
+
+| Area | Where | What it does on Linux |
+|---|---|---|
+| Open an app, window list, portal screenshot | `electron/services/linux-desktop.js` | `.desktop` lookup and launch without a shell; AT-SPI window list and Screenshot portal through two helper scripts run on the system Python |
+| The helper scripts | `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` | AT-SPI window list (also a `--watch` mode for Awareness); one full-screen picture through `org.freedesktop.portal.Screenshot` |
+| XWayland cookie fix | `jarvis-computer/x11_auth.py` | lets python-xlib (under pyautogui) find the X cookie GNOME writes for XWayland |
+| Killing a process family | `electron/services/process-tree.js` | reads `ps`, signals children before parents |
+| Shell tool and prompts | `jarvis-voice/jarvis_voice/hostos.py` | Bash instead of PowerShell; five prompt sentences rewritten |
+| Safety rules | `jarvis-voice/jarvis_voice/safety.py` (POSIX deny list), `electron/services/command-policy.js`, `fs-policy.js`, `electron/main/ipc/system-handlers.js` (deny roots), `jarvis_voice/tasks/guard.py` | POSIX rules beside the Windows ones |
+| Shell execution from Electron | `electron/main/ipc/system-handlers.js` (`runPosixCommand`) | `child_process.exec` under `/bin/sh` |
+| Awareness focus watcher | `electron/services/awareness-manager.js` | runs `linux_windows.py --watch` |
+| Media control | `electron/services/media-browser.js` | `playerctl` |
+| Start at sign-in | `electron/services/launch-at-login.js` | XDG autostart file, AppImage-aware |
+| Wake-word microphone | `wake_word_bg.py` | PyAudio, else a pipe from `pw-record` / `parecord` / `arecord` |
+| Runtime setup | `tools/setup-runtimes.js`, `tools/run-py-tests.js` | `bin/python`, directory symlink, PyAudio optional |
+| Launcher entry for a dev run | `tools/install-linux-desktop.js` (`pnpm linux:desktop`) | writes `jarvis.desktop` |
+| Tests | `tests/node/linux-desktop.test.js`, `tests/node/command-policy-posix.test.js`, `jarvis-voice/tests/test_safety_posix.py`, `test_hostos.py`, `test_lean_open_linux.py` | the POSIX ones are skipped on Windows |
+| CI | `.github/workflows/ci.yml`, job `linux` (`ubuntu-latest`) | Node tests, IPC contract, Python runtimes, voice tests; computer tests under `xvfb-run` with `continue-on-error` |
+
+Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper, the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+
+### What that one run does and does not prove
+
+- It covered one distribution, one desktop, one session type, from source.
+- It predates the current commit: several UI rounds and the consolidation commits came after (DOC-02).
+- The status documents call it "VERIFIED on the owner's Linux PC". In the matrix it counts as history only; every Linux cell is "Implemented but not manually verified" or lower until a run at the current commit is recorded.
+- No recorded green CI run exists for the current commit (CI-03).
+
+## 2. What is missing for Arch-based distributions
+
+A run from source on Arch is **not expected to be blocked**: every pinned wheel exists for Linux x64, and `uv` brings its own CPython 3.11, so Arch's newer system Python does not matter for the engines. The system Python is used only by the two helper scripts, which need `python-gobject`; any Python 3 will do. This is predicted from the wheel lists (checked against PyPI on 10 December 2026), not from a run.
+
+What breaks around that, in the order a person meets it:
+
+| # | Problem | Findings |
+|---|---|---|
+| 1 | `pnpm install` runs a native probe that needs `libxtst`; without it the install fails | packaging audit, table 2.2 |
+| 2 | Key storage on a session with no keyring: unresolved, see section 6 | EL-01, NAT-07 |
+| 3 | Mouse and keyboard control reach XWayland windows only on Wayland; the sidecar still counts steps as done; with no X display the main process is predicted to crash | PY-01, EL-06, NAT-01 |
+| 4 | Screenshots, the window list and Awareness need `python-gobject`, a portal backend with Screenshot, and `at-spi2-core`; none is declared or probed, and the system Python path is fixed at `/usr/bin/python3` | PY-02, EL-09, EL-11, PY-27, PKG-14 |
+| 5 | The emergency stop shortcut may not register on Wayland, silently | EL-04, UI-07, PKG-07 |
+| 6 | Screen control assumes Ubuntu GNOME: `open` presses Super and types, `switch_applications` runs `wmctrl`; no accessibility tree; the voice brain's screen tools are off | PY-10, PY-19, PY-06 |
+| 7 | Bash syntax is not normalised by the safety rules; private windows are not kept out of screenshots | PY-07, PY-13, EL-12 |
+| 8 | The overlay cannot be clicked (and on Wayland cannot be placed or kept on top); no tray; no push-to-talk shortcut | EL-03, EL-05, UI-06 |
+| 9 | Lock and unlock are never seen; "in a call" is never detected; meeting notes record the microphone only | EL-08, EL-10, PY-18, EL-07, UI-08 |
+| 10 | Missing tools fail quietly: clipboard tool for non-ASCII typing, X11 screenshot tool, Tesseract data path | PY-11, PY-12, PY-16 |
+| 11 | No package can be built, and a built one could not start its engines | PKG-01 to PKG-05, EL-02, PY-03, NAT-05 |
+| 12 | The UI has no platform information and its wording names Windows things | UI-01, UI-02, UI-11 |
+
+Smaller Linux items: two config folders that differ only in case (`~/.config/jarvis` and `~/.config/Jarvis`, EL-23); user folders assumed to have English names (PY-21); `pacman`, `yay`, `paru` and friends missing from the "long command" list, and `sudo` cannot ask for a password (PY-22); connectors started from a launcher get a thin PATH and no display or D-Bus variables (EL-16); the engine's parent watch (PY-25); undo store location and saving on file systems without hard links (PY-23).
+
+## 3. X11 versus Wayland
+
+| Capability | X11 | Wayland | Findings |
+|---|---|---|---|
+| Mouse and keyboard injection | XTest works (robotjs, pyautogui); needs `libxtst`; wrong position when the scale factor is not 1 | no client-side injection. Today only XWayland windows react. Proposed: RemoteDesktop portal (GNOME, KDE); virtual-pointer and virtual-keyboard protocols or `ydotool` (Hyprland, Sway) | EL-06, EL-17, NAT-01, PY-01 |
+| Screen capture | portal helper, then X11 grab tools (`scrot`, `gnome-screenshot`, ImageMagick `import`) | portal only; X11 grabs return black or only XWayland windows. One Screenshot call per frame today (slow, GNOME flashes). Proposed: one ScreenCast session with a restore token | EL-11, PY-02, PY-12 |
+| Window list and focus | AT-SPI today; EWMH (`_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`) proposed | AT-SPI today, with window-relative coordinates; compositor IPC proposed (`swaymsg`, `hyprctl`, KWin D-Bus) | EL-09, PY-27 |
+| Activating another window | EWMH message (proposed) | no general API on GNOME or KDE; compositor IPC on Sway and Hyprland | PY-10 |
+| Global shortcuts | `globalShortcut` registers normally | through the GlobalShortcuts portal: needs a portal identity, a consent on GNOME, and a backend that has the interface | EL-04, UI-07 |
+| Window placement, always-on-top, bring-to-front | work | `setPosition`, `setAlwaysOnTop`, `moveTop` are not supported; `getPosition` returns `[0, 0]`; saved positions are ignored | EL-03, EL-25 |
+| Overlay click-through with hover | not supported on Linux at all (`forward` is Windows and macOS only) | same, and the overlay cannot be pinned | EL-03 |
+| Clipboard | works | readable only while the app has focus | EL-24 |
+| Private-window blackout | possible from window geometry (proposed) | no global window geometry; proposed: refuse the task while a private window is focused | PY-13 |
+| Coordinates with scaling or several monitors | one X screen, origin 0,0; mixed DPI unproven | fractional scaling and mixed scale unproven | PY-15 |
+| Pointer position | `XQueryPointer` | not available in general; the XWayland pointer goes stale over Wayland windows | PY-01 |
+| No X display at all (XWayland off) | not applicable | robotjs is predicted to crash the main process on first use; predicted, not observed | NAT-01 |
+
+Electron 45 runs as a native Wayland client by default (since Electron 38). Forcing the app onto XWayland with `--ozone-platform=x11` is a per-process switch and is one of the options for the overlay (EL-03).
+
+## 4. Per-desktop differences
+
+Read from Electron's documentation and from the portal backends' own repositories. **None of it was tested.**
+
+| | KDE Plasma (Wayland) | GNOME (Wayland) | Hyprland | Sway |
+|---|---|---|---|---|
+| Portal backend | `xdg-desktop-portal-kde` | `xdg-desktop-portal-gnome` | `xdg-desktop-portal-hyprland` | `xdg-desktop-portal-wlr` |
+| Screenshot portal | yes | yes; a flash per call; consent behaviour not verified | yes | yes |
+| ScreenCast portal | yes | yes | yes | yes |
+| RemoteDesktop portal (input) | yes | yes | no | no |
+| GlobalShortcuts portal | yes; binds without a dialog | yes; consent dialog on first bind; GNOME 50.0 / 50.1 denies every bind silently when the app identity does not resolve | listed by the backend; not verified | no |
+| Input fallback | not needed if the portal works | not needed if the portal works | `zwlr_virtual_pointer_v1` / `zwp_virtual_keyboard_v1` (`wlrctl`, `wtype`) or `ydotool` | same |
+| Window list source | KWin scripting over D-Bus (proposed); AT-SPI today | AT-SPI today; a Shell extension is the alternative | `hyprctl -j activewindow` / `clients` (proposed) | `swaymsg -t get_tree` (proposed) |
+| Secret store chosen by Electron | KWallet | gnome-keyring (libsecret) | not recognised as a desktop: may select the unprotected `basic_text` backend even with a keyring running | same as Hyprland |
+| App launcher key (used by Agent S3's `open`) | Super opens a launcher | Super opens a launcher | Super does not open a launcher | Super does not open a launcher |
+| Lock detection through logind (proposed, EL-08) | to be tested | to be tested | `hyprlock` sets `LockedHint` only when started through `loginctl lock-session` | `swaylock`: same |
+| Tray icon (proposed, EL-03) | not stated in the audits | needs the AppIndicator extension | not stated in the audits | not stated in the audits |
+| Notifications | no extra daemon named by the audits | no extra daemon named by the audits | needs a daemon (mako, dunst) | needs a daemon (mako, dunst) |
+| XDG autostart | expected to be read | expected to be read | not read without `dex` or systemd's xdg-autostart generator | same |
+| Window buttons | follow the desktop's layout (Electron 43+) | same | tiling: the minimum window size is ignored | same |
+| Floating overlay on top | not guaranteed (no always-on-top on Wayland) | same | same; a layer-shell surface would be the real fix, and Electron has no layer-shell API | same |
+
+The capability resolver proposed in [PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md), section 6, decides by probing these (which portal interfaces answer, which sockets exist), not by the desktop's name.
+
+## 5. Dependencies (Arch package names)
+
+Package names are given where the audits give them. JARVIS does not install or check any of these today (PKG-14).
+
+### To run from source
+
+| Need | Arch package | Used for | If missing |
+|---|---|---|---|
+| Node, pnpm, uv | `nodejs`, `npm`, `pnpm`, `uv` | install, build, the Python runtimes | cannot install |
+| X11 client libraries | `libx11`, `libxtst` | robotjs; the `postinstall` native probe | `pnpm install` fails; no mouse or keyboard control |
+| System Python with PyGObject | `python`, `python-gobject` | the two helper scripts | no portal screenshots, no window list |
+| Accessibility service | `at-spi2-core` | window list, Awareness | no window names |
+| Portal and a backend | `xdg-desktop-portal` plus one of `xdg-desktop-portal-gnome`, `xdg-desktop-portal-kde`, `xdg-desktop-portal-hyprland`, `xdg-desktop-portal-wlr` | screenshots; global shortcuts on Wayland | computer tasks fail on Wayland; shortcuts do not bind |
+| Secret service | `libsecret` with `gnome-keyring`, or `kwallet` with `kwallet-pam` | key storage | see section 6 |
+| Audio | `pipewire`, `pipewire-pulse` | Chromium uses PulseAudio (served by `pipewire-pulse` on Arch) or ALSA for the microphone and playback; `pw-record` for the wake word | the wake word has no recorder unless `parecord`, `arecord` or PyAudio is present |
+| glibc 2.34 or newer | (base system; Arch is far newer) | the `better-sqlite3` prebuilt binary | memory is off |
+
+### Optional, by feature
+
+| Feature | Arch package | Note |
+|---|---|---|
+| Screen reading for computer control (OCR) | `tesseract`, `tesseract-data-eng` | data lives in `/usr/share/tessdata`; today the sidecar points `TESSDATA_PREFIX` at the wrong folder (PY-16) |
+| Media keys | `playerctl` | |
+| Non-ASCII typing in computer control | `wl-clipboard` (Wayland), `xclip` or `xsel` (X11) | Bangla text needs it (PY-11) |
+| X11 screenshot fallback | `scrot`, or `imagemagick` with `xorg-xrandr` | (PY-12, PKG-09) |
+| Wake word through PyAudio | `portaudio` | not needed when `pw-record`, `parecord` or `arecord` is present |
+| Switching apps in computer control | `wmctrl` | X11 only; sees no Wayland windows (PY-10) |
+| Mic-in-call detection (proposed) | `libpulse` (`pactl`) | (EL-10) |
+| Input on Hyprland and Sway (proposed) | `ydotool`; the tools `wtype` and `wlrctl` | the audits name `wtype` and `wlrctl` as tools, not as packages; `ydotool` needs its daemon and access to `/dev/uinput` |
+| Temperature gauges | `lm_sensors` | |
+| Notifications on bare window managers | a daemon such as `mako` or `dunst` | |
+| Autostart on bare window managers | `dex` | or systemd's xdg-autostart generator |
+| File-manager and trash actions | `xdg-utils` | |
+
+### To build packages (proposed; no Linux build exists)
+
+`base-devel`, `git`, `libarchive` (for the pacman target), `xorg-server-xvfb` (for a display-less smoke run). The packaging audit's draft for a `PKGBUILD`: `depends=(gtk3 nss alsa-lib libxtst libx11 libsecret at-spi2-core xdg-desktop-portal python-gobject)`, `optdepends=(playerctl tesseract gnome-keyring kwallet xdg-desktop-portal-hyprland xdg-desktop-portal-wlr ydotool)`, `options=(!strip)`.
+
+## 6. Keyring requirements
+
+JARVIS stores API keys, the cloud session, mail tokens and connector secrets through Electron's `safeStorage` (`electron/services/key-store.js`). On Linux `safeStorage` uses libsecret (gnome-keyring) or KWallet.
+
+- **GNOME and KDE sessions** with their keyring running and unlocked are expected to work.
+- **A session with no keyring** (a bare Hyprland, Sway or i3 install): the two audits disagree, and nobody has run it.
+
+| Reading | What would happen |
+|---|---|
+| EL-01 (Electron audit) | `safeStorage` reports encryption unavailable; the key store fails closed; no key and no sign-in can be saved, so the sign-in screen returns on every launch |
+| NAT-07 (packaging audit) | `safeStorage` falls back to the `basic_text` backend, which uses a hard-coded password; the key store's availability check passes; secrets are written with no real protection |
+
+`key-store.js` asks only `safeStorage.isEncryptionAvailable()` (and its async twin) and never calls `getSelectedStorageBackend()`, so the code cannot tell the two cases apart either. **Status: Not verified: needs a real Linux run.** The full comparison, with the Electron documentation each reading rests on, is in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md), section 2.1.
+
+- **A tiling window manager with gnome-keyring installed** can still end up on `basic_text`, because Chromium picks the backend from the desktop name. Proposed: pass `--password-store=gnome-libsecret` when `org.freedesktop.secrets` is owned on the session bus (EL-01).
+- **What to set up on Arch until the app handles this itself:** install `gnome-keyring` and `libsecret` (or `kwallet` and `kwallet-pam`), and make sure the keyring is started and unlocked at login. Whether that alone is enough on Hyprland or Sway is part of the same unverified question.
+- **Proposed app behaviour (both audits agree):** read the selected backend at start; treat `basic_text` and `unknown` as "no encryption"; show one clear message naming the package to install; keep fail-closed as the default; never switch to plain storage silently.
+
+## 7. Packaging for Arch (proposed)
+
+Nothing here exists. Details and the other targets (deb, rpm) are in the audit, findings PKG-01 to PKG-14.
+
+| Route | How | Python runtimes | Notes |
+|---|---|---|---|
+| AppImage | electron-builder `linux.target: AppImage` | CPython 3.11 (python-build-standalone) and each runtime's packages inside the image, never written to | the image is read-only and mounted at a new path on every start, so the Python launch must be fixed first (PKG-03); needs FUSE or `--appimage-extract-and-run`; cannot declare system packages, so the app must name what is missing |
+| pacman package | electron-builder `linux.target: pacman`, or a hand-written `PKGBUILD` that repackages the `linux-unpacked` folder into `/opt/jarvis` | bundled CPython 3.11 in `/opt/jarvis/resources/python-runtime` (Arch's own Python is newer than the pinned `cp311` wheels). Alternative: ship `uv` and a lock file and build the runtimes into `~/.local/share/jarvis/runtimes` at first run | `/usr/share/applications/jarvis.desktop`, `/usr/bin/jarvis`, icons under `hicolor`; `chrome-sandbox` root-owned with mode 4755; `makepkg` refuses to run as root |
+
+Before any Linux release: build on Linux only (the dev machine's runtimes and `node_modules` are Windows binaries: PKG-04, NAT-05); add a `.gitattributes` so `PKGBUILD`, `.desktop` and shell files keep LF endings (PKG-11); test the ASAR integrity fuse on Linux (PKG-06); make icons at 512 px and above (PKG-05).
+
+## 8. Ordered work list for Arch (proposed)
+
+Each step names the findings it closes. A step is done when its cell in the matrix can move, with the evidence the matrix asks for.
+
+1. **A first real run on the owner's Arch PC at the current commit**, before any code change. `pnpm install`, `pnpm engines:setup`, `pnpm start`, on the session the owner uses daily and on the other session type. Record: which packages had to be installed, the `safeStorage` backend and whether a key saves (settles section 6), which portal interfaces answer, what the overlay does, whether the stop shortcut binds, the test suites' results. Read one CI run for the current commit (CI-03). This turns "predicted from source" into facts and may reorder the list.
+2. **The platform foundation, with no behaviour change**: the contract, the fake adapter and contract tests, the capability service with its probes, the guard test, and the `platform:capabilities` channel to the renderer ([PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md), section 7.2). All of it can be built on Windows. Closes UI-01's missing channel.
+3. **Safety parity**, all testable on Windows: the Bash normaliser (PY-07), the data-folder rule off Windows (PY-08), typed-text review (PY-09), the private-window refusal on the Linux screenshot path (EL-12), the POSIX safety tests made to run on every OS (PY-26).
+4. **Honest start-up**: read the secret-store backend and explain it (EL-01, NAT-07); refuse robotjs calls when no X display answers (NAT-01); probe and report missing system packages instead of failing inside a feature (PKG-14, PY-11, PY-12, PY-16); find the system Python by lookup (PY-02, EL-09).
+5. **The stop control**: one desktop identity (EL-04, PKG-07), a visible warning and a refusal to start screen work when the shortcut did not register (EL-04, UI-07), a CLI stop for compositors with no GlobalShortcuts portal.
+6. **Input and capture on Wayland**: the input adapter with portal and wlroots backends (PY-01, EL-06), one ScreenCast session (PY-02, EL-11), real screen layout (PY-15, EL-17). Then the layers on top: `open` and `switch_applications` (PY-10), the AT-SPI element tree (PY-19), the voice brain's screen tools (PY-06), private windows (PY-13).
+7. **Session awareness**: lock and unlock through logind (EL-08), mic-in-call and busy signals (EL-10, PY-18), compositor-native window sources (EL-09, PY-27).
+8. **Presence and voice controls**: a tray icon, the overlay's X11 hit test and the Wayland decision (EL-03, UI-06), push-to-talk (EL-05), the HUD as an Electron window (PY-14, UI-12), meeting notes from the sink monitor (EL-07, UI-08).
+9. **Packaging**: cross-platform `prepare-dist` (PKG-02), the Python launch that never writes into the install folder (PKG-03, EL-02, PY-03), Linux targets and icons (PKG-01, PKG-05), runtimes built on Linux (PKG-04, NAT-05), declared dependencies (PKG-14), the fuse test (PKG-06), an Arch container job in CI (CI-01).
+10. **The rest**: wording per OS (UI-02, UI-09, UI-10, UI-11), closed-app reminders through `systemd --user` timers (EL-21), one config root (EL-23), user folders from `user-dirs.dirs` (PY-21), long-command list and `sudo` note (PY-22), connector environment (EL-16), POSIX shell runner (EL-15), the small engine fixes (PY-23, PY-25, PY-28), one pinned computer-runtime lock (PY-24).
+
+## 9. Where Linux work can be checked
+
+| Place | Good for | Not good for |
+|---|---|---|
+| The Windows dev machine | contract tests with fakes, the safety tables, parsers from recorded fixtures, launch planning | anything that needs a Linux desktop |
+| WSL on the dev machine | WSL 3.0.5 was installed on 10 December 2026 but is not usable yet: it needs a restart and CPU virtualization enabled in the firmware. Once it works: install, start-up, the engines, the test suites, native builds | WSLg has its own compositor, so it cannot show KDE, GNOME, Hyprland or Sway behaviour: portals, shortcuts, overlay, keyring choice, input |
+| GitHub's `ubuntu-latest` runner and an `archlinux` container | the suites, native module loading, a display-less smoke run under `xvfb-run`, package builds | real desktops, Wayland, audio devices |
+| The owner's Arch PC | everything marked "Not verified on Linux" | |
+
+The test layers and the benchmark task list are in [CROSS_PLATFORM_TESTING.md](CROSS_PLATFORM_TESTING.md).
