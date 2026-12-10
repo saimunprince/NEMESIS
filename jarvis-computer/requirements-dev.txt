@@ -1,0 +1,8 @@
+# Development tools only: coverage.py (branch coverage of the tests) and pip-audit (known
+# vulnerabilities in the Python packages). Approved by the owner on 9 Dec 2026.
+#
+# NEVER install this file into voice-runtime/, computer-runtime/ or wake-runtime/: those venvs are
+# copied into the installer as they are. `pnpm py:dev-setup` (tools/dev-tools.js) puts these tools
+# in .venv-dev/ at the repo root instead, and electron-builder.yml leaves this file out of the app.
+coverage==7.18.0
+pip-audit==2.10.1

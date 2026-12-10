@@ -22,10 +22,14 @@
     "ui:dev": "vite --config src/renderer/vite.config.mts",
     "ui:build": "vite build --config src/renderer/vite.config.mts",
     "ui:test": "vitest run --config src/renderer/vite.config.mts",
+    "ui:coverage": "vitest run --config src/renderer/vite.config.mts --coverage",
     "test": "node --test \"tests/node/*.test.js\"",
     "test:py": "node tools/run-py-tests.js voice",
     "test:computer": "node tools/run-py-tests.js computer",
-    "test:all": "node --test \"tests/node/*.test.js\" && node tools/check-ipc.js && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer"
+    "test:all": "node --test \"tests/node/*.test.js\" && node tools/check-ipc.js && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer",
+    "py:dev-setup": "node tools/dev-tools.js setup",
+    "py:coverage": "node tools/dev-tools.js py-coverage",
+    "audit:deps": "node tools/dev-tools.js audit"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -33,7 +37,10 @@
       "@jitsi/robotjs",
       "bytenode",
       "electron-winstaller"
-    ]
+    ],
+    "overrides": {
+      "exceljs>unzipper": "0.12.4"
+    }
   },
   "dependencies": {
     "@google/genai": "^1.41.0",
@@ -68,6 +75,7 @@
     "@types/react-dom": "18.3.7",
     "@types/three": "0.170.0",
     "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
     "cross-env": "^10.0.0",
     "electron": "45.6.0",
     "electron-builder": "^26.18.0",

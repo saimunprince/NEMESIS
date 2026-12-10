@@ -107,3 +107,28 @@ Node areas under 50% line coverage (files loaded by tests): media-finder 26.1%, 
 | 20 | `jarvis-computer/overlay_hud.py` | 1561 | 47% | stdlib trace |
 
 Also low among large files: `electron/services/desktop-presence.js` 50.8%, `desktop-manager.js` 51.2%, `voice-beta-manager.js` (3074 lines) 70.5%, `jarvis-voice/jarvis_voice/agent.py` (3779 lines) 73%. The prebuilt classic bundle (`dist/jv-home.js` 45.5%, `dist/jv-polish.js` 51.2%) is left out of the table because it is not hand-written source.
+
+## Coverage tools, 10 Dec 2026
+
+Approved by the owner on 9 Dec 2026 (BL-05, BL-06 in `docs/PRODUCTION_READINESS.md`). All of it is development-only: nothing below is in the installer (proof in `docs/PRODUCTION_READINESS.md`, "Dependency upgrade, 10 Dec 2026", and `tests/node/dev-deps-excluded.test.js`). Output goes to `coverage/` (gitignored).
+
+### How to run
+
+| What | Command | Output |
+|---|---|---|
+| UI coverage | `pnpm ui:coverage` (add `--maxWorkers=2` on a busy PC) | `@vitest/coverage-v8` 5.1.2 (same version as vitest), config in `src/renderer/vite.config.mts` `test.coverage`: provider v8, every `.ts`/`.tsx` under `src/renderer` counts (tests, `test/`, `*.d.ts` excluded), reporters text-summary (console), json-summary and html in `coverage/ui/`. `pnpm ui:test` stays without coverage |
+| Python dev tools, once | `pnpm py:dev-setup` | `.venv-dev/` with `coverage==7.18.0` and `pip-audit==2.10.1` from `jarvis-voice/requirements-dev.txt` and `jarvis-computer/requirements-dev.txt`, plus coverage.py alone in `.venv-dev/coverage-lib/`. Needs `uv`. Never install the -dev files into `voice-runtime/`, `computer-runtime/` or `wake-runtime/`: those venvs ship |
+| Python coverage | `pnpm py:coverage` (or `node tools/dev-tools.js py-coverage voice` / `computer`) | each suite runs with its runtime's own interpreter (the packages that ship) and only coverage.py added on `PYTHONPATH`; branch coverage; `--source` the engine folder, tests (and `jarvis-computer/bench`) left out. HTML in `coverage/py-voice/` and `coverage/py-computer/`, also `coverage.json` and a console table. Exits non-zero if a suite fails |
+| Dependency scans | `pnpm audit:deps` | `pnpm audit --prod`, `pnpm audit`, pip-audit on `jarvis-voice/requirements.txt` and on the three runtime venvs (`--path` site-packages). Exits non-zero when anything is found |
+
+### First numbers (10 Dec 2026, main tree at 07cc44b plus the dependency change, not committed)
+
+| Area | Tool | Lines | Branches | Other | Run |
+|---|---|---|---|---|---|
+| UI (`src/renderer`, 315 files) | `pnpm ui:coverage` | 81.75% (11,344 / 13,876) | 72.71% (11,170 / 15,361) | statements 78.72%, functions 80.30%; 3 files at 0% | 116 s, 99 files / 1010 tests passed |
+| Engine (`jarvis-voice`) | `pnpm py:coverage` | 71.2% (14,551 / 20,447 statements) | 62.5% (4,293 / 6,866) | combined 69% | 1280 tests OK, 13 skipped |
+| jarvis-computer | `pnpm py:coverage` | 51.2% (1,872 / 3,656) | 37.5% (392 / 1,046) | combined 48% | 136 tests OK |
+
+The 9 Dec numbers for Python (~71.8% and ~57.4%) came from the stdlib `trace` module, which counts differently (no branches, executable lines by its own rules, only files the tests loaded), so they are not directly comparable. This run counts every file under the folder (minus tests and bench), including ones no test imports.
+
+Largest UI files with the lowest line coverage (of the 40 largest): `features/home/orbScene.ts` 0% (479 lines), `components/Core.tsx` 31.7%, `services/face/engine.ts` 55.7%, `app/App.tsx` 57.9%, `features/memory/logic.ts` 62.4%, `features/stage/Stage.tsx` 74.0%, `features/memory/MemoryPage.tsx` 77.2%. Raising coverage is a separate task; no tests were written for that here.

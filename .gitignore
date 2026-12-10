@@ -14,3 +14,7 @@ phone.local.json
 
 # New UI build output (pnpm ui:build; pnpm dist builds it)
 dist/next/
+
+# Development-only coverage output and the dev tools venv (pnpm ui:coverage, py:coverage, py:dev-setup)
+coverage/
+.venv-dev/

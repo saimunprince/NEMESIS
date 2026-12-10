@@ -32,10 +32,10 @@ files:
 extraResources:
   - from: jarvis-voice
     to: jarvis-voice
-    filter: ["**/*", "!**/__pycache__/**"]
+    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**"]
   - from: jarvis-computer
     to: jarvis-computer
-    filter: ["**/*", "!**/__pycache__/**"]
+    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**"]
   # Chrome control (B9): the unpacked extension the user loads once in chrome://extensions.
   - from: extensions/jarvis-chrome
     to: jarvis-chrome

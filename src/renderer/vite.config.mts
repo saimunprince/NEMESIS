@@ -38,5 +38,14 @@ export default defineConfig({
     setupFiles: ['./test/setup.ts'],
     include: ['**/*.test.{ts,tsx}'],
     css: false,
+    // `pnpm ui:coverage` only (off for `pnpm ui:test`). @vitest/coverage-v8 is a dev dependency,
+    // pinned to the vitest version. Every source file counts, also the ones no test loads.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary', 'html'],
+      reportsDirectory: path.resolve(here, '../../coverage/ui'),
+      include: ['**/*.{ts,tsx}'],
+      exclude: ['**/*.test.{ts,tsx}', 'test/**', '**/*.d.ts', 'node_modules/**'],
+    },
   },
 });
