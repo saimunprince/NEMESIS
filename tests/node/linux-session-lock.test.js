@@ -46,3 +46,21 @@ test('session lock: nothing is started off Linux, and a missing gdbus is survive
   assert.strictEqual(warned.length, 2);
   stop();
 });
+
+test('Face Lock support: Windows with encryption, Linux only with a real keyring', () => {
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+  const { FaceLockManager } = (() => { const m = require('../../electron/services/facelock-manager'); return m.FaceLockManager ? m : { FaceLockManager: m }; })();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-'));
+  const store = (available, backend) => ({ encryptionAvailable: () => available, storageBackend: () => backend, readObject: () => ({ status: 'missing' }), writeObject: () => {} });
+  const supported = (platform, available, backend) => new FaceLockManager({ userDataDir: dir, store: store(available, backend), platform }).isSupported();
+  assert.strictEqual(supported('win32', true, ''), true);
+  assert.strictEqual(supported('win32', false, ''), false);
+  assert.strictEqual(supported('linux', true, 'gnome_libsecret'), true);
+  assert.strictEqual(supported('linux', true, 'kwallet6'), true);
+  assert.strictEqual(supported('linux', true, 'basic_text'), false);
+  assert.strictEqual(supported('linux', true, ''), false);
+  assert.strictEqual(supported('linux', false, 'gnome_libsecret'), false);
+  assert.strictEqual(supported('darwin', true, ''), false);
+});

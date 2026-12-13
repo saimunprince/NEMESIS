@@ -86,6 +86,19 @@ function encryptionAvailable() {
   }
 }
 
+/**
+ * Linux only: which secret store backs the encryption ('gnome_libsecret', 'kwallet6', ... or
+ * 'basic_text' when the desktop has no keyring and Chromium falls back to a fixed password).
+ * '' when it is not known (other systems, or before the app is ready).
+ */
+function storageBackend() {
+  try {
+    return String(safeStorage?.getSelectedStorageBackend?.() || '');
+  } catch {
+    return '';
+  }
+}
+
 function syncDecrypt(blob) {
   if (asyncReady && !warnedSync) { warnedSync = true; log.warn?.('[KeyStore] a key file changed outside the app; read with the old sync call'); }
   return JSON.parse(safeStorage.decryptString(Buffer.from(blob, 'base64')));
@@ -274,4 +287,4 @@ function writeKeys(filePath, fields) {
   return true;
 }
 
-module.exports = { init, flush, readKey, writeKeys, readObject, writeObject, encryptionAvailable, holdsSecret, ENC_MARK, _setSafeStorageForTest };
+module.exports = { init, flush, readKey, writeKeys, readObject, writeObject, encryptionAvailable, storageBackend, holdsSecret, ENC_MARK, _setSafeStorageForTest };

@@ -59,10 +59,18 @@ class FaceLockManager {
     return () => this.listeners.delete(listener);
   }
 
-  /** Sirf Windows, aur sirf jab DPAPI mile — chehre ke numbers plain nahi likhe jate. */
+  /**
+   * Only where the face numbers can be written encrypted: Windows with DPAPI, and Linux with a real
+   * keyring. A Linux desktop with no keyring gives Chromium's 'basic_text' store (a fixed password),
+   * which does not count: the numbers are never written in the plain.
+   */
   isSupported() {
     try {
-      return this.platform === 'win32' && Boolean(this.store.encryptionAvailable());
+      if (!this.store.encryptionAvailable()) return false;
+      if (this.platform === 'win32') return true;
+      if (this.platform !== 'linux') return false;
+      const backend = String(this.store.storageBackend?.() || '');
+      return Boolean(backend) && backend !== 'basic_text' && backend !== 'unknown';
     } catch {
       return false;
     }
