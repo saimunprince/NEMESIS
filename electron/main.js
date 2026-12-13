@@ -337,7 +337,7 @@ function appUrl(query = '', hash = '') {
 
 // ─── Which interface the main window shows ───────────────────────────────────────────────────
 // 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
-// into dist/next. Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
+// into dist/next (the default). Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
 // the user switches. The info panel and browser windows follow the choice (auxPageUrl), and so does
 // the floating window and the living wallpaper (loadPage); the gesture window stays on the classic page.
 const UI_CHOICES = ['classic', 'next'];
@@ -346,7 +346,8 @@ let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS
 function readUi() {
   if (uiOverride) return uiOverride;
   try { const ui = JSON.parse(fs.readFileSync(uiFile(), 'utf8')).ui; if (UI_CHOICES.includes(ui)) return ui; } catch { /* default */ }
-  return 'classic';
+  // The new interface is the default. Someone who switched to the classic one keeps it (ui.json).
+  return 'next';
 }
 /** The main window's page. The new interface only when it was built; otherwise the classic one. */
 function mainPageUrl() {
