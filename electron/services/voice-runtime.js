@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { venvLaunch } = require('./python-runtime');
 
-const isWindows = process.platform === 'win32';
+const { venvPython } = require('../platform/paths');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 function firstExisting(list) {
@@ -43,7 +43,7 @@ function findVoiceRuntimeRoot() {
  * (`Jarvis Ai - AGI/voice-lab`), repo (`JarvisAi_main`) ke barabar mein.
  */
 function labVenvCandidates() {
-    const exe = isWindows ? path.join('.venv', 'Scripts', 'python.exe') : path.join('.venv', 'bin', 'python');
+    const exe = venvPython('.venv');
     return [
         path.join(REPO_ROOT, '..', 'voice-lab', exe),
         path.join(REPO_ROOT, 'voice-lab', exe),

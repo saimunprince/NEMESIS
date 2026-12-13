@@ -203,3 +203,11 @@ test('supports(): the gates services ask instead of the OS name', () => {
   // A capability that needs a keyring or tool probe is not answered from the description alone.
   assert.throws(() => supports('secrets'));
 });
+
+test('venvPython(): where a virtual environment keeps its interpreter', () => {
+  const { venvPython } = require('../../electron/platform/paths');
+  assert.equal(venvPython('.venv', 'win32'), '.venv\\Scripts\\python.exe');
+  assert.equal(venvPython('.venv', 'linux'), '.venv/bin/python');
+  assert.equal(venvPython('venv', 'darwin'), 'venv/bin/python');
+  assert.equal(venvPython('.venv'), require('path').join('.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python'));
+});

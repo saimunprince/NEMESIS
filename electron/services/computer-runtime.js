@@ -20,6 +20,7 @@ const path = require('path');
 const { venvLaunch, pythonSpawnEnv } = require('./python-runtime');
 
 const isWindows = process.platform === 'win32';
+const { venvPython } = require('../platform/paths');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 function candidates(list) {
@@ -48,9 +49,7 @@ function findComputerRuntimeRoot() {
  * hamesha "runtime not installed" milta tha — halanke venv mojood tha.
  */
 function labVenvCandidates() {
-    const names = isWindows
-        ? [path.join('.venv', 'Scripts', 'python.exe')]
-        : [path.join('.venv', 'bin', 'python')];
+    const names = [venvPython('.venv')];
     const roots = [
         path.join(REPO_ROOT, '..', '..', 'agent-s-lab'),   // Desktop/agent-s-lab  ← asal jagah
         path.join(REPO_ROOT, '..', 'agent-s-lab'),         // repo ke andar rakha ho to

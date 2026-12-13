@@ -105,10 +105,6 @@
       "lines": 3,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/voice-runtime.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/wayland-robot.js": {
       "lines": 1,
       "reason": "Becomes the one robot loader behind input (7.1)."

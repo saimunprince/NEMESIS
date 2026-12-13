@@ -19,4 +19,13 @@ function pathKey(p, platform = process.platform) {
   return foldsCase(platform) ? text.toLowerCase() : text;
 }
 
-module.exports = { foldsCase, pathKey };
+/**
+ * Where a Python virtual environment keeps its interpreter, relative to the folder that holds the
+ * environment: `<venv>/Scripts/python.exe` on Windows, `<venv>/bin/python` elsewhere.
+ */
+function venvPython(venvName = '.venv', platform = process.platform) {
+  const sep = osName(platform) === 'windows' ? '\\' : '/';
+  return osName(platform) === 'windows' ? [venvName, 'Scripts', 'python.exe'].join(sep) : [venvName, 'bin', 'python'].join(sep);
+}
+
+module.exports = { foldsCase, pathKey, venvPython };
