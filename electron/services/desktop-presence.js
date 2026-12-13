@@ -596,7 +596,7 @@ class DesktopPresence {
     this.overlayLoaded = false;
     this.overlayOnScreen = false;
     try { win.setAlwaysOnTop(true, 'floating'); } catch { /* */ }
-    try { win.setIgnoreMouseEvents(true, { forward: true }); } catch { /* */ }
+    this._applyPointer(win, false);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event) => event.preventDefault());
     win.on('closed', () => {
@@ -724,9 +724,19 @@ class DesktopPresence {
     }
     const win = this.overlay;
     if (!win || win.isDestroyed()) return;
+    this._applyPointer(win, interactive);
+  }
+
+  /**
+   * Whether the overlay takes clicks. Windows and macOS: click-through with mouse moves forwarded,
+   * so the page can ask to become interactive when the pointer is over the character. Linux has no
+   * forwarding (Electron: `forward` is Windows and macOS only), so a click-through overlay could
+   * never be clicked at all: there it always takes clicks, except while it is a ghost.
+   */
+  _applyPointer(win, interactive, platform = process.platform) {
     try {
       if (this.ghost) win.setIgnoreMouseEvents(true);
-      else if (interactive) win.setIgnoreMouseEvents(false);
+      else if (interactive || platform === 'linux') win.setIgnoreMouseEvents(false);
       else win.setIgnoreMouseEvents(true, { forward: true });
     } catch { /* */ }
   }

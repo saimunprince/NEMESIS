@@ -1628,6 +1628,30 @@ async function shutdownServices() {
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────
 
+/**
+ * Linux: a tray icon with Show / Quit. A Wayland app cannot pin the floating bar above other
+ * windows or place it, so the bar may be hidden behind them; the tray is the way back to Jarvis
+ * that is always there (GNOME needs the AppIndicator extension, which Ubuntu ships turned on).
+ */
+let linuxTray = null;
+function createLinuxTray() {
+  if (process.platform !== 'linux' || linuxTray) return;
+  try {
+    const { Tray, Menu, nativeImage } = require('electron');
+    const icon = nativeImage.createFromPath(APP_ICON).resize({ width: 22, height: 22 });
+    linuxTray = new Tray(icon);
+    linuxTray.setToolTip('Jarvis');
+    linuxTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Show Jarvis', click: () => revealMain() },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.quit() },
+    ]));
+    linuxTray.on('click', () => revealMain());
+  } catch (err) {
+    console.warn('[Tray] not available:', err?.message || err);
+  }
+}
+
 app.on('second-instance', (_e, argv) => {
   // A reminder task found Jarvis already running: the in-app watcher handles it (no double).
   if (reminderIdFromArgv(argv)) { services.reminderWatch?.tick?.()?.catch?.(() => {}); return; }
@@ -1702,6 +1726,7 @@ app.whenReady().then(async () => {
 
   await startStaticServer();
   mainWindow = createMainWindow();
+  if (!SMOKE) createLinuxTray();
   attachWindowToServices(mainWindow);
   mainWindow.webContents.once('did-finish-load', () => setTimeout(afterFirstPaint, 1500));
   await loadMainWindow();

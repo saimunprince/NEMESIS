@@ -64,3 +64,31 @@ test('Face Lock support: Windows with encryption, Linux only with a real keyring
   assert.strictEqual(supported('linux', false, 'gnome_libsecret'), false);
   assert.strictEqual(supported('darwin', true, ''), false);
 });
+
+test('floating bar: Linux always takes clicks (no mouse forwarding there); Windows stays click-through until hovered', () => {
+  const path = require('path');
+  const Module = require('module');
+  const servicesDir = path.join(__dirname, '..', '..', 'electron', 'services');
+  const realLoad = Module._load;
+  Module._load = function load(request, parent, ...rest) {
+    if (request === 'electron' && parent?.filename?.startsWith(servicesDir)) {
+      return { app: { getPath: () => require('os').tmpdir(), on() {} }, BrowserWindow: class {}, ipcMain: { handle() {}, on() {} }, screen: { on() {}, getAllDisplays: () => [], getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1, height: 1 } }) }, powerMonitor: { on() {} }, nativeTheme: {}, shell: {} };
+    }
+    return realLoad.call(this, request, parent, ...rest);
+  };
+  let proto;
+  try {
+    const mod = require('../../electron/services/desktop-presence');
+    const cls = Object.values(mod).find((v) => typeof v === 'function' && v.prototype && v.prototype._applyPointer) || mod;
+    proto = cls.prototype;
+  } finally {
+    Module._load = realLoad;
+  }
+  const calls = [];
+  const win = { setIgnoreMouseEvents: (...a) => calls.push(a) };
+  proto._applyPointer.call({ ghost: false }, win, false, 'linux');
+  proto._applyPointer.call({ ghost: false }, win, false, 'win32');
+  proto._applyPointer.call({ ghost: false }, win, true, 'win32');
+  proto._applyPointer.call({ ghost: true }, win, true, 'linux');
+  assert.deepStrictEqual(calls, [[false], [true, { forward: true }], [false], [true]]);
+});
