@@ -2549,7 +2549,7 @@ export const en = {
   'nr.toggle': "Let Jarvis read my Windows notifications",
   'nr.toggleHint': "When on, Jarvis reads the notifications still in the Windows notification centre (messages, mail, reminders) only when you ask “what did I miss?” or press the button below. It only reads, the summary stays on this PC, and it goes to the AI brain only when you ask the brain about it.",
   'nr.flag': "Reading notifications",
-  'nr.flagHint': "Jarvis is reading the Windows notification centre (read-only, on this PC).",
+  'nr.flagHint': "Jarvis is reading the notifications from your other apps (read-only, on this PC).",
   'nr.locked': "Unlock Jarvis to change this.",
   'nr.avail.not_windows': "This works on Windows only.",
   'nr.avail.no_database': "Windows has no notification list for you yet (no notification was ever shown).",

@@ -11,7 +11,7 @@ export const NR_EN = {
   'nr.toggleHint':
     'When on, Jarvis reads the notifications still in the Windows notification centre (messages, mail, reminders) only when you ask “what did I miss?” or press the button below. It only reads, the summary stays on this PC, and it goes to the AI brain only when you ask the brain about it.',
   'nr.flag': 'Reading notifications',
-  'nr.flagHint': 'Jarvis is reading the Windows notification centre (read-only, on this PC).',
+  'nr.flagHint': 'Jarvis is reading the notifications from your other apps (read-only, on this PC).',
   'nr.locked': 'Unlock Jarvis to change this.',
   'nr.avail.not_windows': 'This works on Windows only.',
   'nr.avail.no_database': 'Windows has no notification list for you yet (no notification was ever shown).',
@@ -59,7 +59,7 @@ export const NR_BN: Record<NrKey, string> = {
   'nr.toggleHint':
     'চালু থাকলে, আপনি “আমি কী মিস করেছি?” জিজ্ঞেস করলে বা নিচের বোতাম চাপলেই কেবল Jarvis উইন্ডোজ নোটিফিকেশন সেন্টারে থাকা নোটিফিকেশন (মেসেজ, মেইল, রিমাইন্ডার) পড়ে। এটি শুধু পড়ে, সারাংশ এই পিসিতেই থাকে, আর আপনি AI ব্রেইনকে জিজ্ঞেস করলেই কেবল সেটি ব্রেইনের কাছে যায়।',
   'nr.flag': 'নোটিফিকেশন পড়া হচ্ছে',
-  'nr.flagHint': 'Jarvis উইন্ডোজ নোটিফিকেশন সেন্টার পড়ছে (শুধু পড়া, এই পিসিতেই)।',
+  'nr.flagHint': 'Jarvis আপনার অন্য অ্যাপের নোটিফিকেশন পড়ছে (শুধু পড়া, এই পিসিতেই)।',
   'nr.locked': 'এটি বদলাতে Jarvis আনলক করুন।',
   'nr.avail.not_windows': 'এটি শুধু উইন্ডোজে কাজ করে।',
   'nr.avail.no_database': 'উইন্ডোজে আপনার জন্য এখনো কোনো নোটিফিকেশন তালিকা নেই (কখনো কোনো নোটিফিকেশন দেখানো হয়নি)।',
