@@ -612,13 +612,40 @@ FOCUS_CHECK_CHARS = 4
 ELEMENT_ACTIONS = frozenset({"click_element", "type_into", "select_element"})
 
 
+class LinuxActionsMixin:
+    """Linux replacement for Agent S3's `switch_applications`.
+
+    Upstream runs `wmctrl`, which is not installed by default and lists only XWayland windows on a
+    Wayland session; its code also imports `subprocess`, which the action namespace does not allow.
+    Wayland gives clients no call to raise another application's window, so this goes through the
+    desktop's launcher instead: the Super key, the application's name, Enter. GNOME and KDE bring
+    the running application forward for that. Other platforms keep upstream's action.
+    """
+
+    @_agent_action
+    def switch_applications(self, app_code):
+        """Switch to a different application that is already open
+        Args:
+            app_code:str the code name of the application to switch to from the provided list of open applications
+        """
+        if getattr(self, "platform", "") != "linux":
+            return super().switch_applications(app_code)
+        return (
+            "import pyautogui; import time; "
+            "pyautogui.press('escape'); time.sleep(0.3); "
+            "pyautogui.hotkey('win'); time.sleep(0.6); "
+            f"pyautogui.write({repr(str(app_code))}); time.sleep(1.0); "
+            "pyautogui.press('enter'); time.sleep(1.0)"
+        )
+
+
 def make_aci_class(base: type) -> type:
     """Agent S3's ACI class (OSWorldACI) plus the element actions.
 
     The planner's API list is built from ``dir(type(aci))``, so the three
     methods (and their docstrings) reach the planner prompt automatically.
     """
-    return type("JarvisACI", (UiaActionsMixin, base), {})
+    return type("JarvisACI", (LinuxActionsMixin, UiaActionsMixin, base), {})
 
 
 # ── 4. Execution: re-resolve, then act ──────────────────────────────────────
