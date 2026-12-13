@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UNFOCUSED_ACTIVE_FPS, UNFOCUSED_CALM_FPS, frameInterval, makeParticles, modeOf } from './Core';
+import { REST_AFTER_BUILD_MS, UNFOCUSED_ACTIVE_FPS, UNFOCUSED_CALM_FPS, frameInterval, makeParticles, modeOf, orbShouldRest } from './Core';
 import { CORE_STATES, type CoreState } from '../state/coreState';
 import { BUDGETS, qualityFor } from '../services/quality';
 
@@ -23,6 +23,34 @@ describe('core frame rate', () => {
   it('lightweight caps every state', () => {
     for (const s of active) expect(frameInterval(s, true, BUDGETS.lightweight)).toBeCloseTo(1000 / BUDGETS.lightweight.activeFps);
     for (const s of calm) expect(frameInterval(s, true, BUDGETS.lightweight)).toBeCloseTo(1000 / BUDGETS.lightweight.calmFps);
+  });
+});
+
+describe('the orb rests when nothing happens and nobody looks', () => {
+  const calm: CoreState[] = ['idle', 'offline', 'error', 'approval'];
+  const active = CORE_STATES.filter((s) => !calm.includes(s));
+  const later = REST_AFTER_BUILD_MS + 1;
+
+  it('a calm orb rests when the window is not in front, or a page covers it', () => {
+    for (const state of calm) {
+      expect(orbShouldRest({ state, focused: false, covered: false, sinceBuildMs: later })).toBe(true);
+      expect(orbShouldRest({ state, focused: true, covered: true, sinceBuildMs: later })).toBe(true);
+    }
+  });
+
+  it('it keeps drawing while the window is in front and uncovered', () => {
+    for (const state of calm) expect(orbShouldRest({ state, focused: true, covered: false, sinceBuildMs: later })).toBe(false);
+  });
+
+  it('an active state never rests, seen or not', () => {
+    for (const state of active) {
+      expect(orbShouldRest({ state, focused: false, covered: false, sinceBuildMs: later })).toBe(false);
+      expect(orbShouldRest({ state, focused: false, covered: true, sinceBuildMs: later })).toBe(false);
+    }
+  });
+
+  it('not while it is still being built', () => {
+    expect(orbShouldRest({ state: 'idle', focused: false, covered: true, sinceBuildMs: REST_AFTER_BUILD_MS - 1 })).toBe(false);
   });
 });
 

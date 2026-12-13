@@ -72,3 +72,37 @@ All runs: own UI, window not focused (`document.hasFocus()` false in every run),
 | 5 | before | covered, kept "visible" the same way | 1.8 % / 1.8 % | 0 % / 0.8 % |
 
 Verdict: **not proven.** Runs 1 and 2 show the expected drop, but whether the window was really on screen was not under control (it depends on what else was open on the desktop), and runs 3 to 5 show that a covered window costs almost nothing in either build because Chromium stops delivering frames. A fair pair needs the app in front on a quiet desktop: open the own UI, leave it on the home screen, and read the GPU and renderer rows in Task Manager before and after the change.
+
+## Idle cost and the resting orb, 13 December 2026
+
+Why: the first Ubuntu run measured about 40 % of one core with the app idle (31 % after the HUD ring fix `b70be98`); see [CROSS_PLATFORM_TESTING.md](CROSS_PLATFORM_TESTING.md) section 9.
+
+Method: as above (smoke run on the `jarvis-smoke` profile, own UI, no models), 75 to 95 s runs, CPU as a share of one thread over a 4 s window, summed over the four Electron processes. Two things were brought under control that the 8 December runs lacked:
+
+- The window was started with `--disable-features=CalculateNativeWinOcclusion`, so Chromium keeps drawing as if the window were on screen, whatever covers it. Without the switch a covered window draws nothing and reads 0 %.
+- A smoke step logged `document.hasFocus()` next to each sample, so every figure is known to be "window in front" or "not in front".
+
+Quality level: cinematic (what "auto" picks on this PC: 16 threads, 8 GB or more).
+
+| Build | Window | CPU, one thread | Renderer / GPU process | Working set |
+|---|---|---|---|---|
+| before (`3334d29`) | in front, idle (30 frames a second) | 31.6 % | 16.4 % / 15.2 % | 591 MB |
+| before | not in front, idle (12 frames a second) | 19.9 % | 12.1 % / 7.8 % | 546 MB |
+| before, lightweight level | focus not logged | 11.3 % and 16.4 % | 7.8 to 10.5 % / 3.5 to 5.9 % | 506 to 511 MB |
+| orb rests, HUD loops still running | not in front, idle | 8.2 % and 3.2 % | 2.7 to 1.6 % / 5.5 to 1.6 % | 556 to 561 MB |
+| orb rests, HUD loops paused, HUD re-render skipped | not in front, idle | 0 % and 0 % | 0 % / 0 % | 534 to 539 MB |
+
+What was found: each drawn orb frame costs about 1 to 1.5 % of a thread at the cinematic level, so no frame rate above about one a second meets the 2 % goal.
+
+What was changed:
+
+- The orb stops drawing when the state is calm (idle, offline, error, approval) and nobody can see it change: the window is not in front, or a page covers the home (`orbShouldRest` in `components/Core.tsx`, applied in `features/home/OrbLayer.tsx`). A state that is not calm, or the window coming to the front, starts it again at once. It never rests in the first 4 s after it is built.
+- While it rests the home's CSS loops pause (`html[data-orb-rest='true']` in `app.css`), and the HUD no longer re-renders five times a second when its place has not changed (`samePlace` in `features/home/Hud.tsx`).
+
+Verdict: **CPU at rest with the window not in front: met on Windows (0 % in two samples of one run).** Limits, stated plainly:
+
+- One run per row; no spread is known.
+- With the window in front and idle the orb still draws 30 frames a second: about 32 % of a thread. That is unchanged and is a design choice still open (a lower idle frame rate, or resting after a time with no input).
+- Memory is not improved: 534 to 591 MB against the 350 MB goal. The GPU process alone holds about 225 to 245 MB.
+- Not measured on Linux. The Ubuntu figure was taken by hand and it is not known whether that window was in front.
+- The flat (no WebGL) core in `Core.tsx` keeps its own loop at 12 frames a second when not in front; it was not changed.

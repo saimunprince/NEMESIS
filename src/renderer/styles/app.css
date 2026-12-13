@@ -583,6 +583,11 @@ textarea {
   animation-timing-function: linear;
 }
 
+/* A resting orb (OrbLayer, orbShouldRest): calm and unseen, so the home's loops stop too. */
+html[data-orb-rest='true'] .nx-home * {
+  animation-play-state: paused !important;
+}
+
 .nx-hud-tick {
   fill: none;
   stroke: rgba(var(--acc-rgb), 0.5);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Core, frameInterval } from '../../components/Core';
+import { Core, REST_AFTER_BUILD_MS, frameInterval, orbShouldRest } from '../../components/Core';
 import type { CoreState } from '../../state/coreState';
 import { MOTION_EVENT, reducedMotion } from '../../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality } from '../../services/quality';
@@ -53,6 +53,25 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   feed.current = { agents, memories };
   const onOrbRef = useRef(onOrb);
   onOrbRef.current = onOrb;
+  const builtAt = useRef(0);
+
+  // Rest: a calm orb nobody is looking at does not draw (see orbShouldRest). Asked again on every
+  // change that could wake it: focus, the state, a page covering the home, and the end of the build grace.
+  const applyRest = () => {
+    const o = orb.current;
+    if (!o) return;
+    const rest = orbShouldRest({
+      state: stateRef.current,
+      focused: document.hasFocus(),
+      covered: coveredRef.current,
+      sinceBuildMs: performance.now() - builtAt.current,
+    });
+    o.setRunning(!rest);
+    // The home's CSS loops (the HUD tick ring) pause with it: app.css, html[data-orb-rest].
+    document.documentElement.dataset.orbRest = rest ? 'true' : 'false';
+  };
+  const applyRestRef = useRef(applyRest);
+  applyRestRef.current = applyRest;
 
   useEffect(() => {
     const el = box.current;
@@ -62,7 +81,9 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       return;
     }
     let gone = false;
+    let restTimer: ReturnType<typeof setTimeout> | undefined;
     const build = async () => {
+      clearTimeout(restTimer);
       try {
         const { createOrb, PALETTES } = await import('./orbScene');
         if (gone) return;
@@ -93,7 +114,9 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         made.setAgents(feed.current.agents);
         made.setMemories(feed.current.memories);
         orb.current = made;
+        builtAt.current = performance.now();
         onOrbRef.current?.(made);
+        restTimer = setTimeout(() => applyRestRef.current(), REST_AFTER_BUILD_MS + 50);
       } catch (err) {
         console.warn('[orb] the 3D scene could not start; using the flat core', err);
         orb.current = null;
@@ -106,8 +129,15 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     window.addEventListener(QUALITY_EVENT, rebuild);
     window.addEventListener(MOTION_EVENT, rebuild);
     window.addEventListener(THEME_EVENT, rebuild);
+    const wake = () => applyRestRef.current();
+    window.addEventListener('focus', wake);
+    window.addEventListener('blur', wake);
     return () => {
       gone = true;
+      clearTimeout(restTimer);
+      delete document.documentElement.dataset.orbRest;
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('blur', wake);
       window.removeEventListener(QUALITY_EVENT, rebuild);
       window.removeEventListener(MOTION_EVENT, rebuild);
       window.removeEventListener(THEME_EVENT, rebuild);
@@ -116,6 +146,8 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       onOrbRef.current?.(null);
     };
   }, []);
+
+  useEffect(() => applyRestRef.current(), [state, covered]);
 
   useEffect(() => {
     orb.current?.setState(state);

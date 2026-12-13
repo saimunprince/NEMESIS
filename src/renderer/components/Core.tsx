@@ -83,6 +83,20 @@ const CALM: readonly CoreState[] = ['idle', 'offline', 'error', 'approval'];
 export const UNFOCUSED_CALM_FPS = 12;
 export const UNFOCUSED_ACTIVE_FPS = 30;
 
+/** Time after the orb is built during which it never rests (it may still be putting itself together). */
+export const REST_AFTER_BUILD_MS = 4000;
+
+/**
+ * Whether the 3D orb stops drawing: nothing is happening (a calm state) and nobody is looking
+ * (the window is not in front, or a page covers the home). Every drawn frame costs about 1 to 1.5 %
+ * of a CPU thread at the cinematic level (measured 13 Dec 2026), so a resting orb is what lets the app
+ * idle near zero. Any state that is not calm, or the window coming to the front, wakes it at once.
+ */
+export function orbShouldRest({ state, focused, covered, sinceBuildMs }: { state: CoreState; focused: boolean; covered: boolean; sinceBuildMs: number }): boolean {
+  if (sinceBuildMs < REST_AFTER_BUILD_MS) return false;
+  return CALM.includes(state) && (!focused || covered);
+}
+
 /** The least time between two drawn frames, in ms. 0 = draw every display frame. */
 export function frameInterval(state: CoreState, focused: boolean, budget: CoreBudget = BUDGETS.balanced): number {
   const calm = CALM.includes(state);

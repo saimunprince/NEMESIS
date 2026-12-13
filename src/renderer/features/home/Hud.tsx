@@ -11,7 +11,7 @@ interface Props {
   tools: string[];
 }
 
-interface Place {
+export interface Place {
   w: number;
   h: number;
   cx: number;
@@ -31,6 +31,14 @@ const read = (box: HTMLElement | null, orb: Orb | null): Place => {
   return { w, h, cx: w / 2, cy: h * 0.42, r: Math.max(80, Math.min(w, h) * 0.3), tags: [] };
 };
 
+/** Equal to the half pixel: a resting orb gives the same place every time. */
+export function samePlace(a: Place, b: Place): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) < 0.5;
+  if (!near(a.w, b.w) || !near(a.h, b.h) || !near(a.cx, b.cx) || !near(a.cy, b.cy) || !near(a.r, b.r)) return false;
+  if (a.tags.length !== b.tags.length) return false;
+  return a.tags.every((t, i) => near(t.x, b.tags[i].x) && near(t.y, b.tags[i].y) && Math.abs(t.on - b.tags[i].on) < 0.01);
+}
+
 /** The gauges curved round the orb, and a label beside each running tool's satellite. */
 export function Hud({ orb, gauges, tools }: Props) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -38,7 +46,10 @@ export function Hud({ orb, gauges, tools }: Props) {
 
   useEffect(() => {
     const update = () => {
-      if (document.visibilityState !== 'hidden') setPlace(read(box, orb));
+      if (document.visibilityState === 'hidden') return;
+      const next = read(box, orb);
+      // Same place: no new state, so no re-render (this runs five times a second, also at rest).
+      setPlace((prev) => (samePlace(prev, next) ? prev : next));
     };
     update();
     // The ring follows the orb; five times a second is enough for a turn or a zoom.
