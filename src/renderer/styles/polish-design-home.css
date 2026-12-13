@@ -488,3 +488,14 @@ html:lang(bn) .nx-onb .nx-onb-title {
     max-height: calc(100vh - 48px);
   }
 }
+
+/* Bangla switches letter spacing off everywhere (app.css). The Jarvis word is a Latin name in the
+   display face, so it keeps its spacing in Bangla too. */
+html:lang(bn) .nx-onb .nx-onb-word,
+html:lang(bn) .nx-onb .nx-onb-count {
+  letter-spacing: 0.42em !important;
+}
+
+html:lang(bn) .nx-onb .nx-onb-count {
+  letter-spacing: 0.24em !important;
+}

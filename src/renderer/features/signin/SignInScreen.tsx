@@ -114,7 +114,7 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
           <i />
           <i />
         </span>
-        <span className="nx-onb-word">Jarvis</span>
+        <span className="nx-onb-word">JARVIS</span>
       </div>
       <div className="nx-onb-card nx-signin-card">
         <header className="nx-onb-head nx-signin-head">

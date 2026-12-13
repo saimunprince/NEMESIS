@@ -146,7 +146,7 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
           <i />
           <i />
         </span>
-        <span className="nx-onb-word">Jarvis</span>
+        <span className="nx-onb-word">JARVIS</span>
         <span className="nx-micro nx-onb-count">
           {String(index + 1).padStart(2, '0')} / {String(STEPS.length).padStart(2, '0')}
         </span>
