@@ -121,4 +121,28 @@ function validateShortcut(input) {
 /** Do shortcut ek hi hain? (pasand ki file purani ho ya naye, dono par chale) */
 const sameShortcut = (a, b) => Boolean(a && b) && a.code === b.code && normalizeMods(a.mods).join('+') === normalizeMods(b.mods).join('+');
 
-module.exports = { KEYS, DEFAULT_SHORTCUT, FALLBACK_SHORTCUT, LEGACY_DEFAULT_SHORTCUT, validateShortcut, sameShortcut, MESSAGES };
+// ── Linux: the same shortcut in the GlobalShortcuts portal's spelling ────────
+// "CTRL+ALT+space": modifier names in capitals, then an XKB key name
+// (https://specifications.freedesktop.org/shortcuts-spec/latest/).
+const XDG_MOD = { ctrl: 'CTRL', alt: 'ALT', shift: 'SHIFT', win: 'LOGO', meta: 'LOGO', super: 'LOGO' };
+const XDG_KEY = {
+  Space: 'space', Backquote: 'grave', Tab: 'Tab', Enter: 'Return', Escape: 'Escape', Backspace: 'BackSpace', Delete: 'Delete', Insert: 'Insert',
+  Home: 'Home', End: 'End', PageUp: 'Page_Up', PageDown: 'Page_Down', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
+  Minus: 'minus', Equal: 'equal', BracketLeft: 'bracketleft', BracketRight: 'bracketright', Backslash: 'backslash', Semicolon: 'semicolon',
+  Quote: 'apostrophe', Comma: 'comma', Period: 'period', Slash: 'slash', CapsLock: 'Caps_Lock', Pause: 'Pause', ScrollLock: 'Scroll_Lock',
+};
+
+/** '' when the key has no known name: the desktop's dialog then lets the user pick the keys. */
+function xdgTrigger(shortcut) {
+  const code = String(shortcut?.code || '');
+  let key = XDG_KEY[code] || '';
+  if (!key && /^Key[A-Z]$/.test(code)) key = code.slice(3).toLowerCase();
+  if (!key && /^Digit[0-9]$/.test(code)) key = code.slice(5);
+  if (!key && /^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code;
+  if (!key && /^Numpad[0-9]$/.test(code)) key = `KP_${code.slice(6)}`;
+  if (!key) return '';
+  const mods = (Array.isArray(shortcut?.mods) ? shortcut.mods : []).map((m) => XDG_MOD[String(m).toLowerCase()]).filter(Boolean);
+  return [...mods, key].join('+');
+}
+
+module.exports = { KEYS, DEFAULT_SHORTCUT, FALLBACK_SHORTCUT, LEGACY_DEFAULT_SHORTCUT, validateShortcut, sameShortcut, xdgTrigger, MESSAGES };

@@ -189,7 +189,23 @@ public static class JarvisPtt
 [JarvisPtt]::Run($ParentPid, [uint32]$Mods, [uint32]$Vk, [uint32]$Scan)
 `;
 
-const supportedPlatform = () => process.platform === 'win32';
+// Windows: RegisterHotKey through the PowerShell helper above. Linux: the desktop's GlobalShortcuts
+// portal through jarvis-computer/portal_shortcut.py, which speaks the same line protocol.
+const supportedPlatform = (platform = process.platform) => platform === 'win32' || platform === 'linux';
+// On Linux the desktop asks the user about the shortcut the first time; that answer can take a while.
+const LINUX_READY_TIMEOUT_MS = 130_000;
+const LINUX_PYTHON = '/usr/bin/python3';
+
+function linuxHelperScript() {
+  const dev = path.join(__dirname, '..', '..', 'jarvis-computer', 'portal_shortcut.py');
+  return fs.existsSync(dev) ? dev : path.join(process.resourcesPath || '', 'jarvis-computer', 'portal_shortcut.py');
+}
+
+/** The helper's command line on Linux (no shell). */
+function linuxHelperCommand(shortcut, { pid = process.pid, script = linuxHelperScript() } = {}) {
+  const trigger = require('./push-to-talk-keys').xdgTrigger(shortcut);
+  return { command: LINUX_PYTHON, args: ['-I', script, ...(trigger ? ['--trigger', trigger] : []), '--parent-pid', String(pid)] };
+}
 
 class PushToTalk {
   /**
@@ -352,23 +368,33 @@ class PushToTalk {
 
   _startHelper() {
     if (this.child) return;
+    const linux = process.platform === 'linux';
     let script;
-    try {
-      fs.mkdirSync(this.helperDir, { recursive: true });
-      script = path.join(this.helperDir, 'ptt-helper.ps1');
-      fs.writeFileSync(script, PTT_HELPER_PS1, 'utf8');
-    } catch (err) {
-      console.warn('[PTT] helper likha nahi gaya:', err.message);
-      this._setStatus('error', 'helper');
-      return;
+    if (!linux) {
+      try {
+        fs.mkdirSync(this.helperDir, { recursive: true });
+        script = path.join(this.helperDir, 'ptt-helper.ps1');
+        fs.writeFileSync(script, PTT_HELPER_PS1, 'utf8');
+      } catch (err) {
+        console.warn('[PTT] helper likha nahi gaya:', err.message);
+        this._setStatus('error', 'helper');
+        return;
+      }
     }
     const { modBits, vk, scan } = this._shortcut();
     let child;
     try {
-      child = spawn('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-File', script, '-ParentPid', String(process.pid), '-Mods', String(modBits), '-Vk', String(vk), '-Scan', String(scan || 0),
-      ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      if (linux) {
+        const { command, args } = linuxHelperCommand(this._shortcut());
+        const env = { ...process.env };
+        for (const k of ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV']) delete env[k];
+        child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env });
+      } else {
+        child = spawn('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+          '-File', script, '-ParentPid', String(process.pid), '-Mods', String(modBits), '-Vk', String(vk), '-Scan', String(scan || 0),
+        ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      }
     } catch (err) {
       console.warn('[PTT] helper shuru nahi hua:', err.message);
       this._setStatus('error', 'helper');
@@ -384,7 +410,7 @@ class PushToTalk {
         this._setStatus('error', 'helper');
         this._stopHelper(true);
       }
-    }, READY_TIMEOUT_MS);
+    }, linux ? LINUX_READY_TIMEOUT_MS : READY_TIMEOUT_MS);
 
     let buffer = '';
     child.stdout.setEncoding('utf8');
@@ -434,6 +460,7 @@ class PushToTalk {
       } else if (Number(msg.error) === ERROR_TYPES_LETTER) {
         this._onTypesLetter(String(msg.ch || ''));
       } else {
+        if (msg.why) console.warn('[PTT] shortcut not bound:', String(msg.why).slice(0, 200));
         this._setStatus('error', Number(msg.error) === ERROR_HOTKEY_TAKEN ? 'taken' : 'register');
       }
       return;
@@ -482,4 +509,4 @@ class PushToTalk {
   }
 }
 
-module.exports = { PushToTalk, PTT_HELPER_PS1 };
+module.exports = { PushToTalk, PTT_HELPER_PS1, supportedPlatform, linuxHelperCommand };
