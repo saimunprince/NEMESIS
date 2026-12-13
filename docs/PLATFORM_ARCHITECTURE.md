@@ -295,6 +295,19 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 
 ### 7.2 Order of migration (proposed)
 
+**Steps 1 to 3 exist since 13 Dec 2026.** What was built, and where it differs from the plan above:
+
+- The contract is `electron/platform/platform-contract.json`, not `shared/`: only `electron/**` is packaged (`electron-builder.yml`). The Python half will read the same file.
+- `electron/platform/contract.js`: `ok()`, `fail()`, `problems()` and `act()`. `act()` runs an action and its effect check: an effect that is not seen becomes `VERIFICATION_FAILED`, and a check that cannot tell leaves the result `unverified`.
+- `electron/platform/index.js` (the resolver): `describe()` gives `os`, `sessionType`, `desktop`, `packageKind` and the environment id. It reads only `process.platform` and environment variables. Portal interfaces are not probed yet.
+- `electron/platform/probes/`: `which()` (PATH lookup without starting anything) and `secretsStatus()` (`basic_text` and `unknown` are not protected).
+- `electron/platform/capabilities.js`: seven capabilities so far (`secrets`, `faceLock`, `session.lock`, `input.desktop`, `capture.screen`, `tray`, `reminders.closed`). Each answer names the code it rests on, and is never "Verified".
+- `electron/platform/adapters/fake/`: the fake adapter with a transport that can swallow the action.
+- The `platform:capabilities` IPC channel (`electron/main/ipc/platform-handlers.js`, preload, `types/ipc.ts`). The page does not read it yet (UI-01 is still open).
+- Tests: `tests/node/platform-contract.test.js`, `platform-handlers.test.js` and `platform-guard.test.js` (in `tests/node/`, so the existing `pnpm test` runs them).
+- No caller uses the layer yet: Windows behaviour is unchanged. Step 4 starts the moves.
+
+
 1. `shared/platform-contract.json`, the result builders, the fake adapter and the contract tests. No behaviour changes.
 2. The capability service and the `platform:capabilities` channel; the renderer reads it (UI-01). Still no behaviour change on Windows.
 3. The guard test with today's files as its starting allowlist (section 8.2).
@@ -316,7 +329,8 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 - Node: a test that scans `electron/`, `src/renderer/` and `tools/` for `process.platform`, `os.platform()`, `os.type()` and `navigator.platform` and fails on any hit outside `electron/platform/`.
 - Python: a test that scans `jarvis-voice/`, `jarvis-computer/` and `wake_word_bg.py` for `sys.platform`, `platform.system()` and `os.name` and fails on any hit outside `jarvis_platform/`.
 - A reviewed allowlist file names each exception with a one-line reason. On the day the test is added the allowlist holds today's call sites (30 files under `electron/`, 22 Python files), and it may only shrink: adding an entry needs a review, and the test also fails when an allowlisted file no longer contains a check, so stale entries are removed.
-- Precedent in the repo: `tests/node/electron45-api-guard.test.js` guards against removed Electron APIs the same way. **That test exists today; the platform guard does not.**
+- Precedent in the repo: `tests/node/electron45-api-guard.test.js` guards against removed Electron APIs the same way.
+- **Exists since 13 Dec 2026:** `tools/platform-guard.js` (the scan; `node tools/platform-guard.js` prints the counts) and `tests/node/platform-guard.test.js` with `tests/node/platform-guard-allowlist.json`. Each listed file holds a line count. A new file, or a higher count, fails. A lower count also fails until the list is lowered, so the list cannot go stale. The scan also counts the indirect reads: importing `platform-utils.js`, and `hostos.IS_*` in Python. On the first day it held 40 Node files (66 lines) and 22 Python files (40 lines). The plan's figures of 30 and 22 were counted before the Linux work of 13 Dec.
 - Test files and the platform layer itself are outside the scan. Build scripts under `tools/` are scanned, because "not Windows means Linux" in `tools/setup-runtimes.js` is exactly the defect in PY-04 and CI-06.
 
 ### 8.3 The word "supported"

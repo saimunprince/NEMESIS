@@ -1719,6 +1719,7 @@ app.whenReady().then(async () => {
   registerMainHandlers();
   registerDesktopHandlers();
   ipcIndex.registerDomainHandlers({ getMediaDir: () => MEDIA_DIR });
+  require('./main/ipc/platform-handlers').registerPlatformHandlers();
   require('./main/ipc/diagnostics-handlers').registerDiagnosticsHandlers({
     getSources: diagnosticSources, getWindow: () => mainWindow, getDownloadsDir: () => app.getPath('downloads'),
   });

@@ -1,0 +1,255 @@
+{
+  "about": "Files that read the OS outside the platform layer, with how many lines do. This list may only shrink: a new file or a higher count fails tests/node/platform-guard.test.js, and so does a lower count that is not written down here. Move a check behind electron/platform (or jarvis_platform) and lower its number. See docs/PLATFORM_ARCHITECTURE.md section 8.2.",
+  "node": {
+    "electron/main.js": {
+      "lines": 8,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/main/ipc/onboarding-handlers.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/main/ipc/system-handlers.js": {
+      "lines": 4,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/api-bridge.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/awareness-manager.js": {
+      "lines": 5,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/command-policy.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/computer-overlay.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/computer-runtime.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/desktop-manager.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/desktop-presence-native.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/desktop-presence.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/doc-index.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/events.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/facelock-manager.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/file-memory/store.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/fs-policy.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/gesture-control.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/gesture-motor.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/key-store.js": {
+      "lines": 1,
+      "reason": "Secret store; secrets.status() goes in front of it (7.1)."
+    },
+    "electron/services/launch-at-login.js": {
+      "lines": 1,
+      "reason": "Becomes the autostart adapters (7.1)."
+    },
+    "electron/services/linux-session-lock.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/linux-system-sound.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/look-sign.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/mcp/stdio.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/media-browser.js": {
+      "lines": 3,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/meeting-notes.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/notification-reader.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/os-reminders.js": {
+      "lines": 1,
+      "reason": "Becomes reminders.schedule (7.1)."
+    },
+    "electron/services/path-guard.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/platform-utils.js": {
+      "lines": 3,
+      "reason": "Today's isWindows/isMac/isLinux flags; they become private to electron/platform/index.js (7.1)."
+    },
+    "electron/services/push-to-talk.js": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/python-runtime.js": {
+      "lines": 1,
+      "reason": "Becomes python.launch (7.1)."
+    },
+    "electron/services/skills/library.js": {
+      "lines": 3,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/voice-beta-manager.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/voice-runtime.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/services/wayland-robot.js": {
+      "lines": 1,
+      "reason": "Becomes the one robot loader behind input (7.1)."
+    },
+    "tools/dev-tools.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "tools/fetch-offline-models.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "tools/install-linux-desktop.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "tools/setup-runtimes.js": {
+      "lines": 1,
+      "reason": "Build time; three-way package checks (PY-04, CI-06)."
+    }
+  },
+  "python": {
+    "jarvis-computer/desktop_layout.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/esc_guard.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/jarvis_overlay.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/overlay_hud.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/portal_screenshot.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/runner.py": {
+      "lines": 8,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-computer/x11_auth.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/agent.py": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/config.py": {
+      "lines": 4,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/desktop.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/documents.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/floor.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/hands.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/hostos.py": {
+      "lines": 3,
+      "reason": "Today's IS_WINDOWS/IS_MAC/IS_LINUX flags; the seed of jarvis_platform (7.1)."
+    },
+    "jarvis-voice/jarvis_voice/lean.py": {
+      "lines": 3,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/research_sources.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/safety.py": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/taint.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/tasks/guard.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/uia.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/undo.py": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "wake_word_bg.py": {
+      "lines": 3,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    }
+  }
+}

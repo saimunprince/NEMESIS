@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "about": "The Platform API contract (docs/PLATFORM_ARCHITECTURE.md section 4). One source for the Node half (electron/platform) and, later, the Python half. Kept under electron/ because only electron/** is packaged.",
+  "environments": ["windows", "linux-x11", "linux-wayland-portal", "linux-wayland-wlroots", "macos", "unknown"],
+  "resultFields": ["success", "platform", "capability", "executionMethod", "result", "verificationStatus", "errorCode", "errorMessage", "recoverable"],
+  "verificationStatuses": ["verified", "unverified", "failed", "not-applicable"],
+  "errorCodes": {
+    "UNSUPPORTED_CAPABILITY": { "recoverable": false },
+    "PERMISSION_DENIED": { "recoverable": true },
+    "DEPENDENCY_MISSING": { "recoverable": true },
+    "APPLICATION_NOT_FOUND": { "recoverable": false },
+    "TIMED_OUT": { "recoverable": true },
+    "PLATFORM_RESTRICTION": { "recoverable": false },
+    "SESSION_EXPIRED": { "recoverable": true },
+    "DEVICE_UNAVAILABLE": { "recoverable": true },
+    "USER_CANCELLED": { "recoverable": true },
+    "VERIFICATION_FAILED": { "recoverable": true }
+  },
+  "needsFix": ["DEPENDENCY_MISSING", "PERMISSION_DENIED"],
+  "capabilities": [
+    "secrets",
+    "faceLock",
+    "session.lock",
+    "input.desktop",
+    "capture.screen",
+    "tray",
+    "reminders.closed"
+  ],
+  "capabilityStatuses": [
+    "Implemented but not manually verified",
+    "Partially supported",
+    "Requires permission",
+    "Requires dependency",
+    "Unsupported by platform",
+    "Pending"
+  ]
+}

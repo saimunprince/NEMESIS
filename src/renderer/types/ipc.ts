@@ -15,6 +15,32 @@ export interface Failure {
   missing?: string[];
 }
 
+/** One capability's answer (electron/platform/capabilities.js). Never "Verified": that needs a recorded real run. */
+export interface CapabilityAnswer {
+  status:
+    | 'Implemented but not manually verified'
+    | 'Partially supported'
+    | 'Requires permission'
+    | 'Requires dependency'
+    | 'Unsupported by platform'
+    | 'Pending';
+  reason: string;
+  /** What fixes it, for 'Requires dependency' and 'Requires permission'; '' otherwise. */
+  fix: string;
+}
+
+export interface PlatformCapabilities {
+  ok: true;
+  os: 'windows' | 'linux' | 'macos' | 'unknown';
+  arch: string;
+  sessionType: '' | 'x11' | 'wayland' | 'tty';
+  desktop: string;
+  packageKind: '' | 'appimage';
+  environment: 'windows' | 'linux-x11' | 'linux-wayland-portal' | 'linux-wayland-wlroots' | 'macos' | 'unknown';
+  secretsBackend: string;
+  capabilities: Record<string, CapabilityAnswer>;
+}
+
 export type EngineState = 'stopped' | 'starting' | 'ready' | 'error';
 
 export interface EngineError {
@@ -861,6 +887,7 @@ export interface InvokeMap {
   'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
+  'platform:capabilities': [undefined, PlatformCapabilities | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
   'phone:revoke': [string, { ok: boolean; code?: string }];
   'security:recent': [number, { ok: true; entries: SecurityEntry[] } | Failure];

@@ -310,6 +310,7 @@ const INVOKE_CHANNELS = new Set([
     'notify:recent',
     'phone:devices',
     'phone:revoke',
+    'platform:capabilities',
     'security:recent',
     'security:verify',
     'sidecars:status',
