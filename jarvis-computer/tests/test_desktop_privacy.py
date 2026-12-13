@@ -252,6 +252,15 @@ class GrabDesktop(unittest.TestCase):
         self.assertEqual(self.grabs, [(None, False)])
         self.assertEqual((image.size, origin), ((640, 480), (0, 0)))
 
+    def test_the_fallback_grab_blacks_out_private_windows_too(self):
+        self.patch([], [(100, 100, 300, 200)])
+        image, origin, hidden = dl.grab_desktop()
+        self.assertEqual((origin, hidden), ((0, 0), 1))
+        self.assertEqual(image.getpixel((150, 150)), BLACK)
+        self.assertEqual(image.getpixel((299, 199)), BLACK)
+        self.assertEqual(image.getpixel((300, 200)), WHITE)
+        self.assertEqual(image.getpixel((50, 50)), WHITE)
+
 
 class OffWindows(unittest.TestCase):
     def test_readers_are_empty_where_there_is_no_win32(self):

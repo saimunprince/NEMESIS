@@ -281,8 +281,10 @@ def grab_desktop() -> Tuple[Any, Tuple[int, int], int]:
     screens = read_screens()
     left, top, width, height = bounds(screens)
     if width <= 0 or height <= 0:
+        # No screen list: the main screen alone, whose top-left is desktop (0, 0). Private windows
+        # are blacked out on this path too; a picture never leaves here unchecked.
         image = ImageGrab.grab()
-        return image, (0, 0), 0
+        return image, (0, 0), blank(image, private_windows(), (0, 0))
     image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
     hidden = blank(image, private_windows(), (left, top))
     return image, (left, top), hidden
