@@ -32,6 +32,16 @@ interface OrbBudget {
   panels: number;
 }
 
+/** How fast the orb's pace follows a rest or a wake: about 2.5 s to a standstill. */
+export const REST_EASE = 1.6;
+
+/** One step of the pace towards its goal over `seconds` of real time; it lands exactly on the goal. */
+export function stepPace(pace: number, target: number, seconds: number): number {
+  if (pace === target) return pace;
+  const next = pace + (target - pace) * Math.min(1, Math.max(0, seconds) * REST_EASE);
+  return Math.abs(target - next) < 0.015 ? target : next;
+}
+
 export const ORB_BUDGETS: Record<Quality, OrbBudget> = {
   cinematic: { dpr: 1.5, bloom: true, text: 900, debris: 220, dust: 1800, panels: 30, swarm: 9000 },
   balanced: { dpr: 1.5, bloom: true, text: 420, debris: 120, dust: 900, panels: 18, swarm: 5000 },
@@ -95,6 +105,13 @@ export interface Orb {
   reset(): void;
   /** Stop drawing altogether (nothing is scheduled), or start again. The orb runs when made. */
   setRunning(on: boolean): void;
+  /**
+   * Rest: the orb's motion eases to a standstill over a few seconds and only then stops drawing;
+   * never a sudden freeze. `false` starts it again and eases the motion back in.
+   */
+  setRest(on: boolean): void;
+  /** True once a rest has come to its standstill and nothing is drawn any more. */
+  asleep(): boolean;
   /** Draw one frame now, as the scene stands (after a resize while stopped). */
   draw(): void;
   dispose(): void;
@@ -499,6 +516,11 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   let disposed = false;
   let running = true;
   let last = performance.now();
+  // The scene's own clock: it runs at `pace` (1 = real time, 0 = standstill), so a rest slows
+  // everything that moves together and nothing jumps when it wakes.
+  let clock = performance.now() / 1000;
+  let pace = 1;
+  let paceTarget = 1;
   let frames = 0;
   let fpsAt = performance.now();
   const fps = { now: 0 };
@@ -509,9 +531,12 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     if (document.hidden) return;
     const gap = options.minInterval?.() ?? 0;
     if (gap > 0 && now - last < gap - 2) return;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const real = Math.min(1.5, (now - last) / 1000);
     last = now;
-    const t = now / 1000;
+    pace = stepPace(pace, paceTarget, real);
+    const dt = Math.min(0.05, real) * pace;
+    clock += dt;
+    const t = clock;
     const k = Math.min(1, dt * 2.5);
     speed += (targetSpeed - speed) * k;
     // The nucleus follows the real audio level and falls back on its own.
@@ -655,6 +680,12 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
+    // A rest that has reached its standstill: this was its last frame.
+    if (paceTarget === 0 && pace === 0) {
+      running = false;
+      cancelAnimationFrame(rafId);
+      return;
+    }
     frames++;
     if (now - fpsAt >= 1000) {
       fps.now = Math.round((frames * 1000) / (now - fpsAt));
@@ -737,6 +768,18 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
         last = performance.now();
         rafId = requestAnimationFrame(frame);
       }
+    },
+    setRest(on) {
+      if (disposed) return;
+      paceTarget = on ? 0 : 1;
+      if (!on && !running) {
+        running = true;
+        last = performance.now();
+        rafId = requestAnimationFrame(frame);
+      }
+    },
+    asleep() {
+      return !running && paceTarget === 0;
     },
     draw() {
       if (disposed) return;

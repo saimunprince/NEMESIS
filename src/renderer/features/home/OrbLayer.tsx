@@ -57,18 +57,25 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
 
   // Rest: a calm orb nobody is looking at does not draw (see orbShouldRest). Asked again on every
   // change that could wake it: focus, the state, a page covering the home, and the end of the build grace.
+  const cssTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const applyRest = () => {
     const o = orb.current;
     if (!o) return;
-    const rest = orbShouldRest({
-      state: stateRef.current,
-      focused: document.hasFocus(),
-      covered: coveredRef.current,
-      sinceBuildMs: performance.now() - builtAt.current,
-    });
-    o.setRunning(!rest);
-    // The home's CSS loops (the HUD tick ring) pause with it: app.css, html[data-orb-rest].
-    document.documentElement.dataset.orbRest = rest ? 'true' : 'false';
+    const rest = orbShouldRest({ state: stateRef.current, covered: coveredRef.current, sinceBuildMs: performance.now() - builtAt.current });
+    // The orb eases to a standstill by itself (never a sudden freeze) and eases back in on a wake.
+    o.setRest(rest);
+    clearTimeout(cssTimer.current);
+    if (!rest) {
+      document.documentElement.dataset.orbRest = 'false';
+      return;
+    }
+    // The home's CSS loops (the HUD tick ring) pause only once the orb has come to its standstill.
+    const pauseWhenStill = () => {
+      if (orb.current !== o) return;
+      if (o.asleep()) document.documentElement.dataset.orbRest = 'true';
+      else cssTimer.current = setTimeout(pauseWhenStill, 500);
+    };
+    cssTimer.current = setTimeout(pauseWhenStill, 500);
   };
   const applyRestRef = useRef(applyRest);
   applyRestRef.current = applyRest;
@@ -129,15 +136,11 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     window.addEventListener(QUALITY_EVENT, rebuild);
     window.addEventListener(MOTION_EVENT, rebuild);
     window.addEventListener(THEME_EVENT, rebuild);
-    const wake = () => applyRestRef.current();
-    window.addEventListener('focus', wake);
-    window.addEventListener('blur', wake);
     return () => {
       gone = true;
       clearTimeout(restTimer);
+      clearTimeout(cssTimer.current);
       delete document.documentElement.dataset.orbRest;
-      window.removeEventListener('focus', wake);
-      window.removeEventListener('blur', wake);
       window.removeEventListener(QUALITY_EVENT, rebuild);
       window.removeEventListener(MOTION_EVENT, rebuild);
       window.removeEventListener(THEME_EVENT, rebuild);

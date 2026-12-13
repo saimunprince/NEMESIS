@@ -94,15 +94,21 @@ Quality level: cinematic (what "auto" picks on this PC: 16 threads, 8 GB or more
 
 What was found: each drawn orb frame costs about 1 to 1.5 % of a thread at the cinematic level, so no frame rate above about one a second meets the 2 % goal.
 
-What was changed:
+What was changed first (commit `afbb15b`), and then taken back in part:
 
-- The orb stops drawing when the state is calm (idle, offline, error, approval) and nobody can see it change: the window is not in front, or a page covers the home (`orbShouldRest` in `components/Core.tsx`, applied in `features/home/OrbLayer.tsx`). A state that is not calm, or the window coming to the front, starts it again at once. It never rests in the first 4 s after it is built.
-- While it rests the home's CSS loops pause (`html[data-orb-rest='true']` in `app.css`), and the HUD no longer re-renders five times a second when its place has not changed (`samePlace` in `features/home/Hud.tsx`).
+- `afbb15b` stopped the orb whenever the state was calm and the window was not in front. That met the CPU goal (the 0 % row above) but the orb froze the moment the pointer clicked another window. **The owner rejected this on 13 Dec 2026: the orb is always in motion while it can be seen.**
+- Now: the orb rests only when the state is calm (idle, offline, error, approval) **and a page covers the home**, so it cannot be seen at all (`orbShouldRest` in `components/Core.tsx`, applied in `features/home/OrbLayer.tsx`). Focus plays no part. It never rests in the first 4 s after it is built.
+- A rest is never sudden: the scene has its own clock that runs at a pace from 1 to 0; a rest eases the pace to a standstill over about 2.5 s and only then stops drawing; a wake eases it back in (`Orb.setRest`, `stepPace` in `features/home/orbScene.ts`).
+- Once the orb is at its standstill the home's CSS loops pause (`html[data-orb-rest='true']` in `app.css`). The HUD no longer re-renders five times a second when its place has not changed (`samePlace` in `features/home/Hud.tsx`); this part helps in every state.
 
-Verdict: **CPU at rest with the window not in front: met on Windows (0 % in two samples of one run).** Limits, stated plainly:
+Check after the change (one run): window in front and visible, idle: 18.3 % of a thread, rest flag off, frame callbacks arriving. The window was then minimised by hand and read 0 % (Chromium stops a hidden page by itself). The "not in front but visible" case was not measured again after the change; the rule has no focus input, which the unit tests cover.
 
+Verdict: **the 2 % CPU goal at rest is not met while the orb is on screen, by the owner's choice.** Where things stand:
+
+- Orb on screen, idle: about 20 % of a thread not in front (12 frames a second), about 18 to 32 % in front (30 frames a second), at the cinematic level. Lightweight: about 11 to 16 %.
+- Orb not on screen (window minimised or fully covered on Windows, or a page over the home): about 0 %.
+- Linux: Chromium does not detect a covered window on Wayland, so a covered window keeps drawing there. Not measured.
+- The only levers left that keep the orb moving are a cheaper frame (fewer points, no bloom: the lightweight level) or fewer frames while idle. Neither was changed.
+- Memory is not improved: about 530 to 590 MB against the 350 MB goal (two later runs read 720 to 800 MB working set with the same private bytes; shared pages, not looked into). The GPU process alone holds about 225 to 285 MB.
 - One run per row; no spread is known.
-- With the window in front and idle the orb still draws 30 frames a second: about 32 % of a thread. That is unchanged and is a design choice still open (a lower idle frame rate, or resting after a time with no input).
-- Memory is not improved: 534 to 591 MB against the 350 MB goal. The GPU process alone holds about 225 to 245 MB.
-- Not measured on Linux. The Ubuntu figure was taken by hand and it is not known whether that window was in front.
-- The flat (no WebGL) core in `Core.tsx` keeps its own loop at 12 frames a second when not in front; it was not changed.
+- The flat (no WebGL) core in `Core.tsx` keeps its own loop; it was not changed.

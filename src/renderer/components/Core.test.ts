@@ -26,31 +26,25 @@ describe('core frame rate', () => {
   });
 });
 
-describe('the orb rests when nothing happens and nobody looks', () => {
+describe('the orb rests only when it cannot be seen', () => {
   const calm: CoreState[] = ['idle', 'offline', 'error', 'approval'];
   const active = CORE_STATES.filter((s) => !calm.includes(s));
   const later = REST_AFTER_BUILD_MS + 1;
 
-  it('a calm orb rests when the window is not in front, or a page covers it', () => {
-    for (const state of calm) {
-      expect(orbShouldRest({ state, focused: false, covered: false, sinceBuildMs: later })).toBe(true);
-      expect(orbShouldRest({ state, focused: true, covered: true, sinceBuildMs: later })).toBe(true);
-    }
+  it('a calm orb rests under a page that covers the home', () => {
+    for (const state of calm) expect(orbShouldRest({ state, covered: true, sinceBuildMs: later })).toBe(true);
   });
 
-  it('it keeps drawing while the window is in front and uncovered', () => {
-    for (const state of calm) expect(orbShouldRest({ state, focused: true, covered: false, sinceBuildMs: later })).toBe(false);
+  it('it is always in motion while it can be seen: focus plays no part', () => {
+    for (const state of CORE_STATES) expect(orbShouldRest({ state, covered: false, sinceBuildMs: later * 1000 })).toBe(false);
   });
 
-  it('an active state never rests, seen or not', () => {
-    for (const state of active) {
-      expect(orbShouldRest({ state, focused: false, covered: false, sinceBuildMs: later })).toBe(false);
-      expect(orbShouldRest({ state, focused: false, covered: true, sinceBuildMs: later })).toBe(false);
-    }
+  it('an active state never rests, covered or not', () => {
+    for (const state of active) expect(orbShouldRest({ state, covered: true, sinceBuildMs: later })).toBe(false);
   });
 
   it('not while it is still being built', () => {
-    expect(orbShouldRest({ state: 'idle', focused: false, covered: true, sinceBuildMs: REST_AFTER_BUILD_MS - 1 })).toBe(false);
+    expect(orbShouldRest({ state: 'idle', covered: true, sinceBuildMs: REST_AFTER_BUILD_MS - 1 })).toBe(false);
   });
 });
 
