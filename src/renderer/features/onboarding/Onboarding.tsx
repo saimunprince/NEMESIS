@@ -139,6 +139,18 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   return (
     <div className="nx-onb" hidden={hidden} role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`}>
       <div className="nx-backdrop" aria-hidden="true" />
+      {/* The same signs as the home screen: the ring of the orb and the state word under it. */}
+      <div className="nx-onb-brand" aria-hidden="true">
+        <span className="nx-onb-orb">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="nx-onb-word">Jarvis</span>
+        <span className="nx-micro nx-onb-count">
+          {String(index + 1).padStart(2, '0')} / {String(STEPS.length).padStart(2, '0')}
+        </span>
+      </div>
       <div className="nx-onb-card">
         <header className="nx-onb-head">
           <span className="nx-micro nx-onb-kicker">{rerun ? t('onb.rerunKicker') : t('onb.kicker')}</span>
