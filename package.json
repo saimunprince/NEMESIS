@@ -42,7 +42,7 @@
       "protobufjs"
     ],
     "overrides": {
-      "exceljs>unzipper": "0.12.4"
+      "exceljs>unzipper": "0.12.5"
     }
   },
   "dependencies": {

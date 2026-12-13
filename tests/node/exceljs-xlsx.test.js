@@ -136,10 +136,10 @@ test('exceljs streaming reader (the code that loads unzipper) reads the same wor
   assert.ok(Object.values(seen).some((s) => s.rows === 450), 'the 450-row sheet is read');
 });
 
-test('exceljs resolves the fixed unzipper (>= 0.12.4, GHSA-2756-j7rr-9464)', () => {
+test('exceljs resolves the fixed unzipper (>= 0.12.5: GHSA-2756-j7rr-9464 and the later Zip Slip advisory)', () => {
   const exceljsDir = path.dirname(require.resolve('exceljs/package.json'));
   const unzipperPkg = require.resolve('unzipper/package.json', { paths: [exceljsDir] });
   const { version } = JSON.parse(fs.readFileSync(unzipperPkg, 'utf8'));
   const [major, minor, patch] = version.split('.').map(Number);
-  assert.ok(major > 0 || minor > 12 || (minor === 12 && patch >= 4), `unzipper ${version} is still vulnerable`);
+  assert.ok(major > 0 || minor > 12 || (minor === 12 && patch >= 5), `unzipper ${version} is still vulnerable`);
 });
