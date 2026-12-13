@@ -107,6 +107,15 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
   return (
     <div className="nx-onb nx-signin" role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`} data-view={mode}>
       <div className="nx-backdrop" aria-hidden="true" />
+      {/* The same signs as the first-run setup and the home screen (polish-design-home.css). */}
+      <div className="nx-onb-brand" aria-hidden="true">
+        <span className="nx-onb-orb">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="nx-onb-word">Jarvis</span>
+      </div>
       <div className="nx-onb-card nx-signin-card">
         <header className="nx-onb-head nx-signin-head">
           <span className="nx-micro nx-onb-kicker">{sx('signin.kicker')}</span>

@@ -449,3 +449,42 @@ html:lang(bn) .nx-onb .nx-onb-title {
     animation: none;
   }
 }
+
+/* The sign-in screen carries the same signs, side by side and smaller: its card is taller than
+   the setup's, so the signs take one line and the card gives up that much height. */
+.nx-signin .nx-onb-brand {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.nx-signin .nx-onb-orb {
+  width: 48px;
+  height: 48px;
+}
+
+.nx-signin .nx-onb-orb i:nth-child(1) {
+  inset: 4px 15px;
+}
+
+.nx-signin .nx-onb-orb i:nth-child(2) {
+  inset: 19px 3px;
+}
+
+.nx-signin .nx-onb-orb i:nth-child(3) {
+  inset: -5px;
+}
+
+.nx-signin .nx-onb-card {
+  max-height: calc(100vh - 48px - 84px);
+}
+
+@media (max-height: 640px) {
+  .nx-signin .nx-onb-brand {
+    display: none;
+  }
+
+  .nx-signin .nx-onb-card {
+    max-height: calc(100vh - 48px);
+  }
+}
