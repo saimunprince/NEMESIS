@@ -45,6 +45,9 @@ function make(over = {}) {
     recordRisk: () => {},
     setIntervalImpl: (fn) => { timers.push(fn); return { unref() {} }; },
     clearIntervalImpl: () => {},
+    // The Windows capture path unless a test asks for Linux; never a real pw-loopback.
+    platform: 'win32',
+    systemSound: { start: () => false, stop() {} },
     ...over.opts,
   });
   return { notes, sent, voiceBeta, setLock: (v) => { lock = v; }, tick: () => timers.forEach((fn) => fn()) };
@@ -202,4 +205,36 @@ test('speech languages: the app list (B8)', () => {
   assert.equal(validSpeechLanguages(['hi-IN', 'ur-PK', 'ar-EG', 'ta-IN']), false);
   assert.equal(validSpeechLanguages(['xx-XX']), false);
   for (const l of SPEECH_LANGUAGES) assert.ok(['ga', 'preview'].includes(l.speak), l.code);
+});
+
+test('Linux: the PC sound source runs for the length of the recording, and no screen picker is opened', async () => {
+  const sound = { on: 0, start() { this.on += 1; return true; }, stop() { this.on = 0; } };
+  const { notes } = make({ opts: { platform: 'linux', systemSound: sound } });
+  let asked = 0;
+  const capturer = { getSources: async () => { asked += 1; return [{ id: 'screen:0' }]; } };
+  const id = notes.start({}).session.id;
+  assert.equal(sound.on, 1);
+  const answer = await new Promise((resolve) => notes.displayMedia({ frame: { url: 'app://jarvis/index.html' } }, resolve, { isOwnUrl: () => true, desktopCapturer: capturer }));
+  assert.deepEqual(answer, {});
+  assert.equal(asked, 0);
+  await notes.stop({ id });
+  assert.equal(sound.on, 0);
+});
+
+test('Linux system sound: one pw-loopback child, named for the page, killed on stop; nothing off Linux', () => {
+  const { createSystemSound, SOURCE_LABEL } = require('../../electron/services/linux-system-sound');
+  const made = [];
+  const start = (cmd, args) => { const c = { cmd, args, killed: false, on() {}, kill() { this.killed = true; } }; made.push(c); return c; };
+  const sound = createSystemSound({ platform: 'linux', start });
+  assert.equal(sound.start(), true);
+  assert.equal(sound.start(), true);
+  assert.equal(made.length, 1);
+  assert.equal(made[0].cmd, 'pw-loopback');
+  assert.ok(made[0].args.some((a) => a.includes('stream.capture.sink=true')));
+  assert.ok(made[0].args.some((a) => a.includes(`node.description="${SOURCE_LABEL}"`) && a.includes('media.class=Audio/Source')));
+  sound.stop();
+  assert.equal(made[0].killed, true);
+  assert.equal(sound.running, false);
+  assert.equal(createSystemSound({ platform: 'win32', start }).start(), false);
+  assert.equal(createSystemSound({ platform: 'linux', start: () => { throw new Error('ENOENT'); }, log: { warn() {} } }).start(), false);
 });

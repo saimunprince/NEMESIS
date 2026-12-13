@@ -77,6 +77,8 @@ export function pcm16Base64(samples: Float32Array): string {
 export interface CaptureMedia {
   getUserMedia(c: MediaStreamConstraints): Promise<MediaStream>;
   getDisplayMedia(c: DisplayMediaStreamOptions): Promise<MediaStream>;
+  /** Optional: lets the PC's sound be found as a named input (Linux). */
+  enumerateDevices?(): Promise<MediaDeviceInfo[]>;
   AudioContext: typeof AudioContext;
 }
 
@@ -92,6 +94,8 @@ function browserMedia(): CaptureMedia | null {
   return {
     getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
     getDisplayMedia: (c) => navigator.mediaDevices.getDisplayMedia(c),
+    // Only Linux has the named source; elsewhere a failed capture should not wait for one.
+    ...(/linux/i.test(navigator.userAgent) ? { enumerateDevices: () => navigator.mediaDevices.enumerateDevices() } : {}),
     AudioContext,
   };
 }
@@ -101,6 +105,30 @@ const WORKLET = `class MeetingTap extends AudioWorkletProcessor {
   process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch && ch.length) this.port.postMessage(ch.slice(0)); return true; }
 }
 registerProcessor('meeting-tap', MeetingTap);`;
+
+/** The input that carries the PC's sound on Linux (electron/services/linux-system-sound.js SOURCE_LABEL). */
+export const SYSTEM_SOURCE_LABEL = 'Jarvis system sound';
+
+/**
+ * Linux: the main process publishes the PC's sound as an input with a fixed name while a meeting
+ * is recorded. It can take a moment to appear, so the list is read a few times. null = not there.
+ */
+async function openSystemSource(media: CaptureMedia, tries = 6, waitMs = 250): Promise<MediaStream | null> {
+  if (!media.enumerateDevices) return null;
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      const found = (await media.enumerateDevices()).find((d) => d.kind === 'audioinput' && d.label.includes(SYSTEM_SOURCE_LABEL));
+      if (found) {
+        // The sound as it is: the microphone's clean-up filters would thin out music and far voices.
+        return await media.getUserMedia({ audio: { deviceId: { exact: found.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+      }
+    } catch {
+      return null;
+    }
+    if (i + 1 < tries) await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return null;
+}
 
 /**
  * Open the microphone (required) and the PC's sound (best effort), mixed, cut into pieces.
@@ -131,6 +159,7 @@ export async function openMeetingCapture({
   } catch {
     screen = null;
   }
+  if (!screen) screen = await openSystemSource(media);
 
   const context = new media.AudioContext({ sampleRate: RATE });
   const cutter = new PieceCutter(onPiece);

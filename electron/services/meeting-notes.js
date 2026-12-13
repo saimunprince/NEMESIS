@@ -96,6 +96,8 @@ function createMeetingNotes({
   fsImpl = fs,
   setIntervalImpl = setInterval,
   clearIntervalImpl = clearInterval,
+  platform = process.platform,
+  systemSound = require('./linux-system-sound').createSystemSound(),
 } = {}) {
   const settingsPath = path.join(userDataDir || '.', 'meeting-notes.json');
   const audioDir = path.join(userDataDir || '.', 'meetings');
@@ -166,6 +168,7 @@ function createMeetingNotes({
     session.endedAt = now();
     stopLockWatch();
     closeAudio();
+    systemSound.stop();
     risk({ what: 'stop', by, pieces: session.pieces });
     emit('stopped', { by });
     return true;
@@ -236,6 +239,8 @@ function createMeetingNotes({
     stopLockWatch();
     lockTimer = setIntervalImpl(() => { if (locked()) stopRecording('locked'); }, LOCK_POLL_MS);
     if (lockTimer && typeof lockTimer.unref === 'function') lockTimer.unref();
+    // Linux: the PC's sound becomes a named source for the length of the recording (linux-system-sound.js).
+    systemSound.start();
     risk({ what: 'start', route: r.route, keepAudio: Boolean(audio) });
     emit('started');
     return { ok: true, session: publicSession() };
@@ -358,6 +363,9 @@ function createMeetingNotes({
     const url = request?.frame?.url || request?.securityOrigin || '';
     const ok = session && session.state === 'recording' && session.armedUntil > now() && !locked() && isOwnUrl(url);
     if (!ok || !desktopCapturer) { callback({}); return; }
+    // Linux has no loopback capture, and asking for sources on Wayland opens the screen picker: the page
+    // takes the PC's sound from the named source instead.
+    if (platform === 'linux') { session.armedUntil = 0; callback({}); return; }
     session.armedUntil = 0; // one capture per click
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
       .then((sources) => {
