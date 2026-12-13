@@ -744,6 +744,11 @@ class ComputerAgent:
         self._gui: Any = pyautogui
         if sys.platform.startswith("linux"):
             self._grab = _linux_grab
+            if os.environ.get("WAYLAND_DISPLAY"):
+                # pyautogui's XTEST input reaches XWayland windows only; the portal reaches every window.
+                import wayland_input
+
+                self._gui = wayland_input.PortalGui(pyautogui)
         elif sys.platform == "win32":
             self._grab = self._grab_desktop
             self._sync_desktop = self._sync_layout
@@ -854,6 +859,11 @@ class ComputerAgent:
                     overlay = AgentOverlay().start()
                 except Exception as err:  # noqa: BLE001
                     log.warning("Overlay nahi chala: %s", err)
+            # Wayland: open the input session first, so the desktop's question (first time only)
+            # comes before any step, and a refusal ends the task with its reason.
+            ready = getattr(self._gui, "ensure_ready", None)
+            if ready is not None:
+                ready()
             status = self._loop(t)
         except TaskStopped:
             status = "stopped"
