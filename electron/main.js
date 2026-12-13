@@ -1374,6 +1374,9 @@ function buildServices() {
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
+  // Linux: Electron sends no lock events there; the desktop's screen saver is watched and re-sent on powerMonitor.
+  const stopLockWatch = require('./services/linux-session-lock').watchSessionLock((name) => { console.log(`[SessionLock] ${name}`); powerMonitor.emit(name); });
+  app.once('will-quit', stopLockWatch);
 
   buildNotifyServices(userDataDir);
   // What Jarvis does on its own: timed quiet, silenced suggestion kinds, automatic follow-ups.

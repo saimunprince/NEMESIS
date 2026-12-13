@@ -1017,6 +1017,8 @@ class ComputerManager {
         console.log('[Computer] Emergency stop (shortcut).');
         this.stop();
       });
+      // A refused bind returns false without an error (Wayland with no shortcut portal, or the keys already taken).
+      if (!this._shortcutOn) console.warn(`[Computer] ${EMERGENCY_SHORTCUT} could not be registered: the emergency stop shortcut is not active; the Stop button still works.`);
     } catch (err) {
       console.warn('[Computer] Shortcut register nahi hua:', err.message);
     }
