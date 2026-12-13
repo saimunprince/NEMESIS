@@ -9,6 +9,8 @@ const path = require('path');
 const { fakeScreen, stubElectron } = require('./_monitors-fixtures');
 
 const servicesDir = path.join(__dirname, '..', '..', 'electron', 'services');
+// This file tests the robotjs path with a stub; on a Wayland session the app would take the portal robot instead.
+delete process.env.WAYLAND_DISPLAY;
 const screen = fakeScreen('ownerPc');
 let cursor = { x: 500, y: 500 };
 screen.getCursorScreenPoint = () => cursor;

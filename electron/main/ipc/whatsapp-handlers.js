@@ -6,7 +6,7 @@ const { objectArg, stringArg, boolArg, guard } = require('./validate');
 // bhejta hai (Claude Agent SDK, screen dekh kar). Yahan sirf do keyboard handler.
 
 function loadRobotModule() {
-  return require('@jitsi/robotjs');
+  return require('../../services/wayland-robot').loadRobot();
 }
 
 // ── Input rules (B2) ─────────────────────────────────────────────────────────
@@ -137,6 +137,7 @@ function registerWhatsAppHandlers({ loadRobot = loadRobotModule, enterDelayMs = 
       } catch (_error) {
         return moduleMissingReply('keyboard_press', startTime);
       }
+      await robot.whenReady?.(); // Wayland: the portal session (asks once); a refusal is caught below
 
       if (combo.chord) {
         robot.keyTap(combo.mainKey, combo.modifiers);
@@ -178,6 +179,7 @@ function registerWhatsAppHandlers({ loadRobot = loadRobotModule, enterDelayMs = 
       } catch (_error) {
         return moduleMissingReply('simulate_keyboard_press', startTime);
       }
+      await robot.whenReady?.(); // Wayland: the portal session (asks once); a refusal is caught below
 
       if (text && text.length > 0) {
         robot.typeString(text);

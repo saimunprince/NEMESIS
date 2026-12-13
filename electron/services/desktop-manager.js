@@ -29,7 +29,7 @@ let robot = null;
 function getRobot() {
     if (!robot) {
         try {
-            robot = require('@jitsi/robotjs');
+            robot = require('./wayland-robot').loadRobot();
         } catch (err) {
             console.error('[DesktopManager] Failed to load @jitsi/robotjs:', err.message);
             throw new Error('RobotJS module not available. Mouse/keyboard control requires @jitsi/robotjs.');
@@ -420,6 +420,7 @@ function registerDesktopHandlers() {
         try {
             const { x, y, smooth } = checkDesktop.move(payload);
             const r = getRobot();
+            await r.whenReady?.(); // Wayland: the portal session (asks once); a refusal is the error below
             const targetX = Math.round(x);
             const targetY = Math.round(y);
 
@@ -449,6 +450,7 @@ function registerDesktopHandlers() {
         try {
             const { x, y, button, doubleClick } = checkDesktop.click(payload);
             const r = getRobot();
+            await r.whenReady?.(); // Wayland: the portal session (asks once); a refusal is the error below
 
             // Move to coordinates if provided
             if (x !== undefined && y !== undefined && x !== null && y !== null) {
@@ -484,6 +486,7 @@ function registerDesktopHandlers() {
         try {
             const { startX, startY, endX, endY, button } = checkDesktop.drag(payload);
             const r = getRobot();
+            await r.whenReady?.(); // Wayland: the portal session (asks once); a refusal is the error below
             const mouseButton = button || 'left';
 
             // Move to start position
@@ -518,6 +521,7 @@ function registerDesktopHandlers() {
         try {
             const { down, button } = checkDesktop.toggle(payload);
             const r = getRobot();
+            await r.whenReady?.(); // Wayland: the portal session (asks once); a refusal is the error below
             const mouseButton = button || 'left';
             r.mouseToggle(down ? 'down' : 'up', mouseButton);
             return { success: true, result: `Mouse ${down ? 'down' : 'up'} (${mouseButton})` };
@@ -534,6 +538,7 @@ function registerDesktopHandlers() {
         try {
             const { direction, amount, x, y } = checkDesktop.scroll(payload);
             const r = getRobot();
+            await r.whenReady?.(); // Wayland: the portal session (asks once); a refusal is the error below
             const scrollAmount = amount || 5;
 
             // Move to position if coordinates provided

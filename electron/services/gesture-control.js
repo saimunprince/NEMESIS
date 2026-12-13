@@ -33,7 +33,7 @@ const DEFAULT_PREFS = { reach: 'medium', naturalScroll: true };
 
 let robot = null;
 function getRobot() {
-  if (!robot) robot = require('@jitsi/robotjs');
+  if (!robot) robot = require('./wayland-robot').loadRobot();
   return robot;
 }
 
