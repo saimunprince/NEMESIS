@@ -41,6 +41,14 @@ export const NR_EN = {
     'Windows keeps its notification centre in a file in your user folder. Jarvis opens that file read-only for a moment, reads what is still there (a notification you dismissed is already gone) and closes it. Jarvis never stores the text.',
   'nr.how2':
     'Windows also has an official “notification listener” for apps. It only works for apps installed as a signed Windows package, which this version of Jarvis is not, so it is not used.',
+  'nr.avail.no_tool': 'This needs busctl (part of systemd), which was not found on this computer.',
+  'nr.live.title': 'Notifications from other apps',
+  'nr.live.toggle': 'Let Jarvis see my notifications',
+  'nr.live.toggleHint':
+    'When on, Jarvis notes the notifications other apps show while it is running (messages, mail, reminders) and tells you about them when you ask “what did I miss?” or press the button below. They are kept in memory only, stay on this computer, and go to the AI brain only when you ask the brain about them.',
+  'nr.live.how1':
+    'Linux keeps no list of past notifications, so Jarvis watches them as apps send them to the desktop (with busctl, on your own session only). It sees only what arrives while it is running with this switch on. Nothing is written to disk; switching this off or closing Jarvis forgets them.',
+  'nr.live.how2': 'Notifications an app marks as passing (such as “now playing”) are left out.',
 } as const;
 
 export type NrKey = keyof typeof NR_EN;
@@ -81,6 +89,14 @@ export const NR_BN: Record<NrKey, string> = {
     'উইন্ডোজ তার নোটিফিকেশন সেন্টার আপনার ইউজার ফোল্ডারের একটি ফাইলে রাখে। Jarvis সেই ফাইলটি অল্প সময়ের জন্য শুধু-পড়ার মোডে খোলে, যা এখনো আছে তা পড়ে (যে নোটিফিকেশন আপনি সরিয়ে দিয়েছেন তা আগেই নেই) এবং বন্ধ করে দেয়। Jarvis লেখাগুলো কখনো জমা রাখে না।',
   'nr.how2':
     'অ্যাপগুলোর জন্য উইন্ডোজের একটি অফিসিয়াল “নোটিফিকেশন লিসেনার”-ও আছে। সেটি শুধু সাইন করা উইন্ডোজ প্যাকেজ হিসেবে ইনস্টল করা অ্যাপে কাজ করে, Jarvis-এর এই সংস্করণ তা নয়, তাই সেটি ব্যবহার হয় না।',
+  'nr.avail.no_tool': 'এর জন্য busctl (systemd-এর অংশ) দরকার, যা এই কম্পিউটারে পাওয়া যায়নি।',
+  'nr.live.title': 'অন্য অ্যাপের নোটিফিকেশন',
+  'nr.live.toggle': 'Jarvis-কে আমার নোটিফিকেশন দেখতে দিন',
+  'nr.live.toggleHint':
+    'চালু থাকলে, Jarvis চলার সময় অন্য অ্যাপ যে নোটিফিকেশন দেখায় (মেসেজ, মেইল, রিমাইন্ডার) তা মনে রাখে, আর আপনি “আমি কী মিস করেছি?” জিজ্ঞেস করলে বা নিচের বোতাম চাপলে জানায়। এগুলো শুধু মেমোরিতে থাকে, এই কম্পিউটারেই থাকে, আর আপনি AI-কে জিজ্ঞেস করলেই কেবল তার কাছে যায়।',
+  'nr.live.how1':
+    'লিনাক্স পুরনো নোটিফিকেশনের কোনো তালিকা রাখে না, তাই অ্যাপগুলো ডেস্কটপে পাঠানোর সময় Jarvis সেগুলো দেখে (busctl দিয়ে, শুধু আপনার নিজের সেশনে)। এই সুইচ চালু রেখে Jarvis চলার সময় যা আসে শুধু তা-ই দেখে। ডিস্কে কিছু লেখা হয় না; এটি বন্ধ করলে বা Jarvis বন্ধ করলে সব ভুলে যায়।',
+  'nr.live.how2': 'যে নোটিফিকেশনকে অ্যাপ ক্ষণস্থায়ী বলে চিহ্নিত করে (যেমন “এখন বাজছে”) সেগুলো বাদ থাকে।',
 };
 
 export function nrText(key: NrKey, vars?: Record<string, string | number>): string {

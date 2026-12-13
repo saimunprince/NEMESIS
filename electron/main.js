@@ -1436,8 +1436,11 @@ function buildServices() {
       userDataDir,
       isLocked: heldOrLocked,
       getWindow: () => mainWindow,
+      // Linux has no notification file to read: a watch on the session bus stands in for it.
+      watch: require('./platform').current().os === 'linux' ? require('./services/linux-notification-watch').createNotificationWatch() : null,
       log: console,
     });
+    app.on('will-quit', () => services.notifReader?.stop?.());
   } catch (err) { console.warn('[Notifications] could not start:', err?.message || err); }
   // Smart home (B4): the user's own Home Assistant on their network, off until they connect.
   try {

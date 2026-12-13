@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import type { IpcClient } from './ipc';
 
 export type NotifMode = 'all' | 'only' | 'except';
-export type NotifAvailability = 'ok' | 'not_windows' | 'no_database';
+export type NotifAvailability = 'ok' | 'not_windows' | 'no_database' | 'no_tool';
 
 export interface NotifStatus {
   ok: true;
@@ -22,7 +22,8 @@ export interface NotifStatus {
   apps: string[];
   lastSummaryAt: number;
   reading: boolean;
-  method: 'database';
+  /** 'database': the Windows notification centre file. 'live': watched as they arrive (Linux). */
+  method: 'database' | 'live';
 }
 
 export interface NotifApp {

@@ -64,14 +64,16 @@ export function NotifReaderGroup({ ipc }: { ipc: IpcClient }) {
 
   if (!st) return error ? <p className="nx-set-hint nx-nr-error">{error}</p> : null;
   const unavailable = st.available !== 'ok';
+  // Linux: main watches notifications as they arrive instead of reading a list, so the words differ.
+  const word = (key: 'title' | 'toggle' | 'toggleHint' | 'how1' | 'how2') => nrText((st.method === 'live' ? `nr.live.${key}` : `nr.${key}`) as NrKey);
   const flip = (id: string) => void change({ apps: st.apps.includes(id) ? st.apps.filter((a) => a !== id) : [...st.apps, id] });
   const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="nx-set-group nx-nr-group">
-      <h4 className="nx-micro nx-set-group-title">{nrText('nr.title')}</h4>
+      <h4 className="nx-micro nx-set-group-title">{word('title')}</h4>
       {st.locked && <p className="nx-set-empty">{nrText('nr.locked')}</p>}
-      <Toggle label={nrText('nr.toggle')} checked={st.enabled} disabled={st.locked || act.busy || (unavailable && !st.enabled)} onChange={(on) => void change({ enabled: on })} hint={nrText('nr.toggleHint')} />
+      <Toggle label={word('toggle')} checked={st.enabled} disabled={st.locked || act.busy || (unavailable && !st.enabled)} onChange={(on) => void change({ enabled: on })} hint={word('toggleHint')} />
       {unavailable && (
         <p className="nx-set-hint nx-nr-warn" role="note">
           {nrError({ code: st.available })}
@@ -151,8 +153,8 @@ export function NotifReaderGroup({ ipc }: { ipc: IpcClient }) {
       )}
       <details className="nx-nr-how">
         <summary>{nrText('nr.how')}</summary>
-        <p className="nx-set-hint">{nrText('nr.how1')}</p>
-        <p className="nx-set-hint">{nrText('nr.how2')}</p>
+        <p className="nx-set-hint">{word('how1')}</p>
+        <p className="nx-set-hint">{word('how2')}</p>
       </details>
     </div>
   );

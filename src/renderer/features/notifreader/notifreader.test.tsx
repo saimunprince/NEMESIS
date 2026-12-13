@@ -59,6 +59,16 @@ describe('Settings → Notifications → Windows notifications', () => {
     expect(await screen.findByRole('button', { name: 'Show what I missed' })).toBeTruthy();
   });
 
+  it('on Linux (notifications watched as they arrive) the words say so, and a missing tool is named', async () => {
+    const fake = fakeBridge({ 'notif-reader:status': () => status({ method: 'live', available: 'no_tool' }) });
+    render(<NotifReaderGroup ipc={createIpcClient(fake.bridge)} />);
+    expect(await screen.findByRole('checkbox', { name: 'Let Jarvis see my notifications' })).toBeTruthy();
+    expect(screen.getByText('Notifications from other apps')).toBeTruthy();
+    expect(screen.getByText(/kept in memory only/)).toBeTruthy();
+    expect(screen.getByText(/needs busctl/)).toBeTruthy();
+    expect(screen.queryByText(/Windows/)).toBeNull();
+  });
+
   it('shows the local summary (grouped, with the filtered-out count) and says nothing was sent', async () => {
     const user = userEvent.setup();
     const fake = fakeBridge({ 'notif-reader:status': status({ enabled: true }), 'notif-reader:summary': summary });

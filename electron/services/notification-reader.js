@@ -25,6 +25,8 @@
  *   - The summary stays on this PC. It reaches the AI brain only when the user asks it ("what did
  *     I miss?" → the what_did_i_miss tool), and then as other people's (untrusted) words.
  *   - Notification text is someone else's text: cut, stripped of control characters, made plain.
+ *   - Linux has no such file. There a watch on the session bus (linux-notification-watch.js) runs
+ *     while the reader is on, and the summary is what it saw (kept in memory only): `watch`.
  *   - Settings (on/off, filter, the last "what did I miss" time) are kept in the profile folder;
  *     no notification text is ever stored by Jarvis.
  */
@@ -50,7 +52,8 @@ const REQUIRED = {
 
 const MESSAGES = {
   locked: 'Jarvis is locked. Unlock it first.',
-  off: 'Reading Windows notifications is switched off. The user can switch it on in Settings → Notifications.',
+  off: 'Reading notifications is switched off. The user can switch it on in Settings → Notifications.',
+  no_tool: 'Reading notifications on Linux needs busctl (part of systemd), which was not found.',
   not_windows: 'Reading notifications works on Windows only.',
   no_database: 'Windows has no notification list for this user yet (no notifications were ever shown).',
   unreadable: 'Windows’ notification list could not be opened.',
@@ -149,6 +152,7 @@ function toastText(xml) {
  * @param {(event:object) => any} [o.emit]   → the window ('notif-reader:event')
  * @param {string} [o.dbPath]                tests: a stand-in file
  * @param {(file:string) => any} [o.openDb]  tests: a stand-in database
+ * @param {object} [o.watch]                 Linux: createNotificationWatch() (main.js passes it there only)
  */
 function createNotificationReader({
   userDataDir,
@@ -157,6 +161,7 @@ function createNotificationReader({
   dbPath = defaultDbPath(),
   openDb = defaultOpenDb,
   platform,
+  watch = null,
   now = () => Date.now(),
   fsImpl = fs,
   log = console,
@@ -185,8 +190,23 @@ function createNotificationReader({
     fsImpl.renameSync(tmp, file);
   }
 
+  /** Linux: the watch runs exactly while the reader is on; off forgets what it saw. */
+  function syncWatch(s) {
+    if (!watch) return;
+    try { if (s.enabled && watch.available()) watch.start(); else watch.stop(); } catch { /* no watch */ }
+  }
+
+  /** Linux: what the watch saw, in the shape of the rows read from the Windows file. */
+  function watched(since) {
+    const avail = availability();
+    if (avail !== 'ok') return { error: avail };
+    safeEmit({ type: 'busy', reading: true });
+    try { return { value: watch.items(since).map((k) => ({ app: k.appId, at: k.at, dn: k.appName, title: k.title, text: k.body })) }; } finally { safeEmit({ type: 'busy', reading: false }); }
+  }
+
   /** Can it read at all on this PC? Looks at the file only (opens nothing) unless `deep`. */
   function availability() {
+    if (watch) return watch.available() ? 'ok' : 'no_tool';
     if (!supports('notifications.readMissed', { platform })) return 'not_windows';
     if (!dbPath) return 'no_database';
     try { if (!fsImpl.statSync(dbPath).isFile()) return 'no_database'; } catch { return 'no_database'; }
@@ -237,7 +257,7 @@ function createNotificationReader({
       apps: s.apps,
       lastSummaryAt: s.lastSummaryAt,
       reading: reading > 0,
-      method: 'database',
+      method: watch ? 'live' : 'database',
     };
   }
 
@@ -253,6 +273,7 @@ function createNotificationReader({
     // Switched off: forget when the last summary was, and say nothing more.
     if (!s.enabled) s.lastSummaryAt = 0;
     try { save(s); } catch { return fail('failed'); }
+    syncWatch(s);
     safeEmit({ type: 'changed' });
     return status();
   }
@@ -264,7 +285,13 @@ function createNotificationReader({
     if (locked()) return fail('locked');
     const s = load();
     if (!s.enabled) return fail('off');
-    const r = withDb((db) => db.prepare(
+    const r = watch ? (() => {
+      const live = watched(0);
+      if (live.error) return live;
+      const counts = new Map();
+      for (const row of live.value) counts.set(row.app, { id: row.app, c: (counts.get(row.app)?.c || 0) + 1, dn: counts.get(row.app)?.dn || row.dn });
+      return { value: [...counts.values()] };
+    })() : withDb((db) => db.prepare(
       `SELECT h.PrimaryId AS id, COUNT(n.Id) AS c,
               (SELECT a.AssetValue FROM HandlerAssets a WHERE a.HandlerId = h.RecordId AND a.AssetKey = 'DisplayName') AS dn
          FROM NotificationHandler h JOIN Notification n ON n.HandlerId = h.RecordId
@@ -298,7 +325,7 @@ function createNotificationReader({
       ? t - Math.min(h, 72) * 3600 * 1000
       : (s.lastSummaryAt && t - s.lastSummaryAt < DAY_MS ? s.lastSummaryAt : t - DAY_MS);
     const limit = Math.min(Math.max(Math.floor(Number(max) || 30), 1), MAX_ITEMS);
-    const r = withDb((db) => db.prepare(
+    const r = watch ? watched(since) : withDb((db) => db.prepare(
       `SELECT n.Id AS id, h.PrimaryId AS app, ${ft('n.ArrivalTime')} AS at, ${ft('n.ExpiryTime')} AS ex, n.Payload AS payload,
               (SELECT a.AssetValue FROM HandlerAssets a WHERE a.HandlerId = h.RecordId AND a.AssetKey = 'DisplayName') AS dn
          FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId
@@ -313,7 +340,7 @@ function createNotificationReader({
       const appId = String(row.app || '');
       if (!passes(s, appId)) { hidden += 1; continue; }
       const xml = row.payload instanceof Uint8Array ? Buffer.from(row.payload).toString('utf8') : String(row.payload || '');
-      const [title = '', ...rest] = toastText(xml);
+      const [title = '', ...rest] = watch ? [row.title, row.text].filter(Boolean) : toastText(xml);
       if (!title && !rest.length) continue;
       items.push({ app: appName(appId, row.dn ? String(row.dn) : ''), appId, at: Number(row.at) || 0, title: line(title, TITLE_CHARS), text: line(rest.join(' — '), BODY_CHARS) });
     }
@@ -328,7 +355,8 @@ function createNotificationReader({
     return { ok: true, since, until: t, total: items.length, hidden, byApp, items: items.slice(0, limit) };
   }
 
-  return { status, setSettings, apps, summary, availability, MESSAGES };
+  syncWatch(load());
+  return { status, setSettings, apps, summary, availability, MESSAGES, stop: () => { try { watch?.stop(); } catch { /* no watch */ } } };
 }
 
 module.exports = { createNotificationReader, toastText, appName, defaultDbPath, MESSAGES };

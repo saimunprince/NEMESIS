@@ -93,10 +93,15 @@ const RULES = {
     return entry(PENDING, 'The on-screen HUD for computer use is Windows only; tasks run without it and are stopped from the Jarvis window or the stop shortcut.');
   },
 
-  // notification-reader.js: reads the Windows notification database.
-  'notifications.readMissed'({ desc }) {
+  // notification-reader.js: reads the Windows notification database; on Linux a watch on the
+  // session bus stands in for it (linux-notification-watch.js).
+  'notifications.readMissed'({ desc, which = () => '' }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'The Windows notification database, read-only (notification-reader.js).');
     if (desc.os === 'macos') return entry(UNSUPPORTED, 'macOS has no public way to read other apps\' notifications.');
+    if (desc.os === 'linux') {
+      if (!which('busctl')) return entry(DEPENDENCY, 'Notifications are watched with busctl, which is not on PATH.', 'Install systemd (busctl is part of it).');
+      return entry(PARTIAL, 'A watch on the session bus (linux-notification-watch.js): only notifications that arrive while Jarvis runs with the reader switched on, not ones from before.');
+    }
     return entry(PENDING, 'Reading missed notifications has no code for this system.');
   },
 };
