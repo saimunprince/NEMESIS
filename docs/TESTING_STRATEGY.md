@@ -132,3 +132,23 @@ Approved by the owner on 9 Dec 2026 (BL-05, BL-06 in `docs/PRODUCTION_READINESS.
 The 9 Dec numbers for Python (~71.8% and ~57.4%) came from the stdlib `trace` module, which counts differently (no branches, executable lines by its own rules, only files the tests loaded), so they are not directly comparable. This run counts every file under the folder (minus tests and bench), including ones no test imports.
 
 Largest UI files with the lowest line coverage (of the 40 largest): `features/home/orbScene.ts` 0% (479 lines), `components/Core.tsx` 31.7%, `services/face/engine.ts` 55.7%, `app/App.tsx` 57.9%, `features/memory/logic.ts` 62.4%, `features/stage/Stage.tsx` 74.0%, `features/memory/MemoryPage.tsx` 77.2%. Raising coverage is a separate task; no tests were written for that here.
+
+### Numbers after the behavioural tests (13 Dec 2026, commit 8839ef3)
+
+Both measured with `node tools/dev-tools.js py-coverage` on Windows. Combined line and branch figure, as coverage.py prints it.
+
+| Area | Before | 13 Dec | Run |
+|---|---|---|---|
+| Engine (`jarvis-voice`), whole | 69% | 70% (20,606 statements, 5,787 missed) | 1602 tests OK, 18 skipped |
+| `safety.py` | 93% | 98% | |
+| `taint.py` | 96% | 99% | |
+| `tasks/guard.py` | 85% | 95% | |
+| `undo.py` | 91% | 98% | |
+| `hostos.py` | 75% | 100% | |
+| `agent.py` | 71% | 72% | |
+| jarvis-computer, whole | 48% | 92% (4,201 statements, 289 missed) | 604 tests OK, 1 skipped (measured at 6b3047f) |
+| `action_guard.py`, `action_safety.py` | | 99% each | |
+| `desktop_layout.py` | | 97% | |
+| `runner.py` / `wayland_input.py` | | 87% / 84% | |
+
+The per-file "Before" figures are the ones the test-writing run read before it started; the 13 Dec figures are from a fresh run. Against the targets (80% core, 90% security-critical): the security modules and the sidecar meet them; the engine as a whole (70%) and `agent.py` (72%) do not. The UI was not re-measured.

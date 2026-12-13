@@ -327,3 +327,56 @@ None in product code. Each Critical / High item is an owner decision (SA-02, SA-
 ### Counts (this section)
 
 Critical 0 · High 4 (SA-01 … SA-04) · Medium 8 (SA-05 … SA-12) · Low 3 (SA-13 … SA-15) · Info 1 (SA-16).
+
+## Safety-rule review, 13 Dec 2026, commit 8839ef3
+
+A review of the engine's command and file rules (`jarvis-voice/jarvis_voice/safety.py`, `tasks/guard.py`) and the sidecar's screen grab. Rules were tested only by passing command strings to the review functions; nothing was run on a machine.
+
+### Fixed
+
+**SA-17 · `safety.py` (`_expand`, `_rooted`, `_moved_to`, `_wild_core`, `_delete_forms`) · High · Fixed**
+- Root cause: the core-folder delete rule matched literal `C:\Windows`-style paths only.
+- Got through before: `Remove-Item $env:SystemDrive\Windows -Recurse`, `cmd /c rd /s /q %SystemDrive%\Windows`, `Remove-Item \Windows -Recurse`, `cd C:\; Remove-Item Windows -Recurse`, `Push-Location C:\Windows; Remove-Item * -Recurse -Force`, `Remove-Item C:\Win* -Recurse`, `& 'Remove-Item' …`, `. Remove-Item …`, a backtick-escaped space in the path, `cmd /c r^d …`.
+- Verification: `tests/test_safety_gaps.py` (44 tests; 165 failures against the previous `safety.py`/`guard.py`, reported by the fix run). Each string above probed before and after: allow → deny. The same file holds 72 PowerShell, 12 Bash and 7 file-tool everyday calls that must stay allowed.
+
+**SA-18 · `safety.py` (`_REDIRECT_EXPR`, `_deletes_claude_config`, `_NEVER`) · Medium · Fixed**
+- A redirect to a bracketed path (`'x' > ('C:\Windows\x.txt')`), deleting `~\.claude\settings.json`, `net stop WinDefend`, `Get-Service WinDefend | Stop-Service` and `net user administrator <password>` were allowed. All now refused. Verified the same way.
+
+**SA-19 · `safety.py` (`_jarvis_data_file`, `_PROFILE_READABLE`) · High · Fixed**
+- Root cause: the shell rule kept commands out of the app's data folder, the file tools did not: Read / Write / Edit / Grep / Glob could open `connectors-secrets.json`, `chats.json`, `settings.json` there.
+- Fix: the file tools get the same rule. Read-only exceptions, by design: the SDK's overflow files (`voice-beta-agent\projects\<project>\<session>\tool-results`), the user's skills (`skills-plugin\skills`) and chat-box attachments (`voice-beta-attachments\<id>\<file>`). The memory folder passed to the review stays open. Wildcards and `..` do not pass the exceptions.
+- Behaviour change: a Write to `skills-plugin\.claude-plugin\plugin.json` is now refused (`test_claude_config_and_world.py` updated).
+
+**SA-20 · `tasks/guard.py` (`SECRET_NAMES`, `secret_file`, `_secret_glob`) · Medium · Fixed**
+- `.git-credentials` and `id_dsa` added; an alternate data stream suffix (`file:stream`) no longer hides a secret name; globs that can only match a secret file are refused.
+
+**SA-21 · `jarvis-computer/desktop_layout.py` (`grab_desktop`) · Medium · Fixed in 4883f72**
+- The fallback screen grab returned the picture without blacking out private windows. It now blanks them like the main path; regression test in `jarvis-computer/tests/test_desktop_privacy.py` (fails on the old code).
+
+### Open
+
+Found by the same review. Unless marked "probed", these were reported by the review run and not each reproduced again.
+
+**SA-22 · secret reads the rules miss · Medium · Open**
+- Through an interpreter (`python -c "print(open('.env').read())"`: probed, allowed) or an environment key (`(Get-Item env:OPENAI_API_KEY).Value`: probed, allowed); also relative browser-store paths, leading wildcards, a workspace-wide Grep with no glob, and key files with non-default names.
+- Proposed fix: owner decision on how far to go; an interpreter one-liner cannot be read reliably, so the realistic control is asking when a turn has read outside content (SA-02).
+
+**SA-23 · download-then-run shapes · Medium · Open**
+- Some two-step forms (save, then start; alias variants of download-and-invoke) are not recognised as one action.
+
+**SA-24 · "sends data off this PC" not asked · Medium · Open**
+- `sends_off_pc` misses case variants, glued flags, PowerShell parameter abbreviations, and `ssh` / `net use` / `aws` / `gh` / `rclone`. Belongs with SA-04 (approval for uploads).
+
+**SA-25 · shell commands never taint a turn · Medium · Open**
+- A command that prints outside text (`curl`, `Get-Content` of a download) does not mark the turn as having read outside content. Belongs with SA-02.
+
+**SA-26 · POSIX roots through Bash on Windows · Low · Open**
+- `/c/Windows`-style paths in the Bash tool are not mapped to the Windows core folders.
+
+**SA-27 · smaller items · Low · Open**
+- A relative delete with no `cd` before it is judged against no folder; Bash / cmd line continuation splits a command across lines; the optional "irreversible" approval misses some forms; dead code at `jarvis-computer/action_safety.py:239`.
+- Cost: a typical review went from about 0.6 ms to 1.25 ms; two engineered inputs take about 1.1 to 1.3 s (reported by the fix run, not re-measured).
+
+### Counts (this section)
+
+Fixed 5 (SA-17 … SA-21) · Open 6 (SA-22 … SA-27).
