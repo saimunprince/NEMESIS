@@ -182,7 +182,7 @@ test('a failed create is reported and retried on the next sync', async (t) => {
   assert.deepEqual((await svc2.sync()).created, ['a1']);
 });
 
-test('not Windows: does nothing', async (t) => {
+test('not Windows or Linux: does nothing', async (t) => {
   const ctx = setup(t, { platform: 'darwin', items: [oneShot('a1', '30 14 3 12 *')] });
   const res = await ctx.svc.sync();
   assert.equal(res.supported, false);
@@ -236,4 +236,62 @@ test('fireNow for an id not due yet (or unknown) shows nothing', async (t) => {
   await ctx.watch.fireNow('a1');
   await ctx.watch.fireNow('zzz');
   assert.equal(ctx.sent.length, 0);
+});
+
+test('Linux: a reminder becomes a systemd user timer pair, re-timed when it moves, removed when it goes', async (t) => {
+  const fs = require('fs');
+  const { linuxUnits } = require('../../electron/services/os-reminders');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osrem-linux-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const unitDir = path.join(dir, 'systemd', 'user');
+  const calls = [];
+  let items = [oneShot('a1', '30 14 3 12 *')];
+  const svc = createOsReminders({
+    readReminders: async () => ({ ok: true, items }),
+    launch: { command: '/opt/My Apps/Jarvis.AppImage', args: [] },
+    stateFile: path.join(dir, 'os-reminders.json'),
+    platform: 'linux', unitDir, now: () => NOW, log: { log() {}, warn() {} },
+    systemctl: async (args) => { calls.push(args.join(' ')); return { code: 0, stdout: '', stderr: '' }; },
+  });
+  const first = await svc.sync();
+  assert.equal(first.supported, true);
+  assert.deepEqual(first.created, ['a1']);
+  const timer = fs.readFileSync(path.join(unitDir, 'jarvis-reminder-a1.timer'), 'utf8');
+  const service = fs.readFileSync(path.join(unitDir, 'jarvis-reminder-a1.service'), 'utf8');
+  assert.match(timer, /^OnCalendar=\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/m);
+  assert.match(timer, /^Persistent=true$/m);
+  assert.match(service, /^ExecStart="\/opt\/My Apps\/Jarvis\.AppImage" "--reminder=a1"$/m);
+  assert.deepEqual(calls, ['daemon-reload', 'enable jarvis-reminder-a1.timer', 'restart jarvis-reminder-a1.timer']);
+
+  calls.length = 0;
+  assert.deepEqual((await svc.sync()).kept, ['a1']);
+  assert.deepEqual(calls, []);
+
+  items = [];
+  assert.deepEqual((await svc.sync()).removed, ['a1']);
+  assert.equal(fs.existsSync(path.join(unitDir, 'jarvis-reminder-a1.timer')), false);
+  assert.equal(fs.existsSync(path.join(unitDir, 'jarvis-reminder-a1.service')), false);
+  assert.ok(calls.includes('disable --now jarvis-reminder-a1.timer'));
+
+  // Characters systemd would expand are made literal; a bad id never reaches a unit file.
+  const odd = linuxUnits({ id: 'x', slot: NOW, launch: { command: '/a/50%/$HOME/"q"', args: [] } });
+  assert.match(odd.service, /ExecStart="\/a\/50%%\/\$\$HOME\/\\"q\\"" "--reminder=x"/);
+  assert.throws(() => linuxUnits({ id: 'a b; rm', slot: NOW, launch: { command: '/x' } }), /bad reminder id/);
+});
+
+test('Linux: other files in the unit folder are never touched', async (t) => {
+  const fs = require('fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osrem-linux-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const unitDir = path.join(dir, 'systemd', 'user');
+  fs.mkdirSync(unitDir, { recursive: true });
+  fs.writeFileSync(path.join(unitDir, 'backup.timer'), 'x');
+  fs.writeFileSync(path.join(unitDir, 'jarvis-reminder-old1.timer'), 'x');
+  fs.writeFileSync(path.join(unitDir, 'jarvis-reminder-old1.service'), 'x');
+  const svc = createOsReminders({
+    readReminders: async () => ({ ok: true, items: [] }), launch: { command: '/x' }, stateFile: path.join(dir, 's.json'),
+    platform: 'linux', unitDir, now: () => NOW, log: { log() {}, warn() {} }, systemctl: async () => ({ code: 0, stdout: '', stderr: '' }),
+  });
+  assert.deepEqual((await svc.sync()).removed, ['old1']);
+  assert.deepEqual(fs.readdirSync(unitDir), ['backup.timer']);
 });

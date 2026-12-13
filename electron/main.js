@@ -1561,11 +1561,12 @@ function startReminderWatch(userDataDir) {
   }
   // Reminders that fire while Jarvis is closed: Windows scheduled tasks under \Jarvis\.
   // Only the installed app registers them (dev and smoke runs never touch Task Scheduler).
-  if (process.platform === 'win32' && app.isPackaged && !SMOKE) {
+  if ((process.platform === 'win32' || process.platform === 'linux') && app.isPackaged && !SMOKE) {
     try {
       services.osReminders = createOsReminders({
         readReminders: () => readVoiceReminders(),
-        launch: { command: process.execPath, args: [] },
+        // An AppImage is started through its own file, not the unpacked binary inside the mount.
+        launch: { command: process.env.APPIMAGE || process.execPath, args: [] },
         stateFile: path.join(userDataDir, 'os-reminders.json'),
         watchFile: require('./services/voice-reminders').remindersFile(),
         log: console,

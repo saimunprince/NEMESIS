@@ -1,4 +1,11 @@
-// Reminders that fire even when Jarvis is closed (Windows only).
+// Reminders that fire even when Jarvis is closed (Windows: Task Scheduler; Linux: systemd user timers).
+//
+// Linux: one pair of user units per reminder in ~/.config/systemd/user,
+//   jarvis-reminder-<id>.timer    OnCalendar=<its next slot>, Persistent=true
+//   jarvis-reminder-<id>.service  ExecStart=<Jarvis> --reminder=<id>
+// written by this file and enabled with `systemctl --user` (argument arrays, no shell). Only files
+// with that name pattern are ever written or removed. The rest of this note describes Windows; the
+// rules are the same on both.
 //
 // Reminders live in the voice brain's harness file (~/.claude/scheduled_tasks.json,
 // read through voice-reminders.js). While Jarvis runs, reminder-watch.js shows
@@ -170,6 +177,78 @@ function defaultRunner(args, { timeoutMs = 15000 } = {}) {
   });
 }
 
+// ── Linux: systemd user timers ──────────────────────────────────────────────
+
+const UNIT_PREFIX = 'jarvis-reminder-';
+const unitName = (id, kind) => `${UNIT_PREFIX}${id}.${kind}`;
+
+/** One ExecStart word: quoted, with systemd's specifier and escape characters made literal. */
+function systemdWord(value) {
+  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, '$$$$')}"`;
+}
+
+/** OnCalendar wants local wall-clock time as `YYYY-MM-DD HH:MM:SS`. */
+const calendarStamp = (ms) => localStamp(ms).replace('T', ' ');
+
+function linuxUnits({ id, slot, launch }) {
+  if (!ID_RE.test(id)) throw new Error('bad reminder id');
+  const words = [launch.command, ...(launch.args || []), `${REMINDER_ARG}${id}`].map(systemdWord).join(' ');
+  const service = ['[Unit]', `Description=Jarvis reminder ${id}`, '', '[Service]', 'Type=simple', `ExecStart=${words}`, ''].join('\n');
+  const timer = [
+    '[Unit]', `Description=Jarvis reminder ${id}`, '',
+    '[Timer]', `OnCalendar=${calendarStamp(slot)}`, 'AccuracySec=1s', 'Persistent=true', `Unit=${unitName(id, 'service')}`, '',
+    '[Install]', 'WantedBy=timers.target', '',
+  ].join('\n');
+  return { service, timer };
+}
+
+/** Default Linux runner: systemctl --user with an argument array, never a shell. */
+function defaultSystemctl(args, { timeoutMs = 15000 } = {}) {
+  return new Promise((resolve) => {
+    execFile('systemctl', ['--user', ...args], { timeout: timeoutMs, shell: false, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || err?.message || '') });
+    });
+  });
+}
+
+function linuxBackend({ launch, unitDir, systemctl = defaultSystemctl, fsImpl = fs }) {
+  const run = async (args) => {
+    const res = await systemctl(args);
+    if (res.code !== 0) throw new Error((res.stderr || res.stdout || '').trim() || `systemctl exit ${res.code}`);
+  };
+  return {
+    async list() {
+      let names = [];
+      try { names = fsImpl.readdirSync(unitDir); } catch { return []; }
+      const ids = [];
+      for (const name of names) {
+        if (!name.startsWith(UNIT_PREFIX) || !name.endsWith('.timer')) continue;
+        const id = name.slice(UNIT_PREFIX.length, -'.timer'.length);
+        if (ID_RE.test(id)) ids.push(id);
+      }
+      return ids;
+    },
+    async create(id, slot) {
+      const units = linuxUnits({ id, slot, launch });
+      fsImpl.mkdirSync(unitDir, { recursive: true });
+      fsImpl.writeFileSync(path.join(unitDir, unitName(id, 'service')), units.service, 'utf8');
+      fsImpl.writeFileSync(path.join(unitDir, unitName(id, 'timer')), units.timer, 'utf8');
+      await run(['daemon-reload']);
+      // restart, not start: an already-loaded timer must pick up its new time.
+      await run(['enable', unitName(id, 'timer')]);
+      await run(['restart', unitName(id, 'timer')]);
+    },
+    async remove(id) {
+      if (!ID_RE.test(id)) return;
+      try { await run(['disable', '--now', unitName(id, 'timer')]); } catch { /* not loaded: the files are still removed */ }
+      for (const kind of ['timer', 'service']) {
+        try { fsImpl.unlinkSync(path.join(unitDir, unitName(id, kind))); } catch { /* already gone */ }
+      }
+      await run(['daemon-reload']);
+    },
+  };
+}
+
 /** Names of our tasks from `schtasks /Query /FO CSV /NH` output: id list. */
 function parseTaskList(csv) {
   const ids = new Set();
@@ -198,11 +277,14 @@ function createOsReminders({
   watchFile = null,
   intervalMs = 10 * 60 * 1000,
   debounceMs = 3000,
+  unitDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd', 'user'),
+  systemctl = undefined,
 } = {}) {
   if (typeof readReminders !== 'function') throw new TypeError('readReminders is required');
   if (!launch || typeof launch.command !== 'string' || !launch.command) throw new TypeError('launch.command is required');
   if (!stateFile) throw new TypeError('stateFile is required');
-  const supported = platform === 'win32';
+  const supported = platform === 'win32' || platform === 'linux';
+  const linux = platform === 'linux' ? linuxBackend({ launch, unitDir, systemctl }) : null;
 
   let running = null;
   let again = false;
@@ -230,12 +312,14 @@ function createOsReminders({
   }
 
   async function listTasks() {
+    if (linux) return linux.list();
     const res = await runner(['/Query', '/FO', 'CSV', '/NH']);
     if (res.code !== 0) throw new Error(`schtasks query failed: ${(res.stderr || '').trim() || res.code}`);
     return parseTaskList(res.stdout);
   }
 
   async function createTask(id, slot) {
+    if (linux) return linux.create(id, slot);
     const file = path.join(tmpDir, `jarvis-reminder-${process.pid}-${id}.xml`);
     // schtasks reads UTF-16 LE with a byte order mark.
     fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(taskXml({ id, slot, launch }), 'utf16le')]));
@@ -249,6 +333,7 @@ function createOsReminders({
 
   async function deleteTask(id) {
     if (!ID_RE.test(id)) return;
+    if (linux) return linux.remove(id);
     const res = await runner(['/Delete', '/TN', taskName(id), '/F']);
     if (res.code !== 0) throw new Error((res.stderr || res.stdout || '').trim() || `exit ${res.code}`);
   }
@@ -371,5 +456,6 @@ module.exports = {
   taskXml,
   parseTaskList,
   taskName,
+  linuxUnits,
   REMINDER_ARG,
 };
