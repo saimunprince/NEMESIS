@@ -91,6 +91,31 @@ function pickTargets(ordered, { screen, displayId } = {}) {
   return { targets: ordered };
 }
 
+/**
+ * Linux: the desktop portal gives one picture of the whole desktop. Where one screen is inside
+ * that picture, in the picture's own pixels: { x, y, width, height }, or null when it cannot be
+ * told (the picture's shape does not match the screens' layout, as with screens at different
+ * scales), so the caller keeps the whole picture instead of cutting the wrong part.
+ */
+function cropForScreen(ordered, target, image) {
+  if (!target || !image || !(image.width > 0) || !(image.height > 0) || ordered.length < 2) return null;
+  const boxes = ordered.map((s) => s.display.bounds);
+  const left = Math.min(...boxes.map((b) => b.x));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) - left;
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) - top;
+  if (!(width > 0) || !(height > 0)) return null;
+  const kx = image.width / width;
+  const ky = image.height / height;
+  if (Math.abs(kx - ky) / Math.max(kx, ky) > 0.02) return null;
+  const b = target.display.bounds;
+  const x = Math.max(0, Math.round((b.x - left) * kx));
+  const y = Math.max(0, Math.round((b.y - top) * ky));
+  const w = Math.min(image.width - x, Math.round(b.width * kx));
+  const h = Math.min(image.height - y, Math.round(b.height * ky));
+  return w > 0 && h > 0 ? { x, y, width: w, height: h } : null;
+}
+
 /** Where each screen goes in one picture (DIP layout scaled so the long side is `maxDim`). */
 function layoutPicture(targets, maxDim = MAX_DIM) {
   const left = Math.min(...targets.map((s) => s.display.bounds.x));
@@ -204,6 +229,6 @@ async function captureScreens(deps, args = {}) {
 }
 
 module.exports = {
-  captureScreens, privacyRefusal, orderDisplays, describe, relation, pickTargets, layoutPicture, privateTitles, composite, noteFor, realSize,
+  captureScreens, privacyRefusal, orderDisplays, describe, relation, pickTargets, layoutPicture, cropForScreen, privateTitles, composite, noteFor, realSize,
   MAX_DIM, LOCKED, PRIVATE,
 };

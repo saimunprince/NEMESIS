@@ -206,3 +206,25 @@ test('desktop-screenshot handler: every screen, and refused while Jarvis is lock
   assert.equal(refused.code, 'LOCKED');
   assert.equal(capturer.calls.length, before);
 });
+
+test('Linux: one screen is cut out of the whole-desktop picture, or the picture is kept whole', () => {
+  const { cropForScreen, orderDisplays: order } = require('../../electron/services/screen-shots');
+  const d = (id, x, y, width, height, scaleFactor = 1) => ({ id, bounds: { x, y, width, height }, scaleFactor });
+  // Two screens side by side, the second one to the left of the main one.
+  const two = order([d(1, 0, 0, 1920, 1080), d(2, -1280, 0, 1280, 1024)], 1);
+  const picture = { width: 3200, height: 1080 };
+  assert.deepEqual(cropForScreen(two, two[0], picture), { x: 1280, y: 0, width: 1920, height: 1080 });
+  assert.deepEqual(cropForScreen(two, two[1], picture), { x: 0, y: 0, width: 1280, height: 1024 });
+  // The same desktop pictured at twice the size (a 200% desktop).
+  assert.deepEqual(cropForScreen(two, two[1], { width: 6400, height: 2160 }), { x: 0, y: 0, width: 2560, height: 2048 });
+  // One above the other.
+  const stacked = order([d(1, 0, 1080, 1920, 1080), d(2, 0, 0, 1920, 1080)], 1);
+  assert.deepEqual(cropForScreen(stacked, stacked[0], { width: 1920, height: 2160 }), { x: 0, y: 1080, width: 1920, height: 1080 });
+  // A picture whose shape does not fit the layout (screens at different scales): not cut.
+  assert.equal(cropForScreen(two, two[0], { width: 3200, height: 1500 }), null);
+  // One screen only, or nothing to go by: not cut.
+  const one = order([d(1, 0, 0, 1920, 1080)], 1);
+  assert.equal(cropForScreen(one, one[0], { width: 1920, height: 1080 }), null);
+  assert.equal(cropForScreen(two, null, picture), null);
+  assert.equal(cropForScreen(two, two[0], { width: 0, height: 0 }), null);
+});

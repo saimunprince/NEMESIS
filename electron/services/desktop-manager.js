@@ -307,6 +307,7 @@ function registerDesktopHandlers() {
         try {
             let rawBuffer = null;
             let allScreens = false;
+            let linuxOne = null;   // Linux: { ordered, target } when one screen was asked for and cut out
 
             // ── Linux: the desktop portal. X11 grabs (screenshot-desktop) show only XWayland windows
             // on a Wayland session, and desktopCapturer opens a "share your screen" dialog each time.
@@ -315,6 +316,22 @@ function registerDesktopHandlers() {
                     await getLookSign().beforeCapture();
                     rawBuffer = await linuxDesktop.screenshotPng();
                     allScreens = true;
+                    // One screen asked for: the portal pictures the whole desktop, so that screen is cut out of it.
+                    const ordered = screenShots.orderDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id, screen);
+                    const asked = (opts.screen !== undefined && opts.screen !== null && opts.screen !== '' && String(opts.screen).toLowerCase() !== 'all') || Number.isInteger(opts.displayId);
+                    if (asked) {
+                        const picked = screenShots.pickTargets(ordered, { screen: opts.screen, displayId: opts.displayId });
+                        if (picked.error) return { success: false, error: picked.error };
+                        if (ordered.length > 1 && picked.targets.length === 1) {
+                            const whole = nativeImage.createFromBuffer(rawBuffer);
+                            const rect = screenShots.cropForScreen(ordered, picked.targets[0], whole.getSize());
+                            if (rect) {
+                                rawBuffer = whole.crop(rect).toPNG();
+                                allScreens = false;
+                                linuxOne = { ordered, target: picked.targets[0] };
+                            }
+                        }
+                    }
                     console.log('[DesktopManager] Screenshot captured via the desktop portal');
                 } catch (portalErr) {
                     console.warn('[DesktopManager] portal screenshot failed, trying the other methods:', portalErr.message);
@@ -395,7 +412,7 @@ function registerDesktopHandlers() {
                 const all = screen.getAllDisplays();
                 const primary = screen.getPrimaryDisplay();
                 const chosen = Number.isInteger(opts.displayId) && all[opts.displayId] ? all[opts.displayId] : primary;
-                shown = allScreens ? all : [chosen];
+                shown = allScreens ? all : linuxOne ? [linuxOne.target.display] : [chosen];
                 getLookSign().flash(shown.map((d) => d.id));
             } catch { /* no screen list: the picture still goes */ }
             const several = !allScreens && screen.getAllDisplays?.().length > 1;
@@ -404,7 +421,7 @@ function registerDesktopHandlers() {
                 data: compressedBuffer.toString('base64'),
                 mimeType: 'image/jpeg',
                 resolution: { width: finalSize.width, height: finalSize.height },
-                note: allScreens ? '' : several ? 'It shows only one screen; the other screens could not be read this time.' : '',
+                note: linuxOne ? screenShots.noteFor(linuxOne.ordered, [linuxOne.target], []) : allScreens ? '' : several ? 'It shows only one screen; the other screens could not be read this time.' : '',
             };
         } catch (err) {
             console.error('[DesktopManager] Screenshot failed:', err.message);
