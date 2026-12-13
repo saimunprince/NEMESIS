@@ -17,6 +17,7 @@
     "ipc:check": "node tools/check-ipc.js",
     "engines:setup": "node tools/setup-runtimes.js",
     "linux:desktop": "node tools/install-linux-desktop.js",
+    "dist:linux": "pnpm run ui:build && node tools/patch-bundle.js --apply && node tools/prepare-dist.js && electron-builder --linux --config electron-builder.yml",
     "dist": "pnpm run ui:build && node tools/patch-bundle.js --apply && node tools/prepare-dist.js && electron-builder --win nsis --config electron-builder.yml",
     "bundle:patch": "node tools/patch-bundle.js --apply",
     "ui:dev": "vite --config src/renderer/vite.config.mts",

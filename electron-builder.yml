@@ -45,10 +45,19 @@ extraResources:
     to: videos
   - from: voice-runtime
     to: voice-runtime
+    # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
+    # (python-runtime.js standInVenv), so the dead links are left out.
+    filter: ["**/*", "!venv/bin/python*"]
   - from: computer-runtime
     to: computer-runtime
+    # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
+    # (python-runtime.js standInVenv), so the dead links are left out.
+    filter: ["**/*", "!venv/bin/python*"]
   - from: wake-runtime
     to: wake-runtime
+    # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
+    # (python-runtime.js standInVenv), so the dead links are left out.
+    filter: ["**/*", "!venv/bin/python*"]
   - from: release/stage/python-runtime
     to: python-runtime
 win:
@@ -57,6 +66,24 @@ win:
       arch: [x64]
   icon: build/icon.ico
   artifactName: Jarvis-Setup-${version}.${ext}
+# Linux (pnpm dist:linux). tar.gz: unpack anywhere in the home folder and run ./jarvis, no root
+# rights and nothing else to install. deb: for Ubuntu / Debian, adds the launcher entry.
+# (AppImage is left out: electron-builder's AppImage needs libfuse2, which Ubuntu no longer ships.)
+linux:
+  target:
+    - target: tar.gz
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  icon: build/icon.png
+  category: Utility
+  synopsis: Voice-first desktop assistant
+  maintainer: Jarvis
+  artifactName: Jarvis-${version}-linux-${arch}.${ext}
+deb:
+  # python3-gi: the screenshot, input and shortcut portal helpers run on the system Python.
+  depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi"]
+  compression: xz
 nsis:
   oneClick: false
   perMachine: false

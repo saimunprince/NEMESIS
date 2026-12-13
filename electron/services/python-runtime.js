@@ -18,6 +18,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const isWindows = process.platform === 'win32';
@@ -99,6 +100,49 @@ function relocateVenv(venvRoot, label) {
 // status poll par dobara nakaam likhai aur log ki line nahi.
 const launcherFallbacks = new Map();
 
+/** Where the stand-in venvs live (Linux and macOS): the user's state folder, never the app's own. */
+function standInBase(env = process.env) {
+    return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'jarvis', 'venvs');
+}
+
+/** Make `link` point at `target` (a symlink), replacing whatever was there. */
+function pointAt(link, target) {
+    try { if (fs.readlinkSync(link) === target) return; } catch { /* not there, or not a link */ }
+    fs.rmSync(link, { recursive: true, force: true });
+    fs.symlinkSync(target, link);
+}
+
+/**
+ * Linux and macOS, when the shipped venv cannot be used as it is.
+ *
+ * There a venv's `bin/python` is a link to the interpreter by its full path on the machine that
+ * built it, and an installed copy (an AppImage is mounted read-only, at a new path each start)
+ * cannot be repaired in place. Python decides it is in a venv from the `pyvenv.cfg` beside the
+ * path it was started by, so a small stand-in is made where the user may write:
+ *
+ *   <state>/jarvis/venvs/<name>/bin/python  → the bundled interpreter
+ *   <state>/jarvis/venvs/<name>/lib         → the shipped venv's lib (its site-packages)
+ *   <state>/jarvis/venvs/<name>/pyvenv.cfg  home = the bundled interpreter's folder
+ *
+ * Three small entries, rewritten when the app moved. Returns the stand-in's python, or throws.
+ */
+function standInVenv(venvRoot, home, { base = standInBase() } = {}) {
+    const interpreter = ['python3', 'python'].map((n) => path.join(home, n)).find((f) => fs.existsSync(f));
+    if (!interpreter) throw new Error(`no interpreter in ${home}`);
+    const lib = path.join(venvRoot, 'venv', 'lib');
+    if (!fs.existsSync(lib)) throw new Error(`${lib} is missing`);
+    const dir = path.join(base, path.basename(path.resolve(venvRoot)));
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    pointAt(path.join(dir, 'bin', 'python'), interpreter);
+    pointAt(path.join(dir, 'lib'), lib);
+    const cfg = `home = ${home}\ninclude-system-site-packages = false\n`;
+    const cfgPath = path.join(dir, 'pyvenv.cfg');
+    let have = '';
+    try { have = fs.readFileSync(cfgPath, 'utf8'); } catch { /* first time */ }
+    if (have !== cfg) fs.writeFileSync(cfgPath, cfg, 'utf8');
+    return path.join(dir, 'bin', 'python');
+}
+
 /**
  * Bundled venv (voice-runtime / computer-runtime) ka Python KAISE chalana hai.
  *
@@ -114,7 +158,10 @@ const launcherFallbacks = new Map();
  *                    stdlib dhoondta hai, site.py venv ki site-packages (.pth samet)
  *                    lagata hai, aur startup par variable khud environment se hata
  *                    deta hai — aage ke processes tak nahi jata. Kuch likha nahi jata.
- *                    Sirf Windows (redirector wahin hai); baqi jagah pehle jaisa.
+ *                    Sirf Windows (redirector wahin hai).
+ *   mode 'standin'   Linux / macOS: the venv's own python link is broken (built on another
+ *                    machine) or its pyvenv.cfg cannot be rewritten (read-only install, AppImage).
+ *                    A stand-in venv in the user's state folder is used: see standInVenv().
  *
  * Python ko hamesha `pythonSpawnEnv()` wale environment ke saath chalao.
  *
@@ -123,6 +170,7 @@ const launcherFallbacks = new Map();
 function venvLaunch(venvRoot, label) {
     const venvPython = path.join(venvRoot, 'venv', isWindows ? 'Scripts' : 'bin', isWindows ? 'python.exe' : 'python');
     const none = (problem) => ({ python: null, env: {}, mode: null, venvPython, problem });
+    if (!isWindows) return posixLaunch(venvRoot, label, venvPython, none);
     if (!fs.existsSync(venvPython)) return none(`${venvPython} nahi mili`);
 
     const home = pythonHomeDir();
@@ -147,6 +195,28 @@ function venvLaunch(venvRoot, label) {
     return { ...spec, env: { ...spec.env } };
 }
 
+/** venvLaunch() for Linux and macOS: the venv as shipped when it works here, else a stand-in. */
+function posixLaunch(venvRoot, label, venvPython, none) {
+    const home = pythonHomeDir();
+    if (!home) return none('bundled Python (python-runtime) nahi mila');
+    // existsSync follows the link: false when it points at the build machine's interpreter.
+    if (fs.existsSync(venvPython) && relocateVenvStatus(venvRoot, label) === 'ok') {
+        return { python: venvPython, env: {}, mode: 'venv', venvPython, problem: null };
+    }
+    const key = path.resolve(venvRoot);
+    const remembered = launcherFallbacks.get(key);
+    if (remembered) return { ...remembered, env: {} };
+    try {
+        const python = standInVenv(venvRoot, home);
+        const spec = { python, env: {}, mode: 'standin', venvPython, problem: null };
+        launcherFallbacks.set(key, spec);
+        console.log(`[${label}] using a stand-in venv at ${path.dirname(path.dirname(python))}`);
+        return { ...spec };
+    } catch (err) {
+        return none(`the Python environment could not be set up (${err.code || err.message})`);
+    }
+}
+
 /**
  * Bundled Python ka environment: `baseEnv` ki copy, kisi purane __PYVENV_LAUNCHER__
  * ke baghair, upar se `launch.env`. Purana variable reh jaye to seedha chalaya gaya
@@ -158,4 +228,4 @@ function pythonSpawnEnv(baseEnv, launch) {
     return { ...env, ...((launch && launch.env) || {}) };
 }
 
-module.exports = { findPythonRuntimeRoot, pythonHomeDir, relocateVenv, relocateVenvStatus, venvLaunch, pythonSpawnEnv };
+module.exports = { findPythonRuntimeRoot, pythonHomeDir, relocateVenv, relocateVenvStatus, venvLaunch, pythonSpawnEnv, standInVenv, standInBase };

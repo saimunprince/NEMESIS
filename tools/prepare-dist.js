@@ -14,13 +14,24 @@ const ROOT = path.resolve(__dirname, '..');
 const src = fs.realpathSync(path.join(ROOT, 'python-runtime', 'python'));
 const dest = path.join(ROOT, 'release', 'stage', 'python-runtime', 'python');
 
-for (const need of ['voice-runtime/venv', 'computer-runtime/venv', 'wake-runtime/venv', 'python-runtime/python/python.exe', 'dist/index.html']) {
+const win = require('../electron/platform').current().os === 'windows';
+const interpreter = win ? 'python.exe' : path.join('bin', 'python3');
+
+for (const need of ['voice-runtime/venv', 'computer-runtime/venv', 'wake-runtime/venv', path.join('python-runtime/python', interpreter), 'dist/index.html']) {
   if (!fs.existsSync(path.join(ROOT, need))) { console.error(`missing: ${need} — run "pnpm engines:setup" first`); process.exit(1); }
 }
 
-fs.mkdirSync(dest, { recursive: true });
-// robocopy: mirror, skip bytecode caches; exit codes below 8 mean success.
-const r = spawnSync('robocopy', [src, dest, '/MIR', '/XD', '__pycache__', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1'], { stdio: 'inherit', shell: false });
-if (r.status === null || r.status >= 8) { console.error('python copy failed, robocopy exit', r.status); process.exit(1); }
-if (!fs.existsSync(path.join(dest, 'python.exe'))) { console.error('staged python.exe missing'); process.exit(1); }
+if (win) {
+  fs.mkdirSync(dest, { recursive: true });
+  // robocopy: mirror, skip bytecode caches; exit codes below 8 mean success.
+  const r = spawnSync('robocopy', [src, dest, '/MIR', '/XD', '__pycache__', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1'], { stdio: 'inherit', shell: false });
+  if (r.status === null || r.status >= 8) { console.error('python copy failed, robocopy exit', r.status); process.exit(1); }
+} else {
+  // Linux and macOS: a fresh copy each time, links inside the interpreter kept as links
+  // (bin/python3 -> python3.11), bytecode caches left out.
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.cpSync(src, dest, { recursive: true, verbatimSymlinks: true, filter: (from) => path.basename(from) !== '__pycache__' });
+}
+if (!fs.existsSync(path.join(dest, interpreter))) { console.error(`staged ${interpreter} missing`); process.exit(1); }
 console.log('staged', dest);
