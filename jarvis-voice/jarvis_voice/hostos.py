@@ -20,6 +20,16 @@ POSIX_SHELL = "Bash"
 SHELL_TOOL = WINDOWS_SHELL if IS_WINDOWS else POSIX_SHELL
 
 
+def leaf(path: str) -> str:
+    """The last part of a path written the Windows way or the POSIX way.
+
+    os.path.basename only knows the separator of the OS it runs on, so on Linux it returns
+    all of ``C:\\Apps\\Vault.exe``. Names shown to the owner and the private-app check must
+    not depend on which OS wrote the path.
+    """
+    return str(path or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
 def os_label() -> str:
     """"Windows", "Linux (Ubuntu 26.04)" or "macOS": for the facts the model is told about this PC."""
     if IS_WINDOWS:

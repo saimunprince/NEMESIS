@@ -299,6 +299,10 @@ function registerDesktopHandlers() {
         if (!isLinux) {
             const refused = await screenShots.privacyRefusal({ desktopCapturer, focus: awarenessFocus });
             if (refused) return refused;
+        } else if (awarenessFocus?.()?.private) {
+            // Linux: listing windows through desktopCapturer opens a share dialog, so only the
+            // window in front (from the Awareness watcher, when it runs) is checked here.
+            return { success: false, code: 'PRIVATE_WINDOW', error: screenShots.PRIVATE };
         }
         try {
             let rawBuffer = null;

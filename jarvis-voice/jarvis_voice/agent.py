@@ -924,7 +924,7 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         if in_memory_dir(target, memory_dir):
             return "Saving to memory" if name in ("Write", "Edit") else "Checking memory"
     if name in _FILE_VERBS:
-        target = os.path.basename(str(args.get("file_path") or "")) or "a file"
+        target = hostos.leaf(str(args.get("file_path") or "")) or "a file"
         return f"{_FILE_VERBS[name]} {_clip(target, 60)}"
     if name in ("Glob", "Grep"):
         return f"Searching files for {_clip(args.get('pattern') or '', 50)}".rstrip()

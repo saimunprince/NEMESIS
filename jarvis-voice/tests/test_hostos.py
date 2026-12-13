@@ -56,5 +56,20 @@ class PromptWordingTests(unittest.TestCase):
         self.assertIn("Bash", pc_facts(settings))
 
 
+class LeafTests(unittest.TestCase):
+    """A path's last part, whichever OS wrote the path and whichever OS reads it."""
+
+    def test_both_separators_on_any_os(self):
+        self.assertEqual(hostos.leaf("C:" + chr(92) + "Program Files" + chr(92) + "KeePassXC" + chr(92) + "KeePassXC.exe"), "KeePassXC.exe")
+        self.assertEqual(hostos.leaf("/usr/bin/keepassxc"), "keepassxc")
+        self.assertEqual(hostos.leaf("C:/D/Jarvis" + chr(92) + "Budget.xlsx"), "Budget.xlsx")
+
+    def test_bare_name_empty_and_trailing_separator(self):
+        self.assertEqual(hostos.leaf("notes.txt"), "notes.txt")
+        self.assertEqual(hostos.leaf(""), "")
+        self.assertEqual(hostos.leaf(None), "")
+        self.assertEqual(hostos.leaf("/home/someone/Documents/"), "Documents")
+
+
 if __name__ == "__main__":
     unittest.main()

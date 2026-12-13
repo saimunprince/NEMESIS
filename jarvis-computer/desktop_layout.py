@@ -121,7 +121,8 @@ PRIVATE_APPS = frozenset({"keepass", "keepassxc", "1password", "bitwarden", "las
 
 def is_private(title: str, exe: str = "") -> bool:
     """Private browsing or a password manager (same rule as the app's awareness)."""
-    name = os.path.basename(str(exe or "")).lower()
+    # Either separator: os.path.basename on Linux does not split a Windows path.
+    name = str(exe or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
     if name.endswith(".exe"):
         name = name[:-4]
     return bool(PRIVATE_TITLE.search(str(title or ""))) or name in PRIVATE_APPS

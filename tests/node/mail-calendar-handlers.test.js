@@ -129,7 +129,10 @@ test('askUser: Deny, a non-true answer, or no window all mean no', async () => {
 test('askUser: no answer in time is no, and the card closes', async () => {
   const { mgr, sent } = manager();
   const t0 = Date.now();
-  const res = await mgr.askUser({ summary: 'Send', timeoutSecs: 1 });
+  // The ask's own timer is unref'd, so it does not hold the process open: this one does.
+  const hold = setInterval(() => {}, 200);
+  let res;
+  try { res = await mgr.askUser({ summary: 'Send', timeoutSecs: 1 }); } finally { clearInterval(hold); }
   assert.equal(res, false);
   assert.ok(Date.now() - t0 < 8000);
   assert.ok(sent.some((m) => m.channel === 'voice-beta:approve-closed'));

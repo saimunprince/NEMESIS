@@ -36,7 +36,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-from jarvis_voice import safety
+from jarvis_voice import hostos, safety
 
 SERVER = "docs"
 PREFIX = f"mcp__{SERVER}__"
@@ -913,7 +913,7 @@ def label_for(name: str, args: dict[str, Any] | None = None) -> str:
     short = str(name or "")[len(PREFIX):] if str(name or "").startswith(PREFIX) else str(name or "")
     if short in _LABELS:
         return _LABELS[short]
-    target = os.path.basename(str((args or {}).get("path") or "").strip().strip("\"'"))[:60]
+    target = hostos.leaf(str((args or {}).get("path") or "").strip().strip("\"'"))[:60]
     if short == "add_to_document":
         return f"Adding to {target}" if target else "Adding to a file"
     if short == "read_document":

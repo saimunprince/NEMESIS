@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
+from jarvis_voice import hostos
+
 IS_WINDOWS = os.name == "nt"
 
 
@@ -139,7 +141,7 @@ PRIVATE_APPS = frozenset({"keepass", "keepassxc", "1password", "bitwarden", "las
 
 def is_private(title: str, exe: str = "") -> bool:
     """Private browsing or a password manager (same rule as the app's awareness)."""
-    name = os.path.basename(str(exe or "")).lower()
+    name = hostos.leaf(str(exe or "")).lower()
     if name.endswith(".exe"):
         name = name[:-4]
     return bool(PRIVATE_TITLE.search(str(title or ""))) or name in PRIVATE_APPS

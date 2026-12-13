@@ -182,7 +182,7 @@ test('Jarvis locked: nothing is read at all', async () => {
 
 // ── the IPC handler ─────────────────────────────────────────────────────────
 
-test('desktop-screenshot handler: every screen, and refused while Jarvis is locked', async () => {
+test('desktop-screenshot handler: every screen, and refused while Jarvis is locked', { skip: process.platform === 'linux' && 'desktopCapturer path; the Linux portal path is in screens-linux-portal.test.js' }, async () => {
   // Jarvis's lock lives in the IPC registry; a stand-in for it.
   let locked = false;
   const indexPath = path.join(__dirname, '..', '..', 'electron', 'main', 'ipc', 'index.js');

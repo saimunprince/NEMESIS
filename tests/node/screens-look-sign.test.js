@@ -130,7 +130,7 @@ test('computer overlay: steady while a task runs with its HUD process up, not ot
 
 // ── Awareness looks ─────────────────────────────────────────────────────────
 
-test('awareness look: the screen under the pointer, its sign after the picture; refused while Jarvis is locked', async () => {
+test('awareness look: the screen under the pointer, its sign after the picture; refused while Jarvis is locked', { skip: process.platform === 'linux' && 'desktopCapturer path; the Linux portal path is in screens-linux-portal.test.js' }, async () => {
   const screen = fakeScreen('ownerPc'); // pointer on the left screen (fixture: first display)
   const order = [];
   stubElectron(path.join(__dirname, '..', '..', 'electron', 'services'), {

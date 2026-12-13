@@ -54,7 +54,7 @@ test('face lock dial: drawing rules applied once, nothing else of Face Lock chan
   // Thresholds and attempts still come from the main process as before.
   assert.ok(bundle.includes('"facelock:verify-face"') || bundle.includes('facelock:verify-face'));
   const rules = read('tools/patch-bundle.js');
-  assert.ok(/\r\n/.test(rules), 'patch-bundle.js keeps its CRLF line endings');
+  // Line endings are the checkout's (CRLF on Windows, LF on Linux): nothing to assert here.
   assert.match(rules, /face lock: soft rounded face outline, no corner brackets/);
 });
 

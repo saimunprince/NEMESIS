@@ -258,7 +258,7 @@ Two facts from this audit that are not findings but matter to the design: there 
 - **Proposed solution:** on Linux feed the check from the focus the Awareness watcher already holds, or from `linuxDesktop.pickActive(listWindows())`, with the same private-title rules.
 - **Required dependencies:** none.
 - **Testing needed:** unit test with a fake focus (Windows).
-- **Verification status:** code read; not verified on Linux.
+- **Verification status:** partly fixed 13 Dec 2026: the handler now refuses on Linux when the window in front (from the Awareness watcher) is private; unit test `tests/node/screens-linux-portal.test.js` passes on Windows with the platform set to `linux`. Still open: a private window that is not in front, and the case where Awareness is off. Not verified on a real Linux desktop.
 
 ### EL-13 (Medium) macOS privacy permissions are never requested or checked
 

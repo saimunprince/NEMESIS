@@ -336,3 +336,63 @@ If the login screen offers "Ubuntu on Xorg", repeat checks 12 to 21 in that sess
 - `~/.config/jarvis/logs/axe-main.log` for any check that failed. Read it first: remove names, e-mail addresses and keys before sharing it.
 
 Results go into the GNOME Wayland column (and the X11 column, if run) of `PLATFORM_COMPATIBILITY_MATRIX.md`, with the commit and the date as the test evidence.
+
+## 9. Results: first Ubuntu run (13 Dec 2026)
+
+Reported by the owner from the office test PC. The automated suites and five hand checks were run; the other hand checks need a person at the machine and are still open. Nothing here was observed from the Windows development PC.
+
+**Environment:** commit `bbe4b8d`; Ubuntu 26.04.1 LTS; session `wayland`, desktop `ubuntu:GNOME`; 16 logical cores, 14 GB RAM; Node 22.23.4, pnpm 10.34.9, uv 0.13.6. The app was run from source (`JARVIS_UI=next pnpm start`), not from a package.
+
+### 9.1 Automated suites at `bbe4b8d`
+
+| Suite | Result on Ubuntu | Notes |
+|---|---|---|
+| `pnpm test` (Node) | 1158 tests: 1128 pass, 3 fail, 1 cancelled, 26 skipped | 23 of the skips are Windows drive and path tests |
+| `pnpm ipc:check` | exit 0 | |
+| TypeScript (`tsc`) | clean | |
+| `pnpm test:py` (engine) | 1280 ran: 2 fail, 17 skipped | |
+| `pnpm test:computer` | 136 ran: 1 fail, 9 skipped | |
+| `pnpm ui:test` | 99 files, 1010 tests pass; process exit 1 | The exit code came from an empty `package.json` in that machine's home folder (`/home/<user>/package.json`), not from the repository. Remove that file and re-run. |
+
+`pnpm install` reported the build scripts of `better-sqlite3`, `@google/genai` and `protobufjs` as ignored. This is DEP-J3 in `PRODUCTION_READINESS.md` (two build-script lists that disagree) seen on a real install; still open.
+
+### 9.2 The seven failures and what was done
+
+| # | Test | Root cause | Kind | Fix (commit after `bbe4b8d`) |
+|---|---|---|---|---|
+| 1 | `jarvis-voice/tests/test_screens.py:98` | `os.path.basename` on Linux does not split a path written with `\`, so `is_private("Vault", "C:\...\KeePassXC.exe")` compared the whole path with the private-app list | Product defect (low on Linux, where real paths use `/`) | New `hostos.leaf()` splits on either separator; used in `desktop.is_private` |
+| 2 | `jarvis-computer/tests/test_desktop_layout.py:58` | Same as 1, in the sidecar's copy | Product defect | Same split, inline in `desktop_layout.is_private` |
+| 3 | `jarvis-voice/tests/test_documents.py:396` | Same as 1: the approval label showed the full `C:\...\Budget.xlsx` instead of the file name | Product defect | `documents.label_for` and the file label in `agent.py` use `hostos.leaf()` |
+| 4 | `tests/node/jv-round11-facelock.test.js:57` | The test asserted CRLF line endings in `tools/patch-bundle.js`; a Linux checkout has LF | Test defect | Assertion removed; the content assertions stay |
+| 5 | `tests/node/screens-shots.test.js:185` | The test stubs `desktopCapturer`; on Linux the handler takes the portal path, which the test did not stub | Test gap | Skipped on Linux with a reason; the portal path now has its own tests (below) |
+| 6 | `tests/node/screens-look-sign.test.js:133` | Same as 5, for the Awareness look | Test gap | Same |
+| 7 | `tests/node/mail-calendar-handlers.test.js:129` (cancelled) | The ask's timer is unref'd, so the test process could end before it fired | Test defect | The test holds the event loop open while it waits |
+
+New: `tests/node/screens-linux-portal.test.js` (5 tests) sets `process.platform` to `linux` before the services load and stubs the portal, so the Linux branch of `desktop-screenshot` and of the Awareness look is exercised on every OS: portal used, `desktopCapturer` not called, the sign on every screen, refused while locked, refused with a private window in front, a portal failure reported as a failure. It proves the branch logic only; it does not prove that a real portal answers.
+
+Also changed: `desktop-screenshot` on Linux now refuses when the window in front is private (part of EL-12).
+
+**Verification status:** after the fixes, on Windows: engine 1282 OK (13 skipped), sidecar 136 OK, Node 1163 tests with 1161 pass, 0 fail, 2 skipped, `ipc:check` owed 0. **Not yet re-run on Ubuntu.** The fixes count as verified on Linux only after the suites are re-run there.
+
+### 9.3 Hand checks done
+
+| Check (8.5) | Result | Evidence |
+|---|---|---|
+| 1 Cold start | Pass | First paint about 2.5 s after launch |
+| 2 Sign-in | Done by the owner; not observed by the session that wrote the report | Not counted as verified |
+| 3 Session survives a restart | Pass | Still signed in after quit and start |
+| 5 Single instance | Pass | Second launch did not open a second app |
+| 15 System facts | Partial | Active app "Unavailable", Power "N/A", no temperature; the other values showed |
+| 28 Clean shutdown | Pass | Ended on SIGTERM with no process left behind |
+| 29 Idle cost | Measured: **fails the target** | 835 MB RSS over 7 processes; about 40% of one core with the orb animating. Targets in `PERFORMANCE_BASELINE.md` are 350 MB at most and 2% CPU at most (of all threads; this reading is of one core, so the two are not directly comparable). |
+
+The idle CPU figure is the most important finding of the run. It was measured on a 16-core machine; on a two-core PC the same load is a much larger share. It needs a profile (which process, GPU or software rendering, orb frame rate) before any fix is chosen.
+
+### 9.4 Still open on Ubuntu
+
+- Hand checks 4, 6 to 14, 16 to 27 on Wayland.
+- Checks 12 to 21 again in an X11 session.
+- A re-run of the six suites after pulling the fixes.
+- Key storage with no keyring running (EL-01 against NAT-07): not tested.
+
+No cell of `PLATFORM_COMPATIBILITY_MATRIX.md` moves to "Verified" from this run alone: four passes from one run-from-source session are recorded here as evidence, and the matrix is updated when the hand checks are complete.
