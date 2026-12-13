@@ -16,8 +16,10 @@ The runner applies this both as a PreToolUse hook (fail-closed) and as can_use_t
 
 from __future__ import annotations
 
+import fnmatch
 import ipaddress
 import os
+import re
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -32,8 +34,8 @@ TASK_TOOLS = tuple(f"{TASK_PREFIX}{name}" for name in CORE_TASK_TOOLS) + (f"{TAS
 BRAIN_TASK_PREFIX = "mcp__tasks__"
 NO_DELEGATION = "A background task cannot start, stop or steer tasks (no recursive delegation)."
 # File names a workspace read never returns (keys, passwords, tokens).
-SECRET_NAMES = (".env", "id_rsa", "id_ed25519", "id_ecdsa", "credentials", "credentials.json", ".npmrc", ".pypirc",
-                ".netrc", "secrets.json", "keys.json", "auth.json")
+SECRET_NAMES = (".env", "id_rsa", "id_dsa", "id_ed25519", "id_ecdsa", "credentials", "credentials.json", ".npmrc", ".pypirc",
+                ".netrc", ".git-credentials", "secrets.json", "keys.json", "auth.json")
 SECRET_SUFFIXES = (".pem", ".key", ".pfx", ".p12", ".kdbx", ".env")
 # Never given to a task agent, whatever a definition says (belt and braces next to `tools=`).
 BLOCKED_TOOLS = (
@@ -115,8 +117,27 @@ def resolve(host: str, port: int) -> list[str]:
 
 
 def secret_file(path: str | Path) -> bool:
-    name = Path(str(path)).name.lower()
+    # Windows opens the same file for "name::$DATA" / "name:stream" and for a name with dots or spaces after it.
+    name = Path(str(path)).name.lower().split(":", 1)[0].rstrip(" .")
     return name in SECRET_NAMES or name.endswith(SECRET_SUFFIXES) or name.startswith(".env.")
+
+
+def _secret_glob(pattern: Any) -> bool:
+    """A Grep `glob` that picks secret files: `.env`, `**/.env*`, `*.pem`, `id_*`, `*.{pem,key}`."""
+    text = str(pattern or "").replace("\\", "/").lower().strip()
+    braces = re.fullmatch(r"(.*)\{([^{}]*)\}(.*)", text)
+    choices = [braces.group(1) + item + braces.group(3) for item in braces.group(2).split(",")] if braces else [text]
+    for choice in choices:
+        name = choice.rsplit("/", 1)[-1].strip()
+        if not name or name.startswith("!"):
+            continue
+        if secret_file(name):
+            return True
+        # A wildcard after two or more letters that a secret name fits: `.env*`, `id_*`, `cred*` (not `*` or `*.json`).
+        first = re.search(r"[*?\[]", name)
+        if first and first.start() >= 2 and any(fnmatch.fnmatchcase(secret, name) for secret in (*SECRET_NAMES, ".env.local")):
+            return True
+    return False
 
 
 def workspace_ok(raw: Any) -> tuple[str, str]:
@@ -175,20 +196,25 @@ def check(
     if name in _FILE_TOOLS:
         key = "file_path" if name == "Read" else "path"
         raw = args.get(key)
+        if isinstance(raw, str) and not raw.strip():
+            raw = ""  # a blank path is no path
         if name == "Read" and not raw:
             return False, "Read needs a file_path inside the task folder."
+        in_workspace = False
         if raw:
             target = _resolve(raw, folder)
             in_workspace = bool(workspace) and inside(target, workspace)
             if not inside(target, folder) and not in_workspace:
                 where = f"the task folder ({folder})" + (f" or the workspace ({workspace})" if workspace else "")
                 return False, f"Only files inside {where} can be read."
-            if in_workspace and name == "Read" and secret_file(target):
+            if in_workspace and name in ("Read", "Grep") and secret_file(target):
                 return False, "That file looks like it holds secrets; background tasks do not read it."
         if name == "Glob" and not _pattern_ok(args.get("pattern")):
             return False, "Glob patterns must stay inside the task folder (no absolute paths or '..')."
         if name == "Grep" and not _pattern_ok(args.get("glob")):
             return False, "Grep's glob must stay inside the task folder (no absolute paths or '..')."
+        if name == "Grep" and in_workspace and _secret_glob(args.get("glob")):
+            return False, "That glob picks files that look like they hold secrets; background tasks do not read them."
         return True, ""
     if name == "WebFetch":
         if not public_url(args.get("url")):

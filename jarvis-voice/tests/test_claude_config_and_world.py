@@ -121,12 +121,17 @@ class ClaudeFolderStillAllowedTests(unittest.TestCase):
     def test_app_skills_and_lookalikes(self):
         for path in (
             os.path.join(HOME, "Documents", "Jarvis Data", "skills", "custom", "weekly-report", "SKILL.md"),
-            os.path.join(HOME, "AppData", "Roaming", "Jarvis", "skills-plugin", ".claude-plugin", "plugin.json"),
             os.path.join(HOME, ".claudex", "notes.txt"),
             os.path.join(HOME, "Desktop", "claude", "notes.txt"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(file_tool("Write", path).action, "allow", path)
+        # The app's plugin folder (".claude-plugin") is not Claude Code's ".claude". Since the data folder
+        # rule also covers the file tools, a write into the app's profile is refused for THAT reason.
+        plugin = file_tool("Write", os.path.join(HOME, "AppData", "Roaming", "Jarvis", "skills-plugin", ".claude-plugin", "plugin.json"))
+        self.assertNotEqual(plugin.reason, safety.CLAUDE_CONFIG_WHY)
+        if plugin.action != "allow":
+            self.assertEqual(plugin.reason, safety.JARVIS_DATA_WHY)
         for command in (
             "Set-Content $HOME\\Desktop\\notes.txt 'hello'",
             "Set-Content \"$HOME\\Documents\\Jarvis Data\\skills\\custom\\a\\SKILL.md\" x",

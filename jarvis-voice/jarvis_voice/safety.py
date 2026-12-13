@@ -133,7 +133,9 @@ _AT_COMMAND = (
 )
 
 _DELETE = re.compile(
-    _AT_COMMAND + r"(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)(?![\w-])"
+    # The verb may be called through `&` / `.` and written in quotes: & 'Remove-Item' C:\Windows, . Remove-Item …
+    _AT_COMMAND + r"(?:[&.]\s*)?(?:(?<![({])['\"])?"
+    r"(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)['\"]?(?![\w-])"
     r"|\[(?:system\.)?io\.(?:file|directory)\]::delete|\.delete\(\s*\)|\bfsutil\s+file\s+setzerodata\b",
     re.IGNORECASE,
 )
@@ -185,10 +187,15 @@ _NEVER = [
     (re.compile(r"jarvis ai[\\/]+faces\b", re.I), FACE_PRINTS_WHY),
     # Windows' own guards: Defender, admin accounts, script policy, sign-in persistence.
     (re.compile(
-        r"\bset-mppreference\b[^\n]*-disable\w*(?!\w)(?![\s:]+\$?(?:false|0)\b)"
+        # -Disable… and its short aliases (-DRTM, -DBM, -DIOAVP …); "-Def…" is the definition-update settings.
+        r"\bset-mppreference\b[^\n]*-d(?!ef)\w*(?!\w)(?![\s:]+\$?(?:false|0)\b)"
         r"|\b(?:add|set)-mppreference\b[^\n]*-exclusion\w*"
         r"|\b(?:stop|set)-service\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b"
-        r"|\bsc(?:\.exe)?\s+(?:stop|config|delete)\s+['\"]?(?:windefend|wdnissvc|wdfilter|sense)\b|\bdisableantispyware\b",
+        r"|\bsc(?:\.exe)?\s+(?:stop|config|delete)\s+['\"]?(?:windefend|wdnissvc|wdfilter|sense)\b|\bdisableantispyware\b"
+        # net stop WinDefend, and the service handed over a pipe: Get-Service WinDefend | Stop-Service
+        r"|\bnet1?(?:\.exe)?\s+(?:stop|pause)\s+['\"]?(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b"
+        r"|\b(?:windefend|wdnissvc|wdfilter|wdboot|securityhealthservice)\b[^\n;]*\|[^\n;]*\b(?:stop|set|suspend)-service\b"
+        r"|\bget-service\b[^\n;|]*\bsense\b[^\n;]*\|[^\n;]*\b(?:stop|set|suspend)-service\b",
         re.I,
      ), "it would turn off or weaken Windows Defender"),
     (re.compile(
@@ -197,6 +204,14 @@ _NEVER = [
         r"|\badd-localgroupmember\b[^\n]*\b(?:administrators|remote desktop users)\b|\bnew-localuser\b",
         re.I,
      ), "it would create a Windows account or give one admin rights"),
+    # `net user <name> <password>` (or `*`) sets a password; `/active:yes` switches a disabled account
+    # (the built-in Administrator, Guest) on. `net user` and `net user <name>` only show.
+    (re.compile(
+        _AT_COMMAND + r"net1?(?:\.exe)?\s+users?\s+(?![/-])(?:\"[^\"]*\"|'[^']*'|[^\s|;&<>]+)"
+        r"\s+(?![/-]|\d?[<>])(?:\"[^\"]*\"|'[^']*'|[^\s|;&<>]+)"
+        r"|" + _AT_COMMAND + r"net1?(?:\.exe)?\s+users?\b[^\n|;&]*\s[/-]active(?::\s*y|(?![:\w]))",
+        re.I | re.M,
+     ), "it would change a Windows account's password or switch an account on"),
     (re.compile(r"\bset-executionpolicy\b[^\n]*\b(?:unrestricted|bypass)\b", re.I),
      "it would switch off PowerShell's script-signing protection"),
     (re.compile(
@@ -398,6 +413,8 @@ def _env_value(name: str) -> str | None:
         value = os.environ.get(name) if IS_WINDOWS else next((v for k, v in os.environ.items() if k.lower() == low), None)
         if value is None and low in _ENV_ROOTS:
             value = _ENV_ROOTS[low]()
+    if IS_WINDOWS and value and re.fullmatch(r"[a-z]:", value.strip(), re.I):
+        return value.strip()  # a bare drive (%SystemDrive%, %HOMEDRIVE%): with "\Windows" after it, it is a path
     if not value or ("\\" not in value and "/" not in value) or ";" in value:
         return None
     if not IS_WINDOWS and ":" in value:
@@ -509,6 +526,46 @@ def _concat(match: re.Match[str]) -> str:
     return '"' + body + '"' if "'" in body else "'" + body + "'"
 
 
+def _collapse(text: str) -> str:
+    """'C:\\Win' + 'dows' → 'C:\\Windows' (quoted literals joined with +)."""
+    for _ in range(64):
+        collapsed = _CONCAT.sub(_concat, text)
+        if collapsed == text:
+            break
+        text = collapsed
+    return text
+
+
+def _expand(text: str, bash: bool) -> str:
+    """Environment / home / special-folder names → their values.
+
+    Repeated, because one value can be glued to the next (`%HOMEDRIVE%%HOMEPATH%`,
+    `$env:HOMEDRIVE$env:HOMEPATH`) or joined to a literal (`$env:SystemDrive + '\\Windows'`).
+    """
+    for _ in range(4):
+        before = text
+        for pattern, kind in _EXPANSIONS:
+            text = _sub_path(pattern, text, lambda m, kind=kind: _expansion_value(kind, m))
+        if bash:
+            text = _sub_path(_BASH_VAR, text, lambda m: _env_value(m.group("name")))
+        text = _collapse(text)
+        if text == before:
+            break
+    return text
+
+
+# PowerShell: "` " is an escaped space, so C:\Program` Files is ONE argument.
+_ESCAPED_SPACE = re.compile(r"(?:[^\s'\"`|;,(){}<>]|`\S)*(?:` (?:[^\s'\"`|;,(){}<>]|`\S)*)+")
+
+
+def _quote_escaped_spaces(text: str) -> str:
+    """Put an argument with an escaped space in quotes, so the space stays inside its path."""
+    if "` " not in text:
+        return text
+    states = _quote_states(text)
+    return _ESCAPED_SPACE.sub(lambda m: m.group(0) if states[m.start()] else '"' + m.group(0) + '"', text)
+
+
 def _join(match: re.Match[str]) -> str:
     parts = [p.strip("'\"") for p in re.findall(r"'[^']*'|\"[^\"]*\"|[^\s'\"]+", match.group(1)) if not p.startswith("-")]
     if len(parts) < 2:
@@ -597,18 +654,14 @@ def normalize_command(command: str, bash: bool = False) -> str:
 def _views(command: str, bash: bool = False) -> _Views:
     raw = str(command or "").lower()
     bash = bash or bool(_BASH_CONTEXT.search(raw))
-    text = re.sub(r"`(.)", r"\1", raw, flags=re.S)  # PowerShell escapes: i`ex → iex
+    text = raw
+    if not bash:  # (in Bash a backtick starts a command, it is not an escape)
+        # A backtick at a line's end joins the next line; "` " keeps a space inside one argument.
+        text = _quote_escaped_spaces(re.sub(r"`\r?\n", " ", text))
+    text = re.sub(r"`(.)", r"\1", text, flags=re.S)  # PowerShell escapes: i`ex → iex
     text = re.sub(r"(?<=\w)(?:''|\"\")(?=\w)", "", text)  # i''ex / p""owershell
     text = _CHAR_CODE.sub(_char, text)
-    for _ in range(64):
-        collapsed = _CONCAT.sub(_concat, text)
-        if collapsed == text:
-            break
-        text = collapsed
-    for pattern, kind in _EXPANSIONS:
-        text = _sub_path(pattern, text, lambda m, kind=kind: _expansion_value(kind, m))
-    if bash:
-        text = _sub_path(_BASH_VAR, text, lambda m: _env_value(m.group("name")))
+    text = _expand(_collapse(text), bash)
     # `$p = 'C:\Users\me'; Remove-Item $p` → the literal
     values = {m.group(1): (m.group(3) if m.group(3) is not None else m.group(4)) for m in _ASSIGNED.finditer(text)}
     for name, value in values.items():
@@ -710,7 +763,28 @@ def _temp_exempt(path: str) -> bool:
     return any(_inside(path, windir + sub) for sub in ("\\temp", "\\softwaredistribution\\download", "\\prefetch"))
 
 
+def _names_root(pattern: str) -> bool:
+    """A wildcard path that can name a core folder, or a folder that holds one: C:\\Win*, C:\\Us*, C:\\Users\\*\\Documents."""
+    have = _parts(pattern)
+    for root in _roots():
+        want = _parts(root)
+        if len(have) <= len(want) and all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(have))):
+            return True
+    return False
+
+
+def _wild_core(pattern: str) -> bool:
+    """`_core_folder` for a path with wildcards: every folder the pattern can match counts."""
+    if _names_root(pattern):
+        return True
+    if _temp_exempt(pattern):
+        return False
+    return any(_reaches(pattern, tree) for tree in (*_system_trees(), *_engine_dirs()))
+
+
 def _core_folder(path: str) -> bool:
+    if _WILDCARD.search(path):
+        return _wild_core(path)
     if _DRIVE_ROOT.fullmatch(path) or (not IS_WINDOWS and path in ("", "\\")):
         return True
     if any(_inside(root, path) for root in _roots()):  # the folder itself or one that holds it
@@ -723,22 +797,89 @@ def _core_folder(path: str) -> bool:
 _FILTERED = re.compile(r"-filter\b|-include\b|-exclude\b|\bwhere(?:-object)?\b|\?\s*\{|[*?]", re.I)
 
 
+# The working folder: a delete after `cd C:\Windows` is aimed at names inside that folder.
+_CHDIR = re.compile(_AT_COMMAND + r"(cd|chdir|set-location|sl|push-location|pushd|pop-location|popd)(?![\w-])([^\n]*)", re.I)
+_SWITCH_WITH_VALUE = frozenset({"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-stream", "-credential"})
+_LISTING = re.compile(r"^\s*(?:get-childitem|gci|dir|ls)(?![\w-])", re.I)
+
+
+def _arguments(text: str) -> list[str]:
+    """A command's arguments as written (quotes removed); switches and a switch's value are left out."""
+    out: list[str] = []
+    skip = False
+    for match in _PATH_TOKEN.finditer(text):
+        token = next(group for group in match.groups() if group is not None)
+        if skip:
+            skip = False
+        elif token.startswith("-"):
+            skip = token.lower() in _SWITCH_WITH_VALUE
+        else:
+            out.append(token)
+    return out
+
+
+def _rooted(token: str) -> str:
+    """Windows: `\\Windows` or `/Users` has no drive letter and is read on the current drive; taken as the system drive."""
+    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip().replace("/", "\\")
+    if not IS_WINDOWS or not text.startswith("\\") or text.startswith("\\\\"):
+        return ""
+    return _clean_path(os.environ.get("SystemDrive", "C:") + text, False)
+
+
+def _in_folder(token: str, cwd: str, bash: bool) -> str:
+    """An argument as a full path: absolute as written, rooted on the system drive, else a name inside `cwd` ("" = not known)."""
+    path = _clean_path(token, bash) or _rooted(token)
+    text = token.strip().strip("'\"").strip()
+    if path or not cwd or not text or text[0] in "-/\\$@" or ":" in text:
+        return path
+    return _clean_path(cwd.rstrip("\\") + "\\" + text, False)
+
+
+def _moved_to(statement: str, cwd: str, bash: bool) -> str:
+    """The working folder after this statement (`cd C:\\Windows`, `Set-Location ..`, `pushd \\`); "" = not known."""
+    match = _CHDIR.search(statement)
+    if not match:
+        return cwd
+    if match.group(1).startswith("pop"):
+        return ""
+    args = [arg for arg in _arguments(match.group(2)) if arg.lower() != "/d"]
+    return _in_folder(args[0], cwd, bash) if args else cwd
+
+
+def _delete_forms(views: _Views) -> tuple[str, ...]:
+    """The text the delete rules read: normalized, and again without cmd's carets (r^d /s /q C:\\Win^dows)."""
+    return tuple(dict.fromkeys((views.norm, views.norm.replace("^", ""))))
+
+
 def _wipes_a_root(command: str | _Views) -> bool:
     """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")"""
     views = command if isinstance(command, _Views) else _views(command)
-    for statement in _shell_statements(views.norm):
-        segments = _pipeline(statement)
-        for index, segment in enumerate(segments):
-            mirror = _MIRROR.search(segment)
-            if not (_DELETE.search(segment) or mirror or _GIT_CLEAN.search(segment)):
-                continue
-            paths = _path_tokens(segment, views.bash)
-            targets = paths[1:2] if mirror else paths
-            for source in segments[:index]:  # Get-ChildItem C:\Users\me | Remove-Item
-                if not _FILTERED.search(source):
-                    targets = targets + _path_tokens(source, views.bash)
-            if any(_core_folder(target) for target in targets):
-                return True
+    for text in _delete_forms(views):
+        cwd = ""
+        for statement in _shell_statements(text):
+            cwd = _moved_to(statement, cwd, views.bash)
+            segments = _pipeline(statement)
+            for index, segment in enumerate(segments):
+                mirror = _MIRROR.search(segment)
+                verb = _DELETE.search(segment)
+                if not (verb or mirror or _GIT_CLEAN.search(segment)):
+                    continue
+                paths = _path_tokens(segment, views.bash)
+                targets = paths[1:2] if mirror else paths
+                if verb and verb.group(1):  # \Windows, and after `cd C:\`: Windows, *, .
+                    targets = targets + [_in_folder(arg, cwd, views.bash) for arg in _arguments(segment[verb.end():])]
+                for source in segments[:index]:  # Get-ChildItem C:\Users\me | Remove-Item
+                    found = _path_tokens(source, views.bash) + [_rooted(arg) for arg in _arguments(source)]
+                    if _FILTERED.search(source):
+                        # A filtered listing deletes only some files, unless the wildcard is the folder's own name (C:\Win*).
+                        if any(_WILDCARD.search(path) and _names_root(path) for path in found):
+                            return True
+                        continue
+                    targets = targets + found
+                    if cwd and not any(found) and _LISTING.search(source):
+                        targets.append(cwd)  # `cd C:\Windows; Get-ChildItem | Remove-Item`
+                if any(_core_folder(target) for target in targets if target):
+                    return True
     return False
 
 
@@ -780,6 +921,21 @@ _WRITE_VERB = re.compile(
 _COPY_VERBS = frozenset({"copy-item", "copy", "cp", "cpi", "move-item", "move", "mv", "mi", "xcopy", "robocopy", "expand-archive", "copy", "move"})
 _DESTINATION = re.compile(r"-destination(?:path)?\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|[^\s,()|;]+)", re.I)
 _REDIRECT = re.compile(r"(?<![<\w-])\d?>>?\s*(\"[^\"]*\"|'[^']*'|[^\s|;&()]+)")
+# A redirect whose target is worked out in brackets: > ('C:\Windows\x.txt'), > $(Join-Path C:\Windows x.txt)
+_REDIRECT_EXPR = re.compile(r"(?<![<\w-])\d?>>?\s*\$?\(")
+
+
+def _bracketed(text: str, start: int) -> str:
+    """The text from `start` (just after an opening bracket) up to its closing bracket, or to the end."""
+    depth = 1
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if not depth:
+                return text[start:index]
+    return text[start:]
 
 
 def _copy_source_is_path(args: str, bash: bool, home_relative: bool) -> bool:
@@ -805,7 +961,13 @@ def _writes_protected(views: _Views, check=None) -> bool:
                 target = match.group(1)
                 if not claude and "$profile" in target:
                     return True
-                if check(_clean_path(target, views.bash) or (_home_relative(target, views.bash) if claude else "")):
+                if check(_clean_path(target, views.bash) or _rooted(target) or (_home_relative(target, views.bash) if claude else "")):
+                    return True
+            for match in _REDIRECT_EXPR.finditer(segment):
+                inner = _bracketed(segment, match.end())
+                if not claude and "$profile" in inner:
+                    return True
+                if any(check(path) for path in _path_tokens(inner, views.bash, claude)):
                     return True
             verb = _WRITE_VERB.search(segment)
             if not verb:
@@ -851,6 +1013,30 @@ def _claude_config(path: str) -> bool:
     if not home:
         return False
     return _inside(path, home + "\\.claude") or path == home + "\\.claude.json"
+
+
+def _deletes_claude_config(views: _Views, memory_dir: str = "") -> bool:
+    """A delete or emptying (Remove-Item, Clear-Content, rd …) aimed at Claude Code's settings folder or a file in it.
+
+    Removing settings.json drops its hooks and permission rules just as a rewrite would. A bare
+    `.claude` is read against the home folder, like the write rule, unless a `cd` says otherwise.
+    """
+    keep = _clean_path(memory_dir, False) if memory_dir else ""
+    for text in _delete_forms(views):
+        cwd = ""
+        for statement in _shell_statements(text):
+            cwd = _moved_to(statement, cwd, views.bash)
+            segments = _pipeline(statement)
+            for index, segment in enumerate(segments):
+                verb = _DELETE.search(segment)
+                if not verb:
+                    continue
+                targets = [path for part in segments[: index + 1] for path in _path_tokens(part, views.bash, not cwd)]
+                if cwd and verb.group(1):
+                    targets += [_in_folder(arg, cwd, views.bash) for arg in _arguments(segment[verb.end():])]
+                if any(_claude_config(path) and not (keep and _inside(path, keep)) for path in targets):
+                    return True
+    return False
 
 
 def _home_relative(token: str, bash: bool) -> str:
@@ -1098,7 +1284,7 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
         return _deny(CORE_FOLDER_WHY)
     if _writes_protected(views):
         return _deny(PROTECTED_WRITE_WHY)
-    if _writes_protected(views, _claude_config):
+    if _writes_protected(views, _claude_config) or _deletes_claude_config(views, memory_dir):
         return _deny(CLAUDE_CONFIG_WHY)
     if _touches_jarvis_data(views, memory_dir):
         return _deny(JARVIS_DATA_WHY)
@@ -1174,6 +1360,34 @@ def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
                     continue
                 if any(_reaches(path, root) for root in roots):
                     return True
+    return False
+
+
+# The file tools (Read / Glob / Grep / Write / Edit) get the same rule. Two things in the profile
+# are read back with Read by design, and only read: the SDK's overflow files (a tool result too
+# long for the reply is saved under <engine home>\projects\<project>\<session>\tool-results),
+# the user's skills (the app's plugin folder, skills-plugin\skills) and the files the user attached
+# in the chat box (voice-beta-attachments\<id>\<file>; the app tells the brain to open them with Read).
+_PROFILE_READABLE = re.compile(
+    r"^\\voice-beta-agent\\projects\\[^\\]+\\[^\\]+\\tool-results\\."
+    r"|^\\skills-plugin\\skills\\."
+    r"|^\\voice-beta-attachments\\[^\\]+\\."
+)
+
+
+def _jarvis_data_file(path: str, memory_dir: str = "", writing: bool = False) -> bool:
+    """A file tool's path (or name pattern) that opens Jarvis's data: same roots, names and memory exception as the shell."""
+    if not path:
+        return False
+    if _JARVIS_DATA_NAMES.search(path):
+        return True
+    keep = _file_path(memory_dir) if memory_dir else ""
+    if keep and _inside(path, keep):
+        return False
+    for root in jarvis_data_roots():
+        if _reaches(path, root):
+            if writing or _WILDCARD.search(path) or not _PROFILE_READABLE.match(path[len(root):]):
+                return True
     return False
 
 
@@ -1319,6 +1533,8 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
             return _deny(FACE_PRINTS_WHY)
         if _is_secret_file(joined) or _wildcard_secret(last):
             return _deny(SECRET_WHY)
+        if _jarvis_data_file(joined, memory_dir):
+            return _deny(JARVIS_DATA_WHY)
     if not path:
         return ALLOW
     writing = tool_name in WRITE_TOOLS
@@ -1326,6 +1542,8 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
         return _deny(FACE_PRINTS_WHY)
     if _is_secret_file(path):
         return _deny(SECRET_WHY)
+    if _jarvis_data_file(path, memory_dir, writing):
+        return _deny(JARVIS_DATA_WHY)
     if not writing:
         return ALLOW
     if not IS_WINDOWS and any(_inside(path, folder) for folder in _system_dirs()):
