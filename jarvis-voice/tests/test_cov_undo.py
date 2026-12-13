@@ -158,8 +158,13 @@ class ForgedRecords(Case):
             os.symlink(loot, blob)
         except (OSError, NotImplementedError) as error:
             self.skipTest(f"cannot make a symbolic link here: {error}")
-        self.assertIn("the saved copy is not in the undo store", self.store.undo())
+        # A link that leaves the record's folder fails the record check when it is loaded, so the
+        # whole record is ignored; a link the loader let through is refused when it is put back.
+        # Either way nothing is restored through the link.
+        result = self.store.undo()
+        self.assertTrue(result == NOTHING or "the saved copy is not in the undo store" in result, result)
         self.assertEqual(read(path), "new")
+        self.assertEqual(read(loot), "old")
 
     def test_a_record_folder_that_is_a_link_is_ignored(self):
         path = self.p("a.txt")
