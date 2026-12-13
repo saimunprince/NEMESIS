@@ -29,6 +29,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { pathKey } = require('../platform/paths');
 const crypto = require('crypto');
 
 const ENC_MARK = 'jarvis-dpapi-v1';
@@ -65,7 +66,7 @@ let warnedSync = false;
 
 const cacheKey = (filePath) => {
   const full = path.resolve(String(filePath));
-  return process.platform === 'win32' ? full.toLowerCase() : full;
+  return pathKey(full);
 };
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const hasAsyncApi = () => typeof safeStorage?.encryptStringAsync === 'function' && typeof safeStorage?.decryptStringAsync === 'function';

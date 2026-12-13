@@ -25,6 +25,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { pathKey } = require('../platform/paths');
 const { listFiles } = require('./file-content-search');
 const { extractParts, DOC_EXTS } = require('./doc-extract');
 const {
@@ -98,7 +99,7 @@ function defaultOpenDb(file) {
   return new Driver(file);
 }
 
-const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+const norm = (p) => pathKey(path.resolve(p));
 function inside(root, target) {
   const rel = path.relative(norm(root), norm(target));
   return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));

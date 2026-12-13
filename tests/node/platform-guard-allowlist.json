@@ -45,19 +45,7 @@
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/doc-index.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/events.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/facelock-manager.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/file-memory/store.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
@@ -72,10 +60,6 @@
     "electron/services/gesture-motor.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/key-store.js": {
-      "lines": 1,
-      "reason": "Secret store; secrets.status() goes in front of it (7.1)."
     },
     "electron/services/launch-at-login.js": {
       "lines": 1,
@@ -113,10 +97,6 @@
       "lines": 1,
       "reason": "Becomes reminders.schedule (7.1)."
     },
-    "electron/services/path-guard.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/platform-utils.js": {
       "lines": 3,
       "reason": "Today's isWindows/isMac/isLinux flags; they become private to electron/platform/index.js (7.1)."
@@ -131,10 +111,6 @@
     },
     "electron/services/skills/library.js": {
       "lines": 3,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/voice-beta-manager.js": {
-      "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/voice-runtime.js": {

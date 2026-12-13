@@ -66,6 +66,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { pathKey } = require('../platform/paths');
 const readline = require('readline');
 const keyStore = require('./key-store');
 const voiceRuntime = require('./voice-runtime');
@@ -568,9 +569,7 @@ class VoiceBetaManager {
     try { actual = String(this.fileMemory.folder() || ''); } catch { return ''; }
     if (!actual) return '';
     const norm = (p) => path.resolve(p).replace(/[\\/]+$/, '');
-    const same = process.platform === 'win32'
-      ? norm(asked).toLowerCase() === norm(actual).toLowerCase()
-      : norm(asked) === norm(actual);
+    const same = pathKey(norm(asked)) === pathKey(norm(actual));
     return same ? `${norm(actual)}${path.sep}` : '';
   }
 

@@ -168,3 +168,27 @@ test('capabilities: missing tools and the session type change the answer', () =>
   assert.equal(answer('windows').tray.status, 'Pending');
   assert.equal(answer('gnome').tray.status, 'Partially supported');
 });
+
+// ── paths ────────────────────────────────────────────────────────────────────
+
+test('pathKey(): case is ignored on Windows only; everywhere else a path is compared exactly', () => {
+  const { pathKey, foldsCase } = require('../../electron/platform/paths');
+  assert.equal(foldsCase('win32'), true);
+  assert.equal(foldsCase('linux'), false);
+  assert.equal(foldsCase('darwin'), false, 'kept exact until a real macOS run decides it');
+  assert.equal(pathKey('C:\\Users\\Someone\\Notes', 'win32'), 'c:\\users\\someone\\notes');
+  assert.equal(pathKey('/home/someone/Notes', 'linux'), '/home/someone/Notes');
+  assert.notEqual(pathKey('/home/someone/Notes', 'linux'), pathKey('/home/someone/notes', 'linux'));
+});
+
+test('path-guard: inside and outside, and case follows the file system', () => {
+  const path = require('path');
+  const { isInside } = require('../../electron/services/path-guard');
+  const { foldsCase } = require('../../electron/platform/paths');
+  const root = path.resolve('some-root', 'Notes');
+  assert.equal(isInside(root, path.join(root, 'a.md')), true);
+  assert.equal(isInside(root, path.resolve('some-root', 'Other', 'a.md')), false);
+  assert.equal(isInside(root, path.join(root, '..', 'x.md')), false);
+  // A folder that differs only by case: the same folder on Windows, another one elsewhere.
+  assert.equal(isInside(root, path.resolve('some-root', 'notes', 'a.md')), foldsCase());
+});

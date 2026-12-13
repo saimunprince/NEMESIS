@@ -5,15 +5,14 @@
  * path, case-insensitively on Windows.
  */
 const path = require('path');
+const { pathKey } = require('../platform/paths');
 
 function isInside(root, target) {
   if (typeof root !== 'string' || typeof target !== 'string' || !root || !target) return false;
   if (target.includes('\0')) return false;
   const base = path.resolve(root);
   const full = path.resolve(target);
-  const rel = process.platform === 'win32'
-    ? path.relative(base.toLowerCase(), full.toLowerCase())
-    : path.relative(base, full);
+  const rel = path.relative(pathKey(base), pathKey(full));
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 

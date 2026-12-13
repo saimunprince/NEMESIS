@@ -23,6 +23,9 @@ const path = require('path');
 const fs = require('fs');
 const core = require('./facelock-core');
 const defaultStore = require('./key-store');
+const platformLayer = require('../platform');
+const { secretsStatus } = require('../platform/probes/secrets');
+const { RULES: CAPABILITY_RULES } = require('../platform/capabilities');
 
 const FILE_NAME = 'face_lock.json';
 
@@ -34,11 +37,12 @@ class FaceLockManager {
    * @param {() => number} [opts.now]
    * @param {string} [opts.platform]
    */
-  constructor({ userDataDir, store = defaultStore, now = Date.now, platform = process.platform }) {
+  constructor({ userDataDir, store = defaultStore, now = Date.now, platform }) {
     this.filePath = path.join(userDataDir, FILE_NAME);
     this.store = store;
     this.now = now;
-    this.platform = platform;
+    // Which system this is comes from the platform layer; `platform` is for tests.
+    this.os = platform ? platformLayer.osName(platform) : platformLayer.current().os;
     this.window = null;
     this.listeners = new Set();
     this.ticket = null;
@@ -66,11 +70,13 @@ class FaceLockManager {
    */
   isSupported() {
     try {
-      if (!this.store.encryptionAvailable()) return false;
-      if (this.platform === 'win32') return true;
-      if (this.platform !== 'linux') return false;
-      const backend = String(this.store.storageBackend?.() || '');
-      return Boolean(backend) && backend !== 'basic_text' && backend !== 'unknown';
+      // One rule, shared with what the app reports as its capabilities (electron/platform).
+      const secrets = secretsStatus({
+        os: this.os,
+        encryptionAvailable: () => this.store.encryptionAvailable(),
+        storageBackend: () => this.store.storageBackend?.(),
+      });
+      return CAPABILITY_RULES.faceLock({ desc: { os: this.os }, secrets }).status === 'Implemented but not manually verified';
     } catch {
       return false;
     }

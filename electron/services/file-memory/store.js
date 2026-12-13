@@ -36,6 +36,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { pathKey } = require('../../platform/paths');
 const { EventEmitter } = require('events');
 const official = require('./official');
 
@@ -271,9 +272,8 @@ class FileMemory extends EventEmitter {
     }
     const real = fs.realpathSync(probe);
     const root = this._realRoot;
-    const win = process.platform === 'win32';
-    const same = win ? real.toLowerCase() === root.toLowerCase() : real === root;
-    const under = win ? real.toLowerCase().startsWith(root.toLowerCase() + path.sep) : real.startsWith(root + path.sep);
+    const same = pathKey(real) === pathKey(root);
+    const under = pathKey(real).startsWith(pathKey(root) + path.sep);
     if (!same && !under) throw new MemoryError(T.escapes(raw));
   }
 
