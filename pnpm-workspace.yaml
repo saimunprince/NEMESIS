@@ -2,5 +2,7 @@ allowBuilds:
   '@google/genai': true
   '@jitsi/robotjs': true
   better-sqlite3: true
+  bytenode: true
+  electron: true
   electron-winstaller: true
   protobufjs: true

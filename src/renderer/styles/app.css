@@ -570,13 +570,17 @@ textarea {
   stroke-width: 1;
 }
 
+/* The tick ring turns in steps, 15 a second, each under 2px at the rim. A `linear` turn repaints the
+   ring on every display frame, which alone cost about a tenth of a CPU core while the app sat idle
+   (measured on Linux, 13 Dec 2026). While the brain works the core draws every frame anyway. */
 .nx-hud-spin {
-  animation: nx-spin 60s linear infinite;
+  animation: nx-spin 60s steps(900) infinite;
 }
 
 .nx-home[data-core='thinking'] .nx-hud-spin,
 .nx-home[data-core='tool'] .nx-hud-spin {
   animation-duration: 14s;
+  animation-timing-function: linear;
 }
 
 .nx-hud-tick {

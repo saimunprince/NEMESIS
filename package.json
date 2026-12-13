@@ -34,9 +34,12 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "electron",
+      "@google/genai",
       "@jitsi/robotjs",
+      "better-sqlite3",
       "bytenode",
-      "electron-winstaller"
+      "electron-winstaller",
+      "protobufjs"
     ],
     "overrides": {
       "exceljs>unzipper": "0.12.4"
