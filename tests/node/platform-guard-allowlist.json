@@ -25,10 +25,6 @@
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/computer-overlay.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/computer-runtime.js": {
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
@@ -86,10 +82,6 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/meeting-notes.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/notification-reader.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },

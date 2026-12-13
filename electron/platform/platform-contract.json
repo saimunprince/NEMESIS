@@ -24,7 +24,9 @@
     "input.desktop",
     "capture.screen",
     "tray",
-    "reminders.closed"
+    "reminders.closed",
+    "computer.hud",
+    "notifications.readMissed"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

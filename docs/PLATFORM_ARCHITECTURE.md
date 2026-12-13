@@ -301,11 +301,11 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 - `electron/platform/contract.js`: `ok()`, `fail()`, `problems()` and `act()`. `act()` runs an action and its effect check: an effect that is not seen becomes `VERIFICATION_FAILED`, and a check that cannot tell leaves the result `unverified`.
 - `electron/platform/index.js` (the resolver): `describe()` gives `os`, `sessionType`, `desktop`, `packageKind` and the environment id. It reads only `process.platform` and environment variables. Portal interfaces are not probed yet.
 - `electron/platform/probes/`: `which()` (PATH lookup without starting anything) and `secretsStatus()` (`basic_text` and `unknown` are not protected).
-- `electron/platform/capabilities.js`: seven capabilities so far (`secrets`, `faceLock`, `session.lock`, `input.desktop`, `capture.screen`, `tray`, `reminders.closed`). Each answer names the code it rests on, and is never "Verified".
+- `electron/platform/capabilities.js`: nine capabilities so far (`secrets`, `faceLock`, `session.lock`, `input.desktop`, `capture.screen`, `tray`, `reminders.closed`, `computer.hud`, `notifications.readMissed`). Each answer names the code it rests on, and is never "Verified".
 - `electron/platform/adapters/fake/`: the fake adapter with a transport that can swallow the action.
 - The `platform:capabilities` IPC channel (`electron/main/ipc/platform-handlers.js`, preload, `types/ipc.ts`). The page does not read it yet (UI-01 is still open).
 - Tests: `tests/node/platform-contract.test.js`, `platform-handlers.test.js` and `platform-guard.test.js` (in `tests/node/`, so the existing `pnpm test` runs them).
-- No caller uses the layer yet: Windows behaviour is unchanged. Step 4 starts the moves.
+- Step 4 has started (13 Dec 2026): `paths.js` (`pathKey`) replaces five "is this Windows" path comparisons; Face Lock's support check, the computer-use HUD gate and the notification reader gate ask the layer (`supports.js`, capability rules) instead of the OS name. Guard allowlist: 40 to 32 Node files. Behaviour on Windows is unchanged (same suites pass).
 
 
 1. `shared/platform-contract.json`, the result builders, the fake adapter and the contract tests. No behaviour changes.

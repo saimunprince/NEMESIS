@@ -192,3 +192,14 @@ test('path-guard: inside and outside, and case follows the file system', () => {
   // A folder that differs only by case: the same folder on Windows, another one elsewhere.
   assert.equal(isInside(root, path.resolve('some-root', 'notes', 'a.md')), foldsCase());
 });
+
+test('supports(): the gates services ask instead of the OS name', () => {
+  const { supports } = require('../../electron/platform/supports');
+  assert.equal(supports('computer.hud', { platform: 'win32' }), true);
+  assert.equal(supports('computer.hud', { platform: 'linux' }), false);
+  assert.equal(supports('notifications.readMissed', { platform: 'win32' }), true);
+  assert.equal(supports('notifications.readMissed', { platform: 'darwin' }), false);
+  assert.equal(answer('macos')['notifications.readMissed'].status, 'Unsupported by platform');
+  // A capability that needs a keyring or tool probe is not answered from the description alone.
+  assert.throws(() => supports('secrets'));
+});

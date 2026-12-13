@@ -86,6 +86,19 @@ const RULES = {
     if (!which('systemctl')) return entry(DEPENDENCY, 'Reminders while closed use systemd user timers; systemctl is not on PATH.', 'Run Jarvis on a desktop that uses systemd.');
     return entry(IMPLEMENTED, 'systemd user timers (os-reminders.js).');
   },
+
+  // computer-overlay.js: the on-screen HUD is a Windows layered window (jarvis-computer/overlay_hud.py).
+  'computer.hud'({ desc }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'A Windows layered window (overlay_hud.py).');
+    return entry(PENDING, 'The on-screen HUD for computer use is Windows only; tasks run without it and are stopped from the Jarvis window or the stop shortcut.');
+  },
+
+  // notification-reader.js: reads the Windows notification database.
+  'notifications.readMissed'({ desc }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'The Windows notification database, read-only (notification-reader.js).');
+    if (desc.os === 'macos') return entry(UNSUPPORTED, 'macOS has no public way to read other apps\' notifications.');
+    return entry(PENDING, 'Reading missed notifications has no code for this system.');
+  },
 };
 
 /** { environment, capabilities: { id: { status, reason, fix } } } for the injected facts. */

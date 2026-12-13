@@ -43,6 +43,7 @@ const path = require('path');
 const readline = require('readline');
 const { pythonSpawnEnv } = require('./python-runtime');
 const { getLookSign } = require('./look-sign');
+const { supports } = require('../platform/supports');
 
 const LINGER_MS = 6000;           // natija itni der dikhao, phir chhupao
 const LEAVE_MS = 450;             // is se itna pehle exit animation shuru
@@ -213,7 +214,7 @@ class ComputerOverlay {
     if (this.child) return;
     // The HUD is a Windows layered window (overlay_hud.py). Elsewhere screen work runs without
     // it; the task is stopped from the Jarvis window or with the emergency shortcut.
-    if (process.platform !== 'win32') {
+    if (!supports('computer.hud')) {
       if (!this._warned) { this._warned = true; console.log('[Overlay] the on-screen HUD is Windows only; running without it.'); }
       return;
     }

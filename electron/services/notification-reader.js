@@ -31,6 +31,7 @@
 const fs = require('fs');
 const path = require('path');
 const { line } = require('./mail-calendar/text');
+const { supports } = require('../platform/supports');
 
 const FILE = 'notification-reader.json';
 const MAX_ITEMS = 60;
@@ -155,7 +156,7 @@ function createNotificationReader({
   emit = () => {},
   dbPath = defaultDbPath(),
   openDb = defaultOpenDb,
-  platform = process.platform,
+  platform,
   now = () => Date.now(),
   fsImpl = fs,
   log = console,
@@ -186,7 +187,7 @@ function createNotificationReader({
 
   /** Can it read at all on this PC? Looks at the file only (opens nothing) unless `deep`. */
   function availability() {
-    if (platform !== 'win32') return 'not_windows';
+    if (!supports('notifications.readMissed', { platform })) return 'not_windows';
     if (!dbPath) return 'no_database';
     try { if (!fsImpl.statSync(dbPath).isFile()) return 'no_database'; } catch { return 'no_database'; }
     return 'ok';
