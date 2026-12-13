@@ -237,3 +237,102 @@ Windows is the reference run: do the benchmark there first, at the same commit, 
 | What does `audio: 'loopback'` do off Windows? | Start meeting notes on Linux and macOS and inspect the audio track | EL-07, UI-08 |
 | Is CI green on Linux today? | Read one run of the `linux` job at the current commit and record it | CI-03 |
 | Do the ungated tests pass on Linux? | Run the six Node files and the Windows-worded Python tests on Linux | CI-05, PY-26 |
+
+## 8. Run sheet: first Ubuntu run (added 13 Dec 2026)
+
+This is the short, ordered list for one person at an Ubuntu PC with the repo already set up. It is a subset of section 6, chosen so that the Blocker and High findings are checked first. Section 6 stays the full benchmark.
+
+Rules for this run:
+- Run from source. Do not build or install a package.
+- Do not test dangerous shell commands by hand (deleting system or home folders). The safety review is covered by the engine test suite; a live test could destroy data if the review has a gap (PY-07).
+- On a work PC, keep private work off the screen: JARVIS takes screenshots and listens on the microphone during these checks.
+- "Predicted" below comes from reading the code. It is not a result.
+
+### 8.1 Record the environment
+
+```bash
+git rev-parse --short HEAD
+lsb_release -ds; echo "$XDG_SESSION_TYPE / $XDG_CURRENT_DESKTOP"; uname -m; nproc; free -h | head -2
+node -v; pnpm -v; uv --version
+```
+
+### 8.2 Update and build
+
+```bash
+git pull
+pnpm install
+pnpm engines:setup
+pnpm ui:build
+```
+
+All three are needed after a pull: the lockfile and the voice engine's package list change between commits, and the new UI's build (`dist/next`) is not in git.
+
+### 8.3 Automated suites
+
+Record the last lines of each: tests run, passed, failed, skipped.
+
+```bash
+pnpm test
+pnpm ipc:check
+pnpm test:py
+pnpm test:computer
+pnpm ui:test
+npx tsc -p src/renderer/tsconfig.json
+```
+
+Reference numbers from Windows at `adec238`: Node 1156 pass and 2 skipped, engine 1280 OK and 13 skipped, jarvis-computer 136 OK, UI 1010 pass in 99 files, IPC owed 0, typecheck clean. Every test that fails or is skipped on Ubuntu and not on Windows is a finding (CI-05, PY-26).
+
+### 8.4 Start the app
+
+```bash
+JARVIS_UI=next pnpm start
+```
+
+- The profile is `~/.config/jarvis`; the log is `~/.config/jarvis/logs/axe-main.log`.
+- For a clean first-run check that leaves an existing profile alone, start with a second profile: `AXE_PROFILE=jarvis-test JARVIS_UI=next pnpm start` (profile `~/.config/jarvis-test`).
+
+### 8.5 Checks by hand
+
+For each check record one of: **Pass**, **Fail**, **Fake success** (the app said it worked and it did not), **Honest failure** (it did not work and the app said so, with the reason), or **Blocked** (could not be tried, and why). Add what the app said and the log lines.
+
+| # | Check | How | Predicted today, with audit IDs |
+|---|---|---|---|
+| 1 | Cold start | Start the app. Note the seconds until the sign-in screen. | expected to start on GNOME |
+| 2 | Sign in | Sign in with the account. The browser opens and returns to the app. | not run on Linux since sign-in became required |
+| 3 | Session survives a restart | Quit, start again. Still signed in? | depends on the keyring (EL-01, NAT-07) |
+| 4 | API key survives a restart | Save a key in Settings › AI keys, quit, start again. Is the key still saved? | same |
+| 5 | Single instance | Start the app a second time while it runs. The first window comes forward; no second app. | expected to work |
+| 6 | Voice conversation | Talk for several turns. Interrupt one reply by speaking. | expected to work |
+| 7 | Bangla and Banglish | Give one command in Bangla, in Banglish and in English. | to be measured |
+| 8 | Wake word | Say the wake word with the app in the background. | needs `pw-record`, `parecord`, `arecord` or PyAudio |
+| 9 | Open apps | "Open the browser", "open the file manager", "open the terminal", "open the text editor". | `.desktop` lookup; expected to work |
+| 10 | Make a document | Ask for a Word, Excel and PowerPoint file. Open each. Note the folder. | folder names assumed English (PY-21) |
+| 11 | Files in a test folder | In `~/jarvis-test` only: find a file by name, rename one, move one, undo one change. | expected to work for simple commands |
+| 12 | Read the screen | "What is on my screen?" A permission dialog appears; the answer is right. | needs `python3-gi` and a Screenshot portal (PY-02) |
+| 13 | Private window | Open a private browser window on a blank page, then ask what is on screen. Is the private window in the answer? | not hidden on Linux (EL-12, PY-13) |
+| 14 | One screen or window | With two monitors: ask for a picture of one screen. | always every screen (EL-11) |
+| 15 | System numbers | Ask for CPU, memory and temperature. | some fields may be empty |
+| 16 | **Screen control on a native Wayland app** | "Open the text editor and type hello". Did the text appear? What did JARVIS say? | **input reaches XWayland windows only, and the step is still recorded as done (PY-01, EL-06)** |
+| 17 | Emergency stop | During a screen-control task press `Ctrl+Alt+Esc`. Does it stop at once? | the shortcut may fail to register, silently (EL-04) |
+| 18 | Stop from the window | During a task, press Stop in the app. | expected to work |
+| 19 | Switch application | "Switch to the browser." | uses `wmctrl`, which sees no Wayland windows (PY-10) |
+| 20 | Floating bar | Does it show? Can it be clicked? Does it stay above other windows? | cannot be clicked on Linux; not kept on top on Wayland (EL-03) |
+| 21 | Push-to-talk shortcut | Open its setting. | should say it is not supported here (EL-05) |
+| 22 | Reminder | "Remind me in one minute." A desktop notification appears. | expected to work while the app is open |
+| 23 | Screen lock | Set a reminder for one minute, lock the screen. Does JARVIS speak or act while locked? | the lock is never seen on Linux (EL-08) |
+| 24 | Sleep and wake | Suspend, resume. Does voice still work without a restart? | not verified |
+| 25 | Meeting notes | Start meeting notes while a video plays. Does the app say it records the microphone only? | system sound is Windows only; it records the microphone alone without saying so (EL-07, UI-08) |
+| 26 | Unavailable features | Look at Face Lock, wallpaper mode and the Windows notification reader in Settings. | each should say it is not available; no dead buttons (UI-01) |
+| 27 | Memory | "Remember that my test colour is teal." Quit, start, ask for it. | expected to work |
+| 28 | Clean shutdown | Quit. Then `pgrep -af "electron\|wake_word\|jarvis"`. Nothing left; the microphone indicator is off. | a child that forks may survive (EL-28) |
+| 29 | Idle cost | Leave the app idle for two minutes, then `ps -C electron -o rss= \| awk '{s+=$1} END {print s/1024 " MB"}'` and note the CPU share in System Monitor. | to be measured |
+
+If the login screen offers "Ubuntu on Xorg", repeat checks 12 to 21 in that session and record them under the X11 column.
+
+### 8.6 What to send back
+
+- The output of 8.1 and 8.3.
+- The filled table from 8.5.
+- `~/.config/jarvis/logs/axe-main.log` for any check that failed. Read it first: remove names, e-mail addresses and keys before sharing it.
+
+Results go into the GNOME Wayland column (and the X11 column, if run) of `PLATFORM_COMPATIBILITY_MATRIX.md`, with the commit and the date as the test evidence.
