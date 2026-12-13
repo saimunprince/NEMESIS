@@ -1693,7 +1693,8 @@ function diagnosticSources() {
     settingsLive: { 'voice-beta (config)': () => services.voiceBeta?.getConfig?.() ?? null },
     logFiles: { app: path.join(LOG_DIR, 'axe-main.log'), engine: path.join(LOG_DIR, 'voice-beta.log'), security: path.join(LOG_DIR, 'security.log') },
     engineHealth: () => services.voiceBeta?.health?.() ?? null,
-    probes: statusProbes(),
+    // What this machine can do, and what would fix what it cannot (electron/platform): facts only.
+    probes: { ...statusProbes(), platform: () => require('./platform/live').liveCapabilities() },
     knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN, currentVertexToken],
     home: os.homedir(),
   };

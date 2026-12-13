@@ -81,7 +81,7 @@ const RULES = {
   // os-reminders.js: schtasks on Windows, systemd user timers on Linux; packaged builds only.
   'reminders.closed'({ desc, which, packaged }) {
     if (desc.os !== 'windows' && desc.os !== 'linux') return entry(PENDING, 'No scheduler for reminders while Jarvis is closed on this system.');
-    if (!packaged) return entry(UNSUPPORTED, 'Only the installed app schedules reminders for while it is closed; a run from source never does.');
+    if (!packaged) return entry(PARTIAL, 'Only the installed app schedules reminders for while it is closed; this run from source does not.');
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'Windows Task Scheduler (os-reminders.js).');
     if (!which('systemctl')) return entry(DEPENDENCY, 'Reminders while closed use systemd user timers; systemctl is not on PATH.', 'Run Jarvis on a desktop that uses systemd.');
     return entry(IMPLEMENTED, 'systemd user timers (os-reminders.js).');

@@ -163,7 +163,7 @@ test('capabilities: missing tools and the session type change the answer', () =>
   assert.equal(answer('x11')['input.desktop'].status, 'Implemented but not manually verified');
   assert.equal(answer('hyprland')['input.desktop'].status, 'Pending');
   assert.equal(answer('windows')['input.desktop'].status, 'Implemented but not manually verified');
-  assert.equal(answer('gnome', { packaged: false })['reminders.closed'].status, 'Unsupported by platform');
+  assert.equal(answer('gnome', { packaged: false })['reminders.closed'].status, 'Partially supported');
   assert.equal(answer('gnome', { tools: ['gdbus'] })['reminders.closed'].status, 'Requires dependency');
   assert.equal(answer('windows').tray.status, 'Pending');
   assert.equal(answer('gnome').tray.status, 'Partially supported');
