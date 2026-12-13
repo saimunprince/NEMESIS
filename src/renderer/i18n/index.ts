@@ -2,6 +2,7 @@ import { en } from './en';
 import { enScreens } from './en-screens';
 import { bn } from './bn';
 import { bnScreens } from './bn-screens';
+import { OTHER_SYSTEM, onWindows } from './otherSystems';
 
 /**
  * The string tables. English is the source; Bangla has exactly the same keys (the types make a
@@ -35,6 +36,13 @@ declare global {
 let current: UiLanguage = uiLanguageFor(typeof window !== 'undefined' ? window.jarvisConfig?.language : undefined);
 if (typeof document !== 'undefined') document.documentElement.lang = current;
 
+// Linux and macOS: lines that name Windows have their own wording (otherSystems.ts).
+let windowsWords = onWindows();
+/** Tests: say which system's words to use. */
+export function setWindowsWords(on: boolean): void {
+  windowsWords = on;
+}
+
 export function language(): UiLanguage {
   return current;
 }
@@ -47,7 +55,7 @@ export function setLanguage(next: UiLanguage): void {
 
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = TABLES[current][key] ?? english[key] ?? key;
+  const text = (windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key;
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }
