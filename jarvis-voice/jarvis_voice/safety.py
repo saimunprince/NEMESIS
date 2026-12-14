@@ -1401,8 +1401,9 @@ SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে 
 _WEB_CMDLET = r"\b(?:invoke-restmethod|irm|invoke-webrequest|iwr|curl|wget)\b"
 _UPLOAD = re.compile(
     # PowerShell web cmdlets (and PowerShell 5's curl / wget aliases): a file, a body, a form, or a sending method.
-    _WEB_CMDLET + r"[^\n;|]*\s-(?:infile|body|form)\b"
-    r"|" + _WEB_CMDLET + r"[^\n;|]*\s-method\s*:?\s*['\"]?(?:post|put|patch)\b"
+    # PowerShell takes any unique start of a parameter name: -InF, -Bo, -For, -Me.
+    _WEB_CMDLET + r"[^\n;|]*\s-(?:inf(?:i(?:le?)?)?|bo(?:dy?)?|for(?:m)?)\b"
+    r"|" + _WEB_CMDLET + r"[^\n;|]*\s-me(?:t(?:h(?:od?)?)?)?\s*:?\s*['\"]?(?:post|put|patch)\b"
     # curl.exe long options (short ones are case-sensitive: _CURL_SHORT), wget's sending options.
     r"|\bcurl(?:\.exe)?\b[^\n;|]*\s(?:--upload-file|--form(?:-string)?|--data(?:-[a-z]+)?|--json)\b"
     r"|\bwget(?:\.exe)?\b[^\n;|]*\s--(?:post-data|post-file|body-data|body-file|method\s*[= ]\s*(?:post|put|patch))\b"
@@ -1416,6 +1417,20 @@ _UPLOAD = re.compile(
     r"|\.upload(?:file|data|string|values)(?:async|taskasync)?\s*\(|\.(?:post|put|patch)async\s*\("
     r"|\b(?:requests|httpx|session)\.(?:post|put|patch)\s*\("
     r"|\bgit(?:\.exe)?\b[^\n;|]*\spush\b"
+    # Something fed into ssh goes to the other machine.
+    r"|\|\s*ssh(?:\.exe)?\b|\bssh(?:\.exe)?\b[^\n;|]*<\s*[^\s<]"
+    # Cloud storage and code hosts, when the direction is from this PC to them.
+    r"|\baws(?:\.exe)?\s+s3\s+(?:cp|mv|sync)\s+(?:--\S+\s+)*(?!s3://)\S+\s+s3://"
+    r"|\baws(?:\.exe)?\s+s3api\s+put-object\b"
+    r"|\bgsutil\b[^\n;|]*\s(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
+    r"|\bgcloud\b[^\n;|]*\sstorage\s+(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
+    r"|\brclone(?:\.exe)?\s+(?:copy|sync|move|copyto|moveto)\s+(?:--\S+\s+)*(?:[a-z]:[\\/]\S*|[^\s:]+)\s+[\w-]{2,}:"
+    r"|\baz(?:\.cmd)?\s+storage\s+(?:blob|file|fs)\b[^\n;|]*\bupload"
+    r"|\bgh(?:\.exe)?\s+(?:gist\s+create|release\s+(?:upload|create))\b"
+    r"|\b(?:urlopen|Request)\s*\([^)\n]*\bdata\s*="
+    # Joining a network share (what is copied to the new drive letter afterwards cannot be seen).
+    r"|\bnet(?:\.exe)?\s+use\b[^\n;|]*\s['\"]?" + _UNC +
+    r"|\bnew-psdrive\b[^\n;|]*\s['\"]?" + _UNC +
     # Copying or moving to a network share.
     r"|\b(?:copy-item|copy|cp|cpi|move-item|move|mv|mi|xcopy|robocopy)\b[^\n;|]*\s['\"]?" + _UNC,
     re.I | re.M,

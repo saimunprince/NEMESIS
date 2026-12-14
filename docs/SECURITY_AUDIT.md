@@ -364,8 +364,11 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 **SA-23 · download-then-run shapes · Medium · Open**
 - Some two-step forms (save, then start; alias variants of download-and-invoke) are not recognised as one action.
 
-**SA-24 · "sends data off this PC" not asked · Medium · Open**
-- `sends_off_pc` misses case variants, glued flags, PowerShell parameter abbreviations, and `ssh` / `net use` / `aws` / `gh` / `rclone`. Belongs with SA-04 (approval for uploads).
+**SA-24 · "sends data off this PC" not asked · Medium · Fixed 14 Dec 2026**
+- A probe of 32 sending commands found 20 that `sends_off_pc` did not recognise: PowerShell parameter abbreviations (`-Me POST -Bo`, `-InF`, `-For`), anything fed into `ssh`, `aws s3 cp|mv|sync` to a bucket, `gsutil` / `gcloud storage` to a bucket, `rclone` to a remote, `az storage … upload`, `gh gist create` / `gh release upload`, `urlopen(…, data=…)`, `net use` and `New-PSDrive` on a network share.
+- Fix: `_UPLOAD` in `safety.py` recognises each, by direction where the tool has one (a download from a bucket or a remote is not asked).
+- Verification: `tests/test_safety_gaps.py` `GroupJSendsOffThisPc`: 32 sends recognised, 20 everyday reads and downloads still unasked; engine suite OK.
+- Still open: a send written inside a script file or built from variables cannot be seen by a rule on the command text.
 
 **SA-25 · shell commands never taint a turn · Medium · Open**
 - A command that prints outside text (`curl`, `Get-Content` of a download) does not mark the turn as having read outside content. Belongs with SA-02.
@@ -379,4 +382,4 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 
 ### Counts (this section)
 
-Fixed 5 (SA-17 … SA-21) · Open 6 (SA-22 … SA-27).
+Fixed 6 (SA-17 … SA-21, SA-24) · Open 5 (SA-22, SA-23, SA-25 … SA-27).

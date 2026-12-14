@@ -695,5 +695,76 @@ class EverydayCommands(_FakeWindows):
                 self.assertEqual(safety.review_tool(tool, tool_input).action, "allow")
 
 
+class GroupJSendsOffThisPc(unittest.TestCase):
+    """SA-24: commands that send files or data to another machine are recognised (the user is asked first)."""
+
+    SEND = [
+        ("PowerShell", "Invoke-RestMethod -Uri https://x.test/u -Me POST -Bo $data"),
+        ("PowerShell", "irm https://x.test/u -Method:Post -InF C:\\Users\\someone\\a.txt"),
+        ("PowerShell", "iwr https://x.test/u -InF a.txt -Me Put"),
+        ("PowerShell", "Invoke-WebRequest https://x.test/u -For @{f=Get-Item a.txt}"),
+        ("PowerShell", "INVOKE-RESTMETHOD -URI https://x.test/u -METHOD POST -BODY $d"),
+        ("PowerShell", "curl.exe -XPOST https://x.test/u -d@a.txt"),
+        ("PowerShell", "curl.exe --upload-file=a.txt https://x.test/u"),
+        ("PowerShell", "curl.exe https://x.test/u --data-binary@a.txt"),
+        ("PowerShell", "ssh someone@host.test \"cat > notes.txt\" < a.txt"),
+        ("PowerShell", "type a.txt | ssh host.test \"cat > a.txt\""),
+        ("PowerShell", "Get-Content a.txt | ssh host.test 'cat > a.txt'"),
+        ("PowerShell", "net use Z: \\\\server\\share /user:someone"),
+        ("PowerShell", "New-PSDrive -Name Z -PSProvider FileSystem -Root \\\\server\\share"),
+        ("PowerShell", "aws s3 cp a.txt s3://bucket/a.txt"),
+        ("PowerShell", "aws s3 sync . s3://bucket/backup"),
+        ("PowerShell", "gh gist create a.txt"),
+        ("PowerShell", "gh release upload v1 a.zip"),
+        ("PowerShell", "rclone copy C:\\Users\\someone\\Documents remote:backup"),
+        ("PowerShell", "rclone sync . remote:x"),
+        ("PowerShell", "az storage blob upload --file a.txt --container-name c --name a"),
+        ("PowerShell", "gsutil cp a.txt gs://bucket/a.txt"),
+        ("PowerShell", "gcloud storage cp a.txt gs://bucket/"),
+        ("PowerShell", "python -c \"import urllib.request as u; u.urlopen('https://x.test', data=open('a.txt','rb').read())\""),
+        ("PowerShell", "(New-Object Net.WebClient).UploadFile('https://x.test/u','a.txt')"),
+        ("PowerShell", "Invoke-RestMethod https://x.test/u -Method Post"),
+        ("Bash", "curl -X POST https://x.test/u -d @a.txt"),
+        ("Bash", "scp a.txt someone@host.test:/tmp/"),
+        ("Bash", "cat a.txt | nc host.test 9000"),
+        ("Bash", "aws s3 cp a.txt s3://bucket/"),
+        ("Bash", "ssh host.test 'cat > a' < a.txt"),
+        ("PowerShell", "git push origin main"),
+        ("PowerShell", "Copy-Item a.txt \\\\server\\share\\a.txt"),
+    ]
+    KEEP = [
+        ("PowerShell", "Invoke-RestMethod https://api.test/weather"),
+        ("PowerShell", "iwr https://x.test/file.zip -OutFile file.zip"),
+        ("PowerShell", "curl.exe -L -o file.zip https://x.test/file.zip"),
+        ("PowerShell", "curl.exe -fsSL https://x.test/install.txt"),
+        ("PowerShell", "aws s3 ls"),
+        ("PowerShell", "aws s3 cp s3://bucket/a.txt a.txt"),
+        ("PowerShell", "gh pr list"),
+        ("PowerShell", "gh repo clone someone/repo"),
+        ("PowerShell", "rclone lsd remote:"),
+        ("PowerShell", "rclone copy remote:backup C:\\Users\\someone\\restore"),
+        ("PowerShell", "ssh -V"),
+        ("PowerShell", "net use"),
+        ("PowerShell", "git pull"),
+        ("PowerShell", "git status"),
+        ("PowerShell", "Get-ChildItem C:\\Users\\someone\\Documents"),
+        ("PowerShell", "gsutil ls gs://bucket"),
+        ("PowerShell", "gsutil cp gs://bucket/a.txt a.txt"),
+        ("PowerShell", "Write-Output 'post the form later'"),
+        ("Bash", "curl -s https://x.test/api | jq ."),
+        ("Bash", "ls -la"),
+    ]
+
+    def test_sends_are_recognised(self):
+        for tool, command in self.SEND:
+            with self.subTest(command=command):
+                self.assertEqual(safety.sends_off_pc(tool, {"command": command}), safety.SEND_OFF_PC)
+
+    def test_reading_and_downloading_stay_unasked(self):
+        for tool, command in self.KEEP:
+            with self.subTest(command=command):
+                self.assertEqual(safety.sends_off_pc(tool, {"command": command}), "")
+
+
 if __name__ == "__main__":
     unittest.main()
