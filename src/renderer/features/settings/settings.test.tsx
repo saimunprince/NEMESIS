@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { labelsOf, pick } from '../../test/select';
 import { SettingsView, type SectionId } from './SettingsView';
 import { brainPatch, checkKey, cleanLadder, keyCalls, mainChoices, maskHint } from './logic';
 import type { VoiceConfig } from '../../types/ipc';
@@ -123,10 +124,10 @@ describe('AI brain', () => {
 
   it('shows the saved brain and saves a change of provider through voice-beta:save-config', async () => {
     const { invoke, user } = setup('brain');
-    const main = (await screen.findByLabelText('Main brain')) as HTMLSelectElement;
+    const main = (await screen.findByLabelText('Main brain')) as HTMLButtonElement;
     await waitFor(() => expect(main.value).toBe('ollama'));
     expect((screen.getByLabelText('Server address') as HTMLInputElement).value).toBe('http://192.168.10.249:11434');
-    await user.selectOptions(main, 'gemini');
+    pick(main, 'gemini');
     await user.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'gemini', fallback: [], ollamaUrl: 'http://192.168.10.249:11434' }),
@@ -139,7 +140,7 @@ describe('AI brain', () => {
     await user.click(await screen.findByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Found 2 models on that server.')).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith('voice-beta:ollama-models', { url: 'http://192.168.10.249:11434' });
-    expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy();
+    expect(labelsOf(screen.getByLabelText('Model'))).toEqual(['hunter-fast', 'qwen3:8b']);
   });
 });
 

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { createLogStore } from '../../services/logs';
 import { fakeBridge } from '../../test/fakes';
+import { pick } from '../../test/select';
 import { LogsView } from './LogsView';
 
 function setup(answers: Record<string, unknown> = { 'clipboard-write': { success: true } }) {
@@ -27,19 +28,19 @@ describe('logs view', () => {
   });
 
   it('filters by level', async () => {
-    const { user } = setup();
-    await user.selectOptions(screen.getByLabelText('Level'), 'error');
+    setup();
+    pick(screen.getByLabelText('Level'), 'error');
     expect(screen.queryByText('Engine: ready')).toBeNull();
     expect(screen.getByText('The brain did not answer')).toBeTruthy();
     expect(screen.getByText('1 of 2 events')).toBeTruthy();
-    await user.selectOptions(screen.getByLabelText('Level'), 'tool');
+    pick(screen.getByLabelText('Level'), 'tool');
     expect(screen.getByText('No lines at this level.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('copies the lines shown through the app', async () => {
     const { bridge, user } = setup();
-    await user.selectOptions(screen.getByLabelText('Level'), 'error');
+    pick(screen.getByLabelText('Level'), 'error');
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy());
     const call = bridge.invoke.mock.calls.find(([channel]) => channel === 'clipboard-write')!;

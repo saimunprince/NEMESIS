@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { labelsOf, pick, valuesOf } from '../../test/select';
 import { SettingsView, type SectionId } from './SettingsView';
 import { BrainSection } from './BrainSection';
 import { useVoiceConfig } from './useVoiceConfig';
@@ -257,12 +258,12 @@ describe('AI keys: live status, get a key, paste, show', () => {
 describe('AI brain: model of a key-based brain', () => {
   it('lists the models the provider offers and saves the picked one as models.<provider>', async () => {
     const { invoke, user } = setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } });
-    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLSelectElement;
+    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLButtonElement;
     await waitFor(() => expect(select.disabled).toBe(false));
     expect(checksOf(invoke)).toEqual([{ provider: 'gemini' }]);
     expect(select.value).toBe('gemini-a');
-    expect(within(select).getByRole('option', { name: 'Gemini A · Recommended' })).toBeTruthy();
-    await user.selectOptions(select, 'gemini-b');
+    expect(labelsOf(select)).toContain('Gemini A · Recommended');
+    pick(select, 'gemini-b');
     await user.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'gemini', fallback: [], ollamaUrl: '', models: { gemini: 'gemini-b' } }));
     await waitFor(() => expect(select.value).toBe('gemini-b'));
@@ -278,15 +279,15 @@ describe('AI brain: model of a key-based brain', () => {
 
   it('the saved model stays listed when the provider no longer offers it', async () => {
     setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } }, config({ models: { gemini: 'gemini-old' } }));
-    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLSelectElement;
+    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLButtonElement;
     await waitFor(() => expect(select.disabled).toBe(false));
     expect(select.value).toBe('gemini-old');
-    expect(within(select).getAllByRole('option')).toHaveLength(3);
+    expect(valuesOf(select)).toEqual(['gemini-old', 'gemini-a', 'gemini-b']);
   });
 
   it('without the key it says which key is needed and asks the provider nothing', async () => {
     const { invoke } = setup('brain', {}, config({ provider: 'anthropic' }));
-    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Claude' }))) as HTMLSelectElement;
+    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Claude' }))) as HTMLButtonElement;
     expect(select.disabled).toBe(true);
     // The saved model is still shown (from the settings, not typed into the page).
     expect(select.value).toBe('claude-x');
@@ -300,16 +301,16 @@ describe('AI brain: model of a key-based brain', () => {
     expect(await screen.findByText(`${tx('keys.badge.quota')}. ${tx('keys.help.quota')}`)).toBeTruthy();
     answer = { ok: true, models: MODELS };
     await user.click(screen.getByRole('button', { name: tx('brain.model.retry') }));
-    const select = screen.getByLabelText(tx('brain.model.label', { name: 'Gemini' })) as HTMLSelectElement;
+    const select = screen.getByLabelText(tx('brain.model.label', { name: 'Gemini' })) as HTMLButtonElement;
     await waitFor(() => expect(select.disabled).toBe(false));
     expect(checksOf(invoke)).toHaveLength(2);
   });
 
   it('each brain has its explanation; Ollama has no key-based model picker', async () => {
-    const { user } = setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } }, config({ ollama: { url: 'http://h:1', set: true } }));
-    const main = (await screen.findByLabelText('Main brain')) as HTMLSelectElement;
+    setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } }, config({ ollama: { url: 'http://h:1', set: true } }));
+    const main = (await screen.findByLabelText('Main brain')) as HTMLButtonElement;
     await waitFor(() => expect(document.querySelector('[data-brain-about="gemini"]')?.textContent).toBe(tx('brain.about.gemini')));
-    await user.selectOptions(main, 'ollama');
+    pick(main, 'ollama');
     expect(document.querySelector('[data-brain-about="ollama"]')?.textContent).toBe(tx('brain.about.ollama'));
     expect(document.querySelector('[data-brain-model]')).toBeNull();
   });
@@ -326,8 +327,8 @@ describe('AI brain: model of a key-based brain', () => {
       );
     }
     render(<Host />);
-    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLSelectElement;
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+    const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLButtonElement;
+    await waitFor(() => expect(valuesOf(select)).toHaveLength(2));
   });
 });
 

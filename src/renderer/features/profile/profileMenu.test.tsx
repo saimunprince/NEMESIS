@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createIpcClient } from '../../services/ipc';
 import { resetBrainHealthForTests, watchBrainHealth } from '../../services/brainHealth';
 import { fakeBridge } from '../../test/fakes';
+import { pick, valuesOf } from '../../test/select';
 import { t, type MessageKey } from '../../i18n';
 import { brainHealthLine } from '../settings/logic';
 import { SettingsView } from '../settings/SettingsView';
@@ -217,15 +218,15 @@ describe('the profile panel', () => {
       'voice-beta:ollama-models': { ok: true, models: ['model-a', 'model-b'] },
     });
     await openPanel();
-    expect((screen.getByLabelText('Main brain') as HTMLSelectElement).value).toBe('gemini');
+    expect((screen.getByLabelText('Main brain') as HTMLButtonElement).value).toBe('gemini');
     await waitFor(() => expect(document.querySelector('[data-brain-health="gemini"]')?.textContent).toContain('1.5 s'));
     expect(document.querySelector('[data-brain-health="gemini"]')?.textContent).toContain(k('brain.health', { state: 'Resting' }));
     fireEvent.change(screen.getByLabelText('Server address'), { target: { value: 'http://10.0.0.5:11434' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await act(async () => {});
     expect(invoke).toHaveBeenCalledWith('voice-beta:ollama-models', { url: 'http://10.0.0.5:11434' });
-    expect([...(screen.getByLabelText('Model') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['model-a', 'model-b']);
-    fireEvent.change(screen.getByLabelText('Main brain'), { target: { value: 'ollama' } });
+    expect(valuesOf(screen.getByLabelText('Model'))).toEqual(['model-a', 'model-b']);
+    pick(screen.getByLabelText('Main brain'), 'ollama');
     fireEvent.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'ollama', fallback: [], ollamaUrl: 'http://10.0.0.5:11434', models: { ollama: 'model-a' } }));
   });

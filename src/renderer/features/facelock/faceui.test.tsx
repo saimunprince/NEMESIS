@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { pick, labelsOf } from '../../test/select';
 import { setFaceMeshLoader } from '../../services/face/mesh';
 import type { FaceEngine } from '../../services/face/engine';
 import { unit, type FaceFrame } from '../../services/face/geometry';
@@ -290,14 +291,13 @@ describe('face lock set-up', () => {
   });
 
   it('the camera choice is kept under the classic key', async () => {
-    const user = userEvent.setup();
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'a', label: 'HD Webcam' }, { kind: 'videoinput', deviceId: 'b', label: 'Iriun Webcam' }] } });
     render(<FaceLockSection ipc={createIpcClient(fakeBridge({ 'facelock:status': OFF }).bridge)} />);
-    const select = (await screen.findByLabelText('Camera for Face Lock')) as HTMLSelectElement;
-    await screen.findByRole('option', { name: 'Iriun Webcam (virtual)' });
-    await user.selectOptions(select, 'b');
+    const select = await screen.findByLabelText('Camera for Face Lock');
+    await waitFor(() => expect(labelsOf(select)).toContain('Iriun Webcam (virtual)'));
+    pick(select, 'b');
     expect(JSON.parse(localStorage.getItem('jarvis_face_lock_camera_device')!)).toEqual({ id: 'b', label: 'Iriun Webcam' });
-    await user.selectOptions(select, '');
+    pick(select, '');
     expect(localStorage.getItem('jarvis_face_lock_camera_device')).toBeNull();
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
   });

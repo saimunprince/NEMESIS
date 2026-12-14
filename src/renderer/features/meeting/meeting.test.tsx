@@ -5,6 +5,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { pick } from '../../test/select';
 import { MeetingNotes, buildNote, clock } from './MeetingNotes';
 import { MEETING_BN, MEETING_EN, meetingError } from './strings';
 import { PieceCutter, pcm16Base64, MAX_PIECE_SECS, MIN_PIECE_SECS, RATE, type CaptureMedia } from '../../services/meetingCapture';
@@ -244,7 +245,7 @@ describe('Settings › Voice', () => {
     expect(screen.getByText('Hindi')).toBeTruthy();
     expect(screen.getByText(/Online only: offline voices on this PC speak English and Bangla only/)).toBeTruthy();
     expect(screen.getByText(/The app itself stays in English or Bangla/)).toBeTruthy();
-    await user.selectOptions(screen.getByRole('combobox'), 'ur-PK');
+    pick(screen.getByRole('combobox'), 'ur-PK');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(api.save).toHaveBeenCalledWith({ speechLanguages: ['hi-IN', 'ur-PK'] });
     await user.click(screen.getByRole('button', { name: 'Remove Hindi' }));

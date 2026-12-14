@@ -1,4 +1,5 @@
 import type { IpcClient } from '../../services/ipc';
+import { Select } from '../../components/Select';
 import { brainLabel, tx } from './logic';
 import { issueBadge, issueFor, issueHelp, useSavedCheck } from './providerCheck';
 import '../../styles/settings-extra.css';
@@ -39,14 +40,13 @@ export function BrainModel({ ipc, provider, hasKey, value, onChange }: Props) {
       <label className="nx-set-label" htmlFor={id}>
         {tx('brain.model.label', { name })}
       </label>
-      <select id={id} className="nx-input" value={value} onChange={(e) => onChange(e.target.value)} disabled={!models.length}>
-        {!rows.length && <option value="">{tx('brain.model.unknown')}</option>}
-        {rows.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.note ? `${m.label} · ${m.note}` : m.label}
-          </option>
-        ))}
-      </select>
+      <Select
+        id={id}
+        value={value}
+        onChange={onChange}
+        disabled={!models.length}
+        options={rows.length ? rows.map((m) => ({ value: m.id, label: m.note ? `${m.label} · ${m.note}` : m.label })) : [{ value: '', label: tx('brain.model.unknown') }]}
+      />
       {(hint || issue) && (
         <div className="nx-brain-model-note">
           <p className="nx-set-hint" role="status" aria-live="polite" data-kind={issue && issue !== 'offline' && issue !== 'locked' && issue !== 'unknown' ? 'error' : undefined}>

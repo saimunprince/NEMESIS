@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Select } from '../../components/Select';
 import type { IpcClient } from '../../services/ipc';
 import { forgetHome, homeStatus, onHomeEvent, setHomeAllow, setHomeConnection, testHome, type HomeAllow, type HomeMode, type HomeStatus, type HomeTest } from '../../services/homeAssistant';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from '../settings/ui';
@@ -219,13 +220,13 @@ function AllowCard({ ipc, state, tested, onStatus }: { ipc: IpcClient; state: Ho
               <label className="nx-set-label" htmlFor={id}>
                 {hx(`shome.d.${d}` as HomeKey)}
               </label>
-              <select id={id} className="nx-input" value={allow.domains[d] ?? 'off'} disabled={act.busy} onChange={(e) => void change({ domains: { [d]: e.target.value as HomeMode } })}>
-                {spec.modes.map((m) => (
-                  <option key={m} value={m}>
-                    {hx(`shome.mode.${m}` as HomeKey)}
-                  </option>
-                ))}
-              </select>
+              <Select
+                id={id}
+                value={allow.domains[d] ?? 'off'}
+                disabled={act.busy}
+                onChange={(v) => void change({ domains: { [d]: v as HomeMode } })}
+                options={spec.modes.map((m) => ({ value: m as string, label: hx(`shome.mode.${m}` as HomeKey) }))}
+              />
               {spec.risk === 'approve' && allow.domains[d] === 'approve' && <p className="nx-set-hint nx-sh-approve">{hx('shome.approveNote')}</p>}
             </div>
           );

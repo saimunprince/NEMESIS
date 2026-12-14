@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { Select } from '../../components/Select';
 import { listCameras, readSavedCamera, saveCamera, type CameraDevice, type SavedCamera } from '../../services/camera';
 import { ft } from './faceStrings';
 
@@ -39,21 +40,16 @@ export function CameraSelect({ storageKey, label, onChange }: { storageKey: stri
   return (
     <label className="nx-field nx-cam-select" htmlFor={id}>
       <span className="nx-set-label">{label}</span>
-      <select id={id} className="nx-input" value={hit ? hit.id : saved ? '__gone' : ''} onChange={(e) => choose(e.target.value)}>
-        <option value="">{ft('cam.auto')}</option>
-        {saved && !hit && (
-          <option value="__gone" disabled>
-            {ft('cam.gone', { name: saved.label || ft('cam.unnamed') })}
-          </option>
-        )}
-        {list
-          .filter((d) => d.id)
-          .map((d) => (
-            <option key={d.id} value={d.id}>
-              {name(d)}
-            </option>
-          ))}
-      </select>
+      <Select
+        id={id}
+        value={hit ? hit.id : saved ? '__gone' : ''}
+        onChange={choose}
+        options={[
+          { value: '', label: ft('cam.auto') },
+          ...(saved && !hit ? [{ value: '__gone', label: ft('cam.gone', { name: saved.label || ft('cam.unnamed') }), disabled: true }] : []),
+          ...list.filter((d) => d.id).map((d) => ({ value: d.id, label: name(d) })),
+        ]}
+      />
       {devices !== null && list.length === 0 && <span className="nx-set-hint">{ft('cam.none')}</span>}
     </label>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Select } from '../../components/Select';
 import { cx, type CxKey } from '../chat/strings';
 import type { IpcClient } from '../../services/ipc';
 import { copyText } from '../../services/copyText';
@@ -37,14 +38,7 @@ export function LogsView({ ipc, store = logs() }: { ipc: IpcClient; store?: LogS
         <h3 className="nx-micro nx-status-heading">{s('logs.title')}</h3>
         <label className="nx-logs-filter">
           <span className="nx-micro">{s('logs.level')}</span>
-          <select className="nx-input" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-            <option value="all">{s('logs.all')}</option>
-            {LOG_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {s(`logs.lv.${level}`)}
-              </option>
-            ))}
-          </select>
+          <Select value={filter} onChange={(v) => setFilter(v as Filter)} options={[{ value: 'all', label: s('logs.all') }, ...LOG_LEVELS.map((level) => ({ value: level as string, label: s(`logs.lv.${level}`) }))]} />
         </label>
         <button type="button" className="nx-btn nx-btn-small" onClick={() => void copy()} disabled={!shown.length} title={s('logs.copyHint')}>
           {copied === 'yes' ? s('copy.done') : s('copy.copy')}

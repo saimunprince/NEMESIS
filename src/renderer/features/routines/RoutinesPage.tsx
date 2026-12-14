@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
+import { Select } from '../../components/Select';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
@@ -274,22 +275,10 @@ function RoutineEditor({ ipc, routine, onDone }: { ipc: IpcClient; routine: Rout
           {rx('routines.when')}
         </label>
         <div className="nx-routine-when">
-          <select id={`${ids}-type`} className="nx-input" value={form.type} onChange={(e) => set({ type: e.target.value as ScheduleType })}>
-            {types.map((ty) => (
-              <option key={ty.value} value={ty.value}>
-                {ty.label}
-              </option>
-            ))}
-          </select>
+          <Select id={`${ids}-type`} value={form.type} onChange={(v) => set({ type: v as ScheduleType })} options={types} />
           {form.type === 'once' && <input aria-label={rx('routines.onDate')} className="nx-input" type="datetime-local" value={form.at} onChange={(e) => set({ at: e.target.value })} />}
           {form.type === 'weekly' && (
-            <select aria-label={rx('routines.day')} className="nx-input" value={form.day} onChange={(e) => set({ day: e.target.value })}>
-              {[1, 2, 3, 4, 5, 6, 0].map((d) => (
-                <option key={d} value={String(d)}>
-                  {dayName(d)}
-                </option>
-              ))}
-            </select>
+            <Select aria-label={rx('routines.day')} value={form.day} onChange={(v) => set({ day: v })} options={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: dayName(d) }))} />
           )}
           {(form.type === 'daily' || form.type === 'weekdays' || form.type === 'weekly') && <input aria-label={rx('routines.at')} className="nx-input nx-input-time" type="time" value={form.time} onChange={(e) => set({ time: e.target.value })} />}
           {form.type === 'hours' && (
@@ -330,13 +319,12 @@ function LimitGroup({ data, onSet }: { data: RoutineList; onSet: (n: number) => 
         <label htmlFor={id} className="nx-visually-hidden">
           {rx('routines.maxLabel')}
         </label>
-        <select id={id} className="nx-input" value={String(data.settings.maxRunsPerDay)} onChange={(e) => onSet(Number(e.target.value))}>
-          {[3, 6, 12, 24, 48].concat([data.settings.maxRunsPerDay]).filter((n, i, all) => all.indexOf(n) === i).sort((a, b) => a - b).map((n) => (
-            <option key={n} value={String(n)}>
-              {n}
-            </option>
-          ))}
-        </select>
+        <Select
+          id={id}
+          value={String(data.settings.maxRunsPerDay)}
+          onChange={(v) => onSet(Number(v))}
+          options={[3, 6, 12, 24, 48].concat([data.settings.maxRunsPerDay]).filter((n, i, all) => all.indexOf(n) === i).sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))}
+        />
         <span className="nx-set-hint" role="status">
           {rx('routines.today', { runs: data.today.runs, max: data.today.max })}
         </span>

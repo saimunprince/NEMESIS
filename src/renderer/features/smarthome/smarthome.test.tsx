@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { pick, valuesOf } from '../../test/select';
 import type { HomeStatus, HomeTest } from '../../services/homeAssistant';
 import { HomeSection } from './HomeSection';
 import { HomeFlag } from './HomeFlag';
@@ -126,7 +127,6 @@ describe('Settings → Smart home', () => {
   });
 
   it('a lock can be "see" or "approve every time", never plain control', async () => {
-    const user = userEvent.setup();
     let current = status({ configured: true, url: 'http://192.168.1.20:8123', hasToken: true });
     const fake = fakeBridge({
       'home:status': () => current,
@@ -137,9 +137,9 @@ describe('Settings → Smart home', () => {
       },
     });
     render(<HomeSection ipc={createIpcClient(fake.bridge)} />);
-    const lock = (await screen.findByLabelText('Locks')) as HTMLSelectElement;
-    expect([...lock.options].map((o) => o.value)).toEqual(['off', 'read', 'approve']);
-    await user.selectOptions(lock, 'approve');
+    const lock = await screen.findByLabelText('Locks');
+    expect(valuesOf(lock)).toEqual(['off', 'read', 'approve']);
+    pick(lock, 'approve');
     await waitFor(() => expect(fake.invoke).toHaveBeenCalledWith('home:set-allow', { domains: { lock: 'approve' } }));
     expect(await screen.findByText(/wait for your Approve on screen, every time/)).toBeTruthy();
   });

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { Select } from '../../components/Select';
 import { t } from '../../i18n';
 import type { ConfigPatch, VoiceConfig } from '../../types/ipc';
 import type { IpcClient } from '../../services/ipc';
@@ -77,14 +78,7 @@ export function SpeechLanguagesGroup({ voice, conversationLive }: { voice: Voice
           <label htmlFor={pickId} className="nx-sr-only">
             {mt('slang.choose')}
           </label>
-          <select id={pickId} className="nx-input" value={pick} onChange={(e) => setPick(e.target.value)} disabled={save.busy}>
-            <option value="">{mt('slang.choose')}</option>
-            {left.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.name} · {l.native}
-              </option>
-            ))}
-          </select>
+          <Select id={pickId} value={pick} onChange={setPick} disabled={save.busy} options={[{ value: '', label: mt('slang.choose') }, ...left.map((l) => ({ value: l.code, label: `${l.name} · ${l.native}` }))]} />
           <button type="button" className="nx-btn nx-btn-small" disabled={!pick || save.busy} onClick={() => void apply([...chosen, pick])}>
             {mt('slang.add')}
           </button>

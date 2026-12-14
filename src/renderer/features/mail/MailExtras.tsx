@@ -1,4 +1,5 @@
 import { dateLocale } from '../../i18n';
+import { Select } from '../../components/Select';
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { cancelMailReminder, mailWatch, onMailEvent, setMailWatch, type MailWatchState } from '../../services/mailCalendar';
@@ -151,13 +152,12 @@ function VipSenders({ ipc, state, onState }: Part) {
 
       <label className="nx-set-label nx-mailx-every">
         {mxx('mailx.vip.every')}
-        <select className="nx-input" value={vip.intervalMin} disabled={act.busy} onChange={(e) => void change({ intervalMin: Number(e.target.value) })}>
-          {[...new Set([...INTERVALS, vip.intervalMin])].sort((a, b) => a - b).map((n) => (
-            <option key={n} value={n}>
-              {mxx('mailx.vip.minutes', { n })}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={String(vip.intervalMin)}
+          disabled={act.busy}
+          onChange={(v) => void change({ intervalMin: Number(v) })}
+          options={[...new Set([...INTERVALS, vip.intervalMin])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: mxx('mailx.vip.minutes', { n }) }))}
+        />
       </label>
 
       {vip.senders.length ? (

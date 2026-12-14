@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Select } from '../../components/Select';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
@@ -121,22 +122,16 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         <label className="nx-set-label" htmlFor="nx-brain-main">
           {t('settings.brain.main')}
         </label>
-        <select
+        <Select
           id="nx-brain-main"
-          className="nx-input"
           value={main}
-          onChange={(e) => {
-            setMain(e.target.value);
-            setLadder((list) => list.filter((n) => n !== e.target.value));
+          onChange={(v) => {
+            setMain(v);
+            setLadder((list) => list.filter((n) => n !== v));
             edit();
           }}
-        >
-          {choices.map((name) => (
-            <option key={name} value={name}>
-              {brainLabel(name)}
-            </option>
-          ))}
-        </select>
+          options={choices.map((name) => ({ value: name, label: brainLabel(name) }))}
+        />
         {ABOUT.includes(main) && (
           <p className="nx-set-hint" data-brain-about={main}>
             {tx(`brain.about.${main}`)}
@@ -191,23 +186,16 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         <label className="nx-set-label" htmlFor="nx-brain-model">
           {t('settings.brain.model')}
         </label>
-        <select
+        <Select
           id="nx-brain-model"
-          className="nx-input"
           value={model}
-          onChange={(e) => {
-            setModel(e.target.value);
+          onChange={(v) => {
+            setModel(v);
             edit();
           }}
           disabled={!models.length}
-        >
-          {!models.length && <option value="">{t('settings.brain.pressCheck')}</option>}
-          {models.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          options={models.length ? models.map((name) => ({ value: name, label: name })) : [{ value: '', label: t('settings.brain.pressCheck') }]}
+        />
       </Group>
 
       <Group title={t('settings.brain.ladder')} hint={t('settings.brain.ladderHint', { max: MAX_LADDER })}>
@@ -236,13 +224,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             <label className="nx-visually-hidden" htmlFor="nx-brain-spare">
               {t('settings.brain.spareToAdd')}
             </label>
-            <select id="nx-brain-spare" className="nx-input" value={spare || spares[0]} onChange={(e) => setSpare(e.target.value)}>
-              {spares.map((name) => (
-                <option key={name} value={name}>
-                  {brainLabel(name)}
-                </option>
-              ))}
-            </select>
+            <Select id="nx-brain-spare" value={spare || spares[0]} onChange={setSpare} options={spares.map((name) => ({ value: name, label: brainLabel(name) }))} />
             <button
               type="button"
               className="nx-btn nx-btn-small"

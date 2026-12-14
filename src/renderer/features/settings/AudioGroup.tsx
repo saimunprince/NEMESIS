@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '../../components/Select';
 import { t } from '../../i18n';
 import { chooseDevice, chosenDevice, listDevices, testSpeaker, type AudioKind, type DeviceOption } from '../../services/audioDevices';
 import { MicCheck } from '../onboarding/MicCheck';
@@ -58,15 +59,17 @@ export function AudioGroup() {
       <label className="nx-set-label" htmlFor="nx-audio-mic">
         {t('audio.mic')}
       </label>
-      <select id="nx-audio-mic" className="nx-input" value={mic} onChange={(e) => pick('mic', e.target.value)} disabled={!mics}>
-        <option value="">{t('audio.systemDefault')}</option>
-        {missing(mics, mic) && <option value={mic}>{t('audio.unplugged')}</option>}
-        {(mics ?? []).map((d, i) => (
-          <option key={d.id} value={d.id}>
-            {deviceLabel(d, i, 'mic')}
-          </option>
-        ))}
-      </select>
+      <Select
+        id="nx-audio-mic"
+        value={mic}
+        onChange={(v) => pick('mic', v)}
+        disabled={!mics}
+        options={[
+          { value: '', label: t('audio.systemDefault') },
+          ...(missing(mics, mic) ? [{ value: mic, label: t('audio.unplugged') }] : []),
+          ...(mics ?? []).map((d, i) => ({ value: d.id, label: deviceLabel(d, i, 'mic') })),
+        ]}
+      />
       {missing(mics, mic) && <p className="nx-set-hint">{t('audio.unpluggedHint')}</p>}
       <MicCheck key={mic} deviceId={mic} />
 
@@ -74,15 +77,17 @@ export function AudioGroup() {
       <label className="nx-set-label" htmlFor="nx-audio-speaker">
         {t('audio.speaker')}
       </label>
-      <select id="nx-audio-speaker" className="nx-input" value={speaker} onChange={(e) => pick('speaker', e.target.value)} disabled={!speakers}>
-        <option value="">{t('audio.systemDefault')}</option>
-        {missing(speakers, speaker) && <option value={speaker}>{t('audio.unplugged')}</option>}
-        {(speakers ?? []).map((d, i) => (
-          <option key={d.id} value={d.id}>
-            {deviceLabel(d, i, 'speaker')}
-          </option>
-        ))}
-      </select>
+      <Select
+        id="nx-audio-speaker"
+        value={speaker}
+        onChange={(v) => pick('speaker', v)}
+        disabled={!speakers}
+        options={[
+          { value: '', label: t('audio.systemDefault') },
+          ...(missing(speakers, speaker) ? [{ value: speaker, label: t('audio.unplugged') }] : []),
+          ...(speakers ?? []).map((d, i) => ({ value: d.id, label: deviceLabel(d, i, 'speaker') })),
+        ]}
+      />
       {missing(speakers, speaker) && <p className="nx-set-hint">{t('audio.unpluggedHint')}</p>}
       <div className="nx-row-buttons">
         <button type="button" className="nx-btn" onClick={() => void playTone()} disabled={tone === 'playing'}>

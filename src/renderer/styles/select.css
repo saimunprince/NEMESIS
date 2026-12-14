@@ -1,0 +1,197 @@
+/* The app's own drop-down (components/Select.tsx). Tone and space, no outlines; colours only
+   through the theme variables. The button also carries .nx-input, so the width and flex rules
+   written for fields still place it; every rule here starts with :root and two classes so it
+   outweighs those rules wherever this sheet lands in the built file. */
+
+:root .nx-input.nx-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 9px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--nx-text);
+  font-family: var(--nx-font);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+:root .nx-input.nx-select:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+:root .nx-input.nx-select[aria-expanded='true'] {
+  background: rgba(var(--nx-accent-rgb), 0.1);
+}
+
+/* Focus from the mouse leaves no ring; from the keyboard, a soft one in the theme's colour. */
+:root .nx-input.nx-select:focus {
+  outline: none;
+  border-color: transparent;
+}
+
+:root .nx-input.nx-select:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--nx-accent-rgb), 0.6);
+}
+
+:root .nx-input.nx-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nx-select-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Room for the longest choice, so the button keeps its width when the choice changes. */
+.nx-select-label::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+}
+
+.nx-select-chev {
+  flex: none;
+  color: var(--nx-dim);
+  transform: rotate(90deg);
+  transition: transform 0.16s ease, color 0.14s ease;
+}
+
+.nx-select:hover:not(:disabled) .nx-select-chev {
+  color: var(--nx-text);
+}
+
+.nx-select[aria-expanded='true'] .nx-select-chev {
+  color: var(--nx-accent);
+  transform: rotate(-90deg);
+}
+
+/* The list: fixed to the window at the button's place (set in the component). */
+.nx-select-pop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  max-width: min(440px, calc(100vw - 16px));
+  font: 13px/1.4 var(--nx-font);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: default;
+}
+
+.nx-select-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 268px;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 12px;
+  background: linear-gradient(rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.045)), rgb(var(--nx-panel-rgb));
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  transform-origin: 50% 0;
+  animation: nx-select-in 0.13s ease-out;
+}
+
+.nx-select-list:focus {
+  outline: none;
+}
+
+.nx-select-pop[data-side='top'] .nx-select-list {
+  transform-origin: 50% 100%;
+  animation-name: nx-select-in-up;
+}
+
+@keyframes nx-select-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@keyframes nx-select-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+.nx-select-option {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 32px;
+  padding: 5px 9px 5px 11px;
+  border-radius: 8px;
+  color: var(--nx-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.nx-select-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where the pointer or the arrow keys are. */
+.nx-select-option[data-active='true'] {
+  background: rgba(var(--nx-accent-rgb), 0.13);
+  color: var(--nx-text);
+}
+
+.nx-select-option:active:not([aria-disabled='true']) {
+  background: rgba(var(--nx-accent-rgb), 0.22);
+}
+
+.nx-select-option[aria-selected='true'] {
+  color: var(--nx-text);
+}
+
+.nx-select-option[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nx-select-check {
+  flex: none;
+  color: var(--nx-accent);
+}
+
+/* Bangla: taller letters, and often longer words. */
+html:lang(bn) .nx-select-pop {
+  line-height: 1.55;
+}
+
+html:lang(bn) .nx-select-option {
+  min-height: 34px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .nx-input.nx-select,
+  .nx-select-chev {
+    transition: none;
+  }
+
+  .nx-select-list {
+    animation: none;
+  }
+}

@@ -15,6 +15,8 @@
  *          the lock screen, sign-in and first setup (those are the user's own answers)
  */
 
+import { listHandle } from './listControl';
+
 export type ControlKind = 'button' | 'switch' | 'choice' | 'field' | 'list' | 'slider' | 'tab' | 'link';
 export type Guard = 'open' | 'ask' | 'never';
 
@@ -76,7 +78,7 @@ function shown(el: HTMLElement): boolean {
 /** A label's words without the control it wraps (a list's choices are not part of its name). */
 function withoutControls(label: Element): string {
   const copy = label.cloneNode(true) as Element;
-  for (const inner of copy.querySelectorAll('select, textarea, input, button')) inner.remove();
+  for (const inner of copy.querySelectorAll('select, textarea, input, button, [role="listbox"]')) inner.remove();
   return clean(copy.textContent);
 }
 
@@ -90,8 +92,9 @@ function labelOf(el: HTMLElement): string {
   if (aria) return aria;
   const labelled = byIds(el, 'aria-labelledby');
   if (labelled) return labelled;
-  if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
-    const own = el.labels?.[0] ?? el.closest('label');
+  // The app's own drop-down is a button that shows its value: its name is its label, as for a field.
+  if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || listHandle(el)) {
+    const own = (el as HTMLInputElement).labels?.[0] ?? el.closest('label');
     const text = own ? withoutControls(own) : '';
     if (text) return text;
     return clean(el.getAttribute('placeholder')) || clean(el.getAttribute('title')) || clean(el.getAttribute('name'));
@@ -124,7 +127,7 @@ function kindOf(el: HTMLElement): ControlKind | null {
     return 'field';
   }
   if (el instanceof HTMLTextAreaElement) return 'field';
-  if (el instanceof HTMLSelectElement) return 'list';
+  if (el instanceof HTMLSelectElement || listHandle(el)) return 'list';
   if (role === 'switch' || role === 'checkbox') return 'switch';
   if (role === 'radio' || role === 'option') return 'choice';
   if (role === 'tab' || el.hasAttribute('aria-current') || el.classList.contains('nx-settings-tab') || el.classList.contains('nx-topnav-item')) return 'tab';
@@ -152,6 +155,12 @@ function stateOf(el: HTMLElement, kind: ControlKind, label: string): { state: st
   if (kind === 'list' && el instanceof HTMLSelectElement) {
     const options = [...el.options].map((o) => clean(o.textContent, 40)).filter(Boolean);
     return { state: clean(el.selectedOptions[0]?.textContent, 40), options: options.slice(0, 20) };
+  }
+  const list = kind === 'list' ? listHandle(el) : undefined;
+  if (list) {
+    const choices = list.choices();
+    const options = choices.map((o) => clean(o.label, 40)).filter(Boolean);
+    return { state: clean(choices.find((o) => o.value === list.value())?.label, 40), options: options.slice(0, 20) };
   }
   if (kind === 'slider' && el instanceof HTMLInputElement) return { state: `${el.value} (from ${el.min || '0'} to ${el.max || '100'})` };
   if (kind === 'field' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
@@ -319,6 +328,15 @@ export function setValue(control: Control, raw: string): Done {
     if (el.value === option.value) return { ok: true, changed: false };
     typeInto(el, option.value);
     return { ok: true, changed: true };
+  }
+  const list = control.kind === 'list' ? listHandle(el) : undefined;
+  if (list) {
+    const want = norm(value);
+    const choices = list.choices();
+    const option = choices.find((o) => norm(o.label) === want || norm(o.value) === want) ?? choices.find((o) => want && norm(o.label).includes(want));
+    if (!option || option.disabled) return { ok: false, why: 'bad_value', hint: `Choices: ${(control.options ?? []).join(' | ')}` };
+    if (list.value() === option.value) return { ok: true, changed: false };
+    return list.choose(option.value) ? { ok: true, changed: true } : { ok: false, why: 'bad_value' };
   }
   if (control.kind === 'slider' && el instanceof HTMLInputElement) {
     const n = Number(value);

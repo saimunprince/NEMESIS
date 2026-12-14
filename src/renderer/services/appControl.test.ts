@@ -3,6 +3,9 @@ import { again, blockedBy, find, line, look, notices, press, setValue } from './
 import { operateApp } from './tools/operateApp';
 import { createIpcClient } from './ipc';
 import { fakeBridge } from '../test/fakes';
+import { createElement, useState } from 'react';
+import { act, render } from '@testing-library/react';
+import { Select } from '../components/Select';
 
 /** A screen shaped like the real one: top bar, Settings open on one section. */
 const settings = (section: string, body: string) => `
@@ -254,5 +257,94 @@ describe('the operate_app tool', () => {
     expect((await operateApp.run({ action: 'press' }, ctx())).text).toMatch(/Say which control/);
     mount('<div class="nx-lock"></div><button>Mute</button>');
     expect((await operateApp.run({ action: 'look' }, ctx())).text).toMatch(/locked/);
+  });
+});
+
+describe("the app's own drop-down", () => {
+  const VOICES = [
+    { value: 'a', label: 'Amy' },
+    { value: 'b', label: 'Brian' },
+    { value: 'c', label: 'Carl', disabled: true },
+  ];
+  const draw = (opts: { disabled?: boolean; wrapped?: boolean } = {}) => {
+    const onChange = vi.fn();
+    function Host() {
+      const [value, setValue] = useState('a');
+      const list = createElement(Select, {
+        id: 'voice',
+        value,
+        disabled: opts.disabled,
+        options: VOICES,
+        onChange: (v: string) => {
+          onChange(v);
+          setValue(v);
+        },
+      });
+      return createElement(
+        'div',
+        { className: 'nx-set-group' },
+        createElement('h4', { className: 'nx-set-group-title' }, 'Speech'),
+        opts.wrapped ? createElement('label', null, 'Voice ', list) : createElement('label', { htmlFor: 'voice' }, 'Voice'),
+        opts.wrapped ? null : list,
+      );
+    }
+    render(createElement(Host));
+    return onChange;
+  };
+  const voice = () => {
+    const f = find({ label: 'Voice' });
+    if (!f.ok) throw new Error('Voice');
+    return f.control;
+  };
+
+  it('is read as a list: its label, what it shows and its choices, without opening it', () => {
+    draw();
+    expect(line(voice()).replace(/^\[\d+\] /, '')).toBe('list "Voice" = Amy (choices: Amy | Brian | Carl) · under "Speech"');
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('a label that wraps it names it without the value it shows', () => {
+    draw({ wrapped: true });
+    expect(voice().label).toBe('Voice');
+    expect(voice().kind).toBe('list');
+  });
+
+  it('is set by the text or the value of a choice, and tells the page once', () => {
+    const onChange = draw();
+    act(() => {
+      expect(setValue(voice(), 'brian')).toEqual({ ok: true, changed: true });
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('b');
+    expect(voice().state).toBe('Brian');
+    expect((document.getElementById('voice') as HTMLButtonElement).value).toBe('b');
+    expect(setValue(voice(), 'Brian')).toEqual({ ok: true, changed: false });
+    act(() => {
+      expect(setValue(voice(), 'a')).toEqual({ ok: true, changed: true });
+    });
+    expect(voice().state).toBe('Amy');
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a choice that is disabled or not there, and a disabled list', () => {
+    const onChange = draw();
+    expect(setValue(voice(), 'Carl')).toMatchObject({ ok: false, why: 'bad_value', hint: 'Choices: Amy | Brian | Carl' });
+    expect(setValue(voice(), 'Zed')).toMatchObject({ ok: false, why: 'bad_value' });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a disabled list is not set', () => {
+    const onChange = draw({ disabled: true });
+    expect(line(voice())).toMatch(/· disabled$/);
+    expect(setValue(voice(), 'Brian')).toEqual({ ok: false, why: 'disabled' });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('the operate_app tool sets it and reports what it shows now', async () => {
+    const onChange = draw();
+    const res = await operateApp.run({ action: 'set', label: 'Voice', value: 'Brian' }, ctx());
+    expect(res.ok).toBe(true);
+    expect(res.text).toMatch(/It now shows: \[\d+\] list "Voice" = Brian/);
+    expect(onChange).toHaveBeenCalledWith('b');
   });
 });
