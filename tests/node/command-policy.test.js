@@ -1,5 +1,6 @@
 'use strict';
-// E-08: the hard-deny list for `system-exec-command` (electron/services/command-policy.js).
+// E-08: the main process's hard-deny list for shell commands (electron/services/command-policy.js).
+// It was written for `system-exec-command` (removed 14 Dec 2026); mcp/connectors.js uses it now.
 // Mirrors jarvis-voice/tests/test_safety.py: the reviewed bypass strings are denied, and
 // everyday commands run without asking.
 const test = require('node:test');

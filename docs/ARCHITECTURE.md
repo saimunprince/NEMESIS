@@ -2,7 +2,7 @@
 
 The short view: how a request travels, where each stage lives in the code today, and where the code differs from the target layout. The full map (processes, ports, data stores, external services, packaging) is `ARCHITECTURE_MAP.md`; trust boundaries are in `SYSTEM_BOUNDARIES.md`; data paths in `DATA_FLOW.md`.
 
-State of 8 December 2026.
+State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`).
 
 ## Processes
 
@@ -22,13 +22,13 @@ Every child process ends when the app does: the engine and the wake word listene
 
 | Stage in the target architecture | Where it is today |
 |---|---|
-| Input: voice, text, screen, image | Classic lane: Gemini Live in the renderer. New lane: `pipeline.py`, `ears.py`, `turns.py` (engine). Text: both renderers. Screen and images: `screen.py`, Visual Hub |
+| Input: voice, text, screen, image | Voice: `pipeline.py`, `ears.py`, `turns.py` (engine); the page sends the microphone to the engine over loopback WebRTC. Text: typed chat goes over the same connection's data channel; a typed job on the work desk goes through main (`voice-beta:work-task`). Screen and images: `screen.py`, Visual Hub. Gemini Live inside the page was removed on 14 Dec 2026 |
 | Intent detection | none as a separate stage: the brain decides. Gap F-2 in `REPOSITORY_AUDIT.md` |
-| Orchestrator | `agent.py` (`AgentBrain`), `work.py` (Classic desk), `tasks/runner.py` (background) |
+| Orchestrator | `agent.py` (`AgentBrain`), `work.py` (the work desk, also called the classic lane), `tasks/runner.py` (background) |
 | Context and memory | `electron/services/memory/` (SQLite, FTS5, embeddings, recall agent), `file-memory/`, `app_memory.py`, `lean.py` (small-context trimming) |
 | Model router | `brain_ladder.py` (fallback ladder, `route()` by kind of work), `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py` |
 | Planning and tool choice | the brain with the engine's in-process MCP servers (`jarvis`, `computer`, `life`, `phone`, `self`, `undo`, `research`, `browser`, `tasks`) |
-| Permission gateway | engine: `safety.py`, `approval.py`, `taint.py`, `skill_perms.py` (every tool call passes a fail-closed hook). Main: `command-policy.js`, `fs-policy.js`, `process-policy.js`, `url-guard.js`, `safe-fetch.js`, `main/ipc/channel-checks.js` |
+| Permission gateway | engine: `safety.py`, `approval.py`, `taint.py`, `skill_perms.py` (every tool call passes a fail-closed hook). Main: `fs-policy.js`, `url-guard.js`, `main/ipc/channel-checks.js`; `command-policy.js` (now only for the command line of a local MCP connector) and `safe-fetch.js` (page watch, calendar links). `process-policy.js` was removed on 14 Dec 2026 with the channel it served |
 | Execution | engine tools; `bridge.py` (tools that run in the page); `jarvis-computer` (UI Automation first, pixels second); `web-agent.js` (browser) |
 | Verification | `honesty.py` (a claimed action with no tool call is replaced), `action_safety.py` (stale screen, no progress), task evidence in `tasks/store` |
 | Response | TTS (`tts_gemini.py`, `offline_voice.py`) and the chat views |
@@ -51,7 +51,7 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 
 ## Rules that hold today
 
-- The renderer never holds provider keys or the engine token: main swaps placeholders for the real header.
+- The renderer never holds provider keys or the engine token: main swaps placeholders for the real header. One exception since 9 Dec 2026: Settings › AI keys › "Show saved key" hands one saved key to the page after a confirm (`keys:show-saved`, `services/key-reveal.js`). Since 14 Dec 2026 the page's own code sends no request to a model provider (model traffic goes through the engine or main); the provider key swap is still installed in `main.js: setupSession`.
 - Every IPC channel is on one allowlist and has an argument check; `pnpm ipc:check` fails when a channel has no handler.
 - Tool results, web text, screen text and notes are data to the brain, never instructions (stated in every prompt; enforced in part by the taint gate when it is on).
 - Tests never touch the user's data folder or a real server: temp folders, fake servers on 127.0.0.1.

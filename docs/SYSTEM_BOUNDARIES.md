@@ -1,6 +1,6 @@
 # System Boundaries
 
-Where trust changes hands in Jarvis, what crosses each line, what is checked, where the check lives, and what is **not** checked. Written 3 Dec 2026 from the code. Citations are `file: function`.
+Where trust changes hands in Jarvis, what crosses each line, what is checked, where the check lives, and what is **not** checked. Written 3 Dec 2026 from the code; corrected 14 Dec 2026 for the removal of the classic interface and of the main-process handlers only it called (commits `6d56822`, `bf2a054`). Citations are `file: function`.
 
 Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks are rated in [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -22,7 +22,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 
 ## 1. Renderer ↔ main
 
-**What crosses:** IPC calls on every allowlisted channel (list and totals in [IPC_CHANNELS.md](IPC_CHANNELS.md)), events from main, HTTP to the page server and bridge, provider requests that pass through the session's `webRequest` hooks.
+**What crosses:** IPC calls on every allowlisted channel (list and totals in [IPC_CHANNELS.md](IPC_CHANNELS.md)), events from main, HTTP to the page server and bridge, requests to the engine and to model providers that pass through the session's `webRequest` hooks. Since 14 Dec 2026 the page's own code (`src/renderer`) sends no request to a model provider; the hooks for them are still installed.
 
 | Control | What is checked | Where |
 |---|---|---|
@@ -36,22 +36,22 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 | Keys | The page receives placeholders; main swaps in the real key in `x-goog-api-key` / `Authorization: Bearer` only when the request's `Origin` is the app page and the host is exactly the provider's | `services/key-proxy.js: placeholderFor, rewriteHeaders`; `main.js: setupSession` (`onBeforeSendHeaders`) |
 | Page server | Loopback only; path must stay inside `dist/` | `services/static-server.js`, `services/path-guard.js: isInside` |
 | Bridge (`/__api/*`) | `Host` must be the socket's own, `Origin` the page server's; `Origin: null` needs the per-launch `X-Jarvis-Bridge` token that main adds to in-app requests | `services/api-bridge.js: checkCaller`; `main.js: setupSession` |
-| Per-handler rules | File paths: `services/fs-policy.js` (`createFsPolicy`, `checkOpenTarget`); commands: `services/command-policy.js: checkCommand`; process kill: `services/process-policy.js: checkKill`; fetch: `services/safe-fetch.js: safeFetch`; argument shape: `main/ipc/validate.js` | per handler |
+| Per-handler rules | File paths: `services/fs-policy.js` (`createFsPolicy`, `checkOpenTarget`); argument shape: `main/ipc/validate.js`, `main/ipc/channel-checks.js`. The command, process-kill and fetch rules guarded channels that were removed on 14 Dec 2026 (`system-exec-command`, `kill-process`, `http-fetch`): `process-policy.js` is gone; `command-policy.js: checkCommand` now checks only a local MCP connector's command line (`services/mcp/connectors.js`); `safe-fetch.js: safeFetch` serves `page-watch.js` and `mail-calendar/ics-sources.js` | per handler |
 | Window-bound channels | Face Lock and face enrol / rename / forget only from the main window; presence / gesture `send` channels only from their own window | `main/ipc/facelock-handlers.js: withManager`; `main/ipc/visual-memory-handlers.js: call({mainOnly})`; `services/desktop-presence.js: _fromMain, _fromOverlay`; `services/gesture-control.js: _fromHud` |
 | Skill save | Native dialog in main naming new permissions | `main/ipc/skills-handlers.js: saveSkill` |
 
 **Not checked (known gaps)**
 
-- **The allowlist is not a privilege boundary.** It contains every handled channel, and it is the same for every window. Any script that runs in an app-origin top frame can run shell commands (`system-exec-command`, behind a deny list only), drive the mouse and keyboard, take screenshots, read files under the read policy, and start brain tasks.
-- **`'unsafe-inline'` scripts are allowed** (kept for Visual Hub pages). An HTML injection into the main document (for example model output rendered without escaping by the bundle) would execute. The bundle has no readable source, so its output escaping cannot be reviewed line by line.
+- **The allowlist is not a privilege boundary.** It contains every handled channel, and it is the same for every window. Any script that runs in an app-origin top frame can take screenshots, read files under the read policy, and start brain tasks: a work-desk job (`voice-beta:work-task`) reaches PowerShell, files and the screen through the engine brain, behind boundary 4 only, and `computer:run` starts the screen-control sidecar (boundary 8). The direct channels for shell commands, mouse, keyboard, process kill and file writes (`system-exec-command`, `desktop-mouse-*`, `desktop-scroll`, `keyboard-*`, `kill-process`, `system-fs-op`, `http-fetch`, `desktop-open-application`) were removed on 14 Dec 2026. The robotjs mouse and keyboard calls left in main are in gesture control only (`gesture:*`, `services/gesture-motor.js`, driven by the camera). Channels added after this document was written (`chrome:*`, `connectors:*`, `routines:*`, `mail-calendar:*`, `meeting:*`) are on the same allowlist and are not assessed here.
+- **`'unsafe-inline'` scripts are allowed** (kept for Visual Hub pages). An HTML injection into the main document (for example model output rendered without escaping by the page) would execute. Until 14 Dec 2026 the page was a bundle with no readable source. It is now built from `src/renderer` (React), so its output escaping can be read; a search on that day found no `dangerouslySetInnerHTML` and no `innerHTML` outside tests. A full review of the page's rendering has not been done.
 - `connect-src *`, `img-src *`, `media-src *`, `frame-src https: http:`: a script in the page can send data anywhere.
 - `electronAPI.on()` is unfiltered: page script can read every main → renderer event, including `clipboard-actions:offer` (clipboard text) and `voice-beta:approve` (approval id).
-- **Approval answers come from the page** (`voice-beta:approve-answer`). The banner is DOM drawn by the preload in the page's own document; page script can click it or call the channel directly. It protects against a prompt-injected *model*, not against a compromised *page*.
+- **Approval answers come from the page** (`voice-beta:approve-answer`). The banner is drawn by the page itself (`src/renderer/features/approval/ApprovalBanner.tsx`); page script can click it or call the channel directly. It protects against a prompt-injected *model*, not against a compromised *page*.
 - A top frame at `about:blank` counts as an app page (`isAppUrl`).
-- `system-exec-command` has no dialog and no rate limit; `command-policy.js` is a deny list (same limits as boundary 4).
+- `system-exec-command` (no dialog, no rate limit) was removed on 14 Dec 2026. `command-policy.js`, a deny list with the same limits as boundary 4, remains as the check on a local MCP connector's command line.
 - When this was written, 22 channels validated nothing and 75 only partly. Since `50e081b` every channel checks its argument; some are still rated `partial` (current totals in IPC_CHANNELS.md). The `save-*` JSON writers accept any size. `save-imported-folders` is unvalidated and its content becomes read / open roots for `fs-policy.js` (drive roots, system folders and UNC entries are ignored).
 - `jarvis-cloud-token` returns the Supabase session JWT to the page; `voice-beta:start` returns the engine token.
-- The key proxy stops the page from *reading* provider keys, not from *using* them: page script can call Gemini and OpenRouter at the user's cost.
+- The key proxy stops the page from *reading* provider keys, not from *using* them: page script can call Gemini and OpenRouter at the user's cost. This holds after 14 Dec 2026 although the page's own code no longer calls either: `get-gemini-token` / `get-openrouter-token` still hand out placeholders and `main.js: setupSession` still swaps them. Also, since 9 Dec 2026 `keys:show-saved` returns a saved key to the page for a call with `confirmed: true` (`services/key-reveal.js`; refused while locked or signed out).
 - PDF, DOCX and XLSX parsers run in the main process (`read-file-content`), capped at 25 MB but not sandboxed.
 - `.env` in the working folder is loaded in packaged builds too, and `main.js: readKeyValue` falls back to environment keys when no key file exists.
 
@@ -191,7 +191,7 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 **Not checked (known gaps)**
 
 - **The account password is the whole boundary.** Anyone signed in to the account can open a voice session to the PC while the app runs there. That voice reaches the same brain as the local microphone (boundary 4). There is no per-device pairing, no confirmation on the PC, and no second factor in the app.
-- The PC half of the protocol lives in the renderer bundle (no source). What `settings-set` / `session-set` can change from the phone was not audited for this document.
+- The PC half of the protocol lived in the classic renderer bundle (no source). What `settings-set` / `session-set` can change from the phone was not audited for this document. Update 14 Dec 2026: that bundle was removed, and no PC-side code that joins the realtime topic or listens for the phone's `earbud-*`, `settings-set` or `session-set` events was found in `src/renderer` or `electron/` (main only broadcasts the task feed, `phone-push.js`). By code reading a phone cannot open a voice session to this build (not checked on a device). The gap above stays listed: it returns as soon as a PC peer is written again.
 - The "Remove" button for a phone does not work today: `phone:revoke` drops its argument (IPC_CHANNELS.md, defects).
 - The VAPID **private** key is stored in the `push_keys` table and readable by any session of the account (the phone page reads and can create it).
 - The LAN page uses a self-signed certificate (the user is trained to click through a warning); its private key sits unencrypted in `<userData>/phone-cert.json`.
@@ -210,10 +210,10 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 | Launch at login | Boolean only; registry untouched in dev | `services/launch-at-login.js: setEnabled` |
 | Face Lock | Lock state lives in main; unlock only by face match or scrypt PIN; locks on Windows lock / sleep; closes side windows; manage actions need a ticket; channels accept only the main window | `services/facelock-manager.js`, `facelock-core.js`; `main/ipc/facelock-handlers.js` |
 | Opening things | `shell.openExternal` only for https / mailto; `shell.openPath` only after `checkOpenTarget` (no executables, scripts, shortcuts, UNC) | `main.js: openOutside`; `services/fs-policy.js: checkOpenTarget` |
-| Open app | Fixed name map or an existing `.exe` / Start Menu shortcut; no shell string | `services/desktop-manager.js` (`desktop-open-application`, `checkAppName`) |
-| Process kill | Own, system and security processes refused | `services/process-policy.js: checkKill` |
 | Single instance | Second launch routed to the first | `main.js` (`requestSingleInstanceLock`, `second-instance`) |
 | Logs | One redactor for every console line and security entry | `services/log.js: consoleLine`; `services/log-redact.js: redact` |
+
+Update 14 Dec 2026: the rows "Open app" (`desktop-open-application`) and "Process kill" (`kill-process`, `process-policy.js`) were taken out of this table; the channels and their code were removed.
 
 **Not checked (known gaps)**
 
@@ -265,5 +265,5 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 
 - `resources/jarvis-voice`, `jarvis-computer`, `wake_word_bg.py` and the three venvs are plain files outside the asar, in a per-user install folder the user can write. Nothing verifies them at start-up; `safety.py` denies the *brain* writing there, but any other same-user process can.
 - The installer is not code-signed.
-- `phone.local.json` (the TURN link with its key, packed into the hosted phone page's config by `tools/pack-phone.js`, so every visitor of that page can read it), `electron/cloud.json` (publishable key, public by design) and the hard-coded bundle filename in `patch-bundle.js` are build inputs with no check.
+- `phone.local.json` (the TURN link with its key, packed into the hosted phone page's config by `tools/pack-phone.js`, so every visitor of that page can read it), and `electron/cloud.json` (publishable key, public by design) are build inputs with no check. (`patch-bundle.js` and its hard-coded bundle filename were removed on 14 Dec 2026.)
 - No software bill of materials; npm and PyPI dependencies are trusted as resolved.

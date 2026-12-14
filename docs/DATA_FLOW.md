@@ -1,6 +1,6 @@
 # Data Flow
 
-Which data moves where in Jarvis, where it rests, which third parties receive it, and how long it is kept. Written 3 Dec 2026 from the code. `<userData>` = `%APPDATA%\jarvis`.
+Which data moves where in Jarvis, where it rests, which third parties receive it, and how long it is kept. Written 3 Dec 2026 from the code; corrected 14 Dec 2026 for the removal of the classic interface and of the main-process handlers only it called (commits `6d56822`, `bf2a054`). `<userData>` = `%APPDATA%\jarvis`.
 
 Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) (checks at each hop).
 
@@ -10,22 +10,21 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 
 | Item | Where it lives | Protected at rest | Who can read it | Leaves the PC to |
 |---|---|---|---|---|
-| Provider API keys (Classic: Gemini, Groq, OpenAI, OpenRouter) | `<userData>/secret_key.json`, `groq_key.json`, `openai_key.json`, `openrouter_key.json`; decrypted cache in main's memory | safeStorage (DPAPI) | main process; same-user processes via DPAPI; **not** the page (placeholders only) | the provider, in request headers |
+| Provider API keys (the app's key store: Gemini with a backup, OpenRouter) | `<userData>/secret_key.json`, `openrouter_key.json`; decrypted cache in main's memory. `groq_key.json` and `openai_key.json` belonged to the removed classic UI: their save handlers remain, nothing in the page calls them and nothing reads the files | safeStorage (DPAPI) | main process; same-user processes via DPAPI; the page gets placeholders from `get-*-token`, and one saved key after a confirm through Settings › AI keys › "Show saved key" (`keys:show-saved`) | the provider, in request headers |
 | Provider API keys (engine: Anthropic, Gemini, Groq, OpenRouter) | `<userData>/voice_beta.json`; engine memory; Claude Code CLI child environment | safeStorage | main, engine, CLI process; tool shells see them scrubbed | the provider |
-| Vertex bearer token | main memory only (`register-vertex-token`) | — | main; the page supplied it | Google (`wss://*.aiplatform.googleapis.com`) |
+| Vertex bearer token | main memory only (`register-vertex-token`). The handler and the header hook are still in the code; since 14 Dec 2026 nothing in the page calls the channel | — | main; the page supplied it | Google (`wss://*.aiplatform.googleapis.com`) |
 | Engine token (per launch) | main memory, engine memory, **renderer memory** | — | those three; removed from the engine's environment | nowhere |
 | Bridge token, local-data key (per launch) | main memory (local-data key also given to the page) | — | main, page | nowhere |
 | Gemini relay ticket | engine memory, CLI child environment | — | engine, CLI | nowhere (loopback) |
 | Supabase session (access + refresh token) | `<userData>/account.json`; the access token is also given to the page (`jarvis-cloud-token`); the phone keeps its own in browser storage | safeStorage on the PC | main, page, phone | Supabase |
-| Account password | typed in the preload card or on the phone; never stored | — | — | Supabase, once, over HTTPS |
+| Account password | typed in the page's sign-in screen or on the phone; never stored | — | — | Supabase, once, over HTTPS |
 | VAPID key pair (push) | Supabase table `push_keys` (public **and private** key) | Supabase RLS (own row) | any session of the account, including the phone page | — |
 | Phone page TLS key | `<userData>/phone-cert.json` | **none** | same-user processes | — |
 | TURN link with its key | `phone.local.json` (build machine) → the hosted phone page's `config.json` | none | anyone who loads the hosted phone page | — |
 | Microphone audio (New lane) | not stored; streamed renderer → engine over loopback WebRTC | — | engine | Google (Gemini transcription) in cloud speech mode; nobody in offline mode |
-| Microphone audio (Classic lane) | not stored | — | renderer | Google (Gemini Live) |
 | Microphone audio (wake word) | not stored | — | wake process | nobody (offline spotter); **Google Web Speech, every phrase heard**, in online mode |
-| Microphone audio (phone) | not stored | — | phone, renderer | peer-to-peer WebRTC; relayed through TURN when needed |
-| Conversation text | `<userData>/memory/<account>/memory.db` (verbatim turns, secrets redacted), `chats.json`, `history.json`, `<userData>/voice-beta-agent/projects/*/<session>.jsonl` (SDK transcripts incl. tool calls and results) | none | same-user processes; the page through IPC; **the engine brain's file tools** (`safety.py` refuses only secret files and face prints, not the rest of `<userData>`) | the model provider (as context) |
+| Microphone audio (phone) | not stored | — | phone, renderer | peer-to-peer WebRTC; relayed through TURN when needed. The PC peer was in the classic UI: on 14 Dec 2026 none was found in `src/renderer` or `electron/` (see flow g) |
+| Conversation text | `<userData>/memory/<account>/memory.db` (verbatim turns, secrets redacted), `chats.json` (written by the page through `save-chats`), `history.json` (the classic UI's history; the file and its handlers remain, nothing in the page writes it now), `<userData>/voice-beta-agent/projects/*/<session>.jsonl` (SDK transcripts incl. tool calls and results) | none | same-user processes; the page through IPC; **the engine brain's file tools** (`safety.py` refuses only secret files and face prints, not the rest of `<userData>`) | the model provider (as context) |
 | Memories and notes | `memory.db`; `%APPDATA%\Jarvis\Memory\<account>\*.md`; `Documents\Jarvis Data\MEMORY.md`, `SOUL.md`, `USER.md` | none | same-user processes; the brain (by design) | the model provider (in prompts); the user's Ollama (embeddings); Supabase for synced notes / to-dos |
 | Screenshots (brain's screen tools, awareness, `desktop-screenshot`, sidecar) | memory only; smoke runs write PNGs to `<userData>/logs` | — | engine / renderer / sidecar | the model provider that plans or answers (Anthropic, OpenRouter, Google) |
 | Camera photos | memory; kept only when the user says so → memory folder (photo memory) | none | same-user processes | the model provider when the brain "looks" |
@@ -60,7 +59,7 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 | 7 | Engine → Claude Code CLI → **brain provider** (Anthropic / OpenRouter / Gemini via the local relay / Groq / user's Ollama) | system prompt (persona, memory index, skills, capability list), conversation, tool results | SDK transcript `<userData>/voice-beta-agent/projects/*/<id>.jsonl`, until "forget session" |
 | 8 | Brain tool calls | see flows (b), (d), (f) | — |
 | 9 | Engine → **Google** (Gemini TTS, `tts_gemini.py`) | reply text | no |
-| 10 | Engine → renderer (WebRTC) → speakers; captions over the data channel | audio, text | renderer may store the chat (`chats.json`) and append turns to memory (flow d) |
+| 10 | Engine → renderer (WebRTC) → speakers; captions over the data channel | audio, text | the renderer stores the chat (`chats.json`); it no longer appends turns to Memory Core (flow d, Write 1) |
 | 11 | Engine → main: stdout `run` event → `events` table (when a Supabase project is configured) | counts, route, tool **names**, duration; never text | Supabase `events` |
 | 12 | Engine: `usage.py` | provider, model, token counts | `Jarvis Data/usage/*.jsonl`, kept |
 
@@ -68,13 +67,11 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 
 Steps 5 and 9 are replaced by local sherpa-onnx models (`offline_voice.py`: Whisper base or small for listening, Piper English / Mimic3 Bangla for speaking, from `voice-runtime/models/offline`). **Audio never leaves the PC.** The brain is still whatever provider is configured: only with Ollama is the whole turn local. `choose_speech()` decides once per session.
 
-### Classic lane
+### Classic voice (removed 14 Dec 2026)
 
-| Step | Hop | Data |
-|---|---|---|
-| 1 | Renderer ↔ **Google** `wss://generativelanguage.googleapis.com` (Gemini Live) | microphone audio, system prompt, tool declarations, tool results; main swaps the placeholder key for the real one (`key-proxy.js`) |
-| 2 | Gemini tool calls → renderer → IPC | `system-*`, `desktop-*`, `memory:*`, `file-memory:*`, `voice-beta:work-task` … |
-| 3 | PC work → flow (b) | |
+The classic page spoke to Google itself: Gemini Live over `wss://generativelanguage.googleapis.com`, with main swapping a placeholder key for the real one. That page is gone, and with it this path: the page's own code (`src/renderer`) opens no connection to Google or another model provider. For talking to the assistant, microphone audio now takes only the New lane path above (page → engine on loopback → Google in cloud speech mode, nobody in offline mode).
+
+Still in the code, with no request from the page found: the key swap in `main.js: setupSession` (`key-proxy.js`, including the Gemini Live slot logic `liveSlotFromUrl`) and the Vertex token hook. A script in the page that held a placeholder could still use them (see SYSTEM_BOUNDARIES.md, boundary 1).
 
 ### Wake word
 
@@ -84,16 +81,15 @@ Steps 5 and 9 are replaced by local sherpa-onnx models (`offline_voice.py`: Whis
 
 | Step | Hop | Data | Stored? |
 |---|---|---|---|
-| 1 | User types in the Classic chat → renderer → **Google** (Gemini) | text, attachments | `chats.json` / `history.json` |
-| 2 | Gemini decides on `agent_task` → renderer → `voice-beta:work-task` | desk id, task id, task text, user name | — |
-| 3 | Main → engine `POST /work/task` → `work.py` `Desk` → `AgentBrain(voice=False)` | task text | no session persistence for desks |
-| 4 | Brain → provider; tools (PowerShell, Read, Write, Edit, Grep, Glob, WebFetch, app tools, screen) reviewed by `agent.py: _review` | commands, file contents, outputs | undo snapshots (last 10 changes) in `<userData>/voice-beta-agent/undo` |
-| 5 | Engine → main stdout `work` events → `voice-beta:work` → renderer | steps and the final report | — |
-| 6 | Renderer → Gemini | the report, to be spoken or shown | chat history |
+| 1a | Typed chat (New lane): renderer → engine over the WebRTC data channel on loopback (`voiceSession.ts: sendText`), then flow (a) from step 7 | text, attachments | the page saves the chat to `chats.json` (`save-chats`) |
+| 1b | Typed job on the work desk (the classic lane): renderer → `voice-beta:work-task` (`workDesk.ts`) | desk id, task id, task text, user name | the open job's state in the page's `sessionStorage` |
+| 2 | Main → engine `POST /work/task` → `work.py` `Desk` → `AgentBrain(voice=False)` | task text | no session persistence for desks |
+| 3 | Brain → provider; tools (PowerShell, Read, Write, Edit, Grep, Glob, WebFetch, app tools, screen) reviewed by `agent.py: _review` | commands, file contents, outputs | undo snapshots (last 10 changes) in `<userData>/voice-beta-agent/undo` |
+| 4 | Engine → main stdout `work` events → `voice-beta:work` → renderer | steps and the final report, shown in the page | — |
 
 Attachments: `voice-beta:stage-files` copies up to 5 files (≤ 50 MB each) into `<userData>/voice-beta-attachments/<stamp>/`; folders older than 14 days are swept on the next staging.
 
-The older direct path still exists: Gemini tool → `system-exec-command` → `shell-runner.js` (PowerShell), checked only by `command-policy.js`.
+Update 14 Dec 2026: the classic page's Gemini chat (typed text sent from the page to Google, and the report handed back to Gemini) is gone. So is the older direct path Gemini tool → `system-exec-command` → `shell-runner.js` (PowerShell): the channel and the module were removed. No IPC channel hands command text from the page to a shell now; the brain's shell commands run in the engine, behind `safety.py`. (A local MCP connector still starts a program from a command line the user confirmed, checked by `command-policy.js`: `services/mcp/connectors.js`.)
 
 ## (c) A background task
 
@@ -116,18 +112,18 @@ Two stores run side by side.
 
 | Step | Hop | Data |
 |---|---|---|
-| Write 1 | Renderer → `memory:append-turns` / `memory:remember` | conversation turns, explicit memories |
+| Write 1 | Renderer → `memory:remember` (Memory page, the brain's `remember` app tool); the work desk's memory tools → main (`voice-beta-manager.js`) → the same store. `memory:append-turns` (conversation turns) is still handled, but since 14 Dec 2026 nothing in the page calls it | explicit memories (verbatim conversation turns have no writer at present) |
 | Write 2 | `memory/secrets.js` replaces passwords, OTPs, card numbers, keys with `[redacted <kind>]` **before** the row is written | — |
 | Write 3 | `memory/store.js`: provenance (`source`, confidence; guesses shown as "(maybe)"), near-duplicate and contradiction handling (nothing is deleted) | — |
-| Write 4 | Consolidation jobs ask a model through the renderer: main → `memory:llm-request` → renderer → **its provider** → `memory:llm-reply` | memory text |
+| Write 4 | Consolidation jobs ask a model through the renderer: main → `memory:llm-request` → renderer → **its provider** → `memory:llm-reply`. Since 14 Dec 2026 main still sends the request, but no listener was found in `src/renderer`, so by code reading no memory text leaves this way and the request times out (not checked in the running app) | memory text |
 | Write 5 | Background indexer → the user's **Ollama** `POST {url}/api/embed` (default model `nomic-embed-text`) → `memory_vectors` | memory text, 16 per batch |
-| Recall 1 | Renderer → `memory:recall` / `memory:context` / `memory:recall-pack` | query text |
+| Recall 1 | Renderer → `memory:recall` (`memory:context` and `memory:recall-pack` are still handled; no caller in the page since 14 Dec 2026) | query text |
 | Recall 2 | FTS5 word search (`memory/search.js`) + cosine over stored vectors; the query vector waits at most 700 ms on Ollama, then words only | query text → Ollama |
 | Recall 3 | Result → renderer → into the model prompt | memories → provider |
 
 **File memory (Markdown, `%APPDATA%\Jarvis\Memory\<account>\`)**
 
-- Classic: the `memory` tool → `file-memory:tool` → `file-memory/store.js` (virtual root, `realpath` confinement).
+- The page: `file-memory:list` / `read` / `save` / `delete` → `file-memory/store.js` (virtual root, `realpath` confinement). The classic UI's `memory` tool channel `file-memory:tool` is still handled; nothing in the page calls it now.
 - New lane: the engine gives this folder to the Claude Code CLI as its auto-memory directory (`agent.py: memory_options`); the brain reads and writes notes with its file tools. Main only passes the folder that `FileMemoryService` is actually running (`voice-beta-manager.js: _memoryDir`).
 - Soul / world brains write notes there with append-only rules and a backup before each write.
 
@@ -137,7 +133,7 @@ Retention: forever. Forgetting is soft unless `hard`; backups: 7 daily, 4 weekly
 ## (e) API keys, from entry to use
 
 ```
-Classic keys                                             Engine keys
+App key store (Gemini, OpenRouter)                       Engine keys
 Settings page ── save-*-token ──►  main                  profile menu / AI brain card ── voice-beta:save-config ──► main
                                    key-store.writeKeys                                    key-store (voice_beta.json)
                                    <userData>/*_key.json  (safeStorage)                   (safeStorage)
@@ -151,11 +147,13 @@ Settings page ── save-*-token ──►  main                  profile menu 
  in the header (key-proxy.js)     get-openrouter-models                                   └─ Gemini brain: CLI gets a ticket; relay adds the key in a header
 ```
 
+Update 14 Dec 2026, left column of the diagram: the page's own code no longer calls a provider. It still asks `get-gemini-token` / `get-openrouter-token` (Settings, to know a key is saved) and gets the placeholder; the header swap in main is still installed, but no request from the page that carries a placeholder was found. In the third column the app's Gemini and OpenRouter keys are not only a fallback: `voice-beta-manager.js: _geminiKey, _openRouterKey` use them first and a copy in `voice_beta.json` second.
+
 | Point | Rule | Code |
 |---|---|---|
-| Entry | Keys are typed into the page, so page script sees them at that moment | bundle Settings; preload brain card |
+| Entry | Keys are typed into the page, so page script sees them at that moment | `src/renderer/features/settings` (AI keys) |
 | Save | Refused when secure storage is unavailable; never overwrites an unreadable file; atomic | `key-store.js: writeKeys` |
-| Read-back | The page never gets a real key: placeholders (`get-*-token`) or hints "set + last 4" (`voice-beta:get-config`) | `key-proxy.js: placeholderFor`; `voice-beta-manager.js: getConfig` |
+| Read-back | The page never gets a real key: placeholders (`get-*-token`) or hints "set + last 4" (`voice-beta:get-config`). Exception since 9 Dec 2026: "Show saved key" in Settings returns one saved key to the page for a call with `confirmed: true` (refused while locked or signed out; logged as `key_viewed`) | `key-proxy.js: placeholderFor`; `voice-beta-manager.js: getConfig`; `services/key-reveal.js` |
 | Use from the page | Real key inserted only for the provider's exact host and only when `Origin` is the app page; a sandboxed frame keeps the placeholder | `main.js: setupSession` |
 | To the engine | Only keys for the chosen brain and fallback rungs; in the HTTP body, never on disk or the command line | `voice-beta-manager.js: _enginePayload` |
 | To the sidecar | `JARVIS_COMPUTER_API_KEY` in the child environment | `computer-manager.js: _spawn` |
@@ -197,7 +195,7 @@ Nothing is stored (session in memory, closed after 5 idle minutes). Refused URLs
 | 4 | Both join realtime topic `remote-<uid>` (private; RLS) with presence keys `desktop` / `phone` | presence |
 | 5 | Signalling: `earbud-offer / answer / ice` over the topic; ICE through **Google STUN** (and TURN when configured) | SDP, candidates (IP addresses) → Supabase, STUN |
 | 6 | WebRTC audio phone ↔ renderer (DTLS-SRTP, peer to peer); photos over a data channel (≤ 3 MB) | audio, photos |
-| 7 | The renderer feeds that audio to the assistant → flow (a). This half is inside the bundle and was not traced line by line | — |
+| 7 | The renderer feeds that audio to the assistant → flow (a). This half was inside the classic bundle, which was removed on 14 Dec 2026. No PC-side code for steps 4–7 (joining the topic, `earbud-*` signalling, the audio peer) was found in `src/renderer` or `electron/`; `phone/app.js` still has the phone side, and main still broadcasts the task feed (step 10). By code reading a phone voice session cannot connect now (not checked on a device) | — |
 | 8 | Push setup: phone reads / creates `push_keys`, subscribes, upserts `push_subscriptions` (endpoint, keys, user agent, last seen) | → Supabase |
 | 9 | Push send: brain tool `message_phone` → stdout `phone` → `phone-push.js: send` → **browser push services** (FCM / Mozilla / Apple) | text ≤ 300 chars, encrypted by Web Push |
 | 10 | Task card: `broadcastTasks` on the topic (event `agent-tasks`) | up to 6 running / waiting tasks: goal, status, progress |
@@ -228,8 +226,8 @@ Retention: one-shot reminders go when fired; recurring ones end after 7 days (ha
 | Engine stderr | kept in memory (tail) by `voice-beta-manager.js` for error messages | — | — | — |
 | Smoke screenshots | `<userData>/logs/smoke.png`, `step-*.png` (smoke runs only) | window pictures | none | overwritten |
 
-What is deliberately not logged: typed text (`keyboard-type` logs a count), clipboard text, command text on a policy block in main (rule name only), voice task text shown on the HUD.
+What is deliberately not logged: clipboard text, command text on a policy block in main (rule name only), voice task text shown on the HUD.
 
-Who reads them: the status panel shows the last 50 security entries (`security:recent`). The page cannot read `<userData>` through `system-fs-op` / `read-file-content` (`fs-policy.js` refuses every AppData folder). The engine brain can: `safety.py: review_file` refuses secret files and face prints only, so logs, `chats.json` and session transcripts are readable by its Read / Grep tools and by shell commands. Nothing uploads logs. `events` telemetry to Supabase is separate (flow a, step 11) and carries no text.
+Who reads them: the status panel shows the last 50 security entries (`security:recent`). The page cannot read `<userData>` through `read-file-content` (`fs-policy.js` refuses every AppData folder; `system-fs-op` was removed on 14 Dec 2026). The engine brain can: `safety.py: review_file` refuses secret files and face prints only, so logs, `chats.json` and session transcripts are readable by its Read / Grep tools and by shell commands. Nothing uploads logs. `events` telemetry to Supabase is separate (flow a, step 11) and carries no text.
 
 Gap: the security log does not record sign-ins, sign-outs, key saves or skill saves although the kinds exist.

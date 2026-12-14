@@ -1,8 +1,11 @@
 'use strict';
 /**
- * Which shell commands `system-exec-command` may run (docs/SECURITY_REVIEW_ELECTRON.md E-08).
+ * The main process's hard-deny list for shell command text (docs/SECURITY_REVIEW_ELECTRON.md E-08).
  *
- * The renderer's Gemini Live "classic" brain sends PowerShell / cmd text to the main process.
+ * Written for the `system-exec-command` IPC channel (the classic page's Gemini Live brain sent
+ * PowerShell / cmd text to main). That channel and the classic page were removed on 14 Dec 2026.
+ * The caller today is electron/services/mcp/connectors.js: a local MCP connector's command line
+ * is refused when `checkCommand` refuses it.
  * The owner's rule: clear everyday commands run WITHOUT asking (no dialog). Only a short
  * hard-deny list is refused, whatever the user says, because a mis-heard sentence or a hidden
  * instruction in a web page (prompt injection) can ask for it:
