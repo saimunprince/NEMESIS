@@ -80,7 +80,8 @@ export interface AgentPayload {
 }
 
 export interface StartArgs {
-  character: CharacterPayload;
+  /** Left out, only the engine process is started (a warm-up): no conversation begins. */
+  character?: CharacterPayload;
   agent?: AgentPayload;
   startedAt?: number;
 }

@@ -2743,6 +2743,8 @@ class VoiceBetaManager {
       // Kirdar ke baghair (sirf engine garam karna ho) config nahi bheja jata —
       // aur gateway se bhi nahi poochha jata.
       const starting = Boolean(clean(character?.prompt, MAX_PROMPT_CHARS));
+      // Warm-up only (the user has begun to type): the engine rests again by itself if no conversation follows.
+      if (!starting && !this._session && !this._classicLive) this._scheduleIdleStop(WORK_KEEP_WARM_MS);
       let cloud = null;
       let gatewayMs = null;
       if (starting && this._mode(config) === 'cloud') {
@@ -2942,7 +2944,8 @@ class VoiceBetaManager {
     this._cancelIdleStop();
     this._idleTimer = setTimeout(() => {
       this._idleTimer = null;
-      if (this._classicLive) return;
+      // A conversation that began after the timer was set (a warm-up, then the first message) is never cut by it.
+      if (this._classicLive || this._session) return;
       if (this._workTasks.size > 0 || this._visualRuns.size > 0 || this._worldRuns.size > 0 || this._soulRuns.size > 0) this._scheduleIdleStop(ms);
       else this.stop();
     }, ms);

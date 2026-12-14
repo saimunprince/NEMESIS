@@ -40,7 +40,10 @@ describe('chat panel', () => {
 
     expect(within(log()).getByText('What is 6 times 7?')).toBeTruthy();
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
-    const start = ipc.invoke.mock.calls.find(([channel]) => channel === 'voice-beta:start')!;
+    // Typing warms the engine first (a start with no character); the conversation's own start follows.
+    const starts = ipc.invoke.mock.calls.filter(([channel]) => channel === 'voice-beta:start');
+    expect(starts[0][1]).toEqual({});
+    const start = starts.find(([, args]) => Boolean((args as { character?: unknown } | undefined)?.character))!;
     expect(start[1]).toMatchObject({ character: { id: 'male_jarvis', name: 'Jarvis' }, agent: { greet: false } });
     const params = rtc.state.connectParams as { webrtcRequestParams: { endpoint: string; headers: Headers } };
     expect(params.webrtcRequestParams.endpoint).toBe('http://127.0.0.1:7777/api/offer');

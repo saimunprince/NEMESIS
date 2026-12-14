@@ -185,16 +185,23 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const send = (text: string) => {
     if (!onCommand?.(text)) jarvis.send(text);
   };
-  // The first letters of a job in the classic lane start the engine, so it is up by the time the
-  // job is sent (a cold engine takes about 20 seconds). Once per stay in the lane.
+  // The first typed letters start the engine, so it is up by the time the line is sent (a cold
+  // engine takes about 20 seconds). Once per stay in a lane.
   const warmed = useRef(false);
   useEffect(() => {
-    if (!classic) warmed.current = false;
+    warmed.current = false;
   }, [classic]);
   const onTyping = () => {
-    if (!classic || warmed.current) return;
-    warmed.current = true;
-    void desk.warm();
+    if (warmed.current) return;
+    if (classic) {
+      warmed.current = true;
+      void desk.warm();
+    } else if (state.connection === 'offline') {
+      // Jarvis Voice: only the engine process starts (no conversation, no microphone); it stops again
+      // by itself if nothing is sent.
+      warmed.current = true;
+      void ipc?.invoke('voice-beta:start', {}).catch(() => undefined);
+    }
   };
   const oneRow = useOneRow();
 
