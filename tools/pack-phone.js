@@ -14,7 +14,7 @@ const cloud = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'cloud.json
 // Private extras (TURN link with its key) live in phone.local.json, kept out of git.
 const extras = fs.existsSync(path.join(ROOT, 'phone.local.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'phone.local.json'), 'utf8')) : {};
 const files = {};
-for (const name of ['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', 'orbitron-700.woff2', 'orb.js', '_worker.js']) {
+for (const name of ['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', '_worker.js']) {
   const file = path.join(ROOT, 'phone', name);
   if (fs.existsSync(file)) files[name] = fs.readFileSync(file);
 }
