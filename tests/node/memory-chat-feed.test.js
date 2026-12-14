@@ -169,6 +169,30 @@ test('a refused key is not tried on other models; the spare key and OpenRouter a
   assert.equal(net.calls[2].headers.authorization, 'Bearer or-key');
 });
 
+test('with only a Claude key the call goes to Anthropic with that key in a header', async () => {
+  const net = fakeFetch([{ status: 200, body: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'from claude' }] } }]);
+  const llm = createDirectLlm({ keys: { gemini: () => '', openrouter: () => '', anthropic: () => 'ant-test-key' }, fetchImpl: net.impl });
+  assert.deepEqual(await llm(REQ), { text: 'from claude' });
+  assert.equal(net.calls.length, 1);
+  assert.equal(net.calls[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(net.calls[0].headers['x-api-key'], 'ant-test-key');
+  assert.ok(net.calls[0].headers['anthropic-version']);
+  assert.equal(net.calls[0].body.system, REQ.system);
+  assert.deepEqual(net.calls[0].body.messages, [{ role: 'user', content: REQ.user }]);
+  assert.equal(net.calls[0].body.max_tokens, 900);
+});
+
+test('Claude is the last resort after Gemini and OpenRouter, and an empty account waits like a used-up key', async () => {
+  const net = fakeFetch([
+    { status: 429, body: {} },
+    { status: 402, body: {} },
+    { status: 400, body: { error: { type: 'invalid_request_error', message: 'Your credit balance is too low' } } },
+  ]);
+  const llm = createDirectLlm({ keys: { gemini: () => 'g', openrouter: () => 'o', anthropic: () => 'a' }, fetchImpl: net.impl });
+  await assert.rejects(() => llm(REQ), (err) => err.code === 'blocked');
+  assert.deepEqual(net.calls.map((c) => new URL(c.url).hostname), ['generativelanguage.googleapis.com', 'openrouter.ai', 'api.anthropic.com']);
+});
+
 test('a model this key does not have is skipped for the next model', async () => {
   const net = fakeFetch([{ status: 404, body: { error: { message: 'model not found' } } }, geminiOk('second model answered')]);
   const llm = createDirectLlm({ keys: { gemini: () => 'g' }, fetchImpl: net.impl });

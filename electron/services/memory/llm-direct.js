@@ -3,7 +3,7 @@
 // The digest (digest.js) reads a finished conversation and keeps what is worth remembering. Its
 // model call used to be made by the classic page; that page is gone, so main makes it here, the
 // same way clipboard quick actions and web search do: the user's Gemini key first (then the spare
-// one), then OpenRouter. The same cheap, fast models as web-search.js.
+// one), then OpenRouter, then the Claude key. The same cheap, fast models as web-search.js.
 //
 // What leaves this PC: the digest's instructions and the conversation text the digest was given
 // (already stripped of secrets by the store), to the provider whose key the user saved. Nothing
@@ -15,10 +15,11 @@
 
 'use strict';
 
-const { GEMINI_SEARCH_MODELS, OPENROUTER_SEARCH_MODEL } = require('../web-search');
+const { GEMINI_SEARCH_MODELS, OPENROUTER_SEARCH_MODEL, ANTHROPIC_SEARCH_MODEL } = require('../web-search');
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const REQUEST_TIMEOUT_MS = 60 * 1000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 2000;
 
@@ -91,8 +92,27 @@ async function askOpenRouter({ key, req, fetchImpl, timeoutMs }) {
   return { ok: false, code: code === 'model' ? 'error' : code };
 }
 
+async function askAnthropic({ key, req, fetchImpl, timeoutMs }) {
+  const res = await postJson(fetchImpl, ANTHROPIC_URL, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, {
+    model: ANTHROPIC_SEARCH_MODEL,
+    max_tokens: req.maxOutputTokens,
+    system: req.system,
+    messages: [{ role: 'user', content: req.user }],
+  }, timeoutMs);
+  if (res.status === 200) {
+    const blocks = Array.isArray(res.data && res.data.content) ? res.data.content : [];
+    const text = blocks.map((b) => (b && b.type === 'text' ? b.text || '' : '')).join('').trim();
+    return text ? { ok: true, text } : { ok: false, code: 'empty' };
+  }
+  const msg = JSON.stringify((res.data && res.data.error) || '').toLowerCase();
+  // Claude answers 400 when the account has no credit left.
+  if (res.status === 400 && msg.includes('credit balance')) return { ok: false, code: 'blocked' };
+  const code = classify(res.status, res.data);
+  return { ok: false, code: code === 'model' ? 'error' : code };
+}
+
 /**
- * @param {{ keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string },
+ * @param {{ keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string, anthropic?: () => string },
  *           fetchImpl?: Function, timeoutMs?: number }} opts
  * @returns {(req: { system: string, user: string, maxOutputTokens?: number }) => Promise<{ text: string }>}
  */
@@ -112,6 +132,8 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIM
     if (gemini) attempts.push(() => askGemini({ key: gemini, req, fetchImpl, timeoutMs }));
     if (backup && backup !== gemini) attempts.push(() => askGemini({ key: backup, req, fetchImpl, timeoutMs }));
     if (openrouter) attempts.push(() => askOpenRouter({ key: openrouter, req, fetchImpl, timeoutMs }));
+    const anthropic = read(keys.anthropic);
+    if (anthropic) attempts.push(() => askAnthropic({ key: anthropic, req, fetchImpl, timeoutMs }));
     if (!attempts.length) throw fail('no_key');
     let last = 'error';
     for (const attempt of attempts) {

@@ -1238,7 +1238,8 @@ function buildServices() {
     log,
   });
   // The digest's model call is made here with the user's own key (services/memory/llm-direct.js).
-  services.memory.setLlm(createDirectLlm({ keys }));
+  // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
+  services.memory.setLlm(createDirectLlm({ keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } } }));
   ipcIndex.setMemoryService(services.memory);
 
   services.fileMemory = new FileMemoryService({
