@@ -127,7 +127,7 @@ class MemoryService extends EventEmitter {
         closeMemoryDb(this.db);
         this.db = null;
         this.reason = 'corrupt';
-        this.log('error', '[Memory] database ki sehat ki jaanch fail — yaadash band. Backups: memory/backups');
+        this.log('error', '[Memory] database health check failed — memory is off. Backups: memory/backups');
         return OFF('corrupt');
       }
       this.store = new MemoryStore(this.db, { now: this.now });
@@ -143,13 +143,13 @@ class MemoryService extends EventEmitter {
       this.ready = true;
       this.reason = '';
       if (opened.migrated.applied) {
-        this.log('info', `[Memory] dhaancha v${opened.migrated.from} -> v${opened.migrated.to}${opened.preMigrationBackup ? ' (pehle copy bani)' : ''}`);
+        this.log('info', `[Memory] schema v${opened.migrated.from} -> v${opened.migrated.to}${opened.preMigrationBackup ? ' (a copy was made first)' : ''}`);
       }
       return { ok: true };
     } catch (err) {
       const driver = getDriverError();
       this.reason = err && err.code === 'MEMORY_SCHEMA_TOO_NEW' ? 'too_new' : (driver ? 'driver' : 'open_failed');
-      this.log('error', `[Memory] shuru nahi ho saka (${this.reason}): ${err.message}`);
+      this.log('error', `[Memory] could not start (${this.reason}): ${err.message}`);
       return OFF(this.reason);
     }
   }
@@ -1002,11 +1002,11 @@ class MemoryService extends EventEmitter {
       if (now - this._lastMaintenance >= MAINTENANCE_EVERY_MS && !this.busy) {
         this._lastMaintenance = now;
         const m = runMaintenance(this.store, this.jobs, this.baseDir, now);
-        if (!m.healthy) this.log('error', '[Memory] sehat ki jaanch fail hui — backup nahi banaya.');
+        if (!m.healthy) this.log('error', '[Memory] health check failed — no backup made.');
         if (m.promoted || m.expired) this._changed('memories');
         if (m.backupWanted) {
           const b = await this.backup();
-          if (!b.ok) this.log('warn', `[Memory] backup nahi ban saka: ${b.reason}`);
+          if (!b.ok) this.log('warn', `[Memory] backup could not be made: ${b.reason}`);
         }
         if (!this.ensure()) return { ran: 'maintenance' };
       }
@@ -1028,7 +1028,7 @@ class MemoryService extends EventEmitter {
         this.store.setMeta('last_digest_at', this.now());
         if (res.memories || res.updates || res.intentions || res.episodes) this._changed('memories');
         if (!res.skipped) {
-          this.log('info', `[Memory] nichor: ${job.payload.sessionKey} -> ${res.memories} yaadein, ${res.updates} tabdeeliyan, ${res.intentions} waade, ${res.rejected.length} rad`);
+          this.log('info', `[Memory] distillation: ${job.payload.sessionKey} -> ${res.memories} memories, ${res.updates} updates, ${res.intentions} follow-ups, ${res.rejected.length} rejected`);
         }
       } else if (/^llm:(blocked|no_key|no_llm|network|auth|timeout|aborted)/.test(res.reason || '') || res.reason === 'paused') {
         // Plan ki hadd / key nahi / internet nahi / window band: ye baat-cheet ki
@@ -1040,7 +1040,7 @@ class MemoryService extends EventEmitter {
         this.store.bumpDigestAttempt(job.payload.sessionKey);
         const state = this.jobs.fail(job.id, res.reason, { costUsd: res.costUsd });
         this.store.setMeta('digest_last_error', res.reason || 'error');
-        this.log('warn', `[Memory] nichor nakaam (${res.reason}) — ${state === 'dead' ? 'chhor diya' : 'dobara koshish hogi'}`);
+        this.log('warn', `[Memory] distillation failed (${res.reason}) — ${state === 'dead' ? 'gave up' : 'will retry'}`);
       }
       return { ran: 'digest', result: res };
     } catch (err) {

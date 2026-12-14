@@ -234,7 +234,7 @@ class FaceStore {
       });
       this._write(people);
     } catch (err) {
-      this.log('error', `[Faces] save nakaam: ${err && err.code ? err.code : 'error'}`);
+      this.log('error', `[Faces] save failed: ${err && err.code ? err.code : 'error'}`);
       return { ok: false, reason: 'save_failed' };
     }
     return { ok: true, status: this.status() };
@@ -278,7 +278,7 @@ class FaceStore {
       }
       return { ok: true, status: this.status() };
     } catch (err) {
-      this.log('error', `[Faces] forget nakaam: ${err && err.code ? err.code : 'error'}`);
+      this.log('error', `[Faces] forget failed: ${err && err.code ? err.code : 'error'}`);
       return { ok: false, reason: 'save_failed' };
     }
   }

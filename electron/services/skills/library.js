@@ -420,7 +420,7 @@ class SkillsLibrary {
    * @param {string} [options.platform]    for `requires.platforms` (default: process.platform)
    */
   constructor({ skillsDir, pluginDir, trash, log, appVersion, platform } = {}) {
-    if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: function chahiye');
+    if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: a function is required');
     this._skillsDir = skillsDir;
     this.pluginDir = pluginDir;
     this._trash = trash || null;
@@ -445,7 +445,7 @@ class SkillsLibrary {
     try {
       entries = fs.readdirSync(root, { withFileTypes: true });
     } catch (err) {
-      this._log('warn', `[Skills] Folder parha na ja saka: ${err.message}`);
+      this._log('warn', `[Skills] Folder could not be read: ${err.message}`);
       return [];
     }
     const skills = [];
@@ -582,7 +582,7 @@ class SkillsLibrary {
       try {
         if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) this._adoptLoose(root, entry.name);
       } catch (err) {
-        this._log('warn', `[Skills] ${entry.name} ko folder mein na la saka: ${err.message}`);
+        this._log('warn', `[Skills] could not move ${entry.name} into a folder: ${err.message}`);
       }
     }
     try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return; }
@@ -594,7 +594,7 @@ class SkillsLibrary {
         if (!isValidName(folder)) folder = this._fixFolderName(root, folder) || folder;
         this._repairLegacy(path.join(root, folder, SKILL_FILE), folder);
       } catch (err) {
-        this._log('warn', `[Skills] ${folder} theek na ho saki: ${err.message}`);
+        this._log('warn', `[Skills] ${folder} could not be repaired: ${err.message}`);
       }
     }
   }
@@ -654,7 +654,7 @@ class SkillsLibrary {
     if (!broken && !nameDiffers) return;
     const { name: _name, description, ...extra } = legacy;
     writeAtomic(file, renderSkill({ name: folder, description, extra, body: parts.body }));
-    this._log('info', `[Skills] ${folder}: frontmatter saaf YAML mein (Claude Code ke qabil)`);
+    this._log('info', `[Skills] ${folder}: frontmatter rewritten as clean YAML (Claude Code compatible)`);
   }
 
   // ── Likhna ──────────────────────────────────────────────────────────────
@@ -786,7 +786,7 @@ class SkillsLibrary {
       try { stat = fs.lstatSync(link); } catch { stat = null; }
       if (stat && !stat.isSymbolicLink()) {
         // Asli folder (junction nahi): kisi ne khud banaya — kabhi mitaya nahi jata.
-        this._log('warn', `[Skills] ${link} junction nahi, asli folder hai — skills band`);
+        this._log('warn', `[Skills] ${link} is a real folder, not a junction — skills are off`);
         return null;
       }
       if (stat) {
@@ -799,7 +799,7 @@ class SkillsLibrary {
       fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
       return root;
     } catch (err) {
-      this._log('warn', `[Skills] plugin folder ban na saka: ${err.message}`);
+      this._log('warn', `[Skills] plugin folder could not be created: ${err.message}`);
       return null;
     }
   }

@@ -267,7 +267,7 @@ def _configure_tesseract() -> None:
         # tessdata exe ke saath wale folder mein hai.
         os.environ.setdefault("TESSDATA_PREFIX", os.path.join(os.path.dirname(TESSERACT), "tessdata"))
     except Exception as err:  # noqa: BLE001
-        log.warning("pytesseract configure nahi hua: %s", err)
+        log.warning("pytesseract was not configured: %s", err)
 
 
 # ── stdout par paigham ───────────────────────────────────────────────────────
@@ -400,7 +400,7 @@ def _install_billing_fastfail() -> None:
         from openai import APIConnectionError, APIError, RateLimitError
         from gui_agents.s3.core import engine as s3_engine
     except Exception as err:  # noqa: BLE001
-        log.warning("billing fast-fail nahi laga (import): %s", err)
+        log.warning("billing fast-fail was not installed (import): %s", err)
         return
 
     for name in ("LMMEngineOpenRouter", "LMMEngineOpenAI"):
@@ -408,7 +408,7 @@ def _install_billing_fastfail() -> None:
         raw = getattr(getattr(cls, "generate", None), "__wrapped__", None)
         if cls is None or raw is None:
             # Package ka dhancha badal gaya — chalne do, sirf retry lamba rahega.
-            log.warning("billing fast-fail: %s par seam nahi mila", name)
+            log.warning("billing fast-fail: no seam found on %s", name)
             continue
         cls.generate = backoff.on_exception(
             backoff.expo,
@@ -426,21 +426,21 @@ def _friendly_error(err: Exception) -> Optional[str]:
     body = _error_body(err).lower()
 
     if status == 401:
-        return "Jarvis Cloud sign-in ki muddat khatam ho gayi. App mein dobara sign in karein."
+        return "Your Jarvis Cloud sign-in has expired. Sign in again in the app."
     if status == 403:
-        return "Is account par Jarvis Cloud band hai. Support se raabta karein."
+        return "Jarvis Cloud is turned off for this account. Contact support."
     if status == 402 or (status == 429 and any(m in body for m in _QUOTA_MARKERS)):
         if "monthly_limit" in body:
-            return "Usage limit khatam ho gayi. Thori der baad dobara koshish karein."
+            return "Usage limit reached. Try again in a little while."
         if "daily_limit" in body:
-            return "Aaj ki usage limit khatam ho gayi. Computer use kuch ghanton baad phir chalega."
-        return "API key ka balance khatam hai ya key ghalat hai. Settings mein key check karein."
+            return "Today's usage limit is reached. Computer use will work again in a few hours."
+        return "The API key has no balance left or the key is wrong. Check the key in Settings."
     if status == 429:
-        return "Cloud abhi masroof hai. Thori der baad dobara koshish karein."
+        return "The cloud is busy right now. Try again in a little while."
     if status == 503 and any(m in body for m in _CONFIG_MARKERS):
-        return "Computer use abhi cloud par set nahi hai (server config). Support ko batayein."
+        return "Computer use is not set up on the cloud yet (server config). Tell support."
     if status >= 500:
-        return "Cloud se jawab nahi mila. Thori der baad dobara koshish karein."
+        return "No answer from the cloud. Try again in a little while."
     return None
 
 
@@ -561,7 +561,7 @@ def _install_abortable_clients() -> None:
     try:
         from gui_agents.s3.core import engine as s3_engine
     except Exception as err:  # noqa: BLE001
-        log.warning("abortable clients nahi lage (import): %s", err)
+        log.warning("abortable clients were not installed (import): %s", err)
         return
 
     for name in ("LMMEngineOpenRouter", "LMMEngineOpenAI"):
@@ -655,7 +655,7 @@ class ComputerAgent:
 
     def __init__(self) -> None:
         if not API_URL or not API_KEY:
-            raise RuntimeError("JARVIS_COMPUTER_API_URL / JARVIS_COMPUTER_API_KEY set nahi hain.")
+            raise RuntimeError("JARVIS_COMPUTER_API_URL / JARVIS_COMPUTER_API_KEY are not set.")
 
         _configure_tesseract()
 
@@ -755,7 +755,7 @@ class ComputerAgent:
         else:
             self._grab = pyautogui.screenshot
         log.info(
-            "Agent tayyar: screen %dx%d at %s, planner=%s, grounding=%s",
+            "Agent ready: screen %dx%d at %s, planner=%s, grounding=%s",
             self.screen_w, self.screen_h, self.origin, PLANNER_MODEL, GROUNDING_MODEL,
         )
 
@@ -858,7 +858,7 @@ class ComputerAgent:
                 try:
                     overlay = AgentOverlay().start()
                 except Exception as err:  # noqa: BLE001
-                    log.warning("Overlay nahi chala: %s", err)
+                    log.warning("Overlay did not start: %s", err)
             # Wayland: open the input session first, so the desktop's question (first time only)
             # comes before any step, and a refusal ends the task with its reason.
             ready = getattr(self._gui, "ensure_ready", None)
@@ -1216,7 +1216,7 @@ class Runner:
             os._exit(2)
         self._loaded.set()
         secs = round(time.time() - t0, 1)
-        log.info("Agent %s s mein tayyar", secs)
+        log.info("Agent ready in %s s", secs)
         w, h = self._screen
         emit.send("ready", screen={"width": w, "height": h}, pid=os.getpid(),
                   planner=PLANNER_MODEL, grounding=GROUNDING_MODEL, seconds=secs)
@@ -1261,7 +1261,7 @@ class Runner:
             restore_system_cursors()
         except Exception:  # noqa: BLE001
             pass
-        log.info("Stop: task %s, %d cloud client band", t.id, closed)
+        log.info("Stop: task %s, %d cloud client(s) closed", t.id, closed)
         # 3. Worker ko thora waqt do; na ruke to task yahin khatam, thread peeche.
         threading.Thread(target=self._await_stop, args=(t,), name=f"stop-{t.id}", daemon=True).start()
 
@@ -1280,7 +1280,7 @@ class Runner:
             if self._current is t:
                 self._current = None
             self._abandoned = t
-        log.warning("Stop: task %s ka thread %ss mein nahi ruka — peeche chhor diya", t.id, STOP_JOIN_S)
+        log.warning("Stop: the thread of task %s did not stop in %ss — left behind", t.id, STOP_JOIN_S)
         self._emit_done(t, {
             "id": t.id, "status": "stopped", "steps": t.steps, "seconds": 0,
             "summary": f"Task stopped by request after {t.steps} steps.",

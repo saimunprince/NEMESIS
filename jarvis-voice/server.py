@@ -84,7 +84,7 @@ emit("starting")
 from jarvis_voice import loudness_guard  # noqa: E402
 
 if not loudness_guard.install():
-    logger.warning(f"loudness DLL load nahi hui ({loudness_guard.fallback_reason()}); awaaz ka level numpy se naapa ja raha hai")
+    logger.warning(f"loudness DLL did not load ({loudness_guard.fallback_reason()}); measuring the audio level with numpy")
 
 # Bhaari imports (Pipecat, onnxruntime) yahan — "starting" ke baad, taake app
 # ko pata ho ke engine utha hai aur load ho raha hai.
@@ -154,7 +154,7 @@ async def _watch_parent() -> None:
     while True:
         await asyncio.sleep(3)
         if not _parent_alive(parent):
-            logger.warning("App band ho gayi — engine bhi band.")
+            logger.warning("The app closed — stopping the engine too.")
             os._exit(0)
 
 
@@ -169,9 +169,9 @@ def _warm() -> None:
     try:
         pipeline.build_user_params(Settings())
     except Exception as error:  # noqa: BLE001
-        logger.debug(f"Models pehle se load na ho sake: {error}")
+        logger.debug(f"Models could not be preloaded: {error}")
     pipeline.preload_agent()
-    logger.info(f"Engine garam (models + agent ka engine) — app ke chalane ke {_since_spawn()} baad")
+    logger.info(f"Engine warm (models + the agent's engine) — {_since_spawn()} after the app started it")
 
 
 def _since_spawn() -> str:
@@ -199,13 +199,13 @@ async def lifespan(_app: FastAPI):
 
     model_catalog.start()
     emit("ready", port=PORT, version=__version__, pipecat=pipecat_version)
-    logger.info(f"Engine tayyar (ready) — app ke chalane ke {_since_spawn()} baad")
+    logger.info(f"Engine ready — {_since_spawn()} after the app started it")
     try:
         yield
     finally:
         watcher.cancel()
         warm.cancel()
-        await pipeline.end_all_sessions("engine band ho raha hai")
+        await pipeline.end_all_sessions("the engine is stopping")
         await work.close_all()
         await task_runner.close_all()
         await visual.close_all()
@@ -372,7 +372,7 @@ async def configure(request: Request):
     except ConfigError as error:
         return refuse(400, error.code, str(error))
     except ValueError:
-        return refuse(400, "bad_config", "JSON parha nahi gaya")
+        return refuse(400, "bad_config", "the JSON could not be read")
     pipeline.config_received()
     _log_start_timing(payload.get("timing") if isinstance(payload, dict) else None)
     return {"ok": True, "missing": missing_keys(settings), "config": settings.public()}
@@ -388,7 +388,7 @@ def _log_start_timing(timing: Any) -> None:
         return f"{int(value)} ms" if isinstance(value, (int, float)) and 0 <= value < 3_600_000 else "?"
 
     logger.info(
-        f"Start: app ne {ms('since_click_ms')} pehle dabaya — engine ka intezar {ms('engine_wait_ms')}, "
+        f"Start: clicked in the app {ms('since_click_ms')} ago — waited for the engine {ms('engine_wait_ms')}, "
         f"gateway {ms('gateway_ms')}"
     )
 
@@ -399,7 +399,7 @@ async def models(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     provider = str(body.get("provider") or "") if isinstance(body, dict) else ""
     key = str(body.get("key") or "").strip() if isinstance(body, dict) else ""
     url = str(body.get("url") or "").strip() if isinstance(body, dict) else ""
@@ -409,14 +409,14 @@ async def models(request: Request):
 @app.post("/beta/forget")
 async def forget():
     """Chabiyan yaad-dasht se hata do (user ne Beta chhor diya)."""
-    await pipeline.end_all_sessions("app ne config hata diya")
+    await pipeline.end_all_sessions("the app removed the config")
     clear_app_config()
     return {"ok": True}
 
 
 @app.post("/beta/hangup")
 async def hangup():
-    await pipeline.end_all_sessions("app ne session band ki")
+    await pipeline.end_all_sessions("the app ended the session")
     return {"ok": True}
 
 
@@ -426,9 +426,9 @@ async def tool_result(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     if not isinstance(body, dict) or not isinstance(body.get("id"), str):
-        return refuse(400, "bad_request", "id chahiye")
+        return refuse(400, "bad_request", "id is required")
     # False = us call ka intezar khatam ho chuka (waqt guzar gaya ya session band).
     return {"ok": True, "delivered": pipeline.resolve_tool(body["id"], body)}
 
@@ -442,9 +442,9 @@ async def approve(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     if not isinstance(body, dict) or not isinstance(body.get("id"), str):
-        return refuse(400, "bad_request", "id chahiye")
+        return refuse(400, "bad_request", "id is required")
     # False = that question is no longer waiting (timed out or already answered).
     return {"ok": True, "delivered": approval.APPROVALS.resolve(body["id"], body.get("approved") is True)}
 
@@ -455,7 +455,7 @@ async def mouse(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     busy = bool(body.get("busy")) if isinstance(body, dict) else False
     hands.set_mouse_taken(busy)
     return {"ok": True, "busy": busy}
@@ -467,10 +467,10 @@ async def cue(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     text = str(body.get("text") or "").strip() if isinstance(body, dict) else ""
     if not text:
-        return refuse(400, "bad_request", "text chahiye")
+        return refuse(400, "bad_request", "text is required")
     # False = koi baat-cheet nahi, ya dimagh is waqt kaam mein (app dobara koshish karti hai).
     return {"ok": True, "delivered": await pipeline.awareness_cue(text[:MAX_CUE_CHARS])}
 
@@ -487,7 +487,7 @@ async def interpreter_mode(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
         return refuse(400, "bad_request", "on: true | false")
     return await pipeline.set_interpreter(body["on"])
@@ -514,9 +514,9 @@ async def turn(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     if not isinstance(body, dict):
-        return refuse(400, "bad_request", "object chahiye")
+        return refuse(400, "bad_request", "an object is required")
     state = str(body.get("state") or "")
     if state not in ("start", "end"):
         return refuse(400, "bad_request", "state: start | end")
@@ -524,11 +524,11 @@ async def turn(request: Request):
     raw_audio = body.get("audio")
     if raw_audio:
         if not isinstance(raw_audio, str) or len(raw_audio) > _MAX_TURN_AUDIO_B64:
-            return refuse(413, "audio_too_large", "awaaz bohat lambi hai")
+            return refuse(413, "audio_too_large", "the audio is too long")
         try:
             audio = base64.b64decode(raw_audio, validate=True)
         except (binascii.Error, ValueError):
-            return refuse(400, "bad_audio", "awaaz parhi nahi gayi")
+            return refuse(400, "bad_audio", "the audio could not be read")
     rate = body.get("rate", 16000)
     if not isinstance(rate, int) or rate not in _TURN_RATES:
         return refuse(400, "bad_rate", "rate: 16000 | 24000 | 48000")
@@ -547,7 +547,7 @@ async def work_task(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await work.submit(body)
     except ConfigError as error:
@@ -620,7 +620,7 @@ async def visual_run(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await visual.run(body)
     except ConfigError as error:
@@ -635,7 +635,7 @@ async def visual_warm(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await visual.warm(body)
     except ConfigError as error:
@@ -669,7 +669,7 @@ async def world_run(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await world.run(body)
     except ConfigError as error:
@@ -684,7 +684,7 @@ async def world_search_result(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         return {"ok": True, "delivered": world.search_result(body)}
     except ConfigError as error:
@@ -774,7 +774,7 @@ async def soul_think(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await soul.think(body)
     except ConfigError as error:
@@ -807,7 +807,7 @@ async def meeting_transcribe(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        return refuse(400, "bad_request", "JSON parha nahi gaya")
+        return refuse(400, "bad_request", "the JSON could not be read")
     try:
         result = await meeting.transcribe(body)
     except ConfigError as error:
@@ -823,7 +823,7 @@ async def offer(request: Request, background_tasks: BackgroundTasks):
     try:
         webrtc_request = SmallWebRTCRequest.from_dict(await request.json())
     except (TypeError, ValueError):
-        return refuse(400, "bad_offer", "offer parha nahi gaya")
+        return refuse(400, "bad_offer", "the offer could not be read")
 
     if not webrtc_request.pc_id:
         # Naya connection: session shuru hone se pehle hi bata do ke kya kam hai,
@@ -834,8 +834,8 @@ async def offer(request: Request, background_tasks: BackgroundTasks):
             return refuse(409, error.code, str(error))
         missing = missing_keys(settings)
         if missing:
-            return refuse(409, "key_missing", "chabi nahi hai", missing=missing)
-        await pipeline.end_all_sessions("nayi session shuru ho rahi hai")
+            return refuse(409, "key_missing", "a key is missing", missing=missing)
+        await pipeline.end_all_sessions("a new session is starting")
 
     async def on_connection(connection: SmallWebRTCConnection) -> None:
         background_tasks.add_task(pipeline.run_session, connection)
@@ -852,14 +852,14 @@ async def ice_candidates(request: Request):
             candidates=[IceCandidate(**candidate) for candidate in body.get("candidates", [])],
         )
     except (KeyError, TypeError, ValueError):
-        return refuse(400, "bad_candidates", "ICE candidates parhe nahi gaye")
+        return refuse(400, "bad_candidates", "the ICE candidates could not be read")
     await handler.handle_patch_request(patch)
     return {"status": "success"}
 
 
 if __name__ == "__main__":
     if not TOKEN:
-        emit("fatal", code="no_token", message="JARVIS_VOICE_TOKEN nahi mila")
+        emit("fatal", code="no_token", message="JARVIS_VOICE_TOKEN not found")
         raise SystemExit(2)
 
     # Socket khud kholte hain: port 0 = system khali port deta hai, aur wohi

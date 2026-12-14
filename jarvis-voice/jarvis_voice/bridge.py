@@ -42,7 +42,7 @@ class AppChannel:
             await worker.queue_frame(RTVIServerMessageFrame(data=data))
             return True
         except Exception as error:  # noqa: BLE001 — session band ho rahi ho to bhi dimagh na gire
-            logger.debug(f"App ko paigham nahi gaya ({data.get('type')}): {error}")
+            logger.debug(f"Message did not reach the app ({data.get('type')}): {error}")
             return False
 
 
@@ -63,7 +63,7 @@ class ToolBridge:
                 return {"ok": False, "text": f"{name} could not run: the Jarvis app is not connected right now."}
             return await asyncio.wait_for(future, self._timeout)
         except asyncio.TimeoutError:
-            logger.warning(f"App ka tool {name} {self._timeout:.0f} s mein jawab na de saka")
+            logger.warning(f"App tool {name} did not answer in {self._timeout:.0f} s")
             return {"ok": False, "text": f"{name} did not answer in time. Do not retry it right now; tell them it did not work."}
         finally:
             self._waiting.pop(call_id, None)

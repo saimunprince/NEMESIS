@@ -411,7 +411,7 @@ class SpeechLanes:
                 name = key_name if index == 0 else f"{key_name}/alt"
                 self._lanes.append(Lane(name, key_name, client, model, _budget(key_of[key_name], model)))
         if not self._lanes:
-            raise SpeechUnavailable("gemini_key_missing", "Gemini key nahi hai")
+            raise SpeechUnavailable("gemini_key_missing", "No Gemini key")
 
     @property
     def primary(self) -> Lane:
@@ -438,7 +438,7 @@ class SpeechLanes:
                 if all(other.key_name in self._dead for other in self._lanes):
                     raise SpeechUnavailable("gemini_key_invalid", str(error)[:200]) from error
             else:
-                logger.debug(f"Gemini TTS: key ki jaanch na ho saki ({str(error)[:120]}) — pehli line par pata chalega")
+                logger.debug(f"Gemini TTS: the key could not be checked ({str(error)[:120]}) — the first line will tell")
 
     async def synthesize(
         self, build: Callable[[str], dict[str, Any]], max_wait: float = MAX_WAIT_SECS
@@ -478,14 +478,14 @@ class SpeechLanes:
                 reasons.append(kind)
                 if kind in ("rate", "daily"):
                     lane.budget.hit_limit(error, time.monotonic(), daily=kind == "daily")
-                    which = "din ki hadd" if kind == "daily" else "fi-minute hadd"
-                    logger.warning(f"Gemini TTS: raasta '{lane.name}' ({lane.model}) {which} par")
+                    which = "daily limit" if kind == "daily" else "per-minute limit"
+                    logger.warning(f"Gemini TTS: route '{lane.name}' ({lane.model}) hit its {which}")
                 elif kind == "auth":
                     self._dead[lane.key_name] = str(error)[:200]
-                    logger.warning(f"Gemini TTS: '{lane.key_name}' key rad ho gayi — {str(error)[:140]}")
+                    logger.warning(f"Gemini TTS: '{lane.key_name}' key was rejected — {str(error)[:140]}")
                 else:
                     skipped.add(lane.name)
-                    logger.warning(f"Gemini TTS: raasta '{lane.name}' nakaam — {str(error)[:140]}")
+                    logger.warning(f"Gemini TTS: route '{lane.name}' failed — {str(error)[:140]}")
                 continue
             if started:
                 return
@@ -517,7 +517,7 @@ class SpeechLanes:
                 await client.aio.aclose()
             except Exception as error:  # noqa: BLE001
                 # Shutdown: a client that is already closed or mid-request has nothing left to free.
-                logger.debug(f"Gemini TTS: client band karte waqt ({str(error)[:120]})")
+                logger.debug(f"Gemini TTS: while closing the client ({str(error)[:120]})")
 
 
 # ── Speakers: awaaz kahan se banti hai ───────────────────────────────────────
@@ -639,7 +639,7 @@ class LiveSpeech:
             name, key = picked
             client, self._client = self._client, speech_client(key, LIVE_CONNECT_TIMEOUT_SECS)
         except Exception as failure:  # noqa: BLE001 — badalna na ho sake to pehle wali ghalti
-            logger.warning(f"Gemini Live munh: spare key par nahi ja sake ({type(failure).__name__})")
+            logger.warning(f"Gemini Live voice: could not switch to the spare key ({type(failure).__name__})")
             return False
         self._cancel_rotation()
         task, self._connecting = self._connecting, None
@@ -649,8 +649,8 @@ class LiveSpeech:
         try:
             await client.aio.aclose()
         except Exception as failure:  # noqa: BLE001 — the old client has nothing left to free
-            logger.debug(f"Gemini Live munh: purana client band karte waqt ({str(failure)[:120]})")
-        logger.warning(f"Gemini Live munh: key '{old}' ki hadd ({error.code}) — ab spare key '{name}' par")
+            logger.debug(f"Gemini Live voice: while closing the old client ({str(failure)[:120]})")
+        logger.warning(f"Gemini Live voice: key '{old}' hit its limit ({error.code}) — now on spare key '{name}'")
         return True
 
     async def new_reply(self) -> None:
@@ -664,7 +664,7 @@ class LiveSpeech:
         self._session = await asyncio.wait_for(self._session_ctx.__aenter__(), LIVE_CONNECT_TIMEOUT_SECS)
         self._opened_at = time.monotonic()
         self._used = False
-        logger.debug(f"Gemini Live munh tayyar ({self._model})")
+        logger.debug(f"Gemini Live voice ready ({self._model})")
 
     async def _close_session(self) -> None:
         context, self._session_ctx, self._session = self._session_ctx, None, None
@@ -672,7 +672,7 @@ class LiveSpeech:
             try:
                 await context.__aexit__(None, None, None)
             except Exception as error:
-                logger.debug(f"Purani Live session band karte hue: {error}")
+                logger.debug(f"While closing the old Live session: {error}")
 
     def _reconnect(self) -> None:
         """Nayi session peeche kholna (purani isi dauran band hoti hai)."""
@@ -768,7 +768,7 @@ class LiveSpeech:
             await self._client.aio.aclose()
         except Exception as error:  # noqa: BLE001
             # Shutdown: a client that is already closed has nothing left to free.
-            logger.debug(f"Gemini Live: client band karte waqt ({str(error)[:120]})")
+            logger.debug(f"Gemini Live: while closing the client ({str(error)[:120]})")
 
 
 class ExpressiveSpeech:
@@ -819,12 +819,12 @@ class ExpressiveSpeech:
         if self._told == why or self._told == "daily":
             return
         self._told = why
-        logger.info(f"Expressive awaaz {'din' if why == 'daily' else 'fi-minute'} ki hadd par — Standard se bol raha hai")
+        logger.info(f"Expressive voice hit its {'daily' if why == 'daily' else 'per-minute'} limit — speaking with Standard")
         if self._notify is not None:
             try:
                 await self._notify({"type": "jarvis-voice", "voice": "standard", "why": why})
             except Exception as error:  # noqa: BLE001 — paigham na jaye to bhi awaaz na ruke
-                logger.debug(f"Standard awaaz ka paigham app ko nahi gaya: {error}")
+                logger.debug(f"The Standard voice message did not reach the app: {error}")
 
     async def speak(self, text: str, style: str) -> AsyncGenerator[bytes, None]:
         started = False

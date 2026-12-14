@@ -88,7 +88,7 @@ const stamp = (t) => {
 function openMemoryDb(baseDir, opts = {}) {
   const Database = opts.driver || loadDriver();
   if (!Database) {
-    throw new Error(`Memory database driver load nahi hua: ${driverError ? driverError.message : 'unknown'}`);
+    throw new Error(`Memory database driver did not load: ${driverError ? driverError.message : 'unknown'}`);
   }
   const migrations = opts.migrations || MIGRATIONS;
   const now = opts.now || Date.now();

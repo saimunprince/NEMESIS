@@ -86,7 +86,7 @@ function relocateVenvStatus(venvRoot, label) {
         console.log(`[${label}] pyvenv.cfg home →`, home);
         return 'ok';
     } catch (err) {
-        console.warn(`[${label}] pyvenv.cfg likhi nahi ja saki (${err.code || err.message}).`);
+        console.warn(`[${label}] pyvenv.cfg could not be written (${err.code || err.message}).`);
         return 'readonly';
     }
 }
@@ -171,14 +171,14 @@ function venvLaunch(venvRoot, label) {
     const venvPython = path.join(venvRoot, 'venv', isWindows ? 'Scripts' : 'bin', isWindows ? 'python.exe' : 'python');
     const none = (problem) => ({ python: null, env: {}, mode: null, venvPython, problem });
     if (!isWindows) return posixLaunch(venvRoot, label, venvPython, none);
-    if (!fs.existsSync(venvPython)) return none(`${venvPython} nahi mili`);
+    if (!fs.existsSync(venvPython)) return none(`${venvPython} not found`);
 
     const home = pythonHomeDir();
     // Windows par interpreter ki file bhi dekho: folder ho magar python.exe gayab
     // (antivirus) to redirector "No Python at …" se marta, aur woh "files gayab"
     // ki jagah engine ki nakaami lagti.
     const base = home && isWindows ? path.join(home, 'python.exe') : null;
-    if (!home || (base && !fs.existsSync(base))) return none('bundled Python (python-runtime) nahi mila');
+    if (!home || (base && !fs.existsSync(base))) return none('bundled Python (python-runtime) not found');
 
     const key = path.resolve(venvRoot).toLowerCase();
     const remembered = launcherFallbacks.get(key);
@@ -186,19 +186,19 @@ function venvLaunch(venvRoot, label) {
 
     const status = relocateVenvStatus(venvRoot, label);
     if (status === 'ok') return { python: venvPython, env: {}, mode: 'venv', venvPython, problem: null };
-    if (status === 'broken') return none(`${path.join(venvRoot, 'venv', 'pyvenv.cfg')} nahi parhi ja saki`);
-    if (!base) return none('pyvenv.cfg purani hai aur install folder likhne nahi deta');
+    if (status === 'broken') return none(`${path.join(venvRoot, 'venv', 'pyvenv.cfg')} could not be read`);
+    if (!base) return none('pyvenv.cfg is out of date and the install folder is not writable');
 
     const spec = { python: base, env: { __PYVENV_LAUNCHER__: venvPython }, mode: 'launcher', venvPython, problem: null };
     launcherFallbacks.set(key, spec);
-    console.warn(`[${label}] Install folder likhne nahi deta — venv bundled Python se seedha chal raha hai (__PYVENV_LAUNCHER__).`);
+    console.warn(`[${label}] Install folder is not writable — the venv runs straight from the bundled Python (__PYVENV_LAUNCHER__).`);
     return { ...spec, env: { ...spec.env } };
 }
 
 /** venvLaunch() for Linux and macOS: the venv as shipped when it works here, else a stand-in. */
 function posixLaunch(venvRoot, label, venvPython, none) {
     const home = pythonHomeDir();
-    if (!home) return none('bundled Python (python-runtime) nahi mila');
+    if (!home) return none('bundled Python (python-runtime) not found');
     // existsSync follows the link: false when it points at the build machine's interpreter.
     if (fs.existsSync(venvPython) && relocateVenvStatus(venvRoot, label) === 'ok') {
         return { python: venvPython, env: {}, mode: 'venv', venvPython, problem: null };

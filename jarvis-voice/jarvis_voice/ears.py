@@ -345,9 +345,9 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         heard, sent = self.stats["heard_secs"], self.stats["sent_secs"]
         if heard and had_line:
             logger.info(
-                f"Kaan: {heard:.0f} s suna, {sent:.0f} s Google ko gaya "
-                f"({max(0.0, 100.0 * (1 - sent / heard)):.0f}% bachat; gate {'on' if self.gate_active else 'off'}, "
-                f"{self.stats['gate_opens']:.0f} dafa khula)"
+                f"Ears: heard {heard:.0f} s, sent {sent:.0f} s to Google "
+                f"({max(0.0, 100.0 * (1 - sent / heard)):.0f}% saved; gate {'on' if self.gate_active else 'off'}, "
+                f"{self.stats['gate_opens']:.0f} opens)"
             )
         if had_line:
             await self._call_event_handler("on_disconnected")
@@ -439,7 +439,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         try:
             await asyncio.to_thread(gate.prepare, self.sample_rate or 16000)
         except Exception as error:  # noqa: BLE001 — gate ke baghair bhi sunna chalta hai
-            logger.warning(f"Kaan: gate ka VAD load nahi hua ({_short(error)}) — har awaaz Google ko (pehle jaisa)")
+            logger.warning(f"Ears: the gate VAD did not load ({_short(error)}) — all audio goes to Google (as before)")
             return
         self._gate = gate
 
@@ -450,7 +450,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         try:
             voice = self._gate.voice(audio)  # type: ignore[union-attr]
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"Kaan: gate ka VAD nakaam ({_short(error)}) — ab har awaaz Google ko (pehle jaisa)")
+            logger.warning(f"Ears: the gate VAD failed ({_short(error)}) — all audio now goes to Google (as before)")
             self._gate = None
             return True
         # Turn wala VAD (kam hassaas, magar alag nazar) bole ke banda bol raha hai to bhi bhejo.
@@ -526,10 +526,10 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             self._api_key = key
             self._create_client()
         except Exception as error:  # noqa: BLE001 — badalna na ho sake to pehle wala raasta
-            logger.warning(f"Kaan: spare key par nahi ja sake ({type(error).__name__})")
+            logger.warning(f"Ears: could not switch to the spare key ({type(error).__name__})")
             return False
         self.stats["key_switches"] += 1
-        logger.warning(f"Kaan: key '{old}' ki hadd ({code}) — ab spare key '{name}' par")
+        logger.warning(f"Ears: key '{old}' hit its limit ({code}) — now on spare key '{name}'")
         return True
 
     async def _open_line(self) -> _Line:
@@ -560,7 +560,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         try:
             await asyncio.wait_for(line.context.__aexit__(None, None, None), 5.0)
         except Exception as error:  # noqa: BLE001 — band hoti line ki ghalti kisi kaam ki nahi
-            logger.debug(f"Kaan: line #{line.number} band karte hue: {_short(error)}")
+            logger.debug(f"Ears: while closing line #{line.number}: {_short(error)}")
         # Socket band = sunne wala task khud khatam (shayad abhi ghalti aage bhej raha
         # ho — use beech mein na kaato). Na ruke tab hi cancel.
         task = line.task
@@ -582,7 +582,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                     got = True
                     await self._on_message(line, message)
                 if not got:
-                    raise RuntimeError("Live receive khali lauta")
+                    raise RuntimeError("Live receive returned empty")
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — har toot-na _line_lost tay karta hai
@@ -595,7 +595,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         if go_away is not None:
             left = _seconds(getattr(go_away, "time_left", None))
             line.deadline = now + (left if left is not None else GO_AWAY_DEFAULT_SECS)
-            logger.info(f"Kaan: Google ka go_away line #{line.number} par ({left} s baqi, line {now - line.opened_at:.0f} s purani)")
+            logger.info(f"Ears: Google go_away on line #{line.number} ({left} s left, line is {now - line.opened_at:.0f} s old)")
         content = getattr(message, "server_content", None)
         if not content:
             return
@@ -616,7 +616,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             if line is self._line or (line.keep_finals and line in self._retiring):
                 await self._handle_input_transcription(final, message)
             else:
-                logger.debug(f"Kaan: line #{line.number} ka jumla chhora — wo awaaz nayi line ke paas hai ({len(final.text)} huroof)")
+                logger.debug(f"Ears: dropped the sentence from line #{line.number} — the new line has that audio ({len(final.text)} chars)")
 
     async def _line_lost(self, line: _Line, error: BaseException | str) -> None:
         if line.dead or line.closed or self._closing:
@@ -627,9 +627,9 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             if line is self._standby:
                 self._standby = None
                 self._standby_retry_at = self._now() + self.standby_retry_secs
-                logger.info(f"Kaan: tayyar khadi line #{line.number} band hui ({text}) — baad mein nayi")
+                logger.info(f"Ears: standby line #{line.number} closed ({text}) — a new one later")
             else:
-                logger.debug(f"Kaan: purani line #{line.number} band: {text}")
+                logger.debug(f"Ears: old line #{line.number} closed: {text}")
             if line in self._retiring:
                 self._retiring.remove(line)
             self._close_later(line)
@@ -644,10 +644,10 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             self._start_recovery(replay_from)
             return
         if errors.is_permanent(text, cloud=self._cloud):
-            logger.warning(f"Kaan: line #{line.number} band — dobara jurna bekaar ({text})")
+            logger.warning(f"Ears: line #{line.number} closed — no use reconnecting ({text})")
             await self._give_up(text, error)
             return
-        logger.warning(f"Kaan: chalti line #{line.number} achanak band ({text}) — nayi line, beech ki awaaz dobara")
+        logger.warning(f"Ears: active line #{line.number} closed unexpectedly ({text}) — new line, replaying the audio in between")
         self._start_recovery(replay_from)
 
     def _replay_point(self, line: _Line, now: float) -> float:
@@ -674,7 +674,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         self._recovering = asyncio.create_task(self._recover(), name="jarvis-ears-recover")
 
     async def _recover(self) -> None:
-        last_error = "line nahi jur saki"
+        last_error = "the line could not connect"
         last_exception: BaseException | None = None
         switched = False
         for delay in self.recover_delays_secs:
@@ -698,7 +698,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                     if errors.is_permanent(last_error, cloud=self._cloud):
                         await self._give_up(last_error, error)
                         return
-                    logger.warning(f"Kaan: nayi line nahi khuli ({last_error}) — dobara koshish")
+                    logger.warning(f"Ears: the new line did not open ({last_error}) — retrying")
                     continue
             if self._closing:
                 await self._close_line(line)
@@ -721,11 +721,11 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             if failure is not None:
                 last_error, last_exception = _short(failure), failure
                 self._close_later(line)
-                logger.warning(f"Kaan: nayi line #{line.number} par awaaz nahi gayi ({last_error}) — dobara koshish")
+                logger.warning(f"Ears: audio did not go out on new line #{line.number} ({last_error}) — retrying")
                 continue
             self.stats["recoveries"] += 1
             self._recovering = None
-            logger.info(f"Kaan: line #{line.number} chalu — {replayed:.1f} s awaaz dobara bheji, baat-cheet jaari")
+            logger.info(f"Ears: line #{line.number} is live — replayed {replayed:.1f} s of audio, the conversation continues")
             return
         await self._give_up(last_error, last_exception)
 
@@ -779,7 +779,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 — nigrani kabhi na ruke
-                logger.exception(f"Kaan ki nigrani mein ghalti: {error}")
+                logger.exception(f"Ears watcher error: {error}")
 
     async def _tick(self) -> None:
         now = self._now()
@@ -802,7 +802,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         if force and not self._pause_due:
             # Ab khamoshi ka intezar nahi: agle jumle ke waqfe par (_send_finalization_signal).
             self._pause_due = True
-            logger.info(f"Kaan: line #{line.number} {age:.0f} s purani — agle waqfe par badlegi")
+            logger.info(f"Ears: line #{line.number} is {age:.0f} s old — will switch at the next pause")
 
         if self._break_first:
             if quiet:
@@ -833,7 +833,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                 if left is not None:
                     deadline = min(deadline, now + max(0.0, left - 3.0))
                 self._split_due = deadline
-                logger.info(f"Kaan: line #{line.number} lamba jumla, koi waqfa nahi — lafzon ke beech ki khamoshi par badlegi")
+                logger.info(f"Ears: line #{line.number} long sentence, no pause — will switch on a silence between words")
         else:
             # Jumla poora hua magar Google ne abhi likha nahi: purani line likh kar band ho.
             await self._switch(standby, "quiet", keep_old_finals=True)
@@ -863,7 +863,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                 await self._line_lost(line, failed)
                 return True
             self.stats["nudges"] += 1
-            logger.info(f"Kaan: line #{line.number} ka jumla adhoora reh gaya (user chup) — Google ko dobara 'likh do'")
+            logger.info(f"Ears: the sentence on line #{line.number} was left unfinished (user silent) — asking Google to transcribe again")
             return False
         if now - line.nudged_at < self.stall_after_secs:
             return False
@@ -872,10 +872,10 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         self._stall_recovered_at = now
         self.stats["stalls"] += 1
         logger.warning(
-            f"Kaan: line #{line.number} ne {now - line.last_output_at:.1f} s se jumla poora nahi likha — "
-            "line atki, nayi line par jumla shuru se"
+            f"Ears: line #{line.number} has not finished the sentence for {now - line.last_output_at:.1f} s — "
+            "line is stuck, restarting the sentence on a new line"
         )
-        await self._line_lost(line, "jumla poora nahi likha gaya (line atki)")
+        await self._line_lost(line, "the sentence was not finished (line stuck)")
         return True
 
     def _quiet(self, line: _Line, now: float) -> bool:
@@ -911,9 +911,9 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             self._standby_retry_at = self._now() + self.standby_retry_secs
             if errors.is_rate_limited(text, cloud=self._cloud):
                 self._break_first = True
-                logger.info(f"Kaan: key do lines ek saath nahi kholne deti ({text}) — khamoshi mein pehle purani band, phir nayi")
+                logger.info(f"Ears: the key does not allow two lines at once ({text}) — in a silence, closing the old one first, then opening the new one")
             else:
-                logger.warning(f"Kaan: nayi line nahi khuli ({text}) — {self.standby_retry_secs:.0f} s baad dobara")
+                logger.warning(f"Ears: the new line did not open ({text}) — retrying in {self.standby_retry_secs:.0f} s")
             return
         if self._closing:
             await self._close_line(line)
@@ -921,7 +921,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         self._standby = line
         current = self._line
         if current is not None:
-            logger.info(f"Kaan: nayi line #{line.number} tayyar (chalti line #{current.number} {self._now() - current.opened_at:.0f} s purani)")
+            logger.info(f"Ears: new line #{line.number} ready (active line #{current.number} is {self._now() - current.opened_at:.0f} s old)")
 
     async def _switch(self, new: _Line, mode: str, *, keep_old_finals: bool = False) -> None:
         """Mic nayi line par.
@@ -967,10 +967,10 @@ class SeamlessGeminiSTTService(GeminiSTTService):
             await self._line_lost(new, failure)
             return
         self.stats["switches"] += 1
-        reasons = {"quiet": "khamoshi mein", "pause": "jumlon ke beech ke waqfe par", "replay": "jumla shuru se dobara", "split": "lafzon ke beech"}
+        reasons = {"quiet": "in a silence", "pause": "at a pause between sentences", "replay": "sentence replayed from the start", "split": "between words"}
         logger.info(
-            f"Kaan: line #{old.number} -> #{new.number} ({reasons[mode]}; purani {now - old.opened_at:.0f} s, "
-            f"{replayed:.1f} s awaaz saath{', purane jumle aage' if keep else ''})"
+            f"Ears: line #{old.number} -> #{new.number} ({reasons[mode]}; old one {now - old.opened_at:.0f} s, "
+            f"{replayed:.1f} s of audio carried over{', earlier sentences kept' if keep else ''})"
         )
 
     async def _swap_in_place(self, line: _Line, now: float, mode: str) -> None:
@@ -1001,8 +1001,8 @@ class SeamlessGeminiSTTService(GeminiSTTService):
                 await line.session.send_realtime_input(audio_stream_end=True)
             except Exception:  # noqa: BLE001
                 pass
-        reasons = {"quiet": "khamoshi mein", "pause": "jumlon ke beech ke waqfe par", "hard": "waqt khatam"}
-        logger.info(f"Kaan: line #{line.number} badal rahe hain — pehle purani band, phir nayi ({reasons.get(mode, mode)})")
+        reasons = {"quiet": "in a silence", "pause": "at a pause between sentences", "hard": "time is up"}
+        logger.info(f"Ears: switching line #{line.number} — closing the old one first, then opening the new one ({reasons.get(mode, mode)})")
         self._start_recovery(max(replay_from, now - self.ring_secs))
 
     async def _tidy_retiring(self, now: float) -> None:
@@ -1015,7 +1015,7 @@ class SeamlessGeminiSTTService(GeminiSTTService):
         standby = self._standby
         if standby is not None and not standby.dead and now - standby.opened_at >= STANDBY_MAX_AGE_SECS:
             self._standby = None
-            logger.info(f"Kaan: tayyar khadi line #{standby.number} purani ho gayi — nayi khulegi")
+            logger.info(f"Ears: standby line #{standby.number} got old — a new one will open")
             self._close_later(standby)
 
     async def _ping_idle(self, now: float) -> None:

@@ -76,7 +76,7 @@ function resolveLaunch() {
     const lab = candidates(labVenvCandidates());
     return lab
         ? { python: lab, env: {}, mode: 'lab', problem: null }
-        : { python: null, env: {}, mode: null, problem: bundled ? bundled.problem : 'computer-runtime folder nahi mila' };
+        : { python: null, env: {}, mode: null, problem: bundled ? bundled.problem : 'computer-runtime folder not found' };
 }
 
 /** Python jo sidecar chalayega, ya null. */
@@ -122,12 +122,12 @@ function describeRuntime() {
     const missing = [];
     if (!python) {
         missing.push(
-            `Python (computer-runtime): na bundled venv chala (${launch.problem}), na lab ka mila. `
-            + 'Chalayein `npm run build:computer-runtime`, ya JARVIS_COMPUTER_PYTHON set karein. '
-            + `Dekha gaya: ${labVenvCandidates().join(' | ')}`,
+            `Python (computer-runtime): the bundled venv did not run (${launch.problem}) and no lab venv was found. `
+            + 'Run `npm run build:computer-runtime`, or set JARVIS_COMPUTER_PYTHON. '
+            + `Looked in: ${labVenvCandidates().join(' | ')}`,
         );
     }
-    if (!runner) missing.push('runner.py: jarvis-computer/runner.py nahi mili.');
+    if (!runner) missing.push('runner.py: jarvis-computer/runner.py not found.');
     return { ok: missing.length === 0, python, env: launch.env, launchMode: launch.mode, runner, tesseract: resolveTesseract(), missing };
 }
 

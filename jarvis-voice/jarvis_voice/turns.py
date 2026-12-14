@@ -69,11 +69,11 @@ _ANSWER = re.compile(
 EMPTY_TURN_CUE = "[jarvis:empty-turn]"
 
 # Baari band hone ki wajah (log ke liye).
-WHY_SMART = "Smart Turn ne poori kahi"
-WHY_GOOGLE = "Smart Turn ne adhoori kahi, Google ka jumla poora"
-WHY_SILENCE = "Smart Turn ne adhoori kahi, khamoshi ki hadd guzri"
-WHY_TEXT_ONLY = "VAD ne bolna nahi pakra, sirf likhai"
-WHY_OUTSIDE = "5 s watchdog / bahar se"
+WHY_SMART = "Smart Turn said complete"
+WHY_GOOGLE = "Smart Turn said incomplete, Google's sentence is complete"
+WHY_SILENCE = "Smart Turn said incomplete, the silence limit passed"
+WHY_TEXT_ONLY = "VAD did not catch speech, transcript only"
+WHY_OUTSIDE = "5 s watchdog / from outside"
 
 
 def sounds_finished(text: str) -> bool:
@@ -211,10 +211,10 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
     def _log_end(self) -> None:
         why = self._why or WHY_OUTSIDE
         if self._silent_since:
-            after = f"khamoshi se {round((self._now() - self._silent_since) * 1000)} ms baad"
+            after = f"{round((self._now() - self._silent_since) * 1000)} ms after the silence began"
         else:
-            after = "VAD ne khamoshi nahi pakri"
-        logger.info(f"Baari khatam: {after} — {why} ({self._chars} huroof)")
+            after = "VAD did not catch a silence"
+        logger.info(f"Turn ended: {after} — {why} ({self._chars} chars)")
         self._why = ""
 
 
@@ -282,9 +282,9 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
         if self._clips_pending or self._user_speaking or not self._released_at:
             return
         if self._text:
-            await self._finish("jumla")
+            await self._finish("sentence")
         else:
-            await self._finish("khali baari")
+            await self._finish("empty turn")
 
     def _waiting_for_clip(self) -> bool:
         now = self._now()
@@ -296,7 +296,7 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
         await super()._handle_transcription(frame)
         # Clip ka jumla poora hota hai: chhod chuka ho aur koi aur clip baqi na ho to foran.
         if self.clip_mode and self._released_at and not self._user_speaking and not self._clips_pending and self._text:
-            await self._finish("jumla")
+            await self._finish("sentence")
 
     # ── Baari ──────────────────────────────────────────────────────────────
 
@@ -325,12 +325,12 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
             return
         waited = self._now() - self._released_at if self._released_at else 0.0
         if self._text and (not self._seen_interim_results or waited >= STUCK_INTERIM_SECS):
-            await self._finish("jumla" if not self._seen_interim_results else "atka kacha jumla")
+            await self._finish("sentence" if not self._seen_interim_results else "stuck interim sentence")
             return
         if self._released_at and not self._text and waited >= EMPTY_GRACE_SECS:
-            await self._finish("khali baari")
+            await self._finish("empty turn")
 
     async def _finish(self, why: str) -> None:
-        logger.info(f"Push-to-talk: baari khatam ({why}, {len(self._text)} huroof)")
+        logger.info(f"Push-to-talk: turn ended ({why}, {len(self._text)} chars)")
         self._released_at = 0.0
         await self._trigger_user_turn_stopped()

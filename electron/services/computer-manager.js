@@ -177,7 +177,7 @@ class ComputerManager {
   _restoreCursorBackstop(why) {
     if (typeof restoreSystemCursors !== 'function') return;
     try {
-      if (restoreSystemCursors()) console.log('[Computer] System cursor wapas (backstop):', why);
+      if (restoreSystemCursors()) console.log('[Computer] System cursor restored (backstop):', why);
     } catch (err) {
       console.warn('[Computer] Cursor backstop fail:', err.message);
     }
@@ -281,11 +281,11 @@ class ComputerManager {
 
     if (!dev && (env.JARVIS_COMPUTER_API_URL || env.JARVIS_COMPUTER_API_KEY) && !this._warnedOverride) {
       this._warnedOverride = true;
-      console.warn('[Computer] JARVIS_COMPUTER_API_* nazar-andaz — packaged build hamesha cloud gateway par chalti hai.');
+      console.warn('[Computer] JARVIS_COMPUTER_API_* ignored — the packaged build always runs on the cloud gateway.');
     }
     if (dev && devUrl && !this._warnedOverride) {
       this._warnedOverride = true;
-      console.warn(`[Computer] DEV override chal raha hai: ${devUrl} — kharcha Jarvis Cloud par darj NAHI hoga.`);
+      console.warn(`[Computer] DEV override is active: ${devUrl} — the cost will NOT be recorded on Jarvis Cloud.`);
     }
 
     // Lifetime (Custom API): seedha OpenRouter, user ki apni key, ASLI model
@@ -392,7 +392,7 @@ class ComputerManager {
     if (!runtime.ok) {
       // Poori wajah console par — tool ke jawab mein sirf pehli line, warna
       // model ko screen bhar ka rasta parhna parta hai.
-      console.error('[Computer] Runtime adhoora hai:\n  ' + runtime.missing.join('\n  '));
+      console.error('[Computer] Runtime is incomplete:\n  ' + runtime.missing.join('\n  '));
       return { ok: false, error: `computer runtime not installed — ${runtime.missing[0]}` };
     }
     if (!this.isConfigured()) {
@@ -500,13 +500,13 @@ class ComputerManager {
     if (!runtime.ok) {
       if (!this._warnedRuntime) {
         this._warnedRuntime = true;
-        console.warn('[Computer] Runtime adhoora hai — sidecar nahi uth sakta:\n  ' + runtime.missing.join('\n  '));
+        console.warn('[Computer] Runtime is incomplete — the sidecar cannot start:\n  ' + runtime.missing.join('\n  '));
       }
       return;
     }
     this._clearRestartTimer();
     const cfg = this._resolvedConfig();
-    console.log(`[Computer] Sidecar uth raha hai (${why})`);
+    console.log(`[Computer] Sidecar starting (${why})`);
     this._spawn(cfg, this._fingerprint(cfg));
   }
 
@@ -532,7 +532,7 @@ class ComputerManager {
       if (decision.action === 'give_up') {
         this.state = 'error';
         this.error = `computer agent keeps crashing (${reason})`;
-        console.error(`[Computer] ${this.error} — supervisor ruk gaya. Agla task ya nayi config dobara koshish karwayegi.`);
+        console.error(`[Computer] ${this.error} — supervisor stopped. The next task or a new config will make it try again.`);
         if (this.current && !this.current.dispatchedAt) {
           this._finishNotStarted(this.current.id, { status: 'error', summary: `Computer agent could not start: ${reason}. Please try again.`, error: reason });
         }
@@ -543,7 +543,7 @@ class ComputerManager {
     if (this._failures >= MAX_START_FAILURES) {
       this.state = 'error';
       this.error = `computer agent failed to start ${this._failures} times (${reason})`;
-      console.error(`[Computer] ${this.error} — supervisor ruk gaya. Agla task ya nayi config dobara koshish karwayegi.`);
+      console.error(`[Computer] ${this.error} — supervisor stopped. The next task or a new config will make it try again.`);
       // Task qatar mein ho to usay ab latkaye rakhne ka koi matlab nahi.
       if (this.current && !this.current.dispatchedAt) {
         this._finishNotStarted(this.current.id, { status: 'error', summary: `Computer agent could not start: ${reason}. Please try again.`, error: reason });
@@ -553,7 +553,7 @@ class ComputerManager {
     // Hum ne maara = foran wapas (1 s). Wo khud mara = backoff.
     const step = RESTART_BACKOFF_STEPS[Math.max(0, Math.min(this._failures, RESTART_BACKOFF_STEPS.length) - 1)];
     const delay = deliberate ? Math.min(RESTART_BACKOFF_MS, 1000) : Math.min(RESTART_MAX_MS, RESTART_BACKOFF_MS * step);
-    console.log(`[Computer] Supervisor: sidecar ${delay} ms mein dobara (${killedBy || reason}, failures=${this._failures})`);
+    console.log(`[Computer] Supervisor: sidecar restarts in ${delay} ms (${killedBy || reason}, failures=${this._failures})`);
     this._restartTimer = setTimeout(() => {
       this._restartTimer = null;
       this._ensureProcess('restart');
@@ -626,7 +626,7 @@ class ComputerManager {
     // ban jata hai aur main process le doobta hai. Yahan sunna hi kaafi hai:
     // asal khabar `exit` handler se aati hai.
     child.stdin.on('error', (err) => {
-      console.warn('[Computer] Sidecar ki stdin band ho gayi:', err.message);
+      console.warn('[Computer] Sidecar stdin closed:', err.message);
     });
 
     // Handlers apna hi child yaad rakhte hain. Ye zaroori hai: ek marte hue
@@ -647,7 +647,7 @@ class ComputerManager {
     this._loadCapTimer = setTimeout(() => {
       this._loadCapTimer = null;
       if (this.child && this.state === 'starting') {
-        console.error(`[Computer] Agent ${Math.round(LOAD_HARD_CAP_MS / 60000)} minute mein load nahi hua — process badal rahe hain.`);
+        console.error(`[Computer] Agent did not load in ${Math.round(LOAD_HARD_CAP_MS / 60000)} min — replacing the process.`);
         this._killChild('load timeout');
       }
     }, LOAD_HARD_CAP_MS);
@@ -659,7 +659,7 @@ class ComputerManager {
     this._loadStallTimer = setTimeout(() => {
       this._loadStallTimer = null;
       if (this.child && this.state === 'starting') {
-        console.error(`[Computer] Sidecar load ke dauran ${LOAD_STALL_MS / 1000}s se khamosh — hang samajh kar badal rahe hain.`);
+        console.error(`[Computer] Sidecar silent for ${LOAD_STALL_MS / 1000}s while loading — treating it as hung and replacing it.`);
         this._killChild('load stalled');
       }
     }, LOAD_STALL_MS);
@@ -687,7 +687,7 @@ class ComputerManager {
       child.stdin.write(JSON.stringify(msg) + '\n');
       return true;
     } catch (err) {
-      console.warn('[Computer] Sidecar ko paigham nahi bheja ja saka:', err.message);
+      console.warn('[Computer] Could not send the message to the sidecar:', err.message);
       return false;
     }
   }
@@ -713,8 +713,8 @@ class ComputerManager {
         this._broadcast({ event: 'agent_state', state: 'loading', loadingFor: this._loadingFor });
         return;
       case 'ready': {
-        const secs = ev.seconds != null ? ` (${ev.seconds}s mein)` : '';
-        console.log(`[Computer] Agent tayyar${secs} — task foran shuru hoga.`);
+        const secs = ev.seconds != null ? ` (in ${ev.seconds}s)` : '';
+        console.log(`[Computer] Agent ready${secs} — the task will start at once.`);
         this.state = 'ready';
         this.error = null;
         this.screen = ev.screen || this.screen;
@@ -809,7 +809,7 @@ class ComputerManager {
 
   _onExit(child, code, err, signal) {
     const reason = err ? err.message : `exit ${code}${signal ? ` (${signal})` : ''}`;
-    console.log('[Computer] Sidecar band:', reason);
+    console.log('[Computer] Sidecar stopped:', reason);
     const mine = this.child === child;
     const killedBy = child.__jarvisKillReason || null;
     const reachedReady = Boolean(child.__jarvisReady);
@@ -872,7 +872,7 @@ class ComputerManager {
   _killChild(why) {
     const child = this.child;
     if (!child) return;
-    console.log('[Computer] Sidecar ko band kar rahe hain:', why);
+    console.log('[Computer] Stopping the sidecar:', why);
     child.__jarvisKillReason = why;
     this.child = null;
     this.state = 'idle';
@@ -917,7 +917,7 @@ class ComputerManager {
       this._startTimer = null;
       const t = this.current;
       if (!t || t.id !== taskId || t.status !== 'starting') return;
-      console.error(`[Computer] Task ${taskId} ${START_TIMEOUT_MS / 1000}s mein shuru nahi hua — sidecar badal kar dobara.`);
+      console.error(`[Computer] Task ${taskId} did not start in ${START_TIMEOUT_MS / 1000}s — replacing the sidecar and trying again.`);
       if (this.child) this._killChild('start timeout');
       else this._retryOrFinish('start timeout');
     }, START_TIMEOUT_MS);
@@ -934,7 +934,7 @@ class ComputerManager {
       this._pendingTimer = null;
       const t = this.current;
       if (!t || t.id !== taskId || t.dispatchedAt) return;
-      console.error(`[Computer] Task ${taskId}: agent ${Math.round(PENDING_MAX_MS / 60000)} minute mein tayyar nahi hua — task naakaam.`);
+      console.error(`[Computer] Task ${taskId}: agent was not ready in ${Math.round(PENDING_MAX_MS / 60000)} min — task failed.`);
       this._finishNotStarted(taskId, {
         status: 'error',
         summary: `Computer agent is still loading after ${Math.round(PENDING_MAX_MS / 60000)} minutes. Please try again shortly.`,
@@ -969,13 +969,13 @@ class ComputerManager {
       t.dispatchedAt = null;
       t.status = 'starting';
       this._currentOwner = null;
-      console.warn(`[Computer] Task ${t.id} shuru nahi hua (${why}) — naya sidecar, ek aur koshish.`);
+      console.warn(`[Computer] Task ${t.id} did not start (${why}) — new sidecar, one more try.`);
       this._armPendingTimer(t.id);
       if (this.child && this.state === 'ready') this._dispatch();
       else this._ensureProcess('retry');
       return;
     }
-    console.error(`[Computer] Task ${t.id} dobara bhi shuru nahi hua (${why}) — naakaam.`);
+    console.error(`[Computer] Task ${t.id} did not start on the second try either (${why}) — failed.`);
     this._finishNotStarted(t.id, {
       status: 'error',
       summary: `Computer agent did not start (${why}). Please try again.`,
@@ -997,7 +997,7 @@ class ComputerManager {
     this._watchdog = setTimeout(() => {
       this._watchdog = null;
       if (!this.current || this.current.id !== taskId) return;
-      console.error(`[Computer] Task ${taskId} ${TASK_WATCHDOG_MS / 60000} minute se chal raha hai — zabardasti band.`);
+      console.error(`[Computer] Task ${taskId} has been running for ${TASK_WATCHDOG_MS / 60000} min — force stopped.`);
       // Narmi ki koshish nahi: watchdog ka matlab hi ye hai ke narmi kaam nahi
       // kar rahi. Process maarna hi wo ek cheez hai jo hamesha chalti hai.
       if (this.child) this._killChild('watchdog');
@@ -1020,7 +1020,7 @@ class ComputerManager {
       // A refused bind returns false without an error (Wayland with no shortcut portal, or the keys already taken).
       if (!this._shortcutOn) console.warn(`[Computer] ${EMERGENCY_SHORTCUT} could not be registered: the emergency stop shortcut is not active; the Stop button still works.`);
     } catch (err) {
-      console.warn('[Computer] Shortcut register nahi hua:', err.message);
+      console.warn('[Computer] Shortcut was not registered:', err.message);
     }
   }
 

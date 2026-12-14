@@ -94,7 +94,7 @@ class CloudSpeech:
         try:
             await self._http.get("/health")
         except httpx.HTTPError as error:
-            logger.debug(f"Jarvis Cloud: connection garam na ho saka ({error}) — pehli line par pata chalega")
+            logger.debug(f"Jarvis Cloud: the connection could not be warmed ({error}) — the first line will tell")
 
     async def new_reply(self) -> None:
         return None

@@ -222,7 +222,7 @@ class ComputerOverlay {
     const { python } = launch;
     const runner = this._runtime.resolveRunnerScript();
     if (!python || !runner) {
-      if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime nahi mila — overlay ke baghair chal rahe hain.'); }
+      if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime not found — running without the overlay.'); }
       return;
     }
     const script = path.join(path.dirname(runner), 'overlay_hud.py');
@@ -279,7 +279,7 @@ class ComputerOverlay {
 
   _onExit(child, reason) {
     if (child !== this.child) return;
-    console.log('[Overlay] process band:', reason);
+    console.log('[Overlay] process stopped:', reason);
     this.child = null;
     this.ready = false;
     this.layout = null;
@@ -339,7 +339,7 @@ class ComputerOverlay {
   _kill(why) {
     const child = this.child;
     if (!child) return;
-    console.log('[Overlay] process band kar rahe hain:', why);
+    console.log('[Overlay] stopping the process:', why);
     this.child = null;
     this.ready = false;
     try { child.stdin.write(JSON.stringify({ cmd: 'shutdown' }) + '\n'); } catch { /* */ }

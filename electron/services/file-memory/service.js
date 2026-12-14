@@ -94,7 +94,7 @@ class FileMemoryService extends EventEmitter {
     try {
       store.ensure();
     } catch (err) {
-      this.log('error', `[FileMemory] folder nahi bana (${err.message})`);
+      this.log('error', `[FileMemory] folder was not created (${err.message})`);
       return null;
     }
     store.on('changed', (info) => this.emit('changed', { ...info }));
@@ -122,11 +122,11 @@ class FileMemoryService extends EventEmitter {
         if (this._watchTimer.unref) this._watchTimer.unref();
       });
       this._watcher.on('error', (err) => {
-        this.log('warn', `[FileMemory] folder ki nigrani band: ${err && err.message}`);
+        this.log('warn', `[FileMemory] folder watching stopped: ${err && err.message}`);
         this._stopWatching();
       });
     } catch (err) {
-      this.log('warn', `[FileMemory] folder ki nigrani shuru nahi hui: ${err && err.message}`);
+      this.log('warn', `[FileMemory] folder watching did not start: ${err && err.message}`);
       this._watcher = null;
     }
   }
@@ -154,7 +154,7 @@ class FileMemoryService extends EventEmitter {
     const owner = this._owner;
     if (!this._migrations.has(owner)) {
       const job = this._migrate(store, owner).catch((err) => {
-        this.log('error', `[FileMemory] muntaqli nakaam: ${err && err.message}`);
+        this.log('error', `[FileMemory] migration failed: ${err && err.message}`);
         this._migrations.delete(owner); // agli dafa dobara
         return false;
       });
@@ -215,7 +215,7 @@ class FileMemoryService extends EventEmitter {
     await this.whenReady();
     const store = this.current();
     if (!store) return { error: OFF('signed_out') };
-    try { store.ensureIndex(); } catch (err) { this.log('warn', `[FileMemory] backfill nahi hua: ${err.message}`); }
+    try { store.ensureIndex(); } catch (err) { this.log('warn', `[FileMemory] backfill did not run: ${err.message}`); }
     return { store };
   }
 

@@ -1,7 +1,9 @@
 'use strict';
 /**
- * Path policy for the privileged file IPC channels (system-fs-op, system-open,
- * read-file-content, search-files-content, send-notification icon).
+ * Path policy for the privileged file IPC channels (system-open, read-file-content,
+ * search-files-content, send-notification icon) and the document index (doc-index-handlers.js).
+ * `system-fs-op` (write / delete from the page) was removed on 14 Dec 2026; the write and delete
+ * rules below are still in the code, and no IPC handler asks for them now.
  *
  * The renderer can be driven by a prompt-injected model, so every path that comes from it is
  * treated as hostile:

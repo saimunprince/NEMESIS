@@ -79,7 +79,7 @@ def _clip(text: Any, limit: int) -> str:
 def _run_id(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "run: chhota naam chahiye (harf, adad, - _)")
+        raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
     return text
 
 
@@ -158,7 +158,7 @@ async def _deny_tools(name: str, _args: dict[str, Any], _context: Any) -> Any:
     """Drawer ke paas koi tool nahi; phir bhi koi call aaye to rad (pehra fail-closed)."""
     from claude_agent_sdk import PermissionResultDeny
 
-    logger.warning(f"Visual: drawer ne tool maanga ({name}) — rad")
+    logger.warning(f"Visual: the drawer asked for a tool ({name}) — refused")
     return PermissionResultDeny(message="The Visual Hub drawer has no tools. Write the visual as text only.")
 
 
@@ -176,7 +176,7 @@ async def _disconnect(client: Any) -> None:
     try:
         await asyncio.wait_for(client.disconnect(), timeout=5)
     except Exception as error:  # noqa: BLE001
-        logger.debug(f"Visual: drawer band karte hue: {error}")
+        logger.debug(f"Visual: while closing the drawer: {error}")
 
 
 # ── Garam rakha hua agla dimagh ──────────────────────────────────────────────
@@ -217,7 +217,7 @@ async def _take_client(settings: Settings, kind: str, system: str) -> tuple[Any,
         try:
             return await spare.task, True
         except Exception as error:  # noqa: BLE001 — garam dimagh uth na saka: naya
-            logger.debug(f"Visual: garam dimagh kaam ka nahi ({error}) — naya")
+            logger.debug(f"Visual: the warm brain is not usable ({error}) — new one")
     elif spare is not None:
         await _drop_spare()
     return await _connect(settings, kind, system), False
@@ -241,7 +241,7 @@ async def _spare_idle() -> None:
         await asyncio.sleep(30)
         spare = _spare
         if spare is not None and time.monotonic() - spare.made >= SPARE_IDLE_SECS:
-            logger.info(f"Visual: {SPARE_IDLE_SECS // 60} minute koi visual nahi — garam dimagh band")
+            logger.info(f"Visual: {SPARE_IDLE_SECS // 60} min with no visual — warm brain closed")
             await _drop_spare()
 
 
@@ -268,13 +268,13 @@ def _emit(run: _Run, kind: str, **fields: Any) -> None:
 def _request(payload: Any) -> tuple[str, str, Settings]:
     """App ki request ka kind / system / settings, jaanch ke saath. Wapsi settings drawer ke liye taiyar."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     kind = str(payload.get("kind") or "")
     if kind not in KINDS:
         raise ConfigError("bad_request", f"kind: {' | '.join(sorted(KINDS))}")
     system = str(payload.get("system") or "").strip()
     if not system or len(system) > MAX_SYSTEM_CHARS:
-        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} huroof")
+        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
     settings = work_settings(payload.get("config"))
     # Likhai tez: soch kam se kam (effort "low"; Gemini pul ko bhi "low").
     settings.brain.thinking = "low"
@@ -300,12 +300,12 @@ async def warm(payload: Any) -> dict[str, Any]:
 async def run(payload: Any) -> dict[str, Any]:
     """App ka visual (POST /visual/run): {run, kind, system, prompt, config}. Foran lautta hai."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     run_id = _run_id(payload.get("run"))
     kind, system, settings = _request(payload)
     prompt = str(payload.get("prompt") or "").strip()
     if not prompt:
-        raise ConfigError("bad_request", "prompt chahiye")
+        raise ConfigError("bad_request", "prompt is required")
     prompt = _clip(prompt, MAX_PROMPT_CHARS)
     # Dimagh ka raasta wohi jo Classic ke kaam ka hai (Claude, ya muft Gemini key ka pul).
     missing = route_missing(settings)
@@ -320,7 +320,7 @@ async def run(payload: Any) -> dict[str, Any]:
         return {"ok": False, "code": held}
     while len(_runs) >= MAX_RUNS:
         oldest = min(_runs.values(), key=lambda item: item.started)
-        logger.info(f"Visual[{oldest.id}]: naya visual aaya — purana roka")
+        logger.info(f"Visual[{oldest.id}]: a new visual came — the old one was stopped")
         await stop(oldest.id)
     current = _Run(id=run_id, kind=kind)
     _runs[run_id] = current
@@ -417,7 +417,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
         )
         logger.info(
             f"Visual[{current.id}]: {current.kind} {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"pehla lafz {first_ms} ms, {output_tokens} tokens{', garam dimagh' if warm else ''}"
+            f"first word {first_ms} ms, {output_tokens} tokens{', warm brain' if warm else ''}"
         )
         await _disconnect(client)
         if status == "done" and current.kind == "page":

@@ -416,7 +416,7 @@ class AwarenessManager {
       scriptPath = path.join(this.dir, 'focus-watch.ps1');
       fs.writeFileSync(scriptPath, FOCUS_WATCH_PS1, 'utf8');
     } catch (err) {
-      console.warn('[Awareness] Focus watcher script likhi nahi gayi:', err.message);
+      console.warn('[Awareness] Focus watcher script was not written:', err.message);
       return;
     }
 
@@ -427,7 +427,7 @@ class AwarenessManager {
         '-File', scriptPath, '-ParentPid', String(process.pid), '-IntervalMs', String(FOCUS_INTERVAL_MS),
       ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch (err) {
-      console.warn('[Awareness] Focus watcher shuru nahi hua:', err.message);
+      console.warn('[Awareness] Focus watcher did not start:', err.message);
       return;
     }
     this._watcher = child;
@@ -456,7 +456,7 @@ class AwarenessManager {
       // Der tak theek chala ho to ginti saaf — ye ek achanak maut thi, loop nahi.
       if (Date.now() - startedAt > 10 * 60 * 1000) this._watcherRestarts = 0;
       if (this._watcherRestarts >= WATCHER_MAX_RESTARTS) {
-        console.warn('[Awareness] Focus watcher baar baar band ho raha hai — window ke naam ke baghair chalenge.');
+        console.warn('[Awareness] Focus watcher keeps stopping — carrying on without the window name.');
         this._focus = null;
         return;
       }
@@ -675,7 +675,7 @@ class AwarenessManager {
       }), 'utf8');
       fs.renameSync(tmp, this.diaryPath);
     } catch (err) {
-      console.warn('[Awareness] Diary save nahi hui:', err.message);
+      console.warn('[Awareness] Diary was not saved:', err.message);
     }
   }
 }

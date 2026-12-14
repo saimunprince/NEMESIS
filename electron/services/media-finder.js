@@ -480,7 +480,7 @@ function frameItem(link, extra = {}) {
 
 function createMediaFinder({ fetchImpl } = {}) {
   const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') throw new Error('media-finder: fetch nahi mila');
+  if (typeof doFetch !== 'function') throw new Error('media-finder: fetch not found');
 
   async function getText(url, { timeoutMs = SEARCH_TIMEOUT_MS, headers = PAGE_HEADERS } = {}) {
     const ctrl = new AbortController();
@@ -510,7 +510,7 @@ function createMediaFinder({ fetchImpl } = {}) {
   async function searchYouTube(query, { filter = '', limit = 30 } = {}) {
     const url = `${YT}/results?search_query=${encodeURIComponent(query)}&hl=en${filter ? `&sp=${filter}` : ''}`;
     const data = parseInitialData(await getText(url));
-    if (!data) throw new Error('YouTube ka jawab samajh nahi aaya');
+    if (!data) throw new Error('Could not understand the YouTube response');
     const contents = data.contents?.twoColumnSearchResultsRenderer?.primaryContents || data.contents || data;
     return collectVideos(contents, limit);
   }

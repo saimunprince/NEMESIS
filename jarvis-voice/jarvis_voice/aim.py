@@ -141,6 +141,6 @@ class Aimer:
         except (KeyError, IndexError, TypeError) as error:
             raise AimError("The pointing model sent an empty answer.", "bad_answer") from error
         point = parse_point(answer, shot.width, shot.height)
-        logger.info(f"Nishana: {round((time.perf_counter() - started) * 1000)} ms, {point} / {shot.width}x{shot.height}")
-        logger.debug(f"Nishana: '{description}' -> {answer!r}")
+        logger.info(f"Aim: {round((time.perf_counter() - started) * 1000)} ms, {point} / {shot.width}x{shot.height}")
+        logger.debug(f"Aim: '{description}' -> {answer!r}")
         return point

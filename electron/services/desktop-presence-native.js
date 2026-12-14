@@ -769,7 +769,7 @@ class PresenceNative extends EventEmitter {
         if (this.users.size === 0) return;
         if (Date.now() - this.startedAt > 10 * 60 * 1000) this.restarts = 0;
         if (this.restarts >= MAX_RESTARTS) {
-          console.warn('[Presence] helper baar baar band ho raha hai — ab nahi uthayenge.');
+          console.warn('[Presence] helper keeps stopping — not starting it again.');
           return;
         }
         this.restarts += 1;

@@ -255,7 +255,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         from jarvis_voice.agent import AgentConfig, AppTool, saved_session
         from jarvis_voice.agent_service import ClaudeAgentLLMService
     except ImportError as error:
-        raise ConfigError("runtime_missing", f"Agent ka engine is build mein nahi hai: {error}") from error
+        raise ConfigError("runtime_missing", f"The agent engine is not in this build: {error}") from error
 
     brain = settings.brain
     # Is chat ki notebook (Claude Code jaisi): disk par ho to wahin se — poori
@@ -383,19 +383,19 @@ def preload_agent() -> bool:
     try:
         import pipecat.adapters.services.open_ai_adapter  # noqa: F401
     except Exception as error:  # noqa: BLE001 — na mile to pehle jaisa (LLMService khud import karega)
-        logger.warning(f"Pipecat ka adapter pehle se load nahi hua: {type(error).__name__}: {error}")
+        logger.warning(f"The Pipecat adapter was not preloaded: {type(error).__name__}: {error}")
     try:
         import jarvis_voice.agent  # noqa: F401
         import jarvis_voice.agent_service  # noqa: F401
         import jarvis_voice.aim  # noqa: F401
         import jarvis_voice.screen  # noqa: F401
     except ImportError as error:
-        logger.debug(f"Agent ka engine pehle se load nahi hua: {error}")
+        logger.debug(f"The agent engine was not preloaded: {error}")
         return False
     except Exception as error:  # noqa: BLE001 — ye sirf raftaar hai: kabhi session na giraye
         # (Misal: do thread ek saath import karein aur Python "deadlock detected" kahe.)
         # Session phir `build_agent_llm` mein khud import karti hai, pehle jaisa.
-        logger.warning(f"Agent ka engine pehle se load nahi hua: {type(error).__name__}: {error}")
+        logger.warning(f"The agent engine was not preloaded: {type(error).__name__}: {error}")
         return False
     return True
 
@@ -464,7 +464,7 @@ def build_llm(settings: Settings, channel: AppChannel | None = None, bridge: Too
 
     if brain.provider == "ollama":
         # Ollama runs only through the agent (settings.toml [agent] enabled = false turns that off).
-        raise ConfigError("agent_off", "Ollama ka dimagh sirf agent ke saath chalta hai ([agent] enabled)")
+        raise ConfigError("agent_off", "The Ollama brain only runs with the agent ([agent] enabled)")
     key = settings.keys.for_brain(brain.provider)
     if brain.provider == "anthropic":
         from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -824,19 +824,19 @@ async def _drop_connection(connection: Any) -> None:
     try:
         await connection.disconnect()
     except Exception as error:  # noqa: BLE001
-        logger.debug(f"Connection band karte hue: {error}")
+        logger.debug(f"While closing the connection: {error}")
 
 
 async def end_all_sessions(reason: str) -> None:
     """Mic ek hai, baat-cheet ek: nayi session se pehle purani band."""
     for state in active_sessions():
         if state.worker is not None:
-            logger.info(f"Voice session {state.id} band ki ja rahi hai — {reason}")
+            logger.info(f"Voice session {state.id} is being ended — {reason}")
             await state.worker.cancel(reason=reason)
         elif not state.ended:
             # Abhi ban rahi hai (models load ho rahe hain, worker nahi): nishan laga do aur
             # connection kaat do — warna wo ban kar nayi session ke saath saath chalti.
-            logger.info(f"Voice session {state.id} bante hue band ki ja rahi hai — {reason}")
+            logger.info(f"Voice session {state.id} is being ended while it was still starting — {reason}")
             state.ended = True
             await _drop_connection(state.connection)
 
@@ -897,8 +897,8 @@ async def _reconnect_if_missed(connection: SmallWebRTCConnection, state: "Sessio
         if time.monotonic() - joined_since < CONNECT_GRACE_SECS:
             continue
         logger.warning(
-            f"Voice session {state.id}: connection jura hai magar 'connected' ki khabar nahi aayi "
-            f"(Pipecat race) — dobara chalayi, shuru ke {_since(state.started_mono)} baad"
+            f"Voice session {state.id}: the connection is up but the 'connected' event did not arrive "
+            f"(Pipecat race) — fired it again, {_since(state.started_mono)} after the start"
         )
         await connection.connect()
         return
@@ -918,8 +918,8 @@ class _StartTimeline(BaseObserver):
         self._done = True
         state = self._state
         logger.info(
-            f"Voice session {state.id}: pehli awaaz — session ke {_since(state.started_mono)} baad, "
-            f"config ke {_since(state.config_mono)} baad"
+            f"Voice session {state.id}: first audio — {_since(state.started_mono)} after the session started, "
+            f"{_since(state.config_mono)} after the config"
         )
 
 
@@ -929,19 +929,19 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
     try:
         settings = load_settings()
     except ConfigError as error:
-        logger.error(f"Voice session shuru nahi ho saki: {error}")
+        logger.error(f"Voice session could not start: {error}")
         await connection.disconnect()
         return
     missing = missing_keys(settings)
     if missing:
-        logger.error(f"Voice session shuru nahi ho saki — chabiyan nahi hain: {', '.join(missing)}")
+        logger.error(f"Voice session could not start — keys are missing: {', '.join(missing)}")
         await connection.disconnect()
         return
 
     _next_id += 1
     state = SessionState(id=_next_id, settings=settings, config_mono=_config_at, connection=connection)
     _sessions[state.id] = state
-    logger.info(f"Voice session {state.id} shuru (config ke {_since(state.config_mono)} baad) — {settings.public()}")
+    logger.info(f"Voice session {state.id} started ({_since(state.config_mono)} after the config) — {settings.public()}")
     watch: asyncio.Task[None] | None = None
 
     try:
@@ -975,7 +975,7 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         await asyncio.to_thread(lean.prepare, settings)
         if state.ended:
             # Bante bante nayi session aa gayi (`end_all_sessions`): pipeline chalti hi nahi.
-            logger.info(f"Voice session {state.id}: bante hue band kar di gayi — pipeline nahi chali")
+            logger.info(f"Voice session {state.id}: ended while it was still starting — the pipeline did not run")
             return
         llm = build_llm(settings, channel, state.bridge)
         state.llm = llm
@@ -1046,7 +1046,7 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         async def on_latency_measured(_observer, seconds: float):
             state.turns += 1
             state.last_latency_ms = round(seconds * 1000)
-            logger.info(f"Voice session {state.id}: jawab {state.last_latency_ms} ms mein")
+            logger.info(f"Voice session {state.id}: answer in {state.last_latency_ms} ms")
             await worker.queue_frame(RTVIServerMessageFrame(data={"type": "jarvis-latency", "ms": state.last_latency_ms}))
 
         @worker.event_handler("on_pipeline_error")
@@ -1059,14 +1059,14 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         @worker.event_handler("on_idle_timeout")
         async def on_idle_timeout(_worker):
             if getattr(getattr(llm, "brain", None), "jobs", None):
-                logger.info(f"Voice session {state.id}: khamoshi, magar peeche kaam chal raha hai — khuli rehti hai")
+                logger.info(f"Voice session {state.id}: silence, but a background job is running — staying open")
                 return
             if getattr(getattr(llm, "brain", None), "reminder_soon", False):
                 # Harness ki ghari sirf chalte dimagh mein chalti hai: abhi band karein to
                 # reminder apne waqt par bajega hi nahi (schedules.py, HOLD_SECS).
-                logger.info(f"Voice session {state.id}: khamoshi, magar ek reminder qareeb hai — khuli rehti hai")
+                logger.info(f"Voice session {state.id}: silence, but a reminder is due soon — staying open")
                 return
-            logger.info(f"Voice session {state.id}: lambi khamoshi — band")
+            logger.info(f"Voice session {state.id}: long silence — ended")
             await worker.queue_frame(RTVIServerMessageFrame(data={"type": "jarvis-idle"}))
             await worker.cancel(reason="idle timeout")
 
@@ -1074,7 +1074,7 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         async def on_client_connected(_transport, _client):
             if state.connected_at is None:
                 state.connected_at = time.monotonic()
-                logger.info(f"Voice session {state.id}: connection jura — session ke {_since(state.started_mono)} baad")
+                logger.info(f"Voice session {state.id}: connected — {_since(state.started_mono)} after the session started")
             # Claude ka process ab (connection jur chuka): is ke baad engine ka thora
             # rukna kuch nahi torta. Pehle nahi — upar "Pipecat ka race" dekho.
             start_brain = getattr(llm, "start_brain", None)
@@ -1096,10 +1096,10 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         await PipelineRunner(handle_sigint=False).run(worker)
     except ConfigError as error:
         # Session banne se pehle ki rukawat (misal: is build mein agent ka engine nahi).
-        logger.error(f"Voice session {state.id} shuru nahi ho saki: {error}")
+        logger.error(f"Voice session {state.id} could not start: {error}")
         await connection.disconnect()
     except Exception:
-        logger.exception(f"Voice session {state.id} toot gayi")
+        logger.exception(f"Voice session {state.id} broke")
         await _drop_connection(connection)
     finally:
         if watch is not None:
@@ -1114,9 +1114,9 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
             try:
                 await release()
             except Exception as error:  # noqa: BLE001
-                logger.debug(f"Dimagh band karte hue: {error}")
+                logger.debug(f"While stopping the brain: {error}")
         _sessions.pop(state.id, None)
         logger.info(
-            f"Voice session {state.id} band — {state.turns} jawab, "
-            f"aakhri {state.last_latency_ms} ms, {round(time.time() - state.started_at)} s"
+            f"Voice session {state.id} ended — {state.turns} answer(s), "
+            f"last one {state.last_latency_ms} ms, {round(time.time() - state.started_at)} s"
         )

@@ -440,7 +440,7 @@ class DesktopPresence {
     if (turnedOff) {
       if (this.background) {
         this.background = false;
-        console.log('[Presence] Background mein "Turn off floating" — Jarvis chhupi chalti rahegi.');
+        console.log('[Presence] "Turn off floating" while in the background — Jarvis keeps running hidden.');
       }
       // Floating band (⋯ → Turn off floating, ya title bar): pehle narmi se ghayab, phir window khatam.
       this.wantOverlay = false;
@@ -486,7 +486,7 @@ class DesktopPresence {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, JSON.stringify(this.prefs, null, 2), 'utf8');
     } catch (err) {
-      console.warn('[Presence] prefs save nahi hui:', err.message);
+      console.warn('[Presence] prefs were not saved:', err.message);
     }
   }
 
@@ -530,7 +530,7 @@ class DesktopPresence {
     const main = this.main;
     if (!main || main.isDestroyed()) return;
     if (this.openMainHook) {
-      try { this.openMainHook(); } catch (err) { console.warn('[Presence] bari window khul nahi saki:', err.message); }
+      try { this.openMainHook(); } catch (err) { console.warn('[Presence] the main window could not open:', err.message); }
       this._onMainRestore();
       return;
     }
@@ -549,7 +549,7 @@ class DesktopPresence {
       main.focus();
       main.moveTop();
     } catch (err) {
-      console.warn('[Presence] bari window khul nahi saki:', err.message);
+      console.warn('[Presence] the main window could not open:', err.message);
     }
     this._onMainRestore();
   }
@@ -589,7 +589,7 @@ class DesktopPresence {
         },
       });
     } catch (err) {
-      console.warn('[Presence] overlay window nahi bani:', err.message);
+      console.warn('[Presence] overlay window was not created:', err.message);
       return;
     }
     this.overlay = win;
@@ -645,7 +645,7 @@ class DesktopPresence {
         win.setAlwaysOnTop(true, 'floating');
         win.setIgnoreMouseEvents(true, { forward: true });
       } catch (err) {
-        console.warn('[Presence] overlay dikh nahi saka:', err.message);
+        console.warn('[Presence] overlay could not be shown:', err.message);
         return;
       }
       this.overlayOnScreen = true;
@@ -909,7 +909,7 @@ class DesktopPresence {
         },
       });
     } catch (err) {
-      console.warn('[Presence] wallpaper window nahi bani:', err.message);
+      console.warn('[Presence] wallpaper window was not created:', err.message);
       this._wallpaperFailed('window');
       return;
     }
@@ -955,14 +955,14 @@ class DesktopPresence {
     const result = await this.native.attach(win.getNativeWindowHandle());
     if (this.wallpaper !== win || win.isDestroyed()) return;
     if (!result || !result.ok) {
-      console.warn('[Presence] wallpaper desktop par nahi laga:', result && result.error);
+      console.warn('[Presence] wallpaper was not attached to the desktop:', result && result.error);
       this._stopWallpaper();
       this._wallpaperFailed('attach');
       return;
     }
     // Windows ki wallpaper se hamari tak narm cross-fade.
     this._fadeWallpaper(win, 0, 1, WALLPAPER_FADE_IN_MS);
-    console.log(`[Presence] Living wallpaper laga (${result.mode})${result.inset ? ` — edges fixed by ${result.inset} px (left,top,right,bottom)` : ''}.`);
+    console.log(`[Presence] Living wallpaper attached (${result.mode})${result.inset ? ` — edges fixed by ${result.inset} px (left,top,right,bottom)` : ''}.`);
     this.wallpaperStatus = 'on';
     this.wallpaperRetries = 0;
     this._sendTo(win, 'presence:state', this._state());

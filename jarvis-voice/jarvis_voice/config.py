@@ -663,12 +663,12 @@ def _file_settings() -> Settings:
     for section_name, values in data.items():
         attribute = _FILE_SECTIONS.get(section_name)
         if attribute is None:
-            raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] koi section nahi hai")
+            raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] is not a section")
         section = getattr(settings, attribute)
         known = {f.name for f in fields(section)}
         for key, value in values.items():
             if key not in known or (section_name == "guards" and key == "languages"):
-                raise ConfigError("bad_settings_file", f"settings.toml: [{section_name}] mein '{key}' koi setting nahi hai")
+                raise ConfigError("bad_settings_file", f"settings.toml: '{key}' is not a setting in [{section_name}]")
             setattr(section, key, value)
     # The unheard guard knows the scripts Jarvis hears from the ears' own languages (unheard.py).
     heard = [*settings.ears.languages, *settings.ears.clip_languages]
@@ -676,7 +676,7 @@ def _file_settings() -> Settings:
     # settings.toml names the Windows shell tool; off Windows the CLI has Bash instead (hostos.py).
     settings.agent_limits.tools = hostos.shell_tools(settings.agent_limits.tools)
     if settings.voice.script not in _SCRIPT_RULES:
-        raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — bengali ya roman likho")
+        raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — write bengali or roman")
     return settings
 
 
@@ -699,13 +699,13 @@ def _parse_cloud(raw: Any) -> Cloud:
         transcribe=raw.get("transcribe") is True,
     )
     if not _GATEWAY_URL.fullmatch(cloud.url):
-        raise ConfigError("bad_config", "cloud.url: gateway ka pata chahiye")
+        raise ConfigError("bad_config", "cloud.url: the gateway address is required")
     if not cloud.token:
-        raise ConfigError("cloud_signin", "cloud.token nahi hai — Jarvis mein sign in chahiye")
+        raise ConfigError("cloud_signin", "cloud.token is missing — sign in to Jarvis is required")
     if not cloud.brain_model or not _MODEL_ID.fullmatch(cloud.brain_model):
-        raise ConfigError("bad_config", "cloud.brain_model: model ka naam chahiye")
+        raise ConfigError("bad_config", "cloud.brain_model: a model name is required")
     if cloud.brain_provider not in ("openai", "anthropic"):
-        raise ConfigError("bad_config", f"cloud.brain_provider '{cloud.brain_provider}' — openai ya anthropic")
+        raise ConfigError("bad_config", f"cloud.brain_provider '{cloud.brain_provider}' — openai or anthropic")
     return cloud
 
 
@@ -736,16 +736,16 @@ def _parse_agent(raw: Any) -> Agent:
     seen: set[str] = set()
     raw_tools = raw.get("tools") if isinstance(raw.get("tools"), list) else []
     if len(raw_tools) > MAX_TOOLS:
-        raise ConfigError("bad_config", f"agent.tools: zyada se zyada {MAX_TOOLS}")
+        raise ConfigError("bad_config", f"agent.tools: at most {MAX_TOOLS}")
     for item in raw_tools:
         if not isinstance(item, dict):
-            raise ConfigError("bad_config", "agent.tools: har tool ek object ho")
+            raise ConfigError("bad_config", "agent.tools: every tool must be an object")
         name = _text(item.get("name"), 60)
         if not _TOOL_NAME.fullmatch(name) or name in seen:
-            raise ConfigError("bad_config", f"agent.tools: naam '{name}' theek nahi ya dohraya gaya")
+            raise ConfigError("bad_config", f"agent.tools: the name '{name}' is not valid or is repeated")
         description = _text(item.get("description"), MAX_TOOL_DESCRIPTION_CHARS)
         if not description:
-            raise ConfigError("bad_config", f"agent.tools: '{name}' ki wazahat khali hai")
+            raise ConfigError("bad_config", f"agent.tools: the description of '{name}' is empty")
         schema = _json_schema(item.get("parameters") if isinstance(item.get("parameters"), dict) else {})
         if schema.get("type") != "object":
             schema = {"type": "object", "properties": {}}
@@ -864,7 +864,7 @@ def _parse_history(raw: Any) -> list[HistoryTurn]:
 def parse_app_config(payload: Any) -> AppConfig:
     """App ka bheja hua config jaancho. Jo ghalat ho us par saaf wajah."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_config", "config: object chahiye")
+        raise ConfigError("bad_config", "config: an object is required")
     raw_keys = payload.get("keys") if isinstance(payload.get("keys"), dict) else {}
     raw_brain = payload.get("brain") if isinstance(payload.get("brain"), dict) else {}
     raw_character = payload.get("character") if isinstance(payload.get("character"), dict) else {}
@@ -872,10 +872,10 @@ def parse_app_config(payload: Any) -> AppConfig:
     # `mode` na aaye (purani app) to wohi jo pehle tha: apni keys, asli TTS.
     mode = _text(payload.get("mode"), 20).lower() or "custom"
     if mode not in MODES:
-        raise ConfigError("bad_config", f"mode '{mode}' — {', '.join(MODES)} mein se ek")
+        raise ConfigError("bad_config", f"mode '{mode}' — must be one of {', '.join(MODES)}")
     voice_engine = _text(payload.get("voice"), 20).lower() or ("live" if "mode" in payload else "tts")
     if voice_engine not in VOICE_ENGINES:
-        raise ConfigError("bad_config", f"voice '{voice_engine}' — {', '.join(VOICE_ENGINES)} mein se ek")
+        raise ConfigError("bad_config", f"voice '{voice_engine}' — must be one of {', '.join(VOICE_ENGINES)}")
     speech = _text(payload.get("speech"), 20).lower() or "cloud"
     if speech not in SPEECH_MODES:
         raise ConfigError("bad_config", f"speech '{speech}' — one of {', '.join(SPEECH_MODES)}")
@@ -888,7 +888,7 @@ def parse_app_config(payload: Any) -> AppConfig:
 
     thinking = _text(raw_brain.get("thinking"), 20).lower() or Brain.thinking
     if thinking not in THINKING_LEVELS:
-        raise ConfigError("bad_config", f"brain.thinking '{thinking}' — {', '.join(THINKING_LEVELS)} mein se ek")
+        raise ConfigError("bad_config", f"brain.thinking '{thinking}' — must be one of {', '.join(THINKING_LEVELS)}")
 
     if mode == "cloud":
         cloud = _parse_cloud(payload.get("cloud"))
@@ -902,9 +902,9 @@ def parse_app_config(payload: Any) -> AppConfig:
             thinking=thinking,
         )
         if brain.provider not in PROVIDERS:
-            raise ConfigError("bad_config", f"brain.provider '{brain.provider}' — {', '.join(PROVIDERS)} mein se ek")
+            raise ConfigError("bad_config", f"brain.provider '{brain.provider}' — must be one of {', '.join(PROVIDERS)}")
         if not brain.model or not _MODEL_ID.fullmatch(brain.model):
-            raise ConfigError("bad_config", "brain.model: model ka naam chahiye")
+            raise ConfigError("bad_config", "brain.model: a model name is required")
         if brain.provider == "ollama":
             brain.url = ollama_url(raw_brain.get("url"))
 
@@ -915,15 +915,15 @@ def parse_app_config(payload: Any) -> AppConfig:
         prompt=_text(raw_character.get("prompt"), MAX_PROMPT_CHARS),
     )
     if character.gender not in GENDER_NAMES:
-        raise ConfigError("bad_config", f"character.gender '{character.gender}' — male ya female")
+        raise ConfigError("bad_config", f"character.gender '{character.gender}' — male or female")
     if not character.prompt:
-        raise ConfigError("bad_config", "character.prompt khali hai")
+        raise ConfigError("bad_config", "character.prompt is empty")
     agent = _parse_agent(payload.get("agent"))
     # `screen` na aaye (purani app) to haath nahi: jo pehle tha wohi.
     raw_screen = payload.get("screen") if isinstance(payload.get("screen"), dict) else {}
     screen_aim = _text(raw_screen.get("aim"), 20).lower() or "off"
     if screen_aim not in SCREEN_AIMS:
-        raise ConfigError("bad_config", f"screen.aim '{screen_aim}' — {', '.join(SCREEN_AIMS)} mein se ek")
+        raise ConfigError("bad_config", f"screen.aim '{screen_aim}' — must be one of {', '.join(SCREEN_AIMS)}")
     if mode == "cloud" and screen_aim == "uitars":
         # UI-TARS user ki apni OpenRouter key par chalta hai; Jarvis Cloud par
         # koi key nahi hoti. Wahan nishana Claude khud lagata hai.
@@ -1059,7 +1059,7 @@ def _with_life(settings: Settings) -> Settings:
     except Exception as error:  # noqa: BLE001 — zindagi na parhi jaye to bhi baat-cheet chale (pehle jaisi)
         from loguru import logger
 
-        logger.warning(f"Life: {character.id} ka saanjha waqt parha na ja saka — {type(error).__name__}: {error}")
+        logger.warning(f"Life: the shared time of {character.id} could not be read — {type(error).__name__}: {error}")
         life = None
     settings.life = life
     if life is not None and life.traits.names_herself and life.name != character.name:
@@ -1088,7 +1088,7 @@ def has_app_config() -> bool:
 
 def load_settings() -> Settings:
     if _app_config is None:
-        raise ConfigError("no_config", "App ne abhi config nahi bheja")
+        raise ConfigError("no_config", "The app has not sent a config yet")
     return _with_app_config(_file_settings(), _app_config)
 
 
@@ -1606,7 +1606,7 @@ def work_settings(payload: Any) -> Settings:
     dono apne apne raaste par. Kirdar / yaadash / baat-cheet ka ehsaas yahan nahi.
     """
     if not isinstance(payload, dict):
-        raise ConfigError("bad_config", "config: object chahiye")
+        raise ConfigError("bad_config", "config: an object is required")
     parsed = parse_app_config({**payload, "character": dict(_WORK_CHARACTER), "agent": None})
     settings = _file_settings()
     settings.mode, settings.voice_engine = parsed.mode, parsed.voice_engine

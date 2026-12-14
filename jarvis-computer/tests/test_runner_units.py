@@ -138,17 +138,17 @@ class CloudErrors(unittest.TestCase):
 
     def test_cloud_wording(self):
         f = runner._friendly_error
-        self.assertIn("dobara sign in", f(ApiError(401)))
-        self.assertIn("Support se raabta", f(ApiError(403)))
-        self.assertIn("Aaj ki usage limit", f(ApiError(402, text="daily_limit")))
-        self.assertIn("Aaj ki usage limit", f(ApiError(429, text="daily_limit")))
-        self.assertTrue(f(ApiError(429, text="monthly_limit")).startswith("Usage limit khatam"))
-        self.assertIn("balance khatam", f(ApiError(402)))
-        self.assertIn("balance khatam", f(ApiError(429, text="insufficient_balance")))
-        self.assertIn("abhi masroof", f(ApiError(429, text="queue full")))
+        self.assertIn("Sign in again", f(ApiError(401)))
+        self.assertIn("Contact support", f(ApiError(403)))
+        self.assertIn("Today's usage limit", f(ApiError(402, text="daily_limit")))
+        self.assertIn("Today's usage limit", f(ApiError(429, text="daily_limit")))
+        self.assertTrue(f(ApiError(429, text="monthly_limit")).startswith("Usage limit reached"))
+        self.assertIn("no balance left", f(ApiError(402)))
+        self.assertIn("no balance left", f(ApiError(429, text="insufficient_balance")))
+        self.assertIn("busy right now", f(ApiError(429, text="queue full")))
         self.assertIn("server config", f(ApiError(503, text="billing_not_configured")))
-        self.assertIn("jawab nahi mila", f(ApiError(503, text="overloaded")))
-        self.assertIn("jawab nahi mila", f(ApiError(500)))
+        self.assertIn("No answer from the cloud", f(ApiError(503, text="overloaded")))
+        self.assertIn("No answer from the cloud", f(ApiError(500)))
 
     def test_unknown_errors_get_no_wording(self):
         self.assertIsNone(runner._friendly_error(ValueError("boom")))
@@ -185,7 +185,7 @@ class CloudErrors(unittest.TestCase):
         with mock.patch.object(runner, "ROUTE", "cloud"):
             kind, text = runner._explain_error(err)
             self.assertIsNone(kind)
-            self.assertIn("balance khatam", text)
+            self.assertIn("no balance left", text)
             self.assertEqual(runner._explain_error(ValueError("x")), (None, None))
 
 

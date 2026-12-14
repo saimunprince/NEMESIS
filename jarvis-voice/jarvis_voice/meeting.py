@@ -55,7 +55,7 @@ _cached: tuple[str, Any] | None = None
 def meeting_settings(payload: Any) -> Settings:
     """The app's config for this piece: route, keys, speech mode, language and added languages."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_config", "config: object chahiye")
+        raise ConfigError("bad_config", "config: an object is required")
     parsed = config.parse_app_config({**payload, "character": dict(_MEETING_CHARACTER), "agent": None})
     settings = config._file_settings()
     settings.mode, settings.voice_engine = parsed.mode, parsed.voice_engine
@@ -94,13 +94,13 @@ def _decode(payload: dict[str, Any]) -> tuple[bytes, int]:
         raise ConfigError("bad_request", f"rate: {' | '.join(str(r) for r in RATES)}")
     raw = payload.get("audio")
     if not isinstance(raw, str) or not raw:
-        raise ConfigError("bad_request", "audio: base64 PCM16 chahiye")
+        raise ConfigError("bad_request", "audio: base64 PCM16 is required")
     if len(raw) > int(MAX_CHUNK_SECS * rate * 2 * 4 / 3) + 16:
         raise ConfigError("bad_request", f"audio: at most {int(MAX_CHUNK_SECS)} s")
     try:
         pcm = base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError) as error:
-        raise ConfigError("bad_request", "audio: base64 nahi") from error
+        raise ConfigError("bad_request", "audio: not base64") from error
     pcm = pcm[: len(pcm) - (len(pcm) % 2)]
     return _resample(pcm, rate), 16000
 
@@ -141,7 +141,7 @@ async def _offline(settings: Settings, pcm: bytes) -> str:
 async def transcribe(payload: Any) -> dict[str, Any]:
     """POST /meeting/transcribe {audio: base64 PCM16 mono, rate, config}. -> {ok, text, route} | {ok: False, code}."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     settings = meeting_settings(payload.get("config"))
     pcm, rate = _decode(payload)
     if len(pcm) / 2 / rate < MIN_CHUNK_SECS or is_silent(pcm):

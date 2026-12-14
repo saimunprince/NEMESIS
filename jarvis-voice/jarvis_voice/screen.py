@@ -348,7 +348,7 @@ class ScreenTools:
         finder: Any = None,
     ) -> None:
         if aim not in AIMS:
-            raise ValueError(f"aim '{aim}' — {', '.join(AIMS)} mein se ek")
+            raise ValueError(f"aim '{aim}' — must be one of {', '.join(AIMS)}")
         self.aim = aim
         self._hands = hands
         self._aimer = aimer
@@ -439,14 +439,14 @@ class ScreenTools:
         try:
             self._emit("screen", phase=phase, **fields)
         except Exception as error:  # noqa: BLE001 — khabar na pohnche to bhi kaam chalta hai
-            logger.debug(f"Screen ki khabar '{phase}' nahi gayi: {error}")
+            logger.debug(f"Screen event '{phase}' was not sent: {error}")
 
     def _pointer(self, phase: str, **fields: Any) -> None:
         """The "show me how" ring (electron computer-overlay.js -> jarvis-computer/overlay_hud.py)."""
         try:
             self._emit("pointer", phase=phase, **fields)
         except Exception as error:  # noqa: BLE001
-            logger.debug(f"Pointer ki khabar '{phase}' nahi gayi: {error}")
+            logger.debug(f"Pointer event '{phase}' was not sent: {error}")
 
     def _clear_pointer(self) -> None:
         if self._pointing:
@@ -525,32 +525,32 @@ class ScreenTools:
         except UserTookMouse:
             self._halt = True
             self._broken_seq = seq
-            logger.info("Screen: user ne mouse le liya — kaam ruka")
+            logger.info("Screen: the user took the mouse — work stopped")
             return self._fail(TOOK_MOUSE)
         except HandsStopped:
-            logger.info(f"Screen: {name} roka gaya")
+            logger.info(f"Screen: {name} was stopped")
             return self._fail(STOPPED)
         except _NotLooked:
             # Naye jumle par dimagh aksar pichhli tasveer ki yaad se click bhejta
             # hai. Sirf "pehle dekho" kehne se ek poora chakkar zaya hota hai;
             # tasveer isi jawab ke saath de do.
             self._broken_seq = seq
-            logger.info(f"Screen: {name} — dekhe baghair pixel aaya; taaza tasveer wapas")
+            logger.info(f"Screen: {name} — a pixel came without looking first; a fresh picture was sent back")
             try:
                 return self._fail(NOT_LOOKED, await self._look(epoch))
             except HandsError:
                 return self._fail(STOPPED)
         except AimError as error:
             self._broken_seq = seq
-            logger.warning(f"Screen: nishana na laga ({error.kind}) — {error}")
+            logger.warning(f"Screen: aim failed ({error.kind}) — {error}")
             return self._fail(f"NOT DONE: {error}")
         except HandsError as error:
             self._broken_seq = seq
-            logger.info(f"Screen: {name} nahi hua — {error}")
+            logger.info(f"Screen: {name} did not happen — {error}")
             return self._fail(f"NOT DONE: {error}")
         except Exception as error:  # noqa: BLE001 — haath ki koi bhi ghalti dimagh ko saaf lafzon mein mile
             self._broken_seq = seq
-            logger.exception(f"Screen: {name} gir gaya")
+            logger.exception(f"Screen: {name} failed")
             return self._fail(f"NOT DONE: {name} failed ({type(error).__name__}: {error}).")
 
     async def _begin(self, epoch: int) -> None:

@@ -116,7 +116,7 @@ class LaunchAtLogin {
     if (!this.supported()) return { ok: false, code: 'unsupported', state: this.getState() };
     if (!this.isPackaged) {
       this._writeDev(on);
-      this.log.log(`[Startup] (dev) Start with Windows ${on ? 'ON' : 'OFF'} — registry ko haath nahi lagaya.`);
+      this.log.log(`[Startup] (dev) Start with Windows ${on ? 'ON' : 'OFF'} — the registry was not touched.`);
       return { ok: true, state: this.getState() };
     }
     if (this.platform === 'linux') {
@@ -139,12 +139,12 @@ class LaunchAtLogin {
       // user ne yahan khud ON dabaya hai. OFF: Run value aur us ka "approved" dono mitte hain.
       this.app.setLoginItemSettings({ openAtLogin: on, ...this.itemOptions() });
     } catch (err) {
-      this.log.warn('[Startup] Windows startup entry nahi likhi:', err && err.message);
+      this.log.warn('[Startup] Windows startup entry was not written:', err && err.message);
       return { ok: false, code: 'system', state: this.getState() };
     }
     const state = this.getState();
     if (state.enabled !== on) {
-      this.log.warn(`[Startup] Likhne ke baad bhi halat ${state.enabled ? 'ON' : 'OFF'} (maanga ${on ? 'ON' : 'OFF'}).`);
+      this.log.warn(`[Startup] State is still ${state.enabled ? 'ON' : 'OFF'} after writing (asked for ${on ? 'ON' : 'OFF'}).`);
       return { ok: false, code: 'system', state };
     }
     this.log.log(`[Startup] Start with Windows ${on ? 'ON' : 'OFF'}.`);
@@ -173,7 +173,7 @@ class LaunchAtLogin {
       const s = this.app.getLoginItemSettings(this.itemOptions());
       return { registered: s.openAtLogin === true, willLaunch: s.executableWillLaunchAtLogin === true };
     } catch (err) {
-      this.log.warn('[Startup] Windows startup entry parhi nahi ja saki:', err && err.message);
+      this.log.warn('[Startup] Windows startup entry could not be read:', err && err.message);
       return null;
     }
   }
@@ -191,7 +191,7 @@ class LaunchAtLogin {
       fs.mkdirSync(path.dirname(this.devFile), { recursive: true });
       fs.writeFileSync(this.devFile, JSON.stringify({ enabled: on }, null, 2), 'utf8');
     } catch (err) {
-      this.log.warn('[Startup] (dev) pasand save nahi hui:', err && err.message);
+      this.log.warn('[Startup] (dev) preference was not saved:', err && err.message);
     }
   }
 }

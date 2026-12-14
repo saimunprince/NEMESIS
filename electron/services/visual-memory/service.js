@@ -144,7 +144,7 @@ class VisualMemoryService {
     try {
       return { ok: true, photos: this.photos.list(store) };
     } catch (err) {
-      this.log('warn', `[PhotoMemory] list nakaam: ${err && err.message}`);
+      this.log('warn', `[PhotoMemory] list failed: ${err && err.message}`);
       return { ok: false, reason: 'error', photos: [] };
     }
   }
@@ -229,7 +229,7 @@ class VisualMemoryService {
       });
       return res.ok && res.path ? res.path.replace(/^\/memories\//, '') : '';
     } catch (err) {
-      this.log('warn', `[Faces] album mein photo nahi gayi: ${err && err.code ? err.code : 'error'}`);
+      this.log('warn', `[Faces] the photo was not added to the album: ${err && err.code ? err.code : 'error'}`);
       return '';
     }
   }

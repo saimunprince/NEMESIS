@@ -284,7 +284,7 @@ class PhotoMemory {
           try { fs.unlinkSync(file); } catch { /* pehle hi nahi */ }
         }
         if (err instanceof PhotoError || err instanceof MemoryError) return { ok: false, text: err.message };
-        this.log('error', `[PhotoMemory] save nakaam: ${err && err.code ? err.code : err && err.message}`);
+        this.log('error', `[PhotoMemory] save failed: ${err && err.code ? err.code : err && err.message}`);
         return { ok: false, text: 'The photo memory could not be saved right now. Nothing was changed.' };
       }
     });

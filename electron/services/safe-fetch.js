@@ -1,8 +1,10 @@
 'use strict';
 /**
- * SSRF-safe fetch for the `http-fetch` IPC channel (E-07).
+ * SSRF-safe fetch (E-07). Written for the `http-fetch` IPC channel, which was removed on
+ * 14 Dec 2026. Callers today: page-watch.js (watched pages) and mail-calendar/ics-sources.js
+ * (calendar links); web-agent.js uses `isPublicAddress`.
  *
- * - https only (http only when a caller passes allowHttp, which the IPC handler does not).
+ * - https only (http only when a caller passes allowHttp; page-watch.js does).
  * - No credentials in the URL; localhost / .local / .internal names refused.
  * - The host is resolved here and EVERY address must be public (no loopback, private, link-local
  *   incl. 169.254.169.254, CGNAT, multicast, reserved, or IPv6 equivalents / v4-mapped forms).

@@ -297,7 +297,7 @@ class PushToTalk {
       const custom = this.prefs.custom ? { code: this.prefs.custom.code, mods: this.prefs.custom.mods } : null;
       fs.writeFileSync(this.file, JSON.stringify({ v: PREFS_VERSION, mode: this.prefs.mode, shortcut: custom }, null, 2), 'utf8');
     } catch (err) {
-      console.warn('[PTT] pasand save nahi hui:', err.message);
+      console.warn('[PTT] preference was not saved:', err.message);
     }
   }
 
@@ -376,7 +376,7 @@ class PushToTalk {
         script = path.join(this.helperDir, 'ptt-helper.ps1');
         fs.writeFileSync(script, PTT_HELPER_PS1, 'utf8');
       } catch (err) {
-        console.warn('[PTT] helper likha nahi gaya:', err.message);
+        console.warn('[PTT] helper was not written:', err.message);
         this._setStatus('error', 'helper');
         return;
       }
@@ -396,7 +396,7 @@ class PushToTalk {
         ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
       }
     } catch (err) {
-      console.warn('[PTT] helper shuru nahi hua:', err.message);
+      console.warn('[PTT] helper did not start:', err.message);
       this._setStatus('error', 'helper');
       return;
     }
@@ -406,7 +406,7 @@ class PushToTalk {
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.child === child && this.status.state === 'starting') {
-        console.warn('[PTT] helper waqt par tayyar nahi hua');
+        console.warn('[PTT] helper was not ready in time');
         this._setStatus('error', 'helper');
         this._stopHelper(true);
       }
@@ -441,7 +441,7 @@ class PushToTalk {
       if (intentional) return;
       if (this.status.state === 'error') return; // shortcut kisi aur ka — dobara koshish se kuch nahi badlega
       if (stderr.trim()) console.warn('[PTT] helper stderr:', stderr.trim().split(/\r?\n/).slice(-3).join(' | '));
-      console.warn(`[PTT] helper band hua (${code})`);
+      console.warn(`[PTT] helper stopped (${code})`);
       if (!this._wanted()) { this._setStatus('off'); return; }
       if (this.restarts >= MAX_RESTARTS) { this._setStatus('error', 'helper'); return; }
       this.restarts += 1;
@@ -475,7 +475,7 @@ class PushToTalk {
   _onTypesLetter(ch) {
     if (!this.prefs.custom && !this.defaultBlocked) {
       this.defaultBlocked = ch || '?';
-      console.warn('[PTT] default key is keyboard par harf likhti hai — Ctrl + Space laga');
+      console.warn('[PTT] the default key types a letter on this keyboard — using Ctrl + Space');
       this.restarts = 0;
       this._stopHelper();
       this._sync();

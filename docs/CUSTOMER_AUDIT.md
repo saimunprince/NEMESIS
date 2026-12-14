@@ -103,7 +103,7 @@ P0 blocks any sale. P1 is a major customer problem. P2 is important. P3 is optio
 | CA-13 | P2 | At the smallest window the lane label touches the orb's lower ring | home layout at 640 px height: the small line above the state word sat under the ring | on windows up to 720 px high the small line is not shown (the line under the state word says the same) | screenshots at 1100×640 (clear) and 1280×760 (small line shown, clear of the ring) | Fixed 14 Dec |
 | CA-14 | P2 | The Bangla interface mixes "Jarvis" and "জার্ভিস" | two spellings in the tables | pick one | a test over the Bangla table | Open; owner's choice of spelling |
 | CA-15 | P2 | Uninstall and data removal are unknown | never tried | try on the second PC with CA-03 | written record | Open |
-| CA-16 | P3 | Development logs mix English with Hindi/Urdu lines | old log text in the engine manager | English log lines | grep | Open |
+| CA-16 | P3 | Development logs mix English with Hindi/Urdu lines | old log text in the engine manager | English log lines | grep | Fixed 14 Dec |
 | CA-17 | P3 | One UI test failed once and passed in every later run | the test read the real time of day: in the last 5 seconds of a minute the clock's next tick looked like a short timer | the test pins the time | fails every run with the clock pinned to :57, passes pinned to :20 | Fixed 14 Dec |
 
 ## 7. Roadmap

@@ -195,7 +195,7 @@ class FileMemory extends EventEmitter {
    */
   constructor(opts) {
     super();
-    if (!opts || !opts.dir) throw new Error('FileMemory: dir zaroori hai');
+    if (!opts || !opts.dir) throw new Error('FileMemory: dir is required');
     this.dir = path.resolve(opts.dir);
     this.now = opts.now || (() => Date.now());
     this.log = opts.log || (() => {});
@@ -352,7 +352,7 @@ class FileMemory extends EventEmitter {
       // "wx": beech mein kisi aur (SDK) ne bana di ho to us ki rehne do.
       fs.writeFileSync(this.indexPath, content, { encoding: 'utf8', flag: 'wx' });
     } catch (err) {
-      if (err && err.code !== 'EEXIST') this.log('warn', `[FileMemory] MEMORY.md nahi bani: ${err.message}`);
+      if (err && err.code !== 'EEXIST') this.log('warn', `[FileMemory] MEMORY.md was not created: ${err.message}`);
       return false;
     }
     this.emit('changed', { op: 'index', path: `${VIRTUAL_ROOT}/${INDEX_FILE}` });
@@ -465,7 +465,7 @@ class FileMemory extends EventEmitter {
         return this[`_${cmd}`](args, ctx);
       } catch (err) {
         if (err instanceof MemoryError) return { ok: false, text: err.message };
-        this.log('error', `[FileMemory] ${cmd} nakaam: ${err && err.message}`);
+        this.log('error', `[FileMemory] ${cmd} failed: ${err && err.message}`);
         return { ok: false, text: `Error: the memory could not do that right now (${err && err.code ? err.code : 'error'}). Try again in a moment.` };
       }
     };
@@ -678,7 +678,7 @@ class FileMemory extends EventEmitter {
       return { ok: true, text: this._grep(input || {}) };
     } catch (err) {
       if (err instanceof MemoryError) return { ok: false, text: err.message };
-      this.log('error', `[FileMemory] grep nakaam: ${err && err.message}`);
+      this.log('error', `[FileMemory] grep failed: ${err && err.message}`);
       return { ok: false, text: 'Error: the memory search did not work right now. Try again in a moment.' };
     }
   }
@@ -807,7 +807,7 @@ class FileMemory extends EventEmitter {
         try {
           if (!this.ensureIndex()) this.addPointers(done);
         } catch (err) {
-          this.log('warn', `[FileMemory] muntaqli ke baad fehrist nahi bani: ${err.message}`);
+          this.log('warn', `[FileMemory] the index was not built after the migration: ${err.message}`);
         }
         this.emit('changed', { op: 'import', count: written });
       }

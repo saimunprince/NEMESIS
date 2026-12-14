@@ -63,7 +63,7 @@ function resolveLaunch() {
     const root = findVoiceRuntimeRoot();
     const bundled = root ? venvLaunch(root, 'Voice Runtime') : null;
     if (bundled && bundled.python) return bundled;
-    const problem = bundled ? bundled.problem : 'voice-runtime folder nahi mila';
+    const problem = bundled ? bundled.problem : 'voice-runtime folder not found';
     // Packaged app mein lab ka venv kabhi nahi hota; ye sirf dev ke liye hai.
     if (process.resourcesPath && !process.defaultApp) {
         return { python: null, env: {}, mode: null, venvPython: null, problem };
@@ -129,12 +129,12 @@ function describeRuntime() {
     const missing = [];
     if (!python) {
         missing.push(
-            `Python (voice-runtime): ${launch.problem || 'bundled venv nahi mila'}. `
-            + 'Chalayein `npm run build:voice-runtime`, ya JARVIS_VOICE_PYTHON set karein. '
-            + `Dev mein ye bhi dekha gaya: ${labVenvCandidates().join(' | ')}`,
+            `Python (voice-runtime): ${launch.problem || 'bundled venv not found'}. `
+            + 'Run `npm run build:voice-runtime`, or set JARVIS_VOICE_PYTHON. '
+            + `In dev these were also checked: ${labVenvCandidates().join(' | ')}`,
         );
     }
-    if (!server) missing.push('server.py: jarvis-voice/server.py nahi mili.');
+    if (!server) missing.push('server.py: jarvis-voice/server.py not found.');
     // Installer ki .pyc sirf usi venv ke liye jo isi runtime ka hai (JARVIS_VOICE_PYTHON se
     // koi aur ho to nahi). 'launcher' mode mein `python` bundled interpreter hai, magar venv
     // wahi — is liye venv ka raasta dekha jata hai, interpreter ka nahi.

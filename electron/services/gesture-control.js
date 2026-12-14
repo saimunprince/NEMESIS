@@ -104,7 +104,7 @@ class GestureControl {
     try {
       fs.writeFileSync(this.prefsPath, JSON.stringify(this.prefs, null, 2));
     } catch (err) {
-      console.warn('[Gesture] settings save nahi hui:', err.message);
+      console.warn('[Gesture] settings were not saved:', err.message);
     }
   }
 
@@ -122,7 +122,7 @@ class GestureControl {
       r = getRobot();
     } catch (err) {
       this.error = 'Mouse control is not available on this PC.';
-      console.error('[Gesture] robotjs load nahi hua:', err.message);
+      console.error('[Gesture] robotjs did not load:', err.message);
       this._broadcast();
       return this.getState();
     }
@@ -218,7 +218,7 @@ class GestureControl {
         },
       });
     } catch (err) {
-      console.error('[Gesture] HUD window nahi bani:', err.message);
+      console.error('[Gesture] HUD window was not created:', err.message);
       this.stop('Gesture control could not start.');
       return;
     }
@@ -233,7 +233,7 @@ class GestureControl {
     });
     win.webContents.on('render-process-gone', (_e, details) => {
       if (this.hud !== win) return;
-      console.error('[Gesture] HUD band ho gayi:', details?.reason);
+      console.error('[Gesture] HUD closed:', details?.reason);
       this.stop('Gesture control stopped unexpectedly. Start it again.');
     });
     win.on('closed', () => {
@@ -338,10 +338,10 @@ class GestureControl {
     if (this.hotkeyOn) return;
     try {
       this.hotkeyOn = globalShortcut.register(STOP_HOTKEY, () => this.stop());
-      if (!this.hotkeyOn) console.warn('[Gesture] Ctrl+Alt+G kisi aur app ke paas hai — panel se band karein.');
+      if (!this.hotkeyOn) console.warn('[Gesture] Ctrl+Alt+G is taken by another app — turn it off from the panel.');
     } catch (err) {
       this.hotkeyOn = false;
-      console.warn('[Gesture] hotkey nahi laga:', err.message);
+      console.warn('[Gesture] hotkey was not registered:', err.message);
     }
   }
 

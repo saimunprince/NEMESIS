@@ -87,7 +87,7 @@ def _clip(text: Any, limit: int) -> str:
 def _run_id(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "run: chhota naam chahiye (harf, adad, - _)")
+        raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
     return text
 
 
@@ -196,7 +196,7 @@ def _search_tool(run: _Run) -> Any:
         try:
             result = await asyncio.wait_for(future, SEARCH_TIMEOUT_SECS)
         except asyncio.TimeoutError:
-            logger.warning(f"World[{run.id}]: search {SEARCH_TIMEOUT_SECS:.0f} s mein jawab na de saka")
+            logger.warning(f"World[{run.id}]: search did not answer in {SEARCH_TIMEOUT_SECS:.0f} s")
             result = {"ok": False, "text": "The search did not answer in time. Carry on with what you have."}
         finally:
             run.waiting.pop(call_id, None)
@@ -242,7 +242,7 @@ def options_for(settings: Settings, system: str, run: _Run) -> Any:
     def decide(name: str, args: dict[str, Any]) -> tuple[bool, str]:
         allowed, reason = review(name, args, run.memory_dir, run.searches, run.max_searches, run.reads)
         if not allowed:
-            logger.info(f"World[{run.id}]: {name} rad — {reason[:80]}")
+            logger.info(f"World[{run.id}]: {name} refused — {reason[:80]}")
         elif name in READ_TOOLS:
             run.reads += 1
             target = str(args.get("file_path") or args.get("pattern") or "")
@@ -288,13 +288,13 @@ def options_for(settings: Settings, system: str, run: _Run) -> Any:
 def _request(payload: Any) -> tuple[str, str, Settings, str, int]:
     """App ki request: (system, prompt, settings, memory_dir, max_searches), jaanch ke saath."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     system = str(payload.get("system") or "").strip()
     if not system or len(system) > MAX_SYSTEM_CHARS:
-        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} huroof")
+        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
     prompt = str(payload.get("prompt") or "").strip()
     if not prompt:
-        raise ConfigError("bad_request", "prompt chahiye")
+        raise ConfigError("bad_request", "prompt is required")
     settings = work_settings(payload.get("config"))
     settings.brain.thinking = EFFORT
     if settings.is_cloud:
@@ -309,7 +309,7 @@ def _request(payload: Any) -> tuple[str, str, Settings, str, int]:
 async def run(payload: Any) -> dict[str, Any]:
     """App ka brief (POST /world/run): {run, system, prompt, config, memory_dir?, max_searches?}. Foran lautta hai."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     run_id = _run_id(payload.get("run"))
     system, prompt, settings, memory_dir, max_searches = _request(payload)
     # Dimagh ka raasta wohi jo Classic ke kaam / Visual Hub ka hai (Claude, ya muft Gemini key ka pul).
@@ -324,7 +324,7 @@ async def run(payload: Any) -> dict[str, Any]:
         return {"ok": False, "code": held}
     # Ek waqt mein ek hi brief: naya aaye (app dobara khuli) to purana rukta hai.
     for other in list(_runs):
-        logger.info(f"World[{other}]: naya brief aaya — purana roka")
+        logger.info(f"World[{other}]: a new brief came — the old one was stopped")
         await stop(other)
     current = _Run(id=run_id, memory_dir=memory_dir, max_searches=max_searches)
     _runs[run_id] = current
@@ -399,19 +399,19 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
         _emit(current, "done", **fields)
         logger.info(
             f"World[{current.id}]: {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"{current.reads} yaadein, {current.searches} searches, {current.turns} qadam"
+            f"{current.reads} memories, {current.searches} searches, {current.turns} step(s)"
         )
         if client is not None:
             try:
                 await asyncio.wait_for(client.disconnect(), timeout=5)
             except Exception as close_error:  # noqa: BLE001
-                logger.debug(f"World: dimagh band karte hue: {close_error}")
+                logger.debug(f"World: while closing the brain: {close_error}")
 
 
 def search_result(payload: Any) -> bool:
     """Main process ka search ka natija (POST /world/search-result). False = koi intezar mein nahi."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     current = _runs.get(_run_id(payload.get("run")))
     future = current.waiting.get(str(payload.get("id") or "")) if current is not None else None
     if future is None or future.done():

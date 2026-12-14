@@ -133,7 +133,7 @@ def encode_clip(pcm: bytes, rate: int = SAMPLE_RATE) -> tuple[bytes, str]:
         if data[:4] == b"OggS":
             return data, "audio/ogg"
     except Exception as error:  # noqa: BLE001 — Opus na bane to bhi baari na ruke
-        logger.debug(f"Clip kaan: Opus na ban saka ({type(error).__name__}: {error}) — WAV")
+        logger.debug(f"Clip ears: Opus could not be made ({type(error).__name__}: {error}) — WAV")
     return pcm_to_wav(pcm, rate), "audio/wav"
 
 
@@ -218,7 +218,7 @@ class CloudClipTranscriber:
         try:
             await self._http.get("/health")
         except httpx.HTTPError as error:
-            logger.debug(f"Clip kaan: gateway garam na ho saka ({error})")
+            logger.debug(f"Clip ears: the gateway could not be warmed ({error})")
 
     async def transcribe(self, audio: bytes, mime: str, vocabulary: list[str]) -> str:
         payload: dict[str, Any] = {"audio": base64.b64encode(audio).decode("ascii"), "mime": mime}
@@ -415,7 +415,7 @@ class ClipSTTService(STTService):
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — ek clip ki ghalti baat-cheet na gire
-            logger.exception(f"Clip kaan: clip toot gayi — {type(error).__name__}: {error}")
+            logger.exception(f"Clip ears: the clip broke — {type(error).__name__}: {error}")
         finally:
             if clip is not None and self._turn_listener is not None:
                 try:
@@ -426,7 +426,7 @@ class ClipSTTService(STTService):
     async def _transcribe(self, clip: _Clip) -> str:
         seconds = clip.seconds
         if seconds < MIN_CLIP_SECS or clip.silent():
-            logger.info(f"Clip kaan: {seconds:.1f} s — khamoshi, Google ko nahi bheja")
+            logger.info(f"Clip ears: {seconds:.1f} s — silence, not sent to Google")
             return ""
         pcm = await asyncio.to_thread(trim_silence, bytes(clip.pcm))
         audio, mime = await asyncio.to_thread(encode_clip, pcm)
@@ -441,19 +441,19 @@ class ClipSTTService(STTService):
             except (ClipError, asyncio.TimeoutError) as error:
                 failure = error if isinstance(error, ClipError) else ClipError("network", "transcription timed out")
                 if failure.permanent:
-                    logger.warning(f"Clip kaan: {failure.code} — {failure.detail}")
+                    logger.warning(f"Clip ears: {failure.code} — {failure.detail}")
                     await self.push_error(f"jarvis:{failure.code}: {failure.detail}")
                     return ""
                 if attempt == 1:
-                    logger.warning(f"Clip kaan: {failure.code} ({failure.detail}) — dobara koshish")
+                    logger.warning(f"Clip ears: {failure.code} ({failure.detail}) — retrying")
                     continue
-                logger.warning(f"Clip kaan: likhai nahi hui ({failure.code}) — baari khali, user ko 'dobara bolo'")
+                logger.warning(f"Clip ears: no transcript ({failure.code}) — empty turn, the user is asked to say it again")
                 await self._tell({"type": "jarvis-unheard", "code": failure.code})
                 return ""
             self.clips_done += 1
             logger.info(
-                f"Clip kaan: {seconds:.1f} s ({len(audio) / 1024:.1f} KB {mime.split('/')[1]}) -> "
-                f"{len(text)} huroof, {round((time.monotonic() - started) * 1000)} ms"
+                f"Clip ears: {seconds:.1f} s ({len(audio) / 1024:.1f} KB {mime.split('/')[1]}) -> "
+                f"{len(text)} chars, {round((time.monotonic() - started) * 1000)} ms"
             )
             return text
         return ""

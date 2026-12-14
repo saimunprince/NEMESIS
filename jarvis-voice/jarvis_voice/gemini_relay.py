@@ -163,14 +163,14 @@ def set_port(port: int) -> None:
 def base_url() -> str:
     """CLI ka ANTHROPIC_BASE_URL. Port na ho = engine server ke baghair chal raha hai (ghalti)."""
     if not _port:
-        raise RuntimeError("Gemini relay: engine ka port abhi maloom nahi")
+        raise RuntimeError("Gemini relay: the engine port is not known yet")
     return f"http://127.0.0.1:{_port}{PATH}"
 
 
 def ticket_for(key: str, model: str, thinking: str = "low") -> str:
     """Is key + model + soch ka ticket (wohi teen = wohi ticket; key isi process mein rehti hai)."""
     if not key:
-        raise ValueError("Gemini relay: key khali")
+        raise ValueError("Gemini relay: the key is empty")
     level = thinking if thinking in THINKING_LEVELS else "low"
     ident = (key, model, level)
     ticket = _tickets.get(ident)
@@ -838,7 +838,7 @@ async def _open(route: Route, payload: dict[str, Any]) -> httpx.Response:
                 raise RelayError(529, "overloaded_error", f"Could not reach Google's Gemini service (connection error: {type(exc).__name__}). Check the internet connection.") from exc
             if response.status_code == 200:
                 if model != route.model:
-                    logger.info(f"Gemini relay: {route.model} ki hadd — is baar {model} ne jawab diya")
+                    logger.info(f"Gemini relay: {route.model} hit its limit — {model} answered this time")
                 return response
             raw = await response.aread()
             await response.aclose()
@@ -857,7 +857,7 @@ async def _open(route: Route, payload: dict[str, Any]) -> httpx.Response:
         if status == 429 and not error.daily:
             pause = min(max(error.retry_delay or 5.0, 1.0), WAIT_STEP_CAP_SECS)
             if waited + pause <= MAX_WAIT_SECS:
-                logger.info(f"Gemini relay: fi-minute hadd — {pause:.0f} s ruk kar dobara")
+                logger.info(f"Gemini relay: per-minute limit — retrying after {pause:.0f} s")
                 await asyncio.sleep(pause)
                 waited += pause
                 continue
@@ -880,7 +880,7 @@ async def _chunks(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
             try:
                 chunk = json.loads(text)
             except ValueError:
-                logger.debug(f"Gemini relay: parhi na ja saki line — {text[:120]}")
+                logger.debug(f"Gemini relay: unreadable line — {text[:120]}")
                 continue
             if isinstance(chunk, dict):
                 yield chunk
@@ -993,7 +993,7 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             said += tail
             yield Event("text", text=tail)
         if fake:
-            logger.info(f"Gemini relay: text mein likhi {len(fake)} call(s) nikali — {', '.join(c.name or '?' for c in fake)[:120]}")
+            logger.info(f"Gemini relay: extracted {len(fake)} call(s) written as text — {', '.join(c.name or '?' for c in fake)[:120]}")
         is_blocked = bool(blocked or finish in _BLOCKED)
         if fake and not calls and not is_blocked:
             real = [pseudo_calls.to_call(item, declarations, names) for item in fake]
@@ -1007,7 +1007,7 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                 continue
         if is_blocked:
             reason = blocked or finish
-            logger.warning(f"Gemini relay: Google ne jawab roka ({reason})")
+            logger.warning(f"Gemini relay: Google blocked the answer ({reason})")
             if fake and not calls and attempt < BAD_REPLY_RETRIES:
                 # The block came while the model was writing a tool call as text: ask once for the
                 # real call. The user's request goes unchanged (nothing is reworded to get past the
@@ -1018,11 +1018,11 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             yield Event("end", stop="tool_use" if calls else "end_turn", usage=usage)
             return
         if finish in _BAD_CALL and not calls and attempt < BAD_REPLY_RETRIES:
-            logger.info(f"Gemini relay: {finish} — dobara koshish ({attempt + 1})")
+            logger.info(f"Gemini relay: {finish} — retrying ({attempt + 1})")
             continue
         if not produced and finish not in _BAD_CALL and attempt == 0:
             # Bilkul khali jawab (na lafz, na call): ek dafa dobara. Phir bhi khali = khali.
-            logger.info(f"Gemini relay: khali jawab ({finish or 'no finishReason'}) — dobara koshish")
+            logger.info(f"Gemini relay: empty answer ({finish or 'no finishReason'}) — retrying")
             continue
         if (finish in _BAD_CALL or fake) and not calls:
             yield Event("text", text=notice("bad_call", payload, said_text))
@@ -1098,7 +1098,7 @@ async def stream_messages(route: Route, body: dict[str, Any], first: Event | Non
         # Jawab shuru ho chuka tha (dobara koshish mein ghalti): SSE ki apni ghalti.
         yield _sse("error", error.body())
     except Exception as error:  # noqa: BLE001 — stream adhoora na chhoro: CLI ko saaf ghalti
-        logger.exception("Gemini relay: stream toot gaya")
+        logger.exception("Gemini relay: the stream broke")
         yield _sse("error", {"type": "error", "error": {"type": "api_error", "message": f"Gemini relay failed ({type(error).__name__})."}})
 
 
@@ -1159,7 +1159,7 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
         first = None
     except RelayError as error:
         return "error", error
-    logger.debug(f"Gemini relay: pehla tukra {time.monotonic() - started:.1f} s mein ({route.model})")
+    logger.debug(f"Gemini relay: first chunk in {time.monotonic() - started:.1f} s ({route.model})")
     if body.get("stream"):
         return "stream", stream_messages(route, body, first, stream)
     try:
@@ -1189,7 +1189,7 @@ def install(app: Any) -> None:
         try:
             kind, result = await handle_messages(route, body)
         except Exception as error:  # noqa: BLE001 — CLI ko hamesha Anthropic ki shakal ki ghalti
-            logger.exception("Gemini relay: request gir gayi")
+            logger.exception("Gemini relay: the request failed")
             return JSONResponse(RelayError(500, "api_error", f"Gemini relay failed ({type(error).__name__}).").body(), status_code=500)
         if kind == "error":
             headers = {"retry-after": str(int(result.retry_after))} if result.retry_after else None

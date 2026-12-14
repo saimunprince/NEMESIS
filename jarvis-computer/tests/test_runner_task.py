@@ -196,7 +196,7 @@ class HowATaskEnds(Base):
         with mock.patch.object(runner, "ROUTE", "cloud"):
             result = self.agent(Planner([CLICK], on_predict=quota)).run(self.task)
         self.assertEqual(result["status"], "error")
-        self.assertIn("Aaj ki usage limit", result["error"])
+        self.assertIn("Today's usage limit", result["error"])
         self.assertNotIn("429", result["error"])
         self.assertIsNone(result["error_kind"])
 
@@ -563,7 +563,7 @@ class Commands(RunnerBase):
 
     def test_an_agent_that_cannot_start_ends_the_task_as_an_error(self):
         def broken():
-            raise RuntimeError("JARVIS_COMPUTER_API_URL / JARVIS_COMPUTER_API_KEY set nahi hain.")
+            raise RuntimeError("JARVIS_COMPUTER_API_URL / JARVIS_COMPUTER_API_KEY are not set.")
 
         self.runner._get_agent = broken
         self.runner.handle({"cmd": "run", "id": "t1", "task": "x"})
@@ -726,7 +726,7 @@ class Lifecycle(RunnerBase):
         with self.assertRaises(SystemExit):
             self.runner._load_agent()
         self.assertEqual(len(self.of("load_error")), 1)
-        self.assertIn("dobara sign in", self.of("load_error")[0]["message"])
+        self.assertIn("Sign in again", self.of("load_error")[0]["message"])
         self.assertEqual(self.of("ready"), [])
         exit_.assert_called_once_with(2)
 

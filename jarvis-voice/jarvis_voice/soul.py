@@ -114,7 +114,7 @@ def _clip(text: Any, limit: int) -> str:
 def _run_id(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "run: chhota naam chahiye (harf, adad, - _)")
+        raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
     return text
 
 
@@ -309,7 +309,7 @@ def options_for(settings: Settings, system: str, run: _Run) -> Any:
     def decide(name: str, args: dict[str, Any]) -> tuple[bool, str]:
         allowed, reason = review(name, args, run, limits)
         if not allowed:
-            logger.info(f"Soul[{run.id}]: {name} rad — {reason[:80]}")
+            logger.info(f"Soul[{run.id}]: {name} refused — {reason[:80]}")
             return allowed, reason
         if name in READ_TOOLS:
             run.reads += 1
@@ -322,7 +322,7 @@ def options_for(settings: Settings, system: str, run: _Run) -> Any:
             back_up(target, run.memory_dir)
         except OSError as error:
             # Naqal na ban saki to likhai bhi nahi — "yaad kabhi nahi mitti" ka waada pehle.
-            logger.warning(f"Soul[{run.id}]: backup na ban saka — likhai rad ({error})")
+            logger.warning(f"Soul[{run.id}]: backup could not be made — write refused ({error})")
             return False, "Your memory could not be saved safely right now. Do not write; carry on without it."
         file = os.path.relpath(os.path.realpath(target), os.path.realpath(run.memory_dir)).replace("\\", "/")
         action = "updated" if existed else "created"
@@ -368,16 +368,16 @@ def options_for(settings: Settings, system: str, run: _Run) -> Any:
 def _request(payload: Any) -> tuple[str, str, str, list[dict[str, Any]], Settings, str]:
     """App ki request: (mode, system, prompt, images, settings, memory_dir), jaanch ke saath."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     mode = str(payload.get("mode") or "moment")
     if mode not in MODES:
         raise ConfigError("bad_request", "mode: moment | sleep")
     system = str(payload.get("system") or "").strip()
     if not system or len(system) > MAX_SYSTEM_CHARS:
-        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} huroof")
+        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
     prompt = str(payload.get("prompt") or "").strip()
     if not prompt:
-        raise ConfigError("bad_request", "prompt chahiye")
+        raise ConfigError("bad_request", "prompt is required")
     settings = work_settings(payload.get("config"))
     settings.brain.model = soul_model(settings)
     settings.brain.thinking = MODES[mode].effort
@@ -389,7 +389,7 @@ def _request(payload: Any) -> tuple[str, str, str, list[dict[str, Any]], Setting
 async def think(payload: Any) -> dict[str, Any]:
     """Ruh ki ek soch (POST /soul/think): {run, mode, system, prompt, images?, config, memory_dir}. Foran lautta hai."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     run_id = _run_id(payload.get("run"))
     mode, system, prompt, images, settings, memory_dir = _request(payload)
     missing = route_missing(settings)
@@ -409,7 +409,7 @@ async def think(payload: Any) -> dict[str, Any]:
             # Neend ke dauran naya lamha (ya lamhe ke dauran neend) nahi: ek waqt mein ek ruh.
             return {"ok": False, "code": "busy"}
         # Naya lamha purane se taaza hai: purana roko.
-        logger.info(f"Soul[{other.id}]: naya lamha aaya — purana roka")
+        logger.info(f"Soul[{other.id}]: a new moment came — the old one was stopped")
         await stop(other.id)
     current = _Run(id=run_id, mode=mode, memory_dir=memory_dir)
     _runs[run_id] = current
@@ -438,7 +438,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
             prune_backups(current.memory_dir)
         except OSError as error:
             # Housekeeping only: old backups not being cleared must not stop this run.
-            logger.debug(f"Soul backups: purane backup saaf na ho sake ({error})")
+            logger.debug(f"Soul backups: old backups could not be cleaned up ({error})")
         client = ClaudeSDKClient(options=options_for(settings, system, current))
         await client.connect()
         current.client = client
@@ -499,13 +499,13 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
         _emit(current, "done", **fields)
         logger.info(
             f"Soul[{current.id}] ({current.mode}): {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"{current.reads} parhi, {len(current.writes)} likhi, {current.turns} qadam"
+            f"{current.reads} read, {len(current.writes)} written, {current.turns} step(s)"
         )
         if client is not None:
             try:
                 await asyncio.wait_for(client.disconnect(), timeout=5)
             except Exception as close_error:  # noqa: BLE001
-                logger.debug(f"Soul: dimagh band karte hue: {close_error}")
+                logger.debug(f"Soul: while closing the brain: {close_error}")
 
 
 def confirmed_writes(run: _Run) -> list[dict[str, str]]:

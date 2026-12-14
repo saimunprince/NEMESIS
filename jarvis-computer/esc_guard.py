@@ -183,7 +183,7 @@ class EscGuard:
             session.thread.start()
             session.ready.wait(timeout)
             if not session.ok:
-                log.warning("Esc hook nahi laga — rokne ke baqi raaste chalte rahenge.")
+                log.warning("Esc hook was not installed — the other ways to stop keep working.")
             return session.ok
 
     def disarm(self) -> None:

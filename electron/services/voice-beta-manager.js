@@ -855,7 +855,7 @@ class VoiceBetaManager {
     try {
       keyStore.writeObject(this.configPath, { version: 1, updatedAt: Date.now(), ...config });
     } catch (err) {
-      console.error('[VoiceBeta] settings likhi nahi ja sakin:', err.message);
+      console.error('[VoiceBeta] settings could not be written:', err.message);
       return { ok: false, code: 'save_failed' };
     }
     return this.getConfig();
@@ -1017,7 +1017,7 @@ class VoiceBetaManager {
     try {
       return this.skills.forEngine() || null;
     } catch (err) {
-      console.warn('[VoiceBeta] skills tayyar na ho sakin:', err?.message || err);
+      console.warn('[VoiceBeta] skills could not be prepared:', err?.message || err);
       return null;
     }
   }
@@ -1075,7 +1075,7 @@ class VoiceBetaManager {
     }
 
     const model = clean(body?.brain?.model, 120);
-    if (!MODEL_ID.test(model)) return { ok: false, code: 'cloud_unavailable', message: 'gateway ne model nahi bataya' };
+    if (!MODEL_ID.test(model)) return { ok: false, code: 'cloud_unavailable', message: 'the gateway did not name a model' };
     return {
       ok: true,
       cloud: {
@@ -1157,7 +1157,7 @@ class VoiceBetaManager {
     if (!dirs) return;
     this._legacySweep = setTimeout(() => {
       this._legacySweep = this._sweepLegacyCache(dirs).catch((err) => {
-        console.warn('[VoiceBeta] purana .pyc cache saaf na ho saka:', err?.message || err);
+        console.warn('[VoiceBeta] the old .pyc cache could not be cleared:', err?.message || err);
       });
     }, LEGACY_CACHE_SWEEP_DELAY_MS);
     if (typeof this._legacySweep.unref === 'function') this._legacySweep.unref();
@@ -1178,7 +1178,7 @@ class VoiceBetaManager {
       if (dir === prefix) break;
       dir = path.dirname(dir);
     }
-    console.log('[VoiceBeta] purana .pyc cache saaf (engine ab installer ki .pyc par):', target);
+    console.log('[VoiceBeta] old .pyc cache cleared (the engine now uses the installer .pyc):', target);
     return true;
   }
 
@@ -1207,7 +1207,7 @@ class VoiceBetaManager {
     return new Promise((resolve, reject) => {
       const runtime = this._describeRuntime();
       if (!runtime.ok) {
-        console.warn('[VoiceBeta] runtime nahi mila:', runtime.missing.join(' | '));
+        console.warn('[VoiceBeta] runtime not found:', runtime.missing.join(' | '));
         const error = { code: 'runtime_missing', message: runtime.missing.join(' ') };
         markFatal(error);
         this._setState('error', error);
@@ -1236,7 +1236,7 @@ class VoiceBetaManager {
       this.token = token;
       this.port = null;
       this._setState('starting');
-      console.log(`[VoiceBeta] engine uth raha hai (${launch.shipped ? 'installer ki .pyc' : '.pyc data folder mein'}${runtime.launchMode === 'launcher' ? ', venv bundled Python se seedha' : ''}):`, runtime.python);
+      console.log(`[VoiceBeta] engine starting (${launch.shipped ? "installer's .pyc" : '.pyc in the data folder'}${runtime.launchMode === 'launcher' ? ', venv straight from the bundled Python' : ''}):`, runtime.python);
 
       let settled = false;
       let timer = null;
@@ -1270,13 +1270,13 @@ class VoiceBetaManager {
         });
       } catch (err) {
         this.child = null;
-        fail('engine_failed', `Engine chal na saka: ${err.message}`);
+        fail('engine_failed', `Engine could not start: ${err.message}`);
         return;
       }
       this.child = child;
 
       timer = setTimeout(() => {
-        fail('engine_timeout', `Engine ${Math.round(START_TIMEOUT_MS / 1000)} s mein tayyar nahi hua. ${this._tail()}`);
+        fail('engine_timeout', `Engine was not ready in ${Math.round(START_TIMEOUT_MS / 1000)} s. ${this._tail()}`);
       }, START_TIMEOUT_MS);
 
       readline.createInterface({ input: child.stdout }).on('line', (line) => {
@@ -1287,7 +1287,7 @@ class VoiceBetaManager {
           settled = true;
           clearTimeout(timer);
           this.port = message.port;
-          console.log(`[VoiceBeta] engine tayyar — port ${message.port}, pipecat ${message.pipecat}`);
+          console.log(`[VoiceBeta] engine ready — port ${message.port}, pipecat ${message.pipecat}`);
           this._setState('ready');
           this._supervisor.started();
           if (launch.shipped) this._scheduleLegacyCacheSweep(runtime);
@@ -1348,7 +1348,7 @@ class VoiceBetaManager {
         if (this._stderrTail.length > STDERR_TAIL_LINES) this._stderrTail.shift();
       });
 
-      child.on('error', (err) => fail('engine_failed', `Engine chal na saka: ${err.message}`));
+      child.on('error', (err) => fail('engine_failed', `Engine could not start: ${err.message}`));
       child.on('exit', (code, signal) => {
         const wasCurrent = this.child === child;
         if (wasCurrent) {
@@ -1369,14 +1369,14 @@ class VoiceBetaManager {
           for (const settle of [...(this._localAsks?.values() || [])]) settle(false);
         }
         if (!settled) {
-          fail('engine_failed', `Engine uthte hi band ho gaya (code ${code ?? signal}). ${this._tail()}`);
+          fail('engine_failed', `Engine stopped right after starting (code ${code ?? signal}). ${this._tail()}`);
           return;
         }
         if (!wasCurrent || this._shuttingDown) return;
         // Hum ne khud band kiya ho to state pehle hi 'stopped' hai.
         if (this.state === 'ready') {
-          console.warn(`[VoiceBeta] engine achanak band (code ${code ?? signal}). ${this._tail()}`);
-          this._setState('error', { code: 'engine_exited', message: `Engine band ho gaya (code ${code ?? signal}). ${this._tail()}`.trim() });
+          console.warn(`[VoiceBeta] engine stopped unexpectedly (code ${code ?? signal}). ${this._tail()}`);
+          this._setState('error', { code: 'engine_exited', message: `Engine stopped (code ${code ?? signal}). ${this._tail()}`.trim() });
           // Unexpected exit of a running engine: the supervisor brings it back (backoff, gives up on a crash loop).
           this._supervisor.exited({ code: code ?? signal });
         }
@@ -1839,7 +1839,7 @@ class VoiceBetaManager {
     const refuse = (code, message = '') => {
       const held = localBrainSkipLine('world brief', code);
       if (held) console.log(held);
-      else console.warn(`[VoiceBeta] world brief shuru na ho saka: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
+      else console.warn(`[VoiceBeta] world brief could not start: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
       return { ok: false, code, ...(message ? { message } : null) };
     };
     if (!route.ok) return refuse(route.code);
@@ -1878,7 +1878,7 @@ class VoiceBetaManager {
         return refuse(res.data?.code || 'world_rejected', res.data?.message || '');
       }
       const via = route.mode === 'cloud' ? 'cloud' : route.provider;
-      console.log(`[VoiceBeta] world brief shuru — raasta ${via}, yaadash ka folder ${res.data.memory ? 'mila' : 'nahi'}`);
+      console.log(`[VoiceBeta] world brief started — route ${via}, memory folder ${res.data.memory ? 'found' : 'not found'}`);
       return { ok: true, run: runId, route: via, memory: Boolean(res.data.memory) };
     } catch (err) {
       this._worldRuns.delete(runId);
@@ -2063,7 +2063,7 @@ class VoiceBetaManager {
       this._worldRuns.delete(run);
       const status = WORLD_STATUSES.has(message.status) ? message.status : 'failed';
       // Sirf ginti aur code — brief ka matn / yaadon ke naam log mein kabhi nahi.
-      console.log(`[VoiceBeta] world brief ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} yaadein, ${Number(message.searches) || 0} searches, ${Math.round((Number(message.ms) || 0) / 1000)} s`);
+      console.log(`[VoiceBeta] world brief ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} memories, ${Number(message.searches) || 0} searches, ${Math.round((Number(message.ms) || 0) / 1000)} s`);
       const sources = (Array.isArray(message.sources) ? message.sources : [])
         .filter((s) => s && /^https:\/\//i.test(String(s.uri || '')))
         .slice(0, MAX_WORLD_SOURCES)
@@ -2094,7 +2094,7 @@ class VoiceBetaManager {
     const query = webSearch.cleanQuery(rawQuery);
     this._sendWorld({ run, kind: 'step', tool: 'search', detail: clean(query, 120), n });
     const result = query ? await this._searchRaw(`${query}. ${WORLD_SEARCH_ASK}`) : { ok: false, code: 'bad_request' };
-    if (!result.ok) console.warn(`[VoiceBeta] world search nakaam: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
+    if (!result.ok) console.warn(`[VoiceBeta] world search failed: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
     this._sendWorld({ run, kind: 'searched', ok: Boolean(result.ok), code: result.ok ? '' : clean(result.code, 40), n });
     const body = result.ok
       ? { ok: true, text: String(result.text || '').slice(0, 6000), sources: (result.sources || []).filter((s) => s && s.uri).slice(0, 10) }
@@ -2303,7 +2303,7 @@ class VoiceBetaManager {
     const refuse = (code, message = '') => {
       const held = localBrainSkipLine(`soul ${kind}`, code);
       if (held) console.log(held);
-      else if (code !== 'busy') console.warn(`[VoiceBeta] ruh ki soch shuru na ho saki: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
+      else if (code !== 'busy') console.warn(`[VoiceBeta] soul thought could not start: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
       return { ok: false, code, ...(message ? { message } : null) };
     };
     if (!route.ok) return refuse(route.code);
@@ -2384,7 +2384,7 @@ class VoiceBetaManager {
         .filter((w) => w && typeof w.file === 'string')
         .slice(0, 20)
         .map((w) => ({ file: clean(w.file, 120), action: w.action === 'created' ? 'created' : 'updated' }));
-      console.log(`[VoiceBeta] ruh (${clean(message.mode, 8)}) ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} parhi, ${writes.length} likhi, ${Math.round((Number(message.ms) || 0) / 100) / 10} s`);
+      console.log(`[VoiceBeta] soul (${clean(message.mode, 8)}) ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} read, ${writes.length} written, ${Math.round((Number(message.ms) || 0) / 100) / 10} s`);
       this._sendSoul({
         run,
         kind,
@@ -2667,7 +2667,7 @@ class VoiceBetaManager {
       if (run.mode === 'classic') run.origin = WORK_ORIGINS.has(message.origin) ? message.origin : 'task';
       this._recordRun(run);
     } catch (err) {
-      console.warn('[VoiceBeta] run ka hisaab gira (ignored):', err?.message || err);
+      console.warn('[VoiceBeta] run accounting failed (ignored):', err?.message || err);
     }
   }
 
@@ -2705,11 +2705,11 @@ class VoiceBetaManager {
    */
   _tail() {
     const lines = this._stderrTail.slice(-STDERR_REPORT_LINES).join('\n');
-    return lines ? `Aakhri lines:\n${lines.slice(-STDERR_REPORT_CHARS)}` : '';
+    return lines ? `Last lines:\n${lines.slice(-STDERR_REPORT_CHARS)}` : '';
   }
 
   async _request(method, route, body) {
-    if (!this.child || !this.port || !this.token) throw { code: 'engine_stopped', message: 'Engine chal nahi raha.' };
+    if (!this.child || !this.port || !this.token) throw { code: 'engine_stopped', message: 'Engine is not running.' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -2869,7 +2869,7 @@ class VoiceBetaManager {
       console.log(`[VoiceBeta] web search (${result.mode}) → ${result.via}`);
       return { ok: true, via: result.via, text: webSearch.formatResult(result) || 'No results found.' };
     }
-    console.warn(`[VoiceBeta] web search (${result.mode}) nakaam: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
+    console.warn(`[VoiceBeta] web search (${result.mode}) failed: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
     return { ok: false, code: result.code, text: webSearch.failureText(result) };
   }
 
@@ -2977,7 +2977,7 @@ class VoiceBetaManager {
           fs.rmSync(target, { recursive: true, force: true });
           removed += 1;
         } catch (err) {
-          console.warn('[VoiceBeta] notebook mit na saki:', err.message);
+          console.warn('[VoiceBeta] notebook could not be deleted:', err.message);
         }
       }
     }
@@ -3017,7 +3017,7 @@ class VoiceBetaManager {
       });
       return { ok: true, paths };
     } catch (err) {
-      console.warn('[VoiceBeta] file rakhi na ja saki:', err.message);
+      console.warn('[VoiceBeta] file could not be kept:', err.message);
       return { ok: false, code: 'stage_failed', message: err.message };
     }
   }

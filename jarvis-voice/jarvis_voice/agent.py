@@ -1462,7 +1462,7 @@ class AgentBrain:
             if self._resume_lost(str(error)) and await self._start_fresh(str(error)):
                 self._ready.set()
                 return
-            logger.error(f"Agent ka dimagh uth na saka: {type(error).__name__}: {error}")
+            logger.error(f"Agent brain could not start: {type(error).__name__}: {error}")
             self._lost = self._lost or f"{type(error).__name__}: {error}"  # a later line tries again (_revive)
             self._ready.set()
             await self._emit("error", {"detail": f"agent_start_failed: {type(error).__name__}: {error}", "fatal": True})
@@ -1474,8 +1474,8 @@ class AgentBrain:
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
         self._ready.set()
         logger.info(
-            f"Agent ka dimagh tayyar — {self._config.model}, {round((time.perf_counter() - started) * 1000)} ms"
-            + (f", notebook {'resume' if self._config.resume else 'nayi'}" if self._config.session_id else "")
+            f"Agent brain ready — {self._config.model}, {round((time.perf_counter() - started) * 1000)} ms"
+            + (f", notebook {'resume' if self._config.resume else 'new'}" if self._config.session_id else "")
         )
         await self._tell_session()
         self._point_task = asyncio.create_task(self._learn_compact_point(client), name="jarvis-agent-compact-point")
@@ -1541,7 +1541,7 @@ class AgentBrain:
         False = nayi bhi na uth saki — bulane wala asal ghalti batata hai.
         """
         config = self._config
-        logger.warning(f"Agent: notebook {config.session_id} resume nahi hui ({detail[:160]}) — nayi notebook se")
+        logger.warning(f"Agent: notebook {config.session_id} did not resume ({detail[:160]}) — using a new notebook")
         config.resume = False
         config.session_id = str(uuid.uuid4())
         self._ctx_call = self._ctx_used = 0  # nayi notebook: purani lambai ab us ki nahi
@@ -1555,7 +1555,7 @@ class AgentBrain:
             client = ClaudeSDKClient(options=self._options())
             await client.connect()
         except Exception as error:  # noqa: BLE001
-            logger.error(f"Agent: nayi notebook bhi na khul saki: {type(error).__name__}: {error}")
+            logger.error(f"Agent: the new notebook could not open either: {type(error).__name__}: {error}")
             self._lost = f"{type(error).__name__}: {error}"  # the next line tries again (_revive)
             return False
         if self._closed:
@@ -1569,7 +1569,7 @@ class AgentBrain:
             try:
                 await client.query(self._last_query)
             except Exception as error:  # noqa: BLE001
-                logger.error(f"Agent: nayi notebook par paigham na gaya: {error}")
+                logger.error(f"Agent: the message did not go out on the new notebook: {error}")
                 return False
         return True
 
@@ -1802,7 +1802,7 @@ class AgentBrain:
                     sources=[str(item) for item in sources][:6] if isinstance(sources, list) else None,
                 )
             except Exception as error:  # noqa: BLE001
-                logger.warning(f"Agent: deep_research gir gaya — {type(error).__name__}: {error}")
+                logger.warning(f"Agent: deep_research failed — {type(error).__name__}: {error}")
                 return {"content": [{"type": "text", "text": f"Research failed: {error}. Progress is saved; running it again continues."}], "is_error": True}
             return {"content": [{"type": "text", "text": research.tool_text(outcome)}], "is_error": not outcome.ok}
 
@@ -1835,7 +1835,7 @@ class AgentBrain:
         try:
             await asyncio.wait_for(client.disconnect(), timeout=5)
         except Exception as error:  # noqa: BLE001
-            logger.debug(f"Agent ka process band karte hue: {error}")
+            logger.debug(f"While stopping the agent process: {error}")
 
     # ── User ki taraf se ────────────────────────────────────────────────────
 
@@ -1996,7 +1996,7 @@ class AgentBrain:
         try:
             await asyncio.wait_for(self._ready.wait(), timeout=CUE_READY_WAIT_SECS)
         except asyncio.TimeoutError:
-            logger.warning("Agent: moqa aaya magar dimagh waqt par tayyar na hua — chhor diya")
+            logger.warning("Agent: a cue came but the brain was not ready in time — dropped")
             return False
         client = self._client
         if client is None or self._closed or self._working:
@@ -2040,13 +2040,13 @@ class AgentBrain:
         client = self._client
         if client is None or self._closed or self._working or self._compacting:
             return False
-        logger.info(f"Agent: user ne 'Compact now' dabaya (~{self._ctx_used} tokens) — official /compact")
+        logger.info(f"Agent: the user pressed 'Compact now' (~{self._ctx_used} tokens) — official /compact")
         self._working = True
         try:
             await self._query(client, "/compact")
         except Exception as error:  # noqa: BLE001
             self._working = False
-            logger.warning(f"Agent: /compact bheja na ja saka — {type(error).__name__}: {error}")
+            logger.warning(f"Agent: /compact could not be sent — {type(error).__name__}: {error}")
             return False
         return True
 
@@ -2080,7 +2080,7 @@ class AgentBrain:
             # Compact beech mein kata to summary zaya aur agla paigham phir shuru se — poora
             # hone do, phir roko (`_release_stop`). Wajah aur naap: COMPACT_HOLD_MAX_SECS.
             if not self._stop_after_compact:
-                logger.info("Agent: purani baat samet rahi hai — 'roko' compact poora hone par")
+                logger.info("Agent: compacting the older conversation — 'stop' applies once the compact finishes")
             self._stop_after_compact = True
             return
         self._stop_after_compact = False
@@ -2311,10 +2311,10 @@ class AgentBrain:
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         self._tool_tried = True  # the brain tried to act this turn (promises.py: a promise it did not break)
         if self._quiet_turn:
-            logger.info(f"Agent: {name} rad — dimagh ne baat ko apni nahi mana (chup)")
+            logger.info(f"Agent: {name} refused — the brain judged the words were not for it (quiet)")
             return False, QUIET_TOOLS
         if self._cue_turn:
-            logger.info(f"Agent: {name} rad — khamoshi ka moqa sirf bolne ke liye hai")
+            logger.info(f"Agent: {name} refused — a silence cue is only for speaking")
             return False, CUE_TOOLS
         if self._nothing_heard.refuses(name, args):
             # The line carried no clear speech: nothing changes on the PC; lookups still run (unheard.py).
@@ -2338,7 +2338,7 @@ class AgentBrain:
             ):
                 self._nudged_seq = self._message_seq
                 self._handed_back.append((name, dict(args)))
-                logger.info(f"Agent: {name} lautaya — pehle bolna hai")
+                logger.info(f"Agent: {name} sent back — it must speak first")
                 return False, SPEAK_FIRST
             if connectors.is_tool(name):
                 # User-added connector (connectors.py): its own permission (ask / reads / all), on the approval banner.
@@ -2380,10 +2380,10 @@ class AgentBrain:
             return True, ""
         if verdict.action == "redo":
             # User ko beech mein nahi laana: sirf shakl ghalat hai (safety.review_memory_delete).
-            logger.info(f"Agent: {name} lautaya — shakl badalni hai")
+            logger.info(f"Agent: {name} sent back — the form must change")
             return False, f"NOT RUN YET: {verdict.reason}"
         # "Pehle poochho" nahi (3 Nov 2026): saaf hukm foran chalta hai. Sirf "kabhi nahi" ki fehrist.
-        logger.warning(f"Agent: {name} rad — {verdict.reason}")
+        logger.warning(f"Agent: {name} refused — {verdict.reason}")
         try:
             audit(
                 "command_blocked" if name in safety.SHELL_TOOLS else "tool_denied",
@@ -2413,7 +2413,7 @@ class AgentBrain:
             if not args.get("run_in_background") and safety.runs_long(str(args.get("command") or "")):
                 # Dimagh ne lamba command saamne chalaya: us ke natije tak wo na
                 # sunta, na bolta. SDK ka apna raasta: peeche bhej do (safety.py).
-                logger.info("Agent: lamba command — peeche bheja ja raha hai")
+                logger.info("Agent: long command — moving it to the background")
                 output["updatedInput"] = {**args, "run_in_background": True}
                 args = output["updatedInput"]
             if args.get("run_in_background") and call_id:
@@ -2455,7 +2455,7 @@ class AgentBrain:
             try:
                 result = await call_app(spec.name, dict(args or {}))
             except Exception as error:  # noqa: BLE001
-                logger.warning(f"Agent: app ka tool {spec.name} gir gaya — {error}")
+                logger.warning(f"Agent: app tool {spec.name} failed — {error}")
                 result = {"ok": False, "text": f"{spec.name} did not work: {error}"}
             content: list[dict[str, Any]] = []
             image = result.get("image")
@@ -2482,7 +2482,7 @@ class AgentBrain:
             with logcid.bind(self._cid):
                 await self._listener(event, data or {})
         except Exception as error:  # noqa: BLE001 — sunne wale ki ghalti dimagh ko na roke
-            logger.warning(f"Agent ka paigham '{event}' pohncha nahi: {error}")
+            logger.warning(f"Agent message '{event}' was not delivered: {error}")
 
     async def _close_reply(self) -> None:
         if self._reply_open:
@@ -2513,7 +2513,7 @@ class AgentBrain:
             if self._resume_lost(str(error)) and await self._start_fresh(str(error)):
                 return
             if not self._closed:
-                logger.error(f"Agent ka process toot gaya: {type(error).__name__}: {error}")
+                logger.error(f"Agent process broke: {type(error).__name__}: {error}")
                 if self._working:
                     await self._run_end("failed", "agent_exited")
                 self._working = False
@@ -2548,7 +2548,7 @@ class AgentBrain:
             for text in texts:
                 if isinstance(text, str) and text.startswith(COMPACT_SUMMARY_START) and not summary_ok(text):
                     # Summary ki jagah kuch aur bana (jaise kirdar ka jawab): purani baat kho gayi.
-                    logger.warning(f"Agent: 🔴 compact ki summary sahi shakal mein nahi bani — {_clip(text.split('</system-reminder>', 1)[-1], 200)}")
+                    logger.warning(f"Agent: 🔴 the compact summary did not come out in the right form — {_clip(text.split('</system-reminder>', 1)[-1], 200)}")
             if not isinstance(content, list):
                 return
             for block in content:
@@ -2583,7 +2583,7 @@ class AgentBrain:
             return
         self._background_calls.discard(call_id)
         self._jobs[message.task_id] = _clip(message.description or "A command", 80)
-        logger.info(f"Agent: peeche kaam shuru ({len(self._jobs)} chal rahe hain)")
+        logger.info(f"Agent: background job started ({len(self._jobs)} running)")
         await self._emit("job_start", {"id": message.task_id, "label": self._jobs[message.task_id], "running": len(self._jobs)})
 
     async def _on_job_update(self, message: TaskNotificationMessage | TaskUpdatedMessage) -> None:
@@ -2597,7 +2597,7 @@ class AgentBrain:
         # Khatam (ya nakaam) hone par session khud ek jawab shuru karta hai:
         # dimagh user ko bataata hai. Roke gaye kaam par nahi.
         self._notice_due = status in ("completed", "failed")
-        logger.info(f"Agent: peeche wala kaam {status} ({len(self._jobs)} baqi)")
+        logger.info(f"Agent: background job {status} ({len(self._jobs)} left)")
         await self._emit("job_end", {"id": message.task_id, "label": label, "status": status, "running": len(self._jobs)})
 
     # ── Baat-cheet ki lambai (app ka ring) aur compact ──────────────────────
@@ -2613,7 +2613,7 @@ class AgentBrain:
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 — na mile to naapa hua andaza hi sahi
-            logger.debug(f"Agent: compact ki had CLI se na mili ({type(error).__name__}: {error}) — andaza {self._ctx_limit}")
+            logger.debug(f"Agent: compact limit not available from the CLI ({type(error).__name__}: {error}) — estimate {self._ctx_limit}")
             return
         try:
             limit = int(usage.get("autoCompactThreshold") or 0)
@@ -2622,7 +2622,7 @@ class AgentBrain:
             return
         if limit <= 0 or window <= 0 or client is not self._client:
             return
-        logger.info(f"Agent: compact ki had {limit} tokens (window {window}, CLI ki apni)")
+        logger.info(f"Agent: compact limit {limit} tokens (window {window}, the CLI's own)")
         if (window, limit) == (self._ctx_window, self._ctx_limit):
             return
         self._ctx_window, self._ctx_limit = window, limit
@@ -2654,7 +2654,7 @@ class AgentBrain:
             trigger = str((data or {}).get("trigger") or "?")
         except AttributeError:
             trigger = "?"
-        logger.info(f"Agent: compact shuru ({trigger}) — summary ko zaati baatein rakhne ki hidayat di")
+        logger.info(f"Agent: compact started ({trigger}) — the summary was told to keep personal details")
         return {"systemMessage": COMPACT_INSTRUCTIONS}
 
     async def _compact_notice(self, kind: str) -> None:
@@ -2680,7 +2680,7 @@ class AgentBrain:
         if not self._stop_after_compact:
             return
         self._stop_after_compact = False
-        logger.info("Agent: compact khatam — ruka hua 'roko' ab")
+        logger.info("Agent: compact finished — applying the held 'stop' now")
         await self.interrupt()
 
     def _note_usage(self, kind: str, event: dict[str, Any]) -> None:
@@ -2717,7 +2717,7 @@ class AgentBrain:
                 self._compacting = True
                 self._compact_since = time.monotonic()
                 self._compact_failed = False
-                logger.info(f"Agent: baat-cheet lambi ho gayi (~{self._ctx_used} tokens) — purani baat ki summary ban rahi hai")
+                logger.info(f"Agent: the conversation got long (~{self._ctx_used} tokens) — summarising the older part")
                 await self._tell_context()
                 await self._compact_notice("start")
                 return
@@ -2730,15 +2730,15 @@ class AgentBrain:
             failed = result == "failed" and error != "aborted"
             if failed:
                 self._compact_failed = True
-                logger.warning(f"Agent: compact nakaam (CLI ki koshishon ke baad) — {error[:200]}")
+                logger.warning(f"Agent: compact failed (after the CLI's retries) — {error[:200]}")
             elif result == "failed":
-                logger.warning("Agent: compact beech mein roka gaya (aborted) — agle paigham par CLI phir karega")
+                logger.warning("Agent: compact was interrupted (aborted) — the CLI will do it again on the next message")
             await self._tell_context(failed=failed)
             await self._release_stop()
         elif message.subtype == "compact_boundary":
             meta = data.get("compact_metadata") or {}
             logger.info(
-                f"Agent: baat-cheet compact hui ({meta.get('trigger', '?')}) — {meta.get('pre_tokens', '?')} → "
+                f"Agent: conversation compacted ({meta.get('trigger', '?')}) — {meta.get('pre_tokens', '?')} → "
                 f"{meta.get('post_tokens', '?')} tokens, {meta.get('duration_ms', '?')} ms"
             )
             self._compacting = False
@@ -3095,7 +3095,7 @@ class AgentBrain:
         if spoken:
             await self._voice(text)
         elif text.strip():
-            logger.info(f"Agent: kaam ke beech ki line chup — {_clip(text)}")
+            logger.info(f"Agent: mid-work line kept quiet — {_clip(text)}")
             # Chat mein dikhti hai (soch ki tarah), awaaz tak nahi jati.
             await self._emit("thinking", {"text": ("\n\n" if self._message_thought else "") + text.strip()})
             self._message_thought = True
@@ -3142,7 +3142,7 @@ class AgentBrain:
             self._spoke = True
             if not self._may_continue:
                 self._quiet_turn = True
-            logger.info(f"Agent: chup — {'moqa chhor diya' if cue else 'ye baat Jarvis se nahi thi'} ({why})")
+            logger.info(f"Agent: quiet — {'cue dropped' if cue else 'the words were not for Jarvis'} ({why})")
         elif held is not None and self._screen is not None:
             # Baat Jarvis se thi: ab ye user ki apni baat hai — screen ka taala (user ke
             # bolne tak) wahin se khulta hai.
@@ -3163,7 +3163,7 @@ class AgentBrain:
                 # too long · automatic compaction failed"). Ghalti ka pop-up nahi — app ki chat
                 # mein line (compact_failed) aur Jarvis ki apni zubaan mein "dobara boliye";
                 # agla paigham CLI phir compact karta hai.
-                logger.warning(f"Agent: compact na bana — paigham ruka: {_clip(text, 200)}")
+                logger.warning(f"Agent: compact was not made — message held: {_clip(text, 200)}")
                 await self._compact_notice("failed")
                 return
             await self._emit("error", {"detail": f"{_ERROR_HINTS.get(message.error, message.error)} — {_clip(text, 300)}", "kind": message.error})
@@ -3362,7 +3362,7 @@ class AgentBrain:
         self._gate_buf = ""
         usage = message.usage or {}
         logger.info(
-            f"Agent: turn khatam — {message.subtype}, {message.num_turns} qadam, {message.duration_ms} ms, "
+            f"Agent: turn ended — {message.subtype}, {message.num_turns} step(s), {message.duration_ms} ms, "
             f"in {usage.get('input_tokens')} + cache {usage.get('cache_read_input_tokens')} / out {usage.get('output_tokens')}, "
             f"${message.total_cost_usd}"
         )

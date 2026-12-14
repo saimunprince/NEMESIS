@@ -243,7 +243,7 @@ def write_cur(path: str, img: Image.Image, hotspot: Tuple[int, int]) -> None:
     img = img.convert("RGBA")
     w, h = img.size
     if w > 255 or h > 255:
-        raise ValueError("cursor 255px se bada nahi ho sakta")
+        raise ValueError("the cursor cannot be larger than 255px")
     px = img.load()
 
     xor = bytearray()
@@ -288,7 +288,7 @@ def _cursor_files(px: int) -> Tuple[str, str]:
 def _load_cursor(path: str) -> Optional[int]:
     h = user32.LoadImageW(None, path, IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE)
     if not h:
-        log.warning("cursor load nahi hua (%s): %s", path, ctypes.get_last_error())
+        log.warning("cursor did not load (%s): %s", path, ctypes.get_last_error())
         return None
     return h
 
@@ -314,10 +314,10 @@ def apply_agent_cursors() -> bool:
             if not h or not user32.SetSystemCursor(h, OCR_IBEAM):
                 ok = False
             _swapped = True
-            log.info("Agent cursor laga (%dpx)", px)
+            log.info("Agent cursor applied (%dpx)", px)
             return ok
         except Exception as err:  # noqa: BLE001 — cursor ki wajah se agent na gire
-            log.warning("agent cursor nahi laga: %s", err)
+            log.warning("agent cursor was not applied: %s", err)
             _swapped = True  # ehtiyatan restore phir bhi chalega
             return False
 
@@ -331,7 +331,7 @@ def restore_system_cursors() -> bool:
         try:
             ok = bool(user32.SystemParametersInfoW(SPI_SETCURSORS, 0, None, 0))
             if _swapped:
-                log.info("System cursor wapas (%s)", "ok" if ok else f"err {ctypes.get_last_error()}")
+                log.info("System cursor restored (%s)", "ok" if ok else f"err {ctypes.get_last_error()}")
             _swapped = False
             return ok
         except Exception as err:  # noqa: BLE001
@@ -395,7 +395,7 @@ if __name__ == "__main__":
             a.resize((px * 4, px * 4), Image.NEAREST).save(os.path.join(out, f"arrow-{px}.png"))
             b.resize((px * 4, px * 4), Image.NEAREST).save(os.path.join(out, f"ibeam-{px}.png"))
             write_cur(os.path.join(out, f"arrow-{px}.cur"), *render_arrow(px))
-        print(f"Tasveerein {out} mein hain.")
+        print(f"The pictures are in {out}.")
         sys.exit(0)
 
     if IS_WINDOWS:
@@ -405,7 +405,7 @@ if __name__ == "__main__":
             pass
 
     seconds = 8
-    print(f"Jarvis agent cursor demo — {seconds} second ke liye. Mouse hila kar dekhein.")
+    print(f"Jarvis agent cursor demo — for {seconds} seconds. Move the mouse to see it.")
     with AgentOverlay():
         time.sleep(seconds)
-    print("Khatam — cursor wapas.")
+    print("Done — cursor restored.")

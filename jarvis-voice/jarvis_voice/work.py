@@ -216,10 +216,10 @@ class Desk:
                 brain = None
             if brain is not None and self.busy and not self._stop_asked:
                 if adds_nothing(text, self._said):
-                    logger.info(f"Work[{self.id}]: chalte kaam mein wohi hukm dobara — dimagh tak nahi bheja")
+                    logger.info(f"Work[{self.id}]: the same instruction again during a running job — not sent to the brain")
                     return {"ok": True, "task": self._task, "joined": True, "duplicate": True}
                 # Kaam chal raha hai: naya hukm usi kaam mein (Claude Code ki apni qatar).
-                logger.info(f"Work[{self.id}]: chalte kaam mein naya hukm")
+                logger.info(f"Work[{self.id}]: new instruction during a running job")
                 self._said.append(text)
                 self._added.append((text, self._steps))
                 await brain.say(text, mid_job=True)
@@ -228,7 +228,7 @@ class Desk:
             if intent != "resume" and stopped and adds_nothing(text, stopped):
                 # User ne abhi roka tha aur ye wohi kaam hai (Gemini ka dohrana): dobara nahi
                 # chalta. User sach mein wapas chahe to Gemini `agent_task_resume` deta hai.
-                logger.info(f"Work[{self.id}]: roka hua kaam dobara aaya — nahi chalaya (user ne roka tha)")
+                logger.info(f"Work[{self.id}]: a stopped job came again — not run (the user had stopped it)")
                 return {"ok": False, "code": "stopped_by_user"}
             if self._task and self._stop_asked:
                 # Shuru hone se pehle roka gaya kaam kabhi nahi chalega; ye naya kaam us ki jagah.
@@ -266,7 +266,7 @@ class Desk:
         try:
             await asyncio.wait_for(self._settled.wait(), timeout=STOP_SETTLE_SECS)
         except asyncio.TimeoutError:
-            logger.warning(f"Work[{self.id}]: roka hua kaam {STOP_SETTLE_SECS:.0f} s mein band na hua — naya dimagh")
+            logger.warning(f"Work[{self.id}]: the stopped job did not end in {STOP_SETTLE_SECS:.0f} s — new brain")
             await self._close_brain()
 
     async def _send(self, brain: Any, text: str, task_id: str) -> None:
@@ -327,7 +327,7 @@ class Desk:
             connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],
         )
         self._free = not settings.is_cloud and brain_settings.provider == "gemini"
-        logger.info(f"Work[{self.id}]: naya dimagh — {brain_settings.model} ({settings.mode}{', Gemini pul' if self._free else ''})")
+        logger.info(f"Work[{self.id}]: new brain — {brain_settings.model} ({settings.mode}{', Gemini bridge' if self._free else ''})")
         return AgentBrain(config, listener=self._on_event, screen=build_screen(settings) if plan is None else None)
 
     def _begin(self, task_id: str, origin: str) -> None:
@@ -431,7 +431,7 @@ class Desk:
             self._error_kind = str(data.get("kind") or data.get("subtype") or "")
             if data.get("fatal"):
                 # Dimagh uth na saka / toot gaya: kaam nakaam, agla kaam naye dimagh par.
-                logger.warning(f"Work[{self.id}]: dimagh ki ghalti — {self._error[:200]}")
+                logger.warning(f"Work[{self.id}]: brain error — {self._error[:200]}")
                 if self._task:
                     self._finish("failed", "")
                 brain = self.brain
@@ -475,7 +475,7 @@ class Desk:
             payload["error_kind"] = self._error_kind
         if isinstance(cost, (int, float)):
             payload["cost_usd"] = cost
-        logger.bind(cid=getattr(self, "_cid", "") or "-").info(f"Work[{self.id}]: kaam {status} — {self._steps} qadam")
+        logger.bind(cid=getattr(self, "_cid", "") or "-").info(f"Work[{self.id}]: job {status} — {self._steps} step(s)")
         self._emit("done", **payload)
         # Aakhri qadam ke baad jode hukm: shayad Claude Code un par alag jawab shuru kare.
         late = [text for text, at_step in self._added if at_step >= self._steps]
@@ -510,7 +510,7 @@ class Desk:
             if self.busy or self._jobs:
                 continue
             if time.monotonic() - self._last_activity >= IDLE_CLOSE_SECS:
-                logger.info(f"Work[{self.id}]: {IDLE_CLOSE_SECS // 60} minute koi kaam nahi — dimagh band")
+                logger.info(f"Work[{self.id}]: {IDLE_CLOSE_SECS // 60} min with no work — brain closed")
                 async with self._lock:
                     if not self.busy and not self._jobs:
                         await self._close_brain()
@@ -523,18 +523,18 @@ _desks: dict[str, Desk] = {}
 def _desk_id(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text or len(text) > _DESK_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "desk: chhota naam chahiye (harf, adad, - _)")
+        raise ConfigError("bad_request", "desk: a short name is required (letters, digits, - _)")
     return text
 
 
 async def submit(payload: Any) -> dict[str, Any]:
     """App ka kaam (POST /work/task): {desk, task, text, config, intent?}."""
     if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "JSON object chahiye")
+        raise ConfigError("bad_request", "a JSON object is required")
     desk_id = _desk_id(payload.get("desk"))
     text = _clip(payload.get("text"), MAX_TASK_CHARS)
     if not text:
-        raise ConfigError("bad_request", "text chahiye")
+        raise ConfigError("bad_request", "text is required")
     task_id = str(payload.get("task") or "").strip()[:64] or f"task-{uuid.uuid4().hex[:10]}"
     settings = work_settings(payload.get("config"))
     missing = work_missing(settings)

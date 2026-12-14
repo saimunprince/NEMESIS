@@ -71,7 +71,7 @@ def character_traits(characters_dir: Path, character_id: str) -> Traits | None:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
-        logger.warning(f"Life: {path.name} parhi na ja saki — {error}")
+        logger.warning(f"Life: {path.name} could not be read — {error}")
         return None
     life = data.get("life")
     if not isinstance(life, dict) or life.get("enabled") is not True:
@@ -194,7 +194,7 @@ class Life:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
-            logger.warning(f"Life: {self.facts_path} kharab — naye sire se ({error})")
+            logger.warning(f"Life: {self.facts_path} is damaged — starting fresh ({error})")
             return {}
 
     # ── Likhna (sirf code: waqt ka hisaab aur chuna hua naam) ───────────────
@@ -236,7 +236,7 @@ class Life:
         self._write_facts()
         self.name = name
         self.name_from_facts = False
-        logger.info(f"Life: {self.character_id} ne apna naam chuna — {name}")
+        logger.info(f"Life: {self.character_id} chose its own name — {name}")
         return name
 
     def record_talk(self, started_at: float, ended_at: float) -> None:
@@ -261,7 +261,7 @@ class Life:
             self._facts = facts
             self._write_facts()
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"Life: baat-cheet ka hisaab likha na ja saka — {type(error).__name__}: {error}")
+            logger.warning(f"Life: the conversation tally could not be written — {type(error).__name__}: {error}")
 
     # ── Prompt ──────────────────────────────────────────────────────────────
 

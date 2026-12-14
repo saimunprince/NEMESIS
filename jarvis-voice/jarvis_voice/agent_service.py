@@ -349,13 +349,13 @@ class ClaudeAgentLLMService(LLMService):
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 — ek jumle ki ghalti agle ko na roke
-                logger.warning(f"Agent: jumla dimagh ko dete hue ghalti — {type(error).__name__}: {error}")
+                logger.warning(f"Agent: error while giving the sentence to the brain — {type(error).__name__}: {error}")
 
     async def _wait_turn_end(self, timeout: float) -> None:
         try:
             await asyncio.wait_for(self._turn_over.wait(), timeout=max(0.0, timeout))
         except asyncio.TimeoutError:
-            logger.warning(f"Agent: user ki baari {HOLD_MAX_SECS:.0f} s mein khatam na hui — ruka hua jumla ab dimagh ko")
+            logger.warning(f"Agent: the user's turn did not end in {HOLD_MAX_SECS:.0f} s — sending the held sentence to the brain now")
             return
         # Baari ka apna jumla (agar koi) context mein aa jaye, phir sab ek saath.
         await asyncio.sleep(TURN_SETTLE_SECS)
@@ -376,7 +376,7 @@ class ClaudeAgentLLMService(LLMService):
             self._inbox.appendleft(("line", text))
             return False
         if self._brain.working and is_stop_request(text):
-            logger.info("Agent: user ne rokne ko kaha — chalta kaam roka ja raha hai")
+            logger.info("Agent: the user asked to stop — stopping the running job")
             if self._brain.on_screen:
                 note = STOPPED_MID
             await self._brain.interrupt()
@@ -390,7 +390,7 @@ class ClaudeAgentLLMService(LLMService):
             # chhote kaam hain, in ka rukna kuch nahi torta. Lamba command
             # (PowerShell) beech mein nahi kaata jata: wahan jumla pehle ki
             # tarah agle qadam par pohnchta hai.
-            logger.info("Agent: screen ke kaam ke beech user bola — kaam roka, jumla foran dimagh ko")
+            logger.info("Agent: the user spoke during screen work — work stopped, sentence sent to the brain at once")
             await self._brain.interrupt()
             note = CUT_IN
         if is_stop_request(text) and self._brain.jobs:
@@ -418,7 +418,7 @@ class ClaudeAgentLLMService(LLMService):
         if self._brain.working or self._user_turn:
             return  # jawab abhi aa raha hai, ya user phir bol raha hai (us ki baat aayegi)
         self._retries += 1
-        logger.info("Agent: shor ne jawab kaata (koi lafz nahi) — user ki aakhri baat ka jawab dobara")
+        logger.info("Agent: noise cut the answer (no words) — answering the user's last words again")
         await self._brain.retry(line)
 
     async def _moment(self, text: str) -> str:
@@ -432,7 +432,7 @@ class ClaudeAgentLLMService(LLMService):
         try:
             return await asyncio.to_thread(read_signals, self._parent_pid)
         except Exception as error:  # noqa: BLE001 — signal na mile to bhi note / moqa banta hai
-            logger.debug(f"Floor: PC ke signals nahi mile — {error}")
+            logger.debug(f"Floor: PC signals not available — {error}")
             return None
 
     # ── Khamoshi mein Jarvis ka apna moqa ───────────────────────────────────
@@ -453,7 +453,7 @@ class ClaudeAgentLLMService(LLMService):
                 if cue is None:
                     continue
                 cue = floor.with_signals(cue, await self._signals())
-                logger.info("Floor: khamoshi mein moqa — dimagh se poochha ja raha hai (bole ya chup rahe)")
+                logger.info("Floor: an opening in the silence — asking the brain (speak or stay quiet)")
                 if await self._brain.cue(cue):
                     self._owed = None  # ab Jarvis khud bol raha hai — pichli baat ka hisaab band
                 else:
@@ -461,7 +461,7 @@ class ClaudeAgentLLMService(LLMService):
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 — ye nigrani baat-cheet ko kabhi na giraye
-                logger.warning(f"Floor: nigrani mein ghalti — {type(error).__name__}: {error}")
+                logger.warning(f"Floor: watcher error — {type(error).__name__}: {error}")
 
     async def awareness_cue(self, text: str) -> bool:
         """Awareness (app) ne tay kiya ke Jarvis ko khud pehle bolna hai: wohi
@@ -472,14 +472,14 @@ class ClaudeAgentLLMService(LLMService):
         baad dobara koshish karti hai (ya baat chhor deti hai).
         """
         if self._inbox:
-            logger.info("Awareness: Jarvis ki apni baat abhi nahi — user ka jumla dimagh tak ja raha hai")
+            logger.info("Awareness: not the moment for Jarvis's own remark — the user's sentence is on its way to the brain")
             return False
         if self._floor is not None:
             self._floor.initiative()
         sent = await self._brain.cue(text)
         if sent:
             self._owed = None
-        logger.info(f"Awareness: Jarvis ki apni baat dimagh ko {'di gayi' if sent else 'nahi di ja saki (dimagh masroof)'}")
+        logger.info(f"Awareness: Jarvis's own remark {'was given to the brain' if sent else 'could not be given to the brain (brain busy)'}")
         return sent
 
     async def _on_floor(self, data: dict[str, Any]) -> None:

@@ -446,15 +446,15 @@ async function runMigration(opts) {
     const driverProblem = /sqlite_unavailable|cannot find module|compiled against|NODE_MODULE_VERSION|dlopen|\.node\b/i.test(legacyError);
     if (driverProblem) {
       writeMarker(markerFile, { version: MIGRATION_VERSION, done: false, attempts, backup: backupDir, copied, error: legacyError });
-      log('warn', `[FileMemory] purani database ka driver nahi chala (${legacyError}) — agli dafa dobara`);
+      log('warn', `[FileMemory] the old database driver did not run (${legacyError}) — will retry next time`);
       return { ok: false, retry: true, error: legacyError };
     }
     if (attempts < MAX_ATTEMPTS) {
       writeMarker(markerFile, { version: MIGRATION_VERSION, done: false, attempts, backup: backupDir, copied, error: legacyError });
-      log('warn', `[FileMemory] purani database nahi khuli (${legacyError}) — agli dafa dobara (${attempts}/${MAX_ATTEMPTS})`);
+      log('warn', `[FileMemory] the old database did not open (${legacyError}) — will retry next time (${attempts}/${MAX_ATTEMPTS})`);
       return { ok: false, retry: true, error: legacyError };
     }
-    log('error', `[FileMemory] purani database ${MAX_ATTEMPTS} dafa nahi khuli — baqi zariye muntaqil, database backup mein mehfooz`);
+    log('error', `[FileMemory] the old database did not open in ${MAX_ATTEMPTS} tries — the other sources were moved, the database is kept in the backup`);
   }
 
   // 3. Mansooba. Folder mein pehle se mojood naam (jo muntaqli ke nahi) chhor kar.
@@ -483,7 +483,7 @@ async function runMigration(opts) {
   if (legacyError) marker.legacyError = legacyError;
   if (result.failed.length) marker.failed = result.failed.slice(0, 20);
   writeMarker(markerFile, marker);
-  log('info', `[FileMemory] muntaqli mukammal: ${result.written} notes (${plan.counts.memories} yaadein, ${plan.counts.followUps} waade, ${plan.counts.conversationNotes} khulase, ${plan.counts.extras} doosri files)${result.failed.length ? `, ${result.failed.length} nakaam` : ''}`);
+  log('info', `[FileMemory] migration complete: ${result.written} notes (${plan.counts.memories} memories, ${plan.counts.followUps} follow-ups, ${plan.counts.conversationNotes} summaries, ${plan.counts.extras} other files)${result.failed.length ? `, ${result.failed.length} failed` : ''}`);
   return { ok: true, marker };
 }
 

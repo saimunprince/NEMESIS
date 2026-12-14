@@ -296,7 +296,7 @@ async function searchWithOwnKeys({ keys = {}, query, fetchImpl = fetch, log = ()
     if (gemini.ok) return gemini;
     network = Boolean(gemini.network);
     reasons.push(`Gemini key — ${gemini.reason}`);
-    log(`Gemini se search nahi hui${gemini.skipped ? ' (yaad se)' : ''}: ${gemini.reason}`);
+    log(`Gemini search failed${gemini.skipped ? ' (remembered)' : ''}: ${gemini.reason}`);
   }
 
   // Claude ki search user ke Claude account par likhi jati hai — sirf us key par
@@ -307,7 +307,7 @@ async function searchWithOwnKeys({ keys = {}, query, fetchImpl = fetch, log = ()
     if (result.ok) return result;
     network = Boolean(result.network);
     reasons.push(result.reason);
-    log(`Claude se bhi search nahi hui: ${result.reason}`);
+    log(`Claude search failed too: ${result.reason}`);
   }
 
   if (network) return { ok: false, code: 'search_network', permanent: false, reason: reasons.join(' | ') };
