@@ -200,6 +200,8 @@ const { ComputerManager } = require('./services/computer-manager');
 const { ComputerOverlay } = require('./services/computer-overlay');
 const { AwarenessManager } = require('./services/awareness-manager');
 const { MemoryService } = require('./services/memory/service');
+const { createDirectLlm } = require('./services/memory/llm-direct');
+const { createChatFeed } = require('./services/memory/chat-feed');
 const { FileMemoryService, memoryRootFor } = require('./services/file-memory/service');
 const { VisualMemoryService } = require('./services/visual-memory/service');
 const { facesRootFor } = require('./services/visual-memory/faces');
@@ -256,6 +258,8 @@ function readKeyValue(file, fields, envName) {
   if (saved) return '';                      // user cleared it on purpose
   return devEnv.envKeyFallback(envName, { isPackaged: app.isPackaged });
 }
+// Chats saved by the interface are handed to the memory store (see the save-chats handler).
+const chatFeed = createChatFeed({ appendTurns: (input) => services.memory?.appendTurns?.(input) });
 const keys = {
   gemini: () => readKeyValue(paths.getSecretKeyPath(), ['geminiKey', 'apiKey', 'key'], 'GEMINI_API_KEY'),
   geminiBackup: () => readKeyValue(paths.getSecretKeyPath(), ['geminiKeyBackup'], 'GEMINI_API_KEY_BACKUP'),
@@ -943,7 +947,10 @@ function registerMainHandlers() {
     // Anything that is not a chat list is refused, never saved as an empty history.
     if (!Array.isArray(chats) && typeof chats !== 'string') return { success: false, error: 'bad_chats' };
     const saved = await services.chatStore.save(chats);
-    return saved === false ? { success: false, error: 'write_failed' } : OK;
+    if (saved === false) return { success: false, error: 'write_failed' };
+    // The chats that changed go on to the memory store as turns (services/memory/chat-feed.js).
+    try { chatFeed.feed(typeof chats === 'string' ? JSON.parse(chats) : chats); } catch { /* memory never fails a save */ }
+    return OK;
   });
   handle('get-prefer-direct-gemini', () => Boolean(readJson(paths.getGeminiPreferencePath(), {}).preferDirect));
   handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
@@ -1230,6 +1237,8 @@ function buildServices() {
     enabled: process.env.JARVIS_MEMORY !== '0' && process.env.AXE_MEMORY !== '0',
     log,
   });
+  // The digest's model call is made here with the user's own key (services/memory/llm-direct.js).
+  services.memory.setLlm(createDirectLlm({ keys }));
   ipcIndex.setMemoryService(services.memory);
 
   services.fileMemory = new FileMemoryService({
@@ -1739,6 +1748,14 @@ app.whenReady().then(async () => {
             if (step.input) {
               mainWindow.webContents.focus();
               for (const event of [].concat(step.input)) mainWindow.webContents.sendInputEvent(event);
+            }
+            // Smoke runs only: the digest normally waits 15 quiet minutes; `memoryDigest: true` runs it now for the newest conversation.
+            if (step.memoryDigest && services.memory) {
+              const newest = (services.memory.listSessions({ limit: 1 })?.items || [])[0];
+              if (newest) services.memory.jobs.enqueue('digest', { sessionKey: newest.id }, `smoke:${Date.now()}`, { runAfter: 0 });
+              const ran = await services.memory.tick();
+              const st = services.memory.status();
+              console.log('[Smoke] memory digest →', JSON.stringify({ session: newest?.id || null, ran: ran?.ran || null, result: ran?.result || null, turns: st?.stats?.turns, memories: st?.stats?.memories, candidates: st?.stats?.candidates, digest: st?.digest }).slice(0, 900));
             }
             if (step.js) console.log(`[Smoke] step ${step.shot || ''} js →`, JSON.stringify(await mainWindow.webContents.executeJavaScript(String(step.js), true))?.slice(0, 1500));
             if (step.shot) {

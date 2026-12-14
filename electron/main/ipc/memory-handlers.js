@@ -1,5 +1,4 @@
 const { ipcMain, BrowserWindow, dialog } = require('electron');
-const { LlmRelay } = require('../../services/memory/llm-relay');
 
 // Memory Core (Jarvis ki apni yaadash) ke IPC handlers.
 //
@@ -33,8 +32,6 @@ function showOverSender(event, method, options) {
 }
 
 function registerMemoryHandlers({ getMemoryService }) {
-  // Nichor ka LLM call renderer chalata hai — wajah llm-relay.js ke sar par.
-  const relay = new LlmRelay({ send: (payload) => broadcast('memory:llm-request', payload) });
   let wired = null;
 
   const service = () => {
@@ -130,17 +127,6 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:character-event', call((s, p) => s.characterEvent(p)));
   ipcMain.handle('memory:character-events', call((s, p) => s.characterEvents(p)));
 
-  // ── nichor ka LLM (renderer chalata hai) ──
-  ipcMain.handle('memory:llm-ready', call((s, p) => {
-    if (p.ready === true) {
-      s.setLlm((req) => relay.request(req));
-    } else {
-      s.setLlm(null);
-      relay.cancelAll('no_llm');
-    }
-    return { ok: true };
-  }));
-  ipcMain.handle('memory:llm-reply', call((_s, p) => ({ ok: relay.resolve(p) })));
 }
 
 module.exports = { registerMemoryHandlers, showOverSender };

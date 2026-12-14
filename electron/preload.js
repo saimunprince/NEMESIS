@@ -206,8 +206,6 @@ const INVOKE_CHANNELS = new Set([
     'memory:intention-resolve',
     'memory:intentions',
     'memory:list',
-    'memory:llm-ready',
-    'memory:llm-reply',
     'memory:pin',
     'memory:embed-model',
     'memory:embed-reindex',

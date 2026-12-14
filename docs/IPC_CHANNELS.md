@@ -238,8 +238,6 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `memory:intention-resolve` | invoke | main/ipc/memory-handlers.js:80 | Resolve an intention | partial (id coerced; status checked in service) | writes user data |
 | `memory:intentions` | invoke | main/ipc/memory-handlers.js:78 | List intentions | partial (in service) | reads user data |
 | `memory:list` | invoke | main/ipc/memory-handlers.js:73 | List memories | partial (in service) | reads user data |
-| `memory:llm-ready` | invoke | main/ipc/memory-handlers.js:112 | Renderer offers its model for memory jobs (consolidation) | yes (boolean) | memory text goes to the renderer's model provider |
-| `memory:llm-reply` | invoke | main/ipc/memory-handlers.js:121 | Renderer's answer to a memory:llm-request | partial (id matched by LlmRelay) | writes user data (derived memories) |
 | `memory:pin` | invoke | main/ipc/memory-handlers.js:76 | Pin / unpin a memory | yes (number + boolean) | writes user data |
 | `memory:recall` | invoke | main/ipc/memory-handlers.js:61 | Hybrid recall (FTS5 + optional embeddings) | partial (in service) | reads user data; query text goes to the user's Ollama |
 | `memory:recall-finish` | invoke | main/ipc/memory-handlers.js:67 | Mark a recall as used | partial (in service) | writes user data |
@@ -432,7 +430,7 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 | `voice-beta:approve`, `voice-beta:approve-closed` | `services/voice-beta-manager.js` | Approval question with its one-time id; close notice |
 | `computer:event` | `services/computer-manager.js` | Screen-task progress |
 | `clipboard-actions:offer` | `main.js` `registerClipboardActions` | **Clipboard text** (only while the feature is on and the window is visible) |
-| `memory:event`, `memory:llm-request` | `main/ipc/memory-handlers.js` | Memory changed; a memory job asking the renderer's model (carries memory text) |
+| `memory:event` | `main/ipc/memory-handlers.js` | Memory changed |
 | `file-memory:changed`, `visual-memory:face-changed` | their handler files | Change notices |
 | `awareness:event`, `facelock:event`, `ptt:event`, `ptt:state` | their services | Activity, lock and push-to-talk state |
 | `presence:*` (`state`, `snapshot`, `frame`, `command`, `ghost`, `host-config`, `visible`, `wallpaper-*`), `gesture:to-hud` | `services/desktop-presence.js`, `services/gesture-control.js` | Overlay / HUD state |
