@@ -1,7 +1,7 @@
 'use strict';
 // Handler-level tests for the IPC argument checks (channel-checks.js) as wired into
-// voice-beta-handlers.js, system-handlers.js and desktop-manager.js: a refused call answers in
-// the channel's usual reply shape and never reaches the service (manager, shell, robotjs, disk).
+// voice-beta-handlers.js and system-handlers.js: a refused call answers in
+// the channel's usual reply shape and never reaches the service (manager, disk).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -10,9 +10,9 @@ const path = require('path');
 
 const stub = require('./_ipc-electron-stub');
 
-const { handlers, invoke, electronStub, defaultSender } = stub;
+const { invoke, electronStub, defaultSender } = stub;
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-checked-'));
-// Pieces of Electron the system and desktop handlers touch; nothing here does real work.
+// Pieces of Electron the system handlers touch; nothing here does real work.
 const clipboardWrites = [];
 electronStub.app.getPath = (name) => (name === 'downloads' ? downloads : os.tmpdir());
 electronStub.clipboard = {
@@ -24,7 +24,6 @@ electronStub.nativeImage.createFromDataURL = () => ({});
 const notifications = [];
 electronStub.Notification = class { constructor(o) { this.o = o; } show() { notifications.push(this.o); } };
 electronStub.BrowserWindow.getFocusedWindow = () => null;
-electronStub.desktopCapturer = { getSources: async () => [] };
 electronStub.dialog = {};
 
 // ─── voice-beta ─────────────────────────────────────────────────────────────────
@@ -68,18 +67,7 @@ test('voice-beta: refused calls answer bad_request and never reach the manager',
 
 require('../../electron/main/ipc/system-handlers').registerSystemHandlers();
 
-test('system-exec-command: a bad payload runs nothing', async () => {
-  for (const bad of [undefined, 'dir', { command: '' }, { command: ['dir'] }, { command: 'dir', commandId: 'a b' }]) {
-    const r = await invoke('system-exec-command', bad);
-    assert.strictEqual(r.success, false, JSON.stringify(bad));
-    assert.match(r.error, /^invalid input/);
-    assert.strictEqual(r.exitCode, 1);
-  }
-});
-
-test('system-cancel-command / web-search: no payload no longer throws', async () => {
-  assert.match((await invoke('system-cancel-command', undefined)).error, /required/);
-  assert.deepStrictEqual(await invoke('system-cancel-command', { commandId: 'cmd-unknown' }), { success: false, commandId: 'cmd-unknown', alreadyFinished: true });
+test('web-search: no payload no longer throws', async () => {
   assert.match((await invoke('web-search', undefined)).error, /required/);
   assert.match((await invoke('web-search', { query: 'x'.repeat(3000) })).error, /query: too_long/);
 });
@@ -119,32 +107,6 @@ test('send-notification / window-control / visual-hub-capture', async () => {
   assert.strictEqual(cap.success, false);
   const page = await invoke('visual-hub-capture-page', { html: 5 });
   assert.strictEqual(page.success, false);
-});
-
-// ─── desktop-manager ──────────────────────────────────────────────────────────
-
-const { registerDesktopHandlers } = require('../../electron/services/desktop-manager');
-
-registerDesktopHandlers();
-
-test('desktop mouse / scroll: refused before robotjs is loaded', async () => {
-  const cases = [
-    ['desktop-mouse-move', undefined],
-    ['desktop-mouse-move', { x: 'a', y: 1 }],
-    ['desktop-mouse-click', { x: 5 }],
-    ['desktop-mouse-click', { button: 'side' }],
-    ['desktop-mouse-drag', { startX: 0 }],
-    ['desktop-mouse-toggle', { button: 'nope' }],
-    ['desktop-scroll', { direction: 'up', amount: 1e6 }],
-    ['desktop-scroll', undefined],
-  ];
-  for (const [channel, args] of cases) {
-    assert.ok(handlers.has(channel), channel);
-    const r = await invoke(channel, args);
-    assert.strictEqual(r.success, false, `${channel} ${JSON.stringify(args)}`);
-    // The refusal names the field; it is not a robotjs load error.
-    assert.doesNotMatch(r.error, /RobotJS/, channel);
-  }
 });
 
 test.after(() => { fs.rmSync(downloads, { recursive: true, force: true }); });

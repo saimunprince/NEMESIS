@@ -1,6 +1,5 @@
 const { registerSkillsHandlers } = require('./skills-handlers');
 const { registerSystemHandlers } = require('./system-handlers');
-const { registerWhatsAppHandlers } = require('./whatsapp-handlers');
 const { registerComputerHandlers } = require('./computer-handlers');
 const { registerAwarenessHandlers } = require('./awareness-handlers');
 const { registerMemoryHandlers } = require('./memory-handlers');
@@ -26,7 +25,6 @@ let _visualMemoryService = null;
 function registerDomainHandlers({ getMediaDir } = {}) {
   registerSystemHandlers();
   registerSkillsHandlers();
-  registerWhatsAppHandlers();
   // Computer use (Agent S3 sidecar). Managers getter se aate hain, seedhi value
   // se nahi: ye handlers window banne se PEHLE register hote hain, aur managers
   // us waqt mojood hi nahi hote — main.js unhe baad mein set karta hai.

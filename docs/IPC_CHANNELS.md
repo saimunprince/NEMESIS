@@ -10,7 +10,7 @@ Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
 | Step | Where | What it does |
 |---|---|---|
-| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 291 names. **One set serves both invoke and send.** |
+| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 369 names. **One set serves both invoke and send.** |
 | 2. Sender gate | `electron/main.js` lines 36-69 (wraps `ipcMain.handle` and `ipcMain.on` before any handler registers) | The message is served only if it comes from the **top frame** of a page whose origin is exactly the local page server (`services/url-guard.js` `isAppUrl`). Otherwise the handler throws `Not allowed from this page.` and `ipc_refused` goes to `security.log`. |
 | 3. Per-handler checks | each handler | Argument validation (table below). Some handlers add a window check: Face Lock and face enrol / rename / forget accept only the main window; presence and gesture `send` channels accept only their own overlay / HUD / main window. |
 
@@ -24,7 +24,7 @@ Things the allowlist does **not** do:
 
 | | Count |
 |---|---|
-| Allowlisted channels (`check-ipc.js`, 8 Dec 2026) | 295 |
+| Allowlisted channels (`check-ipc.js`, 14 Dec 2026) | 369 |
 | `invoke` handler registrations (`ipcMain.handle`) | 284 |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
 | Validation: yes | 247 |
@@ -40,12 +40,11 @@ Column meanings:
 
 | Channel | Why |
 |---|---|
-| `system-exec-command` | Runs a shell command. Only a deny list (`services/command-policy.js`) stands between the renderer and the shell; there is no dialog. No caller in the current bundle, but the channel is live. |
 | `voice-beta:work-task`, `voice-beta:start` | Hand a prompt to the engine brain, which has PowerShell and file tools. `start` returns the engine URL and a placeholder token; main adds the real per-launch token to engine requests from the app page (`services/engine-auth.js`). |
 | `voice-beta:approve-answer` | The answer to "Ask before irreversible actions" comes from the page. A script in the page can approve (it can also read the id from the `voice-beta:approve` event). |
-| `computer:run`, `desktop-mouse-*`, `keyboard-type`, `keyboard-press`, `gesture:hud` | Mouse and keyboard control of the whole desktop. |
+| `computer:run`, `gesture:hud` | Mouse and keyboard control of the whole desktop. |
 | `desktop-screenshot`, `awareness:screenshot` | Full-screen capture returned to the page. |
-| `system-fs-op`, `read-file-content`, `search-files-content` | File access inside the fs-policy roots (user folders and local drives for reading; six user folders for writing). |
+| `read-file-content`, `search-files-content` | File access inside the fs-policy roots (user folders and local drives for reading). |
 | `skills-save`, `write-bootstrap-file`, `file-memory:*`, `memory:remember` | Persistent text that later becomes part of a model prompt. Only `skills-save` asks the user. |
 | `jarvis-cloud-token` | Returns the Supabase session JWT to the page. |
 | `save-imported-folders` | JSON that later widens what `fs-policy.js` lets the page read. Since the argument checks (below) only absolute local paths are stored, and `fs-policy.js` still drops drive roots and system folders when it reads the file. |
@@ -57,8 +56,7 @@ The 22 channels that took their payload unchecked, and the riskiest `partial` on
 | Where | Channels |
 |---|---|
 | `main.js` (`checked()` wrapper) | the eleven `jsonPair` `save-*` stores, `auth-save`, `phone:revoke`, the six `save-*-token` / `register-vertex-token` channels, `save-voice-assistant-mode`, `save-voice-provider`, `set-wake-word-name`, `write-bootstrap-file`, `open-info-panel`, `open-neural-browser`, `fetch-dashboard-data` |
-| `main/ipc/system-handlers.js` | `system-exec-command`, `system-cancel-command`, `web-search`, `clipboard-write`, `save-image`, `send-notification`, `visual-hub-capture`, `visual-hub-capture-page`, `window-control` |
-| `services/desktop-manager.js` | `desktop-mouse-move`, `desktop-mouse-click`, `desktop-mouse-drag`, `desktop-mouse-toggle`, `desktop-scroll` |
+| `main/ipc/system-handlers.js` | `web-search`, `clipboard-write`, `save-image`, `send-notification`, `visual-hub-capture`, `visual-hub-capture-page`, `window-control` |
 | `main/ipc/voice-beta-handlers.js` | every `voice-beta:*` channel (plain object, no prototype keys); type and size caps on `start`, `work-task`, `web-search`, `check-provider`, `ollama-models`, `stage-files`, `forget-session`, `visual-run`, `visual-warm`, `world-run`, `soul-think` |
 
 Tests: `tests/node/ipc-channel-checks.test.js` (each check, with the payloads the renderer sends) and `tests/node/ipc-checked-handlers.test.js` (the wired handlers refuse without touching the service).
@@ -175,16 +173,11 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `fetch-dashboard-data` | invoke | main.js:1112 | News + weather through Gemini with the stored key | yes (channel-checks.js dashboardTopics: up to 50 topics of 100 chars, or one 2000-char string) | uses secrets, network (Google) |
 | `get-detailed-system-info` | invoke | main/ipc/system-handlers.js:676 | CPU, memory, GPU, OS, network, battery (systeminformation) | yes (no args) | user data (machine facts) |
 | `get-processes` | invoke | main/ipc/system-handlers.js:721 | Top processes by CPU | yes (no args) | user data (process list) |
-| `http-fetch` | invoke | main/ipc/system-handlers.js:671 | Fetch a public https URL (GET / HEAD) through safe-fetch.js | yes (public addresses only, header allowlist, 5 MB, redirects re-checked) | network |
-| `kill-process` | invoke | main/ipc/system-handlers.js:735 | End a process by PID | yes (process-policy.js: own, system and security processes refused) | runs commands (process kill) |
 | `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker, returns the chosen files' contents | yes (user picks) | reads files |
 | `read-file-content` | invoke | main/ipc/system-handlers.js:481 | Read a file as text (PDF / DOCX / XLSX parsed in main) | yes (fs-policy, 25 MB cap) | reads files |
 | `save-image` | invoke | main/ipc/system-handlers.js:416 | Save a base64 image to Downloads | yes (channel-checks.js imageArgs: base64 that decodes to a real PNG / JPEG / GIF / WebP, 30 MB cap; saved with that extension) | writes files (Downloads) |
 | `search-files-content` | invoke | main/ipc/system-handlers.js:397 | Literal text search in files under the read policy | yes (literal query <= 200 chars, caps, fs-policy) | reads files |
 | `send-notification` | invoke | main/ipc/system-handlers.js:643 | Desktop notification | yes (channel-checks.js notificationArgs: strings, title cut to 256 and body to 4000; icon path checked by fs-policy) | UI only |
-| `system-cancel-command` | invoke | main/ipc/system-handlers.js:316 | Cancel a running command by id | yes (channel-checks.js cancelArgs: command id pattern) | runs commands (cancel) |
-| `system-exec-command` | invoke | main/ipc/system-handlers.js:228 | Run a PowerShell / shell command (Classic lane os_exec) | partial (channel-checks.js execArgs: command string 32000 chars, id pattern, timeout number; then the command-policy.js deny list and the working-folder check; no approval dialog) | RUNS COMMANDS |
-| `system-fs-op` | invoke | main/ipc/system-handlers.js:153 | Read / write / list / rename / delete files under fs-policy.js | yes (operation set + fs-policy read and write roots, size caps) | writes files, reads files |
 | `system-open` | invoke | main/ipc/system-handlers.js:212 | Open an https URL or an existing non-executable file / folder | yes (checkOpenTarget + fs-policy) | opens external app |
 | `visual-hub-capture` | invoke | main/ipc/system-handlers.js:434 | Screenshot a rectangle of the calling window | yes (channel-checks.js captureRect: four finite numbers in range) | screen capture (own window) |
 | `visual-hub-capture-page` | invoke | main/ipc/system-handlers.js:463 | Render model-written HTML offscreen (no network) and save a PNG | yes (channel-checks.js capturePageArgs: html 1.5 MB, numbers, title; isolated partition; sizes clamped in the service) | writes files |
@@ -202,21 +195,13 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `desktop-get-active-window` | invoke | services/desktop-manager.js:501 | Title / process of the active window | yes (no args) | user data (window titles) |
 | `desktop-get-screen-size` | invoke | services/desktop-manager.js:487 | Screen size | yes (no args) | UI only |
 | `desktop-list-windows` | invoke | services/desktop-manager.js:571 | List open windows | yes (no args) | user data (window titles) |
-| `desktop-mouse-click` | invoke | services/desktop-manager.js:370 | Click at a position | yes (channel-checks.js desktop.click: coordinates in range, x and y together, button enum, boolean) | input control |
-| `desktop-mouse-drag` | invoke | services/desktop-manager.js:405 | Drag between two points | yes (channel-checks.js desktop.drag: four coordinates in range, button enum) | input control |
-| `desktop-mouse-move` | invoke | services/desktop-manager.js:341 | Move the mouse | yes (channel-checks.js desktop.move: coordinates in range, boolean) | input control |
-| `desktop-mouse-toggle` | invoke | services/desktop-manager.js:439 | Mouse button down / up | yes (channel-checks.js desktop.toggle: boolean, button enum) | input control |
-| `desktop-open-application` | invoke | services/desktop-manager.js:619 | Open an app by name (fixed map, .exe / Start Menu lookup, no shell) | yes (checkAppName: metacharacters and UNC refused) | starts a process |
 | `desktop-screenshot` | invoke | services/desktop-manager.js:256 | Full-screen screenshot returned to the renderer | partial (options object, defaults applied) | SCREEN CAPTURE |
-| `desktop-scroll` | invoke | services/desktop-manager.js:455 | Scroll | yes (channel-checks.js desktop.scroll: direction up / down, amount 1-100, optional point) | input control |
 | `gesture:get-state` | invoke | services/gesture-control.js:362 | Hand-gesture control state | yes (no args) | UI only |
 | `gesture:hud` | send | services/gesture-control.js:377 | HUD sends pointer / click gestures (HUD only) | partial (sender check; message handled in _onHud) | INPUT CONTROL |
 | `gesture:hud-init` | invoke | services/gesture-control.js:372 | HUD window asks for its setup (HUD only) | yes (sender check) | UI only |
 | `gesture:set-prefs` | invoke | services/gesture-control.js:365 | Gesture preferences | yes (sanitizePrefs) | settings |
 | `gesture:start` | invoke | services/gesture-control.js:363 | Start gesture control (camera HUD window) | yes (no args) | input control (camera-driven mouse) |
 | `gesture:stop` | invoke | services/gesture-control.js:364 | Stop gesture control | yes (no args) | UI only |
-| `keyboard-press` | invoke | main/ipc/whatsapp-handlers.js:122 | Press a key or shortcut | yes (parseKeyCombo allowlist) | input control |
-| `keyboard-type` | invoke | main/ipc/whatsapp-handlers.js:169 | Type text into the focused window | yes (validate.js: string cap, boolean) | input control |
 | `media:control` | invoke | services/media-browser.js:268 | Pause / resume / next / pick for that playback | partial (action switch) | input control (media keys via PowerShell) |
 | `media:play` | invoke | services/media-browser.js:267 | Find and play a song / video in the user's browser | partial (strings coerced; Face Lock respected) | opens external app, network |
 

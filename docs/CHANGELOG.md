@@ -10,6 +10,12 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 ### Removed
 - The classic interface: the compiled bundle (`dist/index.html`, `dist/assets`, `dist/jv-*`), its readable copy (`dist-src`), the pieces `electron/preload.js` drew into it, `tools/patch-bundle.js`, `tools/lang-rules.js`, `tools/narration-check.py`, the media only it used (`dist/audio`, `dist/avatar`, `dist/earth`, `dist/vendor/mermaid.min.js`, `dist/audio-processor-worklet.js`) and its tests. Every window is now a page of `dist/next`. The switch between interfaces (`ui:get`, `ui:set`, `ui.json`, `JARVIS_UI`) is gone, and with it talking to the "classic voice"; the work desk (the classic lane) stays.
 - The page server no longer answers an unknown address with a page: it is a 404.
+- 13 main-process handlers that only the classic page called, and no page could reach any more: `system-exec-command`, `system-cancel-command`, `system-fs-op`, `http-fetch`, `kill-process`, `keyboard-press`, `keyboard-type`, `desktop-mouse-move|click|drag|toggle`, `desktop-scroll`, `desktop-open-application`; with them `whatsapp-handlers.js`, `shell-runner.js`, `process-policy.js` and their tests. `node tools/check-ipc.js`: allowlist 369, handled 369, unreachable 0.
+
+### Security
+- SA-25: a shell command that fetches from the web, or reads a file from Downloads or a mail / chat folder, marks the turn as having read outside content, so the next command is asked first.
+- SA-22 (partly): secret files and key-like environment names are refused when read from inside an interpreter one-liner or as `env:NAME`.
+- SA-23: a download with no output name followed by a run is refused (`wget …/a.sh; ./a.sh`).
 
 ## Unreleased (7-8 December 2026)
 

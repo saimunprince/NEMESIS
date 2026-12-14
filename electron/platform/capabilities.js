@@ -48,7 +48,7 @@ const RULES = {
     return entry(IMPLEMENTED, 'The desktop ScreenSaver signal through gdbus (linux-session-lock.js); GNOME and freedesktop names only.');
   },
 
-  // desktop-manager.js and whatsapp-handlers.js through wayland-robot.js loadRobot().
+  // desktop-manager.js through wayland-robot.js loadRobot().
   'input.desktop'({ desc, exists }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'robotjs (desktop-manager.js).');
     if (desc.os === 'macos') return entry(PERMISSION, 'robotjs needs the Accessibility permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Accessibility.');

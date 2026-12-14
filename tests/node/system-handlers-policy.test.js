@@ -1,6 +1,6 @@
 'use strict';
 // Policy tests for the privileged IPC channels in electron/main/ipc/system-handlers.js
-// (system-fs-op, system-open, read-file-content, search-files-content, http-fetch, kill-process).
+// (system-open, read-file-content, search-files-content) and the services behind them.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -13,7 +13,6 @@ const {
   createFsPolicy, checkOpenTarget, filterImportedFolders, isInside, isDeniedSecret, checkSyntax,
 } = require('../../electron/services/fs-policy');
 const { safeFetch, isPublicAddress, filterHeaders } = require('../../electron/services/safe-fetch');
-const { checkKill } = require('../../electron/services/process-policy');
 const { searchFilesLiteral } = require('../../electron/services/file-content-search');
 
 const WIN = process.platform === 'win32';
@@ -353,22 +352,6 @@ test('http-fetch against a local server: redirects re-checked, size cap, timeout
   // Without the test override, the same host (resolving to 127.0.0.1) is refused outright.
   const strict = await safeFetch({ url: `${base}/ok` }, { ...options, isAllowedAddress: (ip) => isPublicAddress(ip) });
   assert.equal(strict.code, 'address_refused');
-});
-
-// ---- kill-process -----------------------------------------------------------------------
-test('kill-process policy', () => {
-  const ctx = (name) => ({ name, protectedPids: [process.pid, 7777], appExeNames: ['Jarvis.exe'] });
-  for (const pid of [0, -1, 1.5, 'abc', null, undefined, '', 2 ** 40]) assert.equal(checkKill(pid, ctx('notepad.exe')).ok, false, String(pid));
-  assert.equal(checkKill(4, ctx('System')).error, 'system_process_refused');
-  assert.equal(checkKill(process.pid, ctx('node.exe')).error, 'own_process_refused');
-  assert.equal(checkKill(7777, ctx('whatever.exe')).error, 'own_process_refused');
-  assert.equal(checkKill(1234, ctx('Jarvis.exe')).error, 'own_process_refused');
-  for (const n of ['csrss.exe', 'wininit.exe', 'winlogon.exe', 'lsass.exe', 'services.exe', 'smss.exe', 'svchost.exe', 'explorer.exe', 'MsMpEng.exe', 'dwm.exe']) {
-    assert.equal(checkKill(1234, ctx(n)).error, 'system_process_refused', n);
-  }
-  assert.equal(checkKill(1234, ctx(null)).error, 'process_not_found');
-  assert.deepEqual(checkKill(1234, ctx('notepad.exe')), { ok: true, pid: 1234 });
-  assert.deepEqual(checkKill('5678', ctx('chrome.exe')), { ok: true, pid: 5678 });
 });
 
 test('checkSyntax accepts normal paths', () => {

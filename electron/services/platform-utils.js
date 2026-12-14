@@ -105,87 +105,6 @@ function execPromise(command, options = {}) {
 }
 
 // ════════════════════════════════════════════════════════
-//  macOS: Open Application
-// ════════════════════════════════════════════════════════
-// Friendly name → macOS application name (used with `open -a`).
-const MAC_APP_MAP = {
-    'notepad': 'TextEdit',
-    'textedit': 'TextEdit',
-    'calculator': 'Calculator',
-    'calc': 'Calculator',
-    'paint': 'Preview',
-    'preview': 'Preview',
-    'chrome': 'Google Chrome',
-    'google chrome': 'Google Chrome',
-    'firefox': 'Firefox',
-    'edge': 'Microsoft Edge',
-    'microsoft edge': 'Microsoft Edge',
-    'safari': 'Safari',
-    'explorer': 'Finder',
-    'file explorer': 'Finder',
-    'finder': 'Finder',
-    'cmd': 'Terminal',
-    'command prompt': 'Terminal',
-    'terminal': 'Terminal',
-    'powershell': 'Terminal',
-    'iterm': 'iTerm',
-    'task manager': 'Activity Monitor',
-    'activity monitor': 'Activity Monitor',
-    'word': 'Microsoft Word',
-    'microsoft word': 'Microsoft Word',
-    'excel': 'Microsoft Excel',
-    'microsoft excel': 'Microsoft Excel',
-    'powerpoint': 'Microsoft PowerPoint',
-    'microsoft powerpoint': 'Microsoft PowerPoint',
-    'outlook': 'Microsoft Outlook',
-    'onenote': 'Microsoft OneNote',
-    'teams': 'Microsoft Teams',
-    'microsoft teams': 'Microsoft Teams',
-    'vs code': 'Visual Studio Code',
-    'vscode': 'Visual Studio Code',
-    'visual studio code': 'Visual Studio Code',
-    'spotify': 'Spotify',
-    'discord': 'Discord',
-    'slack': 'Slack',
-    'zoom': 'zoom.us',
-    'whatsapp': 'WhatsApp',
-    'telegram': 'Telegram',
-    'obs': 'OBS',
-    'obs studio': 'OBS',
-    'steam': 'Steam',
-    'vlc': 'VLC',
-    'gimp': 'GIMP',
-    'blender': 'Blender',
-};
-
-// Apps that are better launched via a URL scheme on macOS.
-const MAC_SCHEME_MAP = {
-    'settings': 'x-apple.systempreferences:',
-    'system settings': 'x-apple.systempreferences:',
-    'system preferences': 'x-apple.systempreferences:',
-};
-
-/**
- * Launch an application on macOS.
- * Returns the shell command that was run (for logging).
- */
-async function macOpenApplication(appName) {
-    const name = appName.toLowerCase().trim();
-
-    if (MAC_SCHEME_MAP[name]) {
-        const cmd = `open "${MAC_SCHEME_MAP[name]}"`;
-        await execPromise(cmd, { timeout: 10000 });
-        return cmd;
-    }
-
-    const macApp = MAC_APP_MAP[name] || appName;
-    // `open -a "App"` resolves by app display name; falls back gracefully.
-    const cmd = `open -a "${macApp.replace(/"/g, '\\"')}"`;
-    await execPromise(cmd, { timeout: 10000 });
-    return cmd;
-}
-
-// ════════════════════════════════════════════════════════
 //  macOS: Active Window  (via AppleScript / osascript)
 //  NOTE: window titles require Accessibility permission.
 // ════════════════════════════════════════════════════════
@@ -266,7 +185,6 @@ module.exports = {
     getChromiumCandidateSubpaths,
     findBundledChromiumExecutable,
     getDefaultUserAgent,
-    macOpenApplication,
     macGetActiveWindow,
     macListWindows,
 };

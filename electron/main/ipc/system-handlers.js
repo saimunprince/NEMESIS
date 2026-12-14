@@ -1,5 +1,4 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, shell } = require('electron');
-const { exec, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -29,26 +28,19 @@ const loadMammoth = () => require('mammoth');
 const { createPaths } = require('../shared/paths');
 // Provider keys DPAPI se encrypted hain — seedha JSON.parse ab kaam nahi karta.
 const keyStore = require('../../services/key-store');
-const { createWindowsShellRun, toExecResult } = require('../../services/shell-runner');
 // Least-privilege rules for the channels below (docs/SECURITY_REVIEW_ELECTRON.md E-04/05/07/13/14/15/24).
 // The renderer can be steered by a prompt-injected model, so every path / URL / PID it sends is checked here.
 const {
-  createFsPolicy, filterImportedFolders, checkOpenTarget, checkSyntax,
+  createFsPolicy, filterImportedFolders, checkOpenTarget,
 } = require('../../services/fs-policy');
-const { safeFetch } = require('../../services/safe-fetch');
-const { checkKill } = require('../../services/process-policy');
-// E-08: the hard-deny list for shell commands (everyday commands run without asking).
-const { checkCommand } = require('../../services/command-policy');
 const { searchFilesLiteral } = require('../../services/file-content-search');
 // Argument shape / size checks (docs/IPC_CHANNELS.md): wrong input never reaches a service.
 const checks = require('./channel-checks');
 const { ValidationError } = require('./validate');
 const refusedInput = (err) => `invalid input (${err.field}: ${err.code})`;
 
-const MAX_READ_BYTES = 25 * 1024 * 1024; // read-file-content and system-fs-op read-file
-const MAX_WRITE_BYTES = 10 * 1024 * 1024; // system-fs-op write-file
+const MAX_READ_BYTES = 25 * 1024 * 1024; // read-file-content
 const MAX_PICKED_FILES = 5; // pick-and-read-files (the chat box takes 5 attachments)
-const FS_OPERATIONS =new Set(['read-dir', 'create-dir', 'write-file', 'read-file', 'delete', 'exists', 'rename', 'copy-file']);
 
 function buildFsPolicy(app, paths) {
   const userDir = (name) => { try { return app.getPath(name); } catch { return null; } };
@@ -88,48 +80,9 @@ function buildFsPolicy(app, paths) {
   });
 }
 
-// Old behaviour kept: relative paths and the model's literal "${resolvedNotesPath}" land in
-// Documents/Jarvis Data. The policy check runs on the result, so "..\..\AppData" is refused.
-function resolveFsOpPath(p) {
-  if (typeof p !== 'string' || !p) return p;
-  const documents = app.getPath('documents');
-  if (p.includes('${resolvedNotesPath}') || p.includes('$resolvedNotesPath')) {
-    const rest = p.replace(/\$\{?resolvedNotesPath\}?[\\/]?/g, '');
-    return rest && rest !== p ? path.join(documents, 'Jarvis Data', rest) : path.join(documents, 'Jarvis Data');
-  }
-  if (path.isAbsolute(p)) return p;
-  if (p.startsWith('Documents\\') || p.startsWith('Documents/')) return path.join(documents, p.substring('Documents\\'.length));
-  if (p.startsWith('Jarvis Data\\') || p.startsWith('Jarvis Data/')) return path.join(documents, p);
-  return path.join(documents, 'Jarvis Data', p);
-}
-
 function registerSystemHandlers() {
   const paths = createPaths(app);
   const fsPolicy = buildFsPolicy(app, paths);
-  const activeExecCommands = new Map();
-  const killProcessTree = async (child) => {
-    if (!child || !child.pid) return false;
-
-    if (process.platform === 'win32') {
-      await new Promise((resolve) => {
-        const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-        killer.once('close', resolve);
-        killer.once('error', () => resolve());
-      });
-      return true;
-    }
-
-    // Not a process-group leader: kill the shell and whatever it started (process-tree.js).
-    if (!require('../../services/process-tree').killTreePosix(child.pid)) {
-      try {
-        child.kill('SIGKILL');
-      } catch (_innerError) {
-        return false;
-      }
-    }
-
-    return true;
-  };
 
   ipcMain.handle('get-openrouter-models', async () => {
     try {
@@ -153,65 +106,6 @@ function registerSystemHandlers() {
     }
   });
 
-  // E-04: reads inside the user profile (minus app data and secrets); writes, renames and
-  // deletes only inside the user folders; a delete never removes a root or Jarvis Data itself.
-  // Refusals throw (the renderer's invoke rejects with the reason), as other fs errors always did.
-  ipcMain.handle('system-fs-op', async (_event, payload) => {
-    const { operation, path: targetPath, content, dest } = payload || {};
-    if (!FS_OPERATIONS.has(operation)) return null;
-    const src = resolveFsOpPath(targetPath);
-
-    switch (operation) {
-      case 'read-dir':
-        return fs.readdirSync(fsPolicy.check(src, 'read').path);
-      case 'create-dir': {
-        const target = fsPolicy.check(src, 'write').path;
-        if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
-        return true;
-      }
-      case 'write-file': {
-        const data = typeof content === 'string' ? content : String(content ?? '');
-        if (Buffer.byteLength(data) > MAX_WRITE_BYTES) throw new Error(`Content is larger than ${MAX_WRITE_BYTES} bytes.`);
-        const target = fsPolicy.check(src, 'write').path;
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, data);
-        return true;
-      }
-      case 'read-file': {
-        const target = fsPolicy.check(src, 'read').path;
-        if (fs.statSync(target).size > MAX_READ_BYTES) throw new Error(`The file is larger than ${MAX_READ_BYTES} bytes.`);
-        return fs.readFileSync(target, 'utf8');
-      }
-      case 'delete': {
-        const target = fsPolicy.check(src, 'delete');
-        if (target.exists) fs.rmSync(target.path, { recursive: true, force: true });
-        return true;
-      }
-      case 'exists':
-        try {
-          return fsPolicy.check(src, 'read').exists;
-        } catch {
-          return false;
-        }
-      case 'rename': {
-        // Moving takes the file away from where it was, so the source needs delete rights.
-        const from = fsPolicy.check(src, 'delete').path;
-        const to = fsPolicy.check(resolveFsOpPath(dest), 'write').path;
-        fs.renameSync(from, to);
-        return true;
-      }
-      case 'copy-file': {
-        const from = fsPolicy.check(src, 'read').path;
-        const to = fsPolicy.check(resolveFsOpPath(dest), 'write').path;
-        if (fs.statSync(from).size > MAX_READ_BYTES) throw new Error(`The file is larger than ${MAX_READ_BYTES} bytes.`);
-        fs.copyFileSync(from, to);
-        return true;
-      }
-      default:
-        return null;
-    }
-  });
-
   // E-05 / E-15: https links, or an existing file / folder in the allowed read roots (the
   // caller today is "open folder" for an imported folder in Your World). Programs, scripts,
   // shortcuts, UNC paths, file: and every custom protocol (ms-msdt:, search-ms: ...) are refused.
@@ -229,111 +123,6 @@ function registerSystemHandlers() {
     }
     const failure = await shell.openPath(decision.value);
     return failure ? { success: false, error: failure } : true;
-  });
-
-  ipcMain.handle('system-exec-command', async (_event, payload) => {
-    let args;
-    try {
-      args = checks.execArgs(payload);
-    } catch (error) {
-      if (!(error instanceof ValidationError)) throw error;
-      return { success: false, commandId: undefined, error: refusedInput(error), stdout: '', stderr: '', exitCode: 1 };
-    }
-    const { commandId, command, workingDir, timeout } = args;
-    // E-08: the renderer's model can be steered (mis-heard words, prompt injection), so the
-    // command is checked here. Everyday commands run without a dialog; only the hard-deny
-    // list (disk wipes, secrets, downloaded code, core-folder deletes ...) is refused.
-    const verdict = checkCommand(command, { bash: process.platform !== 'win32' });
-    if (!verdict.allowed) {
-      // Only the rule name: the command text may itself contain a secret.
-      console.warn(`[os_exec] blocked for safety (rule: ${verdict.rule})`);
-      return {
-        success: false, commandId, error: `Blocked for safety: ${verdict.reason}`,
-        stdout: '', stderr: '', exitCode: 1, blocked: true,
-      };
-    }
-    // A UNC working directory would make the shell connect to that host (NTLM hash leak).
-    if (workingDir) {
-      try {
-        checkSyntax(workingDir);
-        if (!fs.statSync(workingDir).isDirectory()) throw new Error('not a folder');
-      } catch (error) {
-        return { success: false, commandId, error: `Working directory refused: ${error.message}`, stdout: '', stderr: '', exitCode: 1 };
-      }
-    }
-    const effectiveTimeout = Math.max(5000, Math.min(timeout || 30000, 300000));
-    const resolvedCommandId = commandId || `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    // Windows: asli PowerShell (cmd syntax ka khud fallback) — tafseel
-    // services/shell-runner.js mein. Mac ka raasta neeche bilkul pehle jaisa.
-    if (process.platform === 'win32') {
-      const { promise, control } = createWindowsShellRun({
-        command,
-        cwd: workingDir || os.homedir(),
-        timeoutMs: effectiveTimeout,
-      });
-      activeExecCommands.set(resolvedCommandId, control);
-      try {
-        const result = toExecResult(await promise);
-        if (!result.success) {
-          console.warn(`[os_exec] ${result.shell}${result.fellBack ? ' (fallback)' : ''} exit=${result.exitCode}: ${result.error}`);
-        }
-        return { ...result, commandId: resolvedCommandId };
-      } finally {
-        activeExecCommands.delete(resolvedCommandId);
-      }
-    }
-
-    return runPosixCommand({ resolvedCommandId, command, workingDir, effectiveTimeout });
-  });
-
-  const runPosixCommand = ({ resolvedCommandId, command, workingDir, effectiveTimeout }) => new Promise((resolve) => {
-    const options = {
-      maxBuffer: 10 * 1024 * 1024,
-      timeout: effectiveTimeout,
-      cwd: workingDir || os.homedir(),
-      env: { ...process.env, PATH: process.env.PATH },
-    };
-    let settled = false;
-
-    const child = exec(command, options, (error, stdout, stderr) => {
-      if (settled) return;
-      settled = true;
-      activeExecCommands.delete(resolvedCommandId);
-      resolve({
-        success: !error && !child.__jarvisCancelled,
-        commandId: resolvedCommandId,
-        stdout: stdout ? stdout.toString().substring(0, 100000) : '',
-        stderr: stderr ? stderr.toString().substring(0, 50000) : '',
-        error: child.__jarvisCancelled ? 'Command cancelled by user.' : error?.message,
-        cancelled: Boolean(child.__jarvisCancelled),
-        exitCode: error?.code || 0,
-      });
-    });
-    child.__jarvisCancelled = false;
-    activeExecCommands.set(resolvedCommandId, {
-      cancel: async () => {
-        child.__jarvisCancelled = true;
-        await killProcessTree(child);
-      },
-    });
-  });
-
-  ipcMain.handle('system-cancel-command', async (_event, payload) => {
-    let commandId;
-    try {
-      ({ commandId } = checks.cancelArgs(payload));
-    } catch (error) {
-      if (!(error instanceof ValidationError)) throw error;
-      return { success: false, error: refusedInput(error) };
-    }
-    const control = activeExecCommands.get(commandId);
-    if (!control) {
-      return { success: false, commandId, alreadyFinished: true };
-    }
-
-    await control.cancel();
-    return { success: true, commandId };
   });
 
   ipcMain.handle('web-search', async (_event, payload) => {
@@ -481,8 +270,8 @@ function registerSystemHandlers() {
     }
   });
 
-  // E-13 / E-15: the caller is show_visual's `source_file` (any file the user names). Same read
-  // policy as system-fs-op (no UNC, no app keys / AppData / secrets) and a 25 MB cap before
+  // E-13 / E-15: the caller is show_visual's `source_file` (any file the user names). The read
+  // policy applies (no UNC, no app keys / AppData / secrets) and a 25 MB cap before
   // anything is loaded into memory or handed to the PDF/DOCX/XLSX parsers.
   ipcMain.handle('read-file-content', async (_event, payload) => {
     try {
@@ -684,15 +473,6 @@ function registerSystemHandlers() {
     }
   });
 
-  // E-07: no caller in the current renderer bundle, so it is cut to the least that is still
-  // useful: https GET/HEAD to public addresses only (DNS checked and pinned, every redirect
-  // re-checked, max 5), 5 MB / 30 s caps, a small request-header allowlist (no Cookie,
-  // Authorization, Host, Proxy-*, hop-by-hop), no request body, Set-Cookie dropped.
-  ipcMain.handle('http-fetch', async (_event, payload) => {
-    const { url, method, headers } = payload || {};
-    return safeFetch({ url, method, headers });
-  });
-
   ipcMain.handle('get-detailed-system-info', async () => {
     try {
       const [cpu, mem, graphics, osInfo, network, battery] = await Promise.all([
@@ -745,29 +525,6 @@ function registerSystemHandlers() {
         .sort((a, b) => b.cpu - a.cpu)
         .slice(0, 20)
         .map((proc) => ({ name: proc.name, pid: proc.pid, cpu: proc.cpu, mem: proc.mem }));
-    } catch (error) {
-      return { error: error.message };
-    }
-  });
-
-  // E-24: never PID 0/4, this app's own processes, or system / security processes
-  // (services/process-policy.js). Other apps can still be ended.
-  ipcMain.handle('kill-process', async (_event, payload) => {
-    try {
-      const rawPid = payload?.pid;
-      const pidNum = Number(rawPid);
-      let name = null;
-      if (Number.isInteger(pidNum) && pidNum > 0) {
-        const list = (await si.processes()).list || [];
-        const found = list.find((proc) => proc.pid === pidNum);
-        name = found ? found.name : null;
-      }
-      let protectedPids = [process.pid, process.ppid];
-      try { protectedPids = protectedPids.concat(app.getAppMetrics().map((m) => m.pid)); } catch { /* metrics unavailable */ }
-      const verdict = checkKill(rawPid, { name, protectedPids, appExeNames: [path.basename(process.execPath)] });
-      if (!verdict.ok) return { error: verdict.error };
-      process.kill(verdict.pid);
-      return { success: true };
     } catch (error) {
       return { error: error.message };
     }

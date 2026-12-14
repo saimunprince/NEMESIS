@@ -160,23 +160,7 @@ test('open-info-panel / open-neural-browser / phone:revoke / fetch-dashboard-dat
 
 // ─── system-handlers.js ──────────────────────────────────────────────────────
 
-test('system-exec-command / system-cancel-command / web-search', () => {
-  assert.deepStrictEqual(c.execArgs({ command: 'dir', commandId: 'cmd-1', workingDir: abs, timeout: 30000 }),
-    { command: 'dir', commandId: 'cmd-1', workingDir: abs, timeout: 30000 });
-  assert.strictEqual(c.execArgs({ command: 'dir', workingDir: '' }).workingDir, undefined);
-  assert.strictEqual(code(() => c.execArgs(undefined)), 'required');
-  assert.strictEqual(code(() => c.execArgs({ command: '' })), 'too_short');
-  assert.strictEqual(code(() => c.execArgs({ command: ['dir'] })), 'not_string');
-  assert.strictEqual(code(() => c.execArgs({ command: 'dir\0x' })), 'bad_format');
-  assert.strictEqual(code(() => c.execArgs({ command: 'x'.repeat(32_001) })), 'too_long');
-  assert.strictEqual(code(() => c.execArgs({ command: 'dir', commandId: 'a b' })), 'bad_format');
-  assert.strictEqual(code(() => c.execArgs({ command: 'dir', timeout: 'soon' })), 'not_number');
-  assert.strictEqual(code(() => c.execArgs({ command: 'dir', workingDir: 5 })), 'not_string');
-
-  assert.deepStrictEqual(c.cancelArgs({ commandId: 'cmd-1' }), { commandId: 'cmd-1' });
-  assert.strictEqual(code(() => c.cancelArgs(undefined)), 'required');
-  assert.strictEqual(code(() => c.cancelArgs({})), 'required');
-
+test('web-search', () => {
   assert.deepStrictEqual(c.webSearchArgs({ query: ' weather Dhaka ' }), { query: 'weather Dhaka' });
   assert.strictEqual(code(() => c.webSearchArgs({ query: '  ' })), 'required');
   assert.strictEqual(code(() => c.webSearchArgs({ query: 'x'.repeat(2001) })), 'too_long');
@@ -224,34 +208,6 @@ test('visual-hub-capture / visual-hub-capture-page / window-control', () => {
   assert.strictEqual(c.windowAction({ action: 'minimize' }), 'minimize');
   assert.strictEqual(code(() => c.windowAction({ action: 'destroy' })), 'not_allowed');
   assert.strictEqual(code(() => c.windowAction(undefined)), 'required');
-});
-
-// ─── desktop-manager.js ───────────────────────────────────────────────────────
-
-test('desktop mouse / scroll: numbers in range, known buttons and directions', () => {
-  assert.deepStrictEqual(c.desktop.move({ x: 100, y: -50, smooth: true }), { x: 100, y: -50, smooth: true });
-  assert.strictEqual(code(() => c.desktop.move({ x: 'a', y: 1 })), 'not_number');
-  assert.strictEqual(code(() => c.desktop.move({ x: 1 })), 'required');
-  assert.strictEqual(code(() => c.desktop.move({ x: 1e9, y: 1 })), 'out_of_range');
-  assert.strictEqual(code(() => c.desktop.move(undefined)), 'required');
-  assert.strictEqual(code(() => c.desktop.move({ x: 1, y: 1, smooth: 'yes' })), 'not_boolean');
-
-  assert.deepStrictEqual(c.desktop.click({}), { x: undefined, y: undefined, button: 'left', doubleClick: false });
-  assert.deepStrictEqual(c.desktop.click({ x: 5, y: 6, button: 'right', doubleClick: true }), { x: 5, y: 6, button: 'right', doubleClick: true });
-  assert.strictEqual(code(() => c.desktop.click({ x: 5 })), 'required');
-  assert.strictEqual(code(() => c.desktop.click({ button: 'side' })), 'not_allowed');
-
-  assert.strictEqual(c.desktop.drag({ startX: 0, startY: 0, endX: 10, endY: 10 }).button, 'left');
-  assert.strictEqual(code(() => c.desktop.drag({ startX: 0, startY: 0, endX: 10 })), 'required');
-
-  assert.deepStrictEqual(c.desktop.toggle({ down: true }), { down: true, button: 'left' });
-  assert.deepStrictEqual(c.desktop.toggle(undefined), { down: false, button: 'left' });
-
-  assert.deepStrictEqual(c.desktop.scroll({ direction: 'down' }), { direction: 'down', amount: 5, x: undefined, y: undefined });
-  assert.strictEqual(c.desktop.scroll({ direction: 'up', amount: 3, x: 1, y: 2 }).amount, 3);
-  assert.strictEqual(code(() => c.desktop.scroll({ direction: 'sideways' })), 'not_allowed');
-  assert.strictEqual(code(() => c.desktop.scroll({ direction: 'up', amount: 1000 })), 'out_of_range');
-  assert.strictEqual(code(() => c.desktop.scroll({ direction: 'up', amount: 1.5 })), 'not_integer');
 });
 
 // ─── voice-beta-handlers.js ───────────────────────────────────────────────────

@@ -171,25 +171,6 @@ function dashboardTopics(raw) {
 
 // ─── system-handlers.js ───────────────────────────────────────────────────────
 
-const COMMAND_ID = /^[\w.:-]{1,128}$/;
-
-/** system-exec-command. The deny list (command-policy) and the workingDir checks stay in the handler. */
-function execArgs(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  const command = V.stringArg(args.command, { field: 'command', min: 1, max: 32_000 });
-  if (command.includes('\0')) throw new ValidationError('bad_format', 'command');
-  const commandId = V.stringArg(args.commandId, { field: 'commandId', pattern: COMMAND_ID, optional: true });
-  const workingDir = args.workingDir === '' ? undefined
-    : V.stringArg(args.workingDir, { field: 'workingDir', max: 1024, optional: true });
-  const timeout = V.numberArg(args.timeout, { field: 'timeout', min: 0, max: 3_600_000, optional: true, allowString: true });
-  return { command, commandId, workingDir, timeout };
-}
-
-function cancelArgs(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  return { commandId: V.stringArg(args.commandId, { field: 'commandId', pattern: COMMAND_ID }) };
-}
-
 function webSearchArgs(raw) {
   const args = V.objectArg(raw, { optional: false });
   const query = V.stringArg(args.query, { field: 'query', max: 2000 }).trim();
@@ -261,52 +242,6 @@ function windowAction(raw) {
   return V.enumArg(args.action, WINDOW_ACTIONS, { field: 'action' });
 }
 
-// ─── desktop-manager.js: mouse and scroll ────────────────────────────────────
-
-const MOUSE_BUTTONS = ['left', 'right', 'middle'];
-const coordinate = (value, field, optional = false) => V.numberArg(value, { field, min: -100_000, max: 100_000, optional });
-const mouseButton = (value) => V.enumArg(value, MOUSE_BUTTONS, { field: 'button', optional: true }) || 'left';
-/** An optional x / y pair: both or neither. */
-function optionalPoint(args) {
-  const x = coordinate(args.x, 'x', true);
-  const y = coordinate(args.y, 'y', true);
-  if ((x === undefined) !== (y === undefined)) throw new ValidationError('required', x === undefined ? 'x' : 'y');
-  return { x, y };
-}
-
-const desktop = {
-  move(raw) {
-    const args = V.objectArg(raw, { optional: false });
-    return { x: coordinate(args.x, 'x'), y: coordinate(args.y, 'y'), smooth: Boolean(V.boolArg(args.smooth, { field: 'smooth' })) };
-  },
-  click(raw) {
-    const args = V.objectArg(raw);
-    return { ...optionalPoint(args), button: mouseButton(args.button), doubleClick: Boolean(V.boolArg(args.doubleClick, { field: 'doubleClick' })) };
-  },
-  drag(raw) {
-    const args = V.objectArg(raw, { optional: false });
-    return {
-      startX: coordinate(args.startX, 'startX'),
-      startY: coordinate(args.startY, 'startY'),
-      endX: coordinate(args.endX, 'endX'),
-      endY: coordinate(args.endY, 'endY'),
-      button: mouseButton(args.button),
-    };
-  },
-  toggle(raw) {
-    const args = V.objectArg(raw);
-    return { down: Boolean(V.boolArg(args.down, { field: 'down' })), button: mouseButton(args.button) };
-  },
-  scroll(raw) {
-    const args = V.objectArg(raw, { optional: false });
-    return {
-      direction: V.enumArg(args.direction, ['up', 'down'], { field: 'direction' }),
-      amount: V.numberArg(args.amount, { field: 'amount', min: 1, max: 100, integer: true, optional: true }) || 5,
-      ...optionalPoint(args),
-    };
-  },
-};
-
 // ─── voice-beta-handlers.js ───────────────────────────────────────────────────
 // The manager clips and pattern-checks each field itself; these only refuse wrong types and
 // sizes far above the manager's own caps, before anything is read.
@@ -370,8 +305,6 @@ module.exports = {
   browserUrl,
   phoneId,
   dashboardTopics,
-  execArgs,
-  cancelArgs,
   webSearchArgs,
   clipboardArgs,
   imageArgs,
@@ -379,7 +312,6 @@ module.exports = {
   captureRect,
   capturePageArgs,
   windowAction,
-  desktop,
   voiceBetaArgs,
   VOICE_BETA,
 };

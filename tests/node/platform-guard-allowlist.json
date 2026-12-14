@@ -10,7 +10,7 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/main/ipc/system-handlers.js": {
-      "lines": 4,
+      "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/api-bridge.js": {
