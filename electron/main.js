@@ -98,6 +98,13 @@ try {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
 app.setAppUserModelId(APP_ID);
+// Before its first WebRTC connection Chromium asks the GPU process which video encoders the
+// graphics card has, and waits up to 3 s for each answer. On some cards no answer comes: the
+// page then froze for 12 s at the first message (measured 14 Dec 2026: new RTCPeerConnection
+// 6.0 s, each addTransceiver 3.0 s; 2 ms and 1 ms with this switch). The interface encodes no
+// video (the call carries voice and data), so the hardware encoders are not needed.
+// JARVIS_HW_VIDEO_ENCODE=1 keeps them, to compare.
+if (process.env.JARVIS_HW_VIDEO_ENCODE !== '1') app.commandLine.appendSwitch('disable-accelerated-video-encode');
 // The Jarvis logo on every window, the taskbar and Alt+Tab (written by tools/make-logo.py).
 // Linux and macOS cannot read .ico, so they get the same picture as a PNG.
 const APP_ICON = path.join(__dirname, '..', 'dist', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
