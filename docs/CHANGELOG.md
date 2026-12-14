@@ -10,6 +10,10 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 ### Fixed
 - The first message of a conversation froze the window for 12 s on some graphics cards while Chromium waited for hardware video encoders. Hardware video encoding is off (the interface encodes no video); `JARVIS_HW_VIDEO_ENCODE=1` keeps it, to compare. First answer with the engine up: 19.0 s before, 7.0 s after on the development PC.
 
+- Jarvis learns from conversations again: chats saved by the interface reach the memory store, and the digest that keeps what matters runs with the user's own Gemini or OpenRouter key (the classic page used to do both).
+- A companion's name in Bengali, Devanagari and other scripts that write vowels as marks is accepted (it was refused).
+- A background thought, world brief or visual stopped in the same instant it started now ends properly (it stayed listed and could block later ones).
+
 ### Removed
 - The classic interface: the compiled bundle (`dist/index.html`, `dist/assets`, `dist/jv-*`), its readable copy (`dist-src`), the pieces `electron/preload.js` drew into it, `tools/patch-bundle.js`, `tools/lang-rules.js`, `tools/narration-check.py`, the media only it used (`dist/audio`, `dist/avatar`, `dist/earth`, `dist/vendor/mermaid.min.js`, `dist/audio-processor-worklet.js`) and its tests. Every window is now a page of `dist/next`. The switch between interfaces (`ui:get`, `ui:set`, `ui.json`, `JARVIS_UI`) is gone, and with it talking to the "classic voice"; the work desk (the classic lane) stays.
 - The page server no longer answers an unknown address with a page: it is a 404.

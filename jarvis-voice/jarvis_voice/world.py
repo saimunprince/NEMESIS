@@ -440,7 +440,9 @@ async def stop(run_id: Any) -> bool:
             logger.debug(f"World interrupt: {error}")
     task = current.task
     if task is not None and not task.done():
-        task.cancel()
+        # One loop step later, not now: a task cancelled before its first step never reaches
+        # _drive's cleanup (no "done", the run stays listed). By then it has begun.
+        asyncio.get_running_loop().call_soon(lambda: None if task.done() else task.cancel())
     return True
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 import tempfile
 import time
 import tomllib
@@ -38,8 +39,23 @@ from loguru import logger
 FACTS_FILE = ".talks.json"  # chhupi: sirf code likhta hai (safety.py chhupi file par model ka haath rokta hai)
 
 NAME_MIN, NAME_MAX = 2, 24
-# Naam: huroof (har zubaan), beech mein ek space / - / ' — aur kuch nahi.
-_NAME = re.compile(r"^[^\W\d_]+(?:[ '\-][^\W\d_]+){0,2}$")
+# A name: letters of any script, with one space / - / ' between at most three words, and nothing else.
+# Many scripts write vowels and joined letters as marks on a letter ("মীরা", "नीला"), which `\w` does
+# not count as letters, so a word is a letter followed by letters, marks and joiners.
+_JOINERS = "\u200c\u200d"
+
+
+def _is_word(word: str) -> bool:
+    if not word or not word[0].isalpha():
+        return False
+    return all(ch.isalpha() or unicodedata.category(ch).startswith("M") or ch in _JOINERS for ch in word)
+
+
+def _is_name(name: str) -> bool:
+    words = re.split(r"[ '\-]", name)
+    return 1 <= len(words) <= 3 and all(_is_word(word) for word in words)
+
+
 _CHARACTER_ID = re.compile(r"[a-z0-9_-]{1,64}")
 
 # Itni der se kam ka faasla = wohi baat jari (naya salaam nahi).
@@ -86,7 +102,7 @@ def character_traits(characters_dir: Path, character_id: str) -> Traits | None:
 def clean_name(raw: Any) -> str:
     """Kirdar ka chuna hua naam — saaf, chhota, sirf huroof. Ghalat ho to khali."""
     name = " ".join(str(raw or "").split()).strip(" .,!?\"'")
-    if not (NAME_MIN <= len(name) <= NAME_MAX) or not _NAME.match(name):
+    if not (NAME_MIN <= len(name) <= NAME_MAX) or not _is_name(name):
         return ""
     return name[0].upper() + name[1:]
 
