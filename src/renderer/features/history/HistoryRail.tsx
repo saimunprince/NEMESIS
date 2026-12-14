@@ -1,5 +1,5 @@
 import { useId, useState, useSyncExternalStore } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import { cx, type CxKey } from '../chat/strings';
 import type { Chat } from '../../state/chats';
 import type { Message } from '../../state/chatMachine';
@@ -24,7 +24,7 @@ interface Props {
 
 const count = (n: number) => (n === 1 ? t('history.oneMessage') : t('history.messages', { count: n }));
 
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const dayFmt = dateFormat({ day: 'numeric', month: 'short' });
 
 /** The chats of this app session, newest first (the open one is marked), then earlier saved chats. A search box narrows both lists. */
 export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past, onOpenPast, saveError }: Props) {

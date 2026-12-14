@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { InfoPanelData } from '../../types/ipc';
-import { t } from '../../i18n';
+import { t, dateLocale } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { Markdown } from './markdown';
 import '../../styles/polish-design-pages2.css';
@@ -63,7 +63,7 @@ export function InfoPanelWindow({ ipc, panelId }: { ipc: IpcClient; panelId: str
           (typeof load.data.content === 'string' && load.data.content.trim() ? <Markdown source={load.data.content} onLink={openLink} /> : <p className="nx-status-empty">{t('info.empty')}</p>)}
       </main>
       {load.kind === 'ready' && load.data.updatedAt ? (
-        <footer className="nx-win-foot">{t('info.updated', { time: new Date(load.data.updatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) })}</footer>
+        <footer className="nx-win-foot">{t('info.updated', { time: new Date(load.data.updatedAt).toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' }) })}</footer>
       ) : null}
     </div>
   );

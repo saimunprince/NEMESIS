@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { t } from '../i18n';
+import { t, dateFormat } from '../i18n';
 import { Icon } from './Icon';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -35,9 +35,9 @@ export function parseTime(text: string): { hour: number; minute: number } | null
   return hour < 24 && minute < 60 ? { hour, minute } : null;
 }
 
-const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
-const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-const fullDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const monthFmt = dateFormat({ month: 'long', year: 'numeric' });
+const weekdayFmt = dateFormat({ weekday: 'short' });
+const fullDayFmt = dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 // 4 Jan 2026 is a Sunday.
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => weekdayFmt.format(new Date(2026, 0, 4 + i)));
 

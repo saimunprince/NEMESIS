@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import { cx, type CxKey } from '../chat/strings';
 import type { IpcClient } from '../../services/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -12,7 +12,7 @@ import '../../styles/polish-design-pages2.css';
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
 
-const fmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** One earlier chat, read-only: rename it, copy or export its text, or delete it (asks first). */
 export function PastChatView({ ipc, chat, onClose, onDeleted }: { ipc: IpcClient; chat: PastChat; onClose: () => void; onDeleted: () => void }) {

@@ -29,7 +29,7 @@ Not done here, so not judged from evidence: voice in and out, the microphone, th
 | What a customer would have seen | Fix | Proof |
 |---|---|---|
 | After a click on an empty part of a page or of Settings, Escape no longer closed it | both shells can hold the focus (`PageShell.tsx`, `SettingsView.tsx`) | reproduced and re-run with real mouse and key input; unit test |
-| Settings, Notifications showed an English sentence in a Bangla interface | the page builds the sentence itself (`proactive/strings.ts`) | unit test; not re-checked on screen |
+| Settings, Notifications showed an English sentence in a Bangla interface | the page builds the sentence itself (`proactive/strings.ts`) | unit test; seen in the app in Bangla |
 | While a PC job ran, the home said "Standby" and Tools "Idle" | a running job shows "Working" (`Stage.tsx`) | seen in the app: Starting, Working, Standby in order |
 | The first PC job after launch took 33 s | the engine starts on the first typed letters in the classic lane | 5.8 s from send, engine started while typing |
 | Dangerous command shapes and the app's own data folder (SA-17 to SA-21) | see `SECURITY_AUDIT.md` | tests there |
@@ -99,7 +99,7 @@ P0 blocks any sale. P1 is a major customer problem. P2 is important. P3 is optio
 | CA-09 | P1 | Secrets can still be read, and data sent off the PC, in shapes the rules miss | SA-22, SA-24, SA-25 | as proposed there | tests there | Open |
 | CA-10 | P2 | Memory use is above the goal and the visible orb costs CPU | `PERFORMANCE_BASELINE.md` | profile the renderer; the orb cost is the owner's choice | under 350 MB idle | Open |
 | CA-11 | P2 | Linux is only partly proven; macOS and Arch not at all | `CROSS_PLATFORM_TESTING.md` | finish the hand checks; do not list a system as supported before that | the matrix filled in | Open |
-| CA-12 | P2 | Dates stay in the system language in a Bangla interface | 18 formatters pass no language | one shared formatter that follows the interface | unit test per formatter | Open |
+| CA-12 | P2 | Dates stay in the system language in a Bangla interface | 18 formatters pass no language | one shared formatter that follows the interface (`i18n/index.ts` `dateFormat`, 15 files) | unit test; seen in the app: the Memory page shows the date in Bangla | Fixed 14 Dec |
 | CA-13 | P2 | At the smallest window the lane label touches the orb's lower ring | home layout at 640 px height | reserve the label's height | screenshot at 1100×640 | Open |
 | CA-14 | P2 | The Bangla interface mixes "Jarvis" and "জার্ভিস" | two spellings in the tables | pick one | a test over the Bangla table | Open; owner's choice of spelling |
 | CA-15 | P2 | Uninstall and data removal are unknown | never tried | try on the second PC with CA-03 | written record | Open |

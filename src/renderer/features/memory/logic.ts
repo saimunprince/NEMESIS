@@ -4,7 +4,7 @@
  * contradicted), and the service's reason codes into plain sentences.
  */
 import type { EmbeddingStatus, MemoryEvent, MemoryRow, MemorySource, MemoryStatus, RecallItem } from '../../types/ipc';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 
 export interface MemoryView {
   id: number;
@@ -174,8 +174,8 @@ export function confidenceText(c: number): string {
   return `${pct}%`;
 }
 
-const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-const dateTimeFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const dateFmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' });
+const dateTimeFmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export function dateText(ms: number | null | undefined, withTime = false): string {
   if (!ms) return '—';

@@ -1,6 +1,6 @@
 import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -11,7 +11,7 @@ import { deleteNote, listNotes, saveNote, type Note } from '../../services/perso
 type List = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; notes: Note[] };
 type Open = null | { kind: 'new' } | { kind: 'note'; id: string };
 
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const dayFmt = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Notes matching the search words (title or text). */
 export function filterNotes(notes: Note[], query: string): Note[] {

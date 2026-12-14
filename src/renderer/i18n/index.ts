@@ -53,6 +53,25 @@ export function setLanguage(next: UiLanguage): void {
   if (typeof document !== 'undefined') document.documentElement.lang = next;
 }
 
+/** The locale for dates and times: Bangla in a Bangla interface, otherwise the system's own. */
+export function dateLocale(): string | undefined {
+  return current === 'bn' ? 'bn-BD' : undefined;
+}
+
+/**
+ * A date formatter that follows the interface language, also when the language changes after the
+ * formatter was made (formatters are often module constants).
+ */
+export function dateFormat(options: Intl.DateTimeFormatOptions): { format(value: Date | number): string } {
+  const made: Partial<Record<UiLanguage, Intl.DateTimeFormat>> = {};
+  return {
+    format(value) {
+      const fmt = made[current] ?? (made[current] = new Intl.DateTimeFormat(dateLocale(), options));
+      return fmt.format(value);
+    },
+  };
+}
+
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
   const text = (windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key;

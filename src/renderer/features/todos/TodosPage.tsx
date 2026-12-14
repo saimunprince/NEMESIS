@@ -1,7 +1,7 @@
 import { DateField, TimeField } from '../../components/DateTimeFields';
 import { Blank } from '../../components/Blank';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import { cx, type CxKey } from '../chat/strings';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
@@ -27,8 +27,8 @@ export function dueToday<T extends Pick<TodoItem, 'id' | 'title' | 'dueAt' | 'al
 
 type List = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; items: TodoItem[] };
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const timeFmt = dateFormat({ hour: 'numeric', minute: '2-digit' });
+const dayFmt = dateFormat({ weekday: 'short', day: 'numeric', month: 'short' });
 
 export function dueLabel(item: Pick<TodoItem, 'dueAt' | 'allDay'>, now = new Date()): string {
   if (!item.dueAt) return '';

@@ -1,3 +1,4 @@
+import { dateFormat } from '../../i18n';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
 import {
@@ -49,7 +50,7 @@ export function brainText(brain: string | undefined): string {
   return (['cloud', 'anthropic', 'openrouter', 'gemini', 'ollama'] as string[]).includes(brain) ? mt(key) : brain;
 }
 
-const whenFmt = () => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const whenFmt = () => dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** The note saved to Notes: summary first, then the transcript and where the speech went. */
 export function buildNote(result: MeetingResult, route: string): { title: string; body: string } {

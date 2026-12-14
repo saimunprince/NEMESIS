@@ -1,3 +1,4 @@
+import { dateLocale } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { notifApps, notifStatus, notifSummary, onNotifEvent, setNotifReader, type NotifApp, type NotifMode, type NotifStatus, type NotifSummary } from '../../services/notifReader';
@@ -67,7 +68,7 @@ export function NotifReaderGroup({ ipc }: { ipc: IpcClient }) {
   // Linux: main watches notifications as they arrive instead of reading a list, so the words differ.
   const word = (key: 'title' | 'toggle' | 'toggleHint' | 'how1' | 'how2') => nrText((st.method === 'live' ? `nr.live.${key}` : `nr.${key}`) as NrKey);
   const flip = (id: string) => void change({ apps: st.apps.includes(id) ? st.apps.filter((a) => a !== id) : [...st.apps, id] });
-  const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = (ms: number) => new Date(ms).toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="nx-set-group nx-nr-group">
@@ -139,7 +140,7 @@ export function NotifReaderGroup({ ipc }: { ipc: IpcClient }) {
               {summary.items.map((it, i) => (
                 <li key={`${it.appId}-${it.at}-${i}`} className="nx-nr-item">
                   <span className="nx-nr-meta">
-                    {it.app} · {new Date(it.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                    {it.app} · {new Date(it.at).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })}
                   </span>
                   <span className="nx-nr-title">{it.title}</span>
                   {it.text && <span className="nx-nr-text">{it.text}</span>}

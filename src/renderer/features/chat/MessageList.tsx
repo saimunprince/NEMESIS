@@ -1,6 +1,6 @@
 import { splitAttachments } from '../../services/attachments';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import { cx, type CxKey } from './strings';
 import { Icon } from '../../components/Icon';
 import type { MemoryRef, Message } from '../../state/chatMachine';
@@ -17,7 +17,7 @@ import '../../styles/chat-extras.css';
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const timeFmt = dateFormat({ hour: 'numeric', minute: '2-digit' });
 function MsgTime({ at }: { at: number }) {
   if (!Number.isFinite(at) || at <= 0) return null;
   const d = new Date(at);

@@ -1,3 +1,4 @@
+import { dateLocale } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { icsAddFile, icsAddLink, icsList, icsRefresh, icsRemove, type IcsList, type IcsSource, type MailFail } from '../../services/mailCalendar';
@@ -139,7 +140,7 @@ export function IcsCalendars({ ipc, onChange }: { ipc: IpcClient; onChange?: () 
   );
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (ms: number) => new Date(ms).toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function stateLine(s: IcsSource): { text: string; tone: 'good' | 'bad' | 'warn' | 'off' } {
   if (s.stale) return { text: icsText('ics.stale', { text: s.error, time: when(s.fetchedAt) }), tone: 'warn' };

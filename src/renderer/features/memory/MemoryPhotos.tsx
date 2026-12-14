@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { PhotoMemory, PhotoOpen } from '../../types/ipc';
 import { Blank } from '../../components/Blank';
@@ -11,7 +11,7 @@ import { MemoryFace, WhoIsThis } from './MemoryFace';
 
 type List = { kind: 'loading' } | { kind: 'off' } | { kind: 'error' } | { kind: 'ready'; photos: PhotoMemory[] };
 
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const dayFmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' });
 const MAX_FILE = 40 * 1024 * 1024;
 
 function readAsDataUrl(file: File): Promise<string> {

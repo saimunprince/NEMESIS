@@ -1,3 +1,4 @@
+import { dateFormat } from '../../i18n';
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { ConfirmButton } from '../../components/PageShell';
@@ -32,7 +33,7 @@ export const looseInvoke = (ipc: IpcClient): Loose => ipc.invoke as unknown as L
 
 type State = { kind: 'loading' } | { kind: 'off' } | { kind: 'error' } | { kind: 'ready'; self: FaceSelf | null };
 
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const dayFmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' });
 
 function readSelf(raw: unknown): FaceSelf | null {
   if (!raw || typeof raw !== 'object') return null;

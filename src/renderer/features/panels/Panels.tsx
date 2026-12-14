@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { t } from '../../i18n';
+import { t, dateFormat } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { ACTION_LABEL, STATUS_LABEL, actionsFor, runTaskCommand, stepMark, taskLine } from '../tasks/logic';
 import { Icon } from '../../components/Icon';
@@ -22,8 +22,8 @@ export function Panel({ id, title, count, children, action }: { id: string; titl
   );
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const timeFmt = dateFormat({ hour: 'numeric', minute: '2-digit' });
+const dayFmt = dateFormat({ day: 'numeric', month: 'short' });
 
 function dueText(todo: Todo): string {
   const kind = dueKind(todo);
