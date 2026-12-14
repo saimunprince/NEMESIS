@@ -2362,6 +2362,11 @@ body[data-window='presence'] {
   animation: nx-fade-up 0.18s ease-out;
 }
 
+/* A press on an empty part of a page keeps the focus inside it (tabindex -1), so Escape still closes it. */
+.nx-settings:focus {
+  outline: none;
+}
+
 .nx-settings-head {
   display: flex;
   align-items: center;

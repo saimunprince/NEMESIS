@@ -3,7 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import { allowKind, endQuiet, startQuiet, useProactive } from '../../services/proactive';
 import { language } from '../../i18n';
 import { Group, Loading } from '../settings/ui';
-import { kindLabel, pt } from './strings';
+import { kindLabel, pt, quietSentence } from './strings';
 import '../../styles/proactive.css';
 
 const day = (ms: number) => new Intl.DateTimeFormat(language() === 'bn' ? 'bn-BD' : undefined, { day: 'numeric', month: 'short' }).format(new Date(ms));
@@ -34,7 +34,7 @@ export function QuietGroups({ ipc }: { ipc: IpcClient }) {
         {state && !state.quiet && <p className="nx-set-empty">{pt('pro.quiet.unknown')}</p>}
         {state?.quiet && (
           <p className="nx-pro-quiet-now" data-quiet={state.quiet.quiet ? 'on' : 'off'}>
-            {state.quiet.text}
+            {quietSentence(state.quiet)}
           </p>
         )}
         <div className="nx-row-buttons">

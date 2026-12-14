@@ -17,6 +17,13 @@ export const PRO_EN = {
   'pro.quiet.failed': 'That did not work. Try again.',
   'pro.quiet.locked': 'Unlock Jarvis first.',
   'pro.quiet.unknown': 'The quiet state could not be read.',
+  'pro.quiet.nowOff': 'I am not keeping quiet right now.',
+  'pro.quiet.nowOffHours': 'I am not keeping quiet right now. Your quiet hours are {start} to {end}.',
+  'pro.quiet.nowHours': 'It is inside your quiet hours ({start} to {end}), so normal alerts and my own suggestions wait until {end}. Urgent reminders still come through.',
+  'pro.quiet.nowHush': 'You asked me to stay quiet, so I am not speaking up on my own until {time} ({left} left). Then I am back by myself. Urgent reminders still come through.',
+  'pro.quiet.nowHushWhy': 'You asked me to stay quiet ({reason}), so I am not speaking up on my own until {time} ({left} left). Then I am back by myself. Urgent reminders still come through.',
+  'pro.quiet.leftHours': 'about {n} h',
+  'pro.quiet.leftMinutes': 'about {n} min',
   'pro.sil.title': 'Suggestions you turned down',
   'pro.sil.hint': 'When you turn down the same kind of suggestion three times in a week, Jarvis stops bringing it up for 14 days, then may try again. You can allow it again here at any time.',
   'pro.sil.none': 'Nothing is silenced.',
@@ -71,6 +78,13 @@ export const PRO_BN: Record<ProKey, string> = {
   'pro.quiet.failed': 'হলো না। আবার চেষ্টা করুন।',
   'pro.quiet.locked': 'আগে জার্ভিস আনলক করুন।',
   'pro.quiet.unknown': 'চুপ থাকার অবস্থা পড়া গেল না।',
+  'pro.quiet.nowOff': 'আমি এখন চুপ থাকছি না।',
+  'pro.quiet.nowOffHours': 'আমি এখন চুপ থাকছি না। আপনার নীরব সময় {start} থেকে {end}।',
+  'pro.quiet.nowHours': 'এখন আপনার নীরব সময় চলছে ({start} থেকে {end}), তাই সাধারণ নোটিফিকেশন আর আমার নিজের পরামর্শ {end} পর্যন্ত অপেক্ষা করবে। জরুরি রিমাইন্ডার তবুও আসবে।',
+  'pro.quiet.nowHush': 'আপনি আমাকে চুপ থাকতে বলেছেন, তাই {time} পর্যন্ত আমি নিজে থেকে কিছু বলব না ({left} বাকি)। তারপর নিজেই ফিরে আসব। জরুরি রিমাইন্ডার তবুও আসবে।',
+  'pro.quiet.nowHushWhy': 'আপনি আমাকে চুপ থাকতে বলেছেন ({reason}), তাই {time} পর্যন্ত আমি নিজে থেকে কিছু বলব না ({left} বাকি)। তারপর নিজেই ফিরে আসব। জরুরি রিমাইন্ডার তবুও আসবে।',
+  'pro.quiet.leftHours': 'প্রায় {n} ঘণ্টা',
+  'pro.quiet.leftMinutes': 'প্রায় {n} মিনিট',
   'pro.sil.title': 'যে পরামর্শগুলো আপনি নাকচ করেছেন',
   'pro.sil.hint': 'এক সপ্তাহে একই ধরনের পরামর্শ তিনবার নাকচ করলে জার্ভিস ১৪ দিন সেটা আর তোলে না, তারপর আবার চেষ্টা করতে পারে। এখান থেকে যেকোনো সময় আবার চালু করতে পারেন।',
   'pro.sil.none': 'কিছুই বন্ধ করা নেই।',
@@ -128,3 +142,26 @@ export const hhmm = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+
+/** The parts of the quiet state this sentence needs (services/proactive QuietState has them). */
+export interface QuietNow {
+  hush: { until: number; reason: string; leftMs: number } | null;
+  quietHours: { on: boolean; start: string; end: string; now: boolean };
+}
+
+/**
+ * What the quiet is doing now, in the interface's language. The main process also sends an English
+ * sentence (`text`, which Jarvis says aloud); the page builds its own from the same facts so that
+ * it is not English in a Bangla interface.
+ */
+export function quietSentence(quiet: QuietNow): string {
+  const h = quiet.hush;
+  const q = quiet.quietHours;
+  if (h) {
+    const leftMs = Math.max(0, h.leftMs);
+    const left = leftMs >= 3600 * 1000 ? pt('pro.quiet.leftHours', { n: Math.round(leftMs / 360000) / 10 }) : pt('pro.quiet.leftMinutes', { n: Math.max(1, Math.round(leftMs / 60000)) });
+    return h.reason ? pt('pro.quiet.nowHushWhy', { reason: h.reason, time: hhmm(h.until), left }) : pt('pro.quiet.nowHush', { time: hhmm(h.until), left });
+  }
+  if (q.now) return pt('pro.quiet.nowHours', { start: q.start, end: q.end });
+  return q.on ? pt('pro.quiet.nowOffHours', { start: q.start, end: q.end }) : pt('pro.quiet.nowOff');
+}

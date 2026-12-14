@@ -1765,12 +1765,17 @@ app.whenReady().then(async () => {
       }, (Number(process.env.AXE_SMOKE_MS) || 25000) - 3000);
     }
     if (process.env.AXE_SMOKE_STEPS) {
-      // Scripted UI walk: a JSON file of [{ at: ms, js: "...", shot: "name" }] — run JS in the page and/or save a screenshot.
+      // Scripted UI walk: a JSON file of [{ at: ms, input: [...], js: "...", shot: "name" }] — send real input, run JS in the page and/or save a screenshot.
       let steps = [];
       try { steps = JSON.parse(fs.readFileSync(process.env.AXE_SMOKE_STEPS, 'utf8')); } catch (err) { console.warn('[Smoke] steps file unreadable:', err?.message); }
       for (const step of steps) {
         setTimeout(async () => {
           try {
+            // Real input (a mouse press, a key) for what page script cannot do: [{ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }, { type: 'keyDown', keyCode: 'Escape' }].
+            if (step.input) {
+              mainWindow.webContents.focus();
+              for (const event of [].concat(step.input)) mainWindow.webContents.sendInputEvent(event);
+            }
             if (step.js) console.log(`[Smoke] step ${step.shot || ''} js →`, JSON.stringify(await mainWindow.webContents.executeJavaScript(String(step.js), true))?.slice(0, 1500));
             if (step.shot) {
               mainWindow.webContents.setBackgroundThrottling(false);

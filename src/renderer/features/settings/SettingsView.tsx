@@ -84,7 +84,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
 
   useEffect(() => {
     opener.current = document.activeElement;
-    page.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    (page.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? page.current)?.focus();
     return () => {
       const back = opener.current as HTMLElement | null;
       if (back && back.isConnected) back.focus();
@@ -127,7 +127,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
   };
 
   return (
-    <div className="nx-settings" role="dialog" aria-modal="true" aria-labelledby="nx-settings-title" ref={page} onKeyDown={onKeyDown}>
+    <div className="nx-settings" role="dialog" aria-modal="true" aria-labelledby="nx-settings-title" ref={page} onKeyDown={onKeyDown} tabIndex={-1}>
       <div className="nx-settings-head">
         <h2 id="nx-settings-title" className="nx-settings-title">
           <Icon name="gear" size={18} />

@@ -14,7 +14,8 @@ export function PageShell({ id, title, titleHint, icon, actions, onClose, childr
 
   useEffect(() => {
     const opener = document.activeElement;
-    page.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    // Focus goes into the page (its marked control, else the page itself), so Escape and Tab reach it.
+    (page.current?.querySelector<HTMLElement>('[data-autofocus]') ?? page.current)?.focus();
     return () => {
       const back = opener as HTMLElement | null;
       if (back && back.isConnected) back.focus();
@@ -42,7 +43,7 @@ export function PageShell({ id, title, titleHint, icon, actions, onClose, childr
   };
 
   return (
-    <div className="nx-settings nx-page" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} ref={page} onKeyDown={onKeyDown} data-page={id}>
+    <div className="nx-settings nx-page" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} ref={page} onKeyDown={onKeyDown} data-page={id} tabIndex={-1}>
       <div className="nx-settings-head">
         <h2 id={`${id}-title`} className="nx-settings-title" title={titleHint}>
           <Icon name={icon} size={18} />
