@@ -136,6 +136,14 @@ export function turnWords(state: ChatState): { you: string; say: string } {
 }
 
 /**
+ * A job of the work desk is work in progress: a home that would say "Standby" or "Ready" says
+ * "Working" for as long as one runs. Anything the conversation itself is doing keeps its own state.
+ */
+export function stageCore(core: CoreState, deskJobs: number): CoreState {
+  return deskJobs > 0 && (core === 'offline' || core === 'idle' || core === 'completed') ? 'tool' : core;
+}
+
+/**
  * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
  * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
@@ -150,19 +158,21 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const audioLive = voiceOn || state.botSpeaking;
   const { you, say } = turnWords(state);
   const turns = useMemo(() => state.messages.filter((m) => m.role === 'user').length, [state.messages]);
+  const { desk, jobs, ready } = useDesk(ipc);
+  const shown = stageCore(core, jobs.length);
+  const toolsLive = Math.max(sub.tools.length, jobs.length);
   const gauges = useMemo(
     () =>
       hudGauges(
-        { metrics, memories, toolsLive: sub.tools.length, toolsReady: 0, turns },
+        { metrics, memories, toolsLive, toolsReady: 0, turns },
         (key) => t(`hud.${key}` as MessageKey),
         { live: (n) => t('hud.toolsLive', { n }), ready: () => t('hud.toolsIdle'), turns: (n) => (n === 1 ? t('hud.turn') : t('hud.turns', { n })), free: (v) => t('hud.free', { v }) },
       ),
-    [metrics, memories, sub.tools.length, turns],
+    [metrics, memories, toolsLive, turns],
   );
   // The classic lane: typed jobs go to the background work desk; the classic voice cannot talk here.
   const lane = useLane();
   const classic = lane === 'classic';
-  const { desk, jobs, ready } = useDesk(ipc);
   const ui = useUiSwitch(ipc);
   const deskNote = deskLine(jobs, ready);
   // In the classic lane a quiet home says what the lane does here (and what the desk is doing).
@@ -178,8 +188,8 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const oneRow = useOneRow();
 
   return (
-    <section className="nx-home" aria-labelledby="nx-stage-state" data-core={core} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
-      <OrbLayer state={core} levels={jarvis.levels} agents={sub.tools.length} memories={memories ?? 0} label={t(`core.${core}` as MessageKey)} onOrb={setOrb} assemble={assemble} covered={covered} />
+    <section className="nx-home" aria-labelledby="nx-stage-state" data-core={shown} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
+      <OrbLayer state={shown} levels={jarvis.levels} agents={toolsLive} memories={memories ?? 0} label={t(`core.${shown}` as MessageKey)} onOrb={setOrb} assemble={assemble} covered={covered} />
       <div className="nx-fx nx-fx-tint" aria-hidden="true" />
       <div className="nx-fx nx-fx-vig" aria-hidden="true" />
       {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
@@ -192,7 +202,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       <div className="nx-readout">
         <p className="nx-eye">{eye}</p>
         <h2 id="nx-stage-state" className="nx-stage-state" aria-live="polite">
-          {t(`core.${core}` as MessageKey)}
+          {t(`core.${shown}` as MessageKey)}
         </h2>
         <div className="nx-pbar" aria-hidden="true">
           <i />
