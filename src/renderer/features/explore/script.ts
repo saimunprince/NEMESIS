@@ -28,7 +28,6 @@ export const EXPLORE_STEPS: readonly ExploreStep[] = [
   { id: 'type', chapter: 'talk', target: '.nx-omni' },
   { id: 'chat', chapter: 'talk', target: '[aria-controls="nx-drawer"]', clip: 'chat' },
 
-  { id: 'iface', chapter: 'modes', target: '[data-tour="classic"]' },
   { id: 'brain', chapter: 'modes', target: SETTINGS },
   { id: 'privacy', chapter: 'modes', target: '.nx-privacy' },
 

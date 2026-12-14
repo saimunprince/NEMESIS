@@ -9,8 +9,7 @@ State of 8 December 2026.
 | Process | Code | Talks to |
 |---|---|---|
 | Electron main | `electron/main.js`, `electron/main/`, `electron/services/` | everything below |
-| Renderer, classic (default) | `dist/` (compiled bundle, no source) + app-drawn pieces in `electron/preload.js`, `dist/jv-*.js` | main over IPC (295 allowlisted channels) |
-| Renderer, own UI | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/` | same IPC |
+| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it) |
 | Voice engine | `jarvis-voice/` (Python, FastAPI on 127.0.0.1, random port, per-launch token held by main) | model providers, main (stdout events) |
 | Agent brain | Claude Code CLI started by the Claude Agent SDK inside the engine | the chosen provider |
 | Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout) | main |
@@ -41,7 +40,7 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 | Target | Today | Planned move |
 |---|---|---|
 | `electron/main`, `electron/ipc` | `electron/main.js`, `electron/main/ipc/` | keep; split `main.js` by concern into `electron/main/` over time |
-| `electron/preload` | `electron/preload.js` (allowlist + app-drawn classic UI) | split the allowlist from the drawn UI when the own UI becomes the default |
+| `electron/preload` | `electron/preload.js` (the allowlist only) | done 14 Dec 2026: the drawn classic UI is gone |
 | `electron/security` | policy modules inside `electron/services/` | group into one folder when next touched |
 | `src/renderer`, `src/shared` | `src/renderer`; no shared contract package | add shared IPC types (A-4) |
 | `engines/brain`, `engines/voice` | `jarvis-voice/jarvis_voice` (one package for both) | split `agent.py` first; folders later |

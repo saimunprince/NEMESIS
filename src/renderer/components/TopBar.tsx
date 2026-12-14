@@ -77,7 +77,7 @@ function useFit() {
   return ref;
 }
 
-export function TopBar({ onSettings, onClassic, switching, page, onPage, status, extra }: { onSettings: () => void; onClassic: () => void; switching: boolean; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode; extra?: React.ReactNode }) {
+export function TopBar({ onSettings, page, onPage, status, extra }: { onSettings: () => void; page?: PageId | null; onPage?: (page: PageId) => void; status?: React.ReactNode; extra?: React.ReactNode }) {
   const [logoOk, setLogoOk] = useState(true);
   const bar = useFit();
   return (
@@ -102,10 +102,6 @@ export function TopBar({ onSettings, onClassic, switching, page, onPage, status,
       {status}
       <Clock />
       <div className="nx-topbar-actions">
-        <button type="button" className="nx-btn nx-btn-ghost" data-tour="classic" onClick={onClassic} disabled={switching} title={t('header.classicHint')}>
-          <Icon name="back" size={16} />
-          <span>{t('header.classic')}</span>
-        </button>
         <button type="button" className="nx-icon-btn" data-tour="settings" onClick={onSettings} aria-label={t('header.settings')} title={t('header.settings')}>
           <Icon name="gear" />
         </button>

@@ -33,10 +33,6 @@ export interface ProfileMenuProps {
   conversationLive: boolean;
   /** Settings is open: its Profile section is shown instead of a second copy of the same forms. */
   settingsOpen?: boolean;
-  /** Switch to the classic interface (left out, the panel has no interface card). */
-  onClassic?: () => void;
-  switching?: boolean;
-  switchError?: string | null;
   /**
    * BILLING SLOT: whatever is passed here (the billing feature's "Manage billing" button) is drawn
    * directly under the name and state header, where the classic panel has it. Nothing is drawn without it.
@@ -50,7 +46,7 @@ export interface ProfileMenuProps {
  * name and the access state, then one card per group with the real controls. The cards are the
  * Settings sections themselves, so a value changed here is the value Settings and classic show.
  */
-export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, settingsOpen = false, onClassic, switching = false, switchError = null, billing }: ProfileMenuProps) {
+export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, settingsOpen = false, billing }: ProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState<Read<string>>(ASKING);
   const [photo, setPhoto] = useState('');
@@ -161,9 +157,6 @@ export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, setti
           <Cards
             ipc={ipc}
             conversationLive={conversationLive}
-            onClassic={onClassic}
-            switching={switching}
-            switchError={switchError}
             onStatus={() => {
               setOpen(false);
               onStatus();
@@ -202,7 +195,7 @@ function Avatar({ name, photo, big }: { name: string; photo: string; big?: boole
 }
 
 /** The cards, in the order the classic panel has them. Mounted only while the panel is open, so each reads fresh. */
-function Cards({ ipc, conversationLive, onStatus, onClassic, switching, switchError }: Pick<ProfileMenuProps, 'ipc' | 'conversationLive' | 'onStatus' | 'onClassic' | 'switching' | 'switchError'>) {
+function Cards({ ipc, conversationLive, onStatus }: Pick<ProfileMenuProps, 'ipc' | 'conversationLive' | 'onStatus'>) {
   // One copy of the voice settings for the safety, voice and brain cards.
   const voice = useVoiceConfig(ipc);
   return (
@@ -224,21 +217,6 @@ function Cards({ ipc, conversationLive, onStatus, onClassic, switching, switchEr
         <SpeechControls voice={voice} conversationLive={conversationLive} />
       </Group>
       <BrainSection ipc={ipc} voice={voice} conversationLive={conversationLive} />
-      {onClassic && (
-        <Group title={t('iface.title')} hint={t('iface.sameHint')}>
-          <p className="nx-set-current">
-            <span className="nx-micro">{t('iface.inUse')}</span> {t('iface.newUi')}
-          </p>
-          <button type="button" className="nx-btn" data-prof="classic" onClick={onClassic} disabled={switching}>
-            {switching ? t('iface.switching') : t('iface.toClassic')}
-          </button>
-          {switchError && (
-            <p className="nx-set-status" data-kind="error" role="alert">
-              {t('iface.switchFailed', { error: switchError })}
-            </p>
-          )}
-        </Group>
-      )}
       <AccountSection ipc={ipc} />
     </div>
   );

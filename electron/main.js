@@ -331,33 +331,11 @@ function baseWebPreferences(extraArgs = []) {
     additionalArguments: extraArgs,
   };
 }
-function appUrl(query = '', hash = '') {
-  return `${serverUrl}/index.html${query}${hash}`;
-}
-
-// ─── Which interface the main window shows ───────────────────────────────────────────────────
-// 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
-// into dist/next (the default). Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
-// the user switches. The info panel and browser windows follow the choice (auxPageUrl), and so does
-// the floating window, the living wallpaper and the gesture window (loadPage).
-const UI_CHOICES = ['classic', 'next'];
-const uiFile = () => path.join(USER_DATA, 'ui.json');
-let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS_UI : null;
-function readUi() {
-  if (uiOverride) return uiOverride;
-  try { const ui = JSON.parse(fs.readFileSync(uiFile(), 'utf8')).ui; if (UI_CHOICES.includes(ui)) return ui; } catch { /* default */ }
-  // The new interface is the default. Someone who switched to the classic one keeps it (ui.json).
-  return 'next';
-}
-/** The main window's page. The new interface only when it was built; otherwise the classic one. */
-function mainPageUrl() {
-  if (readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return `${serverUrl}/next/index.html`;
-  return appUrl();
-}
-/** The info panel and browser windows: the new interface's page when it is in use, else the classic one. */
-function auxPageUrl(query = '', hash = '') {
-  if (readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return `${serverUrl}/next/index.html${query}${hash}`;
-  return appUrl(query, hash);
+// The interface is the one built from src/renderer into dist/next (pnpm ui:build; pnpm dist builds it).
+// Every window of the app is a page of it: the main window, and by `?mode=` / `#mode=` the info
+// panel, the browser window, the floating window, the living wallpaper and the gesture ring.
+function pageUrl(query = '', hash = '') {
+  return `${serverUrl}/next/index.html${query}${hash}`;
 }
 // Exact origin of the local page server (url-guard.js); a prefix test let "http://127.0.0.1:port@evil.com" through.
 function isLocalAppUrl(url) {
@@ -373,10 +351,7 @@ function openOutside(url) {
 }
 /** The services (presence, gesture) load their own pages through this. */
 function loadPage(win, query, label) {
-  // The floating window, the living wallpaper and the gesture window have pages in the new interface too.
-  const own = /^\?mode=(presence|wallpaper|gesture)(&|$)/.test(query || '') && readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'));
-  const url = own ? `${serverUrl}/next/index.html${query}` : appUrl(query || '');
-  win.loadURL(url).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
+  win.loadURL(pageUrl(query || '')).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
 }
 
 const HIDE_TITLE_BAR = process.platform === 'win32' || process.platform === 'linux';
@@ -495,7 +470,7 @@ function createMainWindow() {
 async function dropStalePageCache() {
   try {
     const stat = (rel) => { try { const s = fs.statSync(path.join(DIST_DIR, rel)); return `${s.size}-${Math.floor(s.mtimeMs)}`; } catch { return '-'; } };
-    const stamp = [app.getVersion(), stat('index.html'), ...fs.readdirSync(path.join(DIST_DIR, 'assets')).sort().map((f) => `${f}:${stat(`assets/${f}`)}`)].join('|');
+    const stamp = [app.getVersion(), stat('next/index.html'), ...fs.readdirSync(path.join(DIST_DIR, 'next', 'assets')).sort().map((f) => `${f}:${stat(`next/assets/${f}`)}`)].join('|');
     const file = path.join(USER_DATA, 'page-files.stamp');
     let last = '';
     try { last = fs.readFileSync(file, 'utf8'); } catch { /* first launch */ }
@@ -513,7 +488,7 @@ async function loadMainWindow() {
     const r = await waitForQuietMoment({ log: console });
     console.log('[Startup] Quiet start: loading now', r);
   }
-  mainWindow.loadURL(mainPageUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
+  mainWindow.loadURL(pageUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
 }
 
 function revealMain() {
@@ -539,7 +514,7 @@ function infoPanelWindow(panelId) {
   infoPanels.set(panelId, entry);
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => infoPanels.delete(panelId));
-  win.loadURL(auxPageUrl(`?mode=info&panelId=${encodeURIComponent(panelId)}`)).catch(() => {});
+  win.loadURL(pageUrl(`?mode=info&panelId=${encodeURIComponent(panelId)}`)).catch(() => {});
   return entry;
 }
 
@@ -552,7 +527,7 @@ function openNeuralBrowser(url) {
     browserWindow.once('ready-to-show', () => browserWindow.show());
     browserWindow.on('closed', () => { browserWindow = null; });
   }
-  browserWindow.loadURL(auxPageUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
+  browserWindow.loadURL(pageUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
   return { success: true };
 }
 
@@ -1157,24 +1132,6 @@ function registerMainHandlers() {
     return { success: true, mode, changed: true };
   });
 
-  // Classic or new interface (see mainPageUrl): saved, then the main window reloads with it. The
-  // voice conversation ends first; the engine itself keeps running.
-  handle('ui:get', () => ({ ok: true, ui: readUi(), available: fs.existsSync(path.join(DIST_DIR, 'next', 'index.html')) }));
-  handle('ui:set', (arg) => {
-    const ui = typeof arg === 'object' ? arg?.ui : arg;
-    if (!UI_CHOICES.includes(ui)) return { ok: false, code: 'bad_ui', message: 'ui: classic | next' };
-    if (ui === 'next' && !fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'))) return { ok: false, code: 'not_built', message: 'The new interface is not in this build.' };
-    const changed = ui !== readUi();
-    try { fs.writeFileSync(uiFile(), JSON.stringify({ ui })); } catch (err) { return { ok: false, code: 'not_saved', message: err?.message || 'not saved' }; }
-    uiOverride = null;
-    console.log(`[Main] interface switch → ${ui}`);
-    try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
-    setTimeout(() => {
-      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(mainPageUrl()).catch((err) => console.warn('[Main] interface switch failed:', err?.message || err)); } catch { /* gone */ }
-    }, 300);
-    return { ok: true, ui, changed };
-  });
-
   // Clipboard quick actions (W10), opt-in: see services/clipboard-actions.js for the rules
   // (polls only while the main window is visible, never stores clipboard text, sends it to
   // the user's own model only when they click an action).
@@ -1693,12 +1650,12 @@ function diagnosticSources() {
   const engine = (() => { try { return services.voiceBeta?.engineAuth?.() || {}; } catch { return {}; } })();
   return {
     versions: {
-      app: app.getVersion(), name: APP_NAME, packaged: app.isPackaged, ui: (() => { try { return readUi(); } catch { return null; } })(),
+      app: app.getVersion(), name: APP_NAME, packaged: app.isPackaged,
       electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
       os: `${os.type()} ${os.release()}`, platform: process.platform, arch: process.arch, locale: app.getLocale(),
     },
     // Plain settings files only. Never: secret_key.json, auth.json, chats, memories, contacts, notes.
-    settingsFiles: Object.fromEntries(['app-config.json', 'ui.json', 'wake_word_settings.json', 'push-to-talk.json', 'voice_assistant_mode.json', 'sub_agent_config.json', 'desktop-presence.json']
+    settingsFiles: Object.fromEntries(['app-config.json', 'wake_word_settings.json', 'push-to-talk.json', 'voice_assistant_mode.json', 'sub_agent_config.json', 'desktop-presence.json']
       .map((name) => [name, settingsFile(name)])),
     settingsLive: { 'voice-beta (config)': () => services.voiceBeta?.getConfig?.() ?? null },
     logFiles: { app: path.join(LOG_DIR, 'axe-main.log'), engine: path.join(LOG_DIR, 'voice-beta.log'), security: path.join(LOG_DIR, 'security.log') },

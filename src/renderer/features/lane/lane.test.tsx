@@ -255,15 +255,13 @@ describe('safety in the classic lane', () => {
 });
 
 describe('the lane in Settings', () => {
-  it('says what each lane does here, where jobs run, and opens the classic interface', async () => {
+  it('says what each lane does here and where jobs run', () => {
     const w = world();
     render(<LaneSettings ipc={w.ipc} config={{ mode: 'custom', provider: 'anthropic', models: { anthropic: 'model-from-config' } }} />, { wrapper: w.wrapper });
-    expect(screen.getByText(/Talking with the classic voice needs the classic interface/)).toBeTruthy();
+    expect(screen.getByText(/The classic lane is the work desk: type a job/)).toBeTruthy();
     expect(screen.getByText('Claude · model-from-config')).toBeTruthy();
     act(() => screen.getByRole('radio', { name: 'classic' }).click());
     expect(localStorage.getItem(LANE_KEY)).toBe('standard');
-    await act(async () => screen.getByRole('button', { name: 'Open the classic interface' }).click());
-    expect(w.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
   });
 
   it('shows Unavailable when the settings do not say where jobs run', () => {
@@ -290,12 +288,11 @@ describe('the whole home screen in the classic lane', () => {
     const user = userEvent.setup();
     render(<App />, { wrapper: w.wrapper });
     await waitFor(() => expect(screen.getAllByRole('radiogroup', { name: 'Voice assistant' }).length).toBeGreaterThan(0));
-    // What the lane does here is on the screen, with the way to the classic interface.
+    // What the lane does here is on the screen.
     expect(screen.getByText(/Classic work desk: type a job and it runs in the background/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open the classic interface' })).toBeTruthy();
     const mic = document.querySelector('.nx-rb-mic') as HTMLButtonElement;
     expect(mic.getAttribute('aria-disabled')).toBe('true');
-    expect(mic.title).toMatch(/classic voice cannot talk in this interface/);
+    expect(mic.title).toMatch(/work desk takes typed jobs only/);
     await user.click(mic);
     expect(w.calls('voice-beta:start')).toHaveLength(0);
 

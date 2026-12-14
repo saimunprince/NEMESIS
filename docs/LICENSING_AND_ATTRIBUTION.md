@@ -282,3 +282,15 @@ Counts: Critical 2, High 3, Medium 5, Low 4, Info 1. Provenance findings (PROV-x
 - Section 2a renamed to the whole new UI and given React, React DOM, scheduler, `@pipecat-ai/client-js`, `@pipecat-ai/small-webrtc-transport`, `@mediapipe/tasks-vision` and the transitive packages that can reach the bundle, with a note that the built files carry no banners.
 - Section 3: rows for `et_xmlfile`, `lxml`, `openpyxl`, `python-docx`, `python-pptx`, `xlsxwriter`; package count 106.
 - Section 7: espeak-ng row now states the verified linkage; rows for libiconv and libxml2/libxslt/libexslt inside lxml.
+
+## Update, 14 Dec 2026: the classic interface is removed
+
+Removed from the repository and so from the installer: the reference vendor's compiled renderer (`dist/index.html`, `dist/assets/`, 7 files), its de-obfuscated copy (`dist-src/`, 2 files), `dist/audio/` (16), `dist/avatar/` (3), `dist/earth/` (2), `dist/audio-processor-worklet.js`, `dist/vendor/mermaid.min.js`, the app-drawn additions `dist/jv-home.*` and `dist/jv-polish.*`, and the tools that patched the bundle (`tools/patch-bundle.js`, `tools/lang-rules.js`). The interface is now only the one built from `src/renderer`.
+
+Effect on the findings above (statuses there are left as written on their dates):
+
+- **R13** (renderer bundle cannot be attributed): the bundle is gone. The new interface's packages are the ones listed in section 2a.
+- **LIC-01 / R1** (the installer packs the vendor's compiled UI): the compiled UI part no longer applies. The rest of LIC-01 is unchanged and still open: reference media and code elsewhere (see SOURCE_PROVENANCE.md, its 14 Dec note).
+- Mermaid and the DOMPurify copy inside it are no longer shipped.
+
+Not re-audited on this date: the full per-file comparison was not run again. The files are still in the Git history (decision of 9 Dec: no history rewrite).

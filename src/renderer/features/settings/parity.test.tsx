@@ -24,7 +24,7 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}) {
   });
   const user = userEvent.setup();
   render(
-    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />,
+    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />,
   );
   return { ...bridge, user };
 }
@@ -190,7 +190,7 @@ describe('feedback', () => {
     };
     const user = userEvent.setup();
     const bridge = fakeBridge({ 'voice-beta:get-config': CONFIG, 'get-app-version': '1.0.0' });
-    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
+    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
     await user.click(await screen.findByRole('button', { name: 'Send feedback' }));
     expect(await screen.findByText('Pick a rating or write a few words first.')).toBeTruthy();
     expect(calls.length).toBe(0);
@@ -205,7 +205,7 @@ describe('feedback', () => {
     const feedbackFetch = async () => ({ ok: false, json: async () => ({ success: false, error: 'This build has no server set up.' }) });
     const user = userEvent.setup();
     const bridge = fakeBridge({ 'voice-beta:get-config': CONFIG, 'get-app-version': '1.0.0' });
-    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
+    render(<SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="about" feedbackFetch={feedbackFetch} />);
     await user.type(await screen.findByLabelText('Your words'), 'Hello');
     await user.click(screen.getByRole('button', { name: 'Send feedback' }));
     expect(await screen.findByText('This build has no server set up.')).toBeTruthy();

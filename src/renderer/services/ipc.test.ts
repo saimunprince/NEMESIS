@@ -20,8 +20,8 @@ describe('IPC client', () => {
   });
 
   it('turns a refused channel into not_allowed and a thrown handler into ipc_failed', async () => {
-    const refused = createIpcClient({ invoke: vi.fn().mockRejectedValue(new Error("No handler registered for 'ui:set' (blocked by preload allowlist, invoke)")), on: vi.fn() });
-    expect(await refused.invoke('ui:set', { ui: 'next' })).toMatchObject({ ok: false, code: 'not_allowed' });
+    const refused = createIpcClient({ invoke: vi.fn().mockRejectedValue(new Error("No handler registered for 'voice-beta:status' (blocked by preload allowlist, invoke)")), on: vi.fn() });
+    expect(await refused.invoke('voice-beta:status')).toMatchObject({ ok: false, code: 'not_allowed' });
     const broken = createIpcClient({ invoke: vi.fn().mockRejectedValue(new Error('boom')), on: vi.fn() });
     expect(await broken.invoke('voice-beta:hangup')).toMatchObject({ ok: false, code: 'ipc_failed', message: 'boom' });
   });

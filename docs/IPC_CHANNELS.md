@@ -432,8 +432,6 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), th
 | `startup:used` | send + invoke | main.js:889, main.js:888 | Mark the quiet launch as used (handle + on) | yes (no args) | UI only |
 | `tutorial-video:info` | invoke | main/ipc/tutorial-handlers.js:37 | Whether a bundled tutorial video exists | yes (id from a fixed map) | UI only |
 | `tutorial-video:open-external` | invoke | main/ipc/tutorial-handlers.js:48 | Open a bundled tutorial video in the system player | yes (id from a fixed map) | opens external app |
-| `ui:get` | invoke | main.js:1085 | Which interface is in use (classic / next) and whether the new one is built | yes (no args) | UI only |
-| `ui:set` | invoke | main.js:1086 | Switch between the classic and the new interface; saved, then the main window reloads | yes (enum classic / next) | settings (reloads the page) |
 | `weather:get` | invoke | main/ipc/weather-handlers.js:40 | Weather from MET Norway for a lat / lon | yes (validate.js ranges) | network (api.met.no; location leaves the PC) |
 | `window-control` | invoke | main/ipc/system-handlers.js:692 | Minimize / maximize / close / fullscreen the focused window | yes (channel-checks.js windowAction: action enum) | UI only |
 | `world-feed:get` | invoke | main/ipc/world-feed-handlers.js:106 | News feed (GDELT), cached in main | yes (validate.js) | network (gdeltproject.org) |

@@ -1,5 +1,4 @@
 import { useLane } from '../../services/lane';
-import { useUiSwitch } from '../../hooks/useUiSwitch';
 import { providerName } from '../../hooks/useDashboard';
 import type { IpcClient } from '../../services/ipc';
 import { LaneSwitch } from './LaneSwitch';
@@ -25,12 +24,10 @@ export function brainLine(config: BrainConfig | null | undefined): string | null
 }
 
 /**
- * Settings → Voice: the new / classic choice, what each lane does in this interface, where PC jobs
- * run, and the way to the classic interface for the spoken classic voice.
+ * Settings → Voice: the new / classic choice, what each lane does, and where PC jobs run.
  */
 export function LaneSettings({ ipc, config }: { ipc: IpcClient; config?: BrainConfig | null }) {
   const lane = useLane();
-  const ui = useUiSwitch(ipc);
   const brain = brainLine(config);
   return (
     <div className="nx-set-group nx-lane-set">
@@ -58,14 +55,6 @@ export function LaneSettings({ ipc, config }: { ipc: IpcClient; config?: BrainCo
         <span className="nx-set-label">{lx('lane.brain')}</span> <strong>{brain ?? lx('lane.brainUnknown')}</strong>
       </p>
       <p className="nx-set-hint">{lx('lane.brainHint')}</p>
-      <button type="button" className="nx-btn nx-btn-small" title={lx('lane.openClassicHint')} disabled={ui.switching} onClick={() => void ui.switchTo('classic')}>
-        {lx('lane.openClassic')}
-      </button>
-      {ui.error && (
-        <p className="nx-lane-error" role="alert">
-          {lx('lane.switchFailed', { error: ui.error })}
-        </p>
-      )}
     </div>
   );
 }

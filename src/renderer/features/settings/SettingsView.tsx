@@ -52,9 +52,6 @@ export interface SettingsViewProps {
   ipc: IpcClient;
   open: boolean;
   onClose: () => void;
-  onClassic: () => void;
-  switching: boolean;
-  switchError: string | null;
   speakReplies: boolean;
   onSpeakReplies: (on: boolean) => void;
   onListenMode?: (mode: 'conversation' | 'ptt') => void;
@@ -75,7 +72,7 @@ export function SettingsView(props: SettingsViewProps) {
   return <SettingsPage {...props} />;
 }
 
-function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
+function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
@@ -168,7 +165,7 @@ function SettingsPage({ ipc, onClose, onClassic, switching, switchError, speakRe
           {current === 'facelock' && <FaceLockSection ipc={ipc} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
-          {current === 'interface' && <InterfaceSection ipc={ipc} onClassic={onClassic} switching={switching} switchError={switchError} onRerunSetup={onRerunSetup} />}
+          {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}
           {current === 'gesture' && <GestureSection ipc={ipc} />}
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}

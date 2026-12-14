@@ -2,6 +2,15 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (14 December 2026)
+
+### Added
+- Gesture control has its own window in the interface built from `src/renderer` (`features/gesture`): the ring round the pointer, hand tracking, and the gestures of the guide. Not yet tried with a real hand and camera.
+
+### Removed
+- The classic interface: the compiled bundle (`dist/index.html`, `dist/assets`, `dist/jv-*`), its readable copy (`dist-src`), the pieces `electron/preload.js` drew into it, `tools/patch-bundle.js`, `tools/lang-rules.js`, `tools/narration-check.py`, the media only it used (`dist/audio`, `dist/avatar`, `dist/earth`, `dist/vendor/mermaid.min.js`, `dist/audio-processor-worklet.js`) and its tests. Every window is now a page of `dist/next`. The switch between interfaces (`ui:get`, `ui:set`, `ui.json`, `JARVIS_UI`) is gone, and with it talking to the "classic voice"; the work desk (the classic lane) stays.
+- The page server no longer answers an unknown address with a page: it is a 404.
+
 ## Unreleased (7-8 December 2026)
 
 ### Added

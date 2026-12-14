@@ -36,7 +36,6 @@ import { Stage } from '../features/stage/Stage';
 import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
-import { useUiSwitch } from '../hooks/useUiSwitch';
 import { useCoreState } from '../hooks/useCoreState';
 import { BootSequence } from '../features/boot/BootSequence';
 import { bootEnabled } from '../features/boot/logic';
@@ -100,12 +99,10 @@ function Shell({ account }: { account: GateAccount }) {
   const deps = useContext(SessionDepsContext);
   const jarvis = useJarvis();
   const dashboard = useDashboard(jarvis.state.engine, jarvis.state.connection);
-  const ui = useUiSwitch(deps.ipc);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [page, setPage] = useState<PageId | null>(null);
   const [past, setPast] = useState<PastChat[] | string | null>(null);
   const [pastOpen, setPastOpen] = useState<PastChat | null>(null);
-  const toClassic = () => void ui.switchTo('classic');
   const ipc = deps.ipc ?? sharedIpc();
   const hub = useMemo(() => visualHubFor(ipc), [ipc]);
   const hubState = useVisualHub(hub);
@@ -335,7 +332,6 @@ function Shell({ account }: { account: GateAccount }) {
         { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
         { id: 'tour', label: t('tour.start'), group: t('launch.gView'), run: () => startTour() },
         { id: 'explore', label: t('explore.button'), group: t('launch.gView'), run: () => startExplore() },
-        { id: 'classic', label: t('header.classic'), group: t('launch.gView'), run: toClassic },
       ]
     : [];
   const runCommandRef = useRef(runCommand);
@@ -371,8 +367,6 @@ function Shell({ account }: { account: GateAccount }) {
       </a>
       <TopBar
         onSettings={() => openSettings('keys')}
-        onClassic={toClassic}
-        switching={ui.switching}
         page={settingsOpen ? null : page}
         onPage={openPage}
         status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
@@ -396,9 +390,6 @@ function Shell({ account }: { account: GateAccount }) {
             onStatus={() => openPage('status')}
             conversationLive={jarvis.state.connection === 'online'}
             settingsOpen={settingsOpen}
-            onClassic={toClassic}
-            switching={ui.switching}
-            switchError={ui.error}
             billing={<BillingButton ipc={ipc} onOpen={() => setBillingOpen(true)} />}
           />
           </>
@@ -480,9 +471,6 @@ function Shell({ account }: { account: GateAccount }) {
           setSetup('rerun');
         }}
         onTour={startTour}
-        onClassic={toClassic}
-        switching={ui.switching}
-        switchError={ui.error}
         speakReplies={jarvis.speakReplies}
         onSpeakReplies={jarvis.setSpeakReplies}
       />

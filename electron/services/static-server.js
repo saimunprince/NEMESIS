@@ -6,7 +6,7 @@ const { isInside } = require('./path-guard');
  * Static file handler for the packaged app's local HTTP server.
  *
  * Lives in its own module so it can be exercised directly by plain Node --
- * it serves the whole renderer (index.html plus a ~2.9MB bundle), so a bug
+ * it serves the whole renderer (dist/next/index.html and its files), so a bug
  * here is a blank window for every user, and that is not something to verify
  * only by launching the app and looking at it.
  *
@@ -34,7 +34,7 @@ function createStaticHandler({ distPath, getMediaDir }) {
   const rootDir = isMediaRoute ? getMediaDir() : distPath;
   const relativePath = isMediaRoute
     ? parsedUrl.slice('/videos/'.length)
-    : (parsedUrl === '/' ? 'index.html' : parsedUrl);
+    : parsedUrl;
   let filePath = path.join(rootDir, relativePath);
 
   // Security: prevent directory traversal (each root guards its own tree)
@@ -78,22 +78,21 @@ function createStaticHandler({ distPath, getMediaDir }) {
           res.end('Not Found');
           return;
         }
-        // SPA fallback - serve index.html for any unknown route
-        fs.readFile(path.join(distPath, 'index.html'), (err, indexContent) => {
-          if (err) {
-            res.writeHead(500);
-            res.end('Server Error');
-          } else {
-            // no-cache: an update ships new hashed asset names, and a
-            // cached shell pointing at the old ones renders nothing.
-            res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' });
-            res.end(indexContent, 'utf-8');
-          }
-        });
+        // The page is /next/index.html and refers to its files relatively; it has no routes of
+        // its own, so an address that names no file is simply not found.
+        res.writeHead(404);
+        res.end('Not Found');
       } else {
         res.writeHead(500);
         res.end(`Server Error: ${err.code}`);
       }
+      return;
+    }
+
+    // A folder (the bare address `/` included) is not a page.
+    if (!stats.isFile()) {
+      res.writeHead(404);
+      res.end('Not Found');
       return;
     }
 
@@ -152,8 +151,7 @@ function createStaticHandler({ distPath, getMediaDir }) {
       // (index.html above all) must revalidate, or an updated app would go
       // on serving the previous build's HTML — which points at asset names
       // that no longer exist, i.e. a blank window.
-      // Jarvis patches the bundle in place (tools/patch-bundle.js) without renaming it, and the page
-      // is served from the same address on every launch, so nothing may be cached "forever": every
+      // The page is served from the same address on every launch, so nothing is cached "forever": every
       // file revalidates, which costs one 304 when nothing changed.
       const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
       const headers = {

@@ -130,7 +130,7 @@ export function FaceLockSection({ ipc, engine, scan }: { ipc: IpcClient; /** Tes
           <p className="nx-set-hint">{t('facelock.unsupported')}</p>
         </Group>
       ) : !status.enabled ? (
-        <Group hint={canScan ? ft('facelock.setupHint') : t('facelock.setupClassic')}>
+        <Group hint={canScan ? ft('facelock.setupHint') : t('facelock.setupNoScan')}>
           <p className="nx-set-current">
             <span className="nx-micro">{t('facelock.state')}</span> {t('facelock.off')}
           </p>

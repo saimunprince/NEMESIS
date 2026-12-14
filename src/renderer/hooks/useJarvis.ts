@@ -145,7 +145,7 @@ export function useJarvis(): Jarvis {
     }
     if (before === lane) return;
     if (lane === 'classic') {
-      // The classic voice does not talk here, so the Jarvis Voice call ends; the desk gets ready.
+      // The work desk takes no speech, so the Jarvis Voice call ends; the desk gets ready.
       if (stateRef.current.connection !== 'offline' || stateRef.current.voice !== 'off') void session.hangup();
       void desk.warm();
     } else {
@@ -154,7 +154,7 @@ export function useJarvis(): Jarvis {
     }
   }, [lane, desk, session]);
 
-  // Leaving the page (a reload into the classic interface): the engine is not kept warm for this lane.
+  // Leaving the page (a reload or the window closing): the engine is not kept warm for this lane.
   useEffect(() => {
     const onHide = () => {
       if (readLane() === 'classic') void desk.idle();

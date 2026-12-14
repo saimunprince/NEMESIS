@@ -275,18 +275,6 @@ describe('the profile panel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('the interface card switches to classic only when the app shell gives the switch', async () => {
-    setup();
-    await openPanel();
-    expect(document.querySelector('[data-prof="classic"]')).toBeNull();
-    cleanup();
-    const onClassic = vi.fn();
-    setup({}, { onClassic });
-    await openPanel();
-    fireEvent.click(document.querySelector('[data-prof="classic"]') as HTMLElement);
-    expect(onClassic).toHaveBeenCalledTimes(1);
-  });
-
   it('the billing slot is drawn under the header only when something is passed in', async () => {
     setup();
     await openPanel();
@@ -337,7 +325,7 @@ describe('the profile panel', () => {
 describe('what Settings gained from the classic profile panel', () => {
   const settings = (section: 'account' | 'brain', answers: Record<string, unknown>) => {
     const fake = fakeBridge({ 'voice-beta:get-config': CONFIG, ...answers });
-    render(<SettingsView ipc={createIpcClient(fake.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);
+    render(<SettingsView ipc={createIpcClient(fake.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);
     return fake;
   };
 

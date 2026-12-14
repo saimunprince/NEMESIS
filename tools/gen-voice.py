@@ -5,7 +5,7 @@
 --live speaks each line through Gemini Live (the app's "Standard" voice) instead of Gemini TTS:
 a little less expressive, but it has no requests-per-day limit, so it works on a free key.
 
-Text:      tools/voice-lines.en.json  (the same text tools/patch-bundle.js shows as the caption)
+Text:      tools/voice-lines.en.json  (the same text the interface shows as the caption)
 Direction: tools/voice-meta.json      (how each character speaks, and the mood of each line)
 Output:    dist/onboarding/voice/<character>-<line>.mp3, dist/tour/voice/<character>-<line>.mp3
 

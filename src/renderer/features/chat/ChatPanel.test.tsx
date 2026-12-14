@@ -167,8 +167,8 @@ describe('chat panel', () => {
     expect(screen.getByText('Not connected')).toBeTruthy();
   });
 
-  it('settings page: opens, closes on Escape, and switches back to classic', async () => {
-    const { ipc, user } = await setup();
+  it('settings page: opens, closes on Escape, and its Interface section opens', async () => {
+    const { user } = await setup();
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     expect(dialog).toBeTruthy();
@@ -176,17 +176,14 @@ describe('chat panel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByRole('button', { name: /^Interface/ }));
-    await user.click(screen.getByRole('button', { name: 'Switch to the classic interface' }));
-    expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
+    expect(screen.getByRole('heading', { name: 'Interface' })).toBeTruthy();
   });
 
-  it('the top bar classic button switches too, and a failure is shown', async () => {
-    const { ipc, user } = await setup({ 'ui:set': { ok: false, code: 'not_saved', message: 'disk full' } });
-    await user.click(await screen.findByRole('button', { name: /Classic interface/ }));
-    expect(ipc.invoke).toHaveBeenCalledWith('ui:set', { ui: 'classic' });
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: /^Interface/ }));
-    expect(screen.getByText('Could not switch: disk full')).toBeTruthy();
+  it('the top bar has no button for the removed classic interface', async () => {
+    await setup();
+    await screen.findByRole('button', { name: 'Settings' });
+    expect(screen.queryByRole('button', { name: /classic interface/i })).toBeNull();
+    expect(document.querySelector('[data-tour="classic"]')).toBeNull();
   });
 
   it('New chat starts over and keeps the old chat in the rail', async () => {

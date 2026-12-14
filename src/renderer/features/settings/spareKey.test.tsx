@@ -45,7 +45,7 @@ function setup(start: VoiceConfig = config(), answers: Record<string, unknown> =
   });
   const user = userEvent.setup();
   render(
-    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="keys" />,
+    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="keys" />,
   );
   return { ...bridge, user };
 }

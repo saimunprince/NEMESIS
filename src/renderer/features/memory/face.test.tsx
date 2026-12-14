@@ -54,7 +54,7 @@ describe('your face in Memory > Photos', () => {
   it('without a face reader: says so, and offers no camera button', async () => {
     const ipc = fakeBridge({ 'visual-memory:face-status': { ok: true, self: null } });
     render(<MemoryFace ipc={createIpcClient(ipc.bridge)} />);
-    await screen.findByText(/needs a face reader this interface does not have yet/);
+    await screen.findByText(/needs the face reader, which is not available right now/);
     expect(screen.queryByRole('button', { name: 'Remember my face' })).toBeNull();
   });
 

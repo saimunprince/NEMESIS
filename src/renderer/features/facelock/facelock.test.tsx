@@ -140,9 +140,9 @@ describe('face lock settings', () => {
     expect(ipc.invoke).not.toHaveBeenCalledWith('facelock:disable', expect.anything());
   });
 
-  it('off: explains that setup needs the classic interface', async () => {
+  it('off, with no face reader: says that setup needs a face scan', async () => {
     const ipc = fakeBridge({ 'facelock:status': { supported: true, enabled: false } });
     render(<FaceLockSection ipc={createIpcClient(ipc.bridge)} />);
-    await waitFor(() => expect(screen.getByText(/Set it up once in the classic interface/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/the face reader is not available right now/)).toBeTruthy());
   });
 });

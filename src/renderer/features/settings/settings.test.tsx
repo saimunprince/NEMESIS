@@ -53,9 +53,6 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, live =
       ipc={createIpcClient(bridge.bridge)}
       open
       onClose={() => {}}
-      onClassic={() => {}}
-      switching={false}
-      switchError={null}
       speakReplies
       onSpeakReplies={() => {}}
       conversationLive={live}

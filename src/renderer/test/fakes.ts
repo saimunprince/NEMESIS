@@ -13,7 +13,6 @@ export function fakeBridge(answers: Record<string, Handler | unknown> = {}) {
     'ptt:get-state': { mode: 'conversation' },
     'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: false, clip: false },
     'voice-beta:hangup': { ok: true },
-    'ui:set': { ok: true, ui: 'classic', changed: true },
   };
   const table = { ...defaults, ...answers };
   const invoke = vi.fn(async (channel: string, args?: unknown) => {

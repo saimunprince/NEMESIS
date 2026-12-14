@@ -17,7 +17,7 @@ const dest = path.join(ROOT, 'release', 'stage', 'python-runtime', 'python');
 const win = require('../electron/platform').current().os === 'windows';
 const interpreter = win ? 'python.exe' : path.join('bin', 'python3');
 
-for (const need of ['voice-runtime/venv', 'computer-runtime/venv', 'wake-runtime/venv', path.join('python-runtime/python', interpreter), 'dist/index.html']) {
+for (const need of ['voice-runtime/venv', 'computer-runtime/venv', 'wake-runtime/venv', path.join('python-runtime/python', interpreter), 'dist/next/index.html']) {
   if (!fs.existsSync(path.join(ROOT, need))) { console.error(`missing: ${need} — run "pnpm engines:setup" first`); process.exit(1); }
 }
 

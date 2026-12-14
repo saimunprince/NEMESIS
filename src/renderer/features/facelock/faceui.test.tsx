@@ -199,7 +199,7 @@ describe('face lock set-up', () => {
   it('no scan button where this interface cannot read a face', async () => {
     setFaceMeshLoader(null);
     render(<FaceLockSection ipc={createIpcClient(fakeBridge({ 'facelock:status': OFF }).bridge)} />);
-    await screen.findByText(/Set it up once in the classic interface/);
+    await screen.findByText(/the face reader is not available right now/);
     expect(screen.queryByRole('button', { name: 'Set up Face Lock' })).toBeNull();
   });
 

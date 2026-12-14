@@ -32,7 +32,7 @@
 }
 
 /* The line under the state word: a long line is cut with "…" (the full line is its tooltip), and
-   the link at its end ("Details", "Open the classic interface") always stays in view. */
+   the link at its end ("Details") always stays in view. */
 .nx-home .nx-readout .nx-stage-activity {
   display: flex;
   justify-content: center;

@@ -99,11 +99,6 @@ export interface PttState {
   shortcut?: { label?: string };
 }
 
-export type UiChoice = 'classic' | 'next';
-
-/** ui:get / ui:set (electron/main.js). */
-export type UiResult = { ok: true; ui: UiChoice; changed?: boolean; available?: boolean } | Failure;
-
 /** One key's state as voice-beta:get-config reports it: never the key, at most its last 4 characters. */
 export interface KeyState {
   set: boolean;
@@ -683,8 +678,6 @@ export interface InvokeMap {
   'voice-beta:tasks': [{ action: 'list' } | TaskCommand, TasksResult & TaskCommandResult];
   'jarvis-cloud-supabase-config': [undefined, DataConfig];
   'jarvis-cloud-token': [undefined, TokenResult];
-  'ui:get': [undefined, UiResult];
-  'ui:set': [{ ui: UiChoice }, UiResult];
 
   // App tools (services/tools)
   'memory:remember': [Record<string, unknown>, Loose];

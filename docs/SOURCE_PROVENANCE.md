@@ -615,3 +615,13 @@ Counts: Critical 1, High 1, Medium 3, Low 1, Info 1 (Blocked).
 - **Needs owner confirmation:** that the owner wrote (or directed) the cited files and pasted no third-party code into them; the origin of the logo source and the orb design file; that ERIX and red-hawk's FatihMakes-derived base is not considered portable.
 - **Needs legal review:** idea-level or structural similarity (not measurable by text comparison), copyright in AI-generated code, and the treatment of translated and re-recorded narration (section 2, item F).
 - **Limits:** cross-language ports (Python to JavaScript) cannot be token-compared; tokens shared by several reference files are not credited to a single file; the working-tree `git grep` was used for origin notes and identifier searches (the working tree had uncommitted edits by other agents in `electron/main.js`, `electron/preload.js` and two docs at the time; none of the files cited here).
+
+## Update, 14 Dec 2026: the classic interface is removed
+
+Deleted in this commit (all were GENERATED, byte-identical or THIRD_PARTY in the tables above): `dist/index.html`, `dist/assets/` (7), `dist-src/` (2), `dist/audio/` (16), `dist/avatar/` (3), `dist/earth/` (2), `dist/audio-processor-worklet.js`, `dist/vendor/mermaid.min.js`, `dist/jv-home.js`, `dist/jv-home.css`, `dist/jv-polish.js`, `dist/jv-polish.css`, `tools/patch-bundle.js`, `tools/lang-rules.js`, `tools/narration-check.py`, and the part of `electron/preload.js` that drew into the classic page (about 1,850 lines).
+
+Release blocker 2 of section 6 ("the user interface is the vendor's compiled application") no longer describes the tree: the only interface is `src/renderer`.
+
+Still in `dist/` and still to be judged as before: `dist/onboarding/` (voice lines re-recorded under the reference's file names; `memory` 5 and `music` 1 files byte-identical to the reference), `dist/tour/voice/`, `dist/facelock/` (ONNX Runtime Web and face models), `dist/mediapipe/`, the logo and icon files. Reference-derived code outside `dist/` (section 2 and the per-file table) is untouched by this change.
+
+The per-file table and the counts above were not regenerated; they describe commit `acd6f94`. The deleted files remain in the Git history.

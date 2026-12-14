@@ -10,14 +10,11 @@ import { LanguageControl } from './LanguageControl';
 
 interface Props {
   ipc: IpcClient;
-  onClassic: () => void;
-  switching: boolean;
-  switchError: string | null;
   onRerunSetup?: () => void;
 }
 
-/** Which interface to use, its language, calmer motion, and the first-time setup again. */
-export function InterfaceSection({ ipc, onClassic, switching, switchError, onRerunSetup }: Props) {
+/** The interface's language, calmer motion, drawing quality, sounds, and the first-time setup again. */
+export function InterfaceSection({ ipc, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
   const [boot, setBoot] = useState(bootEnabled);
   const [sounds, setSounds] = useState(sfxEnabled);
@@ -37,19 +34,6 @@ export function InterfaceSection({ ipc, onClassic, switching, switchError, onRer
 
   return (
     <Section id="nx-set-interface" title={t('iface.title')} intro={t('iface.intro')}>
-      <Group title={t('iface.title')} hint={t('iface.sameHint')}>
-        <p className="nx-set-current">
-          <span className="nx-micro">{t('iface.inUse')}</span> {t('iface.newUi')} <span className="nx-tag">{t('app.preview')}</span>
-        </p>
-        <button type="button" className="nx-btn" onClick={onClassic} disabled={switching}>
-          {switching ? t('iface.switching') : t('iface.toClassic')}
-        </button>
-        {switchError && (
-          <p className="nx-set-status" data-kind="error" role="alert">
-            {t('iface.switchFailed', { error: switchError })}
-          </p>
-        )}
-      </Group>
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
         <LanguageControl ipc={ipc} />
       </Group>

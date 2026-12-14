@@ -50,7 +50,7 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, start:
   });
   const user = userEvent.setup();
   render(
-    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} onClassic={() => {}} switching={false} switchError={null} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />,
+    <SettingsView ipc={createIpcClient(bridge.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />,
   );
   return { ...bridge, user };
 }

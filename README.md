@@ -50,11 +50,11 @@ pnpm dist               # release/Jarvis-Setup-<version>.exe
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store |
 | `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py`, `x11_auth.py` | Linux: apps, windows and screenshots |
-| `electron/preload.js` | the IPC allowlist the renderer may call, plus the hider for controls the product does not have |
-| `dist/` | classic renderer bundle (patched by `tools/patch-bundle.js`) |
-| `src/renderer/` | new UI with its own source (React + Vite), built to `dist/next/`; classic is still the default |
+| `electron/preload.js` | the IPC allowlist the renderer may call |
+| `src/renderer/` | the interface, with its own source (React + Vite), built to `dist/next/` |
+| `dist/` | files the interface loads as they are: recorded voice lines, the face and hand models, icons; `dist/next/` is build output and not committed |
 | `jarvis-voice/`, `jarvis-computer/`, `wake_word_bg.py` | Python engines |
-| `tools/` | `setup-runtimes.js`, `patch-bundle.js`, `prepare-dist.js`, `check-ipc.js` |
+| `tools/` | `setup-runtimes.js`, `prepare-dist.js`, `check-ipc.js` |
 
 ## Test
 
