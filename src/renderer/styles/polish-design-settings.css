@@ -215,3 +215,186 @@ html:lang(bn) .nx-settings-tab-note {
 .nx-settings .nx-set-form {
   max-width: 460px;
 }
+
+/* ── Settings without lines (owner, 14 Dec 2026) ────────────────────────────────────────────
+   The owner's word: the section list looked generic, and the borders everywhere looked bad.
+   Structure now comes from tone and space, not from lines: no rule under the title, none beside
+   the list, no boxes round the list items or the cards. What stays outlined is what must be seen
+   as a control (a text field, a switch) and anything that reports a fault. */
+
+.nx-settings.nx-settings {
+  border-top: 0;
+}
+
+.nx-settings .nx-settings-head {
+  padding: 18px 28px 4px;
+  border-bottom: 0;
+}
+
+.nx-settings .nx-settings-body {
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+
+/* The list: groups with a small caption, one line per section with its sign. */
+.nx-settings .nx-settings-nav {
+  padding: 8px 6px 22px 18px;
+  border-right: 0;
+  scrollbar-width: thin;
+}
+
+.nx-settings .nx-settings-nav ul {
+  gap: 1px;
+}
+
+.nx-settings .nx-settings-group {
+  padding: 16px 12px 6px;
+  font: 600 9.5px/1 var(--nx-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nx-faint);
+  user-select: none;
+}
+
+.nx-settings .nx-settings-group:first-child {
+  padding-top: 4px;
+}
+
+html:lang(bn) .nx-settings .nx-settings-group {
+  font: 600 11px/1.2 var(--nx-font);
+  letter-spacing: 0.02em;
+}
+
+.nx-settings .nx-settings-tab {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--nx-dim);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nx-settings .nx-settings-tab > svg {
+  flex: none;
+  opacity: 0.7;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.nx-settings .nx-settings-tab-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nx-settings .nx-settings-tab-label {
+  font-size: 13px;
+  font-weight: 550;
+  color: inherit;
+}
+
+/* What a section holds is said under its name only for the one that is open; the rest are one line. */
+.nx-settings .nx-settings-tab-note {
+  display: none;
+}
+
+.nx-settings .nx-settings-tab[aria-current='page'] .nx-settings-tab-note {
+  display: block;
+  margin-top: 1px;
+}
+
+.nx-settings .nx-settings-tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--nx-text);
+}
+
+.nx-settings .nx-settings-tab:hover > svg {
+  opacity: 1;
+}
+
+/* The open section: a wash of the theme's colour that fades to the right, and a short lit bar. */
+.nx-settings .nx-settings-tab[aria-current='page'] {
+  border: 0;
+  background: linear-gradient(90deg, rgba(var(--nx-accent-rgb), 0.17), rgba(var(--nx-accent-rgb), 0.05) 62%, transparent);
+  color: var(--nx-text);
+}
+
+.nx-settings .nx-settings-tab[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 24%;
+  bottom: 24%;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--nx-accent);
+  box-shadow: 0 0 10px rgba(var(--nx-accent-rgb), 0.9);
+}
+
+.nx-settings .nx-settings-tab[aria-current='page'] > svg {
+  color: var(--nx-accent);
+  opacity: 1;
+}
+
+/* Keyboard focus: a soft inner ring, not a second box round the item. */
+.nx-settings .nx-settings-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgba(var(--nx-accent-rgb), 0.55);
+}
+
+/* The pane: cards are a slightly lighter surface, with no outline. */
+.nx-settings .nx-settings-content {
+  padding: 12px 30px 40px 22px;
+}
+
+.nx-settings .nx-set-group,
+.nx-settings .nx-set-section > .nx-gg {
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(var(--nx-panel-rgb), 0.5);
+}
+
+/* A rule between two parts of a card becomes space. */
+.nx-settings .nx-set-divider {
+  height: 0;
+  margin: 5px 0;
+  background: none;
+}
+
+/* Boxes inside a card: tone instead of an outline. */
+.nx-settings .nx-key-row,
+.nx-settings .nx-lane-about > div {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.nx-settings .nx-lane-about > div[data-on='true'] {
+  border-color: transparent;
+  background: rgba(var(--nx-accent-rgb), 0.1);
+  box-shadow: inset 2px 0 0 var(--nx-accent);
+}
+
+.nx-settings .nx-set-seg,
+.nx-settings .nx-lane-switch {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.nx-settings .nx-key-state {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* A text field stays a field, with a fainter edge. */
+.nx-settings .nx-input,
+.nx-settings .nx-key-edit .nx-input {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.nx-settings .nx-input:focus,
+.nx-settings .nx-key-edit .nx-input:focus {
+  border-color: rgba(var(--nx-accent-rgb), 0.6);
+}

@@ -328,7 +328,7 @@ html:lang(bn) .nx-hud .nx-hud-key {
 /* ── First-run setup in the look of the home screen ─────────────────────────
    It was a plain card on a dark sheet. Now it carries the home screen's signs: the orb's rings
    and the state word above the card, a glow behind it in the theme's colour, and a card drawn
-   like the readings around the orb (a lit top edge and marked corners). Colours come from the
+   like the readings around the orb (a lit top edge). Colours come from the
    theme, so the red and green themes follow. */
 .nx-onb {
   grid-template-rows: 1fr auto auto 1.2fr;
@@ -355,7 +355,7 @@ html:lang(bn) .nx-hud .nx-hud-key {
     0 0 46px rgba(var(--nx-accent-rgb), 0.1);
 }
 
-/* The lit top edge, and two marked corners like the brackets of the readings. */
+/* The lit top edge. (The two marked corners were removed on the owner's word, 14 Dec 2026: no corner marks anywhere.) */
 .nx-onb .nx-onb-card::before {
   content: '';
   position: absolute;
@@ -367,18 +367,6 @@ html:lang(bn) .nx-hud .nx-hud-key {
   pointer-events: none;
 }
 
-.nx-onb .nx-onb-card::after {
-  content: '';
-  position: absolute;
-  inset: 10px;
-  background:
-    linear-gradient(var(--nx-accent), var(--nx-accent)) left bottom / 14px 1px no-repeat,
-    linear-gradient(var(--nx-accent), var(--nx-accent)) left bottom / 1px 14px no-repeat,
-    linear-gradient(var(--nx-accent), var(--nx-accent)) right bottom / 14px 1px no-repeat,
-    linear-gradient(var(--nx-accent), var(--nx-accent)) right bottom / 1px 14px no-repeat;
-  opacity: 0.45;
-  pointer-events: none;
-}
 
 .nx-onb .nx-onb-orb {
   position: relative;

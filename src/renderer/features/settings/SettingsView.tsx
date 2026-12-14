@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import { Icon } from '../../components/Icon';
+import { Icon, type IconName } from '../../components/Icon';
 import { useVoiceConfig } from './useVoiceConfig';
 import { KeysSection } from './KeysSection';
 import { BrainSection } from './BrainSection';
@@ -28,25 +28,38 @@ import '../../styles/polish-design-settings.css';
 
 export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
-export const SECTIONS: readonly { id: SectionId; label: () => string; note: () => string }[] = [
-  { id: 'keys', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
-  { id: 'brain', label: () => t('settings.nav.brain'), note: () => t('settings.nav.brainNote') },
-  { id: 'voice', label: () => t('settings.nav.voice'), note: () => t('settings.nav.voiceNote') },
-  { id: 'safety', label: () => t('settings.nav.safety'), note: () => t('settings.nav.safetyNote') },
-  { id: 'facelock', label: () => t('settings.nav.facelock'), note: () => t('settings.nav.facelockNote') },
-  { id: 'notify', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
-  { id: 'startup', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
-  { id: 'interface', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
-  { id: 'gesture', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
-  { id: 'profile', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
-  { id: 'account', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
-  { id: 'mail', label: () => mx('mail.nav'), note: () => mx('mail.navNote') },
-  { id: 'home', label: () => hx('shome.nav'), note: () => hx('shome.navNote') },
-  { id: 'connectors', label: () => cx('conn.nav'), note: () => cx('conn.navNote') },
-  { id: 'billing', label: () => bt('bill.setTitle'), note: () => bt('bill.navNote') },
-  { id: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
-  { id: 'about', label: () => t('settings.nav.about'), note: () => t('settings.nav.aboutNote') },
+export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
+
+/** The sections in the order the list shows them: grouped, each with its own sign. */
+export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: IconName; label: () => string; note: () => string }[] = [
+  { id: 'keys', group: 'ai', icon: 'key', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
+  { id: 'brain', group: 'ai', icon: 'chip', label: () => t('settings.nav.brain'), note: () => t('settings.nav.brainNote') },
+  { id: 'voice', group: 'voice', icon: 'mic', label: () => t('settings.nav.voice'), note: () => t('settings.nav.voiceNote') },
+  { id: 'gesture', group: 'voice', icon: 'hand', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
+  { id: 'safety', group: 'trust', icon: 'shield', label: () => t('settings.nav.safety'), note: () => t('settings.nav.safetyNote') },
+  { id: 'facelock', group: 'trust', icon: 'lock', label: () => t('settings.nav.facelock'), note: () => t('settings.nav.facelockNote') },
+  { id: 'notify', group: 'pc', icon: 'bell', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
+  { id: 'startup', group: 'pc', icon: 'power', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
+  { id: 'interface', group: 'pc', icon: 'sliders', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
+  { id: 'profile', group: 'you', icon: 'person', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
+  { id: 'account', group: 'you', icon: 'cloud', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
+  { id: 'billing', group: 'you', icon: 'card', label: () => bt('bill.setTitle'), note: () => bt('bill.navNote') },
+  { id: 'mail', group: 'links', icon: 'mail', label: () => mx('mail.nav'), note: () => mx('mail.navNote') },
+  { id: 'home', group: 'links', icon: 'home', label: () => hx('shome.nav'), note: () => hx('shome.navNote') },
+  { id: 'connectors', group: 'links', icon: 'plug', label: () => cx('conn.nav'), note: () => cx('conn.navNote') },
+  { id: 'phone', group: 'links', icon: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
+  { id: 'about', group: 'app', icon: 'info', label: () => t('settings.nav.about'), note: () => t('settings.nav.aboutNote') },
 ];
+
+const GROUP_LABEL: Record<SectionGroup, () => string> = {
+  ai: () => t('settings.group.ai'),
+  voice: () => t('settings.group.voice'),
+  trust: () => t('settings.group.trust'),
+  pc: () => t('settings.group.pc'),
+  you: () => t('settings.group.you'),
+  links: () => t('settings.group.links'),
+  app: () => t('settings.group.app'),
+};
 
 export interface SettingsViewProps {
   ipc: IpcClient;
@@ -139,19 +152,30 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
         <nav className="nx-settings-nav" aria-label={t('settings.nav.label')}>
           <ul>
             {SECTIONS.map((s, i) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  data-section={s.id}
-                  aria-current={current === s.id ? 'page' : undefined}
-                  className="nx-settings-tab"
-                  onClick={() => setCurrent(s.id)}
-                  onKeyDown={(e) => onNavKey(e, i)}
-                >
-                  <span className="nx-settings-tab-label">{s.label()}</span>
-                  <span className="nx-settings-tab-note">{s.note()}</span>
-                </button>
-              </li>
+              <Fragment key={s.id}>
+                {(i === 0 || SECTIONS[i - 1].group !== s.group) && (
+                  <li className="nx-settings-group" role="presentation">
+                    {GROUP_LABEL[s.group]()}
+                  </li>
+                )}
+                <li>
+                  <button
+                    type="button"
+                    data-section={s.id}
+                    aria-current={current === s.id ? 'page' : undefined}
+                    className="nx-settings-tab"
+                    title={s.note()}
+                    onClick={() => setCurrent(s.id)}
+                    onKeyDown={(e) => onNavKey(e, i)}
+                  >
+                    <Icon name={s.icon} size={16} />
+                    <span className="nx-settings-tab-text">
+                      <span className="nx-settings-tab-label">{s.label()}</span>
+                      <span className="nx-settings-tab-note">{s.note()}</span>
+                    </span>
+                  </button>
+                </li>
+              </Fragment>
             ))}
           </ul>
         </nav>

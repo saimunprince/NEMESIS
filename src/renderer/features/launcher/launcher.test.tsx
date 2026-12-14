@@ -44,13 +44,16 @@ describe('the command launcher', () => {
 });
 
 describe('interface sounds', () => {
-  it('are off until switched on, and silent while off', () => {
-    expect(sfxEnabled()).toBe(false);
-    expect(sfx('done')).toBe(false);
-    setSfxEnabled(true);
+  it('are on until switched off, the choice is kept, and off means silent', () => {
+    localStorage.removeItem('jarvis-next:sfx');
     expect(sfxEnabled()).toBe(true);
     setSfxEnabled(false);
     expect(sfxEnabled()).toBe(false);
+    expect(localStorage.getItem('jarvis-next:sfx')).toBe('0');
+    expect(sfx('done')).toBe(false);
+    setSfxEnabled(true);
+    expect(sfxEnabled()).toBe(true);
+    localStorage.removeItem('jarvis-next:sfx');
   });
 
   it('have a tone for real events only', () => {
@@ -61,6 +64,6 @@ describe('interface sounds', () => {
     expect(sfxForState('listening', 'transcribing')).toBeNull();
     expect(sfxForState('idle', 'completed')).toBeNull();
     expect(sfxForState('thinking', 'thinking')).toBeNull();
-    expect(Object.keys(TONES).sort()).toEqual(['approval', 'done', 'listen', 'tool', 'warn']);
+    expect(Object.keys(TONES).sort()).toEqual(['approval', 'click', 'done', 'hover', 'listen', 'send', 'toggle', 'tool', 'warn']);
   });
 });
