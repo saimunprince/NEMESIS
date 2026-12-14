@@ -9,15 +9,19 @@ IMPLEMENTED ≠ TESTED ≠ VERIFIED.
 
 This section is the source of truth for test counts and overall state. Other documents point here and do not repeat the numbers. When you re-run the suites, replace the table and the date; do not add a second table.
 
-Measured 8 December 2026 on Windows 11, at commit `fc48a45` plus the uncommitted working tree of that day (eight unused `electron/services/` modules deleted, other code and test edits in progress, documentation edits). All five commands exited with code 0. Because the tree was still being edited, re-run the suites at the commit that includes that work and update this table.
+Measured 14 December 2026 on Windows 11, at commit `8bb3eb7` (clean working tree). Each suite was run after the last change to the code it covers.
 
 | Suite | Command | Result |
 |---|---|---|
-| Node unit tests | `node --test tests/node/` (`pnpm test`) | 683 tests: 681 pass, 0 fail, 2 skipped (re-run on 8 Dec with the system metrics tests; before: 675) |
-| Python voice engine | `node tools/run-py-tests.js voice` (`pnpm test:py`), no variable set | 920 tests: OK, 13 skipped (re-run later on 8 Dec with the wake word parent watch and the opt-in live Ollama tests; before that change: 917) |
-| Computer sidecar | `node tools/run-py-tests.js computer` (`pnpm test:computer`) | 118 tests: OK |
-| New UI | `pnpm ui:test --maxWorkers=2` | 336 tests pass, 42 files (re-run on 8 Dec with the classic settings and the app-drawn date and time fields added; before: 294, 35 files, with the home rebuilt to the owner's design, interface sounds and the command launcher; before: 276, 32 files) |
-| IPC contract | `node tools/check-ipc.js` | allowlist 295, handled 295, owed 0, unreachable 0 |
+| Node unit tests | `node --test "tests/node/*.test.js"` (`pnpm test`) | 1125 tests: 1119 pass, 0 fail, 6 skipped |
+| Python voice engine | from `jarvis-voice/`: `python -m unittest discover -s tests -t .` (`pnpm test:py`) | 2102 tests: OK, 19 skipped; three runs in a row. Coverage 81% of lines (`node tools/dev-tools.js py-coverage voice`; `agent.py` 72%, the audio modules `ears.py`, `clip_ears.py`, `tts_gemini.py` and `pipeline.py` 24-55%) |
+| Computer sidecar | from `jarvis-computer/`: `python -m unittest discover -s tests` (`pnpm test:computer`) | 605 tests: OK, 1 skipped |
+| Interface | `pnpm ui:test --maxWorkers=2` | 1098 tests pass, 111 files; `npx tsc -p src/renderer/tsconfig.json` exit 0 |
+| IPC contract | `node tools/check-ipc.js` | allowlist 367, handled 367, owed 0, unreachable 0 |
+
+Checked in the running app on 14 Dec (test profile, development build, never the packaged app): every page and every Settings section opens with no broken text, overflow or page error; a typed question is answered (7.0 s with the engine up); a conversation reaches the memory store and a digest keeps a fact from it. Not checked by anyone yet: gesture control with a real hand and camera, voice in and out, Face Lock with a camera, the phone, a clean-machine install, Linux and macOS after these changes.
+
+The earlier table (8 Dec 2026, commit `fc48a45`: Node 683, engine 920, sidecar 118, interface 336, allowlist 295) is replaced by this one. The classic interface and its tests were removed on 14 Dec.
 
 Notes on this run:
 - The Python engine suite was run with `JARVIS_OLLAMA_URL` pointed at a closed local port so that no test calls a real Ollama machine on the network. Without it, one test may reach the owner's server.

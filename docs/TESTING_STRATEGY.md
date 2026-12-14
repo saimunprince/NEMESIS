@@ -152,3 +152,9 @@ Both measured with `node tools/dev-tools.js py-coverage` on Windows. Combined li
 | `runner.py` / `wayland_input.py` | | 87% / 84% | |
 
 The per-file "Before" figures are the ones the test-writing run read before it started; the 13 Dec figures are from a fresh run. Against the targets (80% core, 90% security-critical): the security modules and the sidecar meet them; the engine as a whole (70%) and `agent.py` (72%) do not. The UI was not re-measured.
+
+## Numbers on 14 Dec 2026
+
+Engine line coverage is 81% (70% on 13 Dec), measured with `node tools/dev-tools.js py-coverage voice`. 477 behavioural tests were added for `server.py`, `agent_service.py`, `turns.py`, `work.py`, `floor.py`, `soul.py`, `world.py`, `visual.py`, `life.py`, `providers.py`, `aim.py` and `interpreter.py`; each of those is now 93-100%. They found two faults, both fixed: names in scripts that write vowels as marks were refused, and a background run stopped in the instant it started never ended.
+
+Still under the 80% target: `agent.py` 72% (620 lines), and the modules that need a microphone, a speaker or the Windows UI tree: `ears.py` 24%, `clip_ears.py` 28%, `hands.py` 39%, `uia.py` 51%, `tts_gemini.py` 51%, `pipeline.py` 55%.
