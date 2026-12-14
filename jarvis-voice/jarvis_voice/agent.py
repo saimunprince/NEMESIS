@@ -1383,7 +1383,7 @@ class AgentBrain:
             # typed a Write call out as text, and skipped `remember` when other tools came before it.
             memory = [self._remember_tool(), self._recall_tool(), self._forget_tool()] if config.memory_dir else []
             servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[*memory, self._open_tool()])
-        elif hostos.IS_LINUX:
+        elif hostos.COMMANDS_ARE_SANDBOXED:
             # Linux: an app started from Bash dies with the command's sandbox, so the same `open`
             # (apps and web pages, started by the engine itself) is offered beside Bash.
             servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[self._open_tool()])

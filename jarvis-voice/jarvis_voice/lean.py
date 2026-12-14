@@ -1019,12 +1019,11 @@ def _start_detached(argv: list[str]) -> None:
     moment Jarvis quit). `setsid -f` starts it from a helper that exits at once, so the app
     belongs to the desktop session, not to Jarvis. Without `setsid` it starts as before.
     """
-    import shutil
     import subprocess
 
-    detach = shutil.which("setsid") if sys.platform.startswith("linux") else None
-    if detach:
-        argv = [detach, "-f", *argv]
+    from . import hostos
+
+    argv = [*hostos.detach_prefix(), *argv]
     subprocess.Popen(  # noqa: S603 - argv comes from an installed .desktop file or is xdg-open + an http(s) link
         argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
     )

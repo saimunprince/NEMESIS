@@ -15,6 +15,25 @@ IS_WINDOWS = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
 
+# Linux runs the brain's commands in a sandbox, and an app started from one dies with it: there
+# the engine's own `open` tool is offered beside the shell (agent.py).
+COMMANDS_ARE_SANDBOXED = IS_LINUX
+
+
+def detach_prefix() -> list[str]:
+    """What goes in front of a command so the app it starts outlives Jarvis.
+
+    Linux: `setsid -f` (a helper that exits at once, so the app belongs to the desktop session).
+    Elsewhere, and on a Linux without `setsid`: nothing.
+    """
+    if not IS_LINUX:
+        return []
+    import shutil
+
+    setsid = shutil.which("setsid")
+    return [setsid, "-f"] if setsid else []
+
+
 WINDOWS_SHELL = "PowerShell"
 POSIX_SHELL = "Bash"
 SHELL_TOOL = WINDOWS_SHELL if IS_WINDOWS else POSIX_SHELL

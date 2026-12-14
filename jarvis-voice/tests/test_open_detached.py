@@ -19,7 +19,7 @@ from jarvis_voice import hostos, lean
 
 class StartDetachedTest(unittest.TestCase):
     def _started(self, platform: str, setsid: str | None) -> list[str]:
-        with mock.patch.object(sys, "platform", platform), mock.patch("shutil.which", lambda name: setsid if name == "setsid" else None), mock.patch("subprocess.Popen") as popen:
+        with mock.patch.object(hostos, "IS_LINUX", platform.startswith("linux")), mock.patch("shutil.which", lambda name: setsid if name == "setsid" else None), mock.patch("subprocess.Popen") as popen:
             lean._start_detached(["gnome-calculator"])
         (argv,), kwargs = popen.call_args
         self.assertTrue(kwargs["start_new_session"])
