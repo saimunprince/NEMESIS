@@ -90,14 +90,12 @@ test('network (4), CD (5), RAM disk (6) and unknown drives are refused', winOnly
   refused(() => makePolicy(undefined).check(path.join(outside, 'photo.png'), 'read'), 'drive_unknown');
 });
 
-test('writes, deletes and open stay limited to the user folders', winOnly, () => {
+test('write, delete and open are not modes any more: only read is answered', winOnly, () => {
   const policy = makePolicy(3);
-  refused(() => policy.check(path.join(outside, 'photo.png'), 'write'), 'outside_allowed');
-  refused(() => policy.check(path.join(outside, 'new.txt'), 'write'), 'outside_allowed');
-  refused(() => policy.check(path.join(outside, 'photo.png'), 'delete'), 'outside_allowed');
-  refused(() => policy.check(path.join(outside, 'photo.png'), 'open'), 'outside_allowed');
-  // The user folders still work as before.
-  assert.equal(policy.check(path.join(docs, 'a.txt'), 'write').exists, false);
+  for (const mode of ['write', 'delete', 'open']) {
+    refused(() => policy.check(path.join(outside, 'photo.png'), mode), 'invalid_mode');
+    refused(() => policy.check(path.join(docs, 'a.txt'), mode), 'invalid_mode');
+  }
 });
 
 test('secret files are refused on a local drive', winOnly, () => {

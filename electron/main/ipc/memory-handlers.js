@@ -55,12 +55,6 @@ function registerMemoryHandlers({ getMemoryService }) {
 
   ipcMain.handle('memory:status', call((s) => s.status()));
 
-  // ── baat-cheet ──
-  ipcMain.handle('memory:append-turns', call((s, p) => s.appendTurns(p)));
-  ipcMain.handle('memory:session-ended', call((s, p) => s.sessionEnded(p)));
-  // Voice chal rahi ho to nichor rukta hai (bolte waqt koi bhaari kaam nahi).
-  ipcMain.handle('memory:set-busy', call((s, p) => { s.setBusy(p.busy === true); return { ok: true }; }));
-
   // ── yaad rakhna / bhoolna / dhoondna ──
   ipcMain.handle('memory:remember', call((s, p) => s.remember(p)));
   ipcMain.handle('memory:forget-query', call((s, p) => s.forgetByQuery(p)));
@@ -69,13 +63,6 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:recall', call((s, p) => s.recallHybrid(p)));
   ipcMain.handle('memory:embed-model', call((s, p) => s.setEmbeddingModel(p?.model)));
   ipcMain.handle('memory:embed-reindex', call((s) => s.indexEmbeddings({ force: true })));
-  // Recall Agent: prompt yahan banta hai, model renderer bulata hai, jawab ki
-  // jaanch phir yahan (services/memory/recall-agent.js).
-  ipcMain.handle('memory:recall-pack', call((s, p) => s.recallPack(p)));
-  ipcMain.handle('memory:recall-finish', call((s, p) => s.recallFinish(p)));
-  ipcMain.handle('memory:recall-usage', call((s, p) => s.recallUsage(p)));
-  ipcMain.handle('memory:context', call((s, p) => s.contextBlock(p)));
-  ipcMain.handle('memory:due', call((s, p) => s.dueIntentions(p)));
 
   // ── Yaadash page ──
   ipcMain.handle('memory:list', call((s, p) => s.listMemories(p)));
@@ -95,12 +82,8 @@ function registerMemoryHandlers({ getMemoryService }) {
     limit: Number(p.limit) || undefined,
   })));
   ipcMain.handle('memory:intentions', call((s, p) => s.listIntentions(p)));
-  ipcMain.handle('memory:intention-add', call((s, p) => s.addIntention(p)));
   ipcMain.handle('memory:intention-resolve', call((s, p) => s.resolveIntention(Number(p.id), p.status)));
-  ipcMain.handle('memory:sessions', call((s, p) => s.listSessions(p)));
-  ipcMain.handle('memory:session-turns', call((s, p) => s.sessionTurns(String(p.sessionKey || ''), p)));
   ipcMain.handle('memory:set-paused', call((s, p) => s.setPaused(p.paused === true)));
-  ipcMain.handle('memory:set-digest', call((s, p) => s.setDigestEnabled(p.enabled === true)));
   ipcMain.handle('memory:backup', call((s) => s.backup()));
   ipcMain.handle('memory:export', call(async (s, _p, event) => {
     const stamp = new Date().toISOString().slice(0, 10);
@@ -123,11 +106,6 @@ function registerMemoryHandlers({ getMemoryService }) {
     if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) return { ok: false, reason: 'cancelled' };
     return s.importFrom(picked.filePaths[0]);
   }));
-
-  // ── character ki taraf ka record (Awareness) ──
-  ipcMain.handle('memory:character-event', call((s, p) => s.characterEvent(p)));
-  ipcMain.handle('memory:character-events', call((s, p) => s.characterEvents(p)));
-
 }
 
 module.exports = { registerMemoryHandlers, showOverSender };

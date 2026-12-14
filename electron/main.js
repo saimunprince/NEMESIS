@@ -168,7 +168,7 @@ if (!app.requestSingleInstanceLock()) {
 // ─── ported modules (after the userData pin) ─────────────────────────────────
 
 const ipcIndex = require('./main/ipc');
-const { ensureJarvisDirectories, getJarvisBootstrapDir } = require('./main/bootstrap/jarvis-bootstrap');
+const { ensureJarvisDirectories } = require('./main/bootstrap/jarvis-bootstrap');
 const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
@@ -236,7 +236,6 @@ const OK = { success: true };
 let mainWindow = null;
 let serverUrl = null;          // http://127.0.0.1:<port>
 let quitting = false;
-let currentVertexToken = null;
 const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
 let machineId = null;
@@ -659,7 +658,7 @@ function setupSession() {
   if (SMOKE || IS_DEV) {
     ses.webRequest.onErrorOccurred((details) => console.warn('[Main][net] error', details.error, details.url.slice(0, 120)));
   }
-  // One listener per session: Vertex auth for the Gemini sockets, and the bridge token for the
+  // One listener per session: the bridge token for the
   // page's own forms. The forms reach the bridge through the jarvis.local redirect, which makes the
   // browser drop Referer and send "Origin: null"; the token (added here, by main, only to requests
   // made inside the app) is how the bridge knows the call is ours (E-16).
@@ -670,15 +669,13 @@ function setupSession() {
   // and the real token is put in here, only on the engine's own port and only for the app page
   // (engine-auth.js). The 127.0.0.1 filters cover every port, HTTP and the WebSocket handshake.
   const engineAuth = require('./services/engine-auth');
-  ses.webRequest.onBeforeSendHeaders({ urls: ['wss://*.aiplatform.googleapis.com/*', 'wss://generativelanguage.googleapis.com/*', 'https://generativelanguage.googleapis.com/*', 'https://openrouter.ai/*', 'http://127.0.0.1/__api/*', ...engineAuth.ENGINE_URL_FILTERS] }, (details, callback) => {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://generativelanguage.googleapis.com/*', 'https://openrouter.ai/*', 'http://127.0.0.1/__api/*', ...engineAuth.ENGINE_URL_FILTERS] }, (details, callback) => {
     let requestHeaders = { ...details.requestHeaders };
     try {
       const engine = services.voiceBeta?.engineAuth?.() || {};
       if (engine.port) requestHeaders = engineAuth.injectEngineToken(details.url, requestHeaders, { ...engine, appOrigin: appOrigin() }).headers;
     } catch (err) { console.error('[Main] engine token (headers) failed:', err?.message || err); }
-    if (details.url.startsWith('wss:')) {
-      if (currentVertexToken) requestHeaders.Authorization = `Bearer ${currentVertexToken}`;
-    } else if (serverUrl && details.url.startsWith(`${serverUrl}/__api/`)) {
+    if (serverUrl && details.url.startsWith(`${serverUrl}/__api/`)) {
       requestHeaders['X-Jarvis-Bridge'] = BRIDGE_TOKEN;
     }
     try {
@@ -894,12 +891,6 @@ function registerMainHandlers() {
   });
   handle('close-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.close(); return OK; });
   handle('minimize-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.minimize(); return OK; });
-  handle('license-passed', (arg) => {
-    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.setResizable(true); mainWindow.setMinimumSize(980, 640); }
-    console.log('[Main] license-passed', arg?.email ? '(email given)' : '');
-    services.record?.('app_open', { version: app.getVersion() });
-    return OK;
-  });
   handle('open-neural-browser', checked((arg) => openNeuralBrowser(checks.browserUrl(arg))));
   handle('open-info-panel', checked((arg) => {
     const { data, panelId } = checks.infoPanelArgs(arg);
@@ -920,28 +911,9 @@ function registerMainHandlers() {
     else infoPanels.get(String(panelId))?.win.close();
     return OK;
   });
-  handle('play-youtube-video', (arg) => {
-    const id = String(typeof arg === 'string' ? arg : arg?.videoId || '').trim();
-    if (!/^[\w-]{11}$/.test(id)) return { success: false, error: 'invalid_video_id' };
-    return services.mediaBrowser?.playVideoId ? services.mediaBrowser.playVideoId(id) : (shell.openExternal(`https://www.youtube.com/watch?v=${id}`), OK);
-  });
-  handle('startup:get-launch', () => ({ quiet: quiet.launch, used: quiet.used }));
-  handle('startup:used', () => { quiet.used = true; return OK; });
-  ipcMain.on('startup:used', () => { quiet.used = true; });
 
   // local JSON settings
-  jsonPair('load-memories', 'save-memories', paths.getMemoryPath, []);
   jsonPair('load-user-profile', 'save-user-profile', paths.getUserProfilePath, null);
-  jsonPair('load-dashboard-settings', 'save-dashboard-settings', paths.getDashboardSettingsPath, { interests: ['Tech', 'Bangladesh', 'Global Economy'], refreshInterval: 60 });
-  jsonPair('load-history', 'save-history', paths.getHistoryPath, []);
-  handle('clear-history', () => { try { fs.unlinkSync(paths.getHistoryPath()); } catch { /* none */ } return OK; });
-  jsonPair('load-history-settings', 'save-history-settings', paths.getHistorySettingsPath, { maxContextMessages: 20, storeHistory: true });
-  jsonPair('load-contacts', 'save-contacts', paths.getContactsPath, []);
-  jsonPair('load-notes', 'save-notes', paths.getNotesPath, []);
-  jsonPair('load-tasks', 'save-tasks', paths.getTasksPath, []);
-  jsonPair('load-imported-folders', 'save-imported-folders', paths.getFolderConfigPath, []);
-  jsonPair('get-custom-models', 'save-custom-models', paths.getCustomModelsPath, { openRouter: [], gemini: [], openai: [] });
-  jsonPair('get-sub-agent-config', 'save-sub-agent-config', () => settingsFile('sub_agent_config.json'), { enabled: false, modelId: null }, true);
   handle('load-chats', () => services.chatStore.load());
   handle('save-chats', async (chats) => {
     // Anything that is not a chat list is refused, never saved as an empty history.
@@ -952,15 +924,6 @@ function registerMainHandlers() {
     try { chatFeed.feed(typeof chats === 'string' ? JSON.parse(chats) : chats); } catch { /* memory never fails a save */ }
     return OK;
   });
-  handle('get-prefer-direct-gemini', () => Boolean(readJson(paths.getGeminiPreferencePath(), {}).preferDirect));
-  handle('save-prefer-direct-gemini', (v) => { writeJson(paths.getGeminiPreferencePath(), { preferDirect: Boolean(typeof v === 'object' ? v?.preferDirect : v) }); return OK; });
-  handle('get-voice-assistant-mode', () => readJson(paths.getVoiceAssistantModePath(), {}).mode || 'direct');
-  // Settings' "Save & Apply" counts a save as done only on a plain `true` (this one and save-sub-agent-config).
-  handle('save-voice-assistant-mode', checked((v) => { writeJson(paths.getVoiceAssistantModePath(), { mode: checks.settingWord(v, 'mode') || 'direct' }); return true; }, () => false));
-  handle('get-voice-provider', () => readJson(paths.getVoiceProviderPath(), {}).provider || 'gemini');
-  handle('save-voice-provider', checked((v) => { writeJson(paths.getVoiceProviderPath(), { provider: checks.settingWord(v, 'provider') || 'gemini' }); return OK; }));
-  handle('get-auto-update-enabled', () => readJson(settingsFile('auto_update_settings.json'), { enabled: true }).enabled !== false);
-  handle('save-auto-update-enabled', (v) => { writeJson(settingsFile('auto_update_settings.json'), { enabled: Boolean(typeof v === 'object' ? v?.enabled : v), updatedAt: Date.now() }); return OK; });
   handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
   handle('set-wake-word-enabled', (v) => {
     const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);
@@ -976,30 +939,6 @@ function registerMainHandlers() {
     return OK;
   }));
 
-  // paths, vault, bootstrap files
-  handle('get-documents-path', () => app.getPath('documents'));
-  handle('get-notes-path', () => getJarvisBootstrapDir(app));
-  handle('get-jarvis-data-path', () => getJarvisBootstrapDir(app));
-  handle('initialize-vault', () => ({ success: true, path: ensureJarvisDirectories(app) }));
-  handle('open-vault-folder', async () => { await shell.openPath(getJarvisBootstrapDir(app)); return OK; });
-  handle('pick-folder', async () => {
-    const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'], title: 'Select Folder to Import' });
-    return r.canceled ? null : r.filePaths[0];
-  });
-  const BOOTSTRAP_FILES = new Set(['SOUL.md', 'MEMORY.md', 'USER.md']);
-  const readSafely = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
-  handle('read-bootstrap-files', () => {
-    const dir = getJarvisBootstrapDir(app);
-    return { soul: readSafely(path.join(dir, 'SOUL.md')), memory: readSafely(path.join(dir, 'MEMORY.md')), user: readSafely(path.join(dir, 'USER.md')) };
-  });
-  handle('write-bootstrap-file', checked((arg) => {
-    const { filename: requested, content } = checks.bootstrapFile(arg);
-    const filename = path.basename(requested);
-    if (!BOOTSTRAP_FILES.has(filename)) { console.warn('[Bootstrap] Blocked write to unauthorized file:', filename); return { success: false, error: 'not_allowed' }; }
-    fs.writeFileSync(path.join(getJarvisBootstrapDir(app), filename), content, 'utf8');
-    return OK;
-  }));
-
   // provider keys (BYOK always allowed in this build)
   // E-10: the page gets a placeholder (or '' when no key is saved, so "add your key" still shows);
   // setupSession() swaps in the real key on the way to the provider. Saving a placeholder back
@@ -1008,32 +947,20 @@ function registerMainHandlers() {
   const keyArg = (k) => checks.keyText(k);
   const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : saveKey(file, field, keyArg(k)));
   handle('get-gemini-token', () => keyProxy.placeholderFor('gemini', keys.gemini()));
-  handle('get-gemini-token-backup', () => keyProxy.placeholderFor('geminiBackup', keys.geminiBackup()));
   handle('save-gemini-token', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k)));
-  handle('save-gemini-token-backup', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKeyBackup', k)));
-  handle('save-groq-token', checked((k) => saveKey(paths.getGroqKeyPath(), 'apiKey', keyArg(k))));
-  handle('save-openai-token', checked((k) => saveKey(paths.getOpenAIKeyPath(), 'apiKey', keyArg(k))));
   handle('get-openrouter-token', () => keyProxy.placeholderFor('openrouter', keys.openrouter()));
   handle('save-openrouter-token', checked((k) => saveUnlessPlaceholder(paths.getOpenRouterKeyPath(), 'apiKey', k)));
-  handle('register-vertex-token', checked((t) => { currentVertexToken = checks.keyText(t, { field: 'token' }) || null; return OK; }));
 
   // account / access (local envelope)
   handle('auth-get-stored', () => authView());
-  handle('get-stored-user', () => ({ email: localAccount().email }));
-  handle('auth-save', checked((patch) => { writeAuth({ ...localAccount(), ...checks.authPatch(patch), token: undefined, refreshToken: undefined }); return OK; }));
-  handle('auth-delete', () => { try { fs.unlinkSync(authFile()); } catch { /* none */ } return OK; });
   handle('auth-get-profile', () => {
     // Signed in to a Jarvis account (Google fills the name and picture); otherwise this PC's user.
     const p = services.account && services.account.profile();
     if (p) return { email: p.email, name: p.name || p.email.split('@')[0], avatar: p.avatarUrl, avatarUrl: p.avatarUrl };
     return { email: localAccount().email, name: os.userInfo().username, avatar: null };
   });
-  handle('auth-start-callback-server', () => ({ success: false, error: 'Sign-in is not available in this build; a local account is used.' }));
-  handle('auth-stop-callback-server', () => OK);
-  handle('auth-logout-device', () => services.billing.releaseDevice());
   // Licence (services/billing.js): free unless the owner requires one; a bought licence shows either way.
   handle('access-check', () => services.billing.access());
-  handle('access-get-envelope', () => services.billing.access());
 
   // Account (services/cloud-account.js). Signed in: the page talks to the project's Supabase with
   // the account's session — notes and to-dos sync, and the phone can find this PC. Signed out:
@@ -1107,27 +1034,10 @@ function registerMainHandlers() {
     }
     return afterAccountChange(result);
   });
-  handle('jarvis-cloud-device-key-get', () => ({ key: null, keyPrefix: null, deviceId: machineId, savedAt: null }));
-  handle('jarvis-cloud-device-key-save', () => OK);
-  handle('jarvis-cloud-device-key-clear', () => OK);
 
   // commerce / growth (none)
-  // Plan list: the owner's app_config "plans" (same shape as the original plans.json); none → the built-in wording.
-  handle('plan-menu', () => { const menu = services.appConfig.get('plans'); return menu ? { success: true, menu } : { success: false, error: 'not_published' }; });
-  handle('polar-checkout', () => ({ success: false, error: 'checkout_unavailable' }));
-  handle('subscription-portal', () => ({ success: false, error: 'not_configured' }));
   handle('payment-claim-status', () => services.billing.claimStatus());
   handle('payment-claim-submit', (arg) => services.billing.submitClaim(arg || {}));
-  // Onboarding answers and usage records go to the project's `events` table (services/events.js).
-  const recorded = (kind) => (arg) => { services.record?.(kind, arg); return OK; };
-  handle('save-lead', recorded('lead'));
-  handle('onboarding:step', recorded('onboarding_step'));
-  // No list on the server: the page falls back to its own built-in answers.
-  handle('found-us:config', () => ({ success: false }));
-  handle('found-us:save', recorded('found_us'));
-  handle('report-character', recorded('character'));
-  // Contact details come from the project's app_config table (services/app-config.js).
-  handle('support-contact', () => { const s = services.appConfig.support(); return { success: true, support: { email: s.email || null, whatsapp: s.whatsapp } }; });
   handle('app-config:get', () => services.appConfig.forPage());
   // The page's code reads a few of these values while it loads, before any invoke can answer.
   ipcMain.on('app-config:sync', (event) => {
@@ -1150,32 +1060,6 @@ function registerMainHandlers() {
   // (polls only while the main window is visible, never stores clipboard text, sends it to
   // the user's own model only when they click an action).
   registerClipboardActions();
-
-  // MCP (not in this build) and the legacy dashboard call
-  const MCP = { success: false, error: 'MCP_UNAVAILABLE', message: 'MCP connectors are not available in this build.' };
-  handle('mcp-list', () => ({ ...MCP, servers: [] }));
-  handle('mcp-add', () => MCP);
-  handle('mcp-remove', () => MCP);
-  handle('mcp-test', () => MCP);
-  handle('fetch-dashboard-data', checked(async (arg) => {
-    const topics = checks.dashboardTopics(arg);
-    const key = keys.gemini();
-    if (!key) return { error: 'API Key missing' };
-    const { GoogleGenAI } = require('@google/genai');
-    const ai = new GoogleGenAI({ apiKey: key });
-    const res = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: `Search for top 5 news headlines for: ${topics}. Also get weather. Respond in English and return JSON: {"headlines": [...], "weather": {"today": "", "tomorrow": "", "dayAfter": ""}}`,
-      config: { tools: [{ googleSearch: {} }] },
-    });
-    const text = res.text || '';
-    try { return JSON.parse(text.replace(/^```json\s*|```$/g, '')); } catch { return { raw: text }; }
-  }));
-
-  // updates (P5): no feed configured yet
-  handle('check-for-updates', () => ({ success: false, status: 'not-available', reason: 'no_feed' }));
-  handle('download-update', () => ({ success: false, reason: 'no_feed' }));
-  handle('install-update', () => ({ success: false, reason: 'no_feed' }));
 }
 
 // ─── services ─────────────────────────────────────────────────────────────────
@@ -1220,13 +1104,12 @@ function buildServices() {
   services.launchAtLogin.registerIpc(ipcMain);
 
   services.computer = new ComputerManager({ prewarm: false });
-  // Own-keys mode: the page sends `computer:configure { mode: 'byok' }` with no key; the sidecar
-  // then gets the user's saved OpenRouter key from the key store here (never via the renderer).
+  // Own-keys mode (`configure({ mode: 'byok' })`, no key passed in): the sidecar
+  // gets the user's saved OpenRouter key from the key store here (never via the renderer).
   // Every user may use their own keys in this build (same rule as voiceBeta `isAllowed`).
   services.computer.setByokProvider({ allowed: () => true, getKey: () => keys.openrouter() || null });
   services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } }, isLocked });
   services.computer.setOverlay(services.overlay);
-  ipcIndex.setComputerManager(services.computer);
 
   services.awareness = new AwarenessManager({ userDataDir });
   ipcIndex.setAwarenessManager(services.awareness);
@@ -1679,7 +1562,7 @@ function diagnosticSources() {
     engineHealth: () => services.voiceBeta?.health?.() ?? null,
     // What this machine can do, and what would fix what it cannot (electron/platform): facts only.
     probes: { ...statusProbes(), platform: () => require('./platform/live').liveCapabilities() },
-    knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN, currentVertexToken],
+    knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN],
     home: os.homedir(),
   };
 }
@@ -1703,7 +1586,7 @@ app.whenReady().then(async () => {
 
   registerMainHandlers();
   registerDesktopHandlers();
-  ipcIndex.registerDomainHandlers({ getMediaDir: () => MEDIA_DIR });
+  ipcIndex.registerDomainHandlers();
   require('./main/ipc/platform-handlers').registerPlatformHandlers();
   require('./main/ipc/diagnostics-handlers').registerDiagnosticsHandlers({
     getSources: diagnosticSources, getWindow: () => mainWindow, getDownloadsDir: () => app.getPath('downloads'),

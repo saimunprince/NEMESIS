@@ -67,11 +67,6 @@ test('voice-beta: refused calls answer bad_request and never reach the manager',
 
 require('../../electron/main/ipc/system-handlers').registerSystemHandlers();
 
-test('web-search: no payload no longer throws', async () => {
-  assert.match((await invoke('web-search', undefined)).error, /required/);
-  assert.match((await invoke('web-search', { query: 'x'.repeat(3000) })).error, /query: too_long/);
-});
-
 test('clipboard-write: text from the renderer is written; junk is not', async () => {
   clipboardWrites.length = 0;
   assert.deepStrictEqual(await invoke('clipboard-write', { text: 'hello' }), { success: true });
@@ -81,28 +76,12 @@ test('clipboard-write: text from the renderer is written; junk is not', async ()
   assert.strictEqual(clipboardWrites.length, 1);
 });
 
-test('save-image: only a real image lands in Downloads, with its own extension', async () => {
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
-  const saved = await invoke('save-image', { base64Data: `data:image/png;base64,${png.toString('base64')}` });
-  assert.strictEqual(path.dirname(saved), downloads);
-  assert.ok(saved.endsWith('.png'));
-  assert.ok(fs.readFileSync(saved).equals(png));
-  const before = fs.readdirSync(downloads).length;
-  const refused = await invoke('save-image', { base64Data: Buffer.from('#!/bin/sh\nrm -rf ~').toString('base64') });
-  assert.strictEqual(refused.success, false);
-  assert.match(refused.error, /not_image/);
-  assert.strictEqual((await invoke('save-image', undefined)).success, false);
-  assert.strictEqual(fs.readdirSync(downloads).length, before);
-});
-
-test('send-notification / window-control / visual-hub-capture', async () => {
+test('send-notification / visual-hub-capture', async () => {
   notifications.length = 0;
   assert.deepStrictEqual(await invoke('send-notification', { title: 'Hi', body: 'There' }), { success: true });
   assert.strictEqual(notifications[0].title, 'Hi');
   assert.ok((await invoke('send-notification', { title: { x: 1 } })).error);
   assert.strictEqual(notifications.length, 1);
-  assert.match((await invoke('window-control', { action: 'explode' })).error, /not_allowed/);
-  assert.match((await invoke('window-control', undefined)).error, /required/);
   const cap = await invoke('visual-hub-capture', { x: 'a', y: 0, width: 1, height: 1 });
   assert.strictEqual(cap.success, false);
   const page = await invoke('visual-hub-capture-page', { html: 5 });

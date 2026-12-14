@@ -1,6 +1,6 @@
 'use strict';
-// Policy tests for the privileged IPC channels in electron/main/ipc/system-handlers.js
-// (system-open, read-file-content, search-files-content) and the services behind them.
+// Policy tests for the read rules behind electron/main/ipc/system-handlers.js (fs-policy.js)
+// and safe-fetch.js. The write / delete / open modes and the text search left with their channels.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -10,10 +10,9 @@ const http = require('http');
 const zlib = require('zlib');
 
 const {
-  createFsPolicy, checkOpenTarget, filterImportedFolders, isInside, isDeniedSecret, checkSyntax,
+  createFsPolicy, filterImportedFolders, isInside, isDeniedSecret, checkSyntax,
 } = require('../../electron/services/fs-policy');
 const { safeFetch, isPublicAddress, filterHeaders } = require('../../electron/services/safe-fetch');
-const { searchFilesLiteral } = require('../../electron/services/file-content-search');
 
 const WIN = process.platform === 'win32';
 const winOnly = { skip: !WIN && 'Windows path syntax' };
@@ -49,7 +48,6 @@ let importedList = [];
 const policy = createFsPolicy({
   writeRoots: [docs, downloads],
   readRoots: [home],
-  protectedRoots: [jarvisData, vault],
   denyRoots: [userData, path.join(home, 'AppData')],
   extraReadRoots: () => filterImportedFolders(importedList),
 });
@@ -67,16 +65,14 @@ const refused = (fn, code) => {
 test.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 // ---- path syntax ------------------------------------------------------------------------
-test('UNC and device namespace paths are refused (read, write, open)', winOnly, () => {
+test('UNC and device namespace paths are refused', winOnly, () => {
   for (const p of ['\\\\server\\share\\a.txt', '//server/share/a.txt', '\\\\?\\UNC\\server\\share\\a', '\\\\.\\PhysicalDrive0', '\\\\?\\C:\\Windows\\win.ini', '\\??\\C:\\x', '\\/server/share']) {
     refused(() => policy.check(p, 'read'), 'unc_refused');
-    refused(() => policy.check(p, 'write'), 'unc_refused');
-    refused(() => checkOpenTarget(p, policy), 'unc_refused');
   }
 });
 
 test('alternate data streams and drive-relative paths are refused', winOnly, () => {
-  refused(() => policy.check(path.join(docs, 'report.pdf:hidden'), 'write'), 'ads_refused');
+  refused(() => policy.check(path.join(docs, 'report.pdf:hidden'), 'read'), 'ads_refused');
   refused(() => policy.check(`${path.join(docs, 'report.pdf')}::$DATA`, 'read'), 'ads_refused');
   refused(() => policy.check('C:Windows\\win.ini', 'read'), 'invalid_path');
 });
@@ -84,17 +80,17 @@ test('alternate data streams and drive-relative paths are refused', winOnly, () 
 test('reserved device names, trailing dots/spaces and NUL are refused', () => {
   refused(() => policy.check(`${docs}${path.sep}a\0.txt`, 'read'), 'invalid_path');
   if (WIN) {
-    refused(() => policy.check(path.join(docs, 'CON'), 'write'), 'device_refused');
-    refused(() => policy.check(path.join(docs, 'nul.txt'), 'write'), 'device_refused');
-    refused(() => policy.check(path.join(docs, 'COM1.log'), 'write'), 'device_refused');
-    refused(() => policy.check(`${docs}\\evil.exe.`, 'write'), 'invalid_path');
-    refused(() => policy.check(`${docs}\\evil.exe `, 'write'), 'invalid_path');
+    refused(() => policy.check(path.join(docs, 'CON'), 'read'), 'device_refused');
+    refused(() => policy.check(path.join(docs, 'nul.txt'), 'read'), 'device_refused');
+    refused(() => policy.check(path.join(docs, 'COM1.log'), 'read'), 'device_refused');
+    refused(() => policy.check(`${docs}\\evil.exe.`, 'read'), 'invalid_path');
+    refused(() => policy.check(`${docs}\\evil.exe `, 'read'), 'invalid_path');
   }
 });
 
 test('8.3 short-name look-alikes are refused for paths that do not exist yet', winOnly, () => {
-  refused(() => policy.check(path.join(docs, 'NEWFIL~1.TXT'), 'write'), 'short_name_refused');
-  refused(() => policy.check(path.join(docs, 'PROGRA~9', 'x.txt'), 'write'), 'short_name_refused');
+  refused(() => policy.check(path.join(docs, 'NEWFIL~1.TXT'), 'read'), 'short_name_refused');
+  refused(() => policy.check(path.join(docs, 'PROGRA~9', 'x.txt'), 'read'), 'short_name_refused');
 });
 
 // ---- inside checks ------------------------------------------------------------------------
@@ -108,20 +104,16 @@ test('isInside uses path.relative, not startsWith (sibling prefix)', () => {
   if (WIN) assert.equal(isInside(docs, docs.toUpperCase()), true);
 });
 
-test('sibling folder sharing the prefix is not a write root', () => {
-  refused(() => policy.check(path.join(sibling, 'x.txt'), 'write'), 'outside_allowed');
-  refused(() => policy.check(path.join(sibling, 'x.txt'), 'delete'), 'outside_allowed');
-  // It is in the user profile, so it may be read.
+test('sibling folder sharing the prefix: in the user profile, so it may be read', () => {
   assert.equal(policy.check(path.join(sibling, 'x.txt'), 'read').exists, true);
 });
 
 test('traversal out of Jarvis Data is resolved first and then refused', () => {
   refused(() => policy.check(path.join(jarvisData, '..', '..', 'AppData', 'Roaming', 'jarvis', 'secret_key.json'), 'read'), 'denied');
   refused(() => policy.check(path.join(jarvisData, '..', '..', '..', 'outside', 'secret.txt'), 'read'), 'outside_allowed');
-  refused(() => policy.check(path.join(jarvisData, '..', '..', 'evil.txt'), 'write'), 'outside_allowed');
-  refused(() => policy.check(path.join(jarvisData, '..', '..', 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'x.txt'), 'write'), 'denied');
+  refused(() => policy.check(path.join(jarvisData, '..', '..', 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'x.txt'), 'read'), 'denied');
   // Normal relative use still works.
-  assert.equal(policy.check(path.join(jarvisData, 'notes', 'today.md'), 'write').exists, false);
+  assert.equal(policy.check(path.join(jarvisData, 'notes', 'today.md'), 'read').exists, false);
 });
 
 test('reads: user profile and user folders yes; app keys, AppData and secrets no', () => {
@@ -148,101 +140,21 @@ test('a junction / symlink inside an allowed root is judged by where it points',
   }
   assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
   refused(() => policy.check(path.join(link, 'secret.txt'), 'read'), 'outside_allowed');
-  refused(() => policy.check(path.join(link, 'new.txt'), 'write'), 'outside_allowed');
-  refused(() => policy.check(link, 'delete'), 'outside_allowed');
+  refused(() => policy.check(link, 'read'), 'outside_allowed');
   fs.unlinkSync(link);
   return undefined;
 });
 
-// ---- writes and deletes -----------------------------------------------------------------
-test('writes: only user folders, never programs / scripts / shortcuts / desktop.ini', () => {
-  assert.ok(policy.check(path.join(docs, 'sub', 'a.txt'), 'write'));
-  assert.ok(policy.check(path.join(downloads, 'b.md'), 'write'));
-  refused(() => policy.check(path.join(home, 'notes.txt'), 'write'), 'outside_allowed');
-  refused(() => policy.check(path.join(outside, 'x.txt'), 'write'), 'outside_allowed');
-  for (const name of ['evil.exe', 'run.BAT', 'x.ps1', 'y.lnk', 'z.url', 'a.vbs', 'b.hta', 'c.js', 'desktop.ini', 'd.scr']) {
-    refused(() => policy.check(path.join(docs, name), 'write'), 'executable_refused');
-  }
-});
-
-test('recursive delete: inside a write root only, never a root, Jarvis Data or a parent of them', () => {
-  assert.ok(policy.check(path.join(docs, 'sub'), 'delete'));
-  assert.ok(policy.check(path.join(jarvisData, 'old-note.md'), 'delete'));
-  refused(() => policy.check(docs, 'delete'), 'root_refused');
-  refused(() => policy.check(downloads, 'delete'), 'root_refused');
-  refused(() => policy.check(jarvisData, 'delete'), 'root_refused');
-  refused(() => policy.check(vault, 'delete'), 'root_refused');
-  refused(() => policy.check(home, 'delete'), 'outside_allowed');
-  refused(() => policy.check(tmp, 'delete'), 'outside_allowed');
-  refused(() => policy.check(path.join(jarvisData, '..'), 'delete'), 'root_refused');
-});
-
-// ---- system-open --------------------------------------------------------------------------
-test('system-open: https and existing documents/folders open; programs and odd schemes do not', () => {
-  assert.deepEqual(checkOpenTarget('https://example.com/a?b=1', policy), { kind: 'url', value: 'https://example.com/a?b=1' });
-  assert.equal(checkOpenTarget(path.join(docs, 'report.pdf'), policy).kind, 'path');
-  assert.equal(checkOpenTarget(docs, policy).kind, 'path');
-  refused(() => checkOpenTarget(path.join(docs, 'run.exe'), policy), 'executable_refused');
-  refused(() => checkOpenTarget(path.join(docs, 'run.bat'), policy), 'executable_refused');
-  refused(() => checkOpenTarget(path.join(docs, 'link.lnk'), policy), 'executable_refused');
-  refused(() => checkOpenTarget(path.join(docs, 'missing.pdf'), policy), 'not_found');
-  refused(() => checkOpenTarget(path.join(outside, 'secret.txt'), policy), 'outside_allowed');
-  for (const t of ['http://example.com', 'file:///C:/Windows/System32/calc.exe', 'ms-msdt:/id PCWDiagnostic', 'search-ms:query=x&crumb=location:\\\\evil\\s', 'ms-settings:', 'javascript:alert(1)', 'vbscript:x', 'mailto:a@b.c']) {
-    refused(() => checkOpenTarget(t, policy), 'protocol_refused');
-  }
-  refused(() => checkOpenTarget('https://user:pw@example.com', policy), 'credentials_refused');
-  refused(() => checkOpenTarget('', policy), 'invalid_target');
-  refused(() => checkOpenTarget(undefined, policy), 'invalid_target');
-  if (WIN) refused(() => checkOpenTarget('C:\\Windows\\System32\\calc.exe', policy));
-});
-
-test('imported folders become read/open roots, but never a drive root, system folder or UNC', () => {
-  refused(() => checkOpenTarget(imported, policy), 'outside_allowed');
+test('imported folders become read roots, but never a drive root, system folder or UNC', () => {
+  refused(() => policy.check(path.join(imported, 'data.csv'), 'read'), 'outside_allowed');
   importedList = [imported, { path: outside, name: 'Out' }, WIN ? 'C:\\' : '/', WIN ? '\\\\srv\\share' : '/usr/lib', process.env.SystemRoot || '/etc'];
   try {
-    assert.equal(checkOpenTarget(imported, policy).kind, 'path');
+    assert.equal(policy.check(imported, 'read').isDir, true);
     assert.ok(policy.check(path.join(imported, 'data.csv'), 'read').exists);
-    refused(() => policy.check(path.join(imported, 'new.txt'), 'write'), 'outside_allowed');
     const roots = filterImportedFolders(importedList);
     assert.equal(roots.length, 2);
   } finally {
     importedList = [];
-  }
-});
-
-// ---- search ---------------------------------------------------------------------------
-test('search: the query is literal text, so regex input cannot hang main', () => {
-  const dir = path.join(docs, 'search');
-  put(path.join(dir, 'evil.txt'), `${'a'.repeat(50000)}!\nliteral (a+)+$ here\n.* stars`);
-  put(path.join(dir, 'credentials.json'), '{"token":"(a+)+$"}');
-  const t0 = Date.now();
-  const r = searchFilesLiteral({ query: '(a+)+$', basePath: dir, fileTypes: 'txt,json', isReadable: (p) => !isDeniedSecret(p) });
-  assert.ok(Date.now() - t0 < 2000);
-  assert.equal(r.success, true);
-  assert.equal(r.totalMatches, 1); // credentials.json skipped as a secret
-  assert.equal(r.results[0].matches[0].line, 2);
-  const dots = searchFilesLiteral({ query: '.*', basePath: dir, fileTypes: 'txt' });
-  assert.equal(dots.results[0].matches.length, 1); // only the line that literally has ".*"
-  assert.equal(searchFilesLiteral({ query: 'x'.repeat(201), basePath: dir }).success, false);
-  assert.equal(searchFilesLiteral({ query: '   ', basePath: dir }).success, false);
-});
-
-test('search: result and file caps hold, and links are not followed', () => {
-  const dir = path.join(docs, 'many');
-  for (let i = 0; i < 30; i += 1) put(path.join(dir, `f${i}.txt`), 'needle');
-  const r = searchFilesLiteral({ query: 'needle', basePath: dir }, {
-    maxQueryLength: 200, maxResults: 10, maxDepth: 5, maxFileSize: 1024, maxFilesScanned: 1000, maxMillis: 5000, maxMatchesPerFile: 5,
-  });
-  assert.equal(r.results.length, 10);
-  assert.equal(r.truncated, true);
-  const ldir = path.join(docs, 'linked');
-  fs.mkdirSync(ldir, { recursive: true });
-  try {
-    fs.symlinkSync(outside, path.join(ldir, 'out'), WIN ? 'junction' : 'dir');
-    put(path.join(outside, 'leak.txt'), 'needle');
-    assert.equal(searchFilesLiteral({ query: 'needle', basePath: ldir }).totalMatches, 0);
-  } catch (err) {
-    if (err.code !== 'EPERM') throw err;
   }
 });
 

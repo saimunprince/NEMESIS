@@ -1,31 +1,18 @@
 'use strict';
-// exceljs behaviour test (BL-01 / BL-03): a real .xlsx is written with exceljs, then read back
-// through the app's own path, the `read-file-content` IPC handler in
-// electron/main/ipc/system-handlers.js (workbook.xlsx.load + the cell-to-text rules). Also
-// reads the same file with exceljs's streaming reader, which is the only exceljs code that loads
+// exceljs behaviour test (BL-01 / BL-03): a real .xlsx is written with exceljs, then read
+// with exceljs's streaming reader, which is the only exceljs code that loads
 // `unzipper`, and checks that the unzipper exceljs resolves is the fixed one (pnpm override).
+// (The `read-file-content` IPC handler that read .xlsx files was removed on 14 Dec 2026.)
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// A fake user profile: system-handlers builds its read policy from os.homedir() at registration,
-// and Node reads that from USERPROFILE (Windows) / HOME. Must be set before the handlers load.
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jv-xlsx-')));
 const home = path.join(tmp, 'home');
 const docs = path.join(home, 'Documents');
-const downloads = path.join(home, 'Downloads');
-const appData = path.join(home, 'AppData', 'Roaming');
-for (const d of [docs, downloads, appData]) fs.mkdirSync(d, { recursive: true });
-process.env.USERPROFILE = home;
-process.env.HOME = home;
-assert.strictEqual(os.homedir(), home);
-
-const { invoke, electronStub } = require('./_ipc-electron-stub');
-const dirs = { home, documents: docs, downloads, desktop: path.join(home, 'Desktop'), pictures: path.join(home, 'Pictures'), music: path.join(home, 'Music'), videos: path.join(home, 'Videos'), appData, userData: path.join(appData, 'jarvis') };
-electronStub.app.getPath = (name) => dirs[name] || tmp;
-require('../../electron/main/ipc/system-handlers').registerSystemHandlers();
+fs.mkdirSync(docs, { recursive: true });
 
 const ExcelJS = require('exceljs');
 
@@ -46,52 +33,6 @@ async function writeWorkbook(file) {
   await wb.xlsx.writeFile(file);
 }
 
-test('exceljs writes an .xlsx and the app reads it back through read-file-content', async () => {
-  const file = path.join(docs, 'sales.xlsx');
-  await writeWorkbook(file);
-  // A real zip (PK header), not an empty placeholder.
-  const head = fs.readFileSync(file).subarray(0, 2).toString('latin1');
-  assert.strictEqual(head, 'PK');
-
-  const r = await invoke('read-file-content', { path: file });
-  assert.ok(!r.error, `read failed: ${r.error}`);
-  const sheets = r.content.split('\n\n');
-  // First three sheets only; the empty one adds no block, the fourth is never read.
-  assert.strictEqual(sheets.length, 2);
-  assert.ok(!r.content.includes('never read'));
-
-  const sales = sheets[0].split('\n');
-  assert.strictEqual(sales[0], '# Sheet: Sales (5 rows)');
-  assert.strictEqual(sales[1], 'Item,Qty,Price,Total,Date,Note');
-  // Formula -> its result; date -> YYYY-MM-DD; a cell with a quote or comma is CSV-quoted.
-  assert.strictEqual(sales[2], 'Laptop,2,950.5,1901,2026-12-09,"needs a ""check"", soon"');
-  // Rich text -> its plain text.
-  assert.strictEqual(sales[3], 'Mouse,10,12,120,2026-01-31,bold plain');
-  // Empty cells inside the row stay as empty fields; a hyperlink -> its text.
-  assert.strictEqual(sales[4], 'Cable,3,,,,the site');
-  // Unicode survives; whitespace is collapsed.
-  assert.strictEqual(sales[5], 'বাংলা নাম,1,5,5,,extra spaces');
-
-  const big = sheets[1].split('\n');
-  assert.strictEqual(big[0], '# Sheet: Big (450 rows)');
-  assert.strictEqual(big.length, 1 + 400, 'at most 400 rows per sheet');
-  assert.strictEqual(big[400], '400,row 400');
-});
-
-test('read-file-content: a damaged .xlsx answers with an error, not a crash', async () => {
-  const bad = path.join(docs, 'broken.xlsx');
-  fs.writeFileSync(bad, 'this is not a zip file');
-  const r = await invoke('read-file-content', { path: bad });
-  assert.strictEqual(typeof r.error, 'string');
-  assert.ok(r.error.length > 0);
-});
-
-// exceljs's own writer puts xl/workbook.xml and xl/sharedStrings.xml AFTER the sheets, and the
-// exceljs 4.4.0 streaming reader cannot read that order: it needs the sheet list before the first
-// sheet ("Cannot read properties of undefined (reading 'sheets')", with any unzipper version) and
-// leaves strings as {sharedString: n} when they come after the sheets. Files saved by Excel put
-// workbook.xml first. So the streaming test re-packs the same entries with the workbook, its rels,
-// shared strings and styles ahead of the sheets.
 const READER_ORDER = [/^\[Content_Types\]\.xml$/, /^_rels\//, /^xl\/workbook\.xml$/, /^xl\/_rels\//, /^xl\/sharedStrings\.xml$/, /^xl\/styles\.xml$/, /^xl\/theme\//, /^xl\/worksheets\//, /^docProps\//];
 async function repackForStreaming(file) {
   const JSZip = require(require.resolve('jszip', { paths: [path.dirname(require.resolve('exceljs'))] }));
@@ -103,17 +44,6 @@ async function repackForStreaming(file) {
   fs.writeFileSync(file, await out.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   return names;
 }
-
-test('the same workbook with its entries re-ordered reads the same through read-file-content', async () => {
-  const file = path.join(docs, 'excel-order.xlsx');
-  await writeWorkbook(file);
-  const before = (await invoke('read-file-content', { path: file })).content;
-  const names = await repackForStreaming(file);
-  assert.ok(names.indexOf('xl/workbook.xml') < names.indexOf('xl/worksheets/sheet1.xml'));
-  const after = await invoke('read-file-content', { path: file });
-  assert.ok(!after.error, after.error);
-  assert.strictEqual(after.content, before);
-});
 
 test('exceljs streaming reader (the code that loads unzipper) reads the same workbook', async () => {
   const file = path.join(docs, 'stream.xlsx');

@@ -672,7 +672,6 @@ export interface InvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
   'voice-beta:hangup': [undefined, OkResult];
-  'voice-beta:leave': [undefined, OkResult];
   'ptt:get-state': [undefined, PttFullState];
   'voice-beta:get-config': [undefined, ConfigResult];
   'voice-beta:tasks': [{ action: 'list' } | TaskCommand, TasksResult & TaskCommandResult];
@@ -794,7 +793,6 @@ export interface InvokeMap {
   'skills-open-folder': [{ name?: string }, { success: true } | SkillError];
 
   // Character page (features/character)
-  'report-character': [{ character: string; picked: boolean }, Loose];
 
   // Chat history (features/history)
   'load-chats': [undefined, StoredChat[] | Failure];

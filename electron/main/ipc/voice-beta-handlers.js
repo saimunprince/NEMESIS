@@ -48,9 +48,6 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:stage-files', withManager((mgr, args) => mgr.stageFiles(args), { needsAccess: true }));
   // Band karne wale hamesha khule: access jate hi chalti baat-cheet rukni chahiye.
   ipcMain.handle('voice-beta:hangup', withManager((mgr) => mgr.hangup()));
-  ipcMain.handle('voice-beta:leave', withManager((mgr) => mgr.leave()));
-  // Chat mitayi gayi: us ki Beta notebook bhi (sirf PC ki files; access ke baghair bhi — mitana hamesha khula).
-  ipcMain.handle('voice-beta:forget-session', withManager((mgr, args) => mgr.forgetSession(args)));
   // "Ask before irreversible actions" banner (preload.js): the user's Approve / Deny. Only ids the
   // engine itself asked about are forwarded (VoiceBetaManager.answerApproval).
   ipcMain.handle('voice-beta:approve-answer', withManager((mgr, args) => mgr.answerApproval(args)));
@@ -62,7 +59,6 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:work-warm', withManager((mgr) => mgr.workWarm(), { needsAccess: true }));
   ipcMain.handle('voice-beta:work-idle', withManager((mgr) => mgr.workIdle()));
   ipcMain.handle('voice-beta:work-stop', withManager((mgr, args) => mgr.workStop(args)));
-  ipcMain.handle('voice-beta:work-close', withManager((mgr, args) => mgr.workClose(args)));
   ipcMain.handle('voice-beta:work-status', withManager((mgr, args) => mgr.workStatus(args)));
   // Task panel (preload.js): list and steer background tasks. Always open, like work-status.
   ipcMain.handle('voice-beta:tasks', withManager((mgr, args) => mgr.tasksCommand(args)));
@@ -72,8 +68,6 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   // Shuru karna access maangta hai (engine aur chabi chalti hai); rokna hamesha khula.
   ipcMain.handle('voice-beta:visual-run', withManager((mgr, args) => mgr.visualRun(args), { needsAccess: true }));
   ipcMain.handle('voice-beta:visual-stop', withManager((mgr, args) => mgr.visualStop(args)));
-  // Voice judi: drawer peeche se garam (engine pehle se chal raha ho tabhi).
-  ipcMain.handle('voice-beta:visual-warm', withManager((mgr, args) => mgr.visualWarm(args), { needsAccess: true }));
 
   // Your world ka brief: user ka apna dimagh yaadein parhta, web par dhoondta, brief likhta hai.
   // Shuru karna access maangta hai (engine, chabi aur search chalti hai); rokna hamesha khula.

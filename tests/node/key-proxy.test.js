@@ -108,38 +108,22 @@ test('the input header map is not mutated', () => {
   assert.strictEqual(input['x-goog-api-key'], P.gemini);
 });
 
-test('liveSlotFromUrl: only the patched Live URL shape', () => {
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?prettyPrint=false`), 'gemini');
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?prettyPrint=true`), 'geminiBackup');
-  assert.strictEqual(kp.liveSlotFromUrl(LIVE.replace('v1beta', 'v1alpha') + '?prettyPrint=false'), 'gemini');
-  assert.strictEqual(kp.liveSlotFromUrl(LIVE), null);
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?prettyPrint=1`), null);
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?prettyPrint=false&x=1`), null);
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?prettyPrint=false&key=abc`), null);
-  assert.strictEqual(kp.liveSlotFromUrl(`${LIVE}?key=${P.gemini}`), null);
-  assert.strictEqual(kp.liveSlotFromUrl(LIVE.replace('BidiGenerateContent', 'BidiGenerateMusic') + '?prettyPrint=false'), null);
-  assert.strictEqual(kp.liveSlotFromUrl(LIVE.replace('wss:', 'https:') + '?prettyPrint=false'), null);
-  assert.strictEqual(kp.liveSlotFromUrl(LIVE.replace('generativelanguage.googleapis.com', 'evil.com') + '?prettyPrint=false'), null);
-});
-
-test('Live socket: the slot named in the URL gets the real key in x-goog-api-key', () => {
+test('Live socket: a URL that only names a slot gets no key, even from the app page', () => {
+  // The Gemini Live slot logic (prettyPrint=false / true) left with the page that used it.
   let out = kp.rewriteHeaders(`${LIVE}?prettyPrint=false`, { Origin: 'http://127.0.0.1:1', Upgrade: 'websocket' }, ON);
-  assert.ok(out.changed);
-  assert.strictEqual(out.headers['x-goog-api-key'], REAL.gemini);
-  out = kp.rewriteHeaders(`${LIVE}?prettyPrint=true`, { 'X-Goog-Api-Key': 'stale' }, ON);
-  assert.strictEqual(out.headers['x-goog-api-key'], REAL.geminiBackup);
-  assert.ok(!('X-Goog-Api-Key' in out.headers), 'only one key header goes out');
-  // No backup key saved: nothing is added, so Google answers "no key" and the page shows it.
-  out = kp.rewriteHeaders(`${LIVE}?prettyPrint=true`, {}, { trusted: true, realKeys: { ...REAL, geminiBackup: '' } });
   assert.ok(!out.changed);
   assert.ok(!('x-goog-api-key' in out.headers));
+  out = kp.rewriteHeaders(`${LIVE}?prettyPrint=true`, { 'X-Goog-Api-Key': 'stale' }, ON);
+  assert.ok(!out.changed);
+  assert.strictEqual(out.headers['X-Goog-Api-Key'], 'stale');
+  assert.strictEqual(kp.liveSlotFromUrl, undefined);
 });
 
 test('carriesPlaceholder', () => {
   assert.ok(kp.carriesPlaceholder('https://generativelanguage.googleapis.com/v1beta/models', { 'x-goog-api-key': P.gemini }));
   assert.ok(kp.carriesPlaceholder(`https://generativelanguage.googleapis.com/v1beta/models?key=${P.gemini}`, {}));
   assert.ok(kp.carriesPlaceholder('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${P.openrouter}` }));
-  assert.ok(kp.carriesPlaceholder(`${LIVE}?prettyPrint=false`, {}));
+  assert.ok(!kp.carriesPlaceholder(`${LIVE}?prettyPrint=false`, {}));
   assert.ok(!kp.carriesPlaceholder('https://generativelanguage.googleapis.com/v1beta/models', { 'x-goog-api-key': REAL.gemini }));
   assert.ok(!kp.carriesPlaceholder('https://example.com/', { 'x-goog-api-key': P.gemini }));
 });

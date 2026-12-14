@@ -86,8 +86,6 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
     return result;
   };
 
-  ipcMain.handle('visual-memory:status', call((svc) => svc.status()));
-
   // ── Tasveer wali yaadein ──────────────────────────────────────────────────
   ipcMain.handle('visual-memory:photos', call((svc) => svc.listPhotos()));
   ipcMain.handle('visual-memory:thumb', call((svc, p) => svc.thumbnail(str(p.path, 512), sideArg(p.side))));
@@ -99,10 +97,6 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
     people: Array.isArray(p.people) ? p.people.slice(0, 20).map((x) => str(x, 80)) : str(p.people, 800),
     feeling: str(p.feeling, 200),
     source: str(p.source, 20),
-  })));
-  ipcMain.handle('visual-memory:update', call((svc, p) => svc.updatePhoto(str(p.path, 512), {
-    description: typeof p.description === 'string' ? p.description.slice(0, 400) : undefined,
-    body: typeof p.body === 'string' ? p.body.slice(0, 16_000) : undefined,
   })));
   ipcMain.handle('visual-memory:forget', call((svc, p) => svc.forgetPhoto(str(p.path, 512))));
 

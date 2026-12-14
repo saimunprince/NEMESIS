@@ -46,25 +46,6 @@ function isPlaceholder(value) {
   return Object.values(PLACEHOLDERS).includes(v);
 }
 
-/**
- * Gemini Live socket URL as the patched bundle builds it for a placeholder key: no `key`, and
- * `prettyPrint=false` (primary slot) or `prettyPrint=true` (backup slot). prettyPrint is one of
- * Google's standard system parameters, so the endpoint accepts it (an unknown parameter is
- * refused with "Cannot bind query parameter"); it only formats JSON, which the socket ignores.
- * Returns the slot, or null when the URL is not that shape.
- */
-function liveSlotFromUrl(url) {
-  let u;
-  try { u = new URL(String(url)); } catch { return null; }
-  if (u.protocol !== 'wss:' || u.hostname.toLowerCase() !== GEMINI_HOST) return null;
-  if (!/\/ws\/google\.ai\.generativelanguage\.[\w]+\.GenerativeService\.BidiGenerateContent$/.test(u.pathname)) return null;
-  if (u.searchParams.has('key') || u.searchParams.has('access_token')) return null;
-  const params = [...u.searchParams.keys()];
-  if (params.length !== 1 || params[0] !== 'prettyPrint') return null;
-  const v = u.searchParams.get('prettyPrint');
-  return v === 'false' ? 'gemini' : v === 'true' ? 'geminiBackup' : null;
-}
-
 /** The slots a provider's placeholders may stand for. */
 const SLOTS = Object.freeze({ gemini: ['gemini', 'geminiBackup'], openrouter: ['openrouter'] });
 
@@ -77,8 +58,7 @@ function realFor(provider, value, realKeys) {
 }
 
 // No URL step on purpose: swapping a `?key=` placeholder with an onBeforeRequest redirect would
-// hand the real key back to the page (fetch's Response.url is the redirected URL), and Electron
-// ignores a redirect of a WebSocket upgrade anyway. The bundle sends REST keys in headers only.
+// hand the real key back to the page (fetch's Response.url is the redirected URL).
 
 /**
  * Header step (onBeforeSendHeaders). Swaps a placeholder in `x-goog-api-key` (Gemini SDK REST,
@@ -102,18 +82,6 @@ function rewriteHeaders(url, requestHeaders, { trusted, realKeys } = {}) {
       if (real) { headers[name] = `Bearer ${real}`; changed = true; }
     }
   }
-  // Gemini Live (WebSocket): Electron ignores a redirect of the upgrade request, and Google reads a
-  // `?key=` in the URL before any header, so the bundle (tools/patch-bundle.js, "key proxy")
-  // leaves the key out of the URL when it holds a placeholder and names the slot instead.
-  const slot = provider === 'gemini' ? liveSlotFromUrl(url) : null;
-  if (slot) {
-    const real = String(realKeys?.[slot] || '').trim();
-    if (real) {
-      for (const name of Object.keys(headers)) if (name.toLowerCase() === 'x-goog-api-key') delete headers[name];
-      headers['x-goog-api-key'] = real;
-      changed = true;
-    }
-  }
   return { headers, changed };
 }
 
@@ -125,7 +93,6 @@ function carriesPlaceholder(url, requestHeaders) {
   const provider = providerFor(url);
   if (!provider) return false;
   if (provider === 'gemini') {
-    if (liveSlotFromUrl(url)) return true;
     try { if (isPlaceholder(new URL(String(url)).searchParams.get('key'))) return true; } catch { /* ignore */ }
   }
   for (const [name, raw] of Object.entries(requestHeaders || {})) {
@@ -150,7 +117,6 @@ module.exports = {
   GEMINI_HOST,
   OPENROUTER_HOST,
   providerFor,
-  liveSlotFromUrl,
   placeholderFor,
   isPlaceholder,
   rewriteHeaders,

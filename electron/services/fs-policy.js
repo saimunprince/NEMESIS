@@ -1,9 +1,9 @@
 'use strict';
 /**
- * Path policy for the privileged file IPC channels (system-open, read-file-content,
- * search-files-content, send-notification icon) and the document index (doc-index-handlers.js).
- * `system-fs-op` (write / delete from the page) was removed on 14 Dec 2026; the write and delete
- * rules below are still in the code, and no IPC handler asks for them now.
+ * Path policy for reads that start from the page: the send-notification icon and the document
+ * index (doc-index-handlers.js). Read rules only: the page's write / delete channel
+ * (`system-fs-op`) and its open / read / search channels (system-open, read-file-content,
+ * search-files-content) were removed on 14 Dec 2026, and their modes with them.
  *
  * The renderer can be driven by a prompt-injected model, so every path that comes from it is
  * treated as hostile:
@@ -23,30 +23,12 @@
  *      fixed or removable drive (C:, D:, USB ...; DriveType from Win32_LogicalDisk, cached and
  *      refreshed at most every 60 s). Network / CD / unknown drives, system and program folders
  *      (Windows, Program Files, ProgramData, $Recycle.Bin ...), any AppData folder, deny roots and
- *      secret files stay refused. 'open', writes and deletes never use this rule.
- *      Writes and deletes: only the user folders (Documents, Desktop, Downloads, Pictures, Music,
- *      Videos; Jarvis Data and Jarvis_Vault live in Documents). A delete never removes a root,
- *      a protected folder (Jarvis Data, Jarvis_Vault) or anything that contains one.
+ *      secret files stay refused.
  */
 const fs = require('fs');
 const path = require('path');
 
 const IS_WIN = process.platform === 'win32';
-
-// Files that run code, or point somewhere else, when opened from Explorer / Finder.
-const EXECUTABLE_EXTS = new Set([
-  '.exe', '.bat', '.cmd', '.com', '.ps1', '.psm1', '.psd1', '.ps1xml', '.vbs', '.vbe', '.js', '.jse',
-  '.wsf', '.wsh', '.wsc', '.msi', '.msp', '.mst', '.lnk', '.url', '.website', '.scr', '.hta', '.cpl',
-  '.reg', '.msc', '.jar', '.jnlp', '.pif', '.application', '.appref-ms', '.gadget', '.chm', '.inf',
-  '.scf', '.settingcontent-ms', '.library-ms', '.searchconnector-ms', '.diagcab', '.appx',
-  '.appxbundle', '.msix', '.msixbundle', '.appinstaller', '.xbap', '.xll', '.iqy', '.slk', '.py',
-  '.pyw', '.pyz', '.pyc', '.sh', '.bash', '.zsh', '.command', '.app', '.pkg', '.workflow',
-  '.action', '.terminal', '.desktop', '.dll', '.sys', '.drv', '.ocx', '.vb', '.ws', '.mde', '.ade',
-  '.adp', '.ins', '.isp', '.msh', '.msh1', '.msh2', '.mshxml', '.msh1xml', '.msh2xml',
-]);
-// Names Explorer acts on just by showing the folder (custom icons from a UNC path leak the
-// NTLM hash, autorun).
-const BLOCKED_WRITE_NAMES = new Set(['desktop.ini', 'autorun.inf', 'folder.htt', 'thumbs.db']);
 
 // Secret material is refused wherever it is.
 const DENY_DIR_NAMES = new Set([
@@ -145,11 +127,6 @@ function isDeniedSecret(realPath) {
   if (base.startsWith('.env.') || base.endsWith('.env')) return true;
   if (DENY_FILE_EXTS.has(path.extname(base))) return true;
   return false;
-}
-
-function isExecutableExt(p) {
-  const base = path.basename(p).toLowerCase();
-  return EXECUTABLE_EXTS.has(path.extname(base));
 }
 
 // ---- local drive reads ------------------------------------------------------------------
@@ -254,13 +231,12 @@ function realRoot(p) {
 
 /**
  * @param {object} cfg
- * @param {string[]} cfg.writeRoots    folders where writes and deletes are allowed
+ * @param {string[]} cfg.writeRoots    the user folders (read roots; the name is from when writes existed)
  * @param {string[]} cfg.readRoots     extra folders where reads are allowed (write roots count too)
- * @param {string[]} [cfg.protectedRoots] folders that may never be deleted or contain a deleted path
- * @param {string[]} [cfg.denyRoots]   never readable or writable (userData, AppData ...)
+ * @param {string[]} [cfg.denyRoots]   never readable (userData, AppData ...)
  * @param {() => string[]} [cfg.extraReadRoots] read roots looked up per call (imported folders)
- * @param {boolean|object} [cfg.localDrives] Windows only. When set, 'read' (not open / write /
- *   delete) is also allowed anywhere on a local fixed or removable drive (DriveType 3 / 2),
+ * @param {boolean|object} [cfg.localDrives] Windows only. When set, 'read'
+ *   is also allowed anywhere on a local fixed or removable drive (DriveType 3 / 2),
  *   except system folders, any AppData, deny roots and secret files. Object form:
  *   { lookup, ttlMs, retryMs, now, env, denySegments, enabled } — lookup/env are for tests.
  */
@@ -303,7 +279,6 @@ function createFsPolicy(cfg) {
     return {
       write,
       read: [...write, ...rootsOf(cfg.readRoots), ...extra],
-      protect: [...write, ...rootsOf(cfg.protectedRoots)],
       deny: rootsOf(cfg.denyRoots),
     };
   }
@@ -323,26 +298,9 @@ function createFsPolicy(cfg) {
   function check(p, mode) {
     const info = base(p);
     const { real, r } = info;
-    if (mode === 'read' || mode === 'open') {
-      if (!r.read.some((root) => isInside(root, real)) && !(mode === 'read' && localDriveRead(real))) {
+    if (mode === 'read') {
+      if (!r.read.some((root) => isInside(root, real)) && !localDriveRead(real)) {
         throw new PolicyError('outside_allowed', 'Only files in your user folders (Documents, Desktop, Downloads ...) or imported folders can be used.');
-      }
-      if (mode === 'open') {
-        if (!info.exists) throw new PolicyError('not_found', 'The file or folder does not exist.');
-        if (isExecutableExt(real)) throw new PolicyError('executable_refused', 'Programs, scripts and shortcuts are not opened from here.');
-      }
-    } else if (mode === 'write' || mode === 'delete') {
-      if (!r.write.some((root) => isInside(root, real))) {
-        throw new PolicyError('outside_allowed', 'Changes are only allowed in Documents, Desktop, Downloads, Pictures, Music and Videos.');
-      }
-      if (mode === 'write') {
-        const leaf = path.basename(real).toLowerCase();
-        if (isExecutableExt(real) || BLOCKED_WRITE_NAMES.has(leaf)) {
-          throw new PolicyError('executable_refused', 'Writing programs, scripts or shortcuts is not allowed.');
-        }
-        if (r.protect.some((root) => norm(root) === norm(real))) throw new PolicyError('root_refused', 'That folder itself cannot be replaced.');
-      } else if (r.protect.some((root) => isInside(real, root))) {
-        throw new PolicyError('root_refused', 'That folder (or a folder it contains) is protected and cannot be deleted.');
       }
     } else {
       throw new PolicyError('invalid_mode', `Unknown mode ${mode}`);
@@ -351,7 +309,7 @@ function createFsPolicy(cfg) {
   }
 
   /**
-   * Cheap per-file filter for recursive walks (search-files-content) that already started from
+   * Cheap per-file filter for recursive walks (the document index) that already started from
    * a checked folder: no deny root, no secret, and (when the walk may be on a drive) no system
    * folder. Roots are resolved once per filter, not per file.
    */
@@ -402,37 +360,14 @@ function filterImportedFolders(list, env = process.env) {
   return out;
 }
 
-/**
- * system-open (E-05): an https URL, or an existing file / folder the read policy allows whose
- * extension is not a program, script or shortcut. Anything with another scheme (file:, http:,
- * ms-msdt:, search-ms:, ms-settings: ...) is refused. Throws PolicyError.
- * @returns {{ kind: 'url'|'path', value: string }}
- */
-function checkOpenTarget(target, policy) {
-  if (typeof target !== 'string' || !target.trim()) throw new PolicyError('invalid_target', 'Nothing to open.');
-  const t = target.trim();
-  // A scheme is 2+ chars so "C:\..." stays a path.
-  if (/^[a-z][a-z0-9+.-]+:/i.test(t)) {
-    let u;
-    try { u = new URL(t); } catch { throw new PolicyError('invalid_url', 'Invalid URL.'); }
-    if (u.protocol !== 'https:') throw new PolicyError('protocol_refused', 'Only https links can be opened.');
-    if (u.username || u.password) throw new PolicyError('credentials_refused', 'Links with credentials are not opened.');
-    return { kind: 'url', value: u.href };
-  }
-  return { kind: 'path', value: policy.check(t, 'open').path };
-}
-
 module.exports = {
-  checkOpenTarget,
   PolicyError,
   createFsPolicy,
   checkSyntax,
   resolveReal,
   isInside,
   isDeniedSecret,
-  isExecutableExt,
   filterImportedFolders,
   createDriveTypeCache,
   parseDriveList,
-  EXECUTABLE_EXTS,
 };

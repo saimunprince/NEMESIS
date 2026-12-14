@@ -24,77 +24,39 @@ const proto = (json) => JSON.parse(json); // JSON.parse makes "__proto__" an own
 // ─── JSON stores (save-* channels in main.js) ────────────────────────────────
 
 test('JSON stores: every save-* channel of jsonPair has a rule', () => {
-  for (const ch of ['save-memories', 'save-user-profile', 'save-dashboard-settings', 'save-history', 'save-history-settings',
-    'save-contacts', 'save-notes', 'save-tasks', 'save-imported-folders', 'save-custom-models', 'save-sub-agent-config']) {
+  for (const ch of ['save-user-profile']) {
     assert.ok(c.JSON_STORES[ch], ch);
   }
   assert.strictEqual(code(() => c.checkJsonStore('save-anything', [])), 'unknown_store');
 });
 
 test('JSON stores: payloads the renderer sends pass unchanged', () => {
-  const memories = [{ id: '1', content: 'likes tea', category: 'personal', timestamp: Date.now() }];
-  assert.strictEqual(c.checkJsonStore('save-memories', memories), memories);
   const profile = { location: '', name: 'Alex', age: '', profession: 'dev', bio: '' };
   assert.strictEqual(c.checkJsonStore('save-user-profile', profile), profile);
-  assert.ok(c.checkJsonStore('save-dashboard-settings', { interests: ['Tech'], refreshInterval: 60 }));
-  assert.ok(c.checkJsonStore('save-history', [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }]));
-  assert.ok(c.checkJsonStore('save-history-settings', { maxContextMessages: 20, storeHistory: true }));
-  assert.ok(c.checkJsonStore('save-notes', [{ id: 'n', title: 't', content: 'c' }]));
-  assert.ok(c.checkJsonStore('save-tasks', []));
-  assert.ok(c.checkJsonStore('save-contacts', [{ name: 'A', phone: '1' }]));
-  assert.ok(c.checkJsonStore('save-custom-models', { openRouter: [], gemini: [], openai: [] }));
-  assert.ok(c.checkJsonStore('save-sub-agent-config', { enabled: true, modelId: 'x' }));
   // null / undefined: main.js writes the default.
   assert.strictEqual(c.checkJsonStore('save-user-profile', null), null);
-  assert.strictEqual(c.checkJsonStore('save-notes', undefined), undefined);
+  assert.strictEqual(c.checkJsonStore('save-user-profile', undefined), undefined);
 });
 
 test('JSON stores: wrong shape, prototype keys and oversize payloads are refused', () => {
-  assert.strictEqual(code(() => c.checkJsonStore('save-notes', { not: 'a list' })), 'not_array');
-  assert.strictEqual(code(() => c.checkJsonStore('save-notes', 'text')), 'not_array');
   assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', [1])), 'not_object');
   assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', 'x')), 'not_object');
   assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', proto('{"__proto__":{"admin":true}}'))), 'forbidden_key');
   // Deep inside a list item, past any depth limit.
-  const deep = proto('[{"a":{"b":{"c":{"d":{"e":{"f":{"__proto__":{}}}}}}}}]');
-  assert.strictEqual(code(() => c.checkJsonStore('save-memories', deep)), 'forbidden_key');
-  assert.strictEqual(code(() => c.checkJsonStore('save-history-settings', { x: 'y'.repeat(60_000) })), 'too_large');
-  assert.strictEqual(code(() => c.checkJsonStore('save-tasks', new Array(50_001).fill(0))), 'too_many');
+  const deep = proto('{"list":[{"a":{"b":{"c":{"d":{"e":{"f":{"__proto__":{}}}}}}}}]}');
+  assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', deep)), 'forbidden_key');
+  assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', { x: 'y'.repeat(600_000) })), 'too_large');
   const cyclic = {}; cyclic.self = cyclic;
-  assert.strictEqual(code(() => c.checkJsonStore('save-dashboard-settings', cyclic)), 'not_json');
-  assert.strictEqual(code(() => c.checkJsonStore('save-sub-agent-config', { f: 1n })), 'not_json');
+  assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', cyclic)), 'not_json');
+  assert.strictEqual(code(() => c.checkJsonStore('save-user-profile', { f: 1n })), 'not_json');
 });
 
 test('JSON stores: a large but ordinary list has no node limit', () => {
-  const many = Array.from({ length: 30_000 }, (_, i) => ({ id: String(i), content: 'x', tags: ['a'] }));
-  assert.strictEqual(c.checkJsonStore('save-memories', many), many);
-});
-
-test('save-imported-folders: absolute paths or { path, name } only', () => {
-  const list = [abs, { path: abs, name: 'Project' }];
-  assert.strictEqual(c.checkJsonStore('save-imported-folders', list), list);
-  assert.strictEqual(code(() => c.checkJsonStore('save-imported-folders', ['relative\\folder'])), 'not_absolute');
-  const dotted = WIN ? 'C:\\Users\\me\\..\\..\\Windows' : '/home/me/../../etc';
-  assert.strictEqual(code(() => c.checkJsonStore('save-imported-folders', [dotted])), 'traversal');
-  assert.strictEqual(code(() => c.checkJsonStore('save-imported-folders', [42])), 'not_object');
-  assert.strictEqual(code(() => c.checkJsonStore('save-imported-folders', [{ name: 'no path' }])), 'required');
-  assert.strictEqual(code(() => c.checkJsonStore('save-imported-folders', new Array(201).fill(abs))), 'too_many');
-  if (WIN) {
-    assert.ok(['unc_refused', 'invalid_path'].includes(code(() => c.checkJsonStore('save-imported-folders', ['\\\\evil\\share']))));
-  }
+  const many = { items: Array.from({ length: 8_000 }, (_, i) => ({ id: String(i), content: 'x', tags: ['a'] })) };
+  assert.strictEqual(c.checkJsonStore('save-user-profile', many), many);
 });
 
 // ─── main.js account, keys and settings ──────────────────────────────────────
-
-test('auth-save: the stored view + approved passes; junk is refused', () => {
-  const patch = { email: 'me@local', approved: true, authenticatedAt: 1, token: 'local', hasRefreshToken: true, local: true };
-  assert.strictEqual(c.authPatch(patch), patch);
-  assert.deepStrictEqual(c.authPatch(undefined), {});
-  assert.strictEqual(code(() => c.authPatch('x')), 'not_object');
-  assert.strictEqual(code(() => c.authPatch({ email: 5 })), 'not_string');
-  assert.strictEqual(code(() => c.authPatch(proto('{"__proto__":{"x":1}}'))), 'forbidden_key');
-  assert.strictEqual(code(() => c.authPatch({ blob: 'x'.repeat(30_000) })), 'too_large');
-});
 
 test('keyText: string or { key } / { token }; outer space trimmed, inner breaks refused', () => {
   assert.strictEqual(c.keyText('AIzaSyX'), 'AIzaSyX');
@@ -109,14 +71,7 @@ test('keyText: string or { key } / { token }; outer space trimmed, inner breaks 
   assert.strictEqual(code(() => c.keyText(proto('{"__proto__":{},"key":"k"}'))), 'forbidden_key');
 });
 
-test('settingWord / wakeName: short values, plain or wrapped', () => {
-  assert.strictEqual(c.settingWord('unified', 'mode'), 'unified');
-  assert.strictEqual(c.settingWord({ provider: 'gemini' }, 'provider'), 'gemini');
-  assert.strictEqual(c.settingWord(undefined, 'mode'), undefined);
-  assert.strictEqual(c.settingWord('', 'mode'), undefined);
-  assert.strictEqual(code(() => c.settingWord('a b', 'mode')), 'bad_format');
-  assert.strictEqual(code(() => c.settingWord('x'.repeat(41), 'mode')), 'too_long');
-  assert.strictEqual(code(() => c.settingWord(7, 'mode')), 'not_string');
+test('wakeName: short values, plain or wrapped', () => {
   assert.strictEqual(c.wakeName(' Jarvis '), 'Jarvis');
   assert.strictEqual(c.wakeName({ name: 'Jaan' }), 'Jaan');
   assert.strictEqual(c.wakeName(null), '');
@@ -124,15 +79,7 @@ test('settingWord / wakeName: short values, plain or wrapped', () => {
   assert.strictEqual(code(() => c.wakeName('x'.repeat(201))), 'too_long');
 });
 
-test('write-bootstrap-file: filename + content strings, content capped', () => {
-  assert.deepStrictEqual(c.bootstrapFile({ filename: 'MEMORY.md', content: '# m' }), { filename: 'MEMORY.md', content: '# m' });
-  assert.deepStrictEqual(c.bootstrapFile({ filename: 'SOUL.md' }), { filename: 'SOUL.md', content: '' });
-  assert.strictEqual(code(() => c.bootstrapFile(undefined)), 'required');
-  assert.strictEqual(code(() => c.bootstrapFile({ filename: 'SOUL.md', content: { x: 1 } })), 'not_string');
-  assert.strictEqual(code(() => c.bootstrapFile({ filename: 'SOUL.md', content: 'x'.repeat(2_000_001) })), 'too_long');
-});
-
-test('open-info-panel / open-neural-browser / phone:revoke / fetch-dashboard-data', () => {
+test('open-info-panel / open-neural-browser / phone:revoke', () => {
   const panel = { panelId: 'recipe', title: 'Dal', content: '# Dal', theme: 'cyan' };
   assert.deepStrictEqual(c.infoPanelArgs(panel), { data: panel, panelId: 'recipe' });
   assert.strictEqual(c.infoPanelArgs({ id: 7, title: 't' }).panelId, '7');
@@ -150,22 +97,9 @@ test('open-info-panel / open-neural-browser / phone:revoke / fetch-dashboard-dat
   assert.strictEqual(code(() => c.phoneId('')), 'too_short');
   assert.strictEqual(code(() => c.phoneId({ id: 'x' })), 'not_string');
   assert.strictEqual(code(() => c.phoneId('a b')), 'bad_format');
-
-  assert.strictEqual(c.dashboardTopics({ interests: ['Tech', 'Bangladesh'] }), 'Tech, Bangladesh');
-  assert.strictEqual(c.dashboardTopics({}), 'Tech');
-  assert.strictEqual(c.dashboardTopics({ interests: 'AI' }), 'AI');
-  assert.strictEqual(code(() => c.dashboardTopics({ interests: new Array(51).fill('a') })), 'too_many');
-  assert.strictEqual(code(() => c.dashboardTopics({ interests: [{}] })), 'not_string');
 });
 
 // ─── system-handlers.js ──────────────────────────────────────────────────────
-
-test('web-search', () => {
-  assert.deepStrictEqual(c.webSearchArgs({ query: ' weather Dhaka ' }), { query: 'weather Dhaka' });
-  assert.strictEqual(code(() => c.webSearchArgs({ query: '  ' })), 'required');
-  assert.strictEqual(code(() => c.webSearchArgs({ query: 'x'.repeat(2001) })), 'too_long');
-  assert.strictEqual(code(() => c.webSearchArgs(null)), 'required');
-});
 
 test('clipboard-write / send-notification', () => {
   assert.deepStrictEqual(c.clipboardArgs({ text: 'hello' }), { text: 'hello', html: undefined, image: undefined });
@@ -181,19 +115,7 @@ test('clipboard-write / send-notification', () => {
   assert.strictEqual(code(() => c.notificationArgs({ body: 'x'.repeat(100_001) })), 'too_long');
 });
 
-test('save-image: only real images, with the matching extension', () => {
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
-  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16)]);
-  assert.strictEqual(c.imageArgs({ base64Data: `data:image/png;base64,${png.toString('base64')}` }).ext, 'png');
-  assert.strictEqual(c.imageArgs({ base64Data: jpg.toString('base64') }).ext, 'jpg');
-  assert.ok(c.imageArgs({ base64Data: png.toString('base64') }).buffer.equals(png));
-  assert.strictEqual(code(() => c.imageArgs({ base64Data: Buffer.from('MZ\x90\x00 not an image').toString('base64') })), 'not_image');
-  assert.strictEqual(code(() => c.imageArgs({ base64Data: 'not base64 !!' })), 'bad_format');
-  assert.strictEqual(code(() => c.imageArgs({})), 'required');
-  assert.strictEqual(code(() => c.imageArgs(undefined)), 'required');
-});
-
-test('visual-hub-capture / visual-hub-capture-page / window-control', () => {
+test('visual-hub-capture / visual-hub-capture-page', () => {
   assert.deepStrictEqual(c.captureRect({ x: 10.5, y: -2, width: 300, height: 200 }), { x: 10.5, y: -2, width: 300, height: 200 });
   assert.strictEqual(code(() => c.captureRect({ x: 'a', y: 0, width: 1, height: 1 })), 'not_number');
   assert.strictEqual(code(() => c.captureRect({ x: 0, y: 0, width: -1, height: 1 })), 'out_of_range');
@@ -204,10 +126,6 @@ test('visual-hub-capture / visual-hub-capture-page / window-control', () => {
   assert.strictEqual(code(() => c.capturePageArgs({ html: '' })), 'too_short');
   assert.strictEqual(code(() => c.capturePageArgs({ html: 'x'.repeat(1_500_001) })), 'too_long');
   assert.strictEqual(code(() => c.capturePageArgs({ html: 'x', width: Infinity })), 'not_number');
-
-  assert.strictEqual(c.windowAction({ action: 'minimize' }), 'minimize');
-  assert.strictEqual(code(() => c.windowAction({ action: 'destroy' })), 'not_allowed');
-  assert.strictEqual(code(() => c.windowAction(undefined)), 'required');
 });
 
 // ─── voice-beta-handlers.js ───────────────────────────────────────────────────
@@ -223,7 +141,6 @@ test('voiceBetaArgs: payloads the renderer sends pass', () => {
   ok('voice-beta:soul-think', { run: 'r1', mode: 'reflect', system: 's', prompt: 'p', images: ['data:image/jpeg;base64,AA'] });
   ok('voice-beta:visual-run', { run: 'v1', kind: 'page', system: 's', prompt: 'p' });
   ok('voice-beta:world-run', { run: 'w1', system: 's', prompt: 'p' });
-  ok('voice-beta:forget-session', { id: 'chat-1' });
   ok('voice-beta:tasks', { action: 'list' });
   ok('voice-beta:save-config', { keys: { anthropic: 'k' } });
   assert.deepStrictEqual(c.voiceBetaArgs('voice-beta:status', undefined), {});

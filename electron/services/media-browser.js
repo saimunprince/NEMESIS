@@ -327,8 +327,6 @@ function createMediaBrowser({
     register,
     play,
     control,
-    /** Purana `play-youtube-video` raasta — ek ID → browser. */
-    playVideoId: (videoId) => play({ url: `https://www.youtube.com/watch?v=${videoId}` }),
   };
 }
 

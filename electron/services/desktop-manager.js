@@ -14,25 +14,10 @@
  */
 
 const { ipcMain, nativeImage, desktopCapturer, screen } = require('electron');
-const { exec } = require('child_process');
-const { isMac, isLinux, macGetActiveWindow, macListWindows } = require('./platform-utils');
+const { isLinux } = require('./platform-utils');
 const linuxDesktop = require('./linux-desktop');
 const screenShots = require('./screen-shots');
 const { getLookSign } = require('./look-sign');
-
-// Lazy-load robotjs to handle environments where native modules may fail
-let robot = null;
-function getRobot() {
-    if (!robot) {
-        try {
-            robot = require('./wayland-robot').loadRobot();
-        } catch (err) {
-            console.error('[DesktopManager] Failed to load @jitsi/robotjs:', err.message);
-            throw new Error('RobotJS module not available. Mouse/keyboard control requires @jitsi/robotjs.');
-        }
-    }
-    return robot;
-}
 
 // Lazy-load screenshot-desktop
 let screenshot = null;
@@ -46,19 +31,6 @@ function getScreenshot() {
         }
     }
     return screenshot;
-}
-
-// Helper: promisified exec
-function execPromise(command, options = {}) {
-    return new Promise((resolve, reject) => {
-        exec(command, { timeout: 15000, ...options }, (error, stdout, stderr) => {
-            if (error) {
-                reject(error);
-            } else {
-                resolve(stdout.toString().trim());
-            }
-        });
-    });
 }
 
 /** Jarvis's own lock (Face Lock): no screen is read while it is on. */
@@ -244,165 +216,7 @@ function registerDesktopHandlers() {
         }
     });
 
-    // ═══════════════════════════════════════════════
-    //  GET SCREEN SIZE (for gesture coord mapping)
-    // ═══════════════════════════════════════════════
-    // Returns the OS screen resolution in real pixels (NOT the Electron
-    // window size). The gesture controller maps camera-normalized [0..1]
-    // hand coordinates onto these dimensions to drive the cursor.
-    ipcMain.handle('desktop-get-screen-size', async () => {
-        try {
-            const r = getRobot();
-            const size = r.getScreenSize();
-            return { success: true, width: size.width, height: size.height };
-        } catch (err) {
-            console.error('[DesktopManager] Get screen size failed:', err.message);
-            return { success: false, error: `Get screen size failed: ${err.message}` };
-        }
-    });
-
-    // ═══════════════════════════════════════════════
-    //  GET ACTIVE WINDOW
-    // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-get-active-window', async () => {
-        try {
-            // macOS: AppleScript via platform-utils (needs Accessibility permission)
-            if (isMac) {
-                const windowInfo = await macGetActiveWindow();
-                return {
-                    success: true,
-                    result: `Active window: "${windowInfo.title}" (${windowInfo.processName}) — Position: (${windowInfo.x}, ${windowInfo.y}), Size: ${windowInfo.width}x${windowInfo.height}`,
-                    data: windowInfo
-                };
-            }
-
-            // Linux: the focused window from the accessibility service.
-            if (isLinux) {
-                const active = linuxDesktop.pickActive(await linuxDesktop.listWindows());
-                if (!active) return { success: false, error: 'No focused window was found.' };
-                const windowInfo = { title: active.title, processName: active.processName, pid: active.pid, x: active.x, y: active.y, width: active.width, height: active.height };
-                return {
-                    success: true,
-                    result: `Active window: "${windowInfo.title}" (${windowInfo.processName}) — Position: (${windowInfo.x}, ${windowInfo.y}), Size: ${windowInfo.width}x${windowInfo.height}`,
-                    data: windowInfo
-                };
-            }
-
-            // PowerShell command to get active window info
-            const psCommand = `
-        Add-Type @"
-          using System;
-          using System.Runtime.InteropServices;
-          using System.Text;
-          public class Win32 {
-            [DllImport("user32.dll")]
-            public static extern IntPtr GetForegroundWindow();
-            [DllImport("user32.dll")]
-            public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
-            [DllImport("user32.dll")]
-            public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-            [DllImport("user32.dll")]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-          }
-          public struct RECT {
-            public int Left, Top, Right, Bottom;
-          }
-"@
-        $hwnd = [Win32]::GetForegroundWindow()
-        $sb = New-Object System.Text.StringBuilder 256
-        [Win32]::GetWindowText($hwnd, $sb, 256) | Out-Null
-        $title = $sb.ToString()
-        $pid = 0
-        [Win32]::GetWindowThreadProcessId($hwnd, [ref]$pid) | Out-Null
-        $proc = Get-Process -Id $pid -ErrorAction SilentlyContinue
-        $rect = New-Object RECT
-        [Win32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
-        @{
-          title = $title
-          processName = $proc.ProcessName
-          pid = $pid
-          x = $rect.Left
-          y = $rect.Top
-          width = $rect.Right - $rect.Left
-          height = $rect.Bottom - $rect.Top
-        } | ConvertTo-Json
-      `;
-
-            const output = await execPromise(`powershell -NoProfile -Command "${psCommand.replace(/"/g, '\\"').replace(/\n/g, ' ')}"`, { timeout: 10000 });
-            const windowInfo = JSON.parse(output);
-
-            return {
-                success: true,
-                result: `Active window: "${windowInfo.title}" (${windowInfo.processName}) — Position: (${windowInfo.x}, ${windowInfo.y}), Size: ${windowInfo.width}x${windowInfo.height}`,
-                data: windowInfo
-            };
-        } catch (err) {
-            console.error('[DesktopManager] Get active window failed:', err.message);
-            return { success: false, error: `Failed to get active window: ${err.message}` };
-        }
-    });
-
-    // ═══════════════════════════════════════════════
-    //  LIST ALL WINDOWS
-    // ═══════════════════════════════════════════════
-    ipcMain.handle('desktop-list-windows', async () => {
-        try {
-            // macOS: AppleScript via platform-utils (needs Accessibility permission)
-            if (isMac) {
-                const windowList = await macListWindows();
-                const summary = windowList.map((w, i) => `${i + 1}. [${w.processName}] ${w.title}`).join('\n');
-                return {
-                    success: true,
-                    result: `Found ${windowList.length} open windows:\n${summary}`,
-                    data: windowList
-                };
-            }
-
-            // Linux: the accessibility service lists every app's windows (Wayland and X11).
-            if (isLinux) {
-                const windowList = (await linuxDesktop.listWindows()).filter((w) => w.title);
-                const summary = windowList.map((w, i) => `${i + 1}. [${w.processName}] ${w.title}`).join('\n');
-                return {
-                    success: true,
-                    result: `Found ${windowList.length} open windows:\n${summary}`,
-                    data: windowList.map((w) => ({ title: w.title, processName: w.processName, pid: w.pid }))
-                };
-            }
-
-            const psCommand = `Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, Id, MainWindowTitle | ConvertTo-Json -Compress`;
-
-            const output = await execPromise(`powershell -NoProfile -Command "${psCommand}"`, { timeout: 10000 });
-
-            let windows = [];
-            try {
-                const parsed = JSON.parse(output);
-                // PowerShell returns single object (not array) if only 1 window
-                windows = Array.isArray(parsed) ? parsed : [parsed];
-            } catch (e) {
-                return { success: false, error: 'Failed to parse window list' };
-            }
-
-            const windowList = windows.map(w => ({
-                title: w.MainWindowTitle,
-                processName: w.ProcessName,
-                pid: w.Id
-            }));
-
-            const summary = windowList.map((w, i) => `${i + 1}. [${w.processName}] ${w.title}`).join('\n');
-
-            return {
-                success: true,
-                result: `Found ${windowList.length} open windows:\n${summary}`,
-                data: windowList
-            };
-        } catch (err) {
-            console.error('[DesktopManager] List windows failed:', err.message);
-            return { success: false, error: `Failed to list windows: ${err.message}` };
-        }
-    });
-
-    console.log('[DesktopManager] ✅ All 4 desktop control handlers registered successfully');
+    console.log('[DesktopManager] ✅ Desktop screenshot handler registered');
 }
 
 module.exports = { registerDesktopHandlers, pickScreenSource };

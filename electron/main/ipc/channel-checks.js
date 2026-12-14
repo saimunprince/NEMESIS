@@ -46,32 +46,12 @@ function jsonValue(value, { field = 'value', maxChars = 1_000_000 } = {}) {
 
 // ─── main.js: local JSON stores (jsonPair save-* channels) ───────────────────
 
-/** One imported folder: an absolute path string, or `{ path, name? }`. */
-function importedFolderItem(item, i) {
-  const field = `folders[${i}]`;
-  if (typeof item === 'string') return V.localPathArg(item, { field });
-  const obj = V.objectArg(item, { field, optional: false });
-  V.localPathArg(obj.path, { field: `${field}.path` });
-  V.stringArg(obj.name, { field: `${field}.name`, max: 260, optional: true });
-  return obj;
-}
-
 /**
  * Shape and size of each local JSON store. Sizes are serialised characters. The renderer sends
  * arrays for lists and plain objects for settings; `null` / `undefined` mean "write the default".
  */
 const JSON_STORES = Object.freeze({
-  'save-memories': { shape: 'array', maxChars: 10_000_000, maxItems: 50_000 },
   'save-user-profile': { shape: 'object', maxChars: 500_000 },
-  'save-dashboard-settings': { shape: 'object', maxChars: 200_000 },
-  'save-history': { shape: 'array', maxChars: 25_000_000, maxItems: 10_000 },
-  'save-history-settings': { shape: 'object', maxChars: 50_000 },
-  'save-contacts': { shape: 'array', maxChars: 5_000_000, maxItems: 20_000 },
-  'save-notes': { shape: 'array', maxChars: 20_000_000, maxItems: 50_000 },
-  'save-tasks': { shape: 'array', maxChars: 10_000_000, maxItems: 50_000 },
-  'save-imported-folders': { shape: 'array', maxChars: 300_000, maxItems: 200, item: importedFolderItem },
-  'save-custom-models': { shape: 'object', maxChars: 1_000_000 },
-  'save-sub-agent-config': { shape: 'object', maxChars: 20_000 },
 });
 
 function checkJsonStore(channel, data) {
@@ -89,15 +69,8 @@ function checkJsonStore(channel, data) {
 
 // ─── main.js: account, keys, settings, windows ───────────────────────────────
 
-/** auth-save: a small plain object (the renderer sends the stored view plus `approved`). */
-function authPatch(raw) {
-  const patch = V.objectArg(raw);
-  V.stringArg(patch.email, { field: 'email', max: 320, optional: true });
-  return jsonValue(patch, { field: 'patch', maxChars: 20_000 });
-}
-
 /**
- * save-*-token / register-vertex-token: a string or `{ key }` / `{ token }`; '' clears. Pasted
+ * save-*-token: a string or `{ key }` / `{ token }`; '' clears. Pasted
  * keys often end in a line break, so outer white space is dropped; a break inside is refused.
  */
 function keyText(raw, { field = 'key', max = 4096 } = {}) {
@@ -108,13 +81,6 @@ function keyText(raw, { field = 'key', max = 4096 } = {}) {
   return s;
 }
 
-/** save-voice-assistant-mode / save-voice-provider: a short word, plain or `{ [prop]: word }`. */
-function settingWord(raw, prop) {
-  const value = raw !== null && typeof raw === 'object' ? V.objectArg(raw)[prop] : raw;
-  if (value === undefined || value === null || value === '') return undefined;
-  return V.stringArg(value, { field: prop, max: 40, pattern: /^[A-Za-z0-9_.-]+$/ });
-}
-
 /** set-wake-word-name: the extra wake name, plain or `{ name }`. */
 function wakeName(raw) {
   const value = raw !== null && typeof raw === 'object' ? V.objectArg(raw).name : raw;
@@ -122,14 +88,6 @@ function wakeName(raw) {
   const s = V.stringArg(value, { field: 'name', max: 200 });
   if (CONTROL_CHARS.test(s)) throw new ValidationError('bad_format', 'name');
   return s.trim();
-}
-
-/** write-bootstrap-file: `{ filename, content }`; the 3-name allowlist stays in main.js. */
-function bootstrapFile(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  const filename = V.stringArg(args.filename, { field: 'filename', max: 64 });
-  const content = V.stringArg(args.content, { field: 'content', max: 2_000_000, optional: true }) ?? '';
-  return { filename, content };
 }
 
 /** open-info-panel: `{ panelId, title, content, theme }` and similar; whole object capped. */
@@ -157,26 +115,7 @@ function phoneId(raw) {
   return V.stringArg(raw, { field: 'id', min: 1, max: 200, pattern: /^[\w.:@-]+$/ });
 }
 
-/** fetch-dashboard-data: `{ interests }` as a list of short topics or one string. */
-function dashboardTopics(raw) {
-  const args = V.objectArg(raw);
-  const interests = args.interests;
-  if (interests === undefined || interests === null || interests === '') return 'Tech';
-  if (Array.isArray(interests)) {
-    V.arrayArg(interests, { field: 'interests', max: 50 });
-    return interests.map((t, i) => V.stringArg(t, { field: `interests[${i}]`, max: 100 })).join(', ') || 'Tech';
-  }
-  return V.stringArg(interests, { field: 'interests', max: 2000 });
-}
-
 // ─── system-handlers.js ───────────────────────────────────────────────────────
-
-function webSearchArgs(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  const query = V.stringArg(args.query, { field: 'query', max: 2000 }).trim();
-  if (!query) throw new ValidationError('required', 'query');
-  return { query };
-}
 
 /** clipboard-write: `{ text?, html?, image? }`; image must be a data:image URL. */
 function clipboardArgs(raw) {
@@ -186,27 +125,6 @@ function clipboardArgs(raw) {
   const image = V.stringArg(args.image, { field: 'image', max: 40_000_000, optional: true });
   if (image && !/^data:image\/[a-z0-9.+-]+;base64,/i.test(image)) throw new ValidationError('bad_format', 'image');
   return { text, html, image };
-}
-
-const IMAGE_TYPES = [
-  { ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
-  { ext: 'jpg', test: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  { ext: 'gif', test: (b) => b.length > 6 && b.toString('latin1', 0, 4) === 'GIF8' },
-  { ext: 'webp', test: (b) => b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
-];
-const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
-
-/** save-image: `{ base64Data }` (raw base64 or a data:image URL) that decodes to a real image. */
-function imageArgs(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  const data = V.stringArg(args.base64Data, { field: 'base64Data', min: 1, max: Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 100 });
-  const body = data.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
-  if (!/^[A-Za-z0-9+/=\s]+$/.test(body)) throw new ValidationError('bad_format', 'base64Data');
-  const buffer = Buffer.from(body, 'base64');
-  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) throw new ValidationError('bad_size', 'base64Data');
-  const type = IMAGE_TYPES.find((t) => t.test(buffer));
-  if (!type) throw new ValidationError('not_image', 'base64Data');
-  return { buffer, ext: type.ext };
 }
 
 /** send-notification: `{ title?, body?, icon? }`; long text is cut for display. */
@@ -236,12 +154,6 @@ function capturePageArgs(raw) {
   return { html, width, height, title };
 }
 
-const WINDOW_ACTIONS = ['minimize', 'maximize', 'close', 'fullscreen'];
-function windowAction(raw) {
-  const args = V.objectArg(raw, { optional: false });
-  return V.enumArg(args.action, WINDOW_ACTIONS, { field: 'action' });
-}
-
 // ─── voice-beta-handlers.js ───────────────────────────────────────────────────
 // The manager clips and pattern-checks each field itself; these only refuse wrong types and
 // sizes far above the manager's own caps, before anything is read.
@@ -269,9 +181,7 @@ const VOICE_BETA = Object.freeze({
       V.stringArg(file.mimeType, { field: `files[${i}].mimeType`, max: 200, optional: true });
     });
   },
-  'voice-beta:forget-session': (a) => { optText(a, 'id', 200); },
   'voice-beta:visual-run': (a) => { optText(a, 'run', 64); optText(a, 'kind', 32); optText(a, 'system', 200_000); optText(a, 'prompt', 1_000_000); },
-  'voice-beta:visual-warm': (a) => { optText(a, 'kind', 32); optText(a, 'system', 200_000); },
   'voice-beta:world-run': (a) => { optText(a, 'run', 64); optText(a, 'system', 200_000); optText(a, 'prompt', 600_000); },
   'voice-beta:soul-think': (a) => {
     optText(a, 'run', 64); optText(a, 'mode', 32); optText(a, 'system', 200_000); optText(a, 'prompt', 600_000);
@@ -296,22 +206,15 @@ module.exports = {
   jsonValue,
   JSON_STORES,
   checkJsonStore,
-  authPatch,
   keyText,
-  settingWord,
   wakeName,
-  bootstrapFile,
   infoPanelArgs,
   browserUrl,
   phoneId,
-  dashboardTopics,
-  webSearchArgs,
   clipboardArgs,
-  imageArgs,
   notificationArgs,
   captureRect,
   capturePageArgs,
-  windowAction,
   voiceBetaArgs,
   VOICE_BETA,
 };

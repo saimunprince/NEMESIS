@@ -1,6 +1,6 @@
 'use strict';
-// Agent S3 sidecar in own-keys mode (docs/ARCHITECTURE_MAP.md discrepancy 11): the page sends
-// `computer:configure { mode: 'byok' }` with no key, and main.js must give the ComputerManager a
+// Agent S3 sidecar in own-keys mode (docs/ARCHITECTURE_MAP.md discrepancy 11): own-keys mode is
+// `configure({ mode: 'byok' })` with no key, and main.js must give the ComputerManager a
 // BYOK provider that reads the user's saved OpenRouter key. Without one, configure always failed
 // with "custom API is only available on a Lifetime licence".
 const test = require('node:test');
@@ -8,13 +8,12 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const stub = require('./_ipc-electron-stub');
+require('./_ipc-electron-stub');
 
 delete process.env.JARVIS_COMPUTER_API_URL;
 delete process.env.JARVIS_COMPUTER_API_KEY;
 
 const { ComputerManager } = require('../../electron/services/computer-manager');
-const { registerComputerHandlers } = require('../../electron/main/ipc/computer-handlers');
 
 /** A manager that never starts the Python sidecar. */
 function manager() {
@@ -50,19 +49,6 @@ test('with the provider main.js sets, own-keys configure uses the saved OpenRout
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.code, 'no_key');
   assert.strictEqual(mgr.isConfigured(), false);
-});
-
-test('computer:configure over IPC: { mode: "byok" } reaches the provider; a key from the page is refused', async () => {
-  const mgr = manager();
-  mgr.setByokProvider({ allowed: () => true, getKey: () => 'sk-or-v1-ipc' });
-  registerComputerHandlers({ getComputerManager: () => mgr });
-  assert.deepStrictEqual(await stub.invoke('computer:configure', { mode: 'byok' }), { ok: true, changed: true });
-  const status = await stub.invoke('computer:status');
-  assert.strictEqual(status.ok, true);
-  assert.strictEqual(status.configured, true);
-  assert.doesNotMatch(JSON.stringify(status), /sk-or-v1-ipc/);
-  const bad = await stub.invoke('computer:configure', { mode: 'cloud-please' });
-  assert.strictEqual(bad.ok, false);
 });
 
 test('main.js wires the BYOK provider to the key store (never the renderer)', () => {
