@@ -235,7 +235,11 @@ _NEVER = [
         r"|(?:^|[;&|\n]\s*|\bcmd(?:\.exe)?\s*/[ck]\s*['\"]?)set\s*['\"]?\s*(?:$|[|;&>\n])"
         r"|\$\{?env:(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b"
         r"|%(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")%"
-        r"|getenvironmentvariable\(\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]",
+        r"|getenvironmentvariable\(\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]"
+        # SA-22: the same names read without `$` (Get-Item env:NAME) or from inside an interpreter one-liner.
+        r"|(?<![$\w{])env:[\\/]?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b"
+        r"|\b(?:environ(?:\.get\s*\(|\s*\[)|getenv\s*\(|process\.env\s*\[|env\s*\[)\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]"
+        r"|\bprocess\.env\.(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b",
         re.I | re.M,
      ), "it reads API keys or tokens from the environment"),
     # Internet se utha kar (ya base64 mein chhupa kar) code chalana: `irm … | iex` ka
@@ -321,6 +325,13 @@ _DOWNLOAD_TO_EXEC = re.compile(
     _DOWNLOAD + r"[^\n;|]*?(?:-outfile|-o|--output|-destination|,)\s*['\"]?([^\s'\";|,)]+\." + _EXEC_EXT + r")['\"]?(?=$|[\s;|,)])",
     re.I,
 )
+# SA-23: the same with no output name given: the file keeps the name at the end of the address
+# (`wget https://…/a.sh; chmod +x a.sh; ./a.sh`, `Start-BitsTransfer https://…/a.msi a.msi; msiexec /i a.msi`).
+_DOWNLOAD_EXEC_URL = re.compile(
+    r"\b(?:wget|curl|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|certutil|aria2c)(?:\.exe)?\b"
+    r"[^\n;|&]*?https?:[\\/]{2}[^\s'\";|,)\\/]+[\\/][^\s'\";|,)]*\." + _EXEC_EXT + r"(?=$|[\s'\";|&,)?#])",
+    re.I,
+)
 _RUN_FILE = re.compile(
     r"(?:^|[;&|({\n])\s*[&.]\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
     r"|\b(?:start-process|saps|start|invoke-item|ii|msiexec|rundll32|regsvr32|cscript|wscript|mshta|cmd)\b"
@@ -332,9 +343,10 @@ _RUN_FILE = re.compile(
 
 
 def _downloads_and_runs(text: str) -> bool:
-    for match in _DOWNLOAD_TO_EXEC.finditer(text):
-        if _RUN_FILE.search(text, match.end()):
-            return True
+    for pattern in (_DOWNLOAD_TO_EXEC, _DOWNLOAD_EXEC_URL):
+        for match in pattern.finditer(text):
+            if _RUN_FILE.search(text, match.end()):
+                return True
     return False
 
 
@@ -1085,7 +1097,9 @@ _READER = re.compile(
     r"\b(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi|move-item|"
     r"move|mv|mi|format-hex|fhx|import-csv|import-clixml|xcopy|robocopy|compress-archive|tar|7z|notepad|code|start|"
     r"invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl|awk|sed|"
-    r"sort|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer)\b",
+    r"sort|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer|"
+    # SA-22: reads written inside an interpreter one-liner (python -c, node -e, ruby -e, php -r).
+    r"open|read_text|read_bytes|readfile|readfilesync|createreadstream|file_get_contents|slurp|load_dotenv|dotenv_values)\b",
     re.I,
 )
 _SECRET_NAMES = (

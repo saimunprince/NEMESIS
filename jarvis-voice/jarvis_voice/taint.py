@@ -98,6 +98,27 @@ _OUTSIDE_FOLDER = re.compile(
     re.I,
 )
 
+# Shell commands that print outside text into the turn (SA-25). A command that fetches from the
+# web, or reads a file out of one of the folders above, brings in words someone else wrote, the
+# same as WebFetch or Read would.
+_SHELL_FETCH = re.compile(
+    r"(?<![\w-])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|xh|lynx|w3m|links)(?:\.exe)?(?![\w-])"
+    r"|(?<![\w-])https?\s+(?:get|post|put|patch|delete|head|-|[\w.-]+\.[a-z]{2,}|:)"
+    r"|\b(?:downloadstring|downloaddata|openread)\s*\("
+    r"|\burlopen\s*\(|\brequests\.(?:get|post|put|request)\s*\(|\bhttpx\.(?:get|post|stream)\s*\("
+    r"|\bfetch\s*\(\s*['\"]https?:"
+    r"|\bgh(?:\.exe)?\s+(?:api|issue\s+view|pr\s+view|release\s+view|gist\s+view|search)\b",
+    re.I,
+)
+_URL_HOST = re.compile(r"https?://(?:[^\s/@'\"]*@)?(\[[0-9a-f:]+\]|[^\s/:'\"`)]+)", re.I)
+_LOOPBACK = re.compile(r"^(?:localhost|127(?:\.\d{1,3}){3}|\[?::1\]?|0\.0\.0\.0)$", re.I)
+_SHELL_READER = re.compile(
+    r"(?<![\w-])(?:get-content|gc|cat|type|more|less|head|tail|select-string|sls|findstr|grep|rg|strings|"
+    r"import-csv|convertfrom-json|import-clixml|pdftotext|expand-archive|unzip|tar|7z)(?:\.exe)?(?![\w-])"
+    r"|\bopen\s*\(|\bread(?:alltext|alllines|_text|lines)?\s*\(|\bpython[\d.]*(?:\.exe)?\s|\bnode(?:\.exe)?\s",
+    re.I,
+)
+
 SUMMARY_LIMIT = 240
 
 
@@ -116,12 +137,32 @@ def from_outside(path: Any) -> bool:
     return bool(text) and bool(_OUTSIDE_FOLDER.search(text))
 
 
+def shell_source(command: Any) -> str:
+    """What outside text a shell command prints into the turn — "" when none.
+
+    Judged from the command's words: it cannot see inside a script file or a variable.
+    """
+    text = str(command or "")
+    if not text.strip():
+        return ""
+    if _SHELL_FETCH.search(text):
+        hosts = _URL_HOST.findall(text)
+        # A fetch from this PC itself (a local server) is not outside content.
+        if not hosts or not all(_LOOPBACK.match(host) for host in hosts):
+            return WEB_PAGE
+    if _SHELL_READER.search(text) and _OUTSIDE_FOLDER.search(text.replace("/", "\\") + "\\"):
+        return DOWNLOADED_FILE
+    return ""
+
+
 def source(name: str, args: Mapping[str, Any] | None = None) -> str:
     """What untrusted content this tool call brings into the turn, in plain words — "" when none."""
     name = str(name or "")
     args = args or {}
     if name in _BUILTIN:
         return _BUILTIN[name]
+    if name in SHELL_TOOLS:
+        return shell_source(args.get("command"))
     if name in FILE_READ_TOOLS:
         target = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
         return DOWNLOADED_FILE if from_outside(target) else ""

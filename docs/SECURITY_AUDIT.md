@@ -357,12 +357,17 @@ A review of the engine's command and file rules (`jarvis-voice/jarvis_voice/safe
 
 Found by the same review. Unless marked "probed", these were reported by the review run and not each reproduced again.
 
-**SA-22 · secret reads the rules miss · Medium · Open**
-- Through an interpreter (`python -c "print(open('.env').read())"`: probed, allowed) or an environment key (`(Get-Item env:OPENAI_API_KEY).Value`: probed, allowed); also relative browser-store paths, leading wildcards, a workspace-wide Grep with no glob, and key files with non-default names.
-- Proposed fix: owner decision on how far to go; an interpreter one-liner cannot be read reliably, so the realistic control is asking when a turn has read outside content (SA-02).
+**SA-22 · secret reads the rules miss · Medium · Partly fixed 14 Dec 2026**
+- Was: a secret read through an interpreter (`python -c "print(open('.env').read())"`) or an environment key read without `$` (`(Get-Item env:OPENAI_API_KEY).Value`) was allowed.
+- Fix: `safety.py` counts `open(`, `read_text`, `readFileSync`, `createReadStream`, `file_get_contents`, `dotenv_values` and the like as readers, so the secret-file names are refused inside a one-liner too; and refuses a key-like environment name read as `env:NAME`, `os.environ[...]`, `os.getenv(...)`, `process.env.NAME`, `process.env[...]`, `ENV[...]`.
+- Verification: `tests/test_safety_gaps.py` `GroupKSecretsThroughAnInterpreter`: 18 reads refused in both shells, 14 everyday one-liners still allowed.
+- Still open: relative browser-store paths, leading wildcards, a workspace-wide Grep with no glob, key files with non-default names, and anything read by a script file. A rule on the command text cannot see those; the control for them is the question after outside content (SA-02, SA-25).
 
-**SA-23 · download-then-run shapes · Medium · Open**
-- Some two-step forms (save, then start; alias variants of download-and-invoke) are not recognised as one action.
+**SA-23 · download-then-run shapes · Medium · Fixed 14 Dec 2026 (for the shapes probed)**
+- Probe of 24 shapes, 14 Dec: 20 were already refused. Two were allowed: a download with no output name followed by a run (`wget https://…/a.sh; chmod +x a.sh; ./a.sh`, `Start-BitsTransfer https://…/a.msi a.msi; msiexec /i a.msi`).
+- Fix: `_DOWNLOAD_EXEC_URL` in `safety.py`: a fetch of an address whose path ends in a program or script name, with something run after it in the same command.
+- Verification: `GroupLDownloadThenRun`: 15 shapes refused, 10 downloads with no run still allowed.
+- Not changed, by choice: `pip install <url>` and `npx <url>` (installing a package always runs its code; that is what the command is for).
 
 **SA-24 · "sends data off this PC" not asked · Medium · Fixed 14 Dec 2026**
 - A probe of 32 sending commands found 20 that `sends_off_pc` did not recognise: PowerShell parameter abbreviations (`-Me POST -Bo`, `-InF`, `-For`), anything fed into `ssh`, `aws s3 cp|mv|sync` to a bucket, `gsutil` / `gcloud storage` to a bucket, `rclone` to a remote, `az storage … upload`, `gh gist create` / `gh release upload`, `urlopen(…, data=…)`, `net use` and `New-PSDrive` on a network share.
@@ -370,11 +375,14 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 - Verification: `tests/test_safety_gaps.py` `GroupJSendsOffThisPc`: 32 sends recognised, 20 everyday reads and downloads still unasked; engine suite OK.
 - Still open: a send written inside a script file or built from variables cannot be seen by a rule on the command text.
 
-**SA-25 · shell commands never taint a turn · Medium · Open**
-- A command that prints outside text (`curl`, `Get-Content` of a download) does not mark the turn as having read outside content. Belongs with SA-02.
+**SA-25 · shell commands never taint a turn · Medium · Fixed 14 Dec 2026**
+- Was: a command that prints outside text (`curl`, `Get-Content` of a download) did not mark the turn as having read outside content, so the next command was not asked.
+- Fix: `taint.shell_source`: a web fetch in PowerShell or Bash (`curl`, `wget`, `iwr`, `irm`, `DownloadString`, `urlopen`, `requests.get`, `fetch`, `gh api`, `gh issue|pr view` and the like) marks the turn "a web page"; a reader (`Get-Content`, `cat`, `Select-String`, `python`, `Expand-Archive` and the like) on a file under Downloads, a browser or mail cache, or a chat app's folder marks it "a downloaded file". A fetch from this PC itself (localhost) does not.
+- Verification: `tests/test_taint_shell.py`: 18 fetches and 14 reads mark the turn; 24 everyday commands (git, npm, listing or moving files in Downloads, opening a link) do not.
+- Limit: judged from the command's words; a fetch inside a script file is not seen.
 
-**SA-26 · POSIX roots through Bash on Windows · Low · Open**
-- `/c/Windows`-style paths in the Bash tool are not mapped to the Windows core folders.
+**SA-26 · POSIX roots through Bash on Windows · Low · Not reproduced 14 Dec 2026**
+- Probe on Windows: 11 commands with `/c/…`, `/mnt/c/…` and `/cygdrive/c/…` spellings of the Windows core folders and of secret files were all refused. No change was needed; `GroupMWindowsFoldersThroughBash` keeps them as tests.
 
 **SA-27 · smaller items · Low · Open**
 - A relative delete with no `cd` before it is judged against no folder; Bash / cmd line continuation splits a command across lines; the optional "irreversible" approval misses some forms; dead code at `jarvis-computer/action_safety.py:239`.
@@ -382,4 +390,4 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 
 ### Counts (this section)
 
-Fixed 6 (SA-17 … SA-21, SA-24) · Open 5 (SA-22, SA-23, SA-25 … SA-27).
+Fixed 8 (SA-17 … SA-21, SA-23, SA-24, SA-25) · Partly fixed 1 (SA-22) · Not reproduced 1 (SA-26) · Open 1 (SA-27).
