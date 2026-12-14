@@ -857,6 +857,7 @@ _LABELS = {
     "media_control": "Controlling the music",
     "show_visual": "Drawing on the Visual Hub",
     "show_screen": "Opening a screen",
+    "operate_app": "Working the app",
     "remember_photo": "Saving a photo memory",
     "remember_face": "Learning your face",
     # Mail and calendar (the app's mail-calendar service; send / add wait for the user's Approve).

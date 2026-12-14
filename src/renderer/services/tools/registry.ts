@@ -21,6 +21,7 @@ import { mediaControl, playMedia } from './media';
 import { showVisual } from './visual';
 import { openInfoPanel } from './infoPanel';
 import { showScreen } from './screen';
+import { operateApp } from './operateApp';
 import { manageRoutines, watchPage } from './routines';
 import { contextReminder } from './contextReminder';
 import { interpreterMode } from './interpreterMode';
@@ -49,6 +50,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   showVisual,
   openInfoPanel,
   showScreen,
+  operateApp,
   manageRoutines,
   watchPage,
   contextReminder,

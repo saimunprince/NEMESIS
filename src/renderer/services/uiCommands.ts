@@ -10,10 +10,10 @@
 import type { PageId } from '../components/TopBar';
 
 export type ScreenId = PageId | 'settings' | 'home';
-export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'account';
+export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export const SCREENS: readonly ScreenId[] = ['home', 'visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status', 'settings'];
-export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice', 'safety', 'facelock', 'notify', 'startup', 'interface', 'account'];
+export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice', 'safety', 'facelock', 'notify', 'startup', 'interface', 'gesture', 'profile', 'account', 'mail', 'home', 'connectors', 'billing', 'phone', 'about'];
 
 export interface UiCommand {
   screen: ScreenId;
@@ -68,7 +68,15 @@ const PART_NAMES: Record<SettingsPart, readonly string[]> = {
   notify: ['notifications', 'notification'],
   startup: ['startup', 'start-up'],
   interface: ['interface', 'appearance', 'visual quality'],
+  gesture: ['gesture', 'gestures', 'hand gestures'],
+  profile: ['profile', 'my profile'],
   account: ['account'],
+  mail: ['mail', 'email', 'mail and calendar'],
+  home: ['smart home', 'home assistant'],
+  connectors: ['connectors', 'connections'],
+  billing: ['billing', 'plan', 'subscription'],
+  phone: ['phone', 'my phone'],
+  about: ['about'],
 };
 
 const OPEN = /^(?:please\s+)?(?:open|show me|show|go to|take me to|bring up|display|switch to)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:page|screen|panel|tab|settings))?(?:\s+please)?$/;

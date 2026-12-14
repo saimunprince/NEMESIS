@@ -25,6 +25,7 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 const INVOKE_CHANNELS = new Set([
     'access-check',
     'access-get-envelope',
+    'app-control:ask',
     'auth-delete',
     'auth-get-profile',
     'auth-get-stored',

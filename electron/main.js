@@ -1296,6 +1296,12 @@ function buildServices() {
     getSettings: () => services.webSafety.get(),
     askUser: (q) => (heldOrLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
   });
+  // Jarvis working its own interface (operate_app): important controls wait for the user's Approve.
+  require('./main/ipc/app-control-handlers').registerAppControl({
+    isLocked: heldOrLocked,
+    askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
+    onSecurity: (kind, fields) => securityLog?.record(kind, fields),
+  });
   // Chrome control (B9): the user's own signed-in Chrome, tabs they hand over, sites they allow; off until switched on.
   try {
     services.chromeControl = require('./main/ipc/chrome-control-handlers').registerChromeControl({

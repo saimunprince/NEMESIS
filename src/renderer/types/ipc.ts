@@ -857,6 +857,7 @@ export interface InvokeMap {
   'meeting:finish': [{ id: string; summary?: boolean }, import('../services/meeting').MeetingResult | import('../services/meeting').MeetingFail];
   'meeting:close': [{ id: string; deleteAudio?: boolean }, { ok: true } | import('../services/meeting').MeetingFail];
   'meeting:reveal': [{ file: string }, { ok: true } | import('../services/meeting').MeetingFail];
+  'app-control:ask': [{ action: 'press' | 'set'; label: string; where?: string; value?: string }, { ok: true; approved: boolean } | Failure];
   'home:status': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
   'home:set-connection': [{ url: string; token?: string }, import('../services/homeAssistant').HomeStatus | Failure];
   'home:forget': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
