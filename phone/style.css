@@ -182,3 +182,47 @@ h2 { margin: 16px 4px 12px; font-size: 24px; font-weight: 600; letter-spacing: .
 .or { display: flex; align-items: center; gap: 10px; margin: 2px 0; font-size: 12px; color: rgba(186, 230, 253, .42); }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: rgba(186, 230, 253, .14); }
 .note a { color: #7dd3fc; text-decoration: underline; }
+
+/* ── the call screen (owner's design, 14 Dec 2026): a sphere of points on black, the state as one
+   word with a dot, round controls. The sphere is drawn in app.js (`runOrb`). ─────────────────── */
+@font-face { font-family: 'Orbitron'; font-weight: 700; font-display: swap; src: url('./orbitron-700.woff2') format('woff2'); }
+#orb { position: relative; aspect-ratio: 1; border-radius: 50%; }
+#orb-canvas { position: absolute; inset: -12%; width: 124%; height: 124%; filter: drop-shadow(0 0 18px rgba(125, 211, 252, .35)); transition: transform .25s ease, filter .4s ease; }
+#orb:active:not(:disabled) #orb-canvas { transform: scale(.95); }
+#orb.live #orb-canvas { filter: drop-shadow(0 0 calc(16px + var(--level) * 40px) rgba(125, 211, 252, .6)); }
+#stage .emblem#orb { width: min(64vw, 32vh, 280px); }
+
+/* the state: a dot and one word, no box */
+.phase { display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; min-height: 22px; max-width: 92%;
+  font: 700 13px/1.3 'Orbitron', Inter, system-ui, sans-serif; letter-spacing: .26em; text-transform: uppercase; color: var(--cyan);
+  text-shadow: 0 0 18px rgba(56, 189, 248, .55); transition: color .3s ease; }
+.phase::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; flex: none; animation: blink 1.6s ease-in-out infinite; }
+.phase:not([data-phase])::before { animation: none; opacity: .55; }
+.phase[data-phase='speaking'] { color: #e0f7ff; }
+.phase[data-phase='thinking']::before, .phase[data-phase='connecting']::before { animation-duration: .7s; }
+.phase[data-phase='working'] { color: #fbbf24; text-shadow: 0 0 18px rgba(251, 191, 36, .45); }
+@keyframes blink { 50% { opacity: .25; transform: scale(.7); } }
+.heard { animation: rise .35s cubic-bezier(.16, 1, .3, 1) both; }
+
+/* in a call: black, nothing but the call */
+.sky { transition: opacity .6s ease; }
+body.in-call .sky { opacity: .16; }
+body.in-call #opts, body.in-call .tabs, body.in-call #pc-hint { display: none; }
+body.in-call .bar { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.in-call #signout { visibility: hidden; }
+body.in-call #stage .emblem#orb { width: min(78vw, 40vh, 340px); }
+#stage .emblem#orb { transition: width .5s cubic-bezier(.16, 1, .3, 1); }
+body.in-call #call-name { opacity: .72; font-size: 17px; font-weight: 500; letter-spacing: .08em; }
+
+/* the controls: circles with a thin ring */
+.dock { gap: 22px; padding: 6px 0 calc(10px + env(safe-area-inset-bottom)); margin: 0 0 6px; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dock .round { width: 62px; height: 62px; border-radius: 50%; background: rgba(34, 211, 238, .06); border: 1px solid rgba(34, 211, 238, .38); color: var(--aqua); transition: transform .12s ease, background .2s, border-color .2s, color .2s, box-shadow .2s; animation: pop .45s cubic-bezier(.2, 1.3, .4, 1) both; }
+.dock .round:nth-child(2) { animation-delay: .06s; }
+.dock .round:nth-child(3) { animation-delay: .12s; }
+@keyframes pop { from { opacity: 0; transform: scale(.6) translateY(10px); } }
+.dock .round em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dock .round[aria-pressed="true"] { background: rgba(248, 113, 113, .14); border-color: rgba(248, 113, 113, .8); color: #f87171; box-shadow: 0 0 22px -4px rgba(248, 113, 113, .7); }
+.dock .round.danger { width: 74px; height: 74px; background: linear-gradient(135deg, #fb7185, #ef4444); border-color: transparent; color: #fff; box-shadow: 0 12px 32px -10px #ef4444; }
+@media (prefers-reduced-motion: reduce) { .phase::before, .dock .round { animation: none !important; } }
+#orb .pulse { border-color: rgba(125, 211, 252, .28); }
+#orb::before { display: none; }

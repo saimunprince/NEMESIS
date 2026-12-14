@@ -280,6 +280,85 @@ $('session').addEventListener('change', (event) => {
   send(EVENT.session, value === '__new' ? { target, action: 'new' } : { target, action: 'open', sessionId: value });
 });
 
+// ── the orb: a sphere of points that turns, and moves with the call ───────────────────────────────
+// Drawn here on a canvas (no library, no picture). What it shows is real: `orb.phase` is what the
+// PC says Jarvis is doing, `orb.level` is how loud the call is right now (startMeter).
+//   off        waiting for a tap: dim, turning slowly
+//   connecting the points gather from far out
+//   listening  calm; swells with your voice
+//   thinking   turns faster, a wave runs over the surface
+//   speaking   the surface ripples with Jarvis's voice
+//   working    as thinking, in amber
+const orb = { phase: 'off', level: 0 };
+window.__orb = orb;
+(function runOrb() {
+  const canvas = $('orb-canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const SHELL = 900, CORE = 170;
+  const points = [];
+  // Even points on a sphere (a spiral from pole to pole), then a dense small heart.
+  for (let i = 0; i < SHELL; i++) {
+    const y = 1 - (2 * (i + 0.5)) / SHELL;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399963229728653;
+    points.push({ x: Math.cos(a) * r, y, z: Math.sin(a) * r, k: 1, seed: (i * 0.618034) % 1 });
+  }
+  for (let i = 0; i < CORE; i++) {
+    const u = ((i * 0.754877) % 1) * 2 - 1, a = i * 2.399963229728653, r = Math.sqrt(1 - u * u);
+    const k = 0.05 + 0.2 * (((i * 0.5698403) % 1) ** 1.6);
+    points.push({ x: Math.cos(a) * r, y: u, z: Math.sin(a) * r, k, seed: (i * 0.381966) % 1 });
+  }
+  const TINT = { working: [255, 196, 120], speaking: [224, 247, 255], thinking: [150, 205, 255] };
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let size = 0, dpr = 1, turn = 0, last = 0, gather = 1, energy = 0, speed = 0.12, tint = [170, 228, 255];
+  const fit = () => {
+    const box = canvas.getBoundingClientRect();
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    size = Math.max(1, Math.round(box.width * dpr));
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+  };
+  new ResizeObserver(fit).observe(canvas);
+  fit();
+  const frame = (now) => {
+    requestAnimationFrame(frame);
+    if (document.hidden || !size) return;
+    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    last = now;
+    const phase = orb.phase;
+    const busy = phase === 'thinking' || phase === 'working';
+    const wantSpeed = (phase === 'off' ? 0.1 : busy ? 0.95 : phase === 'speaking' ? 0.42 : phase === 'connecting' ? 0.7 : 0.24) * (still ? 0.35 : 1);
+    speed += (wantSpeed - speed) * Math.min(1, dt * 3);
+    turn += speed * dt;
+    // The points fly in when a call starts, and settle.
+    gather += ((phase === 'connecting' ? 0.55 : 0) - gather) * Math.min(1, dt * (phase === 'connecting' ? 5 : 2.2));
+    energy += ((phase === 'off' ? 0 : orb.level) - energy) * Math.min(1, dt * 14);
+    const want = TINT[phase] || [170, 228, 255];
+    for (let i = 0; i < 3; i++) tint[i] += (want[i] - tint[i]) * Math.min(1, dt * 4);
+    const t = now / 1000;
+    const R = size * 0.33 * (1 + energy * (phase === 'speaking' ? 0.1 : 0.16));
+    const cy = Math.cos(turn), sy = Math.sin(turn), cx = Math.cos(0.38), sx = Math.sin(0.38);
+    const dim = phase === 'off' ? 0.7 : 1;
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = `rgb(${tint[0] | 0}, ${tint[1] | 0}, ${tint[2] | 0})`;
+    for (const p of points) {
+      // Each point rides its own small wave; a call's sound makes the waves taller.
+      let wave = Math.sin(t * (1.1 + p.seed * 1.7) + p.seed * 40) * (0.012 + energy * (phase === 'speaking' ? 0.2 : 0.07));
+      if (busy) wave += Math.sin(p.y * 7 - t * 3.2) * 0.045;
+      const k = p.k * (1 + wave) + gather * (0.4 + p.seed * 1.5);
+      let x = p.x * k, y = p.y * k, z = p.z * k;
+      const x1 = x * cy + z * sy, z1 = z * cy - x * sy;
+      const y2 = y * cx - z1 * sx, z2 = z1 * cx + y * sx;
+      const depth = (z2 + 1.3) / 2.3;               // 0 far … 1 near
+      const s = (p.k < 1 ? 2.1 : 1.7) * dpr * (0.5 + depth * 0.95);
+      ctx.globalAlpha = Math.max(0, Math.min(1, (p.k < 1 ? 0.95 : 0.22 + depth * 0.78) * dim * (1 - gather * 0.5)));
+      ctx.fillRect(size / 2 + x1 * R - s / 2, size / 2 + y2 * R - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+  };
+  requestAnimationFrame(frame);
+})();
+
 // ── the call ─────────────────────────────────────────────────────────────────────────────────────
 $('orb').addEventListener('click', () => { if (!call) startCall(); });
 $('hangup').addEventListener('click', () => endCall('hangup', true));
@@ -357,6 +436,7 @@ async function startCall() {
   pc.onconnectionstatechange = () => { if (call && pc === call.pc && pc.connectionState === 'failed') endCall('network', true); };
 
   setPhase('connecting');
+  document.body.classList.add('in-call');
   $('call-bar').hidden = false;
   $('orb').classList.add('live');
   drawHome();
@@ -396,6 +476,8 @@ function onHangup(payload) {
 }
 
 function setPhase(phase, detail) {
+  orb.phase = PHASES[phase] ? phase : 'idle';
+  $('call-phase').dataset.phase = orb.phase;
   $('call-phase').textContent = detail || PHASES[phase] || 'Connected';
   $('orb').classList.toggle('talking', phase === 'speaking');
 }
@@ -416,6 +498,9 @@ function endCall(reason, tellPc, message) {
   $('mute').querySelector('em').textContent = 'Mute';
   stopMeter();
   $('call-phase').textContent = 'Tap to call';
+  delete $('call-phase').dataset.phase;
+  orb.phase = 'off';
+  document.body.classList.remove('in-call');
   $('call-heard').textContent = '';
   say($('home-note'), reason === 'hangup' ? '' : (message || ENDED[reason] || ENDED.ended), reason === 'ended' && !message);
   drawHome();
@@ -442,6 +527,7 @@ function startMeter(streams) {
         for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
       }
       level += (Math.min(1, peak / 60) - level) * 0.3;
+      orb.level = level;
       document.documentElement.style.setProperty('--level', level.toFixed(3));
       meter.frame = requestAnimationFrame(tick);
     };
@@ -455,6 +541,7 @@ function stopMeter() {
   try { meter.context.close(); } catch { /* closed */ }
   meter = null;
   document.documentElement.style.setProperty('--level', '0');
+  orb.level = 0;
 }
 
 // ── photos: shown to Jarvis during a call ────────────────────────────────────────────────────────────
