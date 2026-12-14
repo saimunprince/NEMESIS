@@ -248,6 +248,10 @@ export function reasonText(reason: string | undefined, fallback: string = t('mem
       return t('memory.r.cancelled');
     case 'bad_file':
       return t('memory.r.badFile');
+    case 'too_big':
+      return t('memory.r.tooBig');
+    case 'too_new':
+      return t('memory.r.tooNew');
     default:
       return fallback;
   }

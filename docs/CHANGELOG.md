@@ -14,6 +14,8 @@ All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (A
 - A companion's name in Bengali, Devanagari and other scripts that write vowels as marks is accepted (it was refused).
 - A background thought, world brief or visual stopped in the same instant it started now ends properly (it stayed listed and could block later ones).
 
+- Memory import takes more than Jarvis's own export: a text file or Markdown list (one thing per line or item), a CSV / TSV table, and JSON or JSON Lines from elsewhere. Every line goes through the store's own rules (secrets stripped, what is already there skipped, nothing removed). The memory digest also works with only a Claude key.
+
 ### Removed
 - The classic interface: the compiled bundle (`dist/index.html`, `dist/assets`, `dist/jv-*`), its readable copy (`dist-src`), the pieces `electron/preload.js` drew into it, `tools/patch-bundle.js`, `tools/lang-rules.js`, `tools/narration-check.py`, the media only it used (`dist/audio`, `dist/avatar`, `dist/earth`, `dist/vendor/mermaid.min.js`, `dist/audio-processor-worklet.js`) and its tests. Every window is now a page of `dist/next`. The switch between interfaces (`ui:get`, `ui:set`, `ui.json`, `JARVIS_UI`) is gone, and with it talking to the "classic voice"; the work desk (the classic lane) stays.
 - The page server no longer answers an unknown address with a page: it is a 404.

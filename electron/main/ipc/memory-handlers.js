@@ -113,11 +113,12 @@ function registerMemoryHandlers({ getMemoryService }) {
     return s.exportTo(picked.filePath);
   }));
   // Export ki file wapas lana: merge, jo pehle se hai wo skip, kuch nahi mit-ta.
+  // Also a list in another shape (services/memory/import-any.js): text, Markdown, a table, other JSON.
   ipcMain.handle('memory:import', call(async (s, _p, event) => {
     const picked = await showOverSender(event, 'showOpenDialog', {
       title: 'Import memory',
       properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
+      filters: [{ name: 'Memory files', extensions: ['json', 'jsonl', 'ndjson', 'txt', 'md', 'markdown', 'csv', 'tsv'] }, { name: 'All files', extensions: ['*'] }],
     });
     if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) return { ok: false, reason: 'cancelled' };
     return s.importFrom(picked.filePaths[0]);

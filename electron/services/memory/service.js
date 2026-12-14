@@ -29,6 +29,7 @@ const { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap, entityKindOf
 const { MemorySearch } = require('./search');
 const { MemoryContext } = require('./context');
 const { MemoryDigest } = require('./digest');
+const { parseMemoryFile, MAX_FILE_CHARS } = require('./import-any');
 const { RecallAgent } = require('./recall-agent');
 const { EmbeddingIndex, EMBED, cleanModel } = require('./embeddings');
 const { JobQueue } = require('./jobs');
@@ -963,15 +964,21 @@ class MemoryService extends EventEmitter {
    */
   importFrom(file) {
     if (!this.ensure()) return OFF(this.reason);
-    let data;
+    let text;
     try {
-      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // A file far too big to be a list of memories is not read at all.
+      if (fs.statSync(file).size > MAX_FILE_CHARS * 4) return { ok: false, reason: 'too_big' };
+      text = fs.readFileSync(file, 'utf8');
     } catch (err) {
       return { ok: false, reason: 'bad_file', error: String(err.message).slice(0, 200) };
     }
-    const out = this.store.importAll(data, { actor: 'user' });
+    // Jarvis's own export, or a list in another shape (import-any.js): JSON, JSON Lines, a table,
+    // Markdown or plain text. The store then treats every line as it treats its own export.
+    const parsed = parseMemoryFile(text, file);
+    if (!parsed.ok) return { ok: false, reason: parsed.reason === 'nothing_found' ? 'bad_file' : parsed.reason };
+    const out = this.store.importAll(parsed.data, { actor: 'user' });
     if (out.ok && (out.added || out.intentionsAdded)) this._changed('memories');
-    return { ...out, file };
+    return { ...out, file, kind: parsed.kind, found: parsed.found, cut: parsed.cut };
   }
 
   async backup() {

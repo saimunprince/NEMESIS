@@ -1758,6 +1758,9 @@ app.whenReady().then(async () => {
               const st = services.memory.status();
               console.log('[Smoke] memory digest →', JSON.stringify({ session: newest?.id || null, ran: ran?.ran || null, result: ran?.result || null, turns: st?.stats?.turns, memories: st?.stats?.memories, candidates: st?.stats?.candidates, digest: st?.digest }).slice(0, 900));
             }
+            // Smoke runs only: the Memory page's Import and Export without the file dialog.
+            if (step.memoryImport && services.memory) console.log('[Smoke] memory import →', JSON.stringify(services.memory.importFrom(String(step.memoryImport))).slice(0, 500));
+            if (step.memoryExport && services.memory) console.log('[Smoke] memory export →', JSON.stringify(services.memory.exportTo(String(step.memoryExport))).slice(0, 300));
             if (step.js) console.log(`[Smoke] step ${step.shot || ''} js →`, JSON.stringify(await mainWindow.webContents.executeJavaScript(String(step.js), true))?.slice(0, 1500));
             if (step.shot) {
               mainWindow.webContents.setBackgroundThrottling(false);
