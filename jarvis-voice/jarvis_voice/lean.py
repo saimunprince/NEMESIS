@@ -1012,8 +1012,19 @@ def desktop_command(path: str) -> list[str]:
 
 
 def _start_detached(argv: list[str]) -> None:
+    """Start an app that lives on after Jarvis.
+
+    A new session alone is not enough on Linux: the app is still the engine's child, and it was
+    closed together with Jarvis (live, 14 Dec 2026: Calculator opened by Jarvis went away the
+    moment Jarvis quit). `setsid -f` starts it from a helper that exits at once, so the app
+    belongs to the desktop session, not to Jarvis. Without `setsid` it starts as before.
+    """
+    import shutil
     import subprocess
 
+    detach = shutil.which("setsid") if sys.platform.startswith("linux") else None
+    if detach:
+        argv = [detach, "-f", *argv]
     subprocess.Popen(  # noqa: S603 - argv comes from an installed .desktop file or is xdg-open + an http(s) link
         argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
     )

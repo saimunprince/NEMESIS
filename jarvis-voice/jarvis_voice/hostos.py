@@ -58,7 +58,11 @@ def shell_tools(names: Iterable[str], windows: bool | None = None) -> list[str]:
 
 
 # Prompt wording. Each pair is (the Windows text in the prompt files, the text elsewhere).
-_OPEN_LINUX = "`xdg-open`, or the app's own command"
+# Linux: commands run in a sandbox, and an app started from one is shut when the command ends
+# (live, 14 Dec 2026: "I have opened the Calculator" and no Calculator). Apps and web pages go
+# through the engine's own `open` tool instead (agent.py, lean.open_target), which starts them
+# outside it; `xdg-open` stays for a folder or a file.
+_OPEN_LINUX = "apps and web pages with the `open` tool, never a command: an app started by a command closes when the command ends; `xdg-open` for a folder or a file"
 _OPEN_MAC = "`open`"
 _REWRITES_POSIX = (
     ("this person's Windows PC", "this person's {os} PC"),

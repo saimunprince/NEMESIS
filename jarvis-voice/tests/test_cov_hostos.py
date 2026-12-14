@@ -82,7 +82,7 @@ class Wording(unittest.TestCase):
         self.assertEqual(
             text,
             "You live inside this person's Linux PC.\n"
-            "- **Bash** runs any command on this PC: open apps, folders and websites (`xdg-open`, or the app's own command), find files.\n"
+            "- **Bash** runs any command on this PC: open apps, folders and websites (apps and web pages with the `open` tool, never a command: an app started by a command closes when the command ends; `xdg-open` for a folder or a file), find files.\n"
             "so Bash does whatever a command can do; switch through the dock, Alt+Tab or the app launcher; use one simple command.",
         )
 
