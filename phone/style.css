@@ -175,3 +175,10 @@ h2 { margin: 16px 4px 12px; font-size: 24px; font-weight: 600; letter-spacing: .
 
 /* The link to the page on the web, in the notifications row. */
 .opt-k small a { color: #7dd3fc; text-decoration: underline; }
+
+/* Google sign-in above the email form. */
+.google { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px; border-radius: 14px; border: 0; font: inherit; font-weight: 600; color: #e0f2fe; background: rgba(255, 255, 255, .08); transition: transform .12s ease; }
+.google:active { transform: scale(.98); }
+.or { display: flex; align-items: center; gap: 10px; margin: 2px 0; font-size: 12px; color: rgba(186, 230, 253, .42); }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: rgba(186, 230, 253, .14); }
+.note a { color: #7dd3fc; text-decoration: underline; }

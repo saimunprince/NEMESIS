@@ -42,7 +42,8 @@ async function boot() {
     config = await (await fetch('./config.json', { cache: 'no-store' })).json();
   } catch { /* handled below */ }
   if (!config?.supabaseUrl || !config?.publishableKey) return say($('signin-note'), 'This page is not set up yet.');
-  supabase = createClient(config.supabaseUrl, config.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  supabase = createClient(config.supabaseUrl, config.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } });
+  await finishGoogle();
   supabase.auth.onAuthStateChange((event, session) => {
     supabase.realtime.setAuth(session?.access_token || null);
     // The server refused to refresh the sign-in (revoked, password changed, too old).
@@ -95,6 +96,40 @@ async function expire(reason) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !user) return;
   if (tooOld()) expire('expired'); else checkSignIn();
+});
+
+// ── Google sign-in ───────────────────────────────────────────────────────────────────────────
+// The button sends the phone to Google and back to this same address with a one-time code
+// (`?code=`), which is exchanged here for the sign-in. The code works only in the browser that
+// asked for it. On the Wi-Fi link the way back is not this page (the account server only returns
+// to its listed web addresses), so there the button points to the page's web address instead.
+
+/** Back from Google: take the code (or the reason it failed) out of the address and use it. */
+async function finishGoogle() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  const failed = params.get('error_description') || params.get('error');
+  if (!code && !failed) return;
+  history.replaceState(null, '', location.pathname);
+  if (failed) return say($('signin-note'), 'Google sign-in did not finish: ' + String(failed).slice(0, 160));
+  if (!/^[\w.-]{8,300}$/.test(code)) return;
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error || !data?.session) return say($('signin-note'), 'Google sign-in did not finish. Try again.');
+  store.set(SIGNED_IN_AT, String(Date.now()));
+}
+
+$('google').addEventListener('click', async () => {
+  const note = $('signin-note');
+  if (!supabase) return;
+  if (isLocalAddress(location.hostname)) {
+    const hosted = /^https:\/\//i.test(config?.hostedUrl || '') ? config.hostedUrl : '';
+    say(note, hosted ? 'Google sign-in works on the web address of this page.' : 'Google sign-in is not available on the Wi-Fi link. Use your email and password here.');
+    if (hosted) note.append(' ', node('a', { href: hosted, textContent: 'Open it there', rel: 'noopener' }));
+    return;
+  }
+  say(note, 'Opening Google…', true);
+  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+  if (error) say(note, error.message || 'Could not open Google.');
 });
 
 function show(name) {
