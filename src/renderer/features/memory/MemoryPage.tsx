@@ -292,6 +292,13 @@ function TransferCard({ ipc, onImported }: { ipc: IpcClient; onImported: () => v
     } else if ((res as { reason?: string }).reason === 'cancelled') save.reset();
     else save.failed(errorOf(res, t('memory.importFailed')));
   };
+  // A copy of the whole store, made now, beside the ones Jarvis makes by itself.
+  const doBackup = async () => {
+    save.saving();
+    const res = await ipc.invoke('memory:backup');
+    if (res && res.ok === true) save.saved(t('memory.backedUp', { file: res.file }));
+    else save.failed(errorOf(res, t('memory.backupFailed')));
+  };
   return (
     <Group title={t('memory.file')} hint={t('memory.fileHint')}>
       <div className="nx-set-actions">
@@ -300,6 +307,9 @@ function TransferCard({ ipc, onImported }: { ipc: IpcClient; onImported: () => v
         </button>
         <button type="button" className="nx-btn nx-btn-small" onClick={() => void doImport()} disabled={save.busy}>
           {t('memory.import')}
+        </button>
+        <button type="button" className="nx-btn nx-btn-small" onClick={() => void doBackup()} disabled={save.busy}>
+          {t('memory.backupNow')}
         </button>
       </div>
       <SaveStatus state={save.state} />

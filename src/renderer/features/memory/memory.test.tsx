@@ -182,6 +182,33 @@ describe('Memory page', () => {
     expect(await screen.findByText('Indexed 1 more.')).toBeTruthy();
   });
 
+  it('backs up now and names the file; a failed backup is said plainly', async () => {
+    const { user, invoke } = setup({ 'memory:backup': { ok: true, file: 'C:\\data\\memory\\backups\\memory-2026-12-14.db', size: 4096 } });
+    await user.click(await screen.findByRole('button', { name: 'Back up now' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:backup'));
+    expect(await screen.findByText(/Backup saved: .*memory-2026-12-14\.db/)).toBeTruthy();
+  });
+
+  it('does not claim a backup that was not made', async () => {
+    const { user } = setup({ 'memory:backup': { ok: false, reason: 'disk full' } });
+    await user.click(await screen.findByRole('button', { name: 'Back up now' }));
+    expect(await screen.findByText('The backup could not be made.')).toBeTruthy();
+    expect(screen.queryByText(/Backup saved/)).toBeNull();
+  });
+
+  it('imports a file and says how many were new; a file with nothing in it is said plainly', async () => {
+    const { user, invoke } = setup({ 'memory:import': { ok: true, added: 3, skipped: 2, kind: 'text' } });
+    await user.click(await screen.findByRole('button', { name: 'Import…' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:import'));
+    expect(await screen.findByText('Imported: 3 new, 2 already there.')).toBeTruthy();
+  });
+
+  it('says so when the chosen file holds nothing to remember', async () => {
+    const { user } = setup({ 'memory:import': { ok: false, reason: 'bad_file' } });
+    await user.click(await screen.findByRole('button', { name: 'Import…' }));
+    expect(await screen.findByText('Nothing to remember was found in that file.')).toBeTruthy();
+  });
+
   it('says so plainly when memory is off', async () => {
     setup({ 'memory:status': { ok: true, enabled: false, ready: false, reason: 'not_initialised' } });
     expect(await screen.findByText(/Memory is not running in this app/)).toBeTruthy();

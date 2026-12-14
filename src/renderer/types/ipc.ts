@@ -780,6 +780,7 @@ export interface InvokeMap {
   'memory:forget': [{ id: number; hard?: boolean }, { ok: true; hard?: boolean } | MemoryOff | Failure];
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
   'memory:export': [undefined, { ok: true; file: string } | MemoryOff | Failure];
+  'memory:backup': [undefined, { ok: true; file: string; size?: number } | MemoryOff | Failure];
   'memory:import': [undefined, { ok: true; added?: number; skipped?: number; file?: string } | MemoryOff | Failure];
   'memory:embed-model': [{ model: string }, { ok: true; model: string } | MemoryOff | Failure];
   'memory:embed-reindex': [undefined, { indexed?: number; reason?: string; ok?: boolean; error?: string }];
