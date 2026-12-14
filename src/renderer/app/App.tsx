@@ -247,6 +247,8 @@ function Shell({ account }: { account: GateAccount }) {
   // Interface sounds (on unless switched off): a tone for what Jarvis does, and for presses, switches and sending.
   const [sounds, setSounds] = useState(sfxEnabled);
   useEffect(() => installUiSounds(), []);
+  // An urgent alert sounds the alarm, also when interface sounds are off.
+  useEffect(() => ipc.on('notify:urgent', () => void sfx('alarm')), [ipc]);
   useEffect(() => {
     const sync = () => setSounds(sfxEnabled());
     window.addEventListener(SFX_EVENT, sync);

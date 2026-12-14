@@ -1371,9 +1371,12 @@ function buildNotifyServices(userDataDir) {
     const { Notification } = require('electron');
     services.notifyCenter = createNotifyCenter({
       userDataDir,
-      showNotification: ({ title, body }) => {
+      showNotification: ({ title, body, urgent }) => {
+        // An urgent alert (a reminder that is due, a critically low battery, an overheating CPU)
+        // also sounds the alarm in the Jarvis window, whatever the interface-sounds switch says.
+        if (urgent) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notify:urgent', { title: String(title || '').slice(0, 120) }); } catch { /* window gone */ } }
         if (Notification.isSupported && !Notification.isSupported()) return;
-        new Notification({ title: title || APP_NAME, body: body || '' }).show();
+        new Notification({ title: title || APP_NAME, body: body || '', silent: false, ...(urgent ? { urgency: 'critical' } : null) }).show();
       },
       sendToPhone: (text) => services.phonePush?.send(text),
       now: () => Date.now(),

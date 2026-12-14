@@ -226,3 +226,10 @@ body.in-call #call-name { opacity: .72; font-size: 17px; font-weight: 500; lette
 @media (prefers-reduced-motion: reduce) { .phase::before, .dock .round { animation: none !important; } }
 #orb .pulse { border-color: rgba(125, 211, 252, .28); }
 #orb::before { display: none; }
+
+/* the PC's own orb (app.js loads phone/orb.js): its black is made see-through over the sky */
+#orb-3d { position: absolute; inset: -16%; border-radius: 50%; overflow: hidden; mix-blend-mode: screen; pointer-events: none; }
+#orb-3d canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+/* the scene's black fades out at the edge of its box instead of ending in a disc */
+#orb-3d { border-radius: 0; inset: -22%; -webkit-mask-image: radial-gradient(circle, #000 46%, transparent 68%); mask-image: radial-gradient(circle, #000 46%, transparent 68%); }
+#orb .pulse { display: none; }

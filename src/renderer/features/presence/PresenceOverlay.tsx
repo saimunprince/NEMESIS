@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import { Core } from '../../components/Core';
+import { MiniOrb } from '../home/MiniOrb';
 import { Icon } from '../../components/Icon';
 import { presenceSend, type PresenceCommand, type PresenceFrame, type PresenceSnapshot, type PresenceState } from './protocol';
 
@@ -81,7 +81,7 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
       <div className="nx-pres-card" data-hit="">
         <div className="nx-pres-body" aria-hidden={!open}>
           <div className="nx-pres-orb">
-            <Core state={snap.core} levels={() => ({ mic: frame.current.mic, bot: frame.current.ai })} label={state} />
+            <MiniOrb state={snap.core} levels={() => ({ mic: frame.current.mic, bot: frame.current.ai })} label={state} />
           </div>
         </div>
         <p className="nx-pres-state" role="status">

@@ -1031,6 +1031,24 @@ body[data-window='presence'] {
   overflow: hidden;
 }
 
+/* The home orb in the floating window (features/home/MiniOrb). */
+.nx-miniorb {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.nx-miniorb canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
+}
+
 .nx-pres-orb canvas {
   display: block;
   width: 148px;

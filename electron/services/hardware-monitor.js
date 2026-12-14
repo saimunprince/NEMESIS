@@ -102,7 +102,8 @@ function tempRule(t) {
   if (!vals.length) return null;
   const c = Math.max(...vals);
   if (c < TEMP_HIGH) return null;
-  return { key: 'hw:temp', title: 'CPU is very hot', body: `CPU temperature is ${Math.round(c)} °C.`, priority: 'normal' };
+  // Urgent: heat can damage the PC, so it passes quiet hours and sounds the alarm.
+  return { key: 'hw:temp', title: 'CPU is very hot', body: `CPU temperature is ${Math.round(c)} °C.`, priority: 'urgent' };
 }
 
 function createHardwareMonitor({ si, notify, intervalMs = 60000, log = console, isEnabled = () => true, timers = { setInterval, clearInterval } } = {}) {

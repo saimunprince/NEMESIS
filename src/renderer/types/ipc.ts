@@ -931,6 +931,8 @@ export interface EventMap {
   'presence:frame': import('../features/presence/protocol').PresenceFrame;
   'presence:state': import('../features/presence/protocol').PresenceState;
   'gesture:state': GestureState;
+  /** An urgent alert was just shown (electron/main.js `showNotification`): the window sounds the alarm. */
+  'notify:urgent': { title: string };
   'gesture:to-hud': GestureHudMessage;
   'presence:visible': { visible?: boolean };
   /** The wake word listener heard the name (main.js startWakeWord). */

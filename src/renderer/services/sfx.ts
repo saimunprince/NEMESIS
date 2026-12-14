@@ -13,7 +13,7 @@
 const KEY = 'jarvis-next:sfx';
 export const SFX_EVENT = 'nx:sfx';
 
-export type SfxKind = 'listen' | 'done' | 'approval' | 'warn' | 'tool' | 'click' | 'toggle' | 'hover' | 'send';
+export type SfxKind = 'listen' | 'done' | 'approval' | 'warn' | 'tool' | 'click' | 'toggle' | 'hover' | 'send' | 'alarm';
 
 /** Each note: frequency (Hz), start (s), length (s), then optionally the frequency it glides to and its level (0–1). */
 export type Note = readonly [freq: number, at: number, length: number, glideTo?: number, level?: number];
@@ -33,10 +33,23 @@ export const TONES: Record<SfxKind, readonly Note[]> = {
     [233, 0.16, 0.24],
   ],
   tool: [[1046, 0, 0.06]],
-  // A press: a short blip that falls. A switch: one that rises. Sending: two rising steps.
-  click: [[1250, 0, 0.05, 820, 0.7]],
-  toggle: [[720, 0, 0.065, 1020, 0.65]],
-  hover: [[1900, 0, 0.022, 1900, 0.2]],
+  // A press: a soft, low tap with a faint glassy tick on top (the first version, a bright falling
+  // blip, was not liked). A switch: the same tap, rising. Sending: two rising steps.
+  click: [
+    [420, 0, 0.045, 300, 0.55],
+    [2300, 0, 0.014, 2000, 0.12],
+  ],
+  toggle: [
+    [330, 0, 0.05, 500, 0.5],
+    [2100, 0.03, 0.014, 2400, 0.1],
+  ],
+  hover: [[1500, 0, 0.012, 1500, 0.07]],
+  // An urgent alert: three two-note calls, loud enough to be heard across a room (see ALARM_VOLUME).
+  alarm: [
+    [880, 0, 0.16], [1175, 0.17, 0.2],
+    [880, 0.5, 0.16], [1175, 0.67, 0.2],
+    [880, 1.0, 0.16], [1175, 1.17, 0.28],
+  ],
   send: [
     [620, 0, 0.07, 1180, 0.75],
     [1180, 0.06, 0.1, 1480, 0.5],
@@ -44,6 +57,8 @@ export const TONES: Record<SfxKind, readonly Note[]> = {
 };
 
 const VOLUME = 0.06;
+/** The alarm is an alert, not decoration: it is louder, and it sounds even when interface sounds are off. */
+export const ALARM_VOLUME = 0.22;
 
 /** On by default: only an explicit "off" silences the interface. */
 export function sfxEnabled(): boolean {
@@ -66,20 +81,25 @@ export function setSfxEnabled(on: boolean): void {
 
 let ctx: AudioContext | null = null;
 
+/** Tests only: forget the audio context, so the next tone uses the AudioContext stubbed now. */
+export function resetSfxForTests(): void {
+  ctx = null;
+}
+
 /** Plays the tone for one event; silent when sounds are off or the page has no audio. */
 export function sfx(kind: SfxKind): boolean {
-  if (!sfxEnabled() || typeof window === 'undefined' || typeof window.AudioContext === 'undefined') return false;
+  if ((!sfxEnabled() && kind !== 'alarm') || typeof window === 'undefined' || typeof window.AudioContext === 'undefined') return false;
   try {
     ctx = ctx || new window.AudioContext();
     if (ctx.state === 'suspended') void ctx.resume();
     const t0 = ctx.currentTime + 0.01;
     const out = ctx.createGain();
-    out.gain.value = VOLUME;
+    out.gain.value = kind === 'alarm' ? ALARM_VOLUME : VOLUME;
     out.connect(ctx.destination);
     for (const [freq, at, dur, glideTo, level = 1] of TONES[kind]) {
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
-      osc.type = kind === 'warn' || kind === 'click' ? 'triangle' : 'sine';
+      osc.type = kind === 'warn' || kind === 'alarm' ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, t0 + at);
       if (glideTo && glideTo !== freq) osc.frequency.exponentialRampToValueAtTime(glideTo, t0 + at + dur);
       const attack = Math.min(0.015, dur / 3);

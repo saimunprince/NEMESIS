@@ -288,7 +288,7 @@ function createNotifyCenter({
   /** True when the alert went out somewhere: shown on the desktop, or handed to the phone. */
   function deliver(item) {
     let out = false;
-    try { showNotification({ title: item.title, body: item.body }); out = true; } catch (err) { warn(`show failed: ${err?.message || err}`); }
+    try { showNotification({ title: item.title, body: item.body, urgent: item.urgent === true }); out = true; } catch (err) { warn(`show failed: ${err?.message || err}`); }
     if (item.toPhone && settings.phoneAlerts && typeof sendToPhone === 'function') {
       try {
         const text = item.body ? `${item.title}: ${item.body}` : item.title;

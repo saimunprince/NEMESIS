@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TONES, installUiSounds, setSfxEnabled, sfx, uiSoundFor, type SfxKind } from './sfx';
+import { ALARM_VOLUME, TONES, installUiSounds, resetSfxForTests, setSfxEnabled, sfx, uiSoundFor, type SfxKind } from './sfx';
 
 function page(html: string): HTMLElement {
   const root = document.createElement('div');
@@ -11,6 +11,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   localStorage.removeItem('jarvis-next:sfx');
   vi.unstubAllGlobals();
+  resetSfxForTests();
 });
 const q = (root: HTMLElement, sel: string) => root.querySelector(sel) as HTMLElement;
 
@@ -112,6 +113,7 @@ describe('the page listeners', () => {
 describe('the tones', () => {
   it('are short and quiet enough to sit under a voice', () => {
     for (const [kind, notes] of Object.entries(TONES)) {
+      if (kind === 'alarm') continue; // the alarm is meant to be long and loud
       for (const [freq, at, length, glideTo, level] of notes) {
         expect(freq, kind).toBeGreaterThan(100);
         expect(at + length, kind).toBeLessThanOrEqual(0.5);
@@ -124,6 +126,26 @@ describe('the tones', () => {
     expect(longest('click')).toBeLessThan(longest('done'));
     expect(longest('hover')).toBeLessThan(longest('click'));
     expect(TONES.hover[0][4]).toBeLessThan(TONES.click[0][4] ?? 1);
+  });
+
+  it('the alarm is longer and louder than anything else, and sounds even with interface sounds off', () => {
+    const end = (kind: SfxKind) => Math.max(...TONES[kind].map(([, at, length]) => at + length));
+    expect(end('alarm')).toBeGreaterThan(1);
+    expect(ALARM_VOLUME).toBeGreaterThan(0.15);
+    const started: number[] = [];
+    const node = () => ({ connect: (next: unknown) => next, gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() } });
+    class FakeContext {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      createGain = node;
+      createOscillator = () => ({ ...node(), type: 'sine', frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, start: (t: number) => started.push(t), stop: vi.fn() });
+    }
+    vi.stubGlobal('AudioContext', FakeContext);
+    setSfxEnabled(false);
+    expect(sfx('click')).toBe(false);
+    expect(sfx('alarm')).toBe(true);
+    expect(started).toHaveLength(TONES.alarm.length);
   });
 
   it('make a real oscillator when sounds are on, and none when they are off', () => {

@@ -290,7 +290,6 @@ $('session').addEventListener('change', (event) => {
 //   speaking   the surface ripples with Jarvis's voice
 //   working    as thinking, in amber
 const orb = { phase: 'off', level: 0 };
-window.__orb = orb;
 (function runOrb() {
   const canvas = $('orb-canvas');
   const ctx = canvas.getContext('2d');
@@ -322,7 +321,7 @@ window.__orb = orb;
   fit();
   const frame = (now) => {
     requestAnimationFrame(frame);
-    if (document.hidden || !size) return;
+    if (document.hidden || !size || orb.scene) return;
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
     const phase = orb.phase;
@@ -358,6 +357,29 @@ window.__orb = orb;
   };
   requestAnimationFrame(frame);
 })();
+
+// The same orb as on the PC's home screen (phone/orb.js, packed from the app's own scene by
+// tools/build-phone-orb.js). It needs WebGL; where that is missing, or the file does not load, the
+// sphere of points above stays.
+const ORB_STATE = { off: 'idle', idle: 'idle', connecting: 'starting', listening: 'listening', thinking: 'thinking', speaking: 'speaking', working: 'tool' };
+import('./orb.js').then(({ createOrb }) => {
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  const scene = createOrb($('orb-3d'), {
+    quality: 'lightweight',
+    maxDpr: 1.5,
+    frame: { lift: 0, distance: 5.3 },
+    level: () => orb.level,
+    minInterval: () => (document.hidden ? 1000 : 33),
+    reducedMotion: () => still,
+  });
+  orb.scene = scene;
+  $('orb-canvas').hidden = true;
+  let shown = '';
+  setInterval(() => {
+    const state = ORB_STATE[orb.phase] || 'idle';
+    if (state !== shown) { shown = state; scene.setState(state); }
+  }, 120);
+}).catch(() => { /* no WebGL here: the sphere of points is shown */ });
 
 // ── the call ─────────────────────────────────────────────────────────────────────────────────────
 $('orb').addEventListener('click', () => { if (!call) startCall(); });
