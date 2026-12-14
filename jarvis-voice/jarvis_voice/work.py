@@ -146,6 +146,9 @@ class Desk:
         self._before: list[str] = []   # tool se pehle ka text (report khali ho to yehi)
         self._error = ""
         self._error_kind = ""
+        self._tools_ok = 0             # steps of this task that worked / did not (see `turn_end`)
+        self._tools_bad = 0
+        self._last_bad = ""
         self._jobs: dict[str, str] = {}
         self._said: list[str] = []                 # is kaam ke hukm (pehla + beech ke) — dohrane ki pehchan
         self._added: list[tuple[str, int]] = []    # beech mein jode hukm + us waqt tak ke qadam
@@ -338,6 +341,8 @@ class Desk:
         self._before = []
         self._error = ""
         self._error_kind = ""
+        self._tools_ok = self._tools_bad = 0
+        self._last_bad = ""
         self._said = []
         self._added = []
         self._stop_asked = False
@@ -408,7 +413,11 @@ class Desk:
             self._emit("step", task=self._task, step=self._steps, label=_clip(data.get("label"), MAX_LABEL_CHARS), tool=str(data.get("tool") or ""))
         elif event == "tool_end":
             if data.get("ok") is False:
+                self._tools_bad += 1
+                self._last_bad = _clip(data.get("output"), 300)
                 self._emit("step_failed", task=self._task, step=self._steps, output=_clip(data.get("output"), 400))
+            else:
+                self._tools_ok += 1
         elif event == "text":
             self._text.append(str(data.get("text") or ""))
         elif event == "job_start":
@@ -440,6 +449,12 @@ class Desk:
         elif event == "turn_end":
             self._run_origin = ""
             aborted = bool(data.get("aborted"))
+            # Every step it tried failed and none worked (live, 14 Dec 2026, Linux: the command tool
+            # could not start its sandbox, twice, and the task was still reported "completed" while
+            # nothing had been opened): that is a failed task, with the last step's own words as why.
+            if not aborted and not self._error and self._task and self._tools_bad and not self._tools_ok:
+                self._error = _clip(f"None of the {self._tools_bad} steps worked. The last one said: {self._last_bad or 'no reason given'}", 600)
+                self._error_kind = "tools_failed"
             status = "stopped" if aborted else ("failed" if self._error else "completed")
             self._finish(status, "", cost=None if self._free else data.get("cost_usd"))
 
@@ -471,6 +486,8 @@ class Desk:
         self._before = []
         self._error = ""
         self._error_kind = ""
+        self._tools_ok = self._tools_bad = 0
+        self._last_bad = ""
         self._said = []
         self._added = []
         self._stop_asked = False

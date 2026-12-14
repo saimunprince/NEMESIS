@@ -82,7 +82,10 @@ linux:
   artifactName: Jarvis-${version}-linux-${arch}.${ext}
 deb:
   # python3-gi: the screenshot, input and shortcut portal helpers run on the system Python.
-  depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi"]
+  # bubblewrap, socat: when the work desk's command tool runs in a sandbox it needs both; without
+  # socat every command failed with "socat not installed" (seen 14 Dec 2026 on Ubuntu 26.04, in a
+  # run started from a developer session; whether a normal start also asks for the sandbox is not known).
+  depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi", "bubblewrap", "socat"]
   compression: xz
 nsis:
   oneClick: false
