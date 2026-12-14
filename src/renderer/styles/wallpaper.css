@@ -345,3 +345,29 @@ html[data-motion='reduced'] .nx-wall-rings i,
 html[data-motion='reduced'] .nx-wall-dot {
   animation: none !important;
 }
+
+/* The other screens: the same world as the primary one (orb, clock, state), lighter. */
+.nx-wall-side {
+  container-type: size;
+  overflow: hidden;
+}
+
+.nx-wall-side > * {
+  position: absolute;
+}
+
+/* No icons stand on the other screens, so the world sits in their middle. */
+.nx-wall-side {
+  container: nx-wall-side / size;
+}
+
+.nx-wall-side > * {
+  --ox: 50cqw;
+  --oy: 42cqh;
+  --or: 24.5cqh;
+}
+
+.nx-wall-side > .nx-wall-orb {
+  left: 0;
+  width: 100%;
+}

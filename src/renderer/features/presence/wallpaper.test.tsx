@@ -161,7 +161,11 @@ describe('the living wallpaper', () => {
       ],
     });
     expect((container.querySelector('.nx-wall-stage') as HTMLElement).style.left).toBe('50%');
-    expect(container.querySelectorAll('.nx-wall-side')).toHaveLength(1);
+    // The other screen is not left black: it shows the clock, and gets an orb of its own.
+    const side = container.querySelectorAll('.nx-wall-side');
+    expect(side).toHaveLength(1);
+    expect(side[0].querySelector('.nx-wall-clock')?.textContent).toBe(container.querySelector('.nx-wall-stage .nx-wall-clock')?.textContent);
+    await waitFor(() => expect(scene.made.length).toBeGreaterThanOrEqual(2));
     emit('presence:wallpaper-focus', { present: true, x: 0.75, y: 0.1 });
     expect(container.querySelector('.nx-wall-notch')?.getAttribute('data-on')).toBe('true');
     emit('presence:wallpaper-focus', { present: false, x: 0.85, y: 0.42 });

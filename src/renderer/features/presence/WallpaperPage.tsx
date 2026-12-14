@@ -34,7 +34,8 @@ const isCore = (value: unknown): value is CoreState => typeof value === 'string'
 /**
  * The living wallpaper: Jarvis's own space behind the desktop icons. One window covers every
  * screen; the orb, the clock and Jarvis's state are drawn on the primary one, to the right, so the
- * icons on the left stay readable. Everything shown is real: the PC's clock, and the state and
+ * icons on the left stay readable. Every other screen gets the same world with a lighter orb of its
+ * own (owner, 14 Dec 2026: with two monitors one screen stood black). Everything shown is real: the PC's clock, and the state and
  * audio levels the main window sends. Nothing can be clicked (the window is under the icons).
  *
  * It is drawn only while the desktop can be seen: main says when it is covered, locked or asleep,
@@ -203,7 +204,22 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
   return (
     <div className="nx-wall" data-ready={ready ? 'true' : undefined} data-active={active ? 'true' : 'false'} data-core={core} data-battery={battery ? 'true' : undefined} style={glow}>
       {screens.others.map((d, i) => (
-        <div key={i} className="nx-wall-side" style={placeOf(d)} aria-hidden="true" />
+        <div key={i} className="nx-wall-side" style={placeOf(d)} aria-hidden="true">
+          <SideWorld core={core} active={active} battery={battery} theme={theme} levels={readLevels} />
+          <div className="nx-wall-info">
+            <time className="nx-wall-clock" dateTime={clock.iso}>
+              {clock.time}
+              {clock.period && <small>{clock.period}</small>}
+            </time>
+            <p className="nx-wall-date">{clock.day}</p>
+            {known && (
+              <p className="nx-wall-state">
+                <span className="nx-wall-dot" />
+                {state}
+              </p>
+            )}
+          </div>
+        </div>
       ))}
       <div className="nx-wall-stage" style={screens.stage ? placeOf(screens.stage) : undefined}>
         <div className="nx-wall-orb" ref={box} data-flat={flat ? 'true' : undefined} role="img" aria-label={label}>
@@ -232,4 +248,55 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
       <div className="nx-wall-notch" data-on={notch?.present ? 'true' : undefined} aria-hidden="true" />
     </div>
   );
+}
+
+/**
+ * The orb on a screen that is not the primary one: the same scene at the lightest budget and a
+ * lower sharpness, following the same state and voice, stopping when the desktop cannot be seen.
+ */
+function SideWorld({ core, active, battery, theme, levels }: { core: CoreState; active: boolean; battery: boolean; theme: string; levels: () => { mic: number; bot: number } }) {
+  const box = useRef<HTMLDivElement>(null);
+  const orb = useRef<Orb | null>(null);
+  const live = useRef({ core, active, battery, levels });
+  live.current = { core, active, battery, levels };
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !canWebGl()) return undefined;
+    let gone = false;
+    let made: Orb | null = null;
+    void (async () => {
+      try {
+        const { createOrb, PALETTES } = await import('../home/orbScene');
+        if (gone) return;
+        made = createOrb(el, {
+          palettes: themedPalettes(PALETTES, theme as Parameters<typeof themedPalettes>[1]),
+          quality: 'lightweight',
+          maxDpr: 1,
+          level: () => {
+            const lv = live.current.levels();
+            const s = live.current.core;
+            return (s === 'speaking' ? lv.bot : s === 'listening' || s === 'transcribing' ? lv.mic : 0) * LEVEL_GAIN;
+          },
+          minInterval: () => frameGap(live.current.core, true, reducedMotion()),
+          reducedMotion,
+        });
+        made.setState(live.current.core);
+        made.setRunning(live.current.active);
+        orb.current = made;
+      } catch {
+        /* no scene on this screen: its glow stays */
+      }
+    })();
+    return () => {
+      gone = true;
+      made?.dispose();
+      if (orb.current === made) orb.current = null;
+    };
+  }, [theme, battery]);
+
+  useEffect(() => orb.current?.setState(core), [core]);
+  useEffect(() => orb.current?.setRunning(active), [active]);
+
+  return <div className="nx-wall-orb" ref={box} />;
 }
