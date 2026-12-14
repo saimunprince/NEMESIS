@@ -140,7 +140,7 @@ async function enter(session) {
   $('account-email').textContent = user.email || '';
   show('home');
   drawPush('Checking…', null);
-  setupPush().catch((err) => drawPush('Notifications could not start here: ' + (err?.message || err), null));
+  setupPush().catch(() => drawPush('Notifications could not start in this browser.', null));
   await supabase.realtime.setAuth(session.access_token);
   channel = supabase.channel(`remote-${user.id}`, { config: { private: true, broadcast: { self: false }, presence: { key: 'phone' } } });
   channel
@@ -568,12 +568,22 @@ const b64ToBytes = (text) => {
 };
 const bytesToB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-function drawPush(state, on) {
+function drawPush(state, on, link) {
   $('push-row').hidden = false;
   $('push-state').textContent = state;
+  // A way on: the same page on the web, where notifications are allowed.
+  if (link) $('push-state').append(' ', node('a', { href: link, textContent: 'Open it there', rel: 'noopener' }));
   const button = $('push-toggle');
   button.hidden = on === null;
   button.setAttribute('aria-checked', String(Boolean(on)));
+}
+
+/** An address on a home or office network (or this device itself), not a site on the web. */
+function isLocalAddress(host) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(String(host || ''));
+  if (!m) return /^(localhost|\[?::1\]?)$/i.test(String(host || '')) || /\.local$/i.test(String(host || ''));
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 async function setupPush() {
@@ -581,7 +591,18 @@ async function setupPush() {
     const ios = /iPhone|iPad/.test(navigator.userAgent);
     return drawPush(ios ? 'On iPhone: Share → Add to Home Screen, then open Jarvis from there to turn this on.' : 'This browser cannot show notifications.', null);
   }
-  pushReg = await navigator.serviceWorker.register('./sw.js');
+  // Opened from the PC over Wi-Fi, the page has a certificate the PC made for itself. Calls work
+  // with it, but no browser lets such a page receive notifications; that needs the page on the web.
+  const overWifi = isLocalAddress(location.hostname);
+  try {
+    pushReg = await navigator.serviceWorker.register('./sw.js');
+  } catch (err) {
+    if (overWifi || err?.name === 'SecurityError') {
+      const hosted = /^https:\/\//i.test(config?.hostedUrl || '') ? config.hostedUrl : '';
+      return drawPush(hosted ? 'Notifications work on the web address of this page, not on the Wi-Fi link.' : 'Notifications are not available on the Wi-Fi link to your PC. Calls, to-dos and notes work here.', null, hosted);
+    }
+    return drawPush('Notifications could not start in this browser.', null);
+  }
   const { data, error } = await supabase.from('push_keys').select('public_key').maybeSingle();
   if (error) return drawPush('Could not reach the Jarvis server. Pull down to reload.', null);
   pushKey = data?.public_key || await makePushKey();

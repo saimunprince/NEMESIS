@@ -1092,7 +1092,8 @@ function buildServices() {
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),
-    getConfig: () => { const c = services.account.publicConfig(); return c ? { supabaseUrl: c.url, publishableKey: c.key } : {}; },
+    // hostedUrl: the same page on the web, where the browser allows notifications (see phone/app.js `setupPush`).
+    getConfig: () => { const c = services.account.publicConfig(); const hosted = services.account.status?.().phoneUrl || ''; return c ? { supabaseUrl: c.url, publishableKey: c.key, ...(/^https:\/\//i.test(hosted) ? { hostedUrl: hosted } : null) } : {}; },
     log: console,
   });
   services.localData = createLocalData({ userDataDir, log: console });

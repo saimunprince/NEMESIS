@@ -172,3 +172,6 @@ h2 { margin: 16px 4px 12px; font-size: 24px; font-weight: 600; letter-spacing: .
 
 @media (max-height: 680px) { #stage .emblem { width: min(50vw, 22vh); margin: 2vh 0 0; } .chip { margin-top: 6px; } #call-name { font-size: 21px; } .opt { min-height: 42px; } }
 @media (prefers-reduced-motion: reduce) { .glow, .grid, .ring, .pulse, .job-dot { animation: none !important; } }
+
+/* The link to the page on the web, in the notifications row. */
+.opt-k small a { color: #7dd3fc; text-decoration: underline; }
