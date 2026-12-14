@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HEARTBEAT_MS, RemoteChannel, socketUrl, type SocketLike } from './realtime';
-import { EVENT, PHOTO_CHANNEL, PHOTO_MAX_BYTES, RemoteLink, cleanIceServers, type DataChannelLike, type LinkDeps, type PeerLike } from './remoteLink';
+import { EVENT, PHOTO_CHANNEL, PHOTO_MAX_BYTES, RemoteLink, VOICE_BITRATE, cleanIceServers, tuneVoice, type DataChannelLike, type LinkDeps, type PeerLike } from './remoteLink';
 
 // ── a made-up socket and clock ────────────────────────────────────────────────────────────────
 
@@ -182,8 +182,14 @@ describe('the account channel', () => {
 // ── the call ──────────────────────────────────────────────────────────────────────────────────
 
 function fakePeer() {
-  const sender = { track: undefined as MediaStreamTrack | null | undefined, replaceTrack: vi.fn(async (t: MediaStreamTrack | null) => void (sender.track = t)) };
-  const line = { receiver: { track: { kind: 'audio' } }, direction: 'recvonly', sender };
+  const sender = {
+    track: undefined as MediaStreamTrack | null | undefined,
+    params: { encodings: [{}] as { maxBitrate?: number; priority?: string; networkPriority?: string }[] },
+    replaceTrack: vi.fn(async (t: MediaStreamTrack | null) => void (sender.track = t)),
+    getParameters: () => sender.params,
+    setParameters: vi.fn(async (p: unknown) => void (sender.params = p as typeof sender.params)),
+  };
+  const line = { receiver: { track: { kind: 'audio' }, jitterBufferTarget: null as number | null }, direction: 'recvonly', sender };
   const peer = {
     ontrack: null as PeerLike['ontrack'],
     onicecandidate: null as PeerLike['onicecandidate'],
@@ -246,6 +252,21 @@ function rig(over: Partial<LinkDeps> = {}) {
 }
 const micTrack = { kind: 'audio' } as MediaStreamTrack;
 
+describe('the voice line', () => {
+  const head = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=rtpmap:111 opus/48000/2\r\n';
+  it('asks for a fuller sound, repair data and no cut silences, keeping what was already there', () => {
+    const out = tuneVoice(`${head}a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1\r\na=rtpmap:0 PCMU/8000\r\n`);
+    const fmtp = /a=fmtp:111 ([^\r\n]*)/.exec(out)![1].split(';');
+    expect(fmtp).toEqual(expect.arrayContaining(['minptime=10', 'useinbandfec=1', 'usedtx=0', 'stereo=0', `maxaveragebitrate=${VOICE_BITRATE}`]));
+    expect(fmtp.filter((p) => p.startsWith('usedtx'))).toHaveLength(1);
+    expect(out).toContain('a=rtpmap:0 PCMU/8000');
+  });
+  it('adds the line when there is none, and leaves a description without this codec alone', () => {
+    expect(tuneVoice(head)).toMatch(/a=rtpmap:111 opus\/48000\/2\r\na=fmtp:111 maxaveragebitrate=64000;useinbandfec=1;usedtx=0;stereo=0/);
+    expect(tuneVoice('v=0\r\nm=audio 9 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n')).toBe('v=0\r\nm=audio 9 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n');
+  });
+});
+
 describe('ICE servers from the phone', () => {
   it('keeps STUN and TURN addresses only', () => {
     expect(cleanIceServers([{ urls: ['stun:stun.example.com:19302', 'https://evil.example.com'] }, { urls: 'turn:relay.example.com:3478', username: 'u', credential: 'c' }, { urls: 'file:///c:/x' }, 'x', null])).toEqual([
@@ -301,6 +322,8 @@ describe('a call from the phone', () => {
     expect(r.calls.startVoice).toBe(1);
     expect(r.calls.quiet).toEqual([true]);
     expect(sender.track).toBe(voice);
+    // and with the fuller sound asked of the sender
+    expect(sender.params.encodings[0]).toMatchObject({ maxBitrate: VOICE_BITRATE, priority: 'high' });
   });
 
   it('ends with "no_beta" when the voice cannot start, and never leaves this PC muted', async () => {

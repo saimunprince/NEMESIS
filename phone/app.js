@@ -307,13 +307,30 @@ async function relayServers() {
   }
 }
 
+/**
+ * The voice line's settings in the call description: 64 kbit/s, repair data for lost packets, and
+ * no silence cut out (which clips the first sound of a word). What this side writes is what the PC
+ * sends; the PC writes the same for what the phone sends (src/renderer/services/remote/remoteLink.ts).
+ */
+function tuneVoice(sdp) {
+  const opus = /a=rtpmap:(\d+) opus\/48000[^\r\n]*/i.exec(sdp || '');
+  if (!opus) return sdp;
+  const pt = opus[1];
+  const want = { maxaveragebitrate: '64000', useinbandfec: '1', usedtx: '0', stereo: '0' };
+  const found = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`).exec(sdp);
+  if (!found) return sdp.replace(opus[0], `${opus[0]}\r\na=fmtp:${pt} ${Object.entries(want).map(([k, v]) => `${k}=${v}`).join(';')}`);
+  const have = new Map(found[1].split(';').map((p) => p.trim()).filter(Boolean).map((p) => p.split('=')));
+  for (const [k, v] of Object.entries(want)) have.set(k, v);
+  return sdp.replace(found[0], `a=fmtp:${pt} ${[...have].map(([k, v]) => (v === undefined ? k : `${k}=${v}`)).join(';')}`);
+}
+
 async function startCall() {
   const note = $('home-note');
   if (!currentPc()) return;
   say(note, '');
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
   } catch {
     return say(note, 'Allow the microphone for this page, then tap again.');
   }
@@ -345,8 +362,10 @@ async function startCall() {
   drawHome();
   try {
     const offer = await pc.createOffer({ offerToReceiveAudio: true });
-    await pc.setLocalDescription(offer);
-    await send(EVENT.offer, { callId: call.id, sdp: offer.sdp, target, iceServers });
+    // Jarvis's voice comes with a fuller sound and repair data for lost packets (see tuneVoice).
+    const sdp = tuneVoice(offer.sdp);
+    await pc.setLocalDescription({ type: 'offer', sdp });
+    await send(EVENT.offer, { callId: call.id, sdp, target, iceServers });
   } catch {
     endCall('network', false);
   }

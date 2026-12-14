@@ -100,6 +100,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
     let account = '';
     let timer: ReturnType<typeof setInterval> | null = null;
 
+    const pumps: HTMLAudioElement[] = [];
     const voiceTrack = () => {
       const stream = live.current.jarvis.audioRef.current?.srcObject;
       return stream instanceof MediaStream ? stream.getAudioTracks()[0] ?? null : null;
@@ -154,8 +155,20 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
         send: (event, payload) => made.send(event, payload),
         createPeer: (cfg) => new RTCPeerConnection(cfg) as unknown as PeerLike,
         locked: () => live.current.locked,
-        startVoice: (microphone) => live.current.jarvis.startRemoteVoice(microphone),
-        stopVoice: () => live.current.jarvis.stopVoice(),
+        startVoice: (microphone) => {
+          // A stream that arrives over a call is only decoded while something plays it. A silent
+          // player keeps the phone's microphone flowing on to the engine without any gap.
+          const pump = new Audio();
+          pump.muted = true;
+          pump.srcObject = microphone;
+          void pump.play().catch(() => undefined);
+          pumps.push(pump);
+          return live.current.jarvis.startRemoteVoice(microphone);
+        },
+        stopVoice: () => {
+          for (const pump of pumps.splice(0)) pump.srcObject = null;
+          live.current.jarvis.stopVoice();
+        },
         voiceTrack,
         quietHere: (quiet) => {
           const audio = live.current.jarvis.audioRef.current;
@@ -202,16 +215,27 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
     if (!inCall) return undefined;
     const active = activeCharacter();
     link.current?.say(phaseOf(core), { name: shownName(active, touchFor(active.id)), activity: phaseOf(core) === 'working' ? activity : '' });
+    // Jarvis's voice goes to the phone the moment it arrives here: on the player's own events, and
+    // on a short timer in case an event is missed. (It was a 300 ms timer alone, which could clip
+    // the first word of a reply.)
     let last: MediaStreamTrack | null = null;
-    const follow = setInterval(() => {
+    const audio = live.current.jarvis.audioRef.current;
+    const hand = () => {
       const stream = live.current.jarvis.audioRef.current?.srcObject;
       const track = stream instanceof MediaStream ? stream.getAudioTracks()[0] ?? null : null;
       if (track !== last) {
         last = track;
         void link.current?.setVoiceTrack(track);
       }
-    }, 300);
-    return () => clearInterval(follow);
+    };
+    hand();
+    const events = ['loadstart', 'loadedmetadata', 'playing', 'emptied'] as const;
+    for (const name of events) audio?.addEventListener(name, hand);
+    const follow = setInterval(hand, 100);
+    return () => {
+      clearInterval(follow);
+      for (const name of events) audio?.removeEventListener(name, hand);
+    };
   }, [inCall, core, activity]);
 
   // The voice was switched off on this PC, or Jarvis was locked: the call ends.

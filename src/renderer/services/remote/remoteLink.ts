@@ -54,7 +54,15 @@ export interface PeerLike {
   createAnswer(): Promise<{ sdp?: string }>;
   setLocalDescription(desc: { type: 'answer'; sdp?: string }): Promise<void>;
   addIceCandidate(candidate: unknown): Promise<void>;
-  getTransceivers(): { receiver: { track: { kind: string } }; direction: string; sender: { replaceTrack(track: MediaStreamTrack | null): Promise<void> } }[];
+  getTransceivers(): {
+    receiver: { track: { kind: string }; jitterBufferTarget?: number | null };
+    direction: string;
+    sender: {
+      replaceTrack(track: MediaStreamTrack | null): Promise<void>;
+      getParameters?: () => { encodings?: { maxBitrate?: number; priority?: string; networkPriority?: string }[] };
+      setParameters?: (params: unknown) => Promise<void>;
+    };
+  }[];
   close(): void;
 }
 
@@ -86,6 +94,28 @@ export interface LinkDeps {
   photo: (bytes: Uint8Array) => Promise<{ ok: true } | { ok: false; reason: 'busy' | 'bad_image' | 'too_large' }>;
   makeStream?: (track: MediaStreamTrack) => MediaStream;
   timers?: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void };
+}
+
+/** Speech both ways at this many bits a second (the browser's own choice is about half). */
+export const VOICE_BITRATE = 64_000;
+
+/**
+ * The voice line's settings in a call description: a fuller sound (64 kbit/s), repair data for
+ * lost packets (in-band FEC, which matters on mobile data), and no gaps cut out of quiet moments
+ * (DTX off: it clips the first sound of a word). What one side writes here is what the OTHER side
+ * sends, so the phone page does the same to its offer.
+ */
+export function tuneVoice(sdp: string): string {
+  const opus = /a=rtpmap:(\d+) opus\/48000[^\r\n]*/i.exec(sdp);
+  if (!opus) return sdp;
+  const pt = opus[1];
+  const want: Record<string, string> = { maxaveragebitrate: String(VOICE_BITRATE), useinbandfec: '1', usedtx: '0', stereo: '0' };
+  const line = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+  const found = line.exec(sdp);
+  if (!found) return sdp.replace(opus[0], `${opus[0]}\r\na=fmtp:${pt} ${Object.entries(want).map(([k, v]) => `${k}=${v}`).join(';')}`);
+  const have = new Map(found[1].split(';').map((part) => part.trim()).filter(Boolean).map((part) => part.split('=') as [string, string]));
+  for (const [k, v] of Object.entries(want)) have.set(k, v);
+  return sdp.replace(found[0], `a=fmtp:${pt} ${[...have].map(([k, v]) => (v === undefined ? k : `${k}=${v}`)).join(';')}`);
 }
 
 const text = (v: unknown, max: number): string => (typeof v === 'string' && v.length <= max ? v : '');
@@ -212,14 +242,25 @@ export class RemoteLink {
       await peer.setRemoteDescription({ type: 'offer', sdp });
       if (!live()) return;
       // The phone's audio line carries Jarvis's voice back on the same line.
-      for (const line of peer.getTransceivers()) if (line.receiver.track.kind === 'audio') line.direction = 'sendrecv';
+      for (const line of peer.getTransceivers()) {
+        if (line.receiver.track.kind !== 'audio') continue;
+        line.direction = 'sendrecv';
+        // The words go on to the engine, which waits for the end of a sentence anyway: a short
+        // buffer here keeps the delay down.
+        try {
+          line.receiver.jitterBufferTarget = 40;
+        } catch {
+          /* an older browser: its own buffer is used */
+        }
+      }
       call.ready = true;
       for (const candidate of call.early.splice(0)) await peer.addIceCandidate(candidate).catch(() => undefined);
       const answer = await peer.createAnswer();
       if (!live()) return;
-      await peer.setLocalDescription({ type: 'answer', sdp: answer.sdp });
+      const sdpOut = answer.sdp ? tuneVoice(answer.sdp) : answer.sdp;
+      await peer.setLocalDescription({ type: 'answer', sdp: sdpOut });
       if (!live()) return;
-      this.deps.send(EVENT.answer, { callId, sdp: answer.sdp });
+      this.deps.send(EVENT.answer, { callId, sdp: sdpOut });
       this.say('connecting');
     } catch {
       if (live()) this.end('network', true);
@@ -241,7 +282,20 @@ export class RemoteLink {
     const call = this.call;
     if (!call) return;
     for (const line of call.peer.getTransceivers()) {
-      if (line.receiver.track.kind === 'audio') await line.sender.replaceTrack(track).catch(() => undefined);
+      if (line.receiver.track.kind !== 'audio') continue;
+      await line.sender.replaceTrack(track).catch(() => undefined);
+      // Jarvis's voice to the phone: the same fuller sound, sent ahead of anything else on the line.
+      try {
+        const params = line.sender.getParameters?.();
+        if (params?.encodings?.length && params.encodings[0].maxBitrate !== VOICE_BITRATE) {
+          params.encodings[0].maxBitrate = VOICE_BITRATE;
+          params.encodings[0].priority = 'high';
+          params.encodings[0].networkPriority = 'high';
+          await line.sender.setParameters?.(params);
+        }
+      } catch {
+        /* the browser's own settings stay */
+      }
     }
   }
 
