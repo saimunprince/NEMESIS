@@ -100,7 +100,7 @@ P0 blocks any sale. P1 is a major customer problem. P2 is important. P3 is optio
 | CA-10 | P2 | Memory use is above the goal and the visible orb costs CPU | `PERFORMANCE_BASELINE.md` | profile the renderer; the orb cost is the owner's choice | under 350 MB idle | Open |
 | CA-11 | P2 | Linux is only partly proven; macOS and Arch not at all | `CROSS_PLATFORM_TESTING.md` | finish the hand checks; do not list a system as supported before that | the matrix filled in | Open |
 | CA-12 | P2 | Dates stay in the system language in a Bangla interface | 18 formatters pass no language | one shared formatter that follows the interface (`i18n/index.ts` `dateFormat`, 15 files) | unit test; seen in the app: the Memory page shows the date in Bangla | Fixed 14 Dec |
-| CA-13 | P2 | At the smallest window the lane label touches the orb's lower ring | home layout at 640 px height | reserve the label's height | screenshot at 1100×640 | Open |
+| CA-13 | P2 | At the smallest window the lane label touches the orb's lower ring | home layout at 640 px height: the small line above the state word sat under the ring | on windows up to 720 px high the small line is not shown (the line under the state word says the same) | screenshots at 1100×640 (clear) and 1280×760 (small line shown, clear of the ring) | Fixed 14 Dec |
 | CA-14 | P2 | The Bangla interface mixes "Jarvis" and "জার্ভিস" | two spellings in the tables | pick one | a test over the Bangla table | Open; owner's choice of spelling |
 | CA-15 | P2 | Uninstall and data removal are unknown | never tried | try on the second PC with CA-03 | written record | Open |
 | CA-16 | P3 | Development logs mix English with Hindi/Urdu lines | old log text in the engine manager | English log lines | grep | Open |

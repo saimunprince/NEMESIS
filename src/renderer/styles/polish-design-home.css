@@ -499,3 +499,12 @@ html:lang(bn) .nx-onb .nx-onb-count {
 html:lang(bn) .nx-onb .nx-onb-count {
   letter-spacing: 0.24em !important;
 }
+
+/* A short window (the smallest is 640 px high): the small line above the state word would sit under
+   the orb's lower ring, where it cannot be read (CA-13). The line below the state word says the
+   same, so the small line gives way. */
+@media (max-height: 720px) {
+  .nx-home .nx-readout .nx-eye {
+    display: none;
+  }
+}
