@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { WallpaperPage } from './WallpaperPage';
 import { LEVEL_GAIN, STILL_GAP_MS, WALLPAPER_FPS, clockOf, frameGap, msToNextMinute, placeOf, sceneQuality, screensOf } from './wallpaper';
@@ -95,6 +95,11 @@ describe('the living wallpaper', () => {
   });
 
   it('stops the scene and the clock while the desktop cannot be seen', async () => {
+    // A fixed time of day: in the last seconds of a minute the clock's next tick is under 5 s away,
+    // and this test then could not tell it from the page's short timers (it failed about 1 run in 12).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 0, 5, 10, 0, 20));
+    onTestFinished(() => void vi.useRealTimers());
     const { ipc, emit } = bridge();
     const { container } = render(<WallpaperPage ipc={ipc} />);
     await built();

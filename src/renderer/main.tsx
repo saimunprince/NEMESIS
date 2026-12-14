@@ -17,6 +17,7 @@ import { InfoPanelWindow } from './features/windows/InfoPanelWindow';
 import { BrowserWindowPage } from './features/windows/BrowserWindowPage';
 import { PresenceOverlay } from './features/presence/PresenceOverlay';
 import { WallpaperPage } from './features/presence/WallpaperPage';
+import { GestureHud } from './features/gesture/GestureHud';
 
 applyMotion();
 applyQuality();
@@ -32,6 +33,6 @@ document.body.dataset.window = route.kind;
 const root = document.getElementById('root');
 if (root) {
   const view =
-    route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : <App />;
+    route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : <App />;
   createRoot(root).render(view);
 }

@@ -352,6 +352,18 @@ export interface GestureState {
   delegate: string;
 }
 
+/** What the gesture window is told when it opens (`gesture:hud-init`): null for any other window. */
+export interface GestureHudInit {
+  prefs: GestureState['prefs'];
+  /** Width / height of the controlled screen. */
+  aspect: number;
+  /** Where the pointer is on it, 0–1. */
+  cursor: { x: number; y: number };
+}
+
+/** Main process to the gesture window (`gesture:to-hud`). */
+export type GestureHudMessage = { t: 'cursor'; x: number; y: number; aspect: number } | { t: 'prefs'; prefs: GestureState['prefs'] } | { t: 'yield' };
+
 /** One reminder the engine has set (electron/services/voice-reminders.js; read only). */
 export interface Reminder {
   id: string;
@@ -882,6 +894,7 @@ export interface InvokeMap {
   'voice-beta:stage-files': [{ files: { name: string; data: string; mimeType: string }[] }, { ok: true; paths: string[] } | Failure];
   'pick-and-read-files': [{ anyType: boolean }, { name: string; data: string; mimeType: string; path: string }[] | Failure];
   'gesture:get-state': [undefined, GestureState | Failure];
+  'gesture:hud-init': [undefined, GestureHudInit | Failure];
   'gesture:start': [undefined, GestureState | Failure];
   'gesture:stop': [undefined, GestureState | Failure];
   'gesture:set-prefs': [Partial<GestureState['prefs']>, GestureState | Failure];
@@ -926,6 +939,7 @@ export interface EventMap {
   'presence:frame': import('../features/presence/protocol').PresenceFrame;
   'presence:state': import('../features/presence/protocol').PresenceState;
   'gesture:state': GestureState;
+  'gesture:to-hud': GestureHudMessage;
   'presence:visible': { visible?: boolean };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };

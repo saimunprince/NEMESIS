@@ -1522,6 +1522,8 @@ export const en = {
   'gguide.w.back': "Back",
   'gguide.w.playpause': "Play / Pause",
   'gguide.letGo': "Lower your hand to let go.",
+  'ghud.noCamera': "The camera could not be opened. Check that it is connected and that no other app is using it.",
+  'ghud.failed': "Gesture control could not start on this PC.",
   'hand.seen': "Your hand, as the tracker sees it",
   'hand.none': "No hand in view",
   'hand.waiting': "Waiting for the camera’s first reading…",

@@ -96,7 +96,7 @@ P0 blocks any sale. P1 is a major customer problem. P2 is important. P3 is optio
 | CA-06 | P1 | No updates reach the customer | auto-update shelved | signed update channel after CA-02 | an older build updates itself in a test | Shelved by the owner |
 | CA-07 | P1 | The phone side has never been tried | `PRODUCTION_READINESS.md` "Phone features" | pair a phone, run the task card, revoke | written record | Open; needs a phone |
 | CA-08 | P1 | Voice, microphone, camera and Face Lock were not exercised on this Electron version | hardware tests outstanding | one scripted hand test per feature | record in `TESTING_STRATEGY.md` | Open; needs the owner at the PC |
-| CA-09 | P1 | Secrets can still be read, and data sent off the PC, in shapes the rules miss | SA-22, SA-24, SA-25 | as proposed there | tests there | Open |
+| CA-09 | P1 | Secrets can still be read, and data sent off the PC, in shapes the rules miss | SA-22, SA-25 (SA-24, sending data off the PC, fixed 14 Dec) | as proposed there | tests there | Partly fixed |
 | CA-10 | P2 | Memory use is above the goal and the visible orb costs CPU | `PERFORMANCE_BASELINE.md` | profile the renderer; the orb cost is the owner's choice | under 350 MB idle | Open |
 | CA-11 | P2 | Linux is only partly proven; macOS and Arch not at all | `CROSS_PLATFORM_TESTING.md` | finish the hand checks; do not list a system as supported before that | the matrix filled in | Open |
 | CA-12 | P2 | Dates stay in the system language in a Bangla interface | 18 formatters pass no language | one shared formatter that follows the interface (`i18n/index.ts` `dateFormat`, 15 files) | unit test; seen in the app: the Memory page shows the date in Bangla | Fixed 14 Dec |
@@ -104,7 +104,7 @@ P0 blocks any sale. P1 is a major customer problem. P2 is important. P3 is optio
 | CA-14 | P2 | The Bangla interface mixes "Jarvis" and "জার্ভিস" | two spellings in the tables | pick one | a test over the Bangla table | Open; owner's choice of spelling |
 | CA-15 | P2 | Uninstall and data removal are unknown | never tried | try on the second PC with CA-03 | written record | Open |
 | CA-16 | P3 | Development logs mix English with Hindi/Urdu lines | old log text in the engine manager | English log lines | grep | Open |
-| CA-17 | P3 | One UI test failed once and passed in every later run | not investigated | find the race in `wallpaper.test.tsx` | 20 clean runs | Open |
+| CA-17 | P3 | One UI test failed once and passed in every later run | the test read the real time of day: in the last 5 seconds of a minute the clock's next tick looked like a short timer | the test pins the time | fails every run with the clock pinned to :57, passes pinned to :20 | Fixed 14 Dec |
 
 ## 7. Roadmap
 

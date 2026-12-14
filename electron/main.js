@@ -339,7 +339,7 @@ function appUrl(query = '', hash = '') {
 // 'classic' = the prebuilt bundle (dist/index.html), 'next' = the new one built from src/renderer
 // into dist/next (the default). Saved in userData/ui.json; JARVIS_UI=next|classic overrides it for this run until
 // the user switches. The info panel and browser windows follow the choice (auxPageUrl), and so does
-// the floating window and the living wallpaper (loadPage); the gesture window stays on the classic page.
+// the floating window, the living wallpaper and the gesture window (loadPage).
 const UI_CHOICES = ['classic', 'next'];
 const uiFile = () => path.join(USER_DATA, 'ui.json');
 let uiOverride = UI_CHOICES.includes(process.env.JARVIS_UI) ? process.env.JARVIS_UI : null;
@@ -373,8 +373,8 @@ function openOutside(url) {
 }
 /** The services (presence, gesture) load their own pages through this. */
 function loadPage(win, query, label) {
-  // The floating window and the living wallpaper have pages in the new interface too; the gesture window has not.
-  const own = /^\?mode=(presence|wallpaper)(&|$)/.test(query || '') && readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'));
+  // The floating window, the living wallpaper and the gesture window have pages in the new interface too.
+  const own = /^\?mode=(presence|wallpaper|gesture)(&|$)/.test(query || '') && readUi() === 'next' && fs.existsSync(path.join(DIST_DIR, 'next', 'index.html'));
   const url = own ? `${serverUrl}/next/index.html${query}` : appUrl(query || '');
   win.loadURL(url).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
 }
