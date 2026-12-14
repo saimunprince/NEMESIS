@@ -31,10 +31,11 @@ export function deviceId(storage: Pick<Storage, 'getItem' | 'setItem'> | null = 
   }
 }
 
-export function deviceLabel(platform: string = typeof navigator === 'undefined' ? '' : navigator.platform || ''): string {
-  if (/win/i.test(platform)) return 'Windows PC';
-  if (/mac/i.test(platform)) return 'Mac';
-  if (/linux/i.test(platform)) return 'Linux PC';
+/** The name the phone shows for this PC, from what the platform layer says it is (`platform:capabilities`). */
+export function deviceLabel(os: string): string {
+  if (os === 'windows') return 'Windows PC';
+  if (os === 'macos') return 'Mac';
+  if (os === 'linux') return 'Linux PC';
   return 'Your PC';
 }
 
@@ -48,12 +49,12 @@ export function phaseOf(core: CoreState): Phase {
 }
 
 /** Who this PC is, as the phone page reads it. */
-export function presenceOf(id: string, chats: readonly Chat[], activeChatId: string): Record<string, unknown> {
+export function presenceOf(id: string, label: string, chats: readonly Chat[], activeChatId: string): Record<string, unknown> {
   const active = activeCharacter();
   return {
     role: 'desktop',
     deviceId: id,
-    label: deviceLabel(),
+    label,
     online_at: new Date().toISOString(),
     soul: {
       active: { id: active.id, name: shownName(active, touchFor(active.id)) },
@@ -91,6 +92,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
   const link = useRef<RemoteLink | null>(null);
   const channel = useRef<RemoteChannel | null>(null);
   const id = useRef(deviceId());
+  const label = useRef(deviceLabel(''));
 
   // The channel: opened for the signed-in account, closed when it changes or the window goes.
   useEffect(() => {
@@ -124,6 +126,9 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       const user = tokenSubject(jwt);
       // The local store (signed out) has no phone to reach.
       if (!config?.url || !config.anonKey || !user || /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(config.url)) return close();
+      const platform = await ipc.invoke('platform:capabilities');
+      if (gone) return;
+      if (platform && 'os' in platform) label.current = deviceLabel(platform.os);
       const key = `${config.url}|${user}`;
       if (key === account && channel.current) return;
       close();
@@ -170,7 +175,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
           return { ok: true };
         },
       });
-      made.track(presenceOf(id.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+      made.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
       await made.open();
     };
 
@@ -186,7 +191,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
   // Who this PC is changes with the character and the conversations.
   const chatKey = jarvis.chats.slice(0, 20).map((c) => `${c.id}:${c.title}`).join('|');
   useEffect(() => {
-    const again = () => channel.current?.track(presenceOf(id.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+    const again = () => channel.current?.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
     again();
     window.addEventListener(CHARACTER_EVENT, again);
     return () => window.removeEventListener(CHARACTER_EVENT, again);
