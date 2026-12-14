@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
 import type { CoreState, Subsystems } from '../../state/coreState';
 import type { Jarvis } from '../../hooks/useJarvis';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Waveform } from '../command/Waveform';
 import { OrbLayer } from '../home/OrbLayer';
 import { Hud } from '../home/Hud';
@@ -185,6 +185,17 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const send = (text: string) => {
     if (!onCommand?.(text)) jarvis.send(text);
   };
+  // The first letters of a job in the classic lane start the engine, so it is up by the time the
+  // job is sent (a cold engine takes about 20 seconds). Once per stay in the lane.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (!classic) warmed.current = false;
+  }, [classic]);
+  const onTyping = () => {
+    if (!classic || warmed.current) return;
+    warmed.current = true;
+    void desk.warm();
+  };
   const oneRow = useOneRow();
 
   return (
@@ -282,7 +293,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
             {state.holding ? t('voice.holding') : t('voice.hold')}
           </button>
         )}
-        <Composer state={state} onSend={send} onStop={jarvis.stop} ipc={ipc} />
+        <Composer state={state} onSend={send} onStop={jarvis.stop} ipc={ipc} onTyping={onTyping} />
         {lineOpen && (
           <button type="button" className="nx-rb" onClick={jarvis.hangup} aria-label={t('voice.hangup')} title={t('voice.hangupHint')}>
             <Icon name="hangup" size={18} />

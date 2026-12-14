@@ -15,12 +15,14 @@ interface Props {
   onStop: () => void;
   /** With it the box can attach files (button, or a pasted picture). */
   ipc?: IpcClient;
+  /** Called while the box holds words (each change): lets the home get ready before the send. */
+  onTyping?: () => void;
 }
 
 const MAX_HEIGHT = 168;
 
 /** The text box: Enter sends, Shift + Enter breaks the line, Escape stops a running reply. */
-export function Composer({ state, onSend, onStop, ipc }: Props) {
+export function Composer({ state, onSend, onStop, ipc, onTyping }: Props) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
@@ -127,7 +129,10 @@ export function Composer({ state, onSend, onStop, ipc }: Props) {
           value={text}
           placeholder={lane === 'classic' ? lx('lane.placeholderClassic') : lx('lane.placeholderNew')}
           aria-describedby="nx-input-hint"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (e.target.value.trim()) onTyping?.();
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           autoFocus
