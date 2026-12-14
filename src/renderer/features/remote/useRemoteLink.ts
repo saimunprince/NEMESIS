@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState } from 'react';
+import type { IpcClient } from '../../services/ipc';
+import type { CoreState } from '../../state/coreState';
+import type { Chat } from '../../state/chats';
+import { tokenSubject } from '../../services/tools/dataStore';
+import { pastedPictures, withAttachments } from '../../services/attachments';
+import { CHARACTER_EVENT, activate, activeCharacter, findCharacter, listCharacters, shownName, touchFor } from '../../services/persona';
+import { RemoteChannel, type ChannelStatus } from '../../services/remote/realtime';
+import { RemoteLink, type PeerLike, type Phase } from '../../services/remote/remoteLink';
+
+/**
+ * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
+ * the phone page can find this PC, call it and talk to Jarvis (services/remote). Signed out, or on
+ * the local store, nothing is opened.
+ */
+
+const DEVICE_KEY = 'jarvis-next:device-id';
+/** How often the account is looked at again (a sign-in or sign-out in Settings). */
+const ACCOUNT_CHECK_MS = 30_000;
+const PHOTO_ASK = 'I am showing you a photo from my phone. Look at it and tell me what you see.';
+
+export function deviceId(storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): string {
+  try {
+    const saved = storage?.getItem(DEVICE_KEY);
+    if (saved && /^[A-Za-z0-9_-]{8,80}$/.test(saved)) return saved;
+    const fresh = `pc-${crypto.randomUUID()}`;
+    storage?.setItem(DEVICE_KEY, fresh);
+    return fresh;
+  } catch {
+    return `pc-${Date.now().toString(36)}`;
+  }
+}
+
+export function deviceLabel(platform: string = typeof navigator === 'undefined' ? '' : navigator.platform || ''): string {
+  if (/win/i.test(platform)) return 'Windows PC';
+  if (/mac/i.test(platform)) return 'Mac';
+  if (/linux/i.test(platform)) return 'Linux PC';
+  return 'Your PC';
+}
+
+/** What the phone shows for the state of Jarvis's core. */
+export function phaseOf(core: CoreState): Phase {
+  if (core === 'listening' || core === 'transcribing') return 'listening';
+  if (core === 'thinking') return 'thinking';
+  if (core === 'speaking') return 'speaking';
+  if (core === 'tool' || core === 'memory' || core === 'approval') return 'working';
+  return 'idle';
+}
+
+/** Who this PC is, as the phone page reads it. */
+export function presenceOf(id: string, chats: readonly Chat[], activeChatId: string): Record<string, unknown> {
+  const active = activeCharacter();
+  return {
+    role: 'desktop',
+    deviceId: id,
+    label: deviceLabel(),
+    online_at: new Date().toISOString(),
+    soul: {
+      active: { id: active.id, name: shownName(active, touchFor(active.id)) },
+      characters: listCharacters().slice(0, 40).map((c) => ({ id: c.id, name: shownName(c, touchFor(c.id)) })),
+    },
+    sessions: {
+      activeId: activeChatId,
+      list: chats.slice(0, 20).map((c) => ({ id: c.id, title: (c.title || 'Conversation').slice(0, 80) })),
+    },
+  };
+}
+
+interface Jarvis {
+  state: { voice: string };
+  chats: Chat[];
+  activeChatId: string;
+  audioRef: React.RefObject<HTMLAudioElement>;
+  send: (text: string) => void;
+  stopVoice: () => void;
+  startRemoteVoice: (microphone: MediaStream) => Promise<boolean>;
+  newChat: () => void;
+  openChat: (id: string) => void;
+}
+
+export interface RemoteLinkState {
+  status: ChannelStatus;
+  inCall: boolean;
+}
+
+export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, activity: string, locked: boolean): RemoteLinkState {
+  const [status, setStatus] = useState<ChannelStatus>('off');
+  const [inCall, setInCall] = useState(false);
+  const live = useRef({ jarvis, locked, core, activity });
+  live.current = { jarvis, locked, core, activity };
+  const link = useRef<RemoteLink | null>(null);
+  const channel = useRef<RemoteChannel | null>(null);
+  const id = useRef(deviceId());
+
+  // The channel: opened for the signed-in account, closed when it changes or the window goes.
+  useEffect(() => {
+    let gone = false;
+    let account = '';
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const voiceTrack = () => {
+      const stream = live.current.jarvis.audioRef.current?.srcObject;
+      return stream instanceof MediaStream ? stream.getAudioTracks()[0] ?? null : null;
+    };
+
+    const close = () => {
+      link.current?.end('ended', true);
+      link.current = null;
+      channel.current?.close();
+      channel.current = null;
+      account = '';
+      setInCall(false);
+    };
+
+    const check = async () => {
+      const state = await ipc.invoke('cloud-account:status');
+      if (gone) return;
+      const signedIn = Boolean(state && 'signedIn' in state && state.signedIn);
+      if (!signedIn) return close();
+      const config = (await ipc.invoke('jarvis-cloud-supabase-config')) as { url?: string | null; anonKey?: string | null };
+      const token = await ipc.invoke('jarvis-cloud-token');
+      if (gone) return;
+      const jwt = token && 'success' in token && token.success ? token.token : '';
+      const user = tokenSubject(jwt);
+      // The local store (signed out) has no phone to reach.
+      if (!config?.url || !config.anonKey || !user || /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(config.url)) return close();
+      const key = `${config.url}|${user}`;
+      if (key === account && channel.current) return;
+      close();
+      account = key;
+
+      const made = new RemoteChannel({
+        url: config.url,
+        apiKey: config.anonKey,
+        topic: `remote-${user}`,
+        presenceKey: 'desktop',
+        token: async () => {
+          const fresh = await ipc.invoke('jarvis-cloud-token');
+          return fresh && 'success' in fresh && fresh.success ? fresh.token : null;
+        },
+        onStatus: (next) => !gone && setStatus(next),
+        onBroadcast: (event, payload) => {
+          void link.current?.handle(event, payload).then(() => !gone && setInCall(Boolean(link.current?.inCall)));
+        },
+      });
+      channel.current = made;
+      link.current = new RemoteLink({
+        deviceId: id.current,
+        send: (event, payload) => made.send(event, payload),
+        createPeer: (cfg) => new RTCPeerConnection(cfg) as unknown as PeerLike,
+        locked: () => live.current.locked,
+        startVoice: (microphone) => live.current.jarvis.startRemoteVoice(microphone),
+        stopVoice: () => live.current.jarvis.stopVoice(),
+        voiceTrack,
+        quietHere: (quiet) => {
+          const audio = live.current.jarvis.audioRef.current;
+          if (audio) audio.muted = quiet;
+        },
+        setCharacter: (characterId) => {
+          const entry = findCharacter(characterId);
+          if (entry) void activate(ipc, entry);
+        },
+        newChat: () => live.current.jarvis.newChat(),
+        openChat: (chatId) => live.current.jarvis.openChat(chatId),
+        photo: async (bytes) => {
+          const file = new File([bytes.slice().buffer as ArrayBuffer], 'phone-photo.jpg', { type: 'image/jpeg' });
+          const saved = await pastedPictures(ipc, [file]);
+          if (!saved.ok || !saved.files.length) return { ok: false, reason: 'bad_image' };
+          live.current.jarvis.send(withAttachments(PHOTO_ASK, saved.files));
+          return { ok: true };
+        },
+      });
+      made.track(presenceOf(id.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+      await made.open();
+    };
+
+    void check();
+    timer = setInterval(() => void check(), ACCOUNT_CHECK_MS);
+    return () => {
+      gone = true;
+      if (timer) clearInterval(timer);
+      close();
+    };
+  }, [ipc]);
+
+  // Who this PC is changes with the character and the conversations.
+  const chatKey = jarvis.chats.slice(0, 20).map((c) => `${c.id}:${c.title}`).join('|');
+  useEffect(() => {
+    const again = () => channel.current?.track(presenceOf(id.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+    again();
+    window.addEventListener(CHARACTER_EVENT, again);
+    return () => window.removeEventListener(CHARACTER_EVENT, again);
+  }, [chatKey, jarvis.activeChatId, status]);
+
+  // During a call: the phone hears what Jarvis is doing, and gets Jarvis's voice when it arrives.
+  useEffect(() => {
+    if (!inCall) return undefined;
+    const active = activeCharacter();
+    link.current?.say(phaseOf(core), { name: shownName(active, touchFor(active.id)), activity: phaseOf(core) === 'working' ? activity : '' });
+    let last: MediaStreamTrack | null = null;
+    const follow = setInterval(() => {
+      const stream = live.current.jarvis.audioRef.current?.srcObject;
+      const track = stream instanceof MediaStream ? stream.getAudioTracks()[0] ?? null : null;
+      if (track !== last) {
+        last = track;
+        void link.current?.setVoiceTrack(track);
+      }
+    }, 300);
+    return () => clearInterval(follow);
+  }, [inCall, core, activity]);
+
+  // The voice was switched off on this PC, or Jarvis was locked: the call ends.
+  useEffect(() => {
+    if (inCall && locked) {
+      link.current?.end('locked', true);
+      setInCall(false);
+    }
+  }, [inCall, locked]);
+
+  return { status, inCall };
+}

@@ -45,6 +45,8 @@ export interface Jarvis {
   send: (text: string) => void;
   stop: () => void;
   startVoice: () => void;
+  /** Jarvis Remote: talk with a microphone that is not this PC's (the phone's). True when the voice is on. */
+  startRemoteVoice: (microphone: MediaStream) => Promise<boolean>;
   stopVoice: () => void;
   talk: (holding: boolean) => void;
   hangup: () => void;
@@ -184,6 +186,14 @@ export function useJarvis(): Jarvis {
     if (!(last && last.role === 'notice' && last.text === text)) dispatch({ type: 'notice', id: `lane-${Date.now().toString(36)}-${++chatCounter}`, text, at: Date.now() });
   }, [session, dispatch]);
   const stopVoice = useCallback(() => session.stopVoice(), [session]);
+  // A call from the phone always talks to Jarvis Voice, whichever lane the home screen shows.
+  const startRemoteVoice = useCallback(
+    async (microphone: MediaStream) => {
+      await session.startVoice(microphone);
+      return session.isVoiceOn;
+    },
+    [session],
+  );
   const talk = useCallback((holding: boolean) => void session.talk(holding), [session]);
   const hangup = useCallback(() => void session.hangup(), [session]);
   // In the classic lane nobody speaks in this interface, so a cue is not taken.
@@ -233,5 +243,5 @@ export function useJarvis(): Jarvis {
   const levels = useCallback(() => session.levels(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, startRemoteVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
 }

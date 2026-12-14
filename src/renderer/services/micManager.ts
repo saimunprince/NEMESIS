@@ -122,6 +122,18 @@ export class MicManager {
     await this.onTrack?.(this.stream.getAudioTracks()[0] ?? null);
   }
 
+  /**
+   * Put a microphone that is not this PC's on the call: the phone's, during a Jarvis Remote call
+   * (services/remote/remoteLink.ts). It is let go like any other when the voice is switched off.
+   */
+  async adopt(stream: MediaStream): Promise<void> {
+    if (this.stream && this.stream !== stream) this.release();
+    this.stream = stream;
+    this.watchLevel(stream);
+    this.enableMic(true);
+    await this.onTrack?.(stream.getAudioTracks()[0] ?? null);
+  }
+
   /** Settings picked another microphone while this one is open: swap the track in place. */
   private onDeviceChoice = (event: Event): void => {
     if ((event as CustomEvent<{ kind: AudioKind }>).detail?.kind !== 'mic' || !this.stream) return;

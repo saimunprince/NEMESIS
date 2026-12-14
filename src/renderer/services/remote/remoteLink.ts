@@ -1,0 +1,347 @@
+/**
+ * Jarvis Remote, the PC's side: the phone page (phone/app.js) calls, this answers.
+ *
+ * The phone offers a WebRTC call on the account's private channel. This PC answers it, hands the
+ * phone's microphone to the voice session as if it were this PC's microphone, and sends Jarvis's
+ * voice back. While the call lasts the phone is told what Jarvis is doing. The phone can also
+ * pick the character and the conversation, and show Jarvis a photo.
+ *
+ * Messages (the names the phone page uses):
+ *   in   earbud-offer   { callId, sdp, target, iceServers }
+ *        earbud-ice     { callId, from: 'phone', candidates: [{ candidate, sdpMid, sdpMLineIndex }] }
+ *        earbud-hangup  { callId, from: 'phone' }
+ *        settings-set   { target, characterId }
+ *        session-set    { target, action: 'new' } | { target, action: 'open', sessionId }
+ *   out  earbud-answer  { callId, sdp }
+ *        earbud-ice     { callId, from: 'desktop', candidates }
+ *        earbud-state   { callId, phase, name, heard, activity }
+ *        earbud-hangup  { callId, from: 'desktop', reason }
+ *   photo data channel "jarvis-photo": { t: 'photo', id, size } · bytes… · { t: 'end', id } → { t: 'ack', id, ok, reason }
+ *
+ * Who may call: only someone signed in to the same account (the channel is private to it). A call
+ * is refused while Jarvis is locked. Everything that arrives is checked for shape and size before
+ * it is used. This file has no page code in it: the peer connection, the voice session and the
+ * channel are handed in, so it runs in tests as it runs in the app.
+ */
+
+export const EVENT = {
+  offer: 'earbud-offer',
+  answer: 'earbud-answer',
+  ice: 'earbud-ice',
+  hangup: 'earbud-hangup',
+  state: 'earbud-state',
+  settings: 'settings-set',
+  session: 'session-set',
+} as const;
+
+export const PHOTO_CHANNEL = 'jarvis-photo';
+export const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+/** A photo that stops arriving is given up after this long. */
+export const PHOTO_TIMEOUT_MS = 30_000;
+const MAX_SDP = 200_000;
+const ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'working' | 'idle';
+export type EndReason = 'locked' | 'network' | 'timeout' | 'replaced' | 'ended' | 'no_beta' | 'hangup';
+
+export interface PeerLike {
+  ontrack: ((event: { track: MediaStreamTrack; streams: readonly MediaStream[] }) => void) | null;
+  onicecandidate: ((event: { candidate: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null } | null }) => void) | null;
+  onconnectionstatechange: (() => void) | null;
+  ondatachannel: ((event: { channel: DataChannelLike }) => void) | null;
+  connectionState: string;
+  setRemoteDescription(desc: { type: 'offer'; sdp: string }): Promise<void>;
+  createAnswer(): Promise<{ sdp?: string }>;
+  setLocalDescription(desc: { type: 'answer'; sdp?: string }): Promise<void>;
+  addIceCandidate(candidate: unknown): Promise<void>;
+  getTransceivers(): { receiver: { track: { kind: string } }; direction: string; sender: { replaceTrack(track: MediaStreamTrack | null): Promise<void> } }[];
+  close(): void;
+}
+
+export interface DataChannelLike {
+  label: string;
+  binaryType: string;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  send(data: string): void;
+}
+
+export interface LinkDeps {
+  /** This PC's id on the channel (the phone's `target`). */
+  deviceId: string;
+  send: (event: string, payload: unknown) => boolean;
+  createPeer: (config: { iceServers: RTCIceServer[]; bundlePolicy: 'max-bundle' }) => PeerLike;
+  /** Jarvis is locked (Face Lock): no call is taken. */
+  locked: () => boolean;
+  /** Start the voice session with the phone's microphone. False when it could not start. */
+  startVoice: (microphone: MediaStream) => Promise<boolean>;
+  stopVoice: () => void;
+  /** Jarvis's voice as it arrives from the engine, or null before it has. */
+  voiceTrack: () => MediaStreamTrack | null;
+  /** While a phone call is on, Jarvis's voice plays on the phone and not on this PC. */
+  quietHere: (quiet: boolean) => void;
+  setCharacter: (id: string) => void;
+  newChat: () => void;
+  openChat: (id: string) => void;
+  /** Show Jarvis a photo from the phone. */
+  photo: (bytes: Uint8Array) => Promise<{ ok: true } | { ok: false; reason: 'busy' | 'bad_image' | 'too_large' }>;
+  makeStream?: (track: MediaStreamTrack) => MediaStream;
+  timers?: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void };
+}
+
+const text = (v: unknown, max: number): string => (typeof v === 'string' && v.length <= max ? v : '');
+
+/** Only STUN and TURN servers, a few of them, with short fields: the list comes from the phone. */
+export function cleanIceServers(raw: unknown): RTCIceServer[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RTCIceServer[] = [];
+  for (const entry of raw.slice(0, 8)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as { urls?: unknown; username?: unknown; credential?: unknown };
+    const urls = (Array.isArray(e.urls) ? e.urls : [e.urls]).filter((u): u is string => typeof u === 'string' && u.length <= 300 && /^(stun|stuns|turn|turns):/i.test(u)).slice(0, 6);
+    if (!urls.length) continue;
+    const server: RTCIceServer = { urls };
+    if (typeof e.username === 'string' && e.username.length <= 300) server.username = e.username;
+    if (typeof e.credential === 'string' && e.credential.length <= 600) server.credential = e.credential;
+    out.push(server);
+  }
+  return out;
+}
+
+interface Call {
+  id: string;
+  peer: PeerLike;
+  /** Candidates that arrived before the offer was set. */
+  early: unknown[];
+  ready: boolean;
+  outgoing: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null }[];
+  flush: unknown;
+  voiceStarted: boolean;
+  lastState: string;
+}
+
+export class RemoteLink {
+  private call: Call | null = null;
+  private photo: { id: string; size: number; parts: Uint8Array[]; got: number; timer: unknown } | null = null;
+  private photoBusy = false;
+  private readonly timers: NonNullable<LinkDeps['timers']>;
+
+  constructor(private readonly deps: LinkDeps) {
+    this.timers = deps.timers ?? { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
+  }
+
+  get inCall(): boolean {
+    return this.call !== null;
+  }
+
+  get callId(): string | null {
+    return this.call?.id ?? null;
+  }
+
+  /** One message from the channel. Anything not understood is ignored. */
+  async handle(event: string, payload: unknown): Promise<void> {
+    if (!payload || typeof payload !== 'object') return;
+    const p = payload as Record<string, unknown>;
+    if (event === EVENT.offer) return this.onOffer(p);
+    if (event === EVENT.ice) return this.onIce(p);
+    if (event === EVENT.hangup) {
+      if (this.call && p.callId === this.call.id && p.from === 'phone') this.end('hangup', false);
+      return;
+    }
+    if (p.target !== this.deps.deviceId) return;
+    if (event === EVENT.settings) {
+      const id = text(p.characterId, 80);
+      // Not in the middle of a call: the voice would change under the speaker.
+      if (id && ID.test(id) && !this.call) this.deps.setCharacter(id);
+      return;
+    }
+    if (event === EVENT.session && !this.call) {
+      if (p.action === 'new') this.deps.newChat();
+      else if (p.action === 'open' && ID.test(text(p.sessionId, 80))) this.deps.openChat(String(p.sessionId));
+    }
+  }
+
+  private async onOffer(p: Record<string, unknown>): Promise<void> {
+    const callId = text(p.callId, 80);
+    const sdp = text(p.sdp, MAX_SDP);
+    if (!ID.test(callId) || !sdp || p.target !== this.deps.deviceId) return;
+    if (this.deps.locked()) {
+      this.deps.send(EVENT.hangup, { callId, from: 'desktop', reason: 'locked' });
+      return;
+    }
+    // A second phone (or the same one again) takes the call over.
+    if (this.call) this.end('replaced', true);
+
+    const peer = this.deps.createPeer({ iceServers: cleanIceServers(p.iceServers), bundlePolicy: 'max-bundle' });
+    const call: Call = { id: callId, peer, early: [], ready: false, outgoing: [], flush: null, voiceStarted: false, lastState: '' };
+    this.call = call;
+    const live = () => this.call === call;
+
+    peer.ontrack = (event) => {
+      if (!live() || event.track.kind !== 'audio' || call.voiceStarted) return;
+      call.voiceStarted = true;
+      const microphone = event.streams[0] ?? (this.deps.makeStream ?? ((track) => new MediaStream([track])))(event.track);
+      void this.deps
+        .startVoice(microphone)
+        .then((ok) => {
+          if (!live()) return;
+          if (!ok) return this.end('no_beta', true);
+          this.deps.quietHere(true);
+          void this.setVoiceTrack(this.deps.voiceTrack());
+        })
+        .catch(() => live() && this.end('no_beta', true));
+    };
+    peer.onicecandidate = (event) => {
+      if (!live() || !event.candidate) return;
+      call.outgoing.push({ candidate: event.candidate.candidate, sdpMid: event.candidate.sdpMid, sdpMLineIndex: event.candidate.sdpMLineIndex });
+      if (call.flush != null) this.timers.clearTimeout(call.flush);
+      call.flush = this.timers.setTimeout(() => {
+        call.flush = null;
+        if (live() && call.outgoing.length) this.deps.send(EVENT.ice, { callId: call.id, from: 'desktop', candidates: call.outgoing.splice(0, 50) });
+      }, 150);
+    };
+    peer.onconnectionstatechange = () => {
+      if (live() && (peer.connectionState === 'failed' || peer.connectionState === 'closed')) this.end('network', true);
+    };
+    peer.ondatachannel = (event) => {
+      if (!live() || event.channel.label !== PHOTO_CHANNEL) return;
+      event.channel.binaryType = 'arraybuffer';
+      event.channel.onmessage = (message) => void this.onPhoto(event.channel, message.data);
+    };
+
+    try {
+      await peer.setRemoteDescription({ type: 'offer', sdp });
+      if (!live()) return;
+      // The phone's audio line carries Jarvis's voice back on the same line.
+      for (const line of peer.getTransceivers()) if (line.receiver.track.kind === 'audio') line.direction = 'sendrecv';
+      call.ready = true;
+      for (const candidate of call.early.splice(0)) await peer.addIceCandidate(candidate).catch(() => undefined);
+      const answer = await peer.createAnswer();
+      if (!live()) return;
+      await peer.setLocalDescription({ type: 'answer', sdp: answer.sdp });
+      if (!live()) return;
+      this.deps.send(EVENT.answer, { callId, sdp: answer.sdp });
+      this.say('connecting');
+    } catch {
+      if (live()) this.end('network', true);
+    }
+  }
+
+  private async onIce(p: Record<string, unknown>): Promise<void> {
+    const call = this.call;
+    if (!call || p.callId !== call.id || p.from !== 'phone' || !Array.isArray(p.candidates)) return;
+    for (const candidate of p.candidates.slice(0, 50)) {
+      if (!candidate || typeof candidate !== 'object' || text((candidate as { candidate?: unknown }).candidate, 2000) === '') continue;
+      if (!call.ready) call.early.push(candidate);
+      else await call.peer.addIceCandidate(candidate).catch(() => undefined);
+    }
+  }
+
+  /** Jarvis's voice arrived (or changed, or went): put it on the line to the phone. */
+  async setVoiceTrack(track: MediaStreamTrack | null): Promise<void> {
+    const call = this.call;
+    if (!call) return;
+    for (const line of call.peer.getTransceivers()) {
+      if (line.receiver.track.kind === 'audio') await line.sender.replaceTrack(track).catch(() => undefined);
+    }
+  }
+
+  /** Tell the phone what Jarvis is doing. The same thing twice is said once. */
+  say(phase: Phase, more: { name?: string; heard?: string; activity?: string } = {}): void {
+    const call = this.call;
+    if (!call) return;
+    const body = { callId: call.id, phase, name: (more.name || '').slice(0, 60), heard: (more.heard || '').slice(0, 300), activity: (more.activity || '').slice(0, 200) };
+    const key = JSON.stringify(body);
+    if (key === call.lastState) return;
+    call.lastState = key;
+    this.deps.send(EVENT.state, body);
+  }
+
+  /** End the call. `tell`: the phone does not know yet. */
+  end(reason: EndReason, tell = true): void {
+    const call = this.call;
+    if (!call) return;
+    this.call = null;
+    if (call.flush != null) this.timers.clearTimeout(call.flush);
+    this.dropPhoto();
+    if (tell) this.deps.send(EVENT.hangup, { callId: call.id, from: 'desktop', reason });
+    call.peer.ontrack = call.peer.onicecandidate = call.peer.onconnectionstatechange = call.peer.ondatachannel = null;
+    try {
+      call.peer.close();
+    } catch {
+      /* already closed */
+    }
+    if (call.voiceStarted) this.deps.stopVoice();
+    this.deps.quietHere(false);
+  }
+
+  // ── a photo from the phone ────────────────────────────────────────────────────────────────
+
+  private dropPhoto(): void {
+    if (this.photo?.timer != null) this.timers.clearTimeout(this.photo.timer);
+    this.photo = null;
+  }
+
+  private async onPhoto(channel: DataChannelLike, data: unknown): Promise<void> {
+    const ack = (id: string, ok: boolean, reason?: string) => {
+      try {
+        channel.send(JSON.stringify(ok ? { t: 'ack', id, ok: true } : { t: 'ack', id, ok: false, reason }));
+      } catch {
+        /* the line closed */
+      }
+    };
+    if (typeof data === 'string') {
+      let note: { t?: unknown; id?: unknown; size?: unknown };
+      try {
+        note = JSON.parse(data);
+      } catch {
+        return;
+      }
+      const id = text(note?.id, 80);
+      if (!ID.test(id)) return;
+      if (note.t === 'photo') {
+        const size = Number(note.size);
+        if (this.photo || this.photoBusy) return ack(id, false, 'busy');
+        if (!Number.isInteger(size) || size <= 0 || size > PHOTO_MAX_BYTES) return ack(id, false, 'too_large');
+        const timer = this.timers.setTimeout(() => {
+          if (this.photo?.id !== id) return;
+          this.photo = null;
+          ack(id, false, 'timeout');
+        }, PHOTO_TIMEOUT_MS);
+        this.photo = { id, size, parts: [], got: 0, timer };
+        return;
+      }
+      if (note.t === 'end' && this.photo?.id === id) {
+        const photo = this.photo;
+        this.dropPhoto();
+        if (photo.got !== photo.size) return ack(id, false, 'bad_image');
+        const bytes = new Uint8Array(photo.size);
+        let at = 0;
+        for (const part of photo.parts) {
+          bytes.set(part, at);
+          at += part.length;
+        }
+        this.photoBusy = true;
+        try {
+          const result = await this.deps.photo(bytes);
+          ack(id, result.ok, result.ok ? undefined : result.reason);
+        } catch {
+          ack(id, false, 'bad_image');
+        } finally {
+          this.photoBusy = false;
+        }
+      }
+      return;
+    }
+    const photo = this.photo;
+    if (!photo) return;
+    const part = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
+    if (!part) return;
+    photo.got += part.length;
+    // More than it said it would send: stop taking it.
+    if (photo.got > photo.size) {
+      this.dropPhoto();
+      return ack(photo.id, false, 'too_large');
+    }
+    photo.parts.push(part.slice());
+  }
+}

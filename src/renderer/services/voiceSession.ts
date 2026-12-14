@@ -227,8 +227,16 @@ export class VoiceSession {
     return Boolean(answer && answer.ok === true && answer.delivered === true);
   }
 
-  /** Voice on: connect if needed, then ask for the microphone and put it on the call. */
-  async startVoice(): Promise<void> {
+  /** The microphone is on the call. */
+  get isVoiceOn(): boolean {
+    return this.voiceOn;
+  }
+
+  /**
+   * Voice on: connect if needed, then ask for the microphone and put it on the call.
+   * `source`: a microphone from elsewhere (the phone's, in a Jarvis Remote call) in place of this PC's.
+   */
+  async startVoice(source?: MediaStream): Promise<void> {
     if (this.voiceOn || this.voiceStarting) return;
     this.voiceStarting = true;
     const { dispatch } = this.opts;
@@ -243,7 +251,8 @@ export class VoiceSession {
     const mic = this.mic;
     const generation = this.generation;
     try {
-      await mic!.acquire();
+      if (source) await mic!.adopt(source);
+      else await mic!.acquire();
       if (generation !== this.generation) {
         mic?.release();
         dispatch({ type: 'voice', state: 'off' });
