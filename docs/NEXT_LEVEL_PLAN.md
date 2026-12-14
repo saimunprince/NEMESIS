@@ -135,8 +135,8 @@ Small, each independently shippable.
 
 | ID | Problem found | Fix | Risk and guard |
 |---|---|---|---|
-| F1 | `memory:set-busy` is never sent, so the digest and the embeddings indexer can run during a live voice turn (`service.js:1009`, `memory-handlers.js:62`) | Send busy on session start and idle on end | Digest could starve if busy sticks: add a 30-minute maximum age |
-| F2 | Phone "Remove" drops its argument (`phone:revoke`), so a device is not removed | Pass the id through; add a test | None expected |
+| F1 | `memory:set-busy` is never sent, so the digest and the embeddings indexer can run during a live voice turn (`service.js:1009`, `memory-handlers.js:62`) | Send busy on session start and idle on end | Done 14 Dec: the voice manager holds the memory jobs while a conversation is open and lets go on hang-up, leave or engine stop, or after 30 minutes (`voice-beta-manager.js` `_memoryBusy`, `tests/node/voice-beta-memory-busy.test.js`) |
+| F2 | Phone "Remove" drops its argument (`phone:revoke`), so a device is not removed | Pass the id through; add a test | Already wired at 358ee9b: the page passes the device id and `main.js` checks it (`phoneId`) before `phonePush.revoke`; covered in `tests/node/phone-devices.test.js`. Not tried on a phone |
 | F3 | Two deny lists have drifted: `safety.py` and `command-policy.js` | One shared rule file loaded by both, with a test that they match | `os-reminders.js` may use Task Scheduler. Check before adding `schtasks` rules, and make new rules "ask", not "deny", until logs are clean |
 | F4 | No injection scan on memory writes; `MEMORY.md` loads under a "must follow" preamble (`official.js:218`) | Scan `remember`, `MEMORY.md` and skill writes for instruction-override phrases, exfiltration phrases and invisible Unicode; scan again at load | Log-only first. False positives on Bangla text: test with M3 transcripts |
 | F5 | Skills written by the brain use plain file tools and skip validation and the save dialog (`config.py:1371-1384`) | Route brain-written skills through `library.js` validation and the same confirm dialog | Behind a flag; old path stays until the new one is proven |
@@ -144,7 +144,7 @@ Small, each independently shippable.
 | F7 | MCP error text is only partly redacted (`connectors.js:330-337`) | Pass `err.message` through `log-redact.js` too | None expected |
 | F8 | Silent trimming of memory (40k) and awareness (8k) (`voice-beta-manager.js:888-894`) | Keep the trim; log it and show a notice | No behaviour change |
 | F9 | No protection against a retried turn running twice (`/beta/turn`, `start_task`, reminders, routines) | Optional client turn id; a small SQLite receipts table; a repeat with the same id returns the first result | Additive: a request without an id behaves as today. OpenClaw keeps most receipts in memory only; keep all of ours on disk |
-| F10 | Dead channels in preload (`memory:context`, `recall-pack`, `recall-finish`) | Decide per channel: wire or delete | Delete only after a parity check; not urgent |
+| F10 | Dead channels in preload (`memory:context`, `recall-pack`, `recall-finish`) | Decide per channel: wire or delete | Done 14 Dec: 131 channels with no caller removed (bf2a054, c82827e); `check-ipc` 249 / 249, unreachable 0 |
 
 ## 7. Phase 2: speed
 
@@ -334,7 +334,7 @@ Read from the trackers on 14 December 2026 at commit `4faa0f5`. "Here" is the it
 | CA-06 | No updates reach the customer (auto-update shelved) | R3 | Owner lifts the shelf; needs CA-02 first |
 | CA-07, CA-19 | Phone never tried on a real phone; LAN notifications fail on the self-made certificate | G2 below, A1 | A phone |
 | CA-08 | Voice, microphone, camera, Face Lock, gestures not hand-tested | G3 below | Owner at the PC |
-| CA-09, SA-22, SA-27 | Secret reads the rules cannot see; smaller items | Own (`SECURITY_AUDIT.md`); F3 and F4 reduce it | |
+| CA-09, SA-22, SA-27 | Secret reads the rules cannot see (SA-22 partly fixed 14 Dec; SA-23, SA-24, SA-25 fixed); smaller items (SA-27) | Own (`SECURITY_AUDIT.md`); F3 and F4 reduce it | |
 | CA-10 | Memory about 540 MB against a 350 MB goal; orb CPU | Own (`PERFORMANCE_BASELINE.md`); orb stays moving by the owner's choice | |
 | CA-11, cross-platform plan | Linux hand checks open; platform layer step 4 unfinished; macOS and Arch unproven; keys on a Linux desktop with no keyring | Own (`CROSS_PLATFORM_TESTING.md`) | Office Ubuntu PC; owner decision on keys |
 | CA-14 | Bangla interface mixes two spellings of the name | R9 | Owner picks the spelling |
@@ -355,7 +355,7 @@ Read from the trackers on 14 December 2026 at commit `4faa0f5`. "Here" is the it
 | T-027, consolidation point 11 | Typed IPC contract; unified permissions | F6, A3 | |
 | T-028 | Engine file manifest check; encrypted face templates and phone key; phone pairing | A1; the rest own | |
 | T-029 | Region capture, change detection, visible indicator while the screen is captured | D12, 4b privacy row | |
-| T-032 to T-040 | Interface live checks; gesture control never tried with a real hand | G3 below | Owner at the PC |
+| T-032 to T-040 | Interface live checks; the classic interface is gone (14 Dec), gesture control was rewritten for the new interface and never tried with a real hand | G3 below | Owner at the PC |
 | Consolidation point 8 | Bangla and Banglish benchmark on real human recordings | M3 | **Owner's own recordings** |
 | Consolidation point 9 | Three.js performance and leak benchmark | Own | |
 | Consolidation point 10 | Adaptive UI that shows only relevant workspaces | S6 applies the same idea to tools; the UI part is own | |

@@ -441,6 +441,9 @@ function pickMemory(out, keys) {
   return res;
 }
 
+/** The longest a conversation holds the memory store's background jobs off (see _memoryBusy). */
+const BUSY_MAX_MS = 30 * 60 * 1000;
+
 class VoiceBetaManager {
   /**
    * @param {object} opts
@@ -2732,6 +2735,20 @@ class VoiceBetaManager {
    * Beta khula: engine uthao, settings do. Jawab mein wo pata jis par renderer
    * WebRTC ka offer bhejta hai.
    */
+  /**
+   * While a conversation is open the memory store's digest and indexer wait, so a background model
+   * call never competes with the turn the user is waiting for (NEXT_LEVEL_PLAN F1). A call that is
+   * never hung up (the window crashed) does not hold them off for good: after BUSY_MAX_MS it lets go.
+   */
+  _memoryBusy(on) {
+    if (this._busyTimer) { clearTimeout(this._busyTimer); this._busyTimer = null; }
+    try { this._memory?.setBusy?.(on); } catch { /* memory is optional */ }
+    if (on) {
+      this._busyTimer = setTimeout(() => { this._busyTimer = null; try { this._memory?.setBusy?.(false); } catch { /* */ } }, BUSY_MAX_MS);
+      if (typeof this._busyTimer.unref === 'function') this._busyTimer.unref();
+    }
+  }
+
   async start({ character, agent, startedAt } = {}) {
     this._cancelIdleStop();
     const config = this._read();
@@ -2761,6 +2778,8 @@ class VoiceBetaManager {
       // chat isi se jaanti hai ke ek "baari" kab poori hui.
       let agentOn = false;
       if (starting) {
+        // A conversation is opening: the memory store's background jobs wait (plan F1).
+        this._memoryBusy(true);
         const pushed = await this._request('POST', '/beta/config', payload);
         if (pushed.status !== 200) {
           return { ok: false, code: pushed.data?.code || 'config_rejected', message: pushed.data?.message || '' };
@@ -2914,6 +2933,7 @@ class VoiceBetaManager {
 
   /** Chalti baat-cheet band (engine chalta rehta hai). */
   async hangup() {
+    this._memoryBusy(false);
     this._endScreen('stopped');
     if (!this.child || this.state !== 'ready') return { ok: true };
     try { await this._request('POST', '/beta/hangup'); } catch { /* engine ja chuka */ }
@@ -2925,6 +2945,7 @@ class VoiceBetaManager {
    * saaf, aur thori der baad engine bhi band.
    */
   async leave() {
+    this._memoryBusy(false);
     this._endScreen('stopped');
     this._session = null;
     if (!this.child) return { ok: true };
@@ -3046,6 +3067,7 @@ class VoiceBetaManager {
     this._failOpenSouls();
     this._endOpenTasks();
     this._closeBrowser('engine_stopped');
+    this._memoryBusy(false);
     this._session = null;
     this._workCloud = null;
     const child = this.child;
