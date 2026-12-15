@@ -45,6 +45,9 @@ const RULES = {
     if (desc.os === 'windows' || desc.os === 'macos') return entry(IMPLEMENTED, 'Electron powerMonitor lock and unlock events.');
     if (desc.os !== 'linux') return entry(PENDING, 'No lock watch for this system.');
     if (!which('gdbus')) return entry(DEPENDENCY, 'The screen-lock watch uses gdbus, which is not on PATH.', 'Install gdbus (package libglib2.0-bin on Ubuntu, glib2 on Arch).');
+    // COSMIC owns org.freedesktop.ScreenSaver for Inhibit only and never sends ActiveChanged:
+    // its locker runs from `loginctl lock-session`, so no lock reaches the watch there.
+    if (/(^|:)cosmic(:|$)/i.test(desc.desktop || '')) return entry(PARTIAL, 'COSMIC does not announce its screen lock on the ScreenSaver signal that linux-session-lock.js watches, so locks are not seen; features that react to a lock behave as if the screen stays unlocked.');
     return entry(IMPLEMENTED, 'The desktop ScreenSaver signal through gdbus (linux-session-lock.js); GNOME and freedesktop names only.');
   },
 

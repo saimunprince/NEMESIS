@@ -124,6 +124,7 @@ const ENVS = {
   x11: { platform: 'linux', env: { XDG_SESSION_TYPE: 'x11' } },
   gnome: { platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland' } },
   hyprland: { platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland', HYPRLAND_INSTANCE_SIGNATURE: 'a' } },
+  cosmic: { platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'COSMIC' } },
 };
 function answer(name, { backend = 'gnome_libsecret', tools = ['gdbus', 'systemctl'], files = ['/usr/bin/python3'], packaged = true, available = true } = {}) {
   const desc = describePc({ arch: 'x64', ...ENVS[name] });
@@ -158,6 +159,9 @@ test('capabilities: Linux secrets and Face Lock follow the keyring', () => {
 
 test('capabilities: missing tools and the session type change the answer', () => {
   assert.equal(answer('gnome', { tools: [] })['session.lock'].status, 'Requires dependency');
+  assert.equal(answer('gnome')['session.lock'].status, 'Implemented but not manually verified');
+  assert.equal(answer('cosmic')['session.lock'].status, 'Partially supported');
+  assert.match(answer('cosmic')['session.lock'].reason, /COSMIC/);
   assert.equal(answer('gnome')['input.desktop'].status, 'Requires permission');
   assert.equal(answer('gnome', { files: [] })['input.desktop'].status, 'Requires dependency');
   assert.equal(answer('x11')['input.desktop'].status, 'Implemented but not manually verified');
