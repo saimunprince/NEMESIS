@@ -65,6 +65,7 @@ export type EngineMessage =
   | { type: 'jarvis-idle' }
   | { type: 'jarvis-unheard'; code?: string }
   | { type: 'jarvis-latency'; ms: number }
+  | { type: 'jarvis-speed'; total_ms: number; from: string; parts: Record<string, number>; tools_ms: number }
   | { type: 'jarvis-voice'; voice?: string; why?: string }
   | InterpreterMessage
   | DocumentMessage;
@@ -105,6 +106,7 @@ const KNOWN = new Set([
   'jarvis-idle',
   'jarvis-unheard',
   'jarvis-latency',
+  'jarvis-speed',
   'jarvis-voice',
   'jarvis-interpreter',
   'jarvis-document',

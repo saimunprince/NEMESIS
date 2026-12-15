@@ -1042,6 +1042,16 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         state.worker = worker
         channel.attach(worker)
 
+        @latency.event_handler("on_latency_breakdown")
+        async def on_latency_breakdown(_observer, breakdown):
+            # Where the answer's time went (speed.py, plan M1): numbers and part names only.
+            from jarvis_voice import speed
+
+            row = speed.record(breakdown)
+            if row is not None:
+                logger.info(f"Voice session {state.id}: speed {speed.line(row)}")
+                await worker.queue_frame(RTVIServerMessageFrame(data={"type": "jarvis-speed", **row}))
+
         @latency.event_handler("on_latency_measured")
         async def on_latency_measured(_observer, seconds: float):
             state.turns += 1

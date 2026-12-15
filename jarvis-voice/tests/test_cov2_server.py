@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from jarvis_voice import speed
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -338,7 +339,7 @@ class ConfigRouteTests(ServerCase):
         self.assertEqual(len(state.worker.cancelled), 2)
 
     def test_status_lists_sessions_without_their_words(self) -> None:
-        self.assertEqual(self.get("/beta/status").json(), {"ok": True, "configured": False, "sessions": []})
+        self.assertEqual(self.get("/beta/status").json(), {"ok": True, "configured": False, "sessions": [], "speed": speed.report()})
         state = self.session()
         state.turns = 3
         report = self.get("/beta/status").json()

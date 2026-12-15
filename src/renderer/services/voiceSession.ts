@@ -34,6 +34,7 @@ import { asMadeFile } from './docFiles';
 import { docsText } from '../features/docs/strings';
 import { imagesText } from '../features/images/strings';
 import { IMAGE_TOOLS, imageEnded, imagesIdle, imageStarted } from './imageActivity';
+import { recordSpeed } from './speedLog';
 
 /** The slice of PipecatClient this session uses (and tests fake). */
 export interface RtcClient {
@@ -577,6 +578,9 @@ export class VoiceSession {
         if (message.fatal) this.dropCall();
         break;
       }
+      case 'jarvis-speed':
+        recordSpeed(message);
+        break;
       case 'jarvis-idle':
         dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.idleClosed'), at: now });
         break;

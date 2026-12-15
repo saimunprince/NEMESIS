@@ -13,6 +13,7 @@ import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, s
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
 import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
+import { speedSummary } from '../../services/speedLog';
 
 type Tab = 'brain' | 'doctor' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
@@ -92,6 +93,41 @@ function Loading() {
 
 function notAvailable(why?: string) {
   return why ? t('status.notAvailableWhy', { why }) : t('status.notAvailable');
+}
+
+// ── Voice speed (plan M1) ──
+
+const secs = (ms: number) => (ms / 1000).toFixed(1);
+
+/** How long spoken answers take, from the user falling silent to Jarvis's first sound (services/speedLog.ts). */
+function SpeedSection() {
+  const s = speedSummary();
+  return (
+    <>
+      <Heading>{t('speed.title')}</Heading>
+      {!s ? (
+        <Empty>{t('speed.none')}</Empty>
+      ) : (
+        <div className="nx-speed">
+          <p className="nx-status-line">{t('speed.summary', { n: s.turns, median: secs(s.median_ms), p90: secs(s.p90_ms), last: secs(s.last_ms) })}</p>
+          <ul className="nx-status-list">
+            {s.parts.slice(0, 6).map((p) => (
+              <li key={p.key} className="nx-status-row" data-part={p.key}>
+                <span className="nx-status-name">{speedPart(p.key)}</span>
+                <span className="nx-status-meta">{t('speed.seconds', { s: secs(p.ms) })}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+function speedPart(key: string): string {
+  const k = `speed.part.${key}` as MessageKey;
+  const text = t(k);
+  return text === k ? key.replace(/_/g, ' ') : text;
 }
 
 // ── Self-check ──
@@ -236,6 +272,8 @@ function BrainTab({ ipc }: { ipc: IpcClient }) {
             ))}
         </>
       )}
+
+      <SpeedSection />
 
       <Heading>{t('status.processes')}</Heading>
       {procs.kind === 'loading' ? (

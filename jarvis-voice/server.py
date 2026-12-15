@@ -101,7 +101,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequestHandler,
 )
 
-from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, soul, visual, work, world  # noqa: E402
+from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, soul, speed, visual, work, world  # noqa: E402
 from jarvis_voice.config import (  # noqa: E402
     ConfigError,
     Settings,
@@ -355,6 +355,8 @@ async def status():
         "ok": True,
         "configured": has_app_config(),
         "sessions": [state.public() for state in pipeline.active_sessions()],
+        # Where spoken answers' time went (jarvis_voice/speed.py): medians, numbers only.
+        "speed": speed.report(),
     }
     if os.environ.get("JARVIS_VOICE_AUDIT"):
         # Runtime banane wale ke liye (scripts/setup-voice-runtime.js): asli

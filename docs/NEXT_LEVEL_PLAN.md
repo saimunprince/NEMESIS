@@ -122,7 +122,7 @@ Trend: full GUI-agent apps are being archived (UI-TARS Desktop on 9 November 202
 
 | ID | What | Where | Output |
 |---|---|---|---|
-| M1 | Log each stage of a voice turn: endpoint wait, STT final, model first token, TTS first audio, playback start | `pipeline.py:1018` (`UserBotLatencyObserver` already logs the total) | A distribution (p50, p90) in `docs/PERFORMANCE_BASELINE.md`, which today says "not measured" |
+| M1 | Log each stage of a voice turn: endpoint wait, STT final, model first token, TTS first audio, playback start | `pipeline.py:1018` (`UserBotLatencyObserver` already logs the total) | A distribution (p50, p90) in `docs/PERFORMANCE_BASELINE.md`, which today says "not measured". **Logging done 2026-12-15** (`speed.py`, Status › AI brain › Voice speed); the numbers need ~30 real spoken turns by the owner |
 | M2 | Count tool-schema tokens and log cache-read tokens per turn | `agent.py:3366` already prints cache reads | Real schema size (estimate from the scan: 20-25k tokens, not measured) |
 | M3 | Record a fixed test set: about 50 Bangla, English and mixed utterances, short commands and long sentences | New folder under `jarvis-voice/tests/` | Repeatable STT accuracy and turn-end numbers. No public benchmark exists for mixed Bangla-English speech. |
 | M4 | Golden-file test of the system prompt and tool list | New test in `jarvis-voice/tests/` | Any accidental prompt change fails CI (Hermes does this in `tests/ci/test_prompt_surface.py`) |
