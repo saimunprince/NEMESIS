@@ -69,3 +69,12 @@ class SavedRestTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CachedTokensTest(unittest.TestCase):
+    def test_gemini_cache_is_reported_apart(self):
+        self.assertEqual(
+            relay._usage({"promptTokenCount": 27597, "cachedContentTokenCount": 24203, "candidatesTokenCount": 8}),
+            {"input_tokens": 3394, "output_tokens": 8, "cache_read_input_tokens": 24203},
+        )
+        self.assertEqual(relay._usage({"promptTokenCount": 10, "candidatesTokenCount": 2}), {"input_tokens": 10, "output_tokens": 2})

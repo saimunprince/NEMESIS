@@ -996,7 +996,13 @@ def _usage(meta: Any) -> dict[str, int]:
     if not isinstance(meta, dict):
         return {}
     out_tokens = int(meta.get("candidatesTokenCount") or 0) + int(meta.get("thoughtsTokenCount") or 0)
-    return {"input_tokens": int(meta.get("promptTokenCount") or 0), "output_tokens": out_tokens}
+    prompt = int(meta.get("promptTokenCount") or 0)
+    # Gemini's own (implicit) cache: Anthropic counts those tokens apart from `input_tokens`.
+    cached = min(int(meta.get("cachedContentTokenCount") or 0), prompt)
+    usage = {"input_tokens": prompt - cached, "output_tokens": out_tokens}
+    if cached:
+        usage["cache_read_input_tokens"] = cached
+    return usage
 
 
 def user_language(payload: dict[str, Any]) -> int:
@@ -1183,6 +1189,8 @@ async def stream_messages(route: Route, body: dict[str, Any], first: Event | Non
                 usage = {"output_tokens": event.usage.get("output_tokens", 0)}
                 if event.usage.get("input_tokens"):
                     usage["input_tokens"] = event.usage["input_tokens"]
+                if event.usage.get("cache_read_input_tokens"):
+                    usage["cache_read_input_tokens"] = event.usage["cache_read_input_tokens"]
                 yield _sse("message_delta", {"type": "message_delta", "delta": {"stop_reason": event.stop, "stop_sequence": None}, "usage": usage})
                 yield _sse("message_stop", {"type": "message_stop"})
                 return
@@ -1251,7 +1259,7 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
         first = None
     except RelayError as error:
         return "error", error
-    logger.debug(f"Gemini relay: first chunk in {time.monotonic() - started:.1f} s ({route.model})")
+    logger.info(f"Gemini relay: first chunk in {time.monotonic() - started:.2f} s ({route.model})")
     if body.get("stream"):
         return "stream", stream_messages(route, body, first, stream)
     try:
