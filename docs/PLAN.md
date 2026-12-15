@@ -31,6 +31,9 @@ Environment variables for `electron .`:
 | `AXE_SMOKE_STEPS=<file>` | JSON list of `{ at, js, shot }` — run JS in the page and save `logs/step-<shot>.png` |
 | `AXE_SMOKE_CHAT`, `AXE_SMOKE_CHAT_AT` | type a message into the chat box |
 | `AXE_SMOKE_TASK`, `AXE_SMOKE_VOICE=1` | run a PC task / warm the voice engine |
+| `AXE_SMOKE_AWARENESS=1` | let Awareness start as the profile's setting says; without it a smoke run does not start Awareness, so it makes no model calls of its own (`electron/services/smoke-gates.js`) |
+
+Set the variables with `export` first (or `cross-env`, as `pnpm smoke` does). Started as `env VAR=... electron.exe .` from Git Bash, Electron exited at once (seen 15 Dec 2026).
 
 The first HUD shows the guided tour: click Skip in a step before typing.
 

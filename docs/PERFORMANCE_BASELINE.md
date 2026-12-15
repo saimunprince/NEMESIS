@@ -184,8 +184,51 @@ Looked at, nothing to change:
   measurement in commit `807b757`).
 - A window that is covered or minimised reads far less (one run: GPU 57 MB private, renderer 56 MB),
   because Chromium stops drawing it. Compare only runs with the same window state.
-- One run of about 25 showed a "Video Capture" process (113 MB working set, 17 MB private) appear at about 24 s
-  with no camera in use. Cause not found; it did not repeat.
+- One run of about 25 showed a "Video Capture" process (113 MB working set, 17 MB private) appear between
+  15 and 24 s with no camera in use. Followed up below ("Video Capture process").
+
+**Video Capture process (followed up the same day).** Most likely cause: the Status page's Self-check, run
+by hand during that run. The run's last screenshot was not the home screen: the window was 1872x1080 (the
+other runs: 1280x820) and showed Status, Self-check, a finished check ("Checked 1 min ago", "Microphones
+found: 1"). The self-check runs only on a click, so the window was used during the run (the desktop was
+shared); the GPU process grew by about 120 MB at the same moment, which fits a larger window and a page
+change. The self-check counts microphones with `navigator.mediaDevices.enumerateDevices()`. That call lists
+every kind of device, cameras included, and Chromium starts its video capture service to list cameras.
+Checked with one smoke run (`jarvis-smoke`, home screen, Awareness held): a step that only called
+`enumerateDevices()` at 12 s (it returned 3 microphones, 4 speakers, no camera; no device was opened).
+Result: no Video Capture process at 10 s, then a "Video Capture" process of 110 MB working set / 18 MB
+private at 16 s and 24 s, which stayed until the run ended. In the first run it also stayed until the end
+(about 40 s).
+
+What can list or open a camera or microphone, read from the code (none of it runs at start-up or on a
+timer unless the user turned that feature on):
+
+| Where | Call | When |
+|---|---|---|
+| Status, Self-check (`StatusPage.tsx`) | `enumerateDevices()` | the Run button only |
+| Settings, Voice, sound devices (`AudioGroup.tsx`) | `enumerateDevices()` and a `devicechange` listener | while that part of Settings is open |
+| Camera choice (`CameraSelect.tsx`) | `enumerateDevices()` and a `devicechange` listener | Settings, Face Lock; Awareness menu open with its Camera switch on |
+| Face Lock (`services/face/engine.ts`) | list cameras, open one | lock screen with Face Lock on, and enrolment |
+| Awareness thought "look camera" (`brain.ts`) | list cameras, open one for one picture | only with the Awareness Camera switch on and the model asking; the test profile's `awareness.log` has no webcam look at all |
+| Awareness Camera "Test", Memory face photo | list cameras, open one | on click |
+| Gesture control (`trackerLoader.ts`) | camera opened | when the user turns gestures on |
+| Voice conversation (`micManager.ts`, `audioDevices.ts`) | microphone only | when a conversation starts; the device lists `micManager.ts` offers the voice client are not called by the app or the client library |
+| Feedback voice note, meeting notes | microphone; meeting notes also the PC's sound (`getDisplayMedia`) | on click; meeting notes lists devices on Linux only |
+| Main process `desktopCapturer` | screen pictures | only when asked (Awareness "look screen", the screenshot tool, meeting notes' system sound) |
+
+Nothing changed in the code for this: no start-up or timer path lists devices, so there was nothing to make
+lazy. Cost when it happens: about 110 MB working set and 18 MB private for the rest of the session (only
+runs up to 40 s long were seen). Not checked: whether `desktopCapturer` also starts this process. Not tried:
+keeping Chromium's video capture service inside the main process as was done for audio (a camera driver
+fault would then reach the main process).
+
+**Smoke runs no longer start Awareness** (`electron/services/smoke-gates.js`). Awareness is on in the
+`jarvis-smoke` profile, so smoke runs sent Awareness thoughts to Gemini. Now a smoke run (`AXE_SMOKE=1`)
+keeps Awareness off unless `AXE_SMOKE_AWARENESS=1` is set: the main process does not start its senses and
+tick, so the brain in the page gets no tick and calls no model; the saved setting is not changed. The smoke
+log says `[Awareness] Held (...)` and the summary shows `awareness: {"running":false}`. Outside smoke runs
+nothing changes. Set smoke variables with `export` first: started as `env VAR=... electron.exe .`, Electron
+exited at once.
 
 Verdict: **the 350 MB goal is not met.** The app reads about 440-500 MB working set at idle on the
 home screen, and it no longer rises to about 525-615 MB after the first sound. The GPU process (about
