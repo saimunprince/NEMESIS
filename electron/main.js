@@ -253,6 +253,8 @@ let crashRecords = null; // services/crash-records.js, made at start
 // Safe mode (plan R4): after 3 crashes in 5 minutes the window still opens, but optional background
 // services do not start, so the user can see what happened and choose to start normally.
 let safeMode = false;
+const RUN_STARTED_AT = Date.now();
+let updateGuard = null; // services/update-guard.js: a data copy before a new version opens it (plan R3)
 let doctor = null; // services/doctor.js, made with the IPC handlers
 const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
@@ -1577,6 +1579,12 @@ function afterFirstPaint() {
   try { services.memory.ensure(); } catch (err) { console.warn('[Memory] ensure:', err?.message); }
   setInterval(() => { try { services.memory.tick(); } catch { /* */ } }, 10 * 60 * 1000).unref();
   startWakeWord();
+  // Plan R3: two minutes up with no crash ends a new version's trial.
+  setTimeout(() => {
+    // Only crashes of this run count (a helper that died since start); an unclean end of the run before does not.
+    const sinceStart = (crashRecords?.list() || []).filter((r) => r.kind !== 'app' && Number(r.at) >= RUN_STARTED_AT).length;
+    if (!safeMode && sinceStart === 0) updateGuard?.confirm();
+  }, SMOKE && Number(process.env.AXE_SMOKE_TRIAL_MS) > 0 ? Number(process.env.AXE_SMOKE_TRIAL_MS) : 2 * 60 * 1000).unref();
 }
 
 async function shutdownServices() {
@@ -1688,6 +1696,7 @@ function diagnosticSources() {
       // Times, kinds and fixed reason words only (services/crash-records.js), and the self-check's codes.
       crashes: () => ({ safeMode, recent: crashRecords?.recent() ?? null, list: crashRecords?.list() ?? [] }),
       'self-check': () => doctor?.run() ?? null,
+      update: () => updateGuard?.status() ?? null,
     },
     knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN],
     home: os.homedir(),
@@ -1714,6 +1723,12 @@ app.whenReady().then(async () => {
     safeMode = !SMOKE && crashRecords.loop() || (SMOKE && process.env.AXE_SMOKE_SAFE_MODE === '1');
     if (safeMode) console.warn(`[Crash] ${crashRecords.recent()} crashes in 5 minutes: safe mode (optional services stay off)`);
   } catch (err) { console.warn('[Crash] records:', err?.message || err); }
+  // Plan R3: a new version copies the user's data before any service opens (and may migrate) it.
+  try {
+    updateGuard = require('./services/update-guard').createUpdateGuard({ userDataDir: USER_DATA, version: app.getVersion(), log: (m) => console.log(m) });
+    const u = updateGuard.prepare();
+    if (u.trial) console.log(`[Update] ${u.version} is on trial (start ${u.trial.starts})`);
+  } catch (err) { console.warn('[Update] guard:', err?.message || err); }
   app.on('child-process-gone', (_e, d) => {
     if (quitting || !d || d.reason === 'clean-exit') return;
     crashRecords?.record('helper', String(d.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
