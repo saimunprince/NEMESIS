@@ -367,3 +367,14 @@ test('Test again: the old server stopping does not close the new connection', { 
     svc.shutdown();
   }
 });
+
+test('F7: a key or token in the error message is redacted, not only in the output tail', () => {
+  const { connectorErrorText } = require('../../electron/services/mcp/connectors');
+  const err = Object.assign(new Error('connect failed https://example.test/mcp?api_key=FAKEKEY12345678 Bearer abcdefghijklmnop'), { stderr: 'token=zzzzzzzzzzzz\nusing sk-ant-api03-FAKEFAKEFAKEFAKE' });
+  const out = connectorErrorText(err);
+  assert.ok(!out.includes('FAKEKEY12345678'), out);
+  assert.ok(!out.includes('abcdefghijklmnop'), out);
+  assert.ok(!out.includes('sk-ant-api03-FAKE'), out);
+  assert.equal(connectorErrorText(err, null), 'failed');
+  assert.equal(connectorErrorText(Object.assign(new Error('slow'), { code: 'timeout', stderr: 'x' })), 'slow');
+});

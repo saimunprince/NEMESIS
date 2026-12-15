@@ -64,6 +64,7 @@ export const bn: Record<keyof typeof en, string> = {
   'chat.toolRunning': "চলছে",
   'chat.idleClosed': "অনেকক্ষণ চুপ থাকায় লাইন বন্ধ হয়ে গেছে। আবার যুক্ত হতে মেসেজ পাঠান বা ভয়েস চালু করুন।",
   'chat.unheard': "ঠিক বুঝতে পারিনি। আরেকবার বলুন।",
+  'chat.trimmed': 'আপনার সেভ করা মেমরি বা স্ক্রিনের নোট এক কথোপকথনের জন্য অনেক বড় ছিল, তাই এবার Jarvis শুধু প্রথম অংশটি পেয়েছে।',
   'chat.voiceFallback': "এক্সপ্রেসিভ ভয়েস পাওয়া যাচ্ছে না, তাই সাধারণ ভয়েসে বদলে নিয়েছি।",
   'chat.background': "পেছনে চলছে: {label}",
   'chat.backgroundMany': "পেছনে {count}টি কাজ চলছে",

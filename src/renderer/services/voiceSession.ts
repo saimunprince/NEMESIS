@@ -432,6 +432,8 @@ export class VoiceSession {
       return false;
     }
     dispatch({ type: 'connect-webrtc', agent: started.agent === true });
+    // Plan F8: memory or awareness too long for one conversation was shortened; say so once.
+    if (started.trimmed?.length) dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.trimmed'), at: this.opts.now() });
     const endpoint = { url: started.url, token: started.token };
     this.engine = createEngineClient(endpoint, this.opts.fetchImpl);
     const mic = new MicManager();

@@ -889,6 +889,12 @@ class VoiceBetaManager {
       .slice(-MAX_HISTORY_TURNS)
       .map((turn) => ({ role: turn.role, text: clean(turn.text, MAX_HISTORY_TURN_CHARS) }));
     const awareness = clean(agent.awareness, MAX_AWARENESS_CHARS);
+    // Plan F8: the trims stay, but they are no longer silent: logged, and the page is told.
+    const trimmed = [];
+    if (typeof agent.memory === 'string' && agent.memory.trim().length > MAX_AGENT_MEMORY_CHARS) trimmed.push('memory');
+    if (typeof agent.awareness === 'string' && agent.awareness.trim().length > MAX_AWARENESS_CHARS) trimmed.push('awareness');
+    if (trimmed.length) console.warn(`[VoiceBeta] trimmed for this conversation: ${trimmed.map((k) => `${k} (${String(agent[k]).length} > ${k === 'memory' ? MAX_AGENT_MEMORY_CHARS : MAX_AWARENESS_CHARS} chars)`).join(', ')}`);
+    this._trimmed = trimmed;
     // Nayi yaadash: SDK ki auto memory ka folder — sirf jab FileMemoryService
     // ka asal folder ho. Na mile to field hi nahi (engine yaadash band rakhta hai).
     const memoryDir = this._memoryDir(agent.memory_dir);
@@ -2793,7 +2799,7 @@ class VoiceBetaManager {
       }
       // `clip`: is baat-cheet ke kaan clip wale hain — renderer ise "tayyar" (standby) rakh sakta hai.
       // `token` is a placeholder (engine-auth.js): main adds the real one on the way out.
-      return { ok: true, url: `http://127.0.0.1:${this.port}`, token: engineAuth.pageToken(this.token), missing, agent: agentOn, clip: starting && payload.clip === true };
+      return { ok: true, url: `http://127.0.0.1:${this.port}`, token: engineAuth.pageToken(this.token), missing, agent: agentOn, clip: starting && payload.clip === true, ...(this._trimmed?.length ? { trimmed: [...this._trimmed] } : null) };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err), missing };
     }

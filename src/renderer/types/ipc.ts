@@ -88,7 +88,7 @@ export interface StartArgs {
 
 /** voice-beta:start — `url` and `token` are what the WebRTC client needs for /api/offer. */
 export type StartResult =
-  | { ok: true; url: string; token: string; missing?: string[]; agent: boolean; clip: boolean }
+  | { ok: true; url: string; token: string; missing?: string[]; agent: boolean; clip: boolean; trimmed?: ('memory' | 'awareness')[] }
   | Failure;
 
 export type OkResult = { ok: true } | Failure;

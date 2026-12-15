@@ -130,6 +130,19 @@ function clampSchema(schema) {
  * @param {(command: string) => {allowed: boolean, reason?: string}} [o.checkCommand]
  * @param {Function} [o.spawn] [o.resolve] [o.fetchImpl]  injected for tests
  */
+/**
+ * A connector's error for the page and the log (plan F7): the message and the server's last
+ * output lines both go through the log redaction, since either can carry a URL with a token or
+ * a key. If the redaction cannot load, only "failed" leaves.
+ */
+function connectorErrorText(err, redact = (() => { try { return require('../log-redact').redact; } catch { return null; } })()) {
+  if (!redact) return 'failed';
+  const base = redact(String(err?.message || err || 'failed').slice(0, 300));
+  const tail = String(err?.stderr || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ').slice(0, 240);
+  const redacted = redact(tail);
+  return redacted && err?.code !== 'timeout' ? `${base} ${redacted}`.trim() : base;
+}
+
 function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, checkCommand, spawn, resolve, fetchImpl, idleMs = IDLE_CLOSE_MS, log = console } = {}) {
   if (!userDataDir) throw new Error('userDataDir is required');
   const file = path.join(userDataDir, FILE);
@@ -328,13 +341,7 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
     return connecting;
   }
 
-  function errorText(err) {
-    const base = String(err?.message || err || 'failed').slice(0, 300);
-    const tail = String(err?.stderr || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ').slice(0, 240);
-    let redacted = tail;
-    try { redacted = require('../log-redact').redact(tail); } catch { /* keep the short tail */ }
-    return redacted && err?.code !== 'timeout' ? `${base} ${redacted}`.trim() : base;
-  }
+  const errorText = connectorErrorText;
 
   function setBusy(c, on) {
     const n = Math.max(0, (busy.get(c.id) || 0) + (on ? 1 : -1));
@@ -545,4 +552,4 @@ function isLoopbackUrl(url) {
   try { return isLoopbackHost(new URL(url).hostname); } catch { return false; }
 }
 
-module.exports = { createConnectors, formatResult, exposedNames, commandLine, isLoopbackHost, MAX_RESULT_CHARS, POLICIES, SHELLS };
+module.exports = { createConnectors, connectorErrorText, formatResult, exposedNames, commandLine, isLoopbackHost, MAX_RESULT_CHARS, POLICIES, SHELLS };

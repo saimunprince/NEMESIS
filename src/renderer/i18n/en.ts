@@ -68,6 +68,7 @@ export const en = {
   'chat.toolRunning': 'running',
   'chat.idleClosed': 'The line closed after a long silence. Send a message or switch on voice to reconnect.',
   'chat.unheard': 'I did not catch that. Please say it again.',
+  'chat.trimmed': 'Your saved memory or the screen notes were too long for one conversation, so Jarvis got only the first part this time.',
   'chat.voiceFallback': 'The expressive voice is unavailable, so I switched to the standard voice.',
   'chat.background': 'In the background: {label}',
   'chat.backgroundMany': '{count} jobs in the background',
