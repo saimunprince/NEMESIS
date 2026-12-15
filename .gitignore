@@ -18,3 +18,6 @@ dist/next/
 # Development-only coverage output and the dev tools venv (pnpm ui:coverage, py:coverage, py:dev-setup)
 coverage/
 .venv-dev/
+
+# Worktrees made by Claude Code agents
+.claude/worktrees/
