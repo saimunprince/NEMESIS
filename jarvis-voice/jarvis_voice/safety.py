@@ -730,11 +730,15 @@ def _delete_forms(views: _Views) -> tuple[str, ...]:
     return tuple(dict.fromkeys((views.norm, views.norm.replace("^", ""))))
 
 
-def _wipes_a_root(command: str | _Views) -> bool:
-    """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")"""
+def _wipes_a_root(command: str | _Views, start: str = "") -> bool:
+    """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")
+
+    `start`: the shell's working folder before the command (SA-27: `rm -rf *` with no `cd` is read in it).
+    """
     views = command if isinstance(command, _Views) else _views(command)
+    start = _clean_path(start, False) if start else ""
     for text in _delete_forms(views):
-        cwd = ""
+        cwd = start
         for statement in _shell_statements(text):
             cwd = _moved_to(statement, cwd, views.bash)
             segments = _pipeline(statement)
@@ -757,7 +761,7 @@ def _wipes_a_root(command: str | _Views) -> bool:
                     targets = targets + found
                     if cwd and not any(found) and _LISTING.search(source):
                         targets.append(cwd)  # `cd C:\Windows; Get-ChildItem | Remove-Item`
-                if any(_core_folder(target) for target in targets if target):
+                if any(_core_folder(target) for target in dict.fromkeys(targets) if target):
                     return True
     return False
 
@@ -934,7 +938,9 @@ _SECRET_PATH_ONLY = (  # must follow a path separator: "\Login Data", "\Cookies"
     r"logins\.json", r"key[34]\.db", r"signons\.sqlite", r"wallet\.dat",
 )
 _SECRET_ANYWHERE = (
-    r"\.ssh\\id_[^\\\s'\"`,;|)]*(?<!\.pub)", r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?", r"\.git-credentials", r"[._]netrc",
+    # SA-22: any file in .ssh is a key whatever its name (work_key, github), except the public and listing files.
+    r"\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)(?=$|[\\\s'\"`),;|>:*?\]]))[^\\\s'\"`,;|)*?:]+(?<!\.pub)",
+    r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?", r"\.git-credentials", r"[._]netrc",
     r"\.docker\\config\.json", r"gh\\hosts\.yml", r"\.credentials\.json", r"\.aws\\credentials", r"voice_beta\.json",
     r"(?:secret|groq|openai|openrouter|gemini)_key\.json", r"jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json",
     r"system32\\config\\(?:sam|system|security)", r"[^\\\s'\"`,;|()]*\.kdbx",
@@ -942,7 +948,10 @@ _SECRET_ANYWHERE = (
 # Generic names: secret as files, but in a shell only when something reads / copies them.
 _SECRET_READ_ONLY = (
     r"\.env(?:\.(?!example\b|sample\b|template\b|dist\b|defaults?\b)[\w.-]+)?", r"credentials(?:\.json)?",
+    # SA-22: private keys under other names (server.key, release.keystore, AuthKey.p8), as tasks/guard.py does.
+    # (`$entry.Key` is a PowerShell property, not a file.)
     r"\.npmrc", r"\.pypirc", r"\.kube\\config", r"[^\\\s'\"`,;|()]*\.(?:pem|pfx|p12|ppk)",
+    r"(?!\$)[^\\\s'\"`,;|()]*\.(?:key|jks|keystore|p8)",
 )
 _SECRET_FILE = re.compile(
     r"\\(?:" + "|".join((*_SECRET_PATH_ONLY, *_SECRET_ANYWHERE, *_SECRET_READ_ONLY)) + r")$",
@@ -981,12 +990,52 @@ def _wildcard_secret(name: str) -> bool:
     """A wildcard name that reaches a secret file: `Login*`, `Cook*`, `.env*`, `id_*` (not `*` or `*.txt`)."""
     name = name.strip().strip("'\"").lower()
     first = re.search(r"[*?\[]", name)
-    if not first or first.start() < 2:
+    if not first:
         return False
-    return any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_NAMES)
+    if first.start() >= 2:
+        return any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_NAMES)
+    # SA-22: a leading wildcard (`*ookies`, `*_rsa`, `?ogin data`, `*.env`) counts when the letters written
+    # are more than half of the secret name it reaches; `*`, `*.txt`, `*.json`, `*log*` and `*data*` do not.
+    literal = len(re.sub(r"[*?]|\[[^\]]*\]", "", name))
+    return literal >= 3 and any(
+        fnmatch.fnmatchcase(secret, name) and literal * 2 > len(secret) for secret in _SECRET_NAMES
+    )
 
 
-def _shell_secret(views: _Views) -> bool:
+# SA-22: after `cd` into a browser profile or a key folder, a name alone is the secret file
+# (`cd …\Chrome\User Data\Default; Copy-Item 'Login Data' x`), and `*` is every secret in it.
+_SECRET_ALWAYS = re.compile(r"\\(?:" + "|".join((*_SECRET_PATH_ONLY, *_SECRET_ANYWHERE)) + r")$", re.I)
+_SECRET_DIR = re.compile(
+    r"\\\.(?:ssh|gnupg|aws|azure)$|\\user data(?:\\[^\\]+)?$|\\firefox\\profiles\\[^\\]+$|\\library\\keychains$", re.I
+)
+
+
+def _relative_secret(views: _Views, cwd: str = "") -> bool:
+    """A secret named relative to a folder the command moved to (`cwd`: the shell's starting folder)."""
+    for text in _delete_forms(views):
+        here, moved = cwd, False
+        for statement in _shell_statements(text):
+            if _CHDIR.search(statement):
+                here, moved = _moved_to(statement, here, views.bash), True
+                continue
+            if not (here and moved):
+                continue
+            reads = bool(_READER.search(statement))
+            for segment in _pipeline(statement):
+                for arg in _arguments(segment):
+                    path = _in_folder(arg, here, views.bash)
+                    if not path:
+                        continue
+                    if _SECRET_ALWAYS.search(path) or (reads and _is_secret_file(path)):
+                        return True
+                    if reads and not re.sub(r"[*?.]", "", arg) and _SECRET_DIR.search(path):
+                        return True
+    return False
+
+
+def _shell_secret(views: _Views, cwd: str = "") -> bool:
+    if _relative_secret(views, cwd):
+        return True
     for view in views.slashed:
         if _SECRET_IN_SHELL.search(view):
             return True
@@ -1166,9 +1215,28 @@ def _user_blocked(views: Any) -> str:
     return ""
 
 
-def review_powershell(command: str, memory_dir: str = "", bash: bool = False) -> Verdict:
-    """Shell command (PowerShell, or Bash with `bash=True`): checked in its original and normalized forms."""
+# SA-27: a line ending in `\` (Bash) or `^` (cmd) goes on to the next line: `rm -rf ~/Doc\` + `uments`.
+_CONTINUED_LINE = re.compile(r"[\\^]\r?\n")
+
+
+def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cwd: str = "") -> Verdict:
+    """Shell command (PowerShell, or Bash with `bash=True`): checked in its original and normalized forms.
+
+    `cwd`: the folder the shell starts in (the brain's working folder), so `rm -rf *` is read there.
+    A command with continued lines is checked again with them joined; either refusal counts.
+    """
     text = str(command or "")
+    verdict = _review_shell(text, memory_dir, bash, cwd)
+    joined = _CONTINUED_LINE.sub("", text)
+    if verdict.action != "deny" and joined != text:
+        again = _review_shell(joined, memory_dir, bash, cwd)
+        if again.action == "deny":
+            return again
+    return verdict
+
+
+def _review_shell(text: str, memory_dir: str, bash: bool, cwd: str) -> Verdict:
+    start = _clean_path(cwd, False) if cwd else ""
     views = _views(text, bash)
     for pattern, why in _NEVER:
         if any(pattern.search(view) for view in views.all):
@@ -1180,9 +1248,9 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
         return _deny("it reads API keys or tokens from the environment")
     if any(_downloads_and_runs(view) for view in (views.norm, views.bare)):
         return _deny(_RUNS_DOWNLOADED)
-    if _shell_secret(views):
+    if _shell_secret(views, start):
         return _deny(SECRET_SHELL_WHY)
-    if _wipes_a_root(views):
+    if _wipes_a_root(views, start):
         return _deny(CORE_FOLDER_WHY)
     if _writes_protected(views):
         return _deny(PROTECTED_WRITE_WHY)
@@ -1401,8 +1469,11 @@ def _inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder + "\\")
 
 
-def _file_path(raw: Any) -> str:
-    """A file tool's path, comparable: `\\\\?\\` / admin shares mapped, 8.3 expanded, NTFS stream dropped."""
+def _file_path(raw: Any, cwd: str = "") -> str:
+    """A file tool's path, comparable: `\\\\?\\` / admin shares mapped, 8.3 expanded, NTFS stream dropped.
+
+    `cwd`: the brain's working folder; a relative path is read there, as the tools do (SA-22).
+    """
     text = str(raw or "").strip().strip("\"'")
     if not text:
         return ""
@@ -1410,6 +1481,8 @@ def _file_path(raw: Any) -> str:
         text = pattern.sub(replacement, text)
     if re.match(r"^~(?=[\\/]|$)", text):  # "~/.claude/settings.json": the tools read ~ as the home folder
         text = os.path.expanduser("~") + text[1:]
+    if cwd and not os.path.isabs(text) and not re.match(r"^(?:[a-z]:|[\\/])", text, re.I):
+        text = os.path.join(cwd, text)
     text = os.path.abspath(text)
     if IS_WINDOWS:
         drive, rest = (text[:2], text[2:]) if re.match(r"^[a-z]:", text, re.I) else ("", text)
@@ -1434,9 +1507,37 @@ def is_private_path(path: str) -> bool:
     return bool(_FACE_PRINTS.search(norm) or _is_secret_file(norm))
 
 
-def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str = "") -> Verdict:
+# SA-22: a content search that prints key-like text must name the files it reads, or it prints a
+# secret file's lines (`.env`, a key) without ever naming one. Grep's default mode prints file names only.
+GREP_SECRET_WHY = (
+    "a search that prints lines with keys, tokens or passwords must say which files to read: "
+    "add a glob or type for the files meant (for example *.py), or search for file names only"
+)
+_KEY_LIKE = re.compile(
+    r"key|token|secret|passw|pwd|credential|cookie|bearer|private|auth|sk-|aiza|ghp_|xox[bp]|-----begin", re.I
+)
+_SECRET_GLOB_WORDS = re.compile(
+    r"env|key|pem|pfx|p12|ppk|kdbx|jks|keystore|cred|secret|token|passw|cookie|login|netrc|npmrc|pypirc|ssh|id_", re.I
+)
+
+
+def _grep_prints_secrets(tool_input: Mapping[str, Any]) -> bool:
+    if str(tool_input.get("output_mode") or "").lower() != "content":
+        return False
+    if not _KEY_LIKE.search(str(tool_input.get("pattern") or "")):
+        return False
+    names = " ".join(str(tool_input.get(field) or "") for field in ("glob", "type")).strip()
+    # No filter, a filter that matches every file (`*`, `**/*`), or one that names secret files.
+    return not re.sub(r"[*?/\\{},.\s]", "", names) or bool(_SECRET_GLOB_WORDS.search(names))
+
+
+def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str = "", cwd: str = "") -> Verdict:
     raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
-    path = _file_path(raw) if raw else ""
+    path = _file_path(raw, cwd) if raw else ""
+    if tool_name == "Grep":
+        # SA-22: a key folder searched as a whole (`.ssh`, `.aws`, a browser profile) prints its secrets.
+        if path and _SECRET_DIR.search(path):
+            return _deny(SECRET_WHY)
     # Glob ka pattern bhi poora raasta ho sakta hai ("C:\…\Jarvis\Faces\*.json").
     pattern = _norm(str(tool_input.get("pattern") or "")) if tool_name in ("Glob", "Grep") else ""
     if pattern and _FACE_PRINTS.search(pattern + "\\"):
@@ -1452,6 +1553,8 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
             return _deny(SECRET_WHY)
         if _jarvis_data_file(joined, memory_dir):
             return _deny(JARVIS_DATA_WHY)
+    if tool_name == "Grep" and _grep_prints_secrets(tool_input):
+        return Verdict("redo", GREP_SECRET_WHY)  # only the shape must change: no question, no block entry
     if not path:
         return ALLOW
     writing = tool_name in WRITE_TOOLS
@@ -1574,10 +1677,30 @@ _NETWORK = re.compile(
 # Recursive delete: `Remove-Item … -Recurse`, `rm -rf`, `rd /s`, `del /s`, Directory.Delete(path, $true).
 _RECURSIVE_DELETE = re.compile(
     _AT_COMMAND + r"(?:remove-item|rm|ri|del|erase|rd|rmdir)(?![\w-])[^\n;|]*?\s(?:-f?r[a-z]*|/s)(?![\w-])"
-    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true",
+    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true"
+    # SA-27: `rm --recursive`, `rm -vrf` / `rm -dRf`, and the same inside a one-liner
+    # (shutil.rmtree, fs.rmSync / rmdirSync with recursive, rimraf).
+    r"|" + _AT_COMMAND + r"rm(?![\w-])[^\n;|]*?\s(?:--recursive|-[dfiv]*r[dfiv]*)(?![\w-])"
+    r"|\bshutil\.rmtree\b|\brimraf\b"
+    r"|\b(?:rmsync|rmdirsync|promises\.rm)\b[^\n]*\brecursive\s*:\s*true",
     re.I | re.M,
 )
-_EMPTY_FILE = re.compile(r"\b(?:set-content|sc|out-file)\b[^\n;|]*\s(?:-value\s+)?(?:''|\"\"|\$null)\s*(?:$|[;|\n])", re.I | re.M)
+_EMPTY_FILE = re.compile(
+    r"\b(?:set-content|sc|out-file)\b[^\n;|]*\s(?:-value\s+)?(?:''|\"\"|\$null)\s*(?:$|[;|\n])"
+    # SA-27: Clear-Content, `truncate -s 0`, and a Bash redirect with nothing before it (`: > f`, `> f`).
+    r"|\bclear-content\b|\btruncate\s+(?:-\S+\s+)*-s\s*0\b|(?:^|[;&|\n])\s*:?\s*>\s*[^\s>&|;]",
+    re.I | re.M,
+)
+# SA-27: registry keys and values, and a whole WSL Linux install.
+_REGISTRY_DELETE = re.compile(
+    r"\breg(?:\.exe)?\s+delete\b"
+    r"|\bremove-item(?:property)?\b[^\n;|]*?(?:\bhk(?:lm|cu|cr|u|cc):|\bregistry::)"
+    r"|\bremove-itemproperty\b",
+    re.I,
+)
+# SA-27: `find … -delete` / `find … -exec rm` removes every file it finds.
+_FIND_DELETE = re.compile(r"\bfind\b[^\n;|]*\s(?:-delete\b|-exec(?:dir)?\s+rm\b)", re.I)
+_WSL_REMOVE = re.compile(r"\bwsl(?:\.exe)?\s+(?:--unregister|--uninstall)\b", re.I)
 _LOOP = re.compile(r"\bforeach(?:-object)?\b|%\s*\{", re.I)
 MANY_FILES = 5
 
@@ -1638,8 +1761,12 @@ def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_di
         return "Empty the Recycle Bin"
     if hit(_UNINSTALL):
         return "Uninstall an app"
+    if hit(_WSL_REMOVE):
+        return "Delete a Linux install (WSL) and its files"
     if hit(_NETWORK):
         return "Turn off the network or Wi-Fi"
+    if hit(_REGISTRY_DELETE):
+        return "Delete Windows registry settings"
     if _DELETE.search(text) and review_memory_delete(text, memory_dir) is ALLOW:
         return ""
     if hit(_RECURSIVE_DELETE):
@@ -1650,7 +1777,7 @@ def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_di
         return "Delete files Git does not track"
     if hit(_GIT_RESET):
         return "Throw away uncommitted code changes"
-    if any(_deletes_many(form) for form in forms):
+    if any(_deletes_many(form) for form in forms) or hit(_FIND_DELETE):
         return "Delete many files"
     if hit(_EMPTY_FILE):
         return "Empty a file"
@@ -1718,17 +1845,18 @@ def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, lo
     return False
 
 
-def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "") -> Verdict:
+def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", cwd: str = "") -> Verdict:
     """Ek tool call ka faisla. Jo tool yahan pehchana na jaye (Jarvis ke apne tools) wo chalta hai.
 
     `memory_dir` = yaadash ka folder (Claude Code ki auto memory): wahan notes
     likhna / badalna (review_file) aur mitana (review_memory_delete) bina poochhe.
+    `cwd` = the brain's working folder: relative paths and deletes are read there (SA-22, SA-27).
     """
     tool_input = tool_input or {}
     if tool_name in SHELL_TOOLS:
-        return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash")
+        return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash", cwd=cwd)
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
-        return review_file(tool_name, tool_input, memory_dir)
+        return review_file(tool_name, tool_input, memory_dir, cwd)
     if tool_name in SCREEN_TEXT_TOOLS:
         return review_typed(str(tool_input.get("text") or ""), memory_dir)
     return ALLOW
