@@ -219,6 +219,22 @@ test('error mapping: quota, bad key, offline', async () => {
   assert.match(offline.message, /internet/);
 });
 
+test('a model that does not answer in time is "slow", not "offline", and the next model is tried', async () => {
+  const asked = [];
+  // The first model never answers (until the request is aborted); the second one does.
+  const fetchImpl = (url, opts) => {
+    asked.push(url);
+    if (asked.length === 1) return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    return Promise.resolve({ status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Second model.' }] } }] }) });
+  };
+  const ok = await ca.runAction({ action: 'explain', text: LONG, keys: { gemini: () => 'k' }, fetchImpl, timeoutMs: 30 });
+  assert.deepEqual([ok.ok, ok.text, asked.length], [true, 'Second model.', 2]);
+  const hang = (url, opts) => new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  const slow = await ca.runAction({ action: 'explain', text: LONG, keys: { gemini: () => 'k' }, fetchImpl: hang, timeoutMs: 30 });
+  assert.equal(slow.code, 'slow');
+  assert.doesNotMatch(slow.message, /internet/);
+});
+
 test('falls back from a failing Gemini key to OpenRouter', async () => {
   const fetchImpl = async (url) => (url.includes('openrouter')
     ? { status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'From OpenRouter' } }] }) }

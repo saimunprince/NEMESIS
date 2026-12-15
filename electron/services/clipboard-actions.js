@@ -40,7 +40,9 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 // 3.5 Flash-Lite first, 2.5 Flash for older keys, 3.8 Flash last.
 const { GEMINI_SEARCH_MODELS: GEMINI_MODELS, OPENROUTER_SEARCH_MODEL } = require('./web-search');
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const REQUEST_TIMEOUT_MS = 30 * 1000;
+// Per model: a model that does not answer in this time is left for the next one (Google's free
+// tier can hold a request for a long time under high demand; a timeout is not "no internet").
+const REQUEST_TIMEOUT_MS = 20 * 1000;
 const MAX_OUTPUT_TOKENS = 1200;
 
 const fingerprint = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
@@ -141,6 +143,7 @@ const MESSAGES = Object.freeze({
   bad_key: 'Your AI key was refused. Check it in Settings.',
   quota: 'Your AI key has reached its limit for now. Try again later.',
   offline: 'Could not reach the AI service. Check your internet connection.',
+  slow: 'The AI service is busy and did not answer in time. Try again in a moment.',
   empty: 'The AI gave no answer. Try again.',
   failed: 'That did not work. Try again.',
 });
@@ -160,7 +163,8 @@ async function postJson(fetchImpl, url, headers, body, timeoutMs) {
     try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
     return { status: response.status, data };
   } catch {
-    return { status: 0, data: null };
+    // -1: our own time limit ran out (the service is slow); 0: the request could not be made at all.
+    return { status: controller.signal.aborted ? -1 : 0, data: null };
   } finally {
     clearTimeout(timer);
   }
@@ -169,6 +173,7 @@ async function postJson(fetchImpl, url, headers, body, timeoutMs) {
 /** HTTP result -> error code. 404 means "this model is not for this key": try the next one. */
 function classify(status, data) {
   const msg = JSON.stringify(data?.error || '').toLowerCase();
+  if (status === -1) return 'slow';
   if (status === 0) return 'offline';
   if (status === 429 || msg.includes('resource_exhausted') || msg.includes('quota')) return 'quota';
   if (status === 401 || status === 403 || msg.includes('api key not valid') || msg.includes('api_key_invalid')) return 'bad_key';
@@ -177,14 +182,14 @@ function classify(status, data) {
   return 'failed';
 }
 
-async function callGemini({ key, prompt, fetchImpl }) {
+async function callGemini({ key, prompt, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS }) {
   let last = 'failed';
   for (const { model, thinkingConfig } of GEMINI_MODELS) {
     const res = await postJson(fetchImpl, `${GEMINI_BASE}/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
       systemInstruction: { parts: [{ text: prompt.system }] },
       contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
       generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig },
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     if (res.status === 200) {
       const text = (res.data?.candidates?.[0]?.content?.parts || []).map((p) => (p && !p.thought ? p.text || '' : '')).join('').trim();
       return text ? { ok: true, text, via: 'gemini' } : { ok: false, code: 'empty' };
@@ -196,12 +201,12 @@ async function callGemini({ key, prompt, fetchImpl }) {
   return { ok: false, code: last === 'model' ? 'failed' : last };
 }
 
-async function callOpenRouter({ key, prompt, fetchImpl }) {
+async function callOpenRouter({ key, prompt, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS }) {
   const res = await postJson(fetchImpl, OPENROUTER_URL, { authorization: `Bearer ${key}`, 'X-Title': 'Jarvis' }, {
     model: OPENROUTER_SEARCH_MODEL,
     max_tokens: MAX_OUTPUT_TOKENS,
     messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }],
-  }, REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
   if (res.status === 200) {
     const text = String(res.data?.choices?.[0]?.message?.content || '').trim();
     return text ? { ok: true, text, via: 'openrouter' } : { ok: false, code: 'empty' };
@@ -213,9 +218,9 @@ async function callOpenRouter({ key, prompt, fetchImpl }) {
 /**
  * Runs one action with the user's own keys: Gemini (primary, then backup),
  * then OpenRouter. Never throws; never logs keys or text.
- * @param {{ action: string, text: string, keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string }, fetchImpl?: Function }} opts
+ * @param {{ action: string, text: string, keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string }, fetchImpl?: Function, timeoutMs?: number }} opts
  */
-async function runAction({ action, text, keys = {}, fetchImpl = fetch }) {
+async function runAction({ action, text, keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS }) {
   const input = validateRunInput({ action, text });
   if (!input.ok) return { ok: false, code: input.code, message: 'That text cannot be used for a quick action.' };
   const prompt = buildPrompt(input.action, input.text);
@@ -223,10 +228,10 @@ async function runAction({ action, text, keys = {}, fetchImpl = fetch }) {
   const attempts = [];
   const gemini = read(keys.gemini);
   const backup = read(keys.geminiBackup);
-  if (gemini) attempts.push(() => callGemini({ key: gemini, prompt, fetchImpl }));
-  if (backup && backup !== gemini) attempts.push(() => callGemini({ key: backup, prompt, fetchImpl }));
+  if (gemini) attempts.push(() => callGemini({ key: gemini, prompt, fetchImpl, timeoutMs }));
+  if (backup && backup !== gemini) attempts.push(() => callGemini({ key: backup, prompt, fetchImpl, timeoutMs }));
   const openrouter = read(keys.openrouter);
-  if (openrouter) attempts.push(() => callOpenRouter({ key: openrouter, prompt, fetchImpl }));
+  if (openrouter) attempts.push(() => callOpenRouter({ key: openrouter, prompt, fetchImpl, timeoutMs }));
   if (!attempts.length) return { ok: false, code: 'no_key', message: MESSAGES.no_key };
   let last = { ok: false, code: 'failed' };
   for (const attempt of attempts) {
