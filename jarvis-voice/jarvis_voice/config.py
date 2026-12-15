@@ -1243,13 +1243,30 @@ def system_prompt(settings: Settings) -> str:
     )
 
 
+# Plan R8: brains other than Claude get the whole earlier talk again in every new session (Claude
+# resumes its own notebook). The latest lines stay whole; older ones are cut to their start, which
+# keeps what was talked about and roughly halves the block on a long chat. No model call.
+HISTORY_WHOLE_TURNS = 12
+HISTORY_OLDER_TURN_CHARS = 160
+
+
+def _short(text: str, limit: int) -> str:
+    flat = " ".join(str(text).split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
 def history_prompt(settings: Settings) -> str:
     """Isi chat ki pehle ki baat-cheet. Khali = nayi chat (prompt mein kuch nahi)."""
     turns = settings.agent.history
     if not turns:
         return ""
     who = settings.agent.user_name or "User"
-    lines = [f"{who if turn.role == 'user' else 'You'}: {turn.text}" for turn in turns]
+    shorten = getattr(getattr(settings, "brain", None), "provider", "anthropic") != "anthropic"
+    older = max(0, len(turns) - HISTORY_WHOLE_TURNS) if shorten else 0
+    lines = [
+        f"{who if turn.role == 'user' else 'You'}: {_short(turn.text, HISTORY_OLDER_TURN_CHARS) if index < older else turn.text}"
+        for index, turn in enumerate(turns)
+    ]
     return (
         "## Earlier in this conversation\n\n"
         "This chat was opened again, so the two of you have already been talking. These are the latest lines, oldest first. "

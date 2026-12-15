@@ -1149,6 +1149,13 @@ function registerMainHandlers() {
   });
   handle('language:get', () => ({ mode: readLanguage() }));
   // Plan R9: the assistant's name (services/assistant-name.js). A new name reloads the page, like a new language.
+  // Plan R5: repeating reminders the app carries on with after the harness's 7 days (reminder-watch.js).
+  handle('reminders:kept', () => ({ ok: true, items: services.reminderWatch?.kept?.() || [] }));
+  handle('reminders:forget', (arg) => {
+    const id = typeof arg === 'string' ? arg : arg && typeof arg === 'object' ? arg.id : '';
+    if (typeof id !== 'string' || !id || id.length > 64) return { ok: false, code: 'bad_request' };
+    return services.reminderWatch?.forget?.(id) ? { ok: true } : { ok: false, code: 'not_found' };
+  });
   handle('assistant-name:get', () => ({ ok: true, name: assistantName().get(), default: require('./services/assistant-name').DEFAULT_NAME }));
   handle('assistant-name:set', (arg) => {
     const res = assistantName().set(typeof arg === 'object' ? arg?.name : arg);

@@ -149,7 +149,7 @@ test('grace period lets the conversation open for the reminder first', async (t)
   assert.equal(ctx.sent.length, 1);
 });
 
-test('recurring: each slot once, only the latest missed slot, ends after 7 days', async (t) => {
+test('recurring: each slot once, only the latest missed slot, the app carries it on after 7 days', async (t) => {
   const created = at(2026, 12, 2, 8, 0);
   const ctx = setup(t, { items: [{ id: 'r1', cron: '0 * * * *', prompt: 'Stand up and stretch', recurring: true, createdAt: created }] });
   ctx.clock = at(2026, 12, 2, 13, 0, 30);
@@ -163,10 +163,11 @@ test('recurring: each slot once, only the latest missed slot, ends after 7 days'
   await ctx.watch.tick();
   assert.equal(ctx.sent.length, 2);
   assert.equal(ctx.sent[1].key, `reminder:r1:${at(2026, 12, 2, 16, 0)}`);
-  // 7 days after creation the harness has ended it.
+  // 7 days after creation the harness has ended it; plan R5: the app carries on with it.
   ctx.clock = created + 7 * 24 * 60 * MIN + 3 * 60 * MIN;
   await ctx.watch.tick();
-  assert.equal(ctx.sent.length, 2);
+  assert.equal(ctx.sent.length, 3);
+  assert.deepEqual(ctx.watch.kept().map((r) => r.id), ['r1']);
 });
 
 test('first run (no state file): nothing from before the start is shown', async (t) => {

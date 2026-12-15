@@ -18,6 +18,12 @@
 //     with the time it was due;
 //   - recurring reminders: only the latest due slot counts, and the harness ends
 //     them 7 days after creation;
+//   - plan R5: the watch keeps a copy of every recurring reminder. When the harness
+//     ends one at its 7 days (it stops firing it, or drops it from its file), the
+//     watch carries on with it as the app's own reminder: shown as a notification
+//     at every slot, live conversation or not, until the user removes it in
+//     Settings (`forget`). One that leaves the harness file before its 7 days was
+//     deleted by the user, and is dropped;
 //   - on a first run (no state file) nothing from before the start is notified.
 
 const fs = require('fs');
@@ -30,6 +36,9 @@ const RECURRING_LIFE_MS = 7 * 24 * 60 * MINUTE_MS;
 const KEEP_MS = 8 * 24 * 60 * MINUTE_MS;
 const MAX_BODY_CHARS = 200;
 const MAX_SLOTS_SCANNED = 200;
+// A reminder that leaves the harness file this close to its 7 days was ended by the harness.
+const END_MARGIN_MS = 60 * MINUTE_MS;
+const MAX_KEPT = 50;
 
 const clip = (text, limit) => {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -55,7 +64,8 @@ function latestSlot(reminder, nowMs, staleMs) {
     if (at === null && createdAt > 0) at = cron.nextAfter(reminder.cron, new Date(createdAt - MINUTE_MS))?.getTime() ?? null;
     return at !== null && at <= nowMs ? at : null;
   }
-  const end = createdAt > 0 ? Math.min(nowMs, createdAt + RECURRING_LIFE_MS) : nowMs;
+  // The app's own (plan R5): no 7-day end.
+  const end = createdAt > 0 && !reminder.appOwned ? Math.min(nowMs, createdAt + RECURRING_LIFE_MS) : nowMs;
   const start = Math.max(nowMs - staleMs, createdAt > 0 ? createdAt - MINUTE_MS : 0);
   let last = null;
   let next = cron.nextAfter(reminder.cron, new Date(start - 1));
@@ -102,12 +112,14 @@ function createReminderWatch({
     try {
       const data = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
       if (data && typeof data === 'object' && data.fired && typeof data.fired === 'object') {
-        state = { version: 1, baseline: Number(data.baseline) || 0, fired: data.fired };
+        const kept = data.kept && typeof data.kept === 'object' && !Array.isArray(data.kept) ? data.kept : {};
+        const gone = data.gone && typeof data.gone === 'object' && !Array.isArray(data.gone) ? data.gone : {};
+        state = { version: 1, baseline: Number(data.baseline) || 0, fired: data.fired, kept, gone };
         return state;
       }
     } catch { /* missing or unreadable: fresh start below */ }
     // Fresh (or broken) state: never notify slots from before this moment.
-    state = { version: 1, baseline: now(), fired: {} };
+    state = { version: 1, baseline: now(), fired: {}, kept: {}, gone: {} };
     saveState();
     return state;
   }
@@ -123,6 +135,49 @@ function createReminderWatch({
     return changed;
   }
 
+  /**
+   * Plan R5: remember every recurring reminder, and add the ones the harness has ended
+   * (its 7 days are up) as the app's own. Returns the list to check and whether `kept` changed.
+   */
+  function keepUp(items, nowMs) {
+    let changed = false;
+    const seen = new Set();
+    const list = [];
+    for (const r of items) {
+      if (!r || typeof r.id !== 'string' || typeof r.cron !== 'string') continue;
+      seen.add(r.id);
+      if (!r.recurring) { list.push(r); continue; }
+      const createdAt = Number(r.createdAt) || 0;
+      const ended = createdAt > 0 && nowMs - createdAt >= RECURRING_LIFE_MS;
+      // Removed in Settings: not carried on, and not counted once the harness ended it.
+      if (state.gone[r.id]) { if (!ended) list.push(r); continue; }
+      const before = state.kept[r.id];
+      if (!before || before.cron !== r.cron || before.prompt !== r.prompt || before.createdAt !== createdAt) {
+        if (before || Object.keys(state.kept).length < MAX_KEPT) {
+          state.kept[r.id] = { cron: r.cron, prompt: String(r.prompt ?? ''), createdAt, ended: false };
+          changed = true;
+        }
+      }
+      // Still in the harness file but past its 7 days: the harness no longer fires it.
+      list.push(ended ? { ...r, appOwned: true } : r);
+    }
+    for (const id of Object.keys(state.gone)) {
+      if (!seen.has(id)) { delete state.gone[id]; changed = true; } // the harness dropped it too
+    }
+    for (const [id, k] of Object.entries(state.kept)) {
+      if (seen.has(id)) continue;
+      const age = k.createdAt > 0 ? nowMs - k.createdAt : 0;
+      if (!k.ended && !(k.createdAt > 0 && age >= RECURRING_LIFE_MS - END_MARGIN_MS)) {
+        delete state.kept[id]; // gone before its 7 days: the user deleted it
+        changed = true;
+        continue;
+      }
+      if (!k.ended) { k.ended = true; changed = true; }
+      list.push({ id, cron: k.cron, prompt: k.prompt, recurring: true, createdAt: k.createdAt, appOwned: true });
+    }
+    return { list, changed };
+  }
+
   async function runTick({ urgentId = null } = {}) {
     const nowMs = now();
     loadState();
@@ -134,10 +189,12 @@ function createReminderWatch({
       log?.warn?.('[ReminderWatch] could not read reminders:', err?.message || err);
       return result;
     }
-    const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+    const read = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+    const kept = keepUp(read, nowMs);
+    const items = kept.list;
 
     let live = null; // asked only when something is due
-    let changed = prune(nowMs);
+    let changed = prune(nowMs) || kept.changed;
     for (const reminder of items) {
       if (!reminder || typeof reminder.id !== 'string' || typeof reminder.cron !== 'string') continue;
       const slot = latestSlot(reminder, nowMs, staleMs);
@@ -151,7 +208,8 @@ function createReminderWatch({
         result.skipped.push(key);
         continue;
       }
-      if (!missed) {
+      // The app's own reminder: the harness no longer fires it, so it is shown whatever the conversation does.
+      if (!missed && !reminder.appOwned) {
         if (live === null) {
           try {
             live = Boolean(await liveCheck());
@@ -228,7 +286,25 @@ function createReminderWatch({
     timer = null;
   }
 
-  return { start, stop, tick, fireNow };
+  /** Plan R5: the reminders the app carries on with after the harness ended them. */
+  function kept() {
+    loadState();
+    return Object.entries(state.kept)
+      .filter(([, k]) => k.ended || (k.createdAt > 0 && now() - k.createdAt >= RECURRING_LIFE_MS))
+      .map(([id, k]) => ({ id, cron: k.cron, prompt: k.prompt, recurring: true, createdAt: k.createdAt, kept: true }));
+  }
+
+  /** Stop one of them for good (Settings > Reminders > Remove). */
+  function forget(id) {
+    loadState();
+    if (typeof id !== 'string' || !state.kept[id]) return false;
+    delete state.kept[id];
+    state.gone[id] = true;
+    saveState();
+    return true;
+  }
+
+  return { start, stop, tick, fireNow, kept, forget };
 }
 
 module.exports = { createReminderWatch, latestSlot };

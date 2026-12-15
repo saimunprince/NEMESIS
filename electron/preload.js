@@ -257,6 +257,8 @@ const INVOKE_CHANNELS = new Set([
     'voice-beta:hangup',
     'voice-beta:ollama-models',
     'voice-beta:reminders',
+    'reminders:kept',
+    'reminders:forget',
     'voice-beta:save-config',
     'voice-beta:soul-stop',
     'voice-beta:soul-think',

@@ -374,6 +374,8 @@ export interface Reminder {
   prompt: string;
   recurring: boolean;
   createdAt: number;
+  /** Plan R5: carried on by the app after the harness's 7 days; removed only in Settings. */
+  kept?: boolean;
 }
 
 /** phone-link:info: where the phone app lives, and its code to scan. */
@@ -891,6 +893,8 @@ export interface InvokeMap {
   'home:action': [{ entity: string; action: string; value?: number; option?: string }, { ok: true; done: true; entity: import('../services/homeAssistant').HomeEntity | null; approved: boolean } | Failure];
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
+  'reminders:kept': [undefined, { ok: true; items: Reminder[] } | Failure];
+  'reminders:forget': [string, { ok: true } | Failure];
   'phone-link:info': [undefined, PhoneLinkInfo | Failure];
   'file-memory:list': [undefined, { ok: true; dir: string; notes: MemoryFile[] } | TextFailure];
   'file-memory:read': [{ path: string }, { ok: true; text: string } | TextFailure];
