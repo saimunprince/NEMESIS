@@ -11,7 +11,7 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "dev": "cross-env NODE_ENV=development electron .",
+    "dev": "npm run ui:build && cross-env NODE_ENV=development electron .",
     "smoke": "cross-env AXE_SMOKE=1 electron .",
     "rebuild": "node tools/check-native.js",
     "postinstall": "node tools/check-native.js",

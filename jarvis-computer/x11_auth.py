@@ -6,6 +6,10 @@ exactly, so `import pyautogui` fails with "Authorization required, but no author
 specified" on a stock Ubuntu Wayland session. Xlib itself treats an empty number and the wild
 family as "matches every display"; this adds the same rule.
 
+Some compositors (COSMIC on Pop!_OS) start XWayland with no cookie at all: no XAUTHORITY and no
+~/.Xauthority. python-xlib then refuses to connect ("~/.Xauthority: No such file or directory")
+where Xlib connects without a cookie; a missing file is read here as an empty one.
+
 Call `patch()` before importing pyautogui. It does nothing on Windows and macOS, and nothing if
 python-xlib is missing.
 """
@@ -55,6 +59,16 @@ def patch() -> bool:
             raise error.XNoAuthError((family, address, dispno))
         return hit
 
+    original_init = xauth.Xauthority.__init__
+
+    def init(self, filename=None):
+        try:
+            original_init(self, filename)
+        except error.XauthError:
+            # No cookie file: connect without a cookie, as Xlib does (the server says if it needs one).
+            self.entries = []
+
+    xauth.Xauthority.__init__ = init
     xauth.Xauthority.get_best_auth = get_best_auth
     _done = True
     return True

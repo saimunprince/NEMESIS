@@ -81,8 +81,13 @@ class XCookiePatch(unittest.TestCase):
         class XNoAuthError(Exception):
             pass
 
+        class XauthError(Exception):
+            pass
+
         class Xauthority:
             def __init__(self, entries):
+                if entries is None:
+                    raise XauthError("~/.Xauthority: [Errno 2] No such file or directory")
                 self.entries = entries
 
             def get_best_auth(self, family, address, dispno, types=(MIT,)):
@@ -91,6 +96,7 @@ class XCookiePatch(unittest.TestCase):
         pkg = types.ModuleType("Xlib")
         pkg.error = types.ModuleType("Xlib.error")
         pkg.error.XNoAuthError = XNoAuthError
+        pkg.error.XauthError = XauthError
         pkg.xauth = types.ModuleType("Xlib.xauth")
         pkg.xauth.Xauthority = Xauthority
         return pkg, mock.patch.dict(sys.modules, {"Xlib": pkg, "Xlib.error": pkg.error, "Xlib.xauth": pkg.xauth})
@@ -106,6 +112,16 @@ class XCookiePatch(unittest.TestCase):
             with self.assertRaises(pkg.error.XNoAuthError) as cm:
                 pkg.xauth.Xauthority([(LOCAL, b"elsewhere", b"0", MIT, b"c")]).get_best_auth(LOCAL, "host", 0)
             self.assertEqual(cm.exception.args, ((LOCAL, "host", 0),))
+
+    def test_a_missing_cookie_file_reads_as_empty(self):
+        # COSMIC starts XWayland with no cookie: no XAUTHORITY, no ~/.Xauthority. Connect without one.
+        pkg, modules = self.xlib()
+        with modules, mock.patch.object(sys, "platform", "linux"):
+            self.assertTrue(x11_auth.patch())
+            auth = pkg.xauth.Xauthority(None)
+            self.assertEqual(auth.entries, [])
+            with self.assertRaises(pkg.error.XNoAuthError):
+                auth.get_best_auth(LOCAL, "host", 0)
 
     def test_a_second_call_does_nothing_more(self):
         pkg, modules = self.xlib()

@@ -118,6 +118,9 @@ describe('the living wallpaper', () => {
   });
 
   it('draws less often, and a lighter scene, on battery', async () => {
+    // Pin the user's choice: "auto" follows the host's core count, and a 4-core machine gets 'lightweight' on mains.
+    localStorage.setItem('jarvis-next:quality', 'balanced');
+    onTestFinished(() => localStorage.removeItem('jarvis-next:quality'));
     const { ipc, emit } = bridge();
     render(<WallpaperPage ipc={ipc} />);
     await built();

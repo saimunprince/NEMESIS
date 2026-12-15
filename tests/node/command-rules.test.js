@@ -66,10 +66,14 @@ test('engine policy: without Python the app decides alone, and says so once', ()
 });
 
 test('engine policy end to end: the real engine refuses what only it catches', { skip: !resolveLaunch().python && 'no voice runtime' }, () => {
+  // The engine guards the system folders of the OS it runs on, so each OS gets its own example.
+  const windows = process.platform === 'win32';
+  const missed = windows ? "& 'Remove-Item' C:\\Windows -Recurse" : 'cd /etc && rm -rf *';
+  const fine = windows ? 'npx -y @modelcontextprotocol/server-filesystem C:\\work' : 'npx -y @modelcontextprotocol/server-filesystem /tmp/work';
   const p = createEnginePolicy({ log: {} });
-  assert.equal(checkCommand("& 'Remove-Item' C:\\Windows -Recurse").allowed, true, 'the app port alone misses this one');
-  const v = p.check("& 'Remove-Item' C:\\Windows -Recurse");
+  assert.equal(checkCommand(missed).allowed, true, 'the app port alone misses this one');
+  const v = p.check(missed);
   assert.equal(v.allowed, false);
   assert.equal(v.rule, 'engine');
-  assert.equal(p.check('npx -y @modelcontextprotocol/server-filesystem C:\\work').allowed, true);
+  assert.equal(p.check(fine).allowed, true);
 });
