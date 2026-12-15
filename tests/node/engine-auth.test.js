@@ -11,7 +11,7 @@ const H = (extra = {}) => ({ Origin: APP, 'Content-Type': 'application/json', 'x
 const tokenHeaders = (headers) => Object.keys(headers).filter((k) => k.toLowerCase() === ea.TOKEN_HEADER);
 
 test('engine HTTP and WebSocket requests from the app page get the real token', () => {
-  for (const url of [`http://127.0.0.1:${PORT}/api/offer`, `http://127.0.0.1:${PORT}/beta/turn`, `ws://127.0.0.1:${PORT}/ws`]) {
+  for (const url of [`http://127.0.0.1:${PORT}/api/offer`, `http://127.0.0.1:${PORT}/beta/turn`, `http://127.0.0.1:${PORT}/beta/tool-result?x=1`]) {
     const out = ea.injectEngineToken(url, H(), ENGINE);
     assert.strictEqual(out.applied, true, url);
     assert.strictEqual(out.headers['x-jarvis-voice-token'], TOKEN);
@@ -98,4 +98,13 @@ test('voice-beta:start hands the page the placeholder, not the token', () => {
   // Only engineAuth() (main's header step) returns the real token; no reply with a url does.
   const leaks = src.split(/\r?\n/).filter((line) => /token:\s*this\.token/.test(line) && !/return \{ port: this\.port, token: this\.token \}/.test(line));
   assert.deepStrictEqual(leaks, []);
+});
+
+test('F6: the page gets the token only on the routes it uses; settings and approvals stay main-only', () => {
+  for (const route of ['/beta/config', '/beta/approve', '/beta/forget', '/beta/status', '/work/task', '/usage', '/soul/think', '/beta/turn/../config', '/BETA/TURN', '/beta/turnx']) {
+    const out = ea.injectEngineToken(`http://127.0.0.1:${PORT}${route}`, H(), ENGINE);
+    assert.strictEqual(out.applied, false, route);
+    assert.strictEqual(tokenHeaders(out.headers).length, 0, route);
+  }
+  for (const route of ea.PAGE_ROUTES) assert.strictEqual(ea.injectEngineToken(`http://127.0.0.1:${PORT}${route}`, H(), ENGINE).applied, true, route);
 });

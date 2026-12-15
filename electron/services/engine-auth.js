@@ -22,6 +22,16 @@ const TOKEN_HEADER = 'x-jarvis-voice-token';
 // Not a secret: what the page sees in `voice-beta:start` → `token`.
 const ENGINE_TOKEN_PLACEHOLDER = 'jarvis-engine-token-added-by-main';
 const ENGINE_HOST = '127.0.0.1';
+// Plan F6: the only engine routes the app page calls (src/renderer/services/engine.ts and the
+// WebRTC offer in voiceSession.ts). Everything else (config, approvals, forget, work, usage …) is
+// main's alone: a page request there gets no token, so a script injected in the page cannot
+// change settings or approve its own actions.
+const PAGE_ROUTES = Object.freeze(new Set(['/api/offer', '/beta/interrupt', '/beta/turn', '/beta/tool-result', '/beta/cue', '/beta/interpreter']));
+
+/** True when the page may call this engine URL (its path is one of PAGE_ROUTES). */
+function pageRoute(url) {
+  try { return PAGE_ROUTES.has(new URL(String(url)).pathname); } catch { return false; }
+}
 
 /** Port number of a URL when it is http:// or ws:// on 127.0.0.1, else null. */
 function loopbackPort(url) {
@@ -54,7 +64,8 @@ function originOf(headers) {
  *   - not an engine request → the same headers, applied false;
  *   - engine request from the app page while the engine has a token → the token header set
  *     (any copy the page sent, in any case, replaced), applied true;
- *   - any other engine request → token header removed, applied false.
+ *   - any other engine request (another origin, or a route the page does not use) → token
+ *     header removed, applied false.
  * @param {string} url
  * @param {Record<string, string>} headers
  * @param {{ port?: number|null, token?: string|null, appOrigin?: string }} engine
@@ -69,7 +80,7 @@ function injectEngineToken(url, headers, { port, token, appOrigin } = {}) {
   const origin = originOf(input);
   const trusted = Boolean(appOrigin) && origin !== '' && origin !== 'null' && origin === String(appOrigin);
   const secret = typeof token === 'string' ? token : '';
-  if (trusted && secret) {
+  if (trusted && secret && pageRoute(url)) {
     out[TOKEN_HEADER] = secret;
     return { headers: out, applied: true };
   }
@@ -93,4 +104,6 @@ module.exports = {
   originOf,
   injectEngineToken,
   pageToken,
+  pageRoute,
+  PAGE_ROUTES,
 };
