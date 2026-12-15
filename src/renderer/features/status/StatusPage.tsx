@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import type { NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
-import { t } from '../../i18n';
+import type { DoctorCheck, NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
+import { t, type MessageKey } from '../../i18n';
 import { cx } from '../chat/strings';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
@@ -12,10 +12,12 @@ import { LogsView } from '../logs/LogsView';
 import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
+import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
 
-type Tab = 'brain' | 'notify' | 'security' | 'logs';
+type Tab = 'brain' | 'doctor' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
   { id: 'brain', label: () => t('status.tab.brain') },
+  { id: 'doctor', label: () => t('status.tab.doctor') },
   { id: 'notify', label: () => t('status.tab.notify') },
   { id: 'security', label: () => t('status.tab.security') },
   { id: 'logs', label: () => cx('status.tab.logs') },
@@ -53,6 +55,7 @@ export function StatusPage({ ipc, onClose, onOpenSettings }: { ipc: IpcClient; o
         />
         <div id="nx-status-panel" role="tabpanel" aria-labelledby={`nx-status-tab-${tab}`} className="nx-status-panel">
           {tab === 'brain' && <BrainTab key={round} ipc={ipc} />}
+          {tab === 'doctor' && <DoctorTab key={round} ipc={ipc} />}
           {tab === 'notify' && <NotifyTab key={round} ipc={ipc} onOpenSettings={onOpenSettings} />}
           {tab === 'security' && <SecurityTab key={round} ipc={ipc} />}
           {/* The log is live (it updates by itself), so Refresh has nothing to reload here. */}
@@ -89,6 +92,53 @@ function Loading() {
 
 function notAvailable(why?: string) {
   return why ? t('status.notAvailableWhy', { why }) : t('status.notAvailable');
+}
+
+// ── Self-check ──
+
+/** Ten checks (electron/services/doctor.js, the microphone here). Runs only when asked; changes nothing. */
+function DoctorTab({ ipc }: { ipc: IpcClient }) {
+  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'running' } | { kind: 'done'; at: number; checks: DoctorCheck[] } | { kind: 'none'; why: string }>({ kind: 'idle' });
+  const run = useCallback(async () => {
+    setState({ kind: 'running' });
+    const devices = () => (navigator.mediaDevices?.enumerateDevices ? navigator.mediaDevices.enumerateDevices() : Promise.reject(new Error('none')));
+    const [res, mic] = await Promise.all([ipc.invoke('doctor:run').catch(() => null), micCheck(devices)]);
+    if (!res || !res.ok) {
+      setState({ kind: 'none', why: res && 'error' in res && typeof res.error === 'string' ? res.error : '' });
+      return;
+    }
+    setState({ kind: 'done', at: res.at, checks: mergeChecks(res.checks, mic) });
+  }, [ipc]);
+  const summary = state.kind === 'done' ? doctorSummary(state.checks) : null;
+  return (
+    <div className="nx-status-tab nx-doctor">
+      <Heading>{t('status.tab.doctor')}</Heading>
+      <p className="nx-status-line">{t('doctor.intro')}</p>
+      <div className="nx-doctor-head">
+        <button type="button" className="nx-btn" onClick={() => void run()} disabled={state.kind === 'running'}>
+          <Icon name="pulse" size={15} />
+          {state.kind === 'running' ? t('doctor.running') : t('doctor.run')}
+        </button>
+        {summary && <Badge tone={summary.tone}>{summary.text}</Badge>}
+      </div>
+      {state.kind === 'running' && <Loading />}
+      {state.kind === 'none' && <Empty>{notAvailable(state.why)}</Empty>}
+      {state.kind === 'done' && (
+        <>
+          <ul className="nx-status-list">
+            {state.checks.map((c) => (
+              <li key={c.id} className="nx-status-row" data-check={c.id} data-status={c.status}>
+                <span className="nx-status-name">{t(`doctor.id.${c.id}` as MessageKey)}</span>
+                <Badge tone={doctorTone(c.status)}>{t(`status.doctor.${c.status}` as MessageKey)}</Badge>
+                <span className="nx-status-meta">{doctorLine(c)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="nx-status-foot">{t('doctor.ran', { when: ago(state.at) })}</p>
+        </>
+      )}
+    </div>
+  );
 }
 
 // ── AI brain ──

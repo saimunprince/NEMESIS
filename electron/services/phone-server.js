@@ -53,6 +53,11 @@ function pickBindAddress(interfaces = os.networkInterfaces()) {
 
 const NO_LAN_ERROR = 'This PC is not on a home or office Wi-Fi network (no private network address), so the phone page is not served.';
 
+/** True when the certificate can be read and is good for at least one more day. */
+function stillValid(pem, now = Date.now()) {
+  try { return Date.parse(new (require('crypto').X509Certificate)(pem).validTo) - now > 24 * 60 * 60 * 1000; } catch { return false; }
+}
+
 function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getInterfaces = () => os.networkInterfaces() }) {
   let server = null;
   let port = 0;
@@ -66,7 +71,8 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
     try {
       const saved = JSON.parse(fs.readFileSync(certFile, 'utf8'));
       // A saved certificate is reused while it still names every address this PC has now.
-      if (saved.cert && saved.key && addresses.every((ip) => (saved.addresses || []).includes(ip))) return saved;
+      // ...and while it can be read and has at least a day left (the self-check reports it otherwise).
+      if (saved.cert && saved.key && addresses.every((ip) => (saved.addresses || []).includes(ip)) && stillValid(saved.cert)) return saved;
     } catch { /* make one */ }
     const selfsigned = require('selfsigned');
     const made = await selfsigned.generate([{ name: 'commonName', value: 'Jarvis on this PC' }], {
@@ -160,4 +166,4 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
   };
 }
 
-module.exports = { createPhoneServer, lanAddresses, isPrivateIPv4, pickBindAddress, NO_LAN_ERROR };
+module.exports = { createPhoneServer, stillValid, lanAddresses, isPrivateIPv4, pickBindAddress, NO_LAN_ERROR };

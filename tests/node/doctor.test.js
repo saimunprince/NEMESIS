@@ -1,0 +1,135 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const d = require('../../electron/services/doctor');
+const { createCrashRecords } = require('../../electron/services/crash-records');
+
+const NOW = Date.parse('2026-12-15T12:00:00Z');
+const GB = 1024 ** 3;
+
+test('every check has a fixed id, the microphone is left to the page', () => {
+  assert.deepEqual(d.IDS, ['key', 'microphone', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash']);
+  assert.ok(!d.MAIN_IDS.includes('microphone'));
+});
+
+test('key', () => {
+  assert.equal(d.checkKey({ hasKey: true }).status, 'ok');
+  assert.deepEqual(d.checkKey({ hasKey: false }), { id: 'key', status: 'fail', code: 'key_missing' });
+});
+
+test('engine follows the supervisor', () => {
+  assert.equal(d.checkEngine({ state: 'running' }).code, 'engine_running');
+  assert.equal(d.checkEngine({ state: 'stopped' }).code, 'engine_on_demand');
+  assert.equal(d.checkEngine({ state: 'restarting' }).status, 'warn');
+  assert.equal(d.checkEngine({ state: 'failed' }).status, 'fail');
+  assert.equal(d.checkEngine(null).status, 'skip');
+});
+
+test('database', () => {
+  assert.equal(d.checkDatabase({ ok: true, ready: true, enabled: true }).status, 'ok');
+  assert.equal(d.checkDatabase({ ok: true, enabled: false }).code, 'db_off');
+  assert.equal(d.checkDatabase({ ok: false, ready: false }).status, 'fail');
+});
+
+test('disk space limits', () => {
+  assert.deepEqual(d.checkDisk({ bavail: 0.25 * GB, bsize: 1 }), { id: 'disk', status: 'fail', code: 'disk_full', data: { gb: 0.3 } });
+  assert.equal(d.checkDisk({ bavail: GB, bsize: 1 }).status, 'warn');
+  assert.equal(d.checkDisk({ bavail: 50 * GB / 4096, bsize: 4096 }).status, 'ok');
+  assert.equal(d.checkDisk(null).status, 'skip');
+});
+
+test('skills: a folder that did not load is reported', () => {
+  assert.deepEqual(d.checkSkills({ folders: 5, loaded: 3 }).data, { bad: 2, total: 5 });
+  assert.equal(d.checkSkills({ folders: 2, loaded: 2 }).status, 'ok');
+  assert.equal(d.checkSkills({ folders: 0, loaded: 0 }).code, 'skills_none');
+});
+
+test('network and clock from one answer', () => {
+  const [net, clock] = d.checkNetworkAndClock({ ok: true, date: new Date(NOW - 10 * 60 * 1000).toUTCString() }, NOW);
+  assert.equal(net.status, 'ok');
+  assert.deepEqual(clock, { id: 'clock', status: 'warn', code: 'clock_off', data: { minutes: 10 } });
+  assert.equal(d.checkNetworkAndClock({ ok: true, date: new Date(NOW).toUTCString() }, NOW)[1].status, 'ok');
+  assert.equal(d.checkNetworkAndClock({ ok: false }, NOW)[0].code, 'net_down');
+});
+
+test('phone certificate: none, bad, near the end', () => {
+  assert.equal(d.checkPhoneCert(null, NOW).code, 'cert_none');
+  assert.equal(d.checkPhoneCert('not a certificate', NOW).code, 'cert_bad');
+  const real = fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor-cert.pem'), 'utf8');
+  const until = Date.parse(new crypto.X509Certificate(real).validTo);
+  assert.equal(d.checkPhoneCert(real, until - 5 * 86400000).code, 'cert_soon');
+  assert.equal(d.checkPhoneCert(real, until + 86400000).code, 'cert_expired');
+  assert.equal(d.checkPhoneCert(real, until - 90 * 86400000).status, 'ok');
+});
+
+test('last crash', () => {
+  assert.equal(d.checkLastCrash(null, NOW).code, 'crash_none');
+  assert.deepEqual(d.checkLastCrash({ at: NOW - 2 * 3600000, kind: 'window' }, NOW).data, { hours: 2, kind: 'window' });
+  assert.equal(d.checkLastCrash({ at: NOW - 3 * 86400000, kind: 'app' }, NOW).status, 'ok');
+});
+
+test('run: all main checks in order; a check that throws or hangs does not stop the others', async () => {
+  const doc = d.createDoctor({
+    hasKey: () => true,
+    engineStatus: () => { throw new Error('boom'); },
+    databaseStatus: () => ({ ok: true, ready: true }),
+    statfs: async () => ({ bavail: 10 * GB, bsize: 1 }),
+    skillCounts: () => ({ folders: 1, loaded: 1 }),
+    probeServer: () => new Promise(() => {}),
+    phoneCert: () => null,
+    lastCrash: () => null,
+    now: () => NOW,
+  }, { timeoutMs: 50 });
+  const out = await doc.run();
+  assert.deepEqual(out.checks.map((c) => c.id), d.MAIN_IDS);
+  const by = Object.fromEntries(out.checks.map((c) => [c.id, c]));
+  assert.equal(by.engine.code, 'check_error');
+  assert.equal(by.network.code, 'net_down');
+  assert.equal(by.clock.status, 'skip');
+  assert.equal(by.disk.status, 'ok');
+  assert.ok(!JSON.stringify(out).includes('boom'));
+});
+
+test('crash records: unclean exit found at next start, clean quit leaves none', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
+  let t = NOW;
+  const rec = createCrashRecords({ dir, now: () => t });
+  assert.equal(rec.begin(), false);
+  rec.cleanExit();
+  assert.equal(rec.begin(), false);
+  t += 1000;
+  // No cleanExit: the next start finds the marker.
+  assert.equal(createCrashRecords({ dir, now: () => t }).begin(), true);
+  assert.deepEqual(rec.last(), { at: t, kind: 'app', reason: 'unclean_exit' });
+});
+
+test('crash records: only fixed kinds and short reason words; three in five minutes is a loop', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
+  let t = NOW;
+  const rec = createCrashRecords({ dir, now: () => t });
+  rec.record('window', 'C:\\Users\\someone\\secret path');
+  assert.deepEqual(rec.last(), { at: NOW, kind: 'window', reason: 'unknown' });
+  rec.record('nonsense', 'oom');
+  assert.equal(rec.last().kind, 'app');
+  assert.equal(rec.loop(), false);
+  rec.record('helper', 'crashed');
+  assert.equal(rec.loop(), true);
+  t += 6 * 60 * 1000;
+  assert.equal(rec.loop(), false);
+  for (let i = 0; i < 30; i++) rec.record('app', 'x');
+  assert.equal(rec.list().length, 20);
+});
+
+test('phone link remakes a certificate that cannot be read or is ending', () => {
+  const { stillValid } = require('../../electron/services/phone-server');
+  const real = fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor-cert.pem'), 'utf8');
+  const until = Date.parse(new crypto.X509Certificate(real).validTo);
+  assert.equal(stillValid('garbage'), false);
+  assert.equal(stillValid(real, until - 3600000), false);
+  assert.equal(stillValid(real, until - 10 * 86400000), true);
+});

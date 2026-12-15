@@ -215,6 +215,7 @@ const INVOKE_CHANNELS = new Set([
     'security:recent',
     'security:verify',
     'sidecars:status',
+    'doctor:run',
     'skills-toggle',
     'startup:get-state',
     'startup:set-enabled',

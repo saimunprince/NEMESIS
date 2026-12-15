@@ -236,6 +236,7 @@ const OK = { success: true };
 let mainWindow = null;
 let serverUrl = null;          // http://127.0.0.1:<port>
 let quitting = false;
+let crashRecords = null; // services/crash-records.js, made at start
 const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
 let machineId = null;
@@ -457,6 +458,7 @@ function createMainWindow() {
   });
   win.webContents.on('render-process-gone', (_e, d) => {
     console.error('[Main] Renderer gone:', d?.reason);
+    if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
       dialog.showMessageBox(win, { type: 'error', title: APP_NAME, message: `${APP_NAME} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
@@ -977,6 +979,27 @@ function registerMainHandlers() {
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
   handle('phone:revoke', checked((id) => services.phonePush?.revoke(checks.phoneId(id)) ?? { ok: false, code: 'signed_out' }, () => ({ ok: false, code: 'bad_request' })));
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
+  // Self-check (services/doctor.js): fixed check ids, plain facts only; nothing is repaired or changed.
+  const doctor = require('./services/doctor').createDoctor({
+    hasKey: () => Object.values(services.voiceBeta?.getConfig?.()?.keys || {}).some((k) => k?.set),
+    engineStatus: () => services.voiceBeta?.getSupervisorStatus?.() || null,
+    databaseStatus: () => services.memory?.status?.() || null,
+    statfs: () => fs.promises.statfs(USER_DATA),
+    skillCounts: () => {
+      const lib = getSkillsLibrary();
+      const folders = fs.readdirSync(lib.skillsDir(), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
+      return { folders, loaded: lib.list().length };
+    },
+    probeServer: async () => {
+      const url = services.account?.publicConfig?.()?.url;
+      if (!url) return null;
+      const res = await fetch(`${url}/auth/v1/health`, { method: 'GET', signal: AbortSignal.timeout(5000) }).catch(() => null);
+      return res ? { ok: true, date: res.headers.get('date') || '' } : { ok: false };
+    },
+    phoneCert: () => { try { return JSON.parse(fs.readFileSync(path.join(USER_DATA, 'phone-cert.json'), 'utf8')).cert || null; } catch { return null; } },
+    lastCrash: () => crashRecords?.last() || null,
+  });
+  handle('doctor:run', () => doctor.run());
   handle('sidecars:status', () => ({
     ok: true,
     sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
@@ -1592,6 +1615,15 @@ app.whenReady().then(async () => {
   // Not awaited: the hardware lookup can take seconds and the window does not need it.
   getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }).then((id) => { machineId = id; }).catch((err) => console.warn('[Main] machine id:', err?.message));
 
+  // Crash records (services/crash-records.js): an unclean last exit is noted now, a clean quit clears the marker.
+  try {
+    crashRecords = require('./services/crash-records').createCrashRecords({ dir: LOG_DIR, log: console });
+    if (crashRecords.begin()) console.warn('[Crash] the last run did not close cleanly');
+  } catch (err) { console.warn('[Crash] records:', err?.message || err); }
+  app.on('child-process-gone', (_e, d) => {
+    if (quitting || !d || d.reason === 'clean-exit') return;
+    crashRecords?.record('helper', String(d.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
+  });
   setupSession();
   registerMediaProtocol();
   ensureJarvisDirectories(app);
@@ -1723,7 +1755,7 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   console.log('[Shutdown] Started');
   destroyAuxWindows();
-  shutdownServices().finally(() => app.quit());
+  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } app.quit(); });
 });
 
 app.on('window-all-closed', () => {

@@ -288,6 +288,14 @@ export interface UsageTotals {
 
 export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth } | Failure;
 
+/** One self-check line (electron/services/doctor.js). `code` picks the sentence; `data` fills it. */
+export interface DoctorCheck {
+  id: 'key' | 'microphone' | 'engine' | 'database' | 'disk' | 'skills' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
+  status: 'ok' | 'warn' | 'fail' | 'skip';
+  code: string;
+  data?: Record<string, number | string>;
+}
+
 export interface SidecarStatus {
   name?: string;
   state?: string;
@@ -894,6 +902,7 @@ export interface InvokeMap {
   'get-app-version': [undefined, string | Failure];
   'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
+  'doctor:run': [undefined, { ok: true; at: number; checks: DoctorCheck[] } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'platform:capabilities': [undefined, PlatformCapabilities | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
