@@ -32,6 +32,7 @@ deny list cannot parse every shell; it is the last wall, not the only one.
 from __future__ import annotations
 
 import fnmatch
+import functools
 import ntpath
 import os
 import re
@@ -109,12 +110,13 @@ def _engine_dirs() -> list[str]:
     else:  # source checkout: the sibling runtimes the app starts
         dirs += [os.path.join(parent, name) for name in ("jarvis-computer", "voice-runtime", "computer-runtime", "electron")]
     out = []
+    roots = _roots()
     for item in dirs:
         if not item:
             continue
         norm = _norm(os.path.abspath(item))
         # Never protect a drive root or a whole user folder by accident (odd venv layouts).
-        if len(norm) > 3 and norm not in _roots():
+        if len(norm) > 3 and norm not in roots:
             out.append(norm)
     return out
 
@@ -598,6 +600,7 @@ def _split_unquoted(text: str, separators: tuple[str, ...]) -> list[str]:
     current: list[str] = []
     quote = ""
     index = 0
+    starts = {sep[0] for sep in separators}  # SA-27 cost: no separator test at every character
     while index < len(text):
         ch = text[index]
         if quote:
@@ -605,7 +608,7 @@ def _split_unquoted(text: str, separators: tuple[str, ...]) -> list[str]:
                 quote = ""
         elif ch in "'\"":
             quote = ch
-        else:
+        elif ch in starts:
             hit = next((sep for sep in separators if text.startswith(sep, index)), None)
             if hit:
                 out.append("".join(current))
@@ -636,41 +639,64 @@ def _system_trees() -> list[str]:
     return [_norm(item) for item in raw if item]
 
 
-def _temp_exempt(path: str) -> bool:
+def _temp_exempt(path: str, windir: str | None = None) -> bool:
     """Windows' own temp / update cache: cleaning it is ordinary housekeeping."""
-    windir = _norm(os.environ.get("SystemRoot", r"C:\Windows"))
+    windir = _norm(os.environ.get("SystemRoot", r"C:\Windows")) if windir is None else windir
     return any(_inside(path, windir + sub) for sub in ("\\temp", "\\softwaredistribution\\download", "\\prefetch"))
 
 
-def _names_root(pattern: str) -> bool:
+def _names_root(pattern: str, roots: set[str] | None = None) -> bool:
     """A wildcard path that can name a core folder, or a folder that holds one: C:\\Win*, C:\\Us*, C:\\Users\\*\\Documents."""
     have = _parts(pattern)
-    for root in _roots():
+    for root in _roots() if roots is None else roots:
         want = _parts(root)
         if len(have) <= len(want) and all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(have))):
             return True
     return False
 
 
-def _wild_core(pattern: str) -> bool:
-    """`_core_folder` for a path with wildcards: every folder the pattern can match counts."""
-    if _names_root(pattern):
-        return True
-    if _temp_exempt(pattern):
-        return False
-    return any(_reaches(pattern, tree) for tree in (*_system_trees(), *_engine_dirs()))
+class _CoreFolders:
+    """Is this path a core folder (never deleted whole)? The folders are worked out once per review.
 
+    SA-27 cost: an `rm` with thousands of names asked for the core folders again for every name
+    (about 0.5 ms each). Nothing is kept between reviews: the folders follow the environment.
+    """
 
-def _core_folder(path: str) -> bool:
-    if _WILDCARD.search(path):
-        return _wild_core(path)
-    if _DRIVE_ROOT.fullmatch(path) or (not IS_WINDOWS and path in ("", "\\")):
-        return True
-    if any(_inside(root, path) for root in _roots()):  # the folder itself or one that holds it
-        return True
-    if _temp_exempt(path):
-        return False
-    return any(_inside(path, tree) for tree in (*_system_trees(), *_engine_dirs()))
+    def __init__(self) -> None:
+        self._seen: dict[str, bool] = {}
+
+    @functools.cached_property
+    def roots(self) -> set[str]:
+        return _roots()
+
+    @functools.cached_property
+    def trees(self) -> tuple[str, ...]:
+        return (*_system_trees(), *_engine_dirs())
+
+    @functools.cached_property
+    def windir(self) -> str:
+        return _norm(os.environ.get("SystemRoot", r"C:\Windows"))
+
+    def __call__(self, path: str) -> bool:
+        known = self._seen.get(path)
+        if known is None:
+            known = self._seen[path] = self._judge(path)
+        return known
+
+    def _judge(self, path: str) -> bool:
+        if _WILDCARD.search(path):  # every folder the pattern can match counts
+            if _names_root(path, self.roots):
+                return True
+            if _temp_exempt(path, self.windir):
+                return False
+            return any(_reaches(path, tree) for tree in self.trees)
+        if _DRIVE_ROOT.fullmatch(path) or (not IS_WINDOWS and path in ("", "\\")):
+            return True
+        if any(_inside(root, path) for root in self.roots):  # the folder itself or one that holds it
+            return True
+        if _temp_exempt(path, self.windir):
+            return False
+        return any(_inside(path, tree) for tree in self.trees)
 
 
 _FILTERED = re.compile(r"-filter\b|-include\b|-exclude\b|\bwhere(?:-object)?\b|\?\s*\{|[*?]", re.I)
@@ -737,6 +763,7 @@ def _wipes_a_root(command: str | _Views, start: str = "") -> bool:
     """
     views = command if isinstance(command, _Views) else _views(command)
     start = _clean_path(start, False) if start else ""
+    core = _CoreFolders()
     for text in _delete_forms(views):
         cwd = start
         for statement in _shell_statements(text):
@@ -755,13 +782,13 @@ def _wipes_a_root(command: str | _Views, start: str = "") -> bool:
                     found = _path_tokens(source, views.bash) + [_rooted(arg) for arg in _arguments(source)]
                     if _FILTERED.search(source):
                         # A filtered listing deletes only some files, unless the wildcard is the folder's own name (C:\Win*).
-                        if any(_WILDCARD.search(path) and _names_root(path) for path in found):
+                        if any(_WILDCARD.search(path) and _names_root(path, core.roots) for path in found):
                             return True
                         continue
                     targets = targets + found
                     if cwd and not any(found) and _LISTING.search(source):
                         targets.append(cwd)  # `cd C:\Windows; Get-ChildItem | Remove-Item`
-                if any(_core_folder(target) for target in dict.fromkeys(targets) if target):
+                if any(core(target) for target in dict.fromkeys(targets) if target):
                     return True
     return False
 
