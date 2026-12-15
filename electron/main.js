@@ -120,6 +120,21 @@ protocol.registerSchemesAsPrivileged([
 
 const USER_DATA = app.getPath('userData');
 const LOG_DIR = path.join(USER_DATA, 'logs');
+// Lower memory (plan P-memory, measured 15 Dec 2026 on the dev PC, 15 s after start, 2 runs each):
+// running Chromium's GPU and network services inside the main process instead of two more
+// processes takes the app from ~550 to ~400 MB working set (private ~450 -> ~390 MB). The cost: a
+// graphics-driver fault then closes the whole app instead of one helper process. So when the last
+// run did not close cleanly, or crashed again and again, this run keeps them separate.
+// JARVIS_SEPARATE_GPU=1 always keeps them separate.
+{
+  const { lastRunUnclean } = require('./services/crash-records');
+  const separate = process.env.JARVIS_SEPARATE_GPU === '1' || lastRunUnclean(LOG_DIR);
+  if (!separate) {
+    app.commandLine.appendSwitch('in-process-gpu');
+    app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
+  }
+  console.log(`[Main] GPU and network services: ${separate ? 'separate processes (safer after a crash)' : 'in the main process (less memory)'}`);
+}
 securityLog = createSecurityLog({ dir: LOG_DIR });
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
@@ -1710,6 +1725,13 @@ app.whenReady().then(async () => {
             // Smoke runs only: the Memory page's Import and Export without the file dialog.
             if (step.memoryImport && services.memory) console.log('[Smoke] memory import →', JSON.stringify(services.memory.importFrom(String(step.memoryImport))).slice(0, 500));
             if (step.memoryExport && services.memory) console.log('[Smoke] memory export →', JSON.stringify(services.memory.exportTo(String(step.memoryExport))).slice(0, 300));
+            // Smoke runs only: memory per process (working set, MB), to find what to trim.
+            if (step.metrics) {
+              const rows = app.getAppMetrics().map((m) => ({ type: m.type, name: m.name || m.serviceName || '', mb: Math.round((m.memory?.workingSetSize || 0) / 1024), priv: Math.round((m.memory?.privateBytes || 0) / 1024) }));
+              const wins = BrowserWindow.getAllWindows().map((w) => ({ id: w.webContents.getOSProcessId(), title: w.getTitle(), url: w.webContents.getURL().slice(0, 60) }));
+              console.log('[Smoke] main heap →', JSON.stringify(Object.fromEntries(Object.entries(process.memoryUsage()).map(([k, v]) => [k, Math.round(v / 1048576)]))), 'modules', Object.keys(require.cache).length);
+              console.log('[Smoke] metrics →', JSON.stringify({ total: rows.reduce((a, r) => a + r.mb, 0), rows, pids: app.getAppMetrics().map((m) => m.pid), wins }));
+            }
             // Smoke runs only: the diagnostics export without the save dialog.
             if (step.diagnosticsExport) {
               const dx = require('./services/diagnostics');

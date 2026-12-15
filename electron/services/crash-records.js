@@ -89,4 +89,16 @@ function createCrashRecords({ dir, now = () => Date.now(), log = null }) {
   return { begin, cleanExit, record, last, list: read, loop, recent, resetLoop };
 }
 
-module.exports = { createCrashRecords, KINDS };
+/**
+ * Read before the app is ready (no records object yet): did the last run end without a clean
+ * quit, or are crashes piling up (2 or more in the last 10 minutes)? Never throws.
+ */
+function lastRunUnclean(dir, now = Date.now()) {
+  try {
+    if (fs.existsSync(path.join(dir, 'running.marker'))) return true;
+    const list = JSON.parse(fs.readFileSync(path.join(dir, 'crashes.json'), 'utf8'));
+    return Array.isArray(list) && list.filter((r) => r && Number.isFinite(r.at) && now - r.at < 10 * 60 * 1000).length >= 2;
+  } catch { return false; }
+}
+
+module.exports = { createCrashRecords, lastRunUnclean, KINDS };

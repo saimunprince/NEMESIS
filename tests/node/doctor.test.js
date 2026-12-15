@@ -148,3 +148,17 @@ test('crash loop: "start normally" stops earlier crashes counting, the list is k
   rec.record('window', 'crashed');
   assert.equal(rec.recent(), 1);
 });
+
+test('before start: a leftover marker or two recent crashes mean "keep GPU separate"', () => {
+  const { lastRunUnclean } = require('../../electron/services/crash-records');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
+  assert.equal(lastRunUnclean(dir), false);
+  fs.writeFileSync(path.join(dir, 'running.marker'), '1');
+  assert.equal(lastRunUnclean(dir), true);
+  fs.rmSync(path.join(dir, 'running.marker'));
+  fs.writeFileSync(path.join(dir, 'crashes.json'), JSON.stringify([{ at: NOW - 60000, kind: 'window' }, { at: NOW - 30000, kind: 'helper' }]));
+  assert.equal(lastRunUnclean(dir, NOW), true);
+  assert.equal(lastRunUnclean(dir, NOW + 20 * 60000), false);
+  fs.writeFileSync(path.join(dir, 'crashes.json'), 'garbage');
+  assert.equal(lastRunUnclean(dir, NOW), false);
+});
