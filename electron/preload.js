@@ -221,6 +221,7 @@ const INVOKE_CHANNELS = new Set([
     'safe-mode:status',
     'safe-mode:leave',
     'skills-toggle',
+    'skills-undo',
     'startup:get-state',
     'startup:set-enabled',
     'cloud-account:google',

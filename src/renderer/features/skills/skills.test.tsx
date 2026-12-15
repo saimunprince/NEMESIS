@@ -164,3 +164,38 @@ describe('Skills page', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('skills-delete', { name: 'weekly-report' }));
   });
 });
+
+describe('undo a skill change (plan D4)', () => {
+  it('offers undo only when an earlier version is kept, and reads the skill again after it', async () => {
+    let back = false;
+    const { user, invoke } = setup({
+      'skills-load-content': ({ name }: { name: string }) => ({
+        success: true, content: back ? 'Old steps' : 'New steps', metadata: { name, description: 'Writes my weekly report', whenToUse: '' },
+        enabled: true, usable: true, problems: [], warnings: [], hasPrevious: name === 'weekly-report' && !back,
+      }),
+      'skills-undo': () => {
+        back = true;
+        return { success: true };
+      },
+    });
+    await user.click(await screen.findByText('broken'));
+    await screen.findByLabelText('Instructions');
+    expect(screen.queryByRole('button', { name: /Undo last change/ })).toBeNull();
+    await user.click(screen.getByText('weekly-report'));
+    await user.click(await screen.findByRole('button', { name: /Undo last change/ }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('skills-undo', { name: 'weekly-report' }));
+    expect(await screen.findByText('The earlier version is back.')).toBeTruthy();
+    expect((screen.getByLabelText('Instructions') as HTMLTextAreaElement).value).toBe('Old steps');
+    expect(screen.queryByRole('button', { name: /Undo last change/ })).toBeNull();
+  });
+
+  it('says so when the undo is cancelled in the confirmation window', async () => {
+    const { user } = setup({
+      'skills-load-content': ({ name }: { name: string }) => ({ success: true, content: 'Steps', metadata: { name, description: 'x', whenToUse: '' }, enabled: true, usable: true, problems: [], warnings: [], hasPrevious: true }),
+      'skills-undo': { error: 'Not changed: you cancelled.', cancelled: true },
+    });
+    await user.click(await screen.findByText('weekly-report'));
+    await user.click(await screen.findByRole('button', { name: /Undo last change/ }));
+    expect(await screen.findByText(/you cancelled in the confirmation window/)).toBeTruthy();
+  });
+});

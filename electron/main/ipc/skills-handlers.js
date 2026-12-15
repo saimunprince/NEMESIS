@@ -28,6 +28,8 @@ function getSkillsLibrary() {
       trash: (folder) => shell.trashItem(folder),
       log: (level, message) => (level === 'warn' ? console.warn(message) : console.log(message)),
       appVersion: app.getVersion(),
+      // Plan D4: earlier versions, next to the skills folder but outside it.
+      historyDir: () => path.join(app.getPath('documents'), 'Jarvis Data', 'skills', 'history'),
     });
   }
   return library;
@@ -119,7 +121,7 @@ function mainWindowForDialog() {
  * Dialog text (pure, tested). When the save adds permissions, the text names each new one,
  * and says so plainly when one of them lets the skill run commands or change files.
  */
-function buildSaveDialog({ name, description, body, addedPermissions }) {
+function buildSaveDialog({ name, description, body, addedPermissions, undo }) {
   const text = String(body || '');
   const preview = text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
   const added = Array.isArray(addedPermissions) ? addedPermissions : [];
@@ -129,6 +131,12 @@ function buildSaveDialog({ name, description, body, addedPermissions }) {
     if (added.some((p) => CONFIRM_PERMISSIONS.has(p))) {
       permissionText += 'It will be able to run commands or change files on this PC. Only save if you trust it.\n\n';
     }
+  }
+  if (undo) {
+    return {
+      message: `Put back the earlier version of skill "${name}"?`,
+      detail: `The assistant will use this earlier version from now on. The current text is kept, so nothing is lost.\n\n${description}\n\n${preview}`,
+    };
   }
   return {
     message: added.length ? `Save skill "${name}" with new permissions?` : `Save skill "${name}"?`,
@@ -141,11 +149,11 @@ async function nativeConfirmSave(info) {
   const { message, detail } = buildSaveDialog(info);
   const options = {
     type: info.addedPermissions && info.addedPermissions.length ? 'warning' : 'question',
-    buttons: ['Save', 'Cancel'],
+    buttons: [info.undo ? 'Put back' : 'Save', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
-    title: 'Save skill',
+    title: info.undo ? 'Undo skill change' : 'Save skill',
     message,
     detail,
   };
@@ -192,6 +200,24 @@ async function saveSkill(lib, args, confirm = confirmSave) {
   }
 }
 
+/**
+ * `skills-undo` (plan D4): put the previous version back. It changes what the brain loads,
+ * so it is confirmed in the same native dialog as a save, showing the text that comes back.
+ */
+async function undoSkill(lib, args, confirm = confirmSave) {
+  try {
+    const name = nameFrom(args);
+    const prev = lib.previous(name);
+    if (!prev) return { error: 'There is no earlier version of this skill to go back to.' };
+    const ok = await confirm({ name, description: prev.description, body: prev.body, undo: true });
+    if (ok !== true) return { error: 'Not changed: you cancelled.', cancelled: true };
+    const result = lib.undo(name);
+    return result.ok ? { success: true, skill: result.skill } : { error: result.error };
+  } catch (error) {
+    return { error: `Failed to undo: ${error.message}` };
+  }
+}
+
 function registerSkillsHandlers({ confirm } = {}) {
   if (confirm) setSkillSaveConfirm(confirm);
   ipcMain.handle('skills-get-all', async () => {
@@ -224,6 +250,7 @@ function registerSkillsHandlers({ confirm } = {}) {
         },
         files: skill.files,
         enabled: skill.enabled,
+        hasPrevious: skill.hasPrevious === true,
         usable: skill.usable,
         problems: skill.problems,
         warnings: skill.warnings,
@@ -239,6 +266,7 @@ function registerSkillsHandlers({ confirm } = {}) {
   });
 
   ipcMain.handle('skills-save', async (_event, args) => saveSkill(getSkillsLibrary(), args));
+  ipcMain.handle('skills-undo', async (_event, args) => undoSkill(getSkillsLibrary(), args));
 
   ipcMain.handle('skills-delete', async (_event, args) => {
     try {
@@ -275,6 +303,6 @@ function registerSkillsHandlers({ confirm } = {}) {
 
 module.exports = {
   registerSkillsHandlers, getCustomSkillsDir, getSkillsLibrary,
-  saveSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
+  saveSkill, undoSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
   buildSaveDialog, permissionChange,
 };

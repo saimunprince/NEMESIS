@@ -208,7 +208,7 @@ function StarterSkills({ have, onAdd }: { have: readonly SkillSummary[]; onAdd: 
 }
 
 function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: IpcClient; name: string | null; start?: SkillForm; onSaved: (name: string) => void; onDeleted: (name: string) => void; onCancel: () => void }) {
-  const [loaded, setLoaded] = useState<{ form: SkillForm; problems: string[]; warnings: string[] } | null>(name ? null : { form: EMPTY_FORM, problems: [], warnings: [] });
+  const [loaded, setLoaded] = useState<{ form: SkillForm; problems: string[]; warnings: string[]; hasPrevious?: boolean } | null>(name ? null : { form: EMPTY_FORM, problems: [], warnings: [] });
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<SkillForm>(start ?? EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -220,7 +220,7 @@ function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: 
     const res = await ipc.invoke('skills-load-content', { name });
     if (res && 'success' in res && res.success === true) {
       const f = formFromContent(res);
-      setLoaded({ form: f, problems: res.problems || [], warnings: res.warnings || [] });
+      setLoaded({ form: f, problems: res.problems || [], warnings: res.warnings || [], hasPrevious: res.hasPrevious === true });
       setForm(f);
       setLoadError('');
     } else setLoadError(errorText(res, t('skills.openError')));
@@ -255,6 +255,18 @@ function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: 
       onSaved(savedAs);
     } else if (res && 'cancelled' in res && res.cancelled) save.failed(t('skills.cancelled'));
     else save.failed(errorText(res, t('common.notSavedPlain')));
+  };
+
+  // Plan D4: put the previous version back (confirmed in Jarvis's own window, like a save).
+  const undo = async () => {
+    if (!name) return;
+    save.saving();
+    const res = await ipc.invoke('skills-undo', { name });
+    if (res && 'success' in res && res.success === true) {
+      await load();
+      save.saved(t('skills.undone'));
+    } else if (res && 'cancelled' in res && res.cancelled) save.failed(t('skills.cancelled'));
+    else save.failed(errorText(res, t('skills.undoError')));
   };
 
   const remove = async () => {
@@ -380,6 +392,11 @@ function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: 
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onCancel}>
           {dirty ? t('common.discard') : t('common.close')}
         </button>
+        {name && loaded.hasPrevious && !dirty && (
+          <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void undo()} disabled={save.busy} title={t('skills.undoHint')}>
+            <Icon name="refresh" size={14} /> {t('skills.undo')}
+          </button>
+        )}
         {name && <ConfirmButton small={false} label={<><Icon name="trash" size={14} /> {t('common.delete')}</>} question={t('skills.deleteQ', { name })} yes={t('common.delete')} disabled={save.busy} onConfirm={() => void remove()} />}
       </div>
       <p className="nx-set-hint">{t('skills.saveHint')}</p>

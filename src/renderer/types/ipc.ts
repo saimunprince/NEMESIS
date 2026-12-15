@@ -541,6 +541,8 @@ export interface SkillSummary {
   permissionsDeclared?: boolean;
   needsConfirmation?: boolean;
   requires?: SkillRequires;
+  /** Plan D4: an earlier version is kept, so the last change can be undone. */
+  hasPrevious?: boolean;
 }
 
 export interface SkillContent {
@@ -556,6 +558,7 @@ export interface SkillContent {
   permissions?: SkillPermission[];
   needsConfirmation?: boolean;
   requires?: SkillRequires;
+  hasPrevious?: boolean;
 }
 
 export interface SkillSaveArgs {
@@ -811,6 +814,7 @@ export interface InvokeMap {
   'skills-save': [SkillSaveArgs, { success: true; skill?: SkillSummary; folderName?: string } | SkillError];
   'skills-delete': [{ name: string }, { success: true } | SkillError];
   'skills-toggle': [{ name: string; enabled: boolean }, { success: true } | SkillError];
+  'skills-undo': [{ name: string }, { success: true; skill?: SkillSummary } | SkillError];
   'skills-open-folder': [{ name?: string }, { success: true } | SkillError];
 
   // Character page (features/character)

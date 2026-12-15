@@ -89,6 +89,11 @@ const PERMISSION_LABELS = {
   none: 'use no tools',
 };
 const DEFAULT_VERSION = '0.0.0';
+// Plan D4: earlier versions of a skill. "<stamp>.md" can be undone to; "<stamp>.undone.md" is
+// what an undo replaced, kept so nothing is lost. The newest MAX_VERSIONS of each are kept.
+const MAX_VERSIONS = 10;
+const UNDONE_SUFFIX = '.undone.md';
+const VERSION_FILE = /^\d{8}T\d{9}Z-\d{3}\.md$/;
 const PLATFORM_ALIASES = {
   win32: 'win32', windows: 'win32', win: 'win32',
   darwin: 'darwin', mac: 'darwin', macos: 'darwin', osx: 'darwin',
@@ -486,10 +491,13 @@ class SkillsLibrary {
    * @param {(level: string, message: string) => void} [options.log]
    * @param {string} [options.appVersion]  Jarvis version for `requires.app` (default: package.json)
    * @param {string} [options.platform]    for `requires.platforms` (default: process.platform)
+   * @param {() => string} [options.historyDir]  where earlier versions of a skill are kept (plan D4).
+   *   Left out = no history. Outside the skills folder, so the brain never reads an old version.
    */
-  constructor({ skillsDir, pluginDir, trash, log, appVersion, platform, hasProgram, hasKey } = {}) {
+  constructor({ skillsDir, pluginDir, trash, log, appVersion, platform, hasProgram, hasKey, historyDir } = {}) {
     if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: a function is required');
     this._skillsDir = skillsDir;
+    this._historyDir = typeof historyDir === 'function' ? historyDir : null;
     this.pluginDir = pluginDir;
     this._trash = trash || null;
     this._log = log || (() => {});
@@ -588,6 +596,8 @@ class SkillsLibrary {
     const enabled = this._enabled(folderPath);
     return {
       name: folder,
+      // Plan D4: an earlier version is kept, so the change can be undone.
+      hasPrevious: this._history(folder).length > 0,
       description,
       whenToUse,
       enabled,
@@ -755,6 +765,8 @@ class SkillsLibrary {
     const from = originalName ? String(originalName) : '';
     if (from && !isChildName(from)) return { ok: false, error: 'That skill could not be found.' };
     if (from && !fs.existsSync(path.join(root, from))) return { ok: false, error: 'That skill could not be found. It may have been deleted.' };
+    // Plan D4: the text as it was before this save, kept as an earlier version below.
+    const before = from ? readText(path.join(root, from, SKILL_FILE)) : null;
 
     if (from && from !== slug) {
       if (from.toLowerCase() === slug) {
@@ -789,10 +801,96 @@ class SkillsLibrary {
       const clean = cleanRequires(requires);
       if (clean) extra.requires = clean; else delete extra.requires;
     }
-    writeAtomic(file, renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: text }));
+    const after = renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: text });
+    if (from && from !== slug) this._moveHistory(from, slug);
+    if (before !== null && before !== after) this._keepVersion(slug, before);
+    writeAtomic(file, after);
     // Plan F4 (log-only): a skill is read into the brain's prompt; note override or exfiltration text.
     require('../injection-scan').scanAndLog('skill_write', `${desc}\n${when}\n${text}`, { path: `skills/${slug}` });
     return { ok: true, skill: this._load(root, slug) };
+  }
+
+  // ── Earlier versions (plan D4) ─────────────────────────────────────────
+
+  _historyFolder(name) {
+    if (!this._historyDir || !isChildName(name)) return null;
+    return path.join(this._historyDir(), name);
+  }
+
+  /** Kept versions of one skill, newest first (file names only). Undone versions are not listed. */
+  _history(name) {
+    const dir = this._historyFolder(name);
+    if (!dir) return [];
+    try {
+      return fs.readdirSync(dir).filter((f) => VERSION_FILE.test(f)).sort().reverse();
+    } catch {
+      return [];
+    }
+  }
+
+  _keepVersion(name, text, suffix = '') {
+    const dir = this._historyFolder(name);
+    if (!dir) return;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      // Time to the millisecond plus a counter, so names sort in the order they were kept.
+      const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+      const named = (n) => path.join(dir, `${stamp}-${String(n).padStart(3, '0')}${suffix || '.md'}`);
+      let n = 0;
+      while (fs.existsSync(named(n))) n += 1;
+      const file = named(n);
+      fs.writeFileSync(file, text, 'utf8');
+      // Only the newest few of each kind are kept.
+      const all = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
+      for (const kind of [(f) => VERSION_FILE.test(f), (f) => f.endsWith(UNDONE_SUFFIX)]) {
+        for (const old of all.filter(kind).sort().reverse().slice(MAX_VERSIONS)) {
+          fs.rmSync(path.join(dir, old), { force: true });
+        }
+      }
+    } catch (err) {
+      this._log('warn', `[Skills] An earlier version of ${name} could not be kept: ${err.message}`);
+    }
+  }
+
+  _moveHistory(from, to) {
+    const a = this._historyFolder(from);
+    const b = this._historyFolder(to);
+    if (!a || !b || !fs.existsSync(a)) return;
+    try {
+      fs.rmSync(b, { recursive: true, force: true });
+      fs.renameSync(a, b);
+    } catch (err) {
+      this._log('warn', `[Skills] Earlier versions of ${from} could not follow the new name: ${err.message}`);
+    }
+  }
+
+  /** The newest kept version, as the editor and the save confirmation show it. null = none. */
+  previous(name) {
+    const [newest] = this._history(name);
+    if (!newest) return null;
+    const text = readText(path.join(this._historyFolder(name), newest));
+    if (text === null) return null;
+    const parts = splitSkill(text);
+    return { file: newest, text, description: scalar((parts.data || {}).description), body: parts.body.replace(/^(\r?\n)+/, '') };
+  }
+
+  /**
+   * Put the newest kept version back. The text it replaces is kept too (as "undone"),
+   * so nothing is lost; a second undo goes one version further back.
+   */
+  undo(name) {
+    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
+    const root = this.skillsDir();
+    const file = path.join(root, name, SKILL_FILE);
+    const current = readText(file);
+    if (current === null) return { ok: false, error: 'That skill could not be found.' };
+    const prev = this.previous(name);
+    if (!prev) return { ok: false, error: 'There is no earlier version of this skill to go back to.' };
+    this._keepVersion(name, current, UNDONE_SUFFIX);
+    writeAtomic(file, prev.text);
+    fs.rmSync(path.join(this._historyFolder(name), prev.file), { force: true });
+    require('../injection-scan').scanAndLog('skill_write', prev.text, { path: `skills/${name}` });
+    return { ok: true, skill: this._load(root, name) };
   }
 
   /** Skill on / off (model ki fehrist mein ho ya na ho). */
