@@ -1258,6 +1258,8 @@ function buildServices() {
   services.voiceBeta.setOverlay(services.overlay);
   services.voiceBeta.setFileMemory(services.fileMemory);
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
+  // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
+  try { services.voiceBeta.setToolAvailability(() => require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home })); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });

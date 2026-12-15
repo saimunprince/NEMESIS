@@ -546,6 +546,8 @@ class VoiceBetaManager {
 
   /** User ki skills (services/skills/library.js) — engine ko har session / kaam par taaza. */
   setSkills(library) { this.skills = library || null; }
+  /** Plan S6: `() => Set<toolName>` of the app tools that cannot work now (tool-availability.js). */
+  setToolAvailability(fn) { this._unavailableTools = typeof fn === 'function' ? fn : null; }
   /** User-added MCP connectors (electron/services/mcp/connectors.js, B1): main.js hands the service in. */
   setConnectors(service) { this.connectors = service && typeof service.forEngine === 'function' ? service : null; }
 
@@ -876,8 +878,12 @@ class VoiceBetaManager {
   /** Renderer ka bheja hua agent wala hissa, saaf kiya hua. Kuch na ho to null. */
   _agentPayload(agent) {
     if (!agent || typeof agent !== 'object') return null;
+    // Plan S6: tools that cannot work now (mail not connected, no Home Assistant) are not offered.
+    let unavailable = new Set();
+    try { unavailable = this._unavailableTools?.() || new Set(); } catch { /* offer everything */ }
     const tools = (Array.isArray(agent.tools) ? agent.tools : [])
       .filter((tool) => tool && typeof tool === 'object' && TOOL_NAME.test(String(tool.name || '')) && clean(tool.description, 2000))
+      .filter((tool) => !unavailable.has(String(tool.name)))
       .slice(0, MAX_AGENT_TOOLS)
       .map((tool) => ({
         name: String(tool.name),
