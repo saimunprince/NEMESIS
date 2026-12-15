@@ -58,6 +58,43 @@ class StripTests(unittest.TestCase):
             self.assertEqual(strip(text), (text, []), text)
 
 
+class CallTagTests(unittest.TestCase):
+    """`<call:default_api:NAME{key:value}` (Flash-Lite 3.1 on a free key, owner's Linux PC, 16 Dec 2026)."""
+
+    def test_the_three_shapes_from_the_owner_session(self) -> None:
+        clean, calls = strip("Checking now, Sir.<call:default_api:Bash{command:date,description:Get current date and time}")
+        self.assertEqual(clean, "Checking now, Sir.")
+        self.assertEqual((calls[0].name, calls[0].args), ("Bash", {"command": "date", "description": "Get current date and time"}))
+        clean, calls = strip("<call:default_api:mcp__jarvis__remember{about:colour,text:Their favourite colour is teal.}")
+        self.assertEqual(clean, "")
+        self.assertEqual(calls[0].args, {"about": "colour", "text": "Their favourite colour is teal."})
+        _, calls = strip("Done. <call:default_api:mcp__jarvis__manage_tasks{action:add,due:2026-12-17,title:Buy milk, eggs}> ok")
+        self.assertEqual(calls[0].args, {"action": "add", "due": "2026-12-17", "title": "Buy milk, eggs"})
+
+    def test_json_body_and_closing_bracket(self) -> None:
+        clean, calls = strip('<call:default_api:Read{"file_path": "/tmp/a, b.txt", "limit": 5}> after')
+        self.assertEqual(clean.strip(), "after")
+        self.assertEqual(to_call(calls[0], [READ_DECL]), ("Read", {"file_path": "/tmp/a, b.txt", "limit": 5}))
+
+    def test_bare_value_is_coerced_by_the_declaration(self) -> None:
+        _, calls = strip("<call:default_api:Read{file_path:/home/me/notes.txt,limit:20}")
+        self.assertEqual(to_call(calls[0], [READ_DECL]), ("Read", {"file_path": "/home/me/notes.txt", "limit": 20}))
+
+    def test_streamed_char_by_char(self) -> None:
+        text = "Sure.<call:default_api:mcp__jarvis__play_media{query:In the End}> Playing."
+        self.assertEqual(stream(text), strip(text))
+        self.assertEqual(stream(text)[0], "Sure. Playing.")
+
+    def test_ordinary_text_with_call_passes(self) -> None:
+        for text in ("Please <call me> later, or call: 555.", "x < y and <cal", "<call>", "a <callback> b"):
+            self.assertEqual(strip(text), (text, []), text)
+
+    def test_unclosed_brace_is_taken_out_unread(self) -> None:
+        clean, calls = strip("Ok.<call:default_api:Bash{command:ls -la")
+        self.assertEqual(clean, "Ok.")
+        self.assertFalse(calls[0].complete)
+
+
 class StreamTests(unittest.TestCase):
     def test_char_by_char_matches_whole(self) -> None:
         text = '<for-me>দেখছি।<default_api:Read file_path="C:/x.jpg"/> done print(default_api.Glob(pattern="*")) end d'

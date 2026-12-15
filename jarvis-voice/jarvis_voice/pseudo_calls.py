@@ -14,8 +14,10 @@ finished text. `to_call()` turns a parsed call into a real one when the tool is 
 
 Only these shapes are touched: `<default_api:NAME …>` (also `default_api.NAME`), the block tags in
 BLOCK_TAGS, `default_api.NAME(...)` (with or without `print(`), a ``` fence that holds one of
-them, and a markdown link whose target is arguments, `[NAME](key="value")` (hunter-fast, 8 Dec:
-`[recall](query="favourite fruit")`). Every other tag (`<for-me>`, `<quiet:aside>`, `<b>`), a real
+them, a markdown link whose target is arguments, `[NAME](key="value")` (hunter-fast, 8 Dec:
+`[recall](query="favourite fruit")`), and `<call:default_api:NAME{key:value, …}>` with bare values
+and often no closing `>` (Flash-Lite 3.1, 16 Dec: `<call:default_api:Bash{command:date,description:Get
+current date and time}`). Every other tag (`<for-me>`, `<quiet:aside>`, `<b>`), a real
 link (`[docs](https://…)`) and a bracket word (`[warm]`) pass through unchanged.
 """
 
@@ -29,7 +31,8 @@ from typing import Any
 
 BLOCK_TAGS = ("tool_call", "tool_calls", "tool_code", "tool_use", "function_call", "function_calls", "functioncall")
 _API = "default_api"
-_OPENER_NAMES = (_API,) + BLOCK_TAGS
+_CALL = "call"
+_OPENER_NAMES = (_API, _CALL) + BLOCK_TAGS
 # How far a held, unfinished pseudo call may grow before it is given up as ordinary text.
 MAX_HOLD = 4000
 
@@ -48,6 +51,11 @@ _LINK_NAME = re.compile(r"\[\s*`?([A-Za-z_][\w.\-]{0,80})`?\s*\]")
 _LINK_NAME_SO_FAR = re.compile(r"\[\s*`?(?:[A-Za-z_][\w.\-]{0,80})?`?\s*")
 _LINK_ARGS = re.compile(r"\(\s*[A-Za-z_]\w*\s*=")
 _LINK_ARGS_SO_FAR = re.compile(r"\(\s*(?:[A-Za-z_]\w*)?\s*")
+# `<call:default_api:NAME{…}` (the `default_api:` part may be missing), up to the opening brace.
+_CALL_HEAD = re.compile(r"<\s*call\s*:\s*(?:default_api\s*[:.]\s*)?([A-Za-z_][\w.\-]*)\s*([{(])")
+_CALL_HEAD_SO_FAR = re.compile(r"<\s*call\s*(?::\s*(?:[\w.\-]+\s*(?:[:.]\s*[\w.\-]*)?)?\s*)?")
+# In `{a:1,b:some words}` a new key starts at a comma followed by `name:`.
+_BARE_KEY = re.compile(r"(?:^|,)\s*[\"']?([A-Za-z_]\w*)[\"']?\s*:")
 
 
 @dataclass
@@ -92,6 +100,53 @@ def _json_call(text: str) -> Call:
         except ValueError:
             args = {}
     return Call(name=name, args=args if isinstance(args, dict) else {}, raw=raw)
+
+
+def _bare_args(inner: str) -> dict[str, Any] | None:
+    """`a:1,b:some words, with a comma` or JSON: the arguments; None when no `key:` starts it."""
+    text = inner.strip()
+    try:
+        data = json.loads("{" + text + "}")
+        if isinstance(data, dict):
+            return data
+    except ValueError:
+        pass
+    keys = list(_BARE_KEY.finditer(text))
+    if not keys or keys[0].start() != 0:
+        return None if text else {}
+    args: dict[str, Any] = {}
+    for at, key in enumerate(keys):
+        end = keys[at + 1].start() if at + 1 < len(keys) else len(text)
+        value = text[key.end():end].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        args[key.group(1)] = value
+    return args
+
+
+def _match_call_tag(rest: str, i: int, final: bool) -> tuple[str, int, Call | None]:
+    """`<call:default_api:NAME{key:value, …}` (a `>` after the brace is optional)."""
+    head = _CALL_HEAD.match(rest)
+    if not head:
+        if not final and len(rest) < 200 and _CALL_HEAD_SO_FAR.fullmatch(rest):
+            return "more", -1, None  # the name or the brace is still arriving
+        return "text", i + 1, None
+    end = _close_paren(rest, head.end() - 1)
+    if end < 0:
+        if not final and len(rest) < MAX_HOLD:
+            return "more", -1, None
+        stop = rest.find("\n")
+        stop = stop if stop >= 0 else len(rest)
+        return "call", i + stop, Call(name=head.group(1), raw=rest[:stop], complete=False)
+    tail = re.match(r"\s*/?\s*>", rest[end:])
+    if tail:
+        end += tail.end()
+    elif not final and not rest[end:].strip():
+        return "more", -1, None  # a closing ">" may still come
+    args = _bare_args(rest[head.end():_close_paren(rest, head.end() - 1) - 1])
+    if args is None:
+        return "call", i + end, Call(name=head.group(1), raw=rest[:end], complete=False)
+    return "call", i + end, Call(name=head.group(1), args=args, raw=rest[:end])
 
 
 def _py_call(name: str, inner: str, raw: str) -> Call:
@@ -181,6 +236,8 @@ def _match_at(buf: str, i: int, final: bool) -> tuple[str, int, Call | None]:
                 return "call", len(buf), Call(raw=rest, complete=False)
             return "text", i + 1, None
         low = name.lower()
+        if low == _CALL:
+            return _match_call_tag(rest, i, final)
         if low == _API:
             tag = _API_TAG.match(rest)
             if tag:
