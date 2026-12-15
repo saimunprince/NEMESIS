@@ -1264,7 +1264,9 @@ function buildServices() {
   services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } }, isLocked });
   services.computer.setOverlay(services.overlay);
 
-  services.awareness = new AwarenessManager({ userDataDir });
+  // Smoke runs do not start Awareness (its thoughts are real model calls) unless AXE_SMOKE_AWARENESS=1.
+  const { smokeHoldsAwareness } = require('./services/smoke-gates');
+  services.awareness = new AwarenessManager({ userDataDir, held: () => (smokeHoldsAwareness({ smoke: SMOKE, env: process.env }) ? 'smoke run; AXE_SMOKE_AWARENESS=1 starts it' : '') });
   ipcIndex.setAwarenessManager(services.awareness);
 
   services.memory = new MemoryService({

@@ -91,8 +91,14 @@ const LOG_MAX_BYTES = 1024 * 1024;
 const OWN_APP_NAME = 'Jarvis (this app)';
 
 class AwarenessManager {
-  constructor({ userDataDir } = {}) {
+  /**
+   * `held`: why Awareness may not start in this process ('' = it may). Smoke runs hold it
+   * (smoke-gates.js), so a test run does not send thoughts to a model.
+   */
+  constructor({ userDataDir, held = () => '' } = {}) {
     this.mainWindow = null;
+    this._held = held;
+    this._heldLogged = false;
     this.running = false;
     this.dir = path.join(userDataDir || app.getPath('userData'), 'awareness');
     this.diaryPath = path.join(this.dir, 'diary.json');
@@ -129,6 +135,12 @@ class AwarenessManager {
   // ── On / off ──────────────────────────────────────────────────────────────
 
   configure({ enabled } = {}) {
+    const held = enabled ? String(this._held() || '') : '';
+    if (held) {
+      // The saved setting stays on; only this process does not start the senses (and no ticks reach the brain).
+      if (!this._heldLogged) { this._heldLogged = true; console.log(`[Awareness] Held (${held}): not started in this run.`); }
+      return { ...this.status(), held };
+    }
     if (enabled) this.start();
     else {
       this.stop();
