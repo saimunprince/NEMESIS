@@ -5053,6 +5053,12 @@ html[data-motion='reduced'] *::after {
   animation: nx-fade-up 0.18s ease-out;
 }
 
+/* The card and its answer hold the focus when the button pressed goes away (tabindex -1). */
+.nx-clip:focus,
+.nx-clip-out:focus {
+  outline: none;
+}
+
 .nx-clip-head {
   display: flex;
   align-items: center;

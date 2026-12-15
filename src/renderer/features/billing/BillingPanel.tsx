@@ -162,9 +162,15 @@ function CopyButton({ what, value }: { what: string; value: string }) {
     }
   };
   return (
-    <button type="button" className="nx-btn nx-btn-small" aria-label={bt('bill.copyOf', { what })} onClick={() => void copy()}>
-      <span aria-live="polite">{done ? bt('bill.copied') : bt('bill.copy')}</span>
-    </button>
+    <>
+      <button type="button" className="nx-btn nx-btn-small" aria-label={bt('bill.copyOf', { what })} onClick={() => void copy()}>
+        {done ? bt('bill.copied') : bt('bill.copy')}
+      </button>
+      {/* A screen reader does not hear the new word inside a named button; it hears this. */}
+      <span className="nx-visually-hidden" role="status">
+        {done ? bt('bill.copied') : ''}
+      </span>
+    </>
   );
 }
 

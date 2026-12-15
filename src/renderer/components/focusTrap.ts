@@ -83,24 +83,56 @@ export function cancelOnEscape(cancel: () => void) {
   };
 }
 
-/** Call from the page's onKeyDown: wraps Tab at the last stop and Shift+Tab at the first. */
+/** A question from Jarvis (the approval cards) is drawn over every page and window. */
+export const APPROVAL_STOPS = '.nx-approve-stack button:not(:disabled)';
+
+/**
+ * Call from the page's onKeyDown: wraps Tab at the last stop and Shift+Tab at the first. A
+ * question from Jarvis that is open stays in the ring, after the page's last stop.
+ */
 export function keepTabInside(e: React.KeyboardEvent, box: HTMLElement | null): void {
   if (e.key !== 'Tab' || !box) return;
+  // A small window drawn from inside this page (a portal, e.g. Billing in Settings) keeps its own
+  // keyboard: React hands its keys up to this page too, and they are not this page's.
+  if (!(e.target instanceof Node) || !box.contains(e.target)) return;
   const items = tabStops(box);
-  if (!items.length) {
+  const asks = [...document.querySelectorAll<HTMLElement>(APPROVAL_STOPS)].filter((el) => !box.contains(el));
+  const ring = [...items, ...asks];
+  if (!ring.length) {
     e.preventDefault();
     return;
   }
   const active = document.activeElement as HTMLElement | null;
-  const here = active ? items.indexOf(active) : -1;
+  const here = active ? ring.indexOf(active) : -1;
   // The page itself holds the focus after a press on an empty part of it: Shift+Tab from there
   // would leave the page, so it goes to the last stop instead.
-  const outside = !active || active === box || !box.contains(active);
-  if (e.shiftKey && (here === 0 || outside)) {
-    e.preventDefault();
-    items[items.length - 1].focus();
-  } else if (!e.shiftKey && (here === items.length - 1 || (outside && active !== box))) {
-    e.preventDefault();
-    items[0].focus();
-  }
+  const outside = here < 0 && (!active || active === box || !box.contains(active));
+  let to = -1;
+  if (e.shiftKey) {
+    if (here === 0 || outside) to = ring.length - 1;
+  } else if (here === ring.length - 1 || (outside && active !== box)) to = 0;
+  else if (asks.length && here === items.length - 1) to = items.length;
+  if (to < 0) return;
+  e.preventDefault();
+  ring[to].focus();
+}
+
+/**
+ * Tab from an approval card: the page or window open under it (the last one marked modal) keeps
+ * the keyboard, so Tab after the last card goes to that page's first stop and Shift+Tab before the
+ * first card to its last stop, instead of to the app hidden behind it.
+ */
+export function tabFromApprovals(e: React.KeyboardEvent, stack: HTMLElement | null): void {
+  if (e.key !== 'Tab' || e.defaultPrevented || !stack) return;
+  const modals = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].filter((el) => !stack.contains(el) && !el.closest('[hidden]'));
+  const page = modals[modals.length - 1];
+  if (!page) return;
+  const buttons = [...stack.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+  const here = buttons.indexOf(document.activeElement as HTMLElement);
+  const atEnd = e.shiftKey ? here === 0 : here === buttons.length - 1;
+  if (!atEnd) return;
+  const stops = tabStops(page);
+  if (!stops.length) return;
+  e.preventDefault();
+  stops[e.shiftKey ? stops.length - 1 : 0].focus();
 }

@@ -82,7 +82,7 @@ describe('Billing window', () => {
     setup({});
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Copy: Alpha Pay number' }));
-    await screen.findByText('Copied');
+    await screen.findAllByText('Copied');
     expect(writeText).toHaveBeenCalledWith('000-ALPHA');
   });
 
