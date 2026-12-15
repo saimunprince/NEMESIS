@@ -10,6 +10,7 @@ import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
+import { STARTER_SKILLS } from './starters';
 import '../../styles/polish-design-pages2.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
@@ -27,7 +28,7 @@ export function searchSkills(skills: readonly SkillSummary[], query: string): Sk
 
 type List = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; skills: SkillSummary[] };
 /** What the editor shows: nothing, a new skill, or a stored one (by name). */
-type Open = null | { kind: 'new' } | { kind: 'skill'; name: string };
+type Open = null | { kind: 'new'; start?: SkillForm } | { kind: 'skill'; name: string };
 
 export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const [list, setList] = useState<List>({ kind: 'loading' });
@@ -105,6 +106,7 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
               ))}
             </ul>
           )}
+          {list.kind === 'ready' && <StarterSkills have={list.skills} onAdd={(start) => show({ kind: 'new', start })} />}
         </section>
         <section className="nx-skills-editor" aria-label={t('skills.editor')}>
           {notice && (
@@ -116,9 +118,10 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
             <Blank icon="skill">{t('skills.pick')}</Blank>
           ) : (
             <SkillEditor
-              key={open.kind === 'new' ? 'new' : open.name}
+              key={open.kind === 'new' ? `new:${open.start?.name ?? ''}` : open.name}
               ipc={ipc}
               name={open.kind === 'skill' ? open.name : null}
+              start={open.kind === 'new' ? open.start : undefined}
               onSaved={(name) => {
                 void load();
                 setOpen({ kind: 'skill', name });
@@ -179,10 +182,35 @@ function SkillRow({ skill, current, onOpen, onToggle }: { skill: SkillSummary; c
   );
 }
 
-function SkillEditor({ ipc, name, onSaved, onDeleted, onCancel }: { ipc: IpcClient; name: string | null; onSaved: (name: string) => void; onDeleted: (name: string) => void; onCancel: () => void }) {
+/** Plan D9: the shipped starter skills the user does not have yet, each opened in the editor to add. */
+function StarterSkills({ have, onAdd }: { have: readonly SkillSummary[]; onAdd: (start: SkillForm) => void }) {
+  const missing = STARTER_SKILLS.filter((k) => !have.some((h) => h.name === k.name));
+  if (!missing.length) return null;
+  return (
+    <div className="nx-skill-starters">
+      <h3 className="nx-set-label">{t('skills.starters')}</h3>
+      <p className="nx-set-hint">{t('skills.startersHint')}</p>
+      <ul className="nx-skill-rows">
+        {missing.map((k) => (
+          <li key={k.name} className="nx-skill-row">
+            <span className="nx-skill-open nx-skill-starter">
+              <span className="nx-skill-name">{k.name}</span>
+              <span className="nx-skill-desc">{k.description}</span>
+            </span>
+            <button type="button" className="nx-btn nx-btn-small" onClick={() => onAdd(k)} aria-label={t('skills.starterAddName', { name: k.name })}>
+              <Icon name="plus" size={12} /> {t('skills.starterAdd')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: IpcClient; name: string | null; start?: SkillForm; onSaved: (name: string) => void; onDeleted: (name: string) => void; onCancel: () => void }) {
   const [loaded, setLoaded] = useState<{ form: SkillForm; problems: string[]; warnings: string[] } | null>(name ? null : { form: EMPTY_FORM, problems: [], warnings: [] });
   const [loadError, setLoadError] = useState('');
-  const [form, setForm] = useState<SkillForm>(EMPTY_FORM);
+  const [form, setForm] = useState<SkillForm>(start ?? EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const save = useSaveState();
   const ids = useId();

@@ -397,3 +397,8 @@
 }
 .nx-safe-mode-text { margin: 0; flex: 1 1 320px; line-height: 1.45; }
 .nx-safe-mode-actions { display: flex; gap: 8px; }
+
+/* Plan D9: starter skills under the user's own list. */
+.nx-skill-starters { margin-top: 18px; }
+.nx-skill-starters .nx-skill-row { display: flex; align-items: center; gap: 10px; }
+.nx-skill-starter { flex: 1; cursor: default; }

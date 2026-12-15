@@ -5,6 +5,7 @@ import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import type { SkillSummary } from '../../types/ipc';
 import { SkillsPage } from './SkillsPage';
+import { STARTER_SKILLS } from './starters';
 import { EMPTY_FORM, checkForm, formFromContent, saveArgs, skillState, slugOf, toggled } from './logic';
 
 describe('skills logic', () => {
@@ -64,6 +65,26 @@ function setup(answers: Record<string, unknown> = {}) {
   render(<SkillsPage ipc={createIpcClient(bridge.bridge)} onClose={() => {}} />);
   return { ...bridge, user };
 }
+
+describe('starter skills (plan D9)', () => {
+  it('every starter passes the form check and declares its permissions', () => {
+    for (const k of STARTER_SKILLS) {
+      expect(checkForm(k)).toEqual({});
+      expect(k.permissions.length).toBeGreaterThan(0);
+      expect(slugOf(k.name)).toBe(k.name);
+    }
+  });
+
+  it('offers the starters the user does not have, and Add goes through the normal save', async () => {
+    const { user, invoke } = setup();
+    expect(await screen.findByText('Starter skills')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add the research skill' }));
+    await user.click(screen.getByRole('button', { name: 'Save…' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('skills-save', expect.objectContaining({ name: 'research', permissions: ['web', 'memory'] })),
+    );
+  });
+});
 
 describe('Skills page', () => {
   it('lists skills with state, version and permission badges', async () => {
