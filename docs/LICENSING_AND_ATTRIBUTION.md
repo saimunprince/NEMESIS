@@ -294,3 +294,23 @@ Effect on the findings above (statuses there are left as written on their dates)
 - Mermaid and the DOMPurify copy inside it are no longer shipped.
 
 Not re-audited on this date: the full per-file comparison was not run again. The files are still in the Git history (decision of 9 Dec: no history rewrite).
+
+## Update, 15 Dec 2026: every bundled model and voice (plan F11)
+
+What the app ships that is a trained model or a voice, found by listing the model files in the tree (`.onnx`, `.task`, model folders) outside the package caches, plus the two inside the Pipecat package. The licence column says where it was read. Full rows with URLs are in THIRD_PARTY_NOTICES.md section 8.
+
+| Model or voice | Used for | Licence | Read from | Risk for a paid product |
+|---|---|---|---|---|
+| Whisper base and small (sherpa-onnx int8) | offline speech recognition | MIT | upstream repository (no file ships with the export) | Low |
+| Silero VAD v5 (two copies) | voice activity | MIT | upstream repository; the Pipecat copy also under Pipecat's BSD-2-Clause package licence | Low |
+| Pipecat Smart Turn v3.2 | end of turn | BSD-2-Clause | `pipecat-ai/smart-turn` LICENSE, its Hugging Face card, and the installed package metadata (read 15 Dec) | Low; training data licence not named |
+| sherpa-onnx keyword spotter (Zipformer 3.3M, GigaSpeech) | wake word | Apache-2.0 for the model | the shipped README (`license: Apache License 2.0`) | **Open (R9):** trained on GigaSpeech, whose audio terms limit use to non-commercial research |
+| Piper `en_US-lessac-medium` | offline English voice | weights: none stated; data: Lessac Blizzard 2013, research only | the shipped MODEL_CARD and the Blizzard licence page | **High (R3):** do not ship in a paid build without a licence or a replacement voice |
+| Mimic 3 `bn/multi_low` | offline Bangla voice | CC BY-SA 4.0 (repository and the OpenSLR 37 data folder); a permissive Carnegie Mellon notice for the CMU Indic data | upstream `mimic3-voices` LICENSE files (read 15 Dec) | **Medium (R10):** commercial use allowed, but attribution and share-alike apply to the voice and anything made from it |
+| espeak-ng data (inside both VITS voices) | phonemes for the two voices | GPL-3.0-or-later | upstream | **Open (P1):** GPL obligations apply when the installer is given out |
+| MediaPipe Face Landmarker and Hand Landmarker | Face Lock, gestures | Apache-2.0 | MediaPipe model documentation | Low |
+| SFace | Face Lock recognition | Apache-2.0 | OpenCV Zoo `face_recognition_sface` LICENSE (read 3 Dec) | Low |
+
+Voices that are not shipped: Gemini voices and every cloud brain run on the user's own key and fall under that provider's terms (section 4). Fonts are in THIRD_PARTY_NOTICES.md section 9; the phone page now also carries Orbitron (`phone/orbitron-700.woff2`, SIL OFL 1.1).
+
+**What this changes:** R10 moves from "unknown" to a known share-alike licence. R3 (Lessac) and R9 (GigaSpeech) stay open and still block a paid build that includes those two models.

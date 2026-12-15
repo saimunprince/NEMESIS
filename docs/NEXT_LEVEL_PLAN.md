@@ -397,7 +397,7 @@ So that each item can be closed with evidence.
 | F8 | A trim writes a log line and shows a notice |
 | F9 | The same turn id sent twice runs once, including across an engine restart |
 | F10 | `check-ipc` shows every channel with a caller, or the channel is gone |
-| F11 | Every bundled model and voice has a row in `LICENSING_AND_ATTRIBUTION.md` with its licence read from the source |
+| F11 | Every bundled model and voice has a row in `LICENSING_AND_ATTRIBUTION.md` with its licence read from the source **Done 2026-12-15:** nine rows (section "Update, 15 Dec 2026"); Smart Turn and the Bangla voice read upstream. Lessac (R3) and GigaSpeech (R9) still block a paid build |
 | S1 | A table-driven test of phrases in Bangla, English and Banglish; each command measured at or under 500 ms; an unclear phrase still reaches the brain; a spoken confirmation only follows a verified action |
 | S2 | Turn-end wait on M3 falls with no rise in cut-off sentences |
 | S3 | First sound measured before and after on M3; a listening test confirms Bangla quality did not drop |
