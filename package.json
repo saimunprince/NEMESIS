@@ -41,10 +41,7 @@
       "bytenode",
       "electron-winstaller",
       "protobufjs"
-    ],
-    "overrides": {
-      "exceljs>unzipper": "0.12.5"
-    }
+    ]
   },
   "dependencies": {
     "@google/genai": "^1.41.0",
@@ -53,7 +50,6 @@
     "better-sqlite3": "13.2.0",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.3",
-    "exceljs": "^4.4.0",
     "js-yaml": "^4.3.2",
     "mammoth": "^1.11.0",
     "mime-types": "^3.0.2",

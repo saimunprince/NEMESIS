@@ -344,7 +344,7 @@ Read from the trackers on 14 December 2026 at commit `4faa0f5`. "Here" is the it
 | T-011, consolidation point 6 | Commands without a model, at most 500 ms | S1, D13 | |
 | T-012, consolidation point 7 | Processing modes: automatic, local only, cloud only; local-only proven to make no cloud call | L1 below | |
 | T-013 | Cost from token counts; per-task token limit | R6 | |
-| T-015 | Dependency advisories (`unzipper`, uuid, glob) | Own | |
+| T-015 | Dependency advisories (`unzipper`, uuid, glob) | Own | **Done 2026-12-15:** unused `exceljs` removed; `pnpm audit --prod` finds nothing. |
 | T-016 | Wake word gives up after repeated failures and says why | R4 | |
 | T-017 | Split `agent.py` and `main.js` with no behaviour change | Own; do before A3, which moves the same code | |
 | T-020 | One OpenAI-compatible provider adapter | Own | |
