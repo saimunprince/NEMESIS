@@ -32,6 +32,10 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
   viewRef.current = view;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ticket = useRef(0);
+  const card = useRef<HTMLDivElement>(null);
+  const out = useRef<HTMLDivElement>(null);
+  /** The focus was in the card when its buttons were replaced (an action pressed by keyboard). */
+  const keep = useRef(false);
 
   const stopTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -72,6 +76,7 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
   useEffect(() => () => stopTimer(), []);
 
   const run = async (action: string, text: string) => {
+    keep.current = Boolean(card.current?.contains(document.activeElement));
     stopTimer();
     ticket.current += 1;
     const mine = ticket.current;
@@ -90,6 +95,17 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
     setView({ ...v, copied: ok ? 'yes' : 'no' });
   };
 
+  // The button pressed goes away (Working…, then the answer): the focus stays in the card, and the
+  // answer takes it, so a screen reader reads it out and Escape still closes the card. An offer
+  // that comes by itself never takes the focus.
+  useEffect(() => {
+    if (!keep.current) return;
+    const active = document.activeElement;
+    if (view.kind === 'answer') out.current?.focus();
+    else if (!active || active === document.body) card.current?.focus();
+    if (view.kind !== 'working') keep.current = false;
+  }, [view.kind]);
+
   // Only an untouched offer goes away by itself; an answer stays until closed.
   const resume = () => {
     if (viewRef.current.kind === 'offer') startTimer();
@@ -107,6 +123,8 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
   return (
     <div
       className="nx-clip"
+      ref={card}
+      tabIndex={-1}
       role="dialog"
       aria-label={t('clip.label')}
       onMouseEnter={stopTimer}
@@ -155,7 +173,9 @@ export function ClipboardOffer({ ipc }: { ipc: IpcClient }) {
       )}
       {view.kind === 'answer' && (
         <>
-          <div className="nx-clip-out">{view.answer}</div>
+          <div className="nx-clip-out" ref={out} tabIndex={-1}>
+            {view.answer}
+          </div>
           <div className="nx-clip-row">
             <button type="button" className="nx-btn nx-btn-small nx-btn-primary" onClick={() => void copy()}>
               {view.copied === 'yes' ? t('clip.copied') : view.copied === 'no' ? t('clip.copyFailed') : t('clip.copy')}

@@ -37,6 +37,17 @@ import { HomeSection } from './smarthome/HomeSection';
 import { SignInScreen } from './signin/SignInScreen';
 import { WhatsNewDialog } from './whatsnew/WhatsNew';
 import { FeedbackDialog } from './feedback/FeedbackDialog';
+import { Explore, tx as exploreText } from './explore/Explore';
+import { EXPLORE_STEPS } from './explore/script';
+import type { ClipPlayer } from './explore/narrator';
+import { BillingPanel } from './billing/BillingPanel';
+import { EnrolDialog } from './facelock/EnrolDialog';
+import { ClipboardOffer } from './clipboard/ClipboardOffer';
+import { ApprovalBanner } from './approval/ApprovalBanner';
+import { WallpaperPage } from './presence/WallpaperPage';
+import { Ring } from './gesture/GestureHud';
+import { PageShell } from '../components/PageShell';
+import { t, type MessageKey } from '../i18n';
 
 /**
  * Plan D14: the main pages for someone who cannot use a mouse, or uses a screen reader.
@@ -330,5 +341,237 @@ describe('the other pages, panels and windows (plan D14, second pass)', () => {
     box.focus();
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the last surfaces (plan D14, last pass)', () => {
+  const stillClip: ClipPlayer = { play() {}, pause() {}, resume: () => false, stop() {} };
+
+  it('Explore: a named dialog with the focus inside; Pause going away on the last stop does not drop the focus', async () => {
+    const onClose = vi.fn();
+    const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': { ok: true, characterId: 'male_jarvis' } }).bridge);
+    render(<Explore ipc={ipc} onClose={onClose} autoPlay={false} player={stillClip} steps={EXPLORE_STEPS.slice(0, 2)} />);
+    await settle();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(unnamed()).toEqual([]);
+    const play = screen.getByRole('button', { name: exploreText('explore.play') });
+    play.focus();
+    fireEvent.keyDown(play, { key: 'ArrowRight' });
+    await settle();
+    expect(screen.queryByRole('button', { name: exploreText('explore.play') })).toBeNull();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  /** Made-up payment details, as electron/services/billing.js hands them to the page. */
+  const billing = {
+    'app-config:get': {
+      supportEmail: '',
+      hasSupport: false,
+      channelUrl: '',
+      hasPayment: true,
+      payment: { whatsappNumber: '', card: { enabled: false }, notice: { text: '', tone: 'info' }, methods: [{ id: 'alpha', iconId: 'wallet', enabled: true, total: 'T-111', tabLabel: 'Alpha Pay', fields: [{ label: 'Alpha Pay number', value: '000-ALPHA', copyId: 'alpha-number', mono: true }] }] },
+    },
+    'access-check': { success: true, approved: true, authoritative: false, source: 'local', email: '', license: { byok: true, lifetime: true, kind: 'lifetime' } },
+    'payment-claim-status': { success: true, claim: null },
+  };
+
+  it('Billing: a named dialog, every control named, Tab stays inside, Escape closes; "Copied" is said', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true });
+    const onClose = vi.fn();
+    render(<BillingPanel ipc={createIpcClient(fakeBridge(billing).bridge)} onClose={onClose} />);
+    await screen.findByText('T-111');
+    const dialog = screen.getByRole('dialog', { name: 'Licence and payment' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(unnamed()).toEqual([]);
+    const stops = tabStops(dialog);
+    stops[stops.length - 1].focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' });
+    expect(document.activeElement).toBe(stops[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy: Alpha Pay number' }));
+    await settle();
+    // Words inside a named button are not read out; the news is said by a status beside it.
+    const said = screen.getAllByRole('status').filter((s) => s.textContent === 'Copied');
+    expect(said).toHaveLength(1);
+    expect(said[0].closest('button')).toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Billing opened from Settings: Tab stays in the Billing window, Escape closes only it', async () => {
+    const onClose = vi.fn();
+    render(<SettingsView ipc={createIpcClient(fakeBridge({ 'voice-beta:get-config': { ok: true }, ...billing }).bridge)} open onClose={onClose} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="billing" />);
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage Billing' }));
+    await screen.findByText('T-111');
+    const dialog = screen.getByRole('dialog', { name: 'Licence and payment' });
+    const stops = tabStops(dialog);
+    stops[stops.length - 1].focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    stops[0].focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Licence and payment' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Face Lock set-up window: a named dialog, every control named, Tab stays inside, Escape closes', async () => {
+    const onClose = vi.fn();
+    render(<EnrolDialog ipc={createIpcClient(fakeBridge({}).bridge)} pinLength={6} rescan={false} onStatus={() => {}} onClose={onClose} />);
+    await settle();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(unnamed()).toEqual([]);
+    const stops = tabStops(dialog);
+    stops[stops.length - 1].focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' });
+    expect(document.activeElement).toBe(stops[0]);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('clipboard offer: never takes the focus by itself; an action pressed by keyboard keeps it, and the answer is read', async () => {
+    const fake = fakeBridge({ 'clipboard-actions:run': { ok: true, text: 'A short summary.' } });
+    render(<ClipboardOffer ipc={createIpcClient(fake.bridge)} />);
+    act(() => fake.emit('clipboard-actions:offer', { text: 'Some text that was copied.' }));
+    const card = screen.getByRole('dialog', { name: t('clip.label') });
+    expect(card.contains(document.activeElement)).toBe(false);
+    expect(unnamed()).toEqual([]);
+    const summarise = screen.getByRole('button', { name: t('clip.summarise') });
+    summarise.focus();
+    fireEvent.click(summarise);
+    await screen.findByText('A short summary.');
+    await settle();
+    expect(document.activeElement?.textContent).toBe('A short summary.');
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('approval banner: read out at once, Approve and Deny named and reachable, Escape answers Deny, the focus goes back', async () => {
+    const fake = fakeBridge({ 'voice-beta:approve-answer': { ok: true, delivered: true } });
+    render(<ApprovalBanner ipc={createIpcClient(fake.bridge)} />);
+    const opener = document.createElement('button');
+    opener.textContent = 'Chat';
+    document.body.appendChild(opener);
+    opener.focus();
+    act(() => fake.emit('voice-beta:approve', { id: 'q1', summary: 'Delete the folder Old photos', timeoutSecs: 60 }));
+    // An alert dialog that takes the focus is read out by its name and description.
+    const card = screen.getByRole('alertdialog', { name: t('approve.title') });
+    expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe('Delete the folder Old photos');
+    expect(document.activeElement).toBe(within(card).getByRole('button', { name: t('approve.deny') }));
+    expect(within(card).getByRole('button', { name: t('approve.approve') })).toBeTruthy();
+    expect(within(card).getByText(t('approve.leftLabel', { n: 60 }))).toBeTruthy();
+    expect(unnamed()).toEqual([]);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(fake.invoke).toHaveBeenCalledWith('voice-beta:approve-answer', { id: 'q1', approved: false });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    // Two at once: answering the first hands the focus to the next.
+    act(() => {
+      fake.emit('voice-beta:approve', { id: 'q2', summary: 'One' });
+      fake.emit('voice-beta:approve', { id: 'q3', summary: 'Two' });
+    });
+    fireEvent.click(document.activeElement as Element);
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(screen.getByRole('alertdialog').contains(document.activeElement)).toBe(true);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: t('approve.approve') }));
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('approval banner over a page: Tab goes from the page to the question and back, never to the app behind', async () => {
+    const fake = fakeBridge({});
+    render(
+      <>
+        <PageShell id="pg" title="A page" icon="close" onClose={() => {}}>
+          <button type="button">Inside</button>
+        </PageShell>
+        <ApprovalBanner ipc={createIpcClient(fake.bridge)} />
+      </>,
+    );
+    act(() => fake.emit('voice-beta:approve', { id: 'q1', summary: 'Restart the PC' }));
+    const page = screen.getByRole('dialog');
+    const deny = screen.getByRole('button', { name: t('approve.deny') });
+    const approve = screen.getByRole('button', { name: t('approve.approve') });
+    const inside = screen.getByRole('button', { name: 'Inside' });
+    inside.focus();
+    fireEvent.keyDown(inside, { key: 'Tab' });
+    expect(document.activeElement).toBe(deny);
+    approve.focus();
+    fireEvent.keyDown(approve, { key: 'Tab' });
+    expect(document.activeElement).toBe(tabStops(page)[0]);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(approve);
+    deny.focus();
+    fireEvent.keyDown(deny, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it('approval banner during the tour: Escape on the question answers Deny and leaves the tour open', async () => {
+    const fake = fakeBridge({ 'voice-beta:approve-answer': { ok: true, delivered: true } });
+    const onClose = vi.fn();
+    render(
+      <>
+        <Tour onClose={onClose} />
+        <ApprovalBanner ipc={createIpcClient(fake.bridge)} />
+      </>,
+    );
+    act(() => fake.emit('voice-beta:approve', { id: 'q1', summary: 'Restart the PC' }));
+    const deny = screen.getByRole('button', { name: t('approve.deny') });
+    expect(document.activeElement).toBe(deny);
+    fireEvent.keyDown(deny, { key: 'Escape' });
+    expect(fake.invoke).toHaveBeenCalledWith('voice-beta:approve-answer', { id: 'q1', approved: false });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Visual Hub: Escape from a section in the Explain list closes the list and hands the focus to its button', async () => {
+    const onClose = vi.fn();
+    const fake = fakeBridge({ 'voice-beta:visual-run': { ok: true, run: 'x' } });
+    const ipc = createIpcClient(fake.bridge);
+    const hub = new VisualHub({ ipc, newId: () => 'run-1' });
+    render(<VisualHubView hub={hub} ipc={ipc} onClose={onClose} onExplain={async () => true} />);
+    await act(async () => {
+      await hub.request({ brief: 'jet engine', title: 'Jet engine', origin: 'user' });
+    });
+    act(() => fake.emit('voice-beta:visual', { run: 'run-1', kind: 'delta', text: '<html><body><h1>Jet engine</h1><section><h2>Turbine</h2><p>Hot gas spins it.</p></section></body></html>' }));
+    act(() => fake.emit('voice-beta:visual', { run: 'run-1', kind: 'done', status: 'done' }));
+    const button = await screen.findByRole('button', { name: t('vtools.explain' as MessageKey) });
+    fireEvent.click(button);
+    const section = screen.getByRole('button', { name: `${t('vtools.explainThis' as MessageKey)}: Turbine` });
+    expect(unnamed()).toEqual([]);
+    section.focus();
+    fireEvent.keyDown(section, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: `${t('vtools.explainThis' as MessageKey)}: Turbine` })).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(onClose).not.toHaveBeenCalled();
+    hub.dispose();
+  });
+
+  it('living wallpaper and gesture HUD: nothing to press or reach by Tab, and nothing a screen reader would call unnamed', async () => {
+    const realContext = window.HTMLCanvasElement.prototype.getContext;
+    window.HTMLCanvasElement.prototype.getContext = (() => null) as never;
+    window.electronAPI = { invoke: vi.fn() as never, send: () => {}, on: () => () => {} };
+    try {
+      const { container } = render(<WallpaperPage ipc={{ available: true, invoke: vi.fn(), on: () => () => {} } as never} />);
+      await settle();
+      expect(screen.getAllByRole('img', { name: t('pres.wallpaper') }).length).toBeGreaterThan(0);
+      expect(tabStops(container)).toEqual([]);
+      expect(unnamed()).toEqual([]);
+      cleanup();
+      const hud = render(<Ring view={{ mode: 'wheel', pinch: 0, arming: 0, wheel: 2, action: '', actionAt: 0 }} />);
+      expect(tabStops(hud.container)).toEqual([]);
+      expect(hud.container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      expect(unnamed()).toEqual([]);
+    } finally {
+      window.HTMLCanvasElement.prototype.getContext = realContext;
+      delete window.electronAPI;
+    }
   });
 });

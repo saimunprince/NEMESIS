@@ -75,6 +75,8 @@ export function Tour({ steps = TOUR_STEPS, onClose }: { steps?: readonly TourSte
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Keys on a question from Jarvis are its own (Escape there answers Deny); only Tab is shared.
+      if (e.key !== 'Tab' && e.target instanceof Element && e.target.closest('.nx-approve-stack')) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         closeRef.current();

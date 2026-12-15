@@ -8,6 +8,7 @@ import { reducedMotion } from '../../services/motion';
 import { cardPlace, spotBox } from '../tour/Tour';
 import { CHAPTERS, EXPLORE_STEPS, chapterStart, clipUrl, readingMs, voiceFor, type ExploreStep } from './script';
 import { createClipPlayer, type ClipPlayer } from './narrator';
+import { useFocusRescue } from '../../components/focusTrap';
 import '../../styles/explore.css';
 
 /** The tour's strings are added to the tables by their keeper; until then the key is not in the type. */
@@ -131,6 +132,10 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
     return () => window.removeEventListener('resize', measure);
   }, [step, reason]);
 
+  // Back on the first stop is turned off and Pause goes away on the last: if it held the focus,
+  // the focus goes to the tour itself instead of falling out of it.
+  useFocusRescue(shell);
+
   // Focus comes into the card, and goes back where it was when the tour ends.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -143,6 +148,8 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      // Keys on a question from Jarvis are its own (Escape there answers Deny); only Tab is shared.
+      if (e.key !== 'Tab' && e.target instanceof Element && e.target.closest('.nx-approve-stack')) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         keys.current.onClose();
@@ -169,7 +176,7 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
   const place = cardPlace(box, { width: window.innerWidth, height: window.innerHeight }, cardHeight);
 
   return (
-    <div className="nx-explore" role="dialog" aria-modal="true" aria-labelledby="nx-explore-title" aria-describedby="nx-explore-body" ref={shell}>
+    <div className="nx-explore" role="dialog" aria-modal="true" aria-labelledby="nx-explore-title" aria-describedby="nx-explore-body" ref={shell} tabIndex={-1}>
       {box ? (
         <div className="nx-explore-spot" style={spotBox(box, { width: window.innerWidth, height: window.innerHeight }, PAD)} aria-hidden="true" />
       ) : (

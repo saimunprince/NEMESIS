@@ -51,6 +51,7 @@ export function HubPage({ item, live, ipc, onExplain, keysFrom }: Props) {
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menuWrap = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const ids = useId();
   const { zoom, pan } = view;
   const moving = moveOn && zoom > 1;
@@ -172,10 +173,12 @@ export function HubPage({ item, live, ipc, onExplain, keysFrom }: Props) {
               if (e.key === 'Escape' && menu) {
                 e.stopPropagation();
                 setMenu(false);
+                // From a section in the list (about to go away), the focus goes back to its button.
+                menuButton.current?.focus();
               }
             }}
           >
-            <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" aria-expanded={menu} aria-controls={`${ids}-sections`} disabled={!sections.length || asking} title={!done ? tx('vtools.whenDone') : sections.length ? tx('vtools.explainHint') : tx('vtools.noSections')} onClick={() => setMenu(!menu)}>
+            <button type="button" ref={menuButton} className="nx-btn nx-btn-small nx-btn-ghost" aria-expanded={menu} aria-controls={`${ids}-sections`} disabled={!sections.length || asking} title={!done ? tx('vtools.whenDone') : sections.length ? tx('vtools.explainHint') : tx('vtools.noSections')} onClick={() => setMenu(!menu)}>
               <Icon name="chat" size={13} /> {tx('vtools.explain')}
             </button>
             {menu && (
