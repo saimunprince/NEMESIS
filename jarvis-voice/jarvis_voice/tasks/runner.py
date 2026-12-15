@@ -117,6 +117,21 @@ class Route:
     label: str = ""               # "provider:model" for usage / health ("" = not recorded)
 
 
+def prefer_model(routes: list[Route], wanted: str) -> list[Route]:
+    """Plan A4: an agent's `model` puts that configured brain first; the rest stay as the fallback.
+
+    Matches a route's "provider:model" label or its bare model id. No match = the usual order.
+    """
+    want = str(wanted or "").strip()
+    if not want or not routes:
+        return routes
+    for index, route in enumerate(routes):
+        if want in (route.label, route.model):
+            return [route] + routes[:index] + routes[index + 1:]
+    logger.warning(f"Tasks: agent model {want!r} is not one of the configured brains; the usual order is used")
+    return routes
+
+
 @dataclass
 class RoundResult:
     text: str = ""
@@ -859,7 +874,7 @@ class TaskRunner:
             if agent is None:
                 self._finish(task_id, "failed", "agent_missing", f"The agent '{task['agent']}' no longer exists.")
                 return
-            routes = self.routes()
+            routes = prefer_model(self.routes(), agent.model)
             assert routes
             rung = brain_ladder.first_ready(routes)
             tried = {rung}

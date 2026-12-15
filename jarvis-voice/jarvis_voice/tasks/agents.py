@@ -11,6 +11,7 @@ instructions as the body:
     rounds: 20
     tool_calls: 120          (optional cap on tool calls for the whole task)
     workspace: read          (optional: may read a folder the user names, e.g. a code project)
+    model: provider:model    (optional: which configured brain to try first)
     ---
     You are ...
 
@@ -19,6 +20,10 @@ instructions as the body:
 Always present, because they only touch the task's own record: finish_task,
 set_plan, update_step, add_evidence, ask_user. `write_file` (save into the
 task's files/ folder) must be listed like any other tool.
+
+`model` (plan A4) names one of the brains the user already set up, as "provider:model"
+or the bare model id; that brain is tried first and the others stay as the fallback. It
+never adds a provider or a key: a name that matches no configured brain is ignored (logged).
 
 Shipped definitions live in jarvis-voice/agents/; the user's own in
 Documents/Jarvis Data/agents/*.md. A user file with the same `name` replaces the
@@ -41,7 +46,8 @@ OPTIONAL_TASK_TOOLS = ("write_file",)
 KNOWN_TOOLS = SDK_TOOLS + OPTIONAL_TASK_TOOLS
 # Task-record tools every agent has (they cannot reach anything outside the task).
 CORE_TASK_TOOLS = ("finish_task", "set_plan", "update_step", "add_evidence", "ask_user")
-_KEYS = ("name", "description", "tools", "minutes", "rounds", "tool_calls", "workspace")
+_KEYS = ("name", "description", "tools", "minutes", "rounds", "tool_calls", "workspace", "model")
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
 _REQUIRED = ("name", "description", "tools")
 _NAME = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 DEFAULT_MINUTES = 30
@@ -67,6 +73,8 @@ class AgentDef:
     source: str = ""
     tool_calls: int = DEFAULT_TOOL_CALLS
     workspace: bool = False
+    # Plan A4: the configured brain to try first ("provider:model" or a model id). "" = the usual order.
+    model: str = ""
 
     def sdk_tools(self) -> list[str]:
         """The built-in SDK tools to offer (only those listed)."""
@@ -123,6 +131,13 @@ def _workspace(raw: str) -> bool:
     raise AgentError("workspace must be 'read' or 'none'")
 
 
+def _model(raw: str) -> str:
+    value = raw.strip().strip("'\"")
+    if value and not _MODEL.match(value):
+        raise AgentError("model must be a brain's name such as provider:model, without spaces")
+    return value
+
+
 def parse_agent(text: str, source: str = "") -> AgentDef:
     text = text.lstrip("﻿").replace("\r\n", "\n")
     lines = text.split("\n")
@@ -167,6 +182,7 @@ def parse_agent(text: str, source: str = "") -> AgentDef:
         source=source,
         tool_calls=_int("tool_calls", fields["tool_calls"], 1, MAX_TOOL_CALLS) if "tool_calls" in fields else DEFAULT_TOOL_CALLS,
         workspace=_workspace(fields.get("workspace", "")),
+        model=_model(fields.get("model", "")),
     )
 
 

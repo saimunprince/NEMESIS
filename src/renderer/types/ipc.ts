@@ -57,6 +57,8 @@ export interface CharacterPayload {
   name: string;
   gender: 'male' | 'female';
   prompt: string;
+  /** Plan A4: an own character's tool limit (engine skill permission words). Missing = no limit. */
+  tools?: string[];
 }
 
 export interface HistoryTurn {

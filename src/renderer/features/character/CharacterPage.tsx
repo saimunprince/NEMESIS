@@ -341,7 +341,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                 </button>
               ) : (
                 <>
-                  <button type="button" className="nx-btn" disabled={save.busy} onClick={() => { setEditing({ id: selected.id, name: selected.name, gender: selected.gender, prompt: selected.prompt, awareness: selected.awareness ?? '', basedOn: selected.basedOn }); save.reset(); }}>
+                  <button type="button" className="nx-btn" disabled={save.busy} onClick={() => { setEditing({ id: selected.id, name: selected.name, gender: selected.gender, prompt: selected.prompt, awareness: selected.awareness ?? '', basedOn: selected.basedOn, tools: selected.tools }); save.reset(); }}>
                     {tc('char.edit')}
                   </button>
                   {!asking && (

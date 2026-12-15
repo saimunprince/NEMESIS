@@ -444,6 +444,15 @@ function pickMemory(out, keys) {
 /** The longest a conversation holds the memory store's background jobs off (see _memoryBusy). */
 const BUSY_MAX_MS = 30 * 60 * 1000;
 
+/** Plan A4: the permission words a character's tool limit may hold (engine skill_perms.PERMISSIONS). */
+const CHARACTER_TOOL_WORDS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+
+function characterTools(raw) {
+  if (!Array.isArray(raw)) return [];
+  const words = CHARACTER_TOOL_WORDS.filter((word) => raw.includes(word));
+  return words.length > 1 ? words.filter((word) => word !== 'none') : words;
+}
+
 class VoiceBetaManager {
   /**
    * @param {object} opts
@@ -874,6 +883,8 @@ class VoiceBetaManager {
       prompt: clean(character?.prompt, MAX_PROMPT_CHARS),
       // Plan R9: the app's own name (Settings > Interface > Assistant name); the engine's prompts use it.
       app_name: this._appName(),
+      // Plan A4: what an own character may use (engine skill_perms words); none = no limit.
+      ...(characterTools(character?.tools).length ? { tools: characterTools(character.tools) } : {}),
     };
   }
 

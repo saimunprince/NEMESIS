@@ -622,6 +622,8 @@ class AgentConfig:
     # Plan F5 (flag): folders the brain may not write a skill into by itself (the skills folder and
     # the plugin's view of it). A skill is saved with the app's `save_skill` tool instead.
     skills_locked_dirs: list[str] = field(default_factory=list)
+    # Plan A4: the character's own tool limit (skill_perms words). Empty = no limit.
+    persona_tools: list[str] = field(default_factory=list)
     # Awaaz ki jins aur Bangla ki likhai — compact ke waqt Jarvis ki apni line
     # (COMPACT_LINES) inhi se: "samet rahi hoon" / "samet raha hoon", Roman / Devanagari.
     voice_gender: str = "female"
@@ -2329,6 +2331,29 @@ class AgentBrain:
             return skill_perms.denial(skill, perms, reason)
         return ""
 
+    def _persona_gate(self, name: str, args: dict[str, Any]) -> str:
+        """Plan A4: the character in use may only use the tools its owner allowed. '' = allowed."""
+        perms = skill_perms.clean(self._config.persona_tools)
+        if not perms:
+            return ""
+        in_memory = name in skill_perms.MEMORY_FILE_TOOLS and in_memory_dir(
+            args.get("file_path") or args.get("path") or "", self._config.memory_dir
+        )
+        ok, reason = skill_perms.allowed(name, perms, in_memory=in_memory)
+        if ok:
+            return ""
+        logger.warning(f"Agent: {name} refused — the character's tool limit: {reason}")
+        try:
+            audit("tool_denied", tool=name, reason=f"character limit: {reason}")
+        except Exception:  # the audit trail must never change the decision
+            pass
+        allowed_list = ", ".join(p for p in perms if p != skill_perms.NONE) or "use no tools"
+        return (
+            f"NOT ALLOWED: This character is only allowed to: {allowed_list}; {reason}. "
+            "Do not try another way around this. Tell the user plainly what you could not do, "
+            "and that they can change what this character may do in its settings."
+        )
+
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         self._tool_tried = True  # the brain tried to act this turn (promises.py: a promise it did not break)
         if self._quiet_turn:
@@ -2341,7 +2366,7 @@ class AgentBrain:
             # The line carried no clear speech: nothing changes on the PC; lookups still run (unheard.py).
             logger.info(f"Agent: {name} refused — the last line carried no clear speech")
             return False, unheard.REFUSED
-        refused = self._skill_gate(name, args)
+        refused = self._skill_gate(name, args) or self._persona_gate(name, args)
         if refused:
             return False, refused
         checked = self._typed_args(name, args)

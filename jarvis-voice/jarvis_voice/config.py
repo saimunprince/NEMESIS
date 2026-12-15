@@ -310,6 +310,9 @@ class Character:
     # Plan R9: the app's name, one setting in the app (factory "Jarvis"). The prompts are written
     # with "Jarvis"; app_named() puts this name in its place.
     app_name: str = "Jarvis"
+    # Plan A4: what this character may use, as skill permission words (skill_perms.PERMISSIONS).
+    # Empty = no limit (every built-in character). ("none",) = it only talks.
+    tools: tuple[str, ...] = ()
 
 
 @dataclass
@@ -944,6 +947,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         gender=_text(raw_character.get("gender"), 10).lower() or Character.gender,
         prompt=_text(raw_character.get("prompt"), MAX_PROMPT_CHARS),
         app_name=_text(raw_character.get("app_name"), 24) or Character.app_name,
+        tools=_character_tools(raw_character.get("tools")),
     )
     if character.gender not in GENDER_NAMES:
         raise ConfigError("bad_config", f"character.gender '{character.gender}' — male or female")
@@ -1230,6 +1234,15 @@ def character_extras(character_id: str) -> dict[str, str]:
 # "Jarvis" as a word, but not in the names of real folders and files ("Jarvis Data", Jarvis.exe,
 # %APPDATA%\\Jarvis\\...): those do not change with the setting. The same rule as the app's withName.
 _APP_WORD = re.compile(r"\bJarvis\b(?![ _-]?(?:Data|\.exe|\.json|\\|/))")
+
+
+def _character_tools(raw: Any) -> tuple[str, ...]:
+    """Plan A4: a character's tool limit as known permission words; anything else = no limit."""
+    if not isinstance(raw, list):
+        return ()
+    from jarvis_voice import skill_perms
+
+    return tuple(skill_perms.clean(raw))
 
 
 def app_named(text: str, settings: Any) -> str:

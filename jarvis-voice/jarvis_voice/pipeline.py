@@ -338,6 +338,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         skills=settings.skills.qualified if plan is None else [],
         skill_permissions=settings.skills.permissions if settings.skills.on and plan is None else {},
         skills_locked_dirs=settings.skills.locked_dirs,
+        persona_tools=list(settings.character.tools),
         # Compact ke waqt Jarvis ki apni line ("samet rahi hoon" / "samet raha hoon").
         voice_gender=settings.character.gender,
         voice_script=settings.voice.script,

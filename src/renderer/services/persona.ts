@@ -61,6 +61,8 @@ export interface CharacterEntry {
   awareness?: string;
   /** An own character: the ready-made one it was started from. */
   basedOn?: string;
+  /** Plan A4: an own character's tool limit (permission words). Missing = no limit; ['none'] = it only talks. */
+  tools?: readonly CharacterTool[];
   builtIn: boolean;
   createdAt?: number;
   updatedAt?: number;
@@ -155,6 +157,17 @@ function readJson(storage: Store | null, key: string): unknown {
 
 // ---------- the user's own characters ----------
 
+/** Plan A4: what a character's tool limit can allow (the engine's skill permission words). */
+export const CHARACTER_TOOLS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages'] as const;
+export type CharacterTool = (typeof CHARACTER_TOOLS)[number] | 'none';
+
+/** A tool limit as stored: known words in order; ['none'] when the limit allows nothing; undefined = no limit. */
+export function cleanTools(raw: unknown): CharacterTool[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const words = CHARACTER_TOOLS.filter((word) => raw.includes(word));
+  return words.length ? [...words] : raw.includes('none') ? ['none'] : undefined;
+}
+
 function cleanCustom(raw: unknown): CharacterEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -166,6 +179,7 @@ function cleanCustom(raw: unknown): CharacterEntry | null {
   const awareness = block(r.awareness, MAX_AWARENESS);
   const basedOn = PRESETS.find((p) => p.id === String(r.basedOn || ''))?.id;
   const createdAt = Number(r.createdAt) || Date.now();
+  const tools = cleanTools(r.tools);
   return {
     id,
     name,
@@ -175,6 +189,7 @@ function cleanCustom(raw: unknown): CharacterEntry | null {
     prompt,
     ...(awareness ? { awareness } : {}),
     ...(basedOn ? { basedOn } : {}),
+    ...(tools ? { tools } : {}),
     builtIn: false,
     createdAt,
     updatedAt: Number(r.updatedAt) || createdAt,
@@ -188,7 +203,7 @@ export function listCustom(storage?: Store | null): CharacterEntry[] {
 
 function writeCustom(list: CharacterEntry[], storage: Store | null): boolean {
   // Only the fields the classic interface stores.
-  const rows = list.map(({ id, name, gender, prompt, awareness, basedOn, createdAt, updatedAt }) => ({ id, name, gender, prompt, awareness, basedOn, createdAt, updatedAt }));
+  const rows = list.map(({ id, name, gender, prompt, awareness, basedOn, tools, createdAt, updatedAt }) => ({ id, name, gender, prompt, awareness, basedOn, tools, createdAt, updatedAt }));
   return write(storage, CUSTOM_KEY, JSON.stringify(rows));
 }
 
@@ -208,6 +223,8 @@ export interface CustomInput {
   prompt: string;
   awareness?: string;
   basedOn?: string;
+  /** Plan A4: undefined = no limit; [] or ['none'] = it only talks. */
+  tools?: readonly CharacterTool[];
 }
 
 export type CustomProblem = 'name' | 'prompt' | 'duplicate' | 'full' | 'storage';
@@ -233,6 +250,7 @@ export function saveCustom(input: CustomInput, storage?: Store | null): CustomRe
   const now = Date.now();
   const awareness = block(input.awareness, MAX_AWARENESS);
   const basedOn = PRESETS.find((p) => p.id === input.basedOn)?.id;
+  const tools = input.tools === undefined ? undefined : cleanTools(input.tools.length ? input.tools : ['none']);
   const at = list.findIndex((c) => c.id === input.id);
   const character: CharacterEntry = {
     id: at >= 0 ? list[at].id : newId(),
@@ -243,6 +261,7 @@ export function saveCustom(input: CustomInput, storage?: Store | null): CustomRe
     prompt: block(input.prompt, MAX_PROMPT),
     ...(awareness ? { awareness } : {}),
     ...(basedOn ? { basedOn } : {}),
+    ...(tools ? { tools } : {}),
     builtIn: false,
     createdAt: at >= 0 ? list[at].createdAt : now,
     updatedAt: now,
@@ -379,7 +398,8 @@ export function engineIdFor(entry: CharacterEntry): string {
 }
 
 export function payloadFor(entry: CharacterEntry, touch: Touch): CharacterPayload {
-  return { id: engineIdFor(entry), name: spokenName(entry, touch), gender: entry.gender, prompt: composePrompt(entry, touch) };
+  const payload: CharacterPayload = { id: engineIdFor(entry), name: spokenName(entry, touch), gender: entry.gender, prompt: composePrompt(entry, touch) };
+  return entry.tools?.length ? { ...payload, tools: [...entry.tools] } : payload;
 }
 
 /** What this character looks out for with Awareness on: its own text, else that of its template. */

@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { t } from '../../i18n';
-import { Group, Segmented } from '../settings/ui';
-import { BUILT_INS, COMPANION_ID, MAX_AWARENESS, MAX_NAME, MAX_PROMPT, customProblem, type CustomInput, type Gender, type Store } from '../../services/persona';
+import { Group, Segmented, Toggle } from '../settings/ui';
+import { BUILT_INS, CHARACTER_TOOLS, COMPANION_ID, MAX_AWARENESS, MAX_NAME, MAX_PROMPT, customProblem, type CharacterTool, type CustomInput, type Gender, type Store } from '../../services/persona';
 import { problemText, tc } from './strings';
 
 /** What a good prompt holds (the classic interface's five tips). */
@@ -92,6 +92,27 @@ export function CharacterEditor({ initial, storage, busy, onSave, onCancel }: { 
         </div>
 
         <div className="nx-chr-form-side">
+          <Group title={tc('char.toolsTitle')} hint={tc('char.toolsHint')}>
+            <Toggle label={tc('char.toolsLimit')} checked={draft.tools !== undefined} onChange={(on) => set({ tools: on ? [...CHARACTER_TOOLS] : undefined })} />
+            {draft.tools !== undefined && (
+              <div className="nx-chr-tools" role="group" aria-label={tc('char.toolsTitle')}>
+                {CHARACTER_TOOLS.map((tool) => {
+                  const on = draft.tools?.includes(tool) ?? false;
+                  const toggle = () => {
+                    const now = (draft.tools ?? []).filter((x): x is CharacterTool => x !== 'none' && x !== tool);
+                    set({ tools: on ? now : [...now, tool] });
+                  };
+                  return (
+                    <label key={tool} className="nx-chr-tool">
+                      <input type="checkbox" checked={on} onChange={toggle} />
+                      <span>{tc(`char.tool.${tool}`)}</span>
+                    </label>
+                  );
+                })}
+                {!draft.tools?.some((x) => x !== 'none') && <p className="nx-set-hint">{tc('char.toolsNone')}</p>}
+              </div>
+            )}
+          </Group>
           <Group title={tc('char.templates')} hint={tc('char.templatesHint')}>
             <div className="nx-chr-picks">
               {templates.map((b) => (
