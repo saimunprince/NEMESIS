@@ -160,13 +160,20 @@ const ALIASES = Object.freeze({
   'obs': ['obs studio'], 'vlc': ['vlc media player', 'vlc'],
 });
 
-function matchEntry(entries, wanted) {
+/** The running desktop's names, lower case: XDG_CURRENT_DESKTOP is a list ("ubuntu:GNOME", "COSMIC"). */
+function currentDesktops(value = process.env.XDG_CURRENT_DESKTOP) {
+  return String(value || '').split(':').map((d) => d.trim().toLowerCase()).filter(Boolean);
+}
+
+function matchEntry(entries, wanted, desktops = []) {
   const want = wanted.toLowerCase().replace(/\s+/g, ' ').trim();
   if (!want) return null;
   const idOf = (e) => e.id.toLowerCase();
   return (
     entries.find((e) => e.name.toLowerCase() === want)
     || entries.find((e) => idOf(e) === want || idOf(e).split('.').pop() === want || idOf(e) === want.replace(/ /g, '-'))
+    // The desktop's own app ("COSMIC Settings" on COSMIC) before another app's kind or a shorter partial name (Qt5 Settings).
+    || entries.find((e) => desktops.some((d) => e.name.toLowerCase() === `${d} ${want}`))
     || entries.find((e) => e.generic.toLowerCase() === want)
     || entries.filter((e) => e.name.toLowerCase().includes(want) || (e.generic && e.generic.toLowerCase().includes(want)))
       .sort((a, b) => a.name.length - b.name.length)[0]
@@ -175,7 +182,7 @@ function matchEntry(entries, wanted) {
 }
 
 /** { file, name, argv } for an app name, or null. `entries` is for tests. */
-function findDesktopApp(appName, { entries = null, dirs = null } = {}) {
+function findDesktopApp(appName, { entries = null, dirs = null, desktop = process.env.XDG_CURRENT_DESKTOP } = {}) {
   const raw = String(appName || '').replace(/\.exe$/i, '').trim();
   // A bare name: letters, digits, spaces and a few safe signs. Never a path or a command.
   if (!/^[\p{L}\p{N} ._+'()&-]{1,80}$/u.test(raw) || raw.includes('..')) return null;
@@ -185,7 +192,7 @@ function findDesktopApp(appName, { entries = null, dirs = null } = {}) {
   // An alias for a Windows-only name ("notepad") goes first: a partial match on the raw word would be a guess.
   const order = Object.prototype.hasOwnProperty.call(ALIASES, key) ? [...ALIASES[key], raw] : tries;
   for (const name of order) {
-    const hit = matchEntry(list, name);
+    const hit = matchEntry(list, name, currentDesktops(desktop));
     if (!hit) continue;
     const argv = execToArgv(hit.exec);
     if (argv.length) return { file: hit.file, name: hit.name, argv };

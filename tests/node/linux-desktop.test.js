@@ -51,6 +51,23 @@ test('apps are found by launcher name, file id, kind, and Windows names people s
   assert.deepStrictEqual(find('firefox').argv, ['env', 'BAMF_DESKTOP_FILE_HINT=/x.desktop', '/snap/bin/firefox']);
 });
 
+test("on a desktop that prefixes its own apps (COSMIC), its app wins over a shorter or kind match", () => {
+  const list = [
+    entry('qt5ct', 'Qt5 Settings', 'qt5ct'),
+    entry('com.system76.CosmicSettings', 'COSMIC Settings', 'cosmic-settings'),
+    entry('code', 'Visual Studio Code', '/usr/share/code/code %F', 'Text Editor'),
+    entry('com.system76.CosmicEdit', 'COSMIC Text Editor', 'cosmic-edit %F'),
+  ];
+  const on = (name, desktop) => linux.findDesktopApp(name, { entries: list, desktop })?.name;
+  assert.strictEqual(on('settings', 'COSMIC'), 'COSMIC Settings');
+  assert.strictEqual(on('control panel', 'pop:COSMIC'), 'COSMIC Settings');
+  assert.strictEqual(on('text editor', 'COSMIC'), 'COSMIC Text Editor');
+  assert.strictEqual(on('notepad', 'COSMIC'), 'COSMIC Text Editor');
+  // Elsewhere nothing changes: the kind and the shortest partial name decide as before.
+  assert.strictEqual(on('settings', 'GNOME'), 'Qt5 Settings');
+  assert.strictEqual(on('text editor', ''), 'Visual Studio Code');
+});
+
 test('paths, commands and unknown names open nothing', () => {
   for (const name of ['/usr/bin/rm', 'rm -rf /; x', '../x', 'a|b', '$(reboot)', 'no such app', '', 'x'.repeat(200)]) {
     assert.strictEqual(find(name), null, name);
