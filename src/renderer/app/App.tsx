@@ -44,6 +44,8 @@ import { reducedMotion } from '../services/motion';
 import { onUiCommand, parseUiCommand, sendUiCommand, type UiCommand } from '../services/uiCommands';
 import { parseQuickCommand, quickAction, quickCommandsOn } from '../services/quickCommands';
 import { quickReply } from '../services/quickReply';
+import { stopInterpreterIfAsked } from '../services/interpreter';
+import { interpText } from '../features/assist/strings';
 import { providerName } from '../hooks/useDashboard';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
@@ -242,6 +244,11 @@ function Shell({ account }: { account: GateAccount }) {
     } else setPage(command.screen);
   };
   const typedCommand = (text: string) => {
+    // Typed "stop translating" ends the interpreter, as the spoken line does (plan D7).
+    if (stopInterpreterIfAsked(text)) {
+      jarvis.localTurn(text, interpText('interp.ended'));
+      return true;
+    }
     const command = parseUiCommand(text);
     // "back", "close" or "home" with nothing open is not a command: it goes to Jarvis like any other line.
     if (command?.screen === 'home' && !settingsOpen && page === null && !visualOpen && pastOpen === null) return false;

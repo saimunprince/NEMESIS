@@ -7,6 +7,7 @@
  * Like the screen commands (uiCommands.ts), only a line that is nothing but the command counts:
  * "open YouTube and play the latest MKBHD video" is a request for Jarvis, not a quick command.
  */
+import { assistantName } from '../i18n/name';
 
 export type QuickCommand =
   | { kind: 'key'; id: 'volume_up' | 'volume_down' | 'mute' | 'play_pause' | 'next' | 'previous'; amount?: 'one' | 'few' | 'lot' }
@@ -101,9 +102,28 @@ function findTarget(line: string, table: Record<string, readonly string[]>): str
 const AMOUNT_LOT = '(?:a lot|lots|way|much|max|full|onek|beshi|অনেক|বেশি)';
 const AMOUNT_ONE = '(?:a little|a bit|slightly|little|ektu|অল্প|একটু)';
 
+/**
+ * The line without the assistant's name in front or at the end: the chosen one ("Nova, volume
+ * up"), the factory "Jarvis" and its Bangla spelling. The wake listener already drops the chosen
+ * name from a spoken command; typed, it is dropped here (plans R9 / D7). Unchanged when no name is there.
+ */
+export function withoutName(line: string): string {
+  const own = assistantName().toLowerCase();
+  const names = anyOf(own === 'jarvis' ? ['jarvis', 'জার্ভিস'] : ['jarvis', 'জার্ভিস', own]);
+  return line
+    .replace(new RegExp(`^(?:hey |ok |okay )?(?:${names})(?=[\\s,!.]|$)[\\s,!.]*`), '')
+    .replace(new RegExp(`[\\s,]+(?:${names})$`), '')
+    .trim();
+}
+
 /** The command a whole line asks for, or null when the line is for Jarvis. */
 export function parseQuickCommand(text: string): QuickCommand | null {
   const line = tidy(text);
+  // The line as it is first, so a chosen name that is also a command word ("Google") still works.
+  return matchLine(line) ?? matchLine(withoutName(line));
+}
+
+function matchLine(line: string): QuickCommand | null {
   if (!line || line.length > 60) return null;
 
   // ── volume ──

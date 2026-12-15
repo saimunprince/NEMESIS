@@ -69,6 +69,34 @@ export async function switchInterpreter(on: boolean): Promise<{ ok: boolean; on:
   }
 }
 
+// The engine's own words for "switch the interpreter off" (jarvis-voice interpreter.py `_STOP`), so a
+// typed line ends the mode as the same spoken line does (plan D7). Short and explicit: a sentence
+// that only mentions translation is not one.
+const STOP = new RegExp(
+  '^\\s*(?:(?:jarvis|জার্ভিস)[\\s,!.]*)?(?:' +
+    '(?:please\\s+)?(?:stop|end|turn\\s+off|switch\\s+off)\\s+(?:the\\s+)?(?:translating|translation|translator|interpreting|interpreter(?:\\s+mode)?)' +
+    '|(?:interpreter|translation|translator)(?:\\s+mode)?\\s+(?:off|stop)' +
+    '|অনুবাদ\\s*(?:বন্ধ|থামাও|থামান)(?:\\s*(?:করো|করুন|কর))?' +
+    '|anubad\\s+(?:bondho|bonddho|thamao)(?:\\s+(?:koro|korun))?' +
+    ')[\\s.!।]*$',
+  'i',
+);
+
+/** The line asks to switch the interpreter off. */
+export function wantsInterpreterStop(text: string): boolean {
+  return STOP.test(String(text ?? ''));
+}
+
+/**
+ * A typed line while the interpreter is on: "stop translating" switches it off here, as the spoken
+ * line does in the engine (where the brain is not listening). True = it was that line.
+ */
+export function stopInterpreterIfAsked(text: string): boolean {
+  if (!state.on || !wantsInterpreterStop(text)) return false;
+  void switchInterpreter(false);
+  return true;
+}
+
 export function subscribeInterpreter(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
