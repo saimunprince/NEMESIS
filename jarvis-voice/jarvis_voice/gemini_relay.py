@@ -800,10 +800,97 @@ REST_DAILY_SECS = 30 * 60.0
 _resting: dict[tuple[str, str], float] = {}
 
 
+# A model out of its day's free requests stays out until Google's day turns (midnight Pacific
+# time), also across engine restarts: without this every new conversation first asked the spent
+# model and lost about 1.7 s on the refusal (measured 15 Dec 2026). Kept in the agent's home as
+# {key fingerprint: {model: unix time}}; the key itself is never written.
+DAILY_FILE = "model-rest.json"
+_daily_loaded: set[str] = set()  # keys whose saved rests were read this run
+
+
+def _daily_path() -> str | None:
+    home = os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip()
+    return os.path.join(home, DAILY_FILE) if home else None
+
+
+def _fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _pacific_offset_hours(utc: float) -> int:
+    """-7 in US daylight time (2nd Sunday of March to 1st Sunday of November, 2 am), else -8."""
+    import calendar
+
+    year = time.gmtime(utc).tm_year
+
+    def nth_sunday(month: int, n: int) -> int:
+        weekday = calendar.weekday(year, month, 1)  # Monday = 0
+        return 1 + (6 - weekday) % 7 + 7 * (n - 1)
+
+    start = calendar.timegm((year, 3, nth_sunday(3, 2), 10, 0, 0))  # 2 am PST = 10:00 UTC
+    end = calendar.timegm((year, 11, nth_sunday(11, 1), 9, 0, 0))  # 2 am PDT = 09:00 UTC
+    return -7 if start <= utc < end else -8
+
+
+def next_pacific_midnight(utc: float) -> float:
+    """Unix time of the next midnight in US Pacific time (when Google's daily quotas reset)."""
+    import calendar
+
+    offset = _pacific_offset_hours(utc) * 3600
+    local = time.gmtime(utc + offset)
+    midnight_local = calendar.timegm((local.tm_year, local.tm_mon, local.tm_mday, 0, 0, 0)) + 86400
+    return midnight_local - offset
+
+
+def _read_daily() -> dict[str, dict[str, float]]:
+    path = _daily_path()
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _load_daily(route_key: str) -> None:
+    """Once per engine run: bring the saved day-long rests for this key into `_resting`."""
+    if route_key in _daily_loaded:
+        return
+    _daily_loaded.add(route_key)
+    wall, mono = time.time(), time.monotonic()
+    for model, until in (_read_daily().get(_fingerprint(route_key)) or {}).items():
+        if isinstance(until, (int, float)) and until > wall and model in SIBLINGS:
+            _resting[(route_key, model)] = max(_resting.get((route_key, model), 0.0), mono + (until - wall))
+
+
+def _save_daily(route_key: str, model: str, until: float) -> None:
+    path = _daily_path()
+    if not path:
+        return
+    wall = time.time()
+    data = _read_daily()
+    # Drop what has run out, keep the file small.
+    data = {fp: {m: u for m, u in models.items() if isinstance(u, (int, float)) and u > wall}
+            for fp, models in data.items() if isinstance(models, dict)}
+    data.setdefault(_fingerprint(route_key), {})[model] = until
+    data = {fp: models for fp, models in data.items() if models}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.debug(f"Gemini relay: could not save the day's limit ({exc})")
+
+
 def candidates(route: Route, now: float | None = None) -> list[str]:
     """The chosen model first, then its siblings; models that were just limited are skipped."""
     if route.model not in SIBLINGS:
         return [route.model]
+    _load_daily(route.key)
     now = time.monotonic() if now is None else now
     names = [route.model, *(name for name in SIBLINGS if name != route.model)]
     awake = [name for name in names if _resting.get((route.key, name), 0.0) <= now]
@@ -811,8 +898,13 @@ def candidates(route: Route, now: float | None = None) -> list[str]:
 
 
 def _rest(route: Route, model: str, error: GoogleError) -> None:
-    if error.status == 429:
-        secs = REST_DAILY_SECS if error.daily else max(error.retry_delay or 0.0, REST_RATE_SECS)
+    if error.status == 429 and error.daily:
+        # Until Google's day turns, at least the old 30 minutes, at most a day.
+        wall = time.time()
+        secs = min(max(next_pacific_midnight(wall) - wall, REST_DAILY_SECS), 86400.0)
+        _save_daily(route.key, model, wall + secs)
+    elif error.status == 429:
+        secs = max(error.retry_delay or 0.0, REST_RATE_SECS)
     else:
         secs = REST_BUSY_SECS
     _resting[(route.key, model)] = time.monotonic() + secs
