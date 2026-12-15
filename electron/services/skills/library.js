@@ -184,7 +184,43 @@ function platformList(raw) {
  * @param {object} data       parsed front matter
  * @param {object} env        { appVersion, platform }
  */
-function parseManifest(data, { appVersion, platform } = {}) {
+const REQUIRE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+
+/** A list of program or key names from `requires.programs` / `requires.keys`. */
+function nameList(raw) {
+  if (raw === undefined || raw === null || raw === '') return { names: [], invalid: false };
+  const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : null;
+  if (!items) return { names: [], invalid: true };
+  const names = [];
+  for (const item of items) {
+    const name = typeof item === 'string' ? item.trim() : '';
+    if (!REQUIRE_NAME_RE.test(name)) return { names: [], invalid: true };
+    if (!names.includes(name)) names.push(name);
+  }
+  return { names, invalid: false };
+}
+
+/** Is a program on PATH? Windows adds PATHEXT endings; elsewhere the name must be executable. */
+function programOnPath(name, env = process.env) {
+  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+  const exts = env.PATHEXT ? ['', ...String(env.PATHEXT).split(';').filter(Boolean)] : [''];
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      try {
+        const file = path.join(dir, name + ext);
+        const st = fs.statSync(file);
+        if (st.isFile()) {
+          if (env.PATHEXT) return true;
+          fs.accessSync(file, fs.constants.X_OK);
+          return true;
+        }
+      } catch { /* next */ }
+    }
+  }
+  return false;
+}
+
+function parseManifest(data, { appVersion, platform, hasProgram, hasKey } = {}) {
   const front = data && typeof data === 'object' ? data : {};
   const problems = [];
   const warnings = [];
@@ -211,7 +247,7 @@ function parseManifest(data, { appVersion, platform } = {}) {
   const rawRequires = front.requires;
   if (rawRequires !== undefined && rawRequires !== null) {
     if (typeof rawRequires !== 'object' || Array.isArray(rawRequires)) {
-      problems.push('Its "requires" setting must have an app version and/or a list of platforms. Fix it in SKILL.md.');
+      problems.push('Its "requires" setting must have an app version, platforms, programs and/or keys. Fix it in SKILL.md.');
     } else {
       const rawApp = rawRequires.app;
       if (rawApp !== undefined && rawApp !== null && rawApp !== '') {
@@ -234,6 +270,20 @@ function parseManifest(data, { appVersion, platform } = {}) {
       } else if (plat.platforms.length && platform && !plat.platforms.includes(platform)) {
         const wanted = plat.platforms.map((p) => PLATFORM_NAMES[p]).join(', ');
         problems.push(`It only works on ${wanted}, and this computer runs ${PLATFORM_NAMES[platform] || platform}.`);
+      }
+      const progs = nameList(rawRequires.programs);
+      const keys = nameList(rawRequires.keys);
+      if (progs.invalid) problems.push('Its "programs" list must be program names like git or ffmpeg. Fix it in SKILL.md.');
+      if (keys.invalid) problems.push('Its "keys" list must be names like OPENAI_API_KEY. Fix it in SKILL.md.');
+      if (progs.names.length) requires.programs = progs.names;
+      if (keys.names.length) requires.keys = keys.names;
+      const missingProgs = typeof hasProgram === 'function' ? progs.names.filter((n) => !hasProgram(n)) : [];
+      if (missingProgs.length) {
+        problems.push(`It needs ${missingProgs.join(', ')}, which is not installed on this computer. Install it, then reopen Skills.`);
+      }
+      const missingKeys = typeof hasKey === 'function' ? keys.names.filter((n) => !hasKey(n)) : [];
+      if (missingKeys.length) {
+        problems.push(`It needs the key ${missingKeys.join(', ')}, which is not set. Add it, then reopen Skills.`);
       }
     }
   }
@@ -394,6 +444,8 @@ function checkManifestInput({ version, permissions, requires } = {}) {
     }
     const plat = platformList(requires.platforms);
     if (plat.invalid || plat.unknown.length) return 'Platforms must be windows, macos or linux.';
+    if (nameList(requires.programs).invalid) return 'Programs must be names like git or ffmpeg.';
+    if (nameList(requires.keys).invalid) return 'Keys must be names like OPENAI_API_KEY.';
   }
   return '';
 }
@@ -406,7 +458,23 @@ function cleanRequires(requires) {
   if (app) out.app = formatVersion(app);
   const platforms = platformList(requires.platforms).platforms;
   if (platforms.length) out.platforms = platforms;
+  const programs = nameList(requires.programs).names;
+  if (programs.length) out.programs = programs;
+  const keys = nameList(requires.keys).names;
+  if (keys.length) out.keys = keys;
   return Object.keys(out).length ? out : null;
+}
+
+/** programOnPath with a one-minute memory, so listing skills does not walk PATH every time. */
+function cachedProgramCheck() {
+  const seen = new Map();
+  return (name) => {
+    const hit = seen.get(name);
+    if (hit && Date.now() - hit.at < 60_000) return hit.ok;
+    const ok = programOnPath(name);
+    seen.set(name, { ok, at: Date.now() });
+    return ok;
+  };
 }
 
 class SkillsLibrary {
@@ -419,7 +487,7 @@ class SkillsLibrary {
    * @param {string} [options.appVersion]  Jarvis version for `requires.app` (default: package.json)
    * @param {string} [options.platform]    for `requires.platforms` (default: process.platform)
    */
-  constructor({ skillsDir, pluginDir, trash, log, appVersion, platform } = {}) {
+  constructor({ skillsDir, pluginDir, trash, log, appVersion, platform, hasProgram, hasKey } = {}) {
     if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: a function is required');
     this._skillsDir = skillsDir;
     this.pluginDir = pluginDir;
@@ -427,6 +495,8 @@ class SkillsLibrary {
     this._log = log || (() => {});
     this.appVersion = typeof appVersion === 'string' ? appVersion : defaultAppVersion();
     this.platform = platform || process.platform;
+    this._hasProgram = typeof hasProgram === 'function' ? hasProgram : cachedProgramCheck();
+    this._hasKey = typeof hasKey === 'function' ? hasKey : (name) => Boolean(process.env[name]);
   }
 
   skillsDir() {
@@ -511,7 +581,9 @@ class SkillsLibrary {
     if (data[MANUAL_ONLY_KEY] === true) {
       problems.push('It is set to manual only, so the assistant never picks it. Open it and save to turn that off.');
     }
-    const manifest = parseManifest(data, { appVersion: this.appVersion, platform: this.platform });
+    const manifest = parseManifest(data, {
+        appVersion: this.appVersion, platform: this.platform, hasProgram: this._hasProgram, hasKey: this._hasKey,
+      });
     problems.push(...manifest.problems);
     const enabled = this._enabled(folderPath);
     return {
@@ -809,6 +881,7 @@ class SkillsLibrary {
 
 module.exports = {
   SkillsLibrary,
+  programOnPath,
   slugify,
   isValidName,
   splitSkill,

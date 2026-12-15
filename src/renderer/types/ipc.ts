@@ -515,6 +515,10 @@ export type SkillPlatform = 'win32' | 'darwin' | 'linux';
 export interface SkillRequires {
   app?: string;
   platforms?: SkillPlatform[];
+  /** Programs that must be on PATH, like git or ffmpeg. */
+  programs?: string[];
+  /** Key names that must be set, like OPENAI_API_KEY. */
+  keys?: string[];
 }
 
 /** One skill as skills-get-all lists it. */
