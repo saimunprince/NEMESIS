@@ -42,6 +42,16 @@ function homePatterns(home) {
   return [new RegExp(`${full}(?![\\w.-])`, 'gi')];
 }
 
+/**
+ * The user's account name (the home folder's last part) wherever it shows up on its own, e.g. a
+ * folder named "<name>@local": replaced with <user>. Names shorter than 3 letters are left alone.
+ */
+function namePatterns(home) {
+  const name = String(home || '').replace(/[\\/]+$/, '').split(/[\\/]+/).pop() || '';
+  if (name.length < 3 || /^(users|home|root)$/i.test(name)) return [];
+  return [new RegExp(`(?<![A-Za-z0-9])${escapeRe(name)}(?![A-Za-z0-9])`, 'gi')];
+}
+
 const TEXT_RULES = [
   // JWTs first (also covered by log-redact, kept here so the order is explicit).
   [/\beyJ[\w-]{5,}\.eyJ[\w-]{5,}\.[\w-]*/g, '<jwt>'],
@@ -73,6 +83,7 @@ function redactText(text, { home = os.homedir(), knownSecrets = [] } = {}) {
       if (s.length >= 8) out = out.split(s).join('<secret>');
     }
     for (const re of homePatterns(home)) out = out.replace(re, '~');
+    for (const re of namePatterns(home)) out = out.replace(re, '<user>');
     for (const [re, to] of TEXT_RULES) out = out.replace(re, to);
     out = redactSecrets(out);
   } catch { return '<unreadable>'; }
@@ -176,7 +187,7 @@ async function buildBundle(src = {}) {
   if (src.engineHealth) {
     try { engine = await runProbes({ health: src.engineHealth }, 5000).then((r) => r.health); } catch (err) { engine = { error: String(err?.message || err) }; }
   } else engine = null;
-  const services = await runProbes(src.probes || {});
+  const services = await runProbes(src.probes || {}, 8000); // the self-check asks a server, up to 6 s
   return {
     kind: 'jarvis-diagnostics',
     version: 1,

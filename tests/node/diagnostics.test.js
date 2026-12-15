@@ -182,3 +182,11 @@ test('diagnostics:export is allowlisted and registered from main', () => {
   assert.ok(fs.readFileSync(path.join(root, 'electron', 'main', 'ipc', 'diagnostics-handlers.js'), 'utf8').includes("ipcMain.handle('diagnostics:export'"));
   assert.ok(fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8').includes('registerDiagnosticsHandlers'));
 });
+
+test('the account name is removed where it appears on its own (a "<name>@local" folder)', () => {
+  const { redactText } = require('../../electron/services/diagnostics');
+  const out = redactText('dir: D:\\data\\Memory\\alice@local, D:/x/ALICE/y, malice stays', { home: 'C:\\Users\\alice' });
+  assert.ok(!/alice/i.test(out.replace('malice', '')), out);
+  assert.ok(out.includes('malice'));
+  assert.equal(redactText('ab@local', { home: 'C:\\Users\\ab' }), 'ab@local');
+});

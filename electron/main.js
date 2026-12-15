@@ -240,6 +240,7 @@ let crashRecords = null; // services/crash-records.js, made at start
 // Safe mode (plan R4): after 3 crashes in 5 minutes the window still opens, but optional background
 // services do not start, so the user can see what happened and choose to start normally.
 let safeMode = false;
+let doctor = null; // services/doctor.js, made with the IPC handlers
 const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
 let machineId = null;
@@ -983,7 +984,7 @@ function registerMainHandlers() {
   handle('phone:revoke', checked((id) => services.phonePush?.revoke(checks.phoneId(id)) ?? { ok: false, code: 'signed_out' }, () => ({ ok: false, code: 'bad_request' })));
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   // Self-check (services/doctor.js): fixed check ids, plain facts only; nothing is repaired or changed.
-  const doctor = require('./services/doctor').createDoctor({
+  doctor = require('./services/doctor').createDoctor({
     hasKey: () => Object.values(services.voiceBeta?.getConfig?.()?.keys || {}).some((k) => k?.set),
     engineStatus: () => services.voiceBeta?.getSupervisorStatus?.() || null,
     databaseStatus: () => services.memory?.status?.() || null,
@@ -1609,7 +1610,13 @@ function diagnosticSources() {
     logFiles: { app: path.join(LOG_DIR, 'axe-main.log'), engine: path.join(LOG_DIR, 'voice-beta.log'), security: path.join(LOG_DIR, 'security.log') },
     engineHealth: () => services.voiceBeta?.health?.() ?? null,
     // What this machine can do, and what would fix what it cannot (electron/platform): facts only.
-    probes: { ...statusProbes(), platform: () => require('./platform/live').liveCapabilities() },
+    probes: {
+      ...statusProbes(),
+      platform: () => require('./platform/live').liveCapabilities(),
+      // Times, kinds and fixed reason words only (services/crash-records.js), and the self-check's codes.
+      crashes: () => ({ safeMode, recent: crashRecords?.recent() ?? null, list: crashRecords?.list() ?? [] }),
+      'self-check': () => doctor?.run() ?? null,
+    },
     knownSecrets: [...Object.values(keys).map((read) => { try { return read(); } catch { return null; } }), engine.token, BRIDGE_TOKEN],
     home: os.homedir(),
   };
@@ -1703,6 +1710,14 @@ app.whenReady().then(async () => {
             // Smoke runs only: the Memory page's Import and Export without the file dialog.
             if (step.memoryImport && services.memory) console.log('[Smoke] memory import →', JSON.stringify(services.memory.importFrom(String(step.memoryImport))).slice(0, 500));
             if (step.memoryExport && services.memory) console.log('[Smoke] memory export →', JSON.stringify(services.memory.exportTo(String(step.memoryExport))).slice(0, 300));
+            // Smoke runs only: the diagnostics export without the save dialog.
+            if (step.diagnosticsExport) {
+              const dx = require('./services/diagnostics');
+              const src = diagnosticSources();
+              const text = dx.renderBundle(await dx.buildBundle(src), { format: 'json', home: src.home, knownSecrets: src.knownSecrets });
+              fs.writeFileSync(String(step.diagnosticsExport), text, 'utf8');
+              console.log('[Smoke] diagnostics export →', Buffer.byteLength(text), 'bytes');
+            }
             if (step.js) console.log(`[Smoke] step ${step.shot || ''} js →`, JSON.stringify(await mainWindow.webContents.executeJavaScript(String(step.js), true))?.slice(0, 1500));
             if (step.shot) {
               mainWindow.webContents.setBackgroundThrottling(false);
