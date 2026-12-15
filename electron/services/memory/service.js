@@ -1059,6 +1059,8 @@ class MemoryService extends EventEmitter {
         this.store.setMeta('digest_last_error', '');
         this.store.setMeta('last_digest_at', this.now());
         if (res.memories || res.updates || res.intentions || res.episodes) this._changed('memories');
+        // Plan D12: say when something new was remembered in the background (main shows a quiet notice).
+        if (res.memories > 0) this.emit('learned', { memories: res.memories, at: this.now() });
         if (!res.skipped) {
           this.log('info', `[Memory] distillation: ${job.payload.sessionKey} -> ${res.memories} memories, ${res.updates} updates, ${res.intentions} follow-ups, ${res.rejected.length} rejected`);
         }

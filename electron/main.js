@@ -1226,6 +1226,18 @@ function buildServices() {
   // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
   services.memory.setLlm(createDirectLlm({ keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } } }));
   ipcIndex.setMemoryService(services.memory);
+  // Plan D12: the digest kept something new from a conversation; tell the user where to see it.
+  // The notify centre's cooldown and quiet hours apply; never sent to the phone.
+  services.memory.on('learned', ({ memories } = {}) => {
+    const n = Number(memories) || 0;
+    if (n < 1) return;
+    services.notifyCenter?.notify({
+      key: 'memory-learned',
+      title: 'Jarvis remembered something new',
+      body: `${n === 1 ? 'One thing' : `${n} things`} from a recent conversation. You can see, change or forget it in Memory.`,
+      priority: 'low',
+    });
+  });
 
   services.fileMemory = new FileMemoryService({
     // A test profile keeps its notes inside its own folder; only the real app uses the shared memory folder.
