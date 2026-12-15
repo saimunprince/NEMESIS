@@ -189,6 +189,16 @@ const DIGEST = {
   dailyCallCap: 60,
   /** Ek call ka andaza (USD) jab asal usage na mile. */
   fallbackCostUsd: 0.002,
+  /**
+   * USD per million tokens, for turning a reply's token counts into money (llm-direct.js).
+   * anthropic: Claude Haiku 5.5 list price. default (Gemini): an upper estimate, set above the
+   * flash-lite models' list price on purpose, so the monthly limit errs on the safe side.
+   * OpenRouter reports its own cost, which is used instead.
+   */
+  pricesPerMTok: {
+    anthropic: { input: 0.10, output: 0.50 },
+    default: { input: 0.50, output: 3.00 },
+  },
 };
 
 // ── Waade (follow-ups) ──────────────────────────────────────────────────────

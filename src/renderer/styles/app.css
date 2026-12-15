@@ -6740,3 +6740,25 @@ html:lang(bn) * {
     display: none;
   }
 }
+
+/* Memory upkeep spend and monthly limit (plan R6). */
+.nx-mem-spend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.nx-mem-spend > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nx-mem-spend small {
+  color: var(--nx-faint);
+  font-size: 11.5px;
+  line-height: 1.4;
+}

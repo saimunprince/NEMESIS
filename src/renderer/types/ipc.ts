@@ -494,6 +494,8 @@ export interface MemoryStatusOn {
   pinned: { count: number; chars: number; max: number; maxChars: number };
   embeddings: EmbeddingStatus;
   folder?: string;
+  /** The background digest: spend this month (from token counts where the provider gave them) and the limit. */
+  digest?: { enabled: boolean; hasModel: boolean; spentThisMonthUsd: number; monthlyCapUsd: number };
 }
 
 /** memory:* answers when memory is off: `{ ok:false, enabled:false, reason }`. */
@@ -792,6 +794,7 @@ export interface InvokeMap {
   'memory:pin': [{ id: number; pinned: boolean }, { ok: true } | MemoryOff | Failure];
   'memory:forget': [{ id: number; hard?: boolean }, { ok: true; hard?: boolean } | MemoryOff | Failure];
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
+  'memory:set-digest-cap': [{ usd: number }, { ok: true; monthlyCapUsd: number } | MemoryOff | Failure];
   'memory:export': [undefined, { ok: true; file: string } | MemoryOff | Failure];
   'memory:backup': [undefined, { ok: true; file: string; size?: number } | MemoryOff | Failure];
   'memory:import': [undefined, { ok: true; added?: number; skipped?: number; file?: string } | MemoryOff | Failure];

@@ -154,6 +154,7 @@ const INVOKE_CHANNELS = new Set([
     'memory:conversations',
     'memory:remember',
     'memory:set-paused',
+    'memory:set-digest-cap',
     'memory:status',
     'memory:update',
     'minimize-window',

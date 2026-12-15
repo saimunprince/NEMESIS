@@ -9,6 +9,7 @@ import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { Group, LoadError, Loading, SaveStatus, Toggle, useSaveState } from '../settings/ui';
 import { ViewSwitch } from '../../components/ViewSwitch';
+import { Select } from '../../components/Select';
 import {
   FILTERS,
   SOURCE_HINTS,
@@ -177,8 +178,41 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
         </div>
       </dl>
       <Toggle label={t('memory.pause')} checked={status.paused} disabled={save.busy} onChange={(on) => void setPaused(on)} hint={t('memory.pauseHint')} />
+      {status.digest && <SpendRow ipc={ipc} digest={status.digest} save={save} onChanged={onChanged} />}
       <SaveStatus state={save.state} />
     </Group>
+  );
+}
+
+const CAP_CHOICES = ['0', '0.25', '0.5', '1', '2', '5'];
+
+/** Plan R6: what memory upkeep cost this month, and the monthly limit. */
+function SpendRow({ ipc, digest, save, onChanged }: {
+  ipc: IpcClient;
+  digest: NonNullable<MemoryStatusOn['digest']>;
+  save: ReturnType<typeof useSaveState>;
+  onChanged: () => void;
+}) {
+  const labelId = useId();
+  const cap = String(digest.monthlyCapUsd);
+  const values = CAP_CHOICES.includes(cap) ? CAP_CHOICES : [...CAP_CHOICES, cap].sort((a, b) => Number(a) - Number(b));
+  const options = values.map((v) => ({ value: v, label: v === '0' ? t('memory.spend.off') : `$${Number(v).toFixed(2)}` }));
+  const setCap = async (value: string) => {
+    save.saving();
+    const res = await ipc.invoke('memory:set-digest-cap', { usd: Number(value) });
+    const err = errorOf(res);
+    if (err) save.failed(err);
+    else save.saved(t('memory.spend.saved'));
+    onChanged();
+  };
+  return (
+    <div className="nx-mem-spend">
+      <div>
+        <span id={labelId}>{t('memory.spend.label')}</span>
+        <small>{t('memory.spend.used', { spent: `$${digest.spentThisMonthUsd.toFixed(4)}` })}</small>
+      </div>
+      <Select aria-labelledby={labelId} value={cap} options={options} disabled={save.busy} onChange={(v) => void setCap(v)} />
+    </div>
   );
 }
 

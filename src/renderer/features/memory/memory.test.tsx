@@ -173,6 +173,19 @@ describe('Memory page', () => {
     expect(await screen.findByText(/1 found for “tea” · by words and meaning/)).toBeTruthy();
   });
 
+  it('shows memory upkeep spend and changes the monthly limit', async () => {
+    const digest = { enabled: true, hasModel: true, spentThisMonthUsd: 0.0123, monthlyCapUsd: 1 };
+    const { user, invoke } = setup({
+      'memory:status': () => status({ digest }),
+      'memory:set-digest-cap': ({ usd }: { usd: number }) => ({ ok: true, monthlyCapUsd: usd }),
+    });
+    expect(await screen.findByText(/Spent this month: \$0\.0123/)).toBeTruthy();
+    await user.click(screen.getByRole('combobox', { name: 'Monthly limit for memory upkeep' }));
+    await user.click(screen.getByRole('option', { name: '$2.00' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-digest-cap', { usd: 2 }));
+    expect(await screen.findByText('Limit saved.')).toBeTruthy();
+  });
+
   it('pauses memory and reindexes', async () => {
     const { user, invoke } = setup();
     await user.click(await screen.findByLabelText('Pause memory'));

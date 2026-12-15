@@ -940,6 +940,16 @@ class MemoryService extends EventEmitter {
     return { ok: true, paused: !!paused };
   }
 
+  /** Monthly limit (USD) for the digest's model calls; 0 stops them. */
+  setDigestCap(usd) {
+    if (!this.ensure()) return OFF(this.reason);
+    const n = Number(usd);
+    if (!Number.isFinite(n) || n < 0 || n > 50) return { ok: false, error: 'The monthly limit must be between $0 and $50.' };
+    this.store.setMeta('digest_cap_usd', String(Math.round(n * 100) / 100));
+    this._changed('settings');
+    return { ok: true, monthlyCapUsd: Math.round(n * 100) / 100 };
+  }
+
   setDigestEnabled(enabled) {
     if (!this.ensure()) return OFF(this.reason);
     this.store.setMeta('digest_enabled', enabled ? '1' : '0');

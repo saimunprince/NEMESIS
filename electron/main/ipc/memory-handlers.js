@@ -85,6 +85,7 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:intentions', call((s, p) => s.listIntentions(p)));
   ipcMain.handle('memory:intention-resolve', call((s, p) => s.resolveIntention(Number(p.id), p.status)));
   ipcMain.handle('memory:set-paused', call((s, p) => s.setPaused(p.paused === true)));
+  ipcMain.handle('memory:set-digest-cap', call((s, p) => s.setDigestCap(p && p.usd)));
   ipcMain.handle('memory:backup', call((s) => s.backup()));
   ipcMain.handle('memory:export', call(async (s, _p, event) => {
     const stamp = new Date().toISOString().slice(0, 10);

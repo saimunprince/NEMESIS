@@ -23,6 +23,19 @@ const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const REQUEST_TIMEOUT_MS = 60 * 1000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 2000;
 
+const { DIGEST } = require('./config');
+
+/** Token counts → USD with the price table in config.js. OpenRouter's own figure wins when it sends one. */
+function costOf(provider, usage) {
+  if (!usage) return undefined;
+  if (Number.isFinite(usage.costUsd)) return usage.costUsd;
+  const prices = (DIGEST.pricesPerMTok && (DIGEST.pricesPerMTok[provider] || DIGEST.pricesPerMTok.default)) || null;
+  if (!prices || !Number.isFinite(usage.input) || !Number.isFinite(usage.output)) return undefined;
+  return (usage.input * prices.input + usage.output * prices.output) / 1e6;
+}
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
 const fail = (code) => Object.assign(new Error(`memory llm: ${code}`), { code });
 
 async function postJson(fetchImpl, url, headers, body, timeoutMs) {
@@ -69,7 +82,12 @@ async function askGemini({ key, req, fetchImpl, timeoutMs }) {
     if (res.status === 200) {
       const parts = (res.data && res.data.candidates && res.data.candidates[0] && res.data.candidates[0].content && res.data.candidates[0].content.parts) || [];
       const text = parts.map((p) => (p && !p.thought ? p.text || '' : '')).join('').trim();
-      return text ? { ok: true, text } : { ok: false, code: 'empty' };
+      const meta = (res.data && res.data.usageMetadata) || null;
+      const usage = meta ? {
+        input: num(meta.promptTokenCount),
+        output: num(meta.candidatesTokenCount) + num(meta.thoughtsTokenCount),
+      } : null;
+      return text ? { ok: true, text, provider: 'gemini', usage } : { ok: false, code: 'empty' };
     }
     last = classify(res.status, res.data);
     // Another model does not help a wrong key, a used-up key or a dead connection.
@@ -82,11 +100,17 @@ async function askOpenRouter({ key, req, fetchImpl, timeoutMs }) {
   const res = await postJson(fetchImpl, OPENROUTER_URL, { authorization: `Bearer ${key}`, 'X-Title': 'Jarvis' }, {
     model: OPENROUTER_SEARCH_MODEL,
     max_tokens: req.maxOutputTokens,
+    usage: { include: true },
     messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
   }, timeoutMs);
   if (res.status === 200) {
     const text = String((res.data && res.data.choices && res.data.choices[0] && res.data.choices[0].message && res.data.choices[0].message.content) || '').trim();
-    return text ? { ok: true, text } : { ok: false, code: 'empty' };
+    const u = (res.data && res.data.usage) || null;
+    const usage = u ? {
+      input: num(u.prompt_tokens), output: num(u.completion_tokens),
+      ...(Number.isFinite(Number(u.cost)) && u.cost !== null ? { costUsd: Number(u.cost) } : {}),
+    } : null;
+    return text ? { ok: true, text, provider: 'openrouter', usage } : { ok: false, code: 'empty' };
   }
   const code = classify(res.status, res.data);
   return { ok: false, code: code === 'model' ? 'error' : code };
@@ -102,7 +126,12 @@ async function askAnthropic({ key, req, fetchImpl, timeoutMs }) {
   if (res.status === 200) {
     const blocks = Array.isArray(res.data && res.data.content) ? res.data.content : [];
     const text = blocks.map((b) => (b && b.type === 'text' ? b.text || '' : '')).join('').trim();
-    return text ? { ok: true, text } : { ok: false, code: 'empty' };
+    const u = (res.data && res.data.usage) || null;
+    const usage = u ? {
+      input: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+      output: num(u.output_tokens),
+    } : null;
+    return text ? { ok: true, text, provider: 'anthropic', usage } : { ok: false, code: 'empty' };
   }
   const msg = JSON.stringify((res.data && res.data.error) || '').toLowerCase();
   // Claude answers 400 when the account has no credit left.
@@ -114,7 +143,8 @@ async function askAnthropic({ key, req, fetchImpl, timeoutMs }) {
 /**
  * @param {{ keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string, anthropic?: () => string },
  *           fetchImpl?: Function, timeoutMs?: number }} opts
- * @returns {(req: { system: string, user: string, maxOutputTokens?: number }) => Promise<{ text: string }>}
+ * @returns {(req: { system: string, user: string, maxOutputTokens?: number }) => Promise<{ text: string, costUsd?: number,
+ *           usage?: { provider: string, input: number, output: number } }>}
  */
 function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const read = (fn) => { try { return typeof fn === 'function' ? String(fn() || '').trim() : ''; } catch { return ''; } };
@@ -138,11 +168,18 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIM
     let last = 'error';
     for (const attempt of attempts) {
       const res = await attempt();
-      if (res.ok) return { text: res.text };
+      if (res.ok) {
+        const costUsd = costOf(res.provider, res.usage);
+        return {
+          text: res.text,
+          ...(Number.isFinite(costUsd) ? { costUsd } : {}),
+          ...(res.usage ? { usage: { provider: res.provider, input: res.usage.input, output: res.usage.output } } : {}),
+        };
+      }
       last = res.code;
     }
     throw fail(last);
   };
 }
 
-module.exports = { createDirectLlm, classify };
+module.exports = { createDirectLlm, classify, costOf };
