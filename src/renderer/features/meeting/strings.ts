@@ -77,6 +77,26 @@ export const MEETING_EN = {
   'meet.set.startNow': 'Take meeting notes now',
   'meet.set.route': 'Speech goes to: {route}',
   'meet.set.unavailable': 'Unavailable: {why}',
+  'meet.act.title': 'Action items',
+  'meet.act.hint': '"Remind me" adds the item to your follow-ups on this PC. Nothing is sent anywhere.',
+  'meet.act.owner': 'Owner: {owner}',
+  'meet.act.due': 'Due: {due}',
+  'meet.act.remind': 'Remind me',
+  'meet.act.remindLabel': 'Remind me: {task}',
+  'meet.act.adding': 'Adding…',
+  'meet.act.added': 'Added to your follow-ups, due {when}.',
+  'meet.act.addedNoTime': 'Added to your follow-ups, with no date.',
+  'meet.act.addedPast': 'Added to your follow-ups with no date: {due} has already passed.',
+  'meet.act.duplicate': 'Already in your follow-ups.',
+  'meet.act.memoryOff': 'Not added: follow-ups need Memory, and it is off or paused.',
+  'meet.act.failed': 'Not added. Try again.',
+  'meet.sum.too_short': 'the meeting was too short to summarise.',
+  'meet.sum.timeout': 'the AI brain took too long, so it was stopped.',
+  'meet.sum.empty': 'the AI brain gave an empty answer.',
+  'meet.sum.key_missing': 'the AI brain has no key (Settings → AI keys).',
+  'meet.sum.failed': 'the AI brain could not write it.',
+  'meet.piece.timeout': 'the speech service took too long',
+  'meet.piece.failed': 'the speech service did not answer',
   'slang.title': 'Speech languages',
   'slang.hint': 'Jarvis always hears and speaks Bangla and English. Add up to {max} more languages to talk to Jarvis in. The app itself stays in English or Bangla.',
   'slang.add': 'Add',
@@ -163,6 +183,26 @@ export const MEETING_BN: Record<MeetingKey, string> = {
   'meet.set.startNow': 'এখনই মিটিংয়ের নোট নাও',
   'meet.set.route': 'কথা যায়: {route}',
   'meet.set.unavailable': 'পাওয়া যাচ্ছে না: {why}',
+  'meet.act.title': 'করণীয়',
+  'meet.act.hint': '"মনে করিয়ে দিও" কাজটা এই পিসিতে আপনার follow-up-এ যোগ করে। কিছুই কোথাও পাঠানো হয় না।',
+  'meet.act.owner': 'দায়িত্বে: {owner}',
+  'meet.act.due': 'শেষ সময়: {due}',
+  'meet.act.remind': 'মনে করিয়ে দিও',
+  'meet.act.remindLabel': 'মনে করিয়ে দিও: {task}',
+  'meet.act.adding': 'যোগ হচ্ছে…',
+  'meet.act.added': 'আপনার follow-up-এ যোগ হয়েছে, সময় {when}।',
+  'meet.act.addedNoTime': 'আপনার follow-up-এ যোগ হয়েছে, কোনো তারিখ ছাড়া।',
+  'meet.act.addedPast': 'তারিখ ছাড়া follow-up-এ যোগ হয়েছে: {due} পার হয়ে গেছে।',
+  'meet.act.duplicate': 'এটা আগে থেকেই আপনার follow-up-এ আছে।',
+  'meet.act.memoryOff': 'যোগ হয়নি: follow-up-এর জন্য Memory লাগে, আর সেটা বন্ধ বা থামানো আছে।',
+  'meet.act.failed': 'যোগ হয়নি। আবার চেষ্টা করুন।',
+  'meet.sum.too_short': 'মিটিংটা সারাংশ লেখার মতো লম্বা ছিল না।',
+  'meet.sum.timeout': 'AI brain অনেক সময় নিচ্ছিল, তাই থামানো হয়েছে।',
+  'meet.sum.empty': 'AI brain খালি উত্তর দিয়েছে।',
+  'meet.sum.key_missing': 'AI brain-এর কোনো key নেই (Settings → AI keys)।',
+  'meet.sum.failed': 'AI brain এটা লিখতে পারেনি।',
+  'meet.piece.timeout': 'speech service অনেক সময় নিয়েছে',
+  'meet.piece.failed': 'speech service উত্তর দেয়নি',
   'slang.title': 'কথা বলার ভাষা',
   'slang.hint': 'Jarvis সবসময় বাংলা আর ইংরেজি শোনে ও বলে। Jarvis-এর সাথে কথা বলার জন্য আরও {max}টি পর্যন্ত ভাষা যোগ করুন। অ্যাপটা নিজে ইংরেজি বা বাংলাতেই থাকে।',
   'slang.add': 'যোগ করো',
@@ -190,4 +230,19 @@ export const mt = meetingText;
 export function meetingError(code: string): string {
   const key = `meet.err.${code}` as MeetingKey;
   return key in MEETING_EN ? mt(key) : mt('meet.err.failed');
+}
+
+/** Why there is no summary (the notes are saved anyway), in words: "No summary: {why}". */
+export function summaryError(code: string): string {
+  if (code === 'too_short' || code === 'timeout' || code === 'empty') return mt(`meet.sum.${code}` as MeetingKey);
+  if (/_key_missing$/.test(code)) return mt('meet.sum.key_missing');
+  if (code === 'cloud_signin' || code === 'locked') return meetingError(code);
+  return mt('meet.sum.failed');
+}
+
+/** Why one part of the meeting could not be written down (recording goes on). */
+export function pieceError(code: string): string {
+  if (code === 'timeout') return mt('meet.piece.timeout');
+  if (code !== 'failed' && `meet.err.${code}` in MEETING_EN) return meetingError(code);
+  return mt('meet.piece.failed');
 }

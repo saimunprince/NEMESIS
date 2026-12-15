@@ -7,7 +7,8 @@
  *   meeting:start  { app?, keepAudio?, summary? }   → { ok, session } | { ok:false, code }
  *   meeting:piece  { id, seq, audio, rate }         → { ok, text, at, route } | { ok:false, code }
  *   meeting:stop   { id }                           → { ok, session }        (always allowed)
- *   meeting:finish { id, summary? }                 → { ok, transcript, summary, summaryCode, audioFile, … }
+ *   meeting:finish { id, summary? }                 → { ok, transcript, summary, summaryCode, actions, audioFile, … }
+ *                                                     actions: [{ task, owner, due }] read from the summary (plan D3)
  *   meeting:close  { id, deleteAudio? }             → { ok }                 (always allowed)
  *   meeting:reveal { file }                         → { ok }  shows a kept recording in Explorer
  *   event meeting:event { type: started | stopped | summarizing | piece_failed | closed, session, by?, code? }
@@ -15,6 +16,7 @@
  * Codes: locked (Face Lock on or signed out: nothing starts, nothing is shown), busy, no_meeting,
  * not_recording, bad_request, gemini_key_missing / cloud_no_transcribe / offline_models_missing /
  * cloud_signin … (no way to write the meeting down), failed.
+ * summaryCode (finish, the notes are still there): too_short, timeout, empty, <provider>_key_missing, cloud_signin, failed …
  */
 const path = require('path');
 const { ipcMain: electronIpcMain, shell: electronShell } = require('electron');

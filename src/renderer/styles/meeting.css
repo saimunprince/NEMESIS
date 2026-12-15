@@ -182,3 +182,33 @@
   gap: 6px;
   align-items: center;
 }
+
+/* Plan D3: the action items read from the summary, each with its own "Remind me". */
+.nx-meet-actions {
+  margin: 0 0 8px;
+}
+
+.nx-meet-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-meet-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-meet-item .nx-meet-task {
+  flex: 1 1 60%;
+}
+
+.nx-meet-item .nx-meet-dim,
+.nx-meet-item .nx-meet-err {
+  margin: 0;
+  flex-basis: 100%;
+}

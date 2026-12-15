@@ -18,7 +18,10 @@
  *            checked on every piece and every LOCK_POLL_MS while recording.
  *   summary  only if the user wants one: the transcript goes to the user's own brain (the tool-less
  *            visual drawer, kind "meeting") and comes back as text. The page saves it with the
- *            transcript to Notes.
+ *            transcript to Notes. Plan D3: a transcript of a few words gets no summary (`too_short`),
+ *            the call has its own time limit, and the action items come back structured
+ *            (`actions`: task, owner, due) so the page can offer each one as a follow-up. Nothing
+ *            here acts on an item; the summary is text the brain wrote from what people said.
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,7 +32,13 @@ const ARM_MS = 20 * 1000;
 const LOCK_POLL_MS = 2000;
 const MAX_TRANSCRIPT_CHARS = 150000;
 const MAX_PIECES = 6 * 60; // six hours of one-minute pieces
-const ID = /^m-[a-z0-9]{6,24}$/;
+// Fewer words than this and a summary is pointless (the brain would have to make things up).
+const MIN_SUMMARY_WORDS = 8;
+// meetingSummary has its own limit (4 min); this one also covers an engine that never answers at all.
+const SUMMARY_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_ACTIONS = 30;
+const MAX_ACTION_CHARS = 300;
+const MAX_OWNER_CHARS = 60;
 const DEFAULTS = Object.freeze({ offer: true, keepAudio: false, summary: true });
 
 // The summary prompt (ported from red-hawk's _summarise: four fixed sections, terse, nothing invented).
@@ -42,19 +51,92 @@ const SUMMARY_SYSTEM = [
   '## Decisions',
   "A bullet list of decisions made (or '- None').",
   '## Action items',
-  "A bullet list, each item '- [owner] task' ('- [?] task' when no owner was named).",
+  "A bullet list of things someone agreed to do, one per line, exactly '- [owner] task' ('- [?] task' when no owner",
+  "was named). Only when the transcript states when it is due, end the line with ' (due: YYYY-MM-DD)' or",
+  "' (due: YYYY-MM-DD HH:MM)', worked out from the meeting date given above the transcript; never guess a date.",
+  "'- None' when there are none.",
   '## Open questions',
   "A bullet list of points left unresolved (or '- None').",
   'Be terse and factual. Do not invent names, numbers or details that are not in the transcript.',
-  'Write in the language most of the meeting was held in.',
+  'Write in the language most of the meeting was held in (the section headings stay in English).',
 ].join('\n');
 
-/** The transcript as the summary's prompt (newest part kept when it is very long). */
+const pad2 = (n) => String(n).padStart(2, '0');
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// The transcript's own frame: a line inside it that looks like one is changed, so it cannot end the data early.
+const FRAME = /^\s*-{3}\s*(TRANSCRIPT|END)\s*-{3}\s*$/gim;
+
+/**
+ * The transcript as the summary's prompt. A very long one keeps its newest part, cut at a line.
+ * The meeting's local date and weekday are given so "by Friday" can become a date.
+ */
 function summaryPrompt(transcript, { app = '', startedAt = 0 } = {}) {
-  let text = String(transcript || '').trim();
-  if (text.length > MAX_TRANSCRIPT_CHARS) text = `[…earlier part cut…]\n${text.slice(-MAX_TRANSCRIPT_CHARS)}`;
-  const when = startedAt ? new Date(startedAt).toISOString().slice(0, 16).replace('T', ' ') : '';
-  return [`Meeting${app ? ` in ${app}` : ''}${when ? `, started ${when} UTC` : ''}.`, '--- TRANSCRIPT ---', text, '--- END ---'].join('\n');
+  let text = String(transcript || '').trim().replace(FRAME, (line) => line.replace(/-/g, '‐'));
+  if (text.length > MAX_TRANSCRIPT_CHARS) {
+    const tail = text.slice(-MAX_TRANSCRIPT_CHARS);
+    const cut = tail.indexOf('\n');
+    text = `[…earlier part cut…]\n${cut >= 0 && cut < 2000 ? tail.slice(cut + 1) : tail}`;
+  }
+  let when = '';
+  if (startedAt) {
+    const d = new Date(startedAt);
+    when = `, started ${WEEKDAYS[d.getDay()]} ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} (local time)`;
+  }
+  const appName = String(app || '').replace(/[\r\n]+/g, ' ').slice(0, 60);
+  return [`Meeting${appName ? ` in ${appName}` : ''}${when}.`, '--- TRANSCRIPT ---', text, '--- END ---'].join('\n');
+}
+
+const DUE = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/;
+
+/** A due date the model wrote, kept only when it is a real date (and time) in the stated shape. */
+function cleanDue(raw) {
+  const m = DUE.exec(String(raw || '').trim());
+  if (!m) return '';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return '';
+  if (m[4] !== undefined && (Number(m[4]) > 23 || Number(m[5]) > 59)) return '';
+  return m[0];
+}
+
+/**
+ * The action items of a summary, structured: [{ task, owner, due }] (owner '' when nobody was named,
+ * due '' when no date was stated). Reads only the '## Action items' section; whatever else the text
+ * says is ignored. Nothing here acts on an item: the page offers each one to the user.
+ */
+function parseActionItems(summary) {
+  const lines = String(summary || '').replace(/\r/g, '').split('\n');
+  const out = [];
+  let inside = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^#{1,6}\s/.test(line)) {
+      inside = /^#{1,6}\s*(action items|করণীয়)\s*:?\s*$/i.test(line);
+      continue;
+    }
+    if (!inside) continue;
+    const bullet = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+    if (!bullet) continue;
+    let rest = bullet[1].trim();
+    let owner = '';
+    const named = /^\[([^\]]{0,80})\]\s*(.*)$/.exec(rest);
+    if (named) {
+      owner = named[1].trim();
+      rest = named[2].trim();
+    }
+    if (/^(\?|none|unknown|n\/a|-)$/i.test(owner)) owner = '';
+    let due = '';
+    const dated = /\s*\(\s*due\s*:?\s*([^)]*)\)\s*\.?$/i.exec(rest);
+    if (dated) {
+      due = cleanDue(dated[1]);
+      rest = rest.slice(0, dated.index).trim();
+    }
+    const task = rest.replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!task || /^none\.?$/i.test(task)) continue;
+    out.push({ task: task.slice(0, MAX_ACTION_CHARS), owner: owner.slice(0, MAX_OWNER_CHARS), due });
+    if (out.length >= MAX_ACTIONS) break;
+  }
+  return out;
 }
 
 /** "mm:ss" from the meeting start. */
@@ -98,6 +180,7 @@ function createMeetingNotes({
   clearIntervalImpl = clearInterval,
   platform = process.platform,
   systemSound = require('./linux-system-sound').createSystemSound(),
+  summaryTimeoutMs = SUMMARY_TIMEOUT_MS,
 } = {}) {
   const settingsPath = path.join(userDataDir || '.', 'meeting-notes.json');
   const audioDir = path.join(userDataDir || '.', 'meetings');
@@ -309,31 +392,42 @@ function createMeetingNotes({
     return { ok: true, session: publicSession() };
   }
 
-  /** The finished meeting: transcript (+ summary when asked for). Waits for pieces still being written down. */
-  async function finish({ id, summary } = {}) {
-    if (!session || session.id !== id) return { ok: false, code: 'no_meeting' };
-    if (session.state === 'recording') stopRecording('user');
-    if (locked()) return { ok: false, code: 'locked' };
-    const mine = session;
+  /** The summary on the user's brain, never longer than `summaryTimeoutMs` (the engine may not answer at all). */
+  async function summarize(mine, transcript) {
+    if (!voiceBeta || typeof voiceBeta.meetingSummary !== 'function') return { notes: '', code: 'unavailable' };
+    let timer;
+    try {
+      const res = await Promise.race([
+        voiceBeta.meetingSummary({ system: SUMMARY_SYSTEM, prompt: summaryPrompt(transcript, mine) }),
+        new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: false, code: 'timeout' }), summaryTimeoutMs); }),
+      ]);
+      if (!res || !res.ok) return { notes: '', code: String(res?.code || 'failed').slice(0, 40) };
+      const notes = String(res.text || '').trim();
+      return notes ? { notes, code: '' } : { notes: '', code: 'empty' };
+    } catch (err) {
+      return { notes: '', code: String(err?.code || 'failed').slice(0, 40) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function finishOnce(mine, summary) {
     const deadline = now() + 60 * 1000;
     while (mine.busy > 0 && now() < deadline) await new Promise((r) => setTimeout(r, 100));
     const transcript = transcriptOf(mine);
     let notes = '';
     let summaryCode = '';
     const want = summary === undefined ? mine.summary : summary === true;
-    if (want && transcript) {
+    const words = transcript.replace(/^\[[\d:]+\]\s*/gm, '').split(/\s+/).filter(Boolean).length;
+    if (want && transcript && words < MIN_SUMMARY_WORDS) {
+      // A few words make no meeting: the brain could only invent the rest.
+      summaryCode = 'too_short';
+    } else if (want && transcript) {
       mine.state = 'summarizing';
       emit('summarizing');
-      try {
-        const res = await voiceBeta.meetingSummary({ system: SUMMARY_SYSTEM, prompt: summaryPrompt(transcript, mine) });
-        if (res && res.ok) notes = String(res.text || '').trim();
-        else summaryCode = res?.code || 'failed';
-      } catch (err) {
-        summaryCode = err?.code || 'failed';
-      }
+      ({ notes, code: summaryCode } = await summarize(mine, transcript));
       if (session === mine) mine.state = 'stopped';
     }
-    if (locked()) return { ok: false, code: 'locked' };
     return {
       ok: true,
       app: mine.app,
@@ -342,8 +436,25 @@ function createMeetingNotes({
       transcript,
       summary: notes,
       summaryCode,
+      actions: notes ? parseActionItems(notes) : [],
       audioFile: mine.audio ? mine.audio.file : null,
     };
+  }
+
+  /**
+   * The finished meeting: transcript (+ summary when asked for, + its action items). Waits for pieces
+   * still being written down. A second call while the first is still working gets the same answer
+   * (a double click never asks the brain twice, or saves two notes).
+   */
+  async function finish({ id, summary } = {}) {
+    if (!session || session.id !== id) return { ok: false, code: 'no_meeting' };
+    if (session.state === 'recording') stopRecording('user');
+    if (locked()) return { ok: false, code: 'locked' };
+    const mine = session;
+    if (!mine.finishing) mine.finishing = finishOnce(mine, summary).finally(() => { mine.finishing = null; });
+    const result = await mine.finishing;
+    if (locked()) return { ok: false, code: 'locked' };
+    return result;
   }
 
   /** Forget the finished meeting (after the page saved it, or the user dropped it). `deleteAudio` removes the kept WAV. */
@@ -387,10 +498,13 @@ function createMeetingNotes({
 module.exports = {
   createMeetingNotes,
   summaryPrompt,
+  parseActionItems,
+  cleanDue,
   stamp,
   wavHeader,
   SUMMARY_SYSTEM,
   DEFAULTS,
   MAX_PIECE_B64,
   ARM_MS,
+  MIN_SUMMARY_WORDS,
 };
