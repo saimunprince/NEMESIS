@@ -479,6 +479,7 @@ export const en = {
   'memory.drafts.quote': "From what you said: “{quote}”",
   'memory.drafts.outside': "This task read a web page, mail or a file. Check it carefully.",
   'memory.drafts.approve': "Approve",
+  'memory.drafts.editLabel': "The note as it will be saved",
   'memory.drafts.dismiss': "Dismiss",
   'memory.drafts.openSkill': "Open in Skills",
   'memory.drafts.approved': "Saved to memory.",

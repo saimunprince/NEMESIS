@@ -25,6 +25,20 @@
 //     Settings (`forget`). One that leaves the harness file before its 7 days was
 //     deleted by the user, and is dropped;
 //   - on a first run (no state file) nothing from before the start is notified.
+//
+// Follow-ups with a time (plan D3 follow-up): the memory's own "remind me" list (the follow_up
+// tool, meeting notes' "Remind me"; memory service `dueTimedFollowUps`) is checked on the same
+// tick and shown the same way — urgent, so quiet hours do not hold it, and to the phone only on
+// the same terms as a reminder (the notification centre's phone switch). Once per follow-up:
+//   - one the brain (or anything else) already raised is never shown (the memory's surfaced mark);
+//   - once shown it is marked raised in memory and remembered here, so neither path raises it again;
+//   - while a voice conversation is live it waits (the brain may bring it up); when it ends, it is
+//     shown if it is still open and still not raised;
+//   - one whose time passed more than `staleMs` ago (the PC was asleep or off) is shown once as
+//     "Missed follow-up" with the time it was due; older than KEEP_MS, or due before this check was
+//     first switched on (`followUpBaseline`), is never shown;
+//   - behind Face Lock or while signed out (`isFollowUpHeld`) it waits, as the event follow-ups do:
+//     unlike a reminder, its text comes from the memory.
 
 const fs = require('fs');
 const path = require('path');
@@ -80,6 +94,9 @@ function createReminderWatch({
   readReminders,
   isSessionLive,
   notify,
+  readFollowUps = null,
+  markFollowUpRaised = null,
+  isFollowUpHeld = null,
   stateFile,
   now = () => Date.now(),
   log = console,
@@ -91,6 +108,7 @@ function createReminderWatch({
   if (typeof notify !== 'function') throw new TypeError('notify is required');
   if (!stateFile) throw new TypeError('stateFile is required');
   const liveCheck = typeof isSessionLive === 'function' ? isSessionLive : () => false;
+  const followUpHeld = typeof isFollowUpHeld === 'function' ? isFollowUpHeld : () => false;
 
   let state = null;
   let timer = null;
@@ -114,12 +132,17 @@ function createReminderWatch({
       if (data && typeof data === 'object' && data.fired && typeof data.fired === 'object') {
         const kept = data.kept && typeof data.kept === 'object' && !Array.isArray(data.kept) ? data.kept : {};
         const gone = data.gone && typeof data.gone === 'object' && !Array.isArray(data.gone) ? data.gone : {};
-        state = { version: 1, baseline: Number(data.baseline) || 0, fired: data.fired, kept, gone };
+        // Follow-ups were added later: a state file from before has no baseline for them, and
+        // follow-ups that fell due before this check existed are not shown now.
+        const fuBase = Number(data.followUpBaseline);
+        state = { version: 1, baseline: Number(data.baseline) || 0, followUpBaseline: fuBase > 0 ? fuBase : now(), fired: data.fired, kept, gone };
+        if (!(fuBase > 0)) saveState();
         return state;
       }
     } catch { /* missing or unreadable: fresh start below */ }
     // Fresh (or broken) state: never notify slots from before this moment.
-    state = { version: 1, baseline: now(), fired: {}, kept: {}, gone: {} };
+    const start = now();
+    state = { version: 1, baseline: start, followUpBaseline: start, fired: {}, kept: {}, gone: {} };
     saveState();
     return state;
   }
@@ -187,6 +210,8 @@ function createReminderWatch({
       raw = await readReminders();
     } catch (err) {
       log?.warn?.('[ReminderWatch] could not read reminders:', err?.message || err);
+      // The memory's follow-ups do not depend on the harness file.
+      if (await followUpTick(nowMs, null, result)) saveState();
       return result;
     }
     const read = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
@@ -253,8 +278,78 @@ function createReminderWatch({
         ? `[ReminderWatch] missed reminder shown (${reminder.id}) — its time passed while Jarvis was not running`
         : `[ReminderWatch] reminder shown (${reminder.id}) — no voice conversation was live`);
     }
-    if (changed) saveState();
+    const fu = await followUpTick(nowMs, live, result);
+    if (changed || fu) saveState();
     return result;
+  }
+
+  /**
+   * Due follow-ups with a time (see the header). `live` is what the reminder pass already asked
+   * (null = not asked). Adds to `result`; returns true when `state` changed.
+   */
+  async function followUpTick(nowMs, live, result) {
+    if (typeof readFollowUps !== 'function') return false;
+    // Face Lock or signed out: a follow-up names what it is about, so it waits (nothing is marked).
+    let held = true;
+    try { held = Boolean(await followUpHeld()); } catch { /* unknown: wait */ }
+    if (held) return false;
+    let rows;
+    try {
+      // Never older than KEEP_MS (what `fired` still remembers) or the follow-ups baseline.
+      rows = await readFollowUps({ since: Math.max(nowMs - KEEP_MS, state.followUpBaseline - 1) });
+    } catch (err) {
+      log?.warn?.('[ReminderWatch] could not read follow-ups:', err?.message || err);
+      return false;
+    }
+    const list = Array.isArray(rows) ? rows : Array.isArray(rows?.items) ? rows.items : [];
+    let changed = false;
+    for (const row of list) {
+      const id = Number(row?.id);
+      const dueTs = Number(row?.dueTs);
+      if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(dueTs) || dueTs > nowMs) continue;
+      if (dueTs < state.followUpBaseline || nowMs - dueTs > KEEP_MS) continue;
+      const key = `followup-due:${id}:${dueTs}`;
+      if (state.fired[key]) {
+        // Shown before but the memory did not take the mark (it was busy): try the mark again.
+        if (typeof markFollowUpRaised === 'function') { try { await markFollowUpRaised(id); } catch { /* next tick */ } }
+        continue;
+      }
+      const missed = nowMs - dueTs > staleMs;
+      if (!missed) {
+        if (live === null) {
+          try {
+            live = Boolean(await liveCheck());
+          } catch (err) {
+            log?.warn?.('[ReminderWatch] session state unknown:', err?.message || err);
+            break; // unknown: next tick
+          }
+        }
+        // In a live conversation the brain may bring it up itself: wait until the conversation ends.
+        if (live) { result.waiting.push(key); continue; }
+      }
+      try {
+        const sent = await notify({
+          key,
+          title: missed ? 'Missed follow-up' : 'Follow-up',
+          body: clip(missed ? `Was due at ${dueLabel(dueTs, nowMs)}: ${row.what ?? ''}` : row.what, MAX_BODY_CHARS),
+          priority: 'urgent',
+          phone: true,
+        });
+        if (sent && sent.ok === false) throw new Error(sent.error || 'not delivered');
+      } catch (err) {
+        log?.warn?.('[ReminderWatch] follow-up notify failed:', err?.message || err);
+        continue; // not recorded: tried again next tick
+      }
+      state.fired[key] = { slot: dueTs, at: nowMs, by: missed ? 'missed' : 'notify' };
+      changed = true;
+      result.notified.push(key);
+      if (missed) result.missed.push(key);
+      if (typeof markFollowUpRaised === 'function') {
+        try { await markFollowUpRaised(id); } catch (err) { log?.warn?.('[ReminderWatch] could not mark follow-up raised:', err?.message || err); }
+      }
+      log?.log?.(`[ReminderWatch] ${missed ? 'missed ' : ''}follow-up shown (#${id})`);
+    }
+    return changed;
   }
 
   /** One check now. Overlapping calls share the running check. */

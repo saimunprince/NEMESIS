@@ -677,6 +677,26 @@ class MemoryService extends EventEmitter {
     return row || null;
   }
 
+  /**
+   * reminder-watch.js: open follow-ups WITH a time (cue 'time': "remind me", meeting notes' "Remind me")
+   * whose time has come and that nothing has raised yet (surfaced_count 0: not by the brain's due
+   * list, not by an earlier notification). Oldest first. Only those due after `since`, so a long
+   * backlog is never read whole. Expired ones are closed on the way. Memory off or paused: [].
+   * @param {{ since?: number, limit?: number }} [input]
+   * @returns {{ id: number, what: string, dueTs: number }[]}
+   */
+  dueTimedFollowUps(input = {}) {
+    if (!this.ensure() || this.store.isPaused()) return [];
+    const now = this.now();
+    this.store.expireIntentions(now);
+    const since = Number.isFinite(Number(input.since)) ? Number(input.since) : 0;
+    const limit = Math.min(Math.max(Number(input.limit) || 20, 1), 50);
+    return this.store.q(`select id, what, due_ts from intentions where status = 'open' and cue_type = 'time' and due_ts is not null
+      and due_ts <= ? and due_ts > ? and (expiry_ts is null or expiry_ts > ?) and coalesce(surfaced_count, 0) = 0
+      order by due_ts limit ?`).all(now, since, now, limit)
+      .map((r) => ({ id: Number(r.id), what: String(r.what || ''), dueTs: Number(r.due_ts) }));
+  }
+
   /** follow-ups.js: it was asked — never again. It stays open so the next digest can close it. */
   markFollowUpAsked(id) {
     if (!this.ensure()) return false;

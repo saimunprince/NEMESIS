@@ -457,6 +457,7 @@ export const bn: Record<keyof typeof en, string> = {
   'memory.drafts.quote': "তোমার কথা থেকে: “{quote}”",
   'memory.drafts.outside': "এই কাজে একটি ওয়েব পেজ, মেইল বা ফাইল পড়া হয়েছিল। ভালো করে দেখে নাও।",
   'memory.drafts.approve': "অনুমোদন",
+  'memory.drafts.editLabel': "যেভাবে নোটটি সেভ হবে",
   'memory.drafts.dismiss': "বাদ দাও",
   'memory.drafts.openSkill': "স্কিল পাতায় খোলো",
   'memory.drafts.approved': "মেমরিতে সেভ হয়েছে।",

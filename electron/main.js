@@ -1377,7 +1377,7 @@ function buildServices() {
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
 
   // Reminders the voice brain set: shown here when they come due and no voice conversation is live.
-  startReminderWatch(userDataDir);
+  startReminderWatch(userDataDir, { isHeld: heldOrLocked });
   // Reminders tied to a situation (an app opened, back at the PC, a call ended).
   try {
     services.contextReminders = createContextReminders({
@@ -1585,12 +1585,17 @@ async function notifyReminder({ key, title, body, priority, phone }) {
   return { ok: true };
 }
 
-function startReminderWatch(userDataDir) {
+function startReminderWatch(userDataDir, { isHeld = () => false } = {}) {
   try {
     services.reminderWatch = createReminderWatch({
       readReminders: () => readVoiceReminders(),
       isSessionLive: () => (services.voiceBeta?.conversationLive ? services.voiceBeta.conversationLive() : false),
       notify: notifyReminder,
+      // Follow-ups with a time (memory "remind me", meeting notes' "Remind me"): shown like a reminder, once.
+      readFollowUps: (opts) => services.memory?.dueTimedFollowUps?.(opts) ?? [],
+      markFollowUpRaised: (id) => services.memory?.markFollowUpAsked?.(id),
+      // A follow-up names what it is about: it waits behind Face Lock and sign-in, like the event follow-ups.
+      isFollowUpHeld: isHeld,
       stateFile: path.join(userDataDir, 'reminder-watch.json'),
       log: console,
     });

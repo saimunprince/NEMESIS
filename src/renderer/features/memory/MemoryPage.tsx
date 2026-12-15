@@ -235,6 +235,9 @@ function SpendRow({ ipc, digest, save, onChanged }: {
 function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: number; paused: boolean; onChanged: () => void }) {
   const [items, setItems] = useState<ReviewDraft[] | null>(null);
   const [error, setError] = useState('');
+  // The memory draft being edited before Approve (one at a time), and its text.
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const editBase = useId();
   const act = useSaveState();
   const load = async () => {
     const res = await ipc.invoke('memory:review-drafts');
@@ -249,11 +252,16 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
   }, [count]);
 
   const approve = async (d: ReviewDraft) => {
+    // Edited: the user's own text is saved instead of the draft's (empty is refused, not replaced by the draft).
+    const edited = editing && editing.id === d.id ? editing.text.trim() : null;
+    if (edited === '') return act.failed(t('memory.r.empty'));
     act.saving();
-    const res = await ipc.invoke('memory:review-approve', { id: d.id });
+    const res = await ipc.invoke('memory:review-approve', edited !== null && d.kind === 'memory' && edited !== d.text ? { id: d.id, text: edited } : { id: d.id });
     const r = res as { ok?: boolean; message?: string };
-    if (r && r.ok === true) act.saved(t('memory.drafts.approved'));
-    else act.failed(r?.message || errorOf(res, t('common.notSavedPlain')));
+    if (r && r.ok === true) {
+      act.saved(t('memory.drafts.approved'));
+      if (edited !== null) setEditing(null);
+    } else act.failed(r?.message || errorOf(res, t('common.notSavedPlain')));
     onChanged();
   };
   const dismiss = async (d: ReviewDraft, note = true) => {
@@ -281,7 +289,21 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
               <span className="nx-badge" data-tone="plain">
                 {d.kind === 'memory' ? t('memory.drafts.memory') : t('memory.drafts.skill')}
               </span>
-              {d.kind === 'memory' ? (
+              {d.kind === 'memory' && editing?.id === d.id ? (
+                <div className="nx-set-form nx-mem-edit">
+                  <label className="nx-set-label" htmlFor={`${editBase}-${d.id}`}>
+                    {t('memory.drafts.editLabel')}
+                  </label>
+                  <textarea
+                    id={`${editBase}-${d.id}`}
+                    className="nx-input nx-textarea"
+                    rows={3}
+                    value={editing.text}
+                    maxLength={1200}
+                    onChange={(e) => setEditing({ id: d.id, text: e.target.value })}
+                  />
+                </div>
+              ) : d.kind === 'memory' ? (
                 <p className="nx-mem-fulltext">{d.text}</p>
               ) : (
                 <p className="nx-mem-fulltext">
@@ -296,9 +318,20 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
               )}
               <div className="nx-set-actions">
                 {d.kind === 'memory' ? (
-                  <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || act.busy} onClick={() => void approve(d)}>
-                    {t('memory.drafts.approve')}
-                  </button>
+                  <>
+                    <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || act.busy} onClick={() => void approve(d)}>
+                      {t('memory.drafts.approve')}
+                    </button>
+                    {editing?.id === d.id ? (
+                      <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" disabled={act.busy} onClick={() => setEditing(null)}>
+                        {t('common.cancel')}
+                      </button>
+                    ) : (
+                      <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" disabled={paused || act.busy} onClick={() => setEditing({ id: d.id, text: d.text })}>
+                        {t('common.edit')}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={act.busy} onClick={() => openSkill(d)}>
                     {t('memory.drafts.openSkill')}

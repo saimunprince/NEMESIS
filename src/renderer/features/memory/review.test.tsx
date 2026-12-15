@@ -83,6 +83,39 @@ describe('look back after a task (plan D4)', () => {
     await waitFor(() => expect(screen.queryByText('Wants sales totals in taka.')).toBeNull());
   });
 
+  it('a memory draft can be edited first; Approve saves the edited text, the outside warning stays', async () => {
+    const outsideDraft: ReviewDraft = { ...memoryDraft, outside: true };
+    const { user, invoke } = setup({ enabled: true, drafts: 1 }, [outsideDraft]);
+    await screen.findByText('Wants sales totals in taka.');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const box = screen.getByLabelText('The note as it will be saved') as HTMLTextAreaElement;
+    expect(box.value).toBe('Wants sales totals in taka.');
+    expect(screen.getByText(/This task read a web page, mail or a file/)).toBeTruthy();
+    await user.clear(box);
+    await user.type(box, 'Wants sales totals in taka, rounded to the nearest hundred.');
+    expect(invoke).not.toHaveBeenCalledWith('memory:review-approve', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('memory:review-approve', { id: 'a1', text: 'Wants sales totals in taka, rounded to the nearest hundred.' }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText('The note as it will be saved')).toBeNull());
+  });
+
+  it('an emptied edit is not approved; Cancel goes back to the draft as it was', async () => {
+    const { user, invoke } = setup({ enabled: true, drafts: 1 }, [memoryDraft]);
+    await screen.findByText('Wants sales totals in taka.');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.clear(screen.getByLabelText('The note as it will be saved'));
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Write something first.')).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith('memory:review-approve', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('The note as it will be saved')).toBeNull();
+    expect(screen.getByText('Wants sales totals in taka.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:review-approve', { id: 'a1' }));
+  });
+
   it('a draft can be dismissed', async () => {
     const { user, invoke } = setup({ enabled: true, drafts: 1 }, [memoryDraft]);
     await screen.findByText('Wants sales totals in taka.');
@@ -100,6 +133,7 @@ describe('look back after a task (plan D4)', () => {
       expect(await screen.findByText('weekly-sales')).toBeTruthy();
       expect(screen.getByText(/This task read a web page, mail or a file/)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Open in Skills' }));
       expect(opened).toHaveBeenCalledWith('skills');
       await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:review-dismiss', { id: 'b2' }));
