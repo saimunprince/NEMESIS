@@ -1,0 +1,86 @@
+import { useEffect, useRef } from 'react';
+
+/**
+ * Tab and Shift+Tab stay inside a full-height page (Settings, Memory, Skills, ...), so a keyboard
+ * or switch user never lands on the app hidden behind it.
+ *
+ * Only the ends are handled; in between the browser moves the focus as usual. The ends are the
+ * controls the browser itself would stop on: not a disabled one, not one taken out of the order
+ * (tabindex -1), not one inside a closed <details> (its summary still counts), and one radio per group.
+ */
+const CONTROLS = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex="0"]';
+
+function skipped(el: HTMLElement, box: HTMLElement): boolean {
+  if (el.getAttribute('tabindex') === '-1') return true;
+  for (let up: HTMLElement | null = el; up && up !== box; up = up.parentElement) {
+    if (up.hidden || up.hasAttribute('inert')) return true;
+    // A closed <details> shows only its own summary.
+    const fold = up.parentElement;
+    if (fold && fold.tagName === 'DETAILS' && !(fold as HTMLDetailsElement).open && up.tagName !== 'SUMMARY') return true;
+  }
+  return false;
+}
+
+/** The places Tab stops inside `box`, in order. */
+export function tabStops(box: HTMLElement): HTMLElement[] {
+  const all = [...box.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => !skipped(el, box));
+  const active = document.activeElement;
+  // A group of radios is one stop: the focused one, else the chosen one, else its first.
+  return all.filter((el) => {
+    const radio = el as HTMLInputElement;
+    if (radio.tagName !== 'INPUT' || radio.type !== 'radio' || !radio.name) return true;
+    const group = all.filter((o) => (o as HTMLInputElement).type === 'radio' && (o as HTMLInputElement).name === radio.name) as HTMLInputElement[];
+    if (group.includes(active as HTMLInputElement)) return radio === active;
+    const chosen = group.find((r) => r.checked);
+    return chosen ? chosen === radio : group[0] === radio;
+  });
+}
+
+/**
+ * An in-place "Are you sure?" (Delete → Yes / Cancel): the button pressed goes away, and without
+ * this the focus would fall out of the page (Escape and Tab then reach nothing). The focus goes to
+ * Yes when the question opens, and back to the asking button when it is cancelled.
+ */
+export function useAskFocus(asking: boolean) {
+  const ask = useRef<HTMLButtonElement>(null);
+  const yes = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (asking) yes.current?.focus();
+    else if (wasAsking.current && (!active || active === document.body)) ask.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
+  return { ask, yes };
+}
+
+/** Escape inside the question cancels it, instead of closing the whole page. */
+export function cancelOnEscape(cancel: () => void) {
+  return (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    cancel();
+  };
+}
+
+/** Call from the page's onKeyDown: wraps Tab at the last stop and Shift+Tab at the first. */
+export function keepTabInside(e: React.KeyboardEvent, box: HTMLElement | null): void {
+  if (e.key !== 'Tab' || !box) return;
+  const items = tabStops(box);
+  if (!items.length) {
+    e.preventDefault();
+    return;
+  }
+  const active = document.activeElement as HTMLElement | null;
+  const here = active ? items.indexOf(active) : -1;
+  // The page itself holds the focus after a press on an empty part of it: Shift+Tab from there
+  // would leave the page, so it goes to the last stop instead.
+  const outside = !active || active === box || !box.contains(active);
+  if (e.shiftKey && (here === 0 || outside)) {
+    e.preventDefault();
+    items[items.length - 1].focus();
+  } else if (!e.shiftKey && (here === items.length - 1 || (outside && active !== box))) {
+    e.preventDefault();
+    items[0].focus();
+  }
+}

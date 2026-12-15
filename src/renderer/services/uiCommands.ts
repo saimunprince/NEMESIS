@@ -8,6 +8,7 @@
  * so an ordinary sentence that mentions a screen still goes to Jarvis.
  */
 import type { PageId } from '../components/TopBar';
+import { withoutCorrection } from './correction';
 
 export type ScreenId = PageId | 'settings' | 'home';
 export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
@@ -93,7 +94,8 @@ const find = <K extends string>(names: Record<K, readonly string[]>, word: strin
  * "open memory" is a command, "open memory of my trip and tell me about it" is a message.
  */
 export function parseUiCommand(text: string): UiCommand | null {
-  const line = String(text ?? '').toLowerCase().replace(/[.!?।]+$/u, '').replace(/\s+/g, ' ').trim();
+  // A correction ("no, I meant open skills") is matched without its lead-in (correction.ts).
+  const line = withoutCorrection(String(text ?? '')).toLowerCase().replace(/[.!?।]+$/u, '').replace(/\s+/g, ' ').trim();
   if (!line || line.length > 60) return null;
   if (BACK.test(line)) return { screen: 'home' };
   const settings = /^(?:please\s+)?(?:open|show|go to)\s+(?:the\s+)?(.+?)\s+settings$/.exec(line);

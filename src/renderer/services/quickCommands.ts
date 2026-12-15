@@ -7,6 +7,7 @@
  * Like the screen commands (uiCommands.ts), only a line that is nothing but the command counts:
  * "open YouTube and play the latest MKBHD video" is a request for Jarvis, not a quick command.
  */
+import { withoutCorrection } from './correction';
 
 export type QuickCommand =
   | { kind: 'key'; id: 'volume_up' | 'volume_down' | 'mute' | 'play_pause' | 'next' | 'previous'; amount?: 'one' | 'few' | 'lot' }
@@ -69,7 +70,8 @@ const NAMES: Record<string, string> = {
 };
 
 const tidy = (text: string) =>
-  String(text || '')
+  // A correction ("no, I meant volume down") is matched without its lead-in (correction.ts).
+  withoutCorrection(String(text || ''))
     .toLowerCase()
     // One spelling of য়, ড়, ঢ় (a single letter or a letter with a dot), as the patterns below are written.
     .replace(/\u09DF/g, '\u09AF\u09BC').replace(/\u09DC/g, '\u09A1\u09BC').replace(/\u09DD/g, '\u09A2\u09BC')
