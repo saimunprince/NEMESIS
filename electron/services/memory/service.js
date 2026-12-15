@@ -21,6 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const {
   openMemoryDb, closeMemoryDb, quickCheck, backupNow, listBackups, getDriverError, memoryDir,
@@ -29,6 +30,7 @@ const { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap, entityKindOf
 const { MemorySearch } = require('./search');
 const { MemoryContext } = require('./context');
 const { MemoryDigest } = require('./digest');
+const { MemoryReview } = require('./review');
 const { parseMemoryFile, MAX_FILE_CHARS } = require('./import-any');
 const { RecallAgent } = require('./recall-agent');
 const { EmbeddingIndex, EMBED, cleanModel } = require('./embeddings');
@@ -37,7 +39,7 @@ const { runMaintenance } = require('./consolidate');
 const { queryTokens } = require('./normalize');
 const { parseWhen, parseFactTime, dueText } = require('./timefmt');
 const {
-  DIGEST, LIMITS, INTENTIONS, EVENTS, AGENT, HOUR, DAY, MIN, MINDS, TURN_FLAGS,
+  DIGEST, REVIEW, LIMITS, INTENTIONS, EVENTS, AGENT, HOUR, DAY, MIN, MINDS, TURN_FLAGS,
 } = require('./config');
 
 const OFF = (reason) => ({ ok: false, enabled: false, reason });
@@ -97,6 +99,14 @@ class MemoryService extends EventEmitter {
     this._indexTimer = null;
     // Automatic follow-ups switch (follow-ups.js sets it): off = the digest picks up no future events.
     this._eventsGate = () => true;
+    // Plan D4 look back: the review in progress (aborted when the user talks or types), and a
+    // finished multi-step run still waiting for its conversation to be written.
+    this.review = null;
+    this._reviewAbort = null;
+    this._pendingReview = null;
+    // The injection scan and its log (services/injection-scan.js); tests pass their own.
+    this._scan = typeof opts.scan === 'function' ? opts.scan : (text) => require('../injection-scan').scanText(text);
+    this._recordRisk = typeof opts.recordRisk === 'function' ? opts.recordRisk : (area, fields) => require('../security-log').recordRisk(area, fields);
   }
 
   /** follow-ups.js: is "pick up future events and ask how they went" on? Read at every digest. */
@@ -140,6 +150,11 @@ class MemoryService extends EventEmitter {
         eventsEnabled: () => { try { return this._eventsGate() !== false; } catch { return true; } },
       });
       this.agent = new RecallAgent(this.store, this.search);
+      this.review = new MemoryReview(this.store, {
+        llm: (req) => this._callLlm(req),
+        scan: (text) => this._scan(text),
+        recordRisk: (area, fields) => this._recordRisk(area, fields),
+      });
       this._startEmbeddings();
       this.ready = true;
       this.reason = '';
@@ -193,6 +208,8 @@ class MemoryService extends EventEmitter {
     this._followUpCount.clear();
     this._askCount.clear();
     this._lastMaintenance = 0;
+    this._pendingReview = null;
+    this._abortReview();
     return true;
   }
 
@@ -202,6 +219,7 @@ class MemoryService extends EventEmitter {
     this.reason = 'stopped';
     this._tried = true;
     this._stopped = true;
+    this._abortReview();
     this._stopEmbeddings();
     try { if (this.db) closeMemoryDb(this.db); } catch { /* band ho hi raha hai */ }
     this.db = null;
@@ -214,7 +232,11 @@ class MemoryService extends EventEmitter {
   /** Nichor ke liye LLM. `null` = nichor band (turns phir bhi likhe jate hain). */
   setLlm(fn) { this.llm = typeof fn === 'function' ? fn : null; }
 
-  setBusy(busy) { this.busy = !!busy; }
+  /** A conversation is open (plan F1): background jobs wait, and a look-back review in progress stops. */
+  setBusy(busy) {
+    this.busy = !!busy;
+    if (this.busy) this.userActive();
+  }
 
   async _callLlm(req) {
     if (!this.llm) { const e = new Error('no llm'); e.code = 'no_llm'; throw e; }
@@ -339,6 +361,8 @@ class MemoryService extends EventEmitter {
         queue: this.jobs.counts(),
         lastError: this.store.getMeta('digest_last_error', ''),
       },
+      // Plan D4: suggestions after a multi-step task. Off until the user turns it on.
+      review: { enabled: this.reviewEnabled(), drafts: this._drafts().length },
       backup: {
         count: backups.length,
         lastAt: backups[0] ? backups[0].at : null,
@@ -367,6 +391,7 @@ class MemoryService extends EventEmitter {
     const res = this.store.appendTurns(input);
     if (res.ok && (res.added || res.updated)) {
       this._scheduleDigest(res.sessionKey);
+      this._reviewOnTurns(res.sessionKey);
       this._changed('turns');
     }
     return res;
@@ -1042,17 +1067,23 @@ class MemoryService extends EventEmitter {
         }
         if (!this.ensure()) return { ran: 'maintenance' };
       }
-      if (this.store.isPaused() || this.busy) return { ran: null };
-      if (this.store.getMeta('digest_enabled', '1') !== '1' || !this.llm) return { ran: null };
+      if (this.store.isPaused() || this.busy || !this.llm) return { ran: null };
+      // The digest, and the look back after a task (plan D4) when the user turned it on: one queue.
+      const kinds = [];
+      if (this.store.getMeta('digest_enabled', '1') === '1') kinds.push('digest');
+      if (this.reviewEnabled()) kinds.push('review');
+      if (!kinds.length) return { ran: null };
 
-      // Paise ki hadd — kaam uthane se PEHLE.
+      // Paise ki hadd — kaam uthane se PEHLE. Dono kaam ek hi hadd mein.
       const cap = Number(this.store.getMeta('digest_cap_usd', String(DIGEST.monthlyCapUsd)));
       if (this.jobs.spentSince(this._monthStart()) >= cap) return { ran: null, result: { capped: 'month' } };
       const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
-      if (this.jobs.ranSince(dayStart.getTime(), 'digest') >= DIGEST.dailyCallCap) return { ran: null, result: { capped: 'day' } };
+      const ranToday = this.jobs.ranSince(dayStart.getTime(), 'digest') + this.jobs.ranSince(dayStart.getTime(), 'review');
+      if (ranToday >= DIGEST.dailyCallCap) return { ran: null, result: { capped: 'day' } };
 
-      const job = this.jobs.claim(['digest']);
+      const job = this.jobs.claim(kinds);
       if (!job) return { ran: null };
+      if (job.kind === 'review') return await this._runReview(job);
       const res = await this.digest.digestSession(job.payload.sessionKey, now);
       if (res.ok) {
         this.jobs.complete(job.id, { costUsd: res.costUsd });
@@ -1083,6 +1114,187 @@ class MemoryService extends EventEmitter {
     } finally {
       this._ticking = false;
     }
+  }
+
+  // ── look back after a task (plan D4) ─────────────────────────────────────
+  //
+  // After a run of the brain with several tool calls, the digest's cheap model reads that task and
+  // may suggest ONE memory note or skill (review.js). The suggestion waits as a draft until the user
+  // approves or dismisses it on the Memory page; nothing is saved by itself. Off by default.
+
+  reviewEnabled() {
+    try { return !!this.store && this.store.getMeta('review_enabled', '0') === '1'; } catch { return false; }
+  }
+
+  setReviewEnabled(enabled) {
+    if (!this.ensure()) return OFF(this.reason);
+    this.store.setMeta('review_enabled', enabled ? '1' : '0');
+    if (!enabled) {
+      // Off means no more model calls for it: the one in progress stops, the waiting ones go.
+      this._pendingReview = null;
+      this._abortReview();
+      this.store.q("delete from jobs where kind = 'review' and state = 'queued'").run();
+    }
+    this._changed('settings');
+    return { ok: true, enabled: !!enabled };
+  }
+
+  /**
+   * main.js: a run of the brain ended (voice-beta's run record: counts and tool names, never text).
+   * A completed run the user asked for, with at least REVIEW.minToolCalls tool calls, queues one
+   * review of its conversation, after the digest's quiet wait.
+   * @param {{ status?: string, trigger?: string, toolCalls?: number, durationMs?: number, tools?: Array<string|{name: string}> }} run
+   */
+  noteRun(run) {
+    if (!run || typeof run !== 'object') return { queued: false, why: 'bad_run' };
+    if (!this.ensure()) return { queued: false, why: this.reason };
+    if (!this.reviewEnabled()) return { queued: false, why: 'off' };
+    if (this.store.isPaused()) return { queued: false, why: 'paused' };
+    if (run.status !== 'completed') return { queued: false, why: 'not_completed' };
+    if (run.trigger && run.trigger !== 'user') return { queued: false, why: 'not_user' };
+    const toolCalls = Math.floor(Number(run.toolCalls) || 0);
+    if (toolCalls < REVIEW.minToolCalls) return { queued: false, why: 'few_tools' };
+    const now = this.now();
+    const sinceTs = now - Math.max(0, Math.min(Number(run.durationMs) || 0, DAY));
+    const tools = (Array.isArray(run.tools) ? run.tools : [])
+      .map((t) => (typeof t === 'string' ? t : t && t.name))
+      .filter((n) => typeof n === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(n)).slice(0, 20);
+    const task = { sinceTs, toolCalls, tools, at: now };
+    // The conversation written to while this run went on (the user's request is saved when sent).
+    const recent = this.store.q("select id from sessions where channel != 'awareness' and last_turn_at >= ? order by last_turn_at desc limit 1")
+      .get(sinceTs - REVIEW.leadMs);
+    if (recent) return this._queueReview(recent.id, task);
+    // Not written yet: the next conversation saved within the window is this task's.
+    this._pendingReview = task;
+    return { queued: false, why: 'waiting_for_turns' };
+  }
+
+  _queueReview(key, task) {
+    const r = this.jobs.enqueue('review', { sessionKey: key, sinceTs: task.sinceTs, toolCalls: task.toolCalls, tools: task.tools },
+      `review:${key}:${Math.floor(task.sinceTs / 1000)}:${REVIEW.promptVersion}`, { runAfter: this.now() + DIGEST.quietMs });
+    return { queued: true, created: r.created, sessionKey: key, jobId: r.id };
+  }
+
+  /** New turns: bind a waiting run, push that conversation's review past the quiet wait, stop one in progress. */
+  _reviewOnTurns(key) {
+    const session = this.store.getSession(key);
+    if (!session || session.channel === 'awareness') return;
+    const now = this.now();
+    const pending = this._pendingReview;
+    if (pending) {
+      this._pendingReview = null;
+      if (now - pending.at <= REVIEW.bindWindowMs && this.reviewEnabled()) this._queueReview(key, pending);
+    }
+    this.userActive({ sessionKey: key });
+  }
+
+  /**
+   * The user started talking or typing (voice-beta-manager on a conversation start or the first
+   * keystroke; setBusy; new turns). A review in progress stops at once, and the waiting ones wait
+   * for quiet again: all of them, or only that conversation's when `sessionKey` is given.
+   */
+  userActive({ sessionKey } = {}) {
+    this._abortReview();
+    if (!this.ready || !this.store) return;
+    try {
+      const until = this.now() + DIGEST.quietMs;
+      if (sessionKey) {
+        this.store.q("update jobs set run_after = max(run_after, ?) where kind = 'review' and state = 'queued' and json_extract(payload, '$.sessionKey') = ?")
+          .run(until, String(sessionKey));
+      } else {
+        this.store.q("update jobs set run_after = max(run_after, ?) where kind = 'review' and state = 'queued'").run(until);
+      }
+    } catch { /* the queue is best effort here */ }
+  }
+
+  _abortReview() {
+    const c = this._reviewAbort;
+    this._reviewAbort = null;
+    if (c) { try { c.abort(); } catch { /* already stopped */ } }
+  }
+
+  async _runReview(job) {
+    const controller = new AbortController();
+    this._reviewAbort = controller;
+    let res;
+    try {
+      res = await this.review.reviewTask(job.payload, { signal: controller.signal });
+    } finally {
+      if (this._reviewAbort === controller) this._reviewAbort = null;
+    }
+    if (!this.ensure()) return { ran: 'review', result: res };
+    if (res.ok || res.reason === 'no_session') {
+      this.jobs.complete(job.id, { costUsd: res.costUsd });
+      if (res.draft) {
+        const draft = this._addDraft(res.draft);
+        this._changed('drafts');
+        this.emit('drafted', { kind: draft.kind, at: this.now() });
+      }
+      this.log('info', `[Memory] look back: ${res.draft ? `${res.draft.kind} suggested` : `nothing to save (${res.why || res.reason || 'none'})`}`);
+    } else if (res.reason === 'llm:aborted') {
+      // The user is back: try once more after the next quiet wait (the stopped call's estimate is counted).
+      this.jobs.fail(job.id, 'aborted', { maxAttempts: REVIEW.maxAttempts, costUsd: res.costUsd, retryInMs: DIGEST.quietMs });
+    } else if (/^llm:(blocked|no_key|no_llm|network|auth|timeout)/.test(res.reason || '') || res.reason === 'paused') {
+      this.jobs.defer(job.id, /^llm:(blocked|no_key)/.test(res.reason || '') ? HOUR : 10 * MIN);
+    } else {
+      this.jobs.fail(job.id, res.reason, { maxAttempts: REVIEW.maxAttempts, costUsd: res.costUsd });
+    }
+    return { ran: 'review', result: res };
+  }
+
+  _drafts() {
+    try {
+      const list = JSON.parse(this.store.getMeta('review_drafts', '[]'));
+      return Array.isArray(list) ? list.filter((d) => d && typeof d.id === 'string' && (d.kind === 'memory' || d.kind === 'skill')) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _saveDrafts(list) {
+    this.store.setMeta('review_drafts', JSON.stringify(list.slice(-REVIEW.maxDrafts)));
+  }
+
+  _addDraft(d) {
+    const base = { id: crypto.randomBytes(6).toString('hex'), kind: d.kind, at: this.now(), quote: d.quote, outside: !!d.outside };
+    const draft = d.kind === 'memory'
+      ? { ...base, text: d.text }
+      : { ...base, name: d.name, description: d.description, whenToUse: d.whenToUse || '', steps: d.steps };
+    this._saveDrafts([...this._drafts(), draft]);
+    return draft;
+  }
+
+  /** Drafts waiting for the user, newest first. */
+  listDrafts() {
+    if (!this.ensure()) return { ...OFF(this.reason), items: [] };
+    return { ok: true, enabled: this.reviewEnabled(), items: this._drafts().reverse() };
+  }
+
+  /** The user approved a memory draft: saved as their own words (as if typed on the Memory page). */
+  approveDraft(id, { text } = {}) {
+    if (!this.ensure()) return OFF(this.reason);
+    const list = this._drafts();
+    const draft = list.find((d) => d.id === String(id || ''));
+    if (!draft) return { ok: false, reason: 'not_found' };
+    if (draft.kind !== 'memory') return { ok: false, reason: 'not_memory' };
+    const edited = typeof text === 'string' && text.trim() ? text.trim() : draft.text;
+    const res = this.remember({ text: edited, source: 'user', sourceRef: 'review:draft' });
+    if (res.ok) {
+      this._saveDrafts(list.filter((d) => d.id !== draft.id));
+      this._changed('drafts');
+    }
+    return res;
+  }
+
+  /** Dismissed, or a skill draft handed to the Skills editor: gone from the list. */
+  dismissDraft(id) {
+    if (!this.ensure()) return OFF(this.reason);
+    const list = this._drafts();
+    const next = list.filter((d) => d.id !== String(id || ''));
+    if (next.length === list.length) return { ok: false, reason: 'not_found' };
+    this._saveDrafts(next);
+    this._changed('drafts');
+    return { ok: true };
   }
 
   /** App khulne par: jin sessions ka nichor reh gaya tha (crash, band) unhein qataar mein. */

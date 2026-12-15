@@ -1568,6 +1568,7 @@ class VoiceBetaManager {
    */
   async workWarm() {
     this._classicLive = true;
+    this._memoryUserActive();
     const config = this._read();
     const route = this._workRoute(config);
     if (!route.ok) return { ok: true, warmed: false, code: route.code };
@@ -1605,6 +1606,7 @@ class VoiceBetaManager {
     const deskId = String(desk || '');
     const body = clean(text, MAX_WORK_TEXT_CHARS);
     if (!WORK_ID.test(deskId) || !body) return { ok: false, code: 'bad_request' };
+    this._memoryUserActive();
     const taskId = WORK_ID.test(String(task || '')) ? String(task) : `task-${crypto.randomBytes(5).toString('hex')}`;
     const config = this._read();
     const route = this._workRoute(config);
@@ -2800,6 +2802,14 @@ class VoiceBetaManager {
    * WebRTC ka offer bhejta hai.
    */
   /**
+   * The user started talking or typing: the memory store's look back after a task (plan D4), if one
+   * is running, stops now and waits for quiet again. The digest already waits on _memoryBusy.
+   */
+  _memoryUserActive() {
+    try { this._memory?.userActive?.(); } catch { /* memory is optional */ }
+  }
+
+  /**
    * While a conversation is open the memory store's digest and indexer wait, so a background model
    * call never competes with the turn the user is waiting for (NEXT_LEVEL_PLAN F1). A call that is
    * never hung up (the window crashed) does not hold them off for good: after BUSY_MAX_MS it lets go.
@@ -2814,6 +2824,8 @@ class VoiceBetaManager {
   }
 
   async start({ character, agent, startedAt } = {}) {
+    // A conversation opening, or the warm-up on the first keystroke: the user is here (plan D4).
+    this._memoryUserActive();
     this._cancelIdleStop();
     const config = this._read();
     const missing = this._missing(config);

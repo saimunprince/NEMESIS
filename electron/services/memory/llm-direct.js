@@ -38,10 +38,19 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 const fail = (code) => Object.assign(new Error(`memory llm: ${code}`), { code });
 
-async function postJson(fetchImpl, url, headers, body, timeoutMs) {
+/**
+ * `outer`: the caller's AbortSignal (the look-back review stops when the user starts talking).
+ * Status -1 = timed out, -2 = stopped by the caller, 0 = no connection.
+ */
+async function postJson(fetchImpl, url, headers, body, timeoutMs, outer) {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const stop = () => controller.abort();
+  if (outer) {
+    if (outer.aborted) { clearTimeout(timer); return { status: -2, data: null }; }
+    outer.addEventListener('abort', stop, { once: true });
+  }
   try {
     const response = await fetchImpl(url, {
       method: 'POST',
@@ -54,15 +63,18 @@ async function postJson(fetchImpl, url, headers, body, timeoutMs) {
     try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
     return { status: response.status, data };
   } catch {
+    if (outer && outer.aborted) return { status: -2, data: null };
     return { status: timedOut ? -1 : 0, data: null };
   } finally {
     clearTimeout(timer);
+    if (outer) outer.removeEventListener('abort', stop);
   }
 }
 
 /** HTTP result → the code the service acts on. `model` = this model is not for this key: try the next. */
 function classify(status, data) {
   const msg = JSON.stringify((data && data.error) || '').toLowerCase();
+  if (status === -2) return 'aborted';
   if (status === -1) return 'timeout';
   if (status === 0) return 'network';
   if (status === 429 || status === 402 || msg.includes('resource_exhausted') || msg.includes('quota')) return 'blocked';
@@ -71,14 +83,14 @@ function classify(status, data) {
   return 'error';
 }
 
-async function askGemini({ key, req, fetchImpl, timeoutMs }) {
+async function askGemini({ key, req, fetchImpl, timeoutMs, signal }) {
   let last = 'error';
   for (const { model, thinkingConfig } of GEMINI_SEARCH_MODELS) {
     const res = await postJson(fetchImpl, `${GEMINI_BASE}/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
       systemInstruction: { parts: [{ text: req.system }] },
       contents: [{ role: 'user', parts: [{ text: req.user }] }],
       generationConfig: { maxOutputTokens: req.maxOutputTokens, thinkingConfig },
-    }, timeoutMs);
+    }, timeoutMs, signal);
     if (res.status === 200) {
       const parts = (res.data && res.data.candidates && res.data.candidates[0] && res.data.candidates[0].content && res.data.candidates[0].content.parts) || [];
       const text = parts.map((p) => (p && !p.thought ? p.text || '' : '')).join('').trim();
@@ -96,13 +108,13 @@ async function askGemini({ key, req, fetchImpl, timeoutMs }) {
   return { ok: false, code: last === 'model' ? 'error' : last };
 }
 
-async function askOpenRouter({ key, req, fetchImpl, timeoutMs }) {
+async function askOpenRouter({ key, req, fetchImpl, timeoutMs, signal }) {
   const res = await postJson(fetchImpl, OPENROUTER_URL, { authorization: `Bearer ${key}`, 'X-Title': 'Jarvis' }, {
     model: OPENROUTER_SEARCH_MODEL,
     max_tokens: req.maxOutputTokens,
     usage: { include: true },
     messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
-  }, timeoutMs);
+  }, timeoutMs, signal);
   if (res.status === 200) {
     const text = String((res.data && res.data.choices && res.data.choices[0] && res.data.choices[0].message && res.data.choices[0].message.content) || '').trim();
     const u = (res.data && res.data.usage) || null;
@@ -116,13 +128,13 @@ async function askOpenRouter({ key, req, fetchImpl, timeoutMs }) {
   return { ok: false, code: code === 'model' ? 'error' : code };
 }
 
-async function askAnthropic({ key, req, fetchImpl, timeoutMs }) {
+async function askAnthropic({ key, req, fetchImpl, timeoutMs, signal }) {
   const res = await postJson(fetchImpl, ANTHROPIC_URL, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, {
     model: ANTHROPIC_SEARCH_MODEL,
     max_tokens: req.maxOutputTokens,
     system: req.system,
     messages: [{ role: 'user', content: req.user }],
-  }, timeoutMs);
+  }, timeoutMs, signal);
   if (res.status === 200) {
     const blocks = Array.isArray(res.data && res.data.content) ? res.data.content : [];
     const text = blocks.map((b) => (b && b.type === 'text' ? b.text || '' : '')).join('').trim();
@@ -143,7 +155,7 @@ async function askAnthropic({ key, req, fetchImpl, timeoutMs }) {
 /**
  * @param {{ keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string, anthropic?: () => string },
  *           fetchImpl?: Function, timeoutMs?: number }} opts
- * @returns {(req: { system: string, user: string, maxOutputTokens?: number }) => Promise<{ text: string, costUsd?: number,
+ * @returns {(req: { system: string, user: string, maxOutputTokens?: number, signal?: AbortSignal }) => Promise<{ text: string, costUsd?: number,
  *           usage?: { provider: string, input: number, output: number } }>}
  */
 function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
@@ -155,18 +167,21 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIM
       maxOutputTokens: Number(input && input.maxOutputTokens) > 0 ? Math.floor(Number(input.maxOutputTokens)) : DEFAULT_MAX_OUTPUT_TOKENS,
     };
     if (!req.user.trim()) throw fail('error');
+    // An AbortSignal stops the call at once (error code 'aborted'); no further provider is tried.
+    const signal = input && input.signal && typeof input.signal.addEventListener === 'function' ? input.signal : undefined;
     const attempts = [];
     const gemini = read(keys.gemini);
     const backup = read(keys.geminiBackup);
     const openrouter = read(keys.openrouter);
-    if (gemini) attempts.push(() => askGemini({ key: gemini, req, fetchImpl, timeoutMs }));
-    if (backup && backup !== gemini) attempts.push(() => askGemini({ key: backup, req, fetchImpl, timeoutMs }));
-    if (openrouter) attempts.push(() => askOpenRouter({ key: openrouter, req, fetchImpl, timeoutMs }));
+    if (gemini) attempts.push(() => askGemini({ key: gemini, req, fetchImpl, timeoutMs, signal }));
+    if (backup && backup !== gemini) attempts.push(() => askGemini({ key: backup, req, fetchImpl, timeoutMs, signal }));
+    if (openrouter) attempts.push(() => askOpenRouter({ key: openrouter, req, fetchImpl, timeoutMs, signal }));
     const anthropic = read(keys.anthropic);
-    if (anthropic) attempts.push(() => askAnthropic({ key: anthropic, req, fetchImpl, timeoutMs }));
+    if (anthropic) attempts.push(() => askAnthropic({ key: anthropic, req, fetchImpl, timeoutMs, signal }));
     if (!attempts.length) throw fail('no_key');
     let last = 'error';
     for (const attempt of attempts) {
+      if (signal && signal.aborted) throw fail('aborted');
       const res = await attempt();
       if (res.ok) {
         const costUsd = costOf(res.provider, res.usage);
@@ -177,6 +192,7 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIM
         };
       }
       last = res.code;
+      if (last === 'aborted') break;
     }
     throw fail(last);
   };

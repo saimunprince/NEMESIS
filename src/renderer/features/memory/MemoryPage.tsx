@@ -4,7 +4,7 @@ import { Blank } from '../../components/Blank';
 import { useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import type { MemoryEvent, MemoryEvidence, MemoryStatusOn } from '../../types/ipc';
+import type { MemoryEvent, MemoryEvidence, MemoryStatusOn, ReviewDraft } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { Group, LoadError, Loading, SaveStatus, Toggle, useSaveState } from '../settings/ui';
@@ -32,6 +32,8 @@ import { MemoryMap } from './MemoryMap';
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import '../../styles/polish-design-pages2.css';
 import { onMemoryFocus, takeMemoryFocus } from '../assist/memoryFocus';
+import { OPEN_PAGE_EVENT } from '../character/CharacterRow';
+import { formFromDraft, requestSkillDraft } from '../skills/skillDraft';
 import '../../styles/polish-design-left.css';
 
 export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
@@ -81,6 +83,7 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
         <div className="nx-page-body nx-mem">
           <aside className="nx-mem-side" aria-label={t('memory.controls')}>
             <OverviewCard ipc={ipc} status={status} onChanged={() => void mem.refresh()} />
+            {(status.review?.drafts ?? 0) > 0 && <DraftsCard ipc={ipc} count={status.review?.drafts ?? 0} paused={status.paused} onChanged={() => void mem.refresh()} />}
             <AddCard ipc={ipc} paused={status.paused} onAdded={() => void mem.refresh()} />
             <EmbeddingsCard ipc={ipc} status={status} onChanged={() => void mem.loadStatus()} />
             <TransferCard ipc={ipc} onImported={() => void mem.refresh()} />
@@ -153,6 +156,15 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
     else save.saved(paused ? t('memory.pausedNote') : t('memory.onAgain'));
     onChanged();
   };
+  // Plan D4: off until the owner turns it on, because it spends model calls.
+  const setReview = async (enabled: boolean) => {
+    save.saving();
+    const res = await ipc.invoke('memory:set-review', { enabled });
+    const err = errorOf(res);
+    if (err) save.failed(err);
+    else save.saved(enabled ? t('memory.review.on') : t('memory.review.off'));
+    onChanged();
+  };
   const s = status.stats;
   return (
     <Group title={t('memory.overview')}>
@@ -179,6 +191,9 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
       </dl>
       <Toggle label={t('memory.pause')} checked={status.paused} disabled={save.busy} onChange={(on) => void setPaused(on)} hint={t('memory.pauseHint')} />
       {status.digest && <SpendRow ipc={ipc} digest={status.digest} save={save} onChanged={onChanged} />}
+      {status.review && (
+        <Toggle label={t('memory.review.label')} checked={status.review.enabled} disabled={save.busy} onChange={(on) => void setReview(on)} hint={t('memory.review.hint')} />
+      )}
       <SaveStatus state={save.state} />
     </Group>
   );
@@ -213,6 +228,92 @@ function SpendRow({ ipc, digest, save, onChanged }: {
       </div>
       <Select aria-labelledby={labelId} value={cap} options={options} disabled={save.busy} onChange={(v) => void setCap(v)} />
     </div>
+  );
+}
+
+/** Plan D4: what the look back after a task suggested. Nothing is kept until the user approves it. */
+function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: number; paused: boolean; onChanged: () => void }) {
+  const [items, setItems] = useState<ReviewDraft[] | null>(null);
+  const [error, setError] = useState('');
+  const act = useSaveState();
+  const load = async () => {
+    const res = await ipc.invoke('memory:review-drafts');
+    if (res && res.ok === true) {
+      setItems(res.items);
+      setError('');
+    } else setError(errorOf(res, t('memory.drafts.loadError')));
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
+
+  const approve = async (d: ReviewDraft) => {
+    act.saving();
+    const res = await ipc.invoke('memory:review-approve', { id: d.id });
+    const r = res as { ok?: boolean; message?: string };
+    if (r && r.ok === true) act.saved(t('memory.drafts.approved'));
+    else act.failed(r?.message || errorOf(res, t('common.notSavedPlain')));
+    onChanged();
+  };
+  const dismiss = async (d: ReviewDraft, note = true) => {
+    if (note) act.saving();
+    const res = await ipc.invoke('memory:review-dismiss', { id: d.id });
+    const err = errorOf(res);
+    if (err) act.failed(err);
+    else if (note) act.saved(t('memory.drafts.dismissed'));
+    onChanged();
+  };
+  // A skill is never saved here: it opens in the Skills editor, whose Save asks as always.
+  const openSkill = (d: Extract<ReviewDraft, { kind: 'skill' }>) => {
+    requestSkillDraft(formFromDraft(d));
+    window.dispatchEvent(new CustomEvent(OPEN_PAGE_EVENT, { detail: 'skills' }));
+    void dismiss(d, false);
+  };
+
+  return (
+    <Group title={t('memory.drafts.title')} hint={t('memory.drafts.hint')}>
+      {error && <LoadError text={error} onRetry={() => void load()} />}
+      {items && (
+        <ul className="nx-mem-drafts">
+          {items.map((d) => (
+            <li key={d.id} className="nx-mem-draft">
+              <span className="nx-badge" data-tone="plain">
+                {d.kind === 'memory' ? t('memory.drafts.memory') : t('memory.drafts.skill')}
+              </span>
+              {d.kind === 'memory' ? (
+                <p className="nx-mem-fulltext">{d.text}</p>
+              ) : (
+                <p className="nx-mem-fulltext">
+                  <strong>{d.name}</strong> · {d.description}
+                </p>
+              )}
+              <p className="nx-set-hint">{t('memory.drafts.quote', { quote: d.quote })}</p>
+              {d.outside && (
+                <p className="nx-set-hint" data-kind="error">
+                  {t('memory.drafts.outside')}
+                </p>
+              )}
+              <div className="nx-set-actions">
+                {d.kind === 'memory' ? (
+                  <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || act.busy} onClick={() => void approve(d)}>
+                    {t('memory.drafts.approve')}
+                  </button>
+                ) : (
+                  <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={act.busy} onClick={() => openSkill(d)}>
+                    {t('memory.drafts.openSkill')}
+                  </button>
+                )}
+                <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" disabled={act.busy} onClick={() => void dismiss(d)}>
+                  {t('memory.drafts.dismiss')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <SaveStatus state={act.state} />
+    </Group>
   );
 }
 
