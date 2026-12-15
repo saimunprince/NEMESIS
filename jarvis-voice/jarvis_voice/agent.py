@@ -619,6 +619,9 @@ class AgentConfig:
     # here is running (from its Skill call to the end of the turn), tools outside its list
     # are refused (skill_perms.py). A skill missing here declared nothing: unrestricted.
     skill_permissions: dict[str, list[str]] = field(default_factory=dict)
+    # Plan F5 (flag): folders the brain may not write a skill into by itself (the skills folder and
+    # the plugin's view of it). A skill is saved with the app's `save_skill` tool instead.
+    skills_locked_dirs: list[str] = field(default_factory=list)
     # Awaaz ki jins aur Bangla ki likhai — compact ke waqt Jarvis ki apni line
     # (COMPACT_LINES) inhi se: "samet rahi hoon" / "samet raha hoon", Roman / Devanagari.
     voice_gender: str = "female"
@@ -2324,6 +2327,9 @@ class AgentBrain:
         if refused:
             return False, refused
         checked = self._typed_args(name, args)
+        if safety.writes_locked_skill(name, checked, self._config.skills_locked_dirs):
+            logger.info(f"Agent: {name} refused — skills are saved with save_skill (plan F5)")
+            return False, safety.SKILL_VIA_APP
         verdict = safety.review_tool(name, checked, memory_dir=self._config.memory_dir)
         if verdict.action == "allow":
             # Chalne wala tool, magar model ne abhi tak kuch bola nahi: pehle bole.

@@ -1674,6 +1674,29 @@ def review_typed(text: str, memory_dir: str = "") -> Verdict:
 # ── Darwaza ──────────────────────────────────────────────────────────────────
 
 
+# ── Plan F5 (flag): skills are saved through the app, not written by the brain ──
+SKILL_VIA_APP = (
+    "NOT RUN: skills are saved with the save_skill tool, so Jarvis checks the skill and the user confirms it. "
+    "Call save_skill with the name, description and steps instead of writing the file."
+)
+
+
+def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, locked: list[str]) -> bool:
+    """A file write into a locked skills folder, or any shell command that names one (the Read tool still reads it)."""
+    if not locked:
+        return False
+    tool_input = tool_input or {}
+    folders = [_norm(os.path.abspath(folder)) for folder in locked if folder]
+    if tool_name in WRITE_TOOLS:
+        raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
+        path = _file_path(raw) if raw else ""
+        return bool(path) and any(_inside(path, folder) for folder in folders)
+    if tool_name in SHELL_TOOLS:
+        text = _norm(str(tool_input.get("command") or "").replace("/", "\\"))
+        return any(folder in text for folder in folders)
+    return False
+
+
 def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "") -> Verdict:
     """Ek tool call ka faisla. Jo tool yahan pehchana na jaye (Jarvis ke apne tools) wo chalta hai.
 

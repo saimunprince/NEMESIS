@@ -320,6 +320,7 @@ class Desk:
             skills_plugin=settings.skills.plugin if skills_on else "",
             skills=settings.skills.qualified if plan is None else [],
             skill_permissions=settings.skills.permissions if skills_on else {},
+            skills_locked_dirs=settings.skills.locked_dirs,
             # Optional on-screen approval before irreversible actions (off by default).
             approve_irreversible=getattr(settings, "approve_irreversible", False),
             lean=plan,

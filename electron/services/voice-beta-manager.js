@@ -1031,7 +1031,10 @@ class VoiceBetaManager {
   _skillsPayload() {
     if (!this.skills || typeof this.skills.forEngine !== 'function') return null;
     try {
-      return this.skills.forEngine() || null;
+      const payload = this.skills.forEngine() || null;
+      // Plan F5 (flag, off by default): the brain saves skills through the app's checked save and its dialog.
+      if (payload && process.env.JARVIS_SKILLS_VIA_APP === '1') payload.saveViaApp = true;
+      return payload;
     } catch (err) {
       console.warn('[VoiceBeta] skills could not be prepared:', err?.message || err);
       return null;

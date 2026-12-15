@@ -456,10 +456,21 @@ class Skills:
     # Declared permissions per skill (bare name -> words from skill_perms.PERMISSIONS).
     # A skill missing here (or with an empty list) declared nothing and stays unrestricted.
     permissions: dict[str, list[str]] = field(default_factory=dict)
+    # Plan F5 (flag, off by default): the brain saves a skill with the app's `save_skill` tool
+    # (the app checks it and the user confirms it in the same dialog as the Skills card), and
+    # file tools / shell commands may not write into the skills folder.
+    via_app: bool = False
 
     @property
     def on(self) -> bool:
         return bool(self.plugin and self.plugin_name and self.names)
+
+    @property
+    def locked_dirs(self) -> list[str]:
+        """Plan F5: with `via_app`, the folders file tools and shell commands may not write a skill into."""
+        if not self.via_app:
+            return []
+        return [path for path in (self.dir, os.path.join(self.plugin, "skills") if self.plugin else "") if path]
 
     @property
     def qualified(self) -> list[str]:
@@ -833,6 +844,7 @@ def _parse_skills(raw: Any) -> Skills:
     return Skills(
         plugin=plugin, plugin_name=plugin_name, names=names, version=version if _SKILLS_VERSION.fullmatch(version) else "",
         dir=os.path.normpath(folder) if folder else "", permissions=permissions,
+        via_app=raw.get("saveViaApp") is True,
     )
 
 
@@ -1376,11 +1388,22 @@ _SKILLS_SAVE = (
 )
 
 
+SAVE_SKILL_TOOL = "save_skill"
+_SKILLS_SAVE_APP = (
+    "- **Saving a skill**: when they ask you to keep a way of doing a job as a skill (\"isay skill bana do\", \"save this as a skill\"), use the "
+    "`save_skill` tool with a short lowercase-hyphen `name` (like `weekly-report`), a `description` (what it does and when to use it, in the words "
+    "they would say) and the `steps`. To change a skill they name, call it again with the same name and the whole new steps. Jarvis checks it and "
+    "asks them to confirm in a dialog; never write files into their skills folder yourself."
+)
+
+
 def skills_prompt(settings: Settings, *, voice: bool) -> str:
     """Prompt ka skills wala hissa: Skill tool (chalu skills hon) + save ka raasta (folder ka pata ho)."""
     skills = settings.skills
     parts = [(_SKILLS_VOICE if voice else _SKILLS_WORK)] if skills.on else []
-    if skills.dir:
+    if skills.dir and skills.via_app:
+        parts.append(_SKILLS_SAVE_APP)
+    elif skills.dir:
         parts.append(_SKILLS_SAVE.format(dir=skills.dir))
     return "\n".join(parts)
 _SCREEN_HOW = {
@@ -1425,9 +1448,12 @@ MEMORY_TOOL_NAMES = frozenset({"memory", "recall", "remember", "follow_up"})
 
 def agent_tools(settings: Settings) -> list[AgentTool]:
     """App ke wo tools jo is baat-cheet mein dimagh ko milte hain."""
+    tools = list(settings.agent.tools)
+    if not settings.skills.via_app:
+        tools = [tool for tool in tools if tool.name != SAVE_SKILL_TOOL]  # plan F5 flag off: the old file path
     if not settings.uses_screen:
-        return list(settings.agent.tools)
-    return [tool for tool in settings.agent.tools if tool.name not in _SCREEN_REPLACES]
+        return tools
+    return [tool for tool in tools if tool.name not in _SCREEN_REPLACES]
 
 
 # Baat-cheet ka ehsaas (floor.py) — "ye baat mujh se hai ya kisi aur se?" Dimagh

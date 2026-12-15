@@ -32,6 +32,7 @@ import { searchMyDocuments } from './myDocuments';
 import { HOME_TOOLS } from './home';
 import { NOTIFICATION_TOOLS } from './notifications';
 import { quickCommand } from './quick';
+import { saveSkill } from './skills';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -54,6 +55,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   operateApp,
   manageRoutines,
   watchPage,
+  saveSkill,
   contextReminder,
   interpreterMode,
   ...MAIL_TOOLS,
