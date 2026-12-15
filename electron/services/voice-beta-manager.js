@@ -1593,7 +1593,17 @@ class VoiceBetaManager {
       payload.agent = { user_name: clean(userName, 60) };
       // Gemini ka kaun sa tool: naya kaam / chalte kaam mein tabdeeli / roka hua kaam wapas.
       const kind = WORK_INTENTS.has(intent) ? intent : 'task';
-      const res = await this._request('POST', '/work/task', { desk: deskId, task: taskId, text: body, config: payload, intent: kind });
+      // Plan F9: the task id doubles as the turn id. When the answer is lost on the way (the engine
+      // was unreachable), the same request is sent once more; the engine runs it only once.
+      const request = { desk: deskId, task: taskId, text: body, config: payload, intent: kind, turn_id: taskId };
+      let res;
+      try {
+        res = await this._request('POST', '/work/task', request);
+      } catch (err) {
+        if (err?.code !== 'engine_unreachable') throw err;
+        await this._ensureEngine();
+        res = await this._request('POST', '/work/task', request);
+      }
       if (res.status !== 200 || !res.data?.ok) {
         return { ok: false, code: res.data?.code || 'work_rejected', message: res.data?.message || '' };
       }
@@ -1601,7 +1611,7 @@ class VoiceBetaManager {
       this._workTasks.set(started, deskId);
       // Naya (ya garam) engine: use pata ho ke mouse abhi kis ke paas hai.
       await this._pushMouse();
-      return { ok: true, task: started, joined: Boolean(res.data.joined), ...(res.data.duplicate ? { duplicate: true } : null) };
+      return { ok: true, task: started, joined: Boolean(res.data.joined), ...(res.data.duplicate || res.data.repeat ? { duplicate: true } : null) };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
     }

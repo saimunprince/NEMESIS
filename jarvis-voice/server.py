@@ -101,7 +101,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequestHandler,
 )
 
-from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, soul, speed, visual, work, world  # noqa: E402
+from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, receipts, soul, speed, visual, work, world  # noqa: E402
 from jarvis_voice.config import (  # noqa: E402
     ConfigError,
     Settings,
@@ -534,7 +534,18 @@ async def turn(request: Request):
     rate = body.get("rate", 16000)
     if not isinstance(rate, int) or rate not in _TURN_RATES:
         return refuse(400, "bad_rate", "rate: 16000 | 24000 | 48000")
-    return {"ok": True, "delivered": await pipeline.manual_turn(state, audio if state == "start" else b"", rate)}
+    # Plan F9: an optional turn id; the same id again is answered from its receipt and runs once.
+    turn_id = receipts.valid_id(body.get("turn_id"))
+    repeat = receipts.claim(f"turn-{state}", turn_id)
+    if repeat is not None:
+        return repeat
+    try:
+        result = {"ok": True, "delivered": await pipeline.manual_turn(state, audio if state == "start" else b"", rate)}
+    except BaseException:
+        receipts.release(f"turn-{state}", turn_id)
+        raise
+    receipts.finish(f"turn-{state}", turn_id, result)
+    return result
 
 
 # ── Classic voice ka kaam (work.py): wohi Claude Code dimagh, text mein ──────
@@ -550,12 +561,23 @@ async def work_task(request: Request):
         body = await request.json()
     except ValueError:
         return refuse(400, "bad_request", "the JSON could not be read")
+    # Plan F9: an optional turn id; the same id again is answered from its receipt and runs once.
+    turn_id = receipts.valid_id(body.get("turn_id")) if isinstance(body, dict) else ""
+    repeat = receipts.claim("work", turn_id)
+    if repeat is not None:
+        return repeat
     try:
         result = await work.submit(body)
     except ConfigError as error:
+        receipts.release("work", turn_id)
         return refuse(400, error.code, str(error))
+    except BaseException:
+        receipts.release("work", turn_id)
+        raise
     if not result.get("ok"):
+        receipts.release("work", turn_id)
         return refuse(409, str(result.get("code") or "work_unavailable"))
+    receipts.finish("work", turn_id, result)
     return result
 
 

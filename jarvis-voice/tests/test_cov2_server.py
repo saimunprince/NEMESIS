@@ -553,6 +553,20 @@ class PushToTalkRouteTests(ServerCase):
 class WorkRouteTests(ServerCase):
     DESK = "cov2-http"
 
+    def test_the_same_turn_id_runs_once(self) -> None:
+        # Plan F9: a resend after a lost answer, even after an engine restart, starts nothing new.
+        from jarvis_voice import receipts
+        self.addCleanup(receipts.close)
+        first = self.task(turn_id="task-f9-0001").json()
+        self.assertEqual(first, {"ok": True, "task": "t1", "joined": False})
+        self.assertEqual(len(FakeBrain.made[-1].said), 1)
+        receipts.close()
+        again = self.task(turn_id="task-f9-0001").json()
+        self.assertEqual(again, {**first, "repeat": True})
+        self.assertEqual(len(FakeBrain.made[-1].said), 1, "the brain was not given the task twice")
+        self.assertEqual(self.task("open notepad", task="t2").json().get("repeat"), None, "no id: as before")
+
+
     def task(self, text: str = "open notepad", **over):
         return self.post("/work/task", {"desk": self.DESK, "task": "t1", "text": text, "config": app_config(), **over})
 
