@@ -73,13 +73,28 @@ const APPS = Object.freeze({
   },
 });
 
+/**
+ * Linux: the desktop's own app for each id, found by these fixed names in the installed apps
+ * (linux-desktop.js: "text editor" is COSMIC Text Editor on COSMIC, Text Editor on GNOME, Kate's
+ * kind on KDE). The GNOME programs in APPS.linux are the fallback when no app of that kind is found.
+ */
+const LINUX_LOOKUP = Object.freeze({
+  notepad: 'text editor',
+  calculator: 'calculator',
+  files: 'file manager',
+  settings: 'settings',
+  terminal: 'terminal',
+  task_manager: 'task manager',
+  paint: 'paint',
+});
 const ACTIONS = new Set(['key', 'open_site', 'open_app']);
 
 /**
  * @param {{ os: () => string, loadRobot?: () => any, openExternal: (url: string) => Promise<void>,
- *           run?: typeof execFile, isLocked?: () => boolean }} deps
+ *           run?: typeof execFile, isLocked?: () => boolean,
+ *           findApp?: (name: string) => ({ name: string, argv: string[] } | null) }} deps
  */
-function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false }) {
+function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false, findApp = null }) {
   let robot = null;
   const keyboard = () => {
     if (!robot) robot = loadRobot();
@@ -100,7 +115,7 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
     }
   });
 
-  /** @returns {Promise<{ ok: true } | { ok: false, code: string }>} */
+  /** @returns {Promise<{ ok: true, name?: string } | { ok: false, code: string }>} */
   async function runAction(input) {
     const action = input && typeof input === 'object' ? input.action : null;
     if (!ACTIONS.has(action)) return { ok: false, code: 'unknown' };
@@ -125,8 +140,16 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
       try { await openExternal(url); return { ok: true }; } catch { return { ok: false, code: 'failed' }; }
     }
 
-    const list = APPS[os()] || {};
+    const system = os();
+    const list = APPS[system] || {};
     const entry = Object.prototype.hasOwnProperty.call(list, input.id) ? list[input.id] : null;
+    if (system === 'linux' && findApp && Object.prototype.hasOwnProperty.call(LINUX_LOOKUP, input.id)) {
+      let hit = null;
+      try { hit = findApp(LINUX_LOOKUP[input.id]); } catch { hit = null; }
+      if (hit && Array.isArray(hit.argv) && hit.argv.length && (await start({ file: hit.argv[0], args: hit.argv.slice(1) }))) {
+        return { ok: true, name: String(hit.name || '') };
+      }
+    }
     if (!entry) return { ok: false, code: 'unknown' };
     return (await start(entry)) ? { ok: true } : { ok: false, code: 'failed' };
   }
@@ -134,4 +157,4 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
   return { run: runAction };
 }
 
-module.exports = { createQuickActions, KEYS, SITES, APPS, STEPS };
+module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS };

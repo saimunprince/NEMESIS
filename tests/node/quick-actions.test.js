@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createQuickActions, SITES, STEPS } = require('../../electron/services/quick-actions');
 
-function rig({ os = 'windows', locked = false, keyboard = true, spawnFails = new Set() } = {}) {
+function rig({ os = 'windows', locked = false, keyboard = true, spawnFails = new Set(), findApp = null } = {}) {
   const pressed = [];
   const opened = [];
   const started = [];
@@ -27,6 +27,7 @@ function rig({ os = 'windows', locked = false, keyboard = true, spawnFails = new
     openExternal: async (url) => { opened.push(url); },
     run,
     isLocked: () => locked,
+    findApp,
   });
   return { actions, pressed, opened, started };
 }
@@ -71,6 +72,24 @@ test('an app is started from the fixed list for this OS, with fixed arguments on
   assert.deepEqual(await linux.actions.run({ action: 'open_app', id: 'paint' }), { ok: false, code: 'unknown' }, 'not on the Linux list');
   await linux.actions.run({ action: 'open_app', id: 'calculator' });
   assert.deepEqual(linux.started, [['gnome-calculator']]);
+});
+
+test('Linux: the desktop\'s own app is found by a fixed kind, and its name is reported', async () => {
+  const asked = [];
+  const installed = { 'text editor': { name: 'COSMIC Text Editor', argv: ['cosmic-edit'] }, 'task manager': { name: 'COSMIC System Monitor', argv: ['cosmic-monitor'] } };
+  const linux = rig({ os: 'linux', findApp: (name) => { asked.push(name); return installed[name] || null; } });
+  assert.deepEqual(await linux.actions.run({ action: 'open_app', id: 'notepad' }), { ok: true, name: 'COSMIC Text Editor' });
+  assert.deepEqual(await linux.actions.run({ action: 'open_app', id: 'task_manager' }), { ok: true, name: 'COSMIC System Monitor' });
+  assert.deepEqual(linux.started, [['cosmic-edit'], ['cosmic-monitor']]);
+  // Nothing of that kind installed: the GNOME program is tried, and a missing one is reported.
+  assert.deepEqual(await linux.actions.run({ action: 'open_app', id: 'calculator' }), { ok: true });
+  assert.deepEqual(linux.started.at(-1), ['gnome-calculator']);
+  assert.deepEqual(await linux.actions.run({ action: 'open_app', id: 'paint' }), { ok: false, code: 'unknown' });
+  // Only the fixed kinds are looked up, never the id or the user's words.
+  assert.deepEqual(asked, ['text editor', 'task manager', 'calculator', 'paint']);
+  // Windows never looks anything up.
+  const win = rig({ findApp: () => { throw new Error('must not be asked'); } });
+  assert.deepEqual(await win.actions.run({ action: 'open_app', id: 'notepad' }), { ok: true });
 });
 
 test('a program that is not there is reported, and the terminal falls back to cmd', async () => {
