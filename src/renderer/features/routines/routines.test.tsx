@@ -208,6 +208,21 @@ describe('the Routines page', () => {
     expect(created).toHaveBeenCalledWith({ routine: { kind: 'prompt', name: 'News', prompt: 'Top tech story', schedule: { type: 'daily', time: '08:00' }, delivery: { desktop: true, chat: true, phone: false } }, source: 'page' });
   });
 
+  it('the morning brief template fills the form and saves the data it reads (plan D1)', async () => {
+    const created = vi.fn(() => ({ ok: true, routine: routine({ name: 'Morning brief' }) }));
+    const fake = fakeBridge({ 'routines:list': list([]), 'routines:create': created });
+    render(<RoutinesPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: /New routine/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Fill in a morning brief/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /My inbox from the last 24 hours/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save routine' }));
+    await waitFor(() => expect(created).toHaveBeenCalled());
+    const sent = (created.mock.calls[0] as unknown[])[0] as { routine: { name: string; include: string[]; schedule: unknown } };
+    expect(sent.routine.name).toBe('Morning brief');
+    expect(sent.routine.include).toEqual(['calendar', 'reminders']);
+    expect(sent.routine.schedule).toEqual({ type: 'daily', time: '07:30' });
+  });
+
   it('a refusal from main is shown in words', async () => {
     const fake = fakeBridge({ 'routines:list': list([routine()]), 'routines:run-now': { ok: false, code: 'daily_limit' } });
     render(<RoutinesPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} />);

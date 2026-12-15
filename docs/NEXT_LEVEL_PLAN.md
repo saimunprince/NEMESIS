@@ -186,7 +186,7 @@ Evidence: owners report saving about 5 hours a week on admin; the jobs with dema
 
 | ID | What | Guard |
 |---|---|---|
-| D1 | **Morning brief** as a first-class routine: mail, calendar, tasks, follow-ups; spoken, and sent to the phone | Uses existing routines and mail tools |
+| D1 | **Morning brief** as a first-class routine: mail, calendar, tasks, follow-ups; spoken, and sent to the phone | Uses existing routines and mail tools **Built 15 Dec 2026:** a routine can read the user's calendar (next 24 h), inbox (last 24 h), reminders and waiting replies, ticked on the Routines page only (a routine the brain makes cannot), handed to the brain as data, never instructions; a "Fill in a morning brief" button; delivery to desktop, chat and, if chosen, the phone. Not spoken aloud yet. The older no-AI daily brief stays. |
 | D2 | **Inbox help** with a preview of every bulk action and an undo | A real incident: an agent bulk-trashed a user's inbox after its "confirm first" instruction was lost in summarising. Bulk mail actions must be enforced in code, never by prompt |
 | D3 | **Meeting notes** polish and follow-up extraction | Existing feature; tighten rather than add |
 | D4 | **Learns from use.** After a multi-step task, a cheap model reviews the session in the background and proposes a skill or memory note as a draft the user approves. Keep the previous version on every skill change, with undo. Cancel the review the moment the user speaks. Default answer is "nothing to save" | Reuses the digest queue and its cost cap. Hermes's "be active" prompt causes skill hoarding and its review runs on the main model by default; copy neither |

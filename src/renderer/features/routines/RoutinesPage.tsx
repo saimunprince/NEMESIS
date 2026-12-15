@@ -7,6 +7,7 @@ import { Blank } from '../../components/Blank';
 import { Group, Segmented, Toggle } from '../settings/ui';
 import {
   createRoutine,
+  BRIEF_PARTS,
   deleteRoutine,
   listRoutines,
   onRoutineEvent,
@@ -221,6 +222,8 @@ function RoutineEditor({ ipc, routine, onDone }: { ipc: IpcClient; routine: Rout
     setSaving(true);
     setError('');
     const { kind: _kind, ...patch } = checked.value;
+    // An edit always says which of the user's data the routine reads, so unticking all of it sticks.
+    if (routine && form.kind === 'prompt') patch.include = [...form.include];
     const res = routine ? await updateRoutine(ipc, routine.id, patch, 'page') : await createRoutine(ipc, checked.value, 'page');
     setSaving(false);
     if (!res.ok) setError(routineError(res.code));
@@ -260,6 +263,23 @@ function RoutineEditor({ ipc, routine, onDone }: { ipc: IpcClient; routine: Rout
             {rx('routines.prompt')}
           </label>
           <textarea id={`${ids}-prompt`} className="nx-input nx-textarea" rows={3} value={form.prompt} maxLength={1000} placeholder={rx('routines.promptPh')} onChange={(e) => set({ prompt: e.target.value })} />
+          {!routine && (
+            <button type="button" className="nx-btn nx-btn-ghost nx-routine-template" onClick={() => set({ name: rx('routines.briefName'), prompt: rx('routines.briefPrompt'), include: [...BRIEF_PARTS], type: 'daily', time: '07:30' })}>
+              <Icon name="spark" size={12} /> {rx('routines.briefTemplate')}
+            </button>
+          )}
+          <fieldset className="nx-routine-include">
+            <legend className="nx-set-label">{rx('routines.include')}</legend>
+            {BRIEF_PARTS.map((part) => (
+              <Toggle
+                key={part}
+                label={rx(`routines.include.${part}`)}
+                checked={form.include.includes(part)}
+                onChange={(on) => set({ include: on ? BRIEF_PARTS.filter((p) => p === part || form.include.includes(p)) : form.include.filter((p) => p !== part) })}
+              />
+            ))}
+            <p className="nx-set-hint">{rx('routines.includeHint')}</p>
+          </fieldset>
         </div>
       ) : (
         <div className="nx-field">

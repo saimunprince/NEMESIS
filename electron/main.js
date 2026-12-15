@@ -1420,6 +1420,11 @@ function buildServices() {
       isLocked: heldOrLocked,
       getWindow: () => mainWindow,
       dialog: require('electron').dialog,
+      // Plan D1: a brief routine's calendar, mail and reminders (the user ticks them on the Routines page).
+      gatherContext: (args) => require('./services/brief-context').createBriefContext({
+        getMail: () => services.mailCalendar,
+        readReminders: () => readVoiceReminders(),
+      }).gather(args),
       log: console,
     });
   } catch (err) { console.warn('[Routines] could not start:', err?.message || err); }

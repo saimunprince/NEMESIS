@@ -1,5 +1,5 @@
 import { language } from '../../i18n';
-import { normaliseTime, parseLocalDateTime, type Delivery, type Routine, type RoutineInput, type RunEntry, type Schedule, type ScheduleType } from '../../services/routines';
+import { normaliseTime, parseLocalDateTime, type BriefPart, type Delivery, type Routine, type RoutineInput, type RunEntry, type Schedule, type ScheduleType } from '../../services/routines';
 import { ROUTINES_EN, rx, type RoutinesKey } from './strings';
 
 /** What the form holds (all strings, like the inputs). */
@@ -14,6 +14,8 @@ export interface RoutineForm {
   day: string;
   every: string;
   delivery: Delivery;
+  /** Plan D1: calendar / mail / reminders read before a prompt routine runs. */
+  include: BriefPart[];
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -36,6 +38,7 @@ export function emptyForm(now = Date.now()): RoutineForm {
     day: '1',
     every: '6',
     delivery: { desktop: true, chat: true, phone: false },
+    include: [],
   };
 }
 
@@ -54,6 +57,7 @@ export function formOf(r: Routine, now = Date.now()): RoutineForm {
     day: s.type === 'weekly' ? String(s.day) : base.day,
     every: s.type === 'hours' ? String(s.every) : base.every,
     delivery: { ...r.delivery },
+    include: [...(r.include ?? [])],
   };
 }
 
@@ -83,7 +87,7 @@ export function inputOf(form: RoutineForm): { value: RoutineInput } | { error: R
     const prompt = form.prompt.trim();
     if (!prompt) return { error: 'routines.err.prompt' };
     if (prompt.length > 1000) return { error: 'routines.err.prompt_long' };
-    return { value: { kind: 'prompt', name, prompt, schedule, delivery: { ...form.delivery } } };
+    return { value: { kind: 'prompt', name, prompt, schedule, delivery: { ...form.delivery }, ...(form.include.length ? { include: [...form.include] } : {}) } };
   }
   const url = form.url.trim();
   if (!/^https?:\/\/[^\s/]+/i.test(url)) return { error: 'routines.err.url' };

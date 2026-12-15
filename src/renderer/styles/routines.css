@@ -224,3 +224,7 @@
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* Plan D1: what a routine reads from the user's accounts, and the morning brief template. */
+.nx-routine-include { border: 0; padding: 0; margin: 10px 0 0; display: grid; gap: 4px; }
+.nx-routine-template { margin-top: 6px; }

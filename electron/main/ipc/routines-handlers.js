@@ -41,7 +41,7 @@ function sourceOf(args) {
  * @param {() => any} o.getWindow        the main BrowserWindow (or null)
  * @param {object} [o.dialog]            electron dialog (confirmation before phone delivery)
  */
-function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, ipcMain = electronIpcMain, log = console } = {}) {
+function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, gatherContext = null, ipcMain = electronIpcMain, log = console } = {}) {
   const emit = (type, payload) => {
     try {
       const win = getWindow?.();
@@ -84,6 +84,7 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
     emit,
     isLocked,
     confirmOffPc,
+    gatherContext,
     log,
   });
 

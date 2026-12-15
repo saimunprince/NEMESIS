@@ -43,6 +43,8 @@ export interface Routine {
   name: string;
   kind: 'prompt' | 'watch';
   prompt?: string;
+  /** Plan D1: the user's own data a prompt routine reads before it runs. */
+  include?: BriefPart[];
   url?: string;
   schedule: Schedule;
   delivery: Delivery;
@@ -70,10 +72,15 @@ export interface RoutineList {
 
 export type Fail = { ok: false; code: string; message?: string };
 
+/** Plan D1: what a brief routine may read from the user's own accounts (main: brief-context.js). */
+export const BRIEF_PARTS = ['calendar', 'mail', 'reminders'] as const;
+export type BriefPart = (typeof BRIEF_PARTS)[number];
+
 export interface RoutineInput {
   kind: 'prompt' | 'watch';
   name: string;
   prompt?: string;
+  include?: BriefPart[];
   url?: string;
   schedule: Schedule;
   delivery: Delivery;
