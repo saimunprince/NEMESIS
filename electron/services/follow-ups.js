@@ -17,8 +17,8 @@
  *   - 7 days after it was due, a follow-up nobody could ask about is dropped silently.
  *
  * The question goes out through the notification centre (desktop, and the phone when phone alerts
- * are on). In a live voice conversation the brain also sees it in its memory card ("event is over:
- * ask once how it went").
+ * are on). The memory card that words it for the brain ("event is over: ask once how it went",
+ * memory/context.js) is not sent to the brain today: nothing in main or the page builds it.
  *
  * Setting: <userData>/follow-ups.json { enabled: true }. Off = no new events are picked up and
  * nothing is asked; follow-ups the user asked for by name still work.

@@ -62,3 +62,35 @@ test('a recordRun that throws never reaches the engine output reader', () => {
     assert.equal(warned.length, 1);
   });
 });
+
+// Plan D4: a New-lane run names the chat its conversation was opened for, so memory's look back reads
+// that chat when several are open. The name is kept in main; the engine is never sent it.
+test('a conversation opened for a chat tags its runs with that chat until hang-up; Classic runs never', async () => {
+  const seen = [];
+  const sent = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-run-chat-'));
+  try {
+    const mgr = new VoiceBetaManager({ userDataDir: dir, getAppGeminiKey: () => 'g-test', recordRun: (run) => seen.push(run) });
+    mgr._ensureEngine = async () => { mgr.child = mgr.child || { fake: true }; mgr.state = 'ready'; mgr.port = 1; };
+    mgr._enginePayload = () => ({ mode: 'custom' });
+    mgr._pushMouse = async () => {};
+    mgr._request = async (method, route, body) => { sent.push({ route, body }); return { status: 200, data: { config: { agent: { on: true } } } }; };
+    const res = await mgr.start({ character: { prompt: 'You are Jarvis.' }, agent: { chat: 'chat-abc-1' } });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(JSON.stringify(sent).includes('chat-abc-1'), false, 'the chat id is not sent to the engine');
+    assert.equal(JSON.stringify(mgr._agentPayload({ chat: 'chat-abc-1' })).includes('chat-abc-1'), false, 'nor put in the engine\'s agent config');
+    mgr._onRun(RUN);
+    mgr._onRun({ ...RUN, mode: 'classic' });
+    assert.equal(seen[0].chat, 'chat-abc-1');
+    assert.equal('chat' in seen[1], false, 'a Classic run is not tied to the voice chat');
+    await mgr.hangup();
+    mgr._onRun(RUN);
+    assert.equal('chat' in seen[2], false, 'after hang-up a late run names no chat');
+    // A malformed id is not kept.
+    await mgr.start({ character: { prompt: 'You are Jarvis.' }, agent: { chat: 'bad id/..' } });
+    mgr._onRun(RUN);
+    assert.equal('chat' in seen[3], false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

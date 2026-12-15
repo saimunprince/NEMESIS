@@ -74,6 +74,8 @@ export function useJarvis(): Jarvis {
   }, []);
   const [chats, setChats] = useState<Chat[]>(() => loadChats());
   const [activeChatId, setActiveChatId] = useState<string>(newChatId);
+  const activeChatRef = useRef(activeChatId);
+  activeChatRef.current = activeChatId;
   const [speakReplies, setSpeak] = useState<boolean>(readSpeak);
   const [saveError, setSaveError] = useState('');
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -93,6 +95,7 @@ export function useJarvis(): Jarvis {
         fetchImpl: deps.fetchImpl,
         speakReplies: () => speakRef.current,
         audioElement: () => audioRef.current,
+        chatId: () => activeChatRef.current,
       }),
     // One session object for the page's lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,6 +217,7 @@ export function useJarvis(): Jarvis {
       persist(activeChatId, stateRef.current.messages);
       // Also while a connect is still under way: its reply must not land in the chat being opened.
       void session.hangup();
+      activeChatRef.current = id;
       setActiveChatId(id);
       dispatch({ type: 'load', messages });
     },

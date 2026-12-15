@@ -211,6 +211,8 @@ const REVIEW = {
   minToolCalls: 3,
   /** The run is tied to the conversation written in this window (before, or after it ended). */
   bindWindowMs: 10 * MIN,
+  /** Runs that named their chat and wait for its turns to be saved (the oldest goes past this). */
+  maxPendingRuns: 5,
   /** Turns from this long before the run started are read too (the user's request). */
   leadMs: 5 * MIN,
   maxTurns: 40,
