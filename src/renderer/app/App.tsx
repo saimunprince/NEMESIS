@@ -319,6 +319,7 @@ function Shell({ account }: { account: GateAccount }) {
     const onOpen = (e: Event) => {
       if ((e as CustomEvent).detail === 'character') openPage('character');
       else if ((e as CustomEvent).detail === 'memory') openPage('memory');
+      else if ((e as CustomEvent).detail === 'skills') openPage('skills');
     };
     window.addEventListener(OPEN_PAGE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PAGE_EVENT, onOpen);

@@ -1275,6 +1275,16 @@ function buildServices() {
       priority: 'low',
     });
   });
+  // Plan D4: the look back after a task suggested a memory note or skill; it waits for the user's
+  // Approve or Dismiss on the Memory page. Same quiet rules; never sent to the phone.
+  services.memory.on('drafted', () => {
+    services.notifyCenter?.notify({
+      key: 'memory-drafted',
+      title: 'A suggestion is waiting in Memory',
+      body: 'After a recent task there may be something worth keeping. Nothing is saved until you approve it.',
+      priority: 'low',
+    });
+  });
 
   services.fileMemory = new FileMemoryService({
     // A test profile keeps its notes inside its own folder; only the real app uses the shared memory folder.
@@ -1343,6 +1353,8 @@ function buildServices() {
       for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];
       if (Array.isArray(run?.tools)) keep.tools = run.tools.slice(0, 20).map((t) => (typeof t === 'string' ? t.slice(0, 40) : t?.name ? String(t.name).slice(0, 40) : null)).filter(Boolean);
       services.record?.('agent_run', keep);
+      // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
+      try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
     },
   });
   // Memory meaning search (D3): embeddings from the user's own Ollama, when one is set.

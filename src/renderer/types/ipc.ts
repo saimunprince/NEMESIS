@@ -500,7 +500,14 @@ export interface MemoryStatusOn {
   folder?: string;
   /** The background digest: spend this month (from token counts where the provider gave them) and the limit. */
   digest?: { enabled: boolean; hasModel: boolean; spentThisMonthUsd: number; monthlyCapUsd: number };
+  /** Plan D4: suggestions after a multi-step task (off by default) and how many drafts wait. */
+  review?: { enabled: boolean; drafts: number };
 }
+
+/** Plan D4: what the look back after a task suggested; nothing is saved until the user approves. */
+export type ReviewDraft =
+  | { id: string; kind: 'memory'; at: number; quote: string; outside: boolean; text: string }
+  | { id: string; kind: 'skill'; at: number; quote: string; outside: boolean; name: string; description: string; whenToUse: string; steps: string };
 
 /** memory:* answers when memory is off: `{ ok:false, enabled:false, reason }`. */
 export interface MemoryOff {
@@ -802,6 +809,10 @@ export interface InvokeMap {
   'memory:forget': [{ id: number; hard?: boolean }, { ok: true; hard?: boolean } | MemoryOff | Failure];
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
   'memory:set-digest-cap': [{ usd: number }, { ok: true; monthlyCapUsd: number } | MemoryOff | Failure];
+  'memory:set-review': [{ enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
+  'memory:review-drafts': [undefined, { ok: true; enabled: boolean; items: ReviewDraft[] } | MemoryOff | Failure];
+  'memory:review-approve': [{ id: string; text?: string }, { ok: true; id?: number; message?: string } | MemoryOff | Failure];
+  'memory:review-dismiss': [{ id: string }, { ok: true } | MemoryOff | Failure];
   'memory:export': [undefined, { ok: true; file: string } | MemoryOff | Failure];
   'memory:backup': [undefined, { ok: true; file: string; size?: number } | MemoryOff | Failure];
   'memory:import': [undefined, { ok: true; added?: number; skipped?: number; file?: string } | MemoryOff | Failure];

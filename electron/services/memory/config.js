@@ -201,6 +201,27 @@ const DIGEST = {
   },
 };
 
+// ── Look back after a task (plan D4) ────────────────────────────────────────
+// After a task with several tool calls, the digest's cheap model may suggest ONE memory note or
+// skill as a draft the user approves (review.js). Off until the user turns it on (meta
+// 'review_enabled'). Runs through the digest's queue, its quiet wait, its daily call cap and its
+// monthly limit; its cost goes into the same jobs record.
+const REVIEW = {
+  /** Fewest tool calls in one finished run that count as a multi-step task. */
+  minToolCalls: 3,
+  /** The run is tied to the conversation written in this window (before, or after it ended). */
+  bindWindowMs: 10 * MIN,
+  /** Turns from this long before the run started are read too (the user's request). */
+  leadMs: 5 * MIN,
+  maxTurns: 40,
+  maxCharsPerCall: 12000,
+  maxOutputTokens: 700,
+  /** Drafts waiting for the user; a new one pushes out the oldest. */
+  maxDrafts: 5,
+  maxAttempts: 2,
+  promptVersion: 'r1',
+};
+
 // ── Waade (follow-ups) ──────────────────────────────────────────────────────
 const INTENTIONS = {
   /** Waqt wala waada apne waqt ke itne baad khud khatam; bina waqt wala banne ke itne baad. */
@@ -306,7 +327,7 @@ const AUTOMATED_PREFIXES = [
 
 module.exports = {
   MIN, HOUR, DAY,
-  FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, INTENTIONS, EVENTS, JOBS, BACKUP,
+  FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, REVIEW, INTENTIONS, EVENTS, JOBS, BACKUP,
   MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
   CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
 };

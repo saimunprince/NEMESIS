@@ -11,6 +11,7 @@ import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import { STARTER_SKILLS } from './starters';
+import { onSkillDraft, takeSkillDraft } from './skillDraft';
 import '../../styles/polish-design-pages2.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
@@ -32,7 +33,11 @@ type Open = null | { kind: 'new'; start?: SkillForm } | { kind: 'skill'; name: s
 
 export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => void }) {
   const [list, setList] = useState<List>({ kind: 'loading' });
-  const [open, setOpen] = useState<Open>(null);
+  // Plan D4: a skill suggested after a task opens here as a new, unsaved skill.
+  const [open, setOpen] = useState<Open>(() => {
+    const draft = takeSkillDraft();
+    return draft ? { kind: 'new', start: draft } : null;
+  });
   const [rowError, setRowError] = useState('');
   const [query, setQuery] = useState('');
   const searchId = useId();
@@ -53,6 +58,9 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
   useEffect(() => {
     void load();
   }, [load]);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onSkillDraft((start) => show({ kind: 'new', start })), []);
 
   const toggle = async (s: SkillSummary, enabled: boolean) => {
     setRowError('');

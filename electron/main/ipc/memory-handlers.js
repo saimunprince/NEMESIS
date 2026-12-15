@@ -86,6 +86,14 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:intention-resolve', call((s, p) => s.resolveIntention(Number(p.id), p.status)));
   ipcMain.handle('memory:set-paused', call((s, p) => s.setPaused(p.paused === true)));
   ipcMain.handle('memory:set-digest-cap', call((s, p) => s.setDigestCap(p && p.usd)));
+  // Plan D4: suggestions after a multi-step task (off by default) and the drafts waiting for the user.
+  // Approve saves a memory note; a skill draft goes to the Skills editor, whose Save asks as always.
+  ipcMain.handle('memory:set-review', call((s, p) => s.setReviewEnabled(p.enabled === true)));
+  ipcMain.handle('memory:review-drafts', call((s) => s.listDrafts()));
+  ipcMain.handle('memory:review-approve', call((s, p) => s.approveDraft(String(p.id || '').slice(0, 40), {
+    text: typeof p.text === 'string' ? p.text.slice(0, 1200) : undefined,
+  })));
+  ipcMain.handle('memory:review-dismiss', call((s, p) => s.dismissDraft(String(p.id || '').slice(0, 40))));
   ipcMain.handle('memory:backup', call((s) => s.backup()));
   ipcMain.handle('memory:export', call(async (s, _p, event) => {
     const stamp = new Date().toISOString().slice(0, 10);

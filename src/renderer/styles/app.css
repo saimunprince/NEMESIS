@@ -6763,6 +6763,30 @@ html:lang(bn) * {
   line-height: 1.4;
 }
 
+/* Suggestions after a task, waiting for Approve or Dismiss (plan D4). */
+.nx-mem-drafts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nx-mem-draft {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--nx-line, rgba(255, 255, 255, 0.08));
+}
+
+.nx-mem-draft:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
 /* Assistant name (plan R9), Settings › Interface. */
 .nx-name-row {
   display: flex;
