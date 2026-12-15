@@ -8,6 +8,7 @@ import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
 import { quickCommandsOn, setQuickCommandsOn } from '../../services/quickCommands';
 import { Group, Section, Segmented, Toggle } from './ui';
 import { LanguageControl } from './LanguageControl';
+import { AssistantNameControl } from './AssistantNameControl';
 
 interface Props {
   ipc: IpcClient;
@@ -38,6 +39,9 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
     <Section id="nx-set-interface" title={t('iface.title')} intro={t('iface.intro')}>
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
         <LanguageControl ipc={ipc} />
+      </Group>
+      <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })}>
+        <AssistantNameControl ipc={ipc} />
       </Group>
       <Group title={t('iface.motion')}>
         <Toggle

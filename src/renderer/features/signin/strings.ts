@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the sign-in screen, English and Bangla. The app's own tables (i18n/*.ts) win as soon
@@ -63,7 +64,7 @@ export const SIGNIN_BN: Record<SigninKey, string> = {
 
 export function signinText(key: SigninKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? SIGNIN_BN : SIGNIN_EN)[key] ?? SIGNIN_EN[key];
+  const text = withName((language() === 'bn' ? SIGNIN_BN : SIGNIN_EN)[key] ?? SIGNIN_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

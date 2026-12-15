@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of Smart home (Settings section, privacy flag), English and Bangla. The app's own
@@ -167,7 +168,7 @@ export const HOME_BN: Record<HomeKey, string> = {
 
 export function homeText(key: HomeKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? HOME_BN : HOME_EN)[key] ?? HOME_EN[key];
+  const text = withName((language() === 'bn' ? HOME_BN : HOME_EN)[key] ?? HOME_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

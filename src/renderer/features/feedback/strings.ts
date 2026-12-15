@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the Feedback window, English and Bangla.
@@ -122,7 +123,7 @@ export const FB_BN: Record<FbKey, string> = {
 
 export function ft(key: FbKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? FB_BN : FB_EN)[key] ?? FB_EN[key];
+  const text = withName((language() === 'bn' ? FB_BN : FB_EN)[key] ?? FB_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

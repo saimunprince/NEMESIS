@@ -323,6 +323,11 @@ const LANGUAGE_RULES = {
   bn: 'LANGUAGE: Always answer in Bangla, even when the user speaks English to you; keep only names and technical words in English. Never Hindi or Urdu.',
 };
 const languageFile = () => path.join(USER_DATA, 'language.json');
+let assistantNameStore = null;
+function assistantName() {
+  if (!assistantNameStore) assistantNameStore = require('./services/assistant-name').createAssistantName({ userDataDir: USER_DATA });
+  return assistantNameStore;
+}
 function readLanguage() {
   try { const mode = JSON.parse(fs.readFileSync(languageFile(), 'utf8')).mode; if (LANGUAGES.includes(mode)) return mode; } catch { /* default */ }
   return 'auto';
@@ -1138,9 +1143,18 @@ function registerMainHandlers() {
   handle('app-config:get', () => services.appConfig.forPage());
   // The page's code reads a few of these values while it loads, before any invoke can answer.
   ipcMain.on('app-config:sync', (event) => {
-    try { const language = readLanguage(); event.returnValue = { ...services.appConfig.forPage(), language, languageRule: LANGUAGE_RULES[language] }; } catch { event.returnValue = {}; }
+    try { const language = readLanguage(); event.returnValue = { ...services.appConfig.forPage(), language, languageRule: LANGUAGE_RULES[language], assistantName: assistantName().get() }; } catch { event.returnValue = {}; }
   });
   handle('language:get', () => ({ mode: readLanguage() }));
+  // Plan R9: the assistant's name (services/assistant-name.js). A new name reloads the page, like a new language.
+  handle('assistant-name:get', () => ({ ok: true, name: assistantName().get(), default: require('./services/assistant-name').DEFAULT_NAME }));
+  handle('assistant-name:set', (arg) => {
+    const res = assistantName().set(typeof arg === 'object' ? arg?.name : arg);
+    if (res.ok && res.changed) {
+      setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* gone */ } }, 500);
+    }
+    return res;
+  });
   // A new language starts a new conversation: the page reloads so the Classic voice and the
   // engine both pick it up from the next session.
   handle('language:set', (arg) => {

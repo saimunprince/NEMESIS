@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the live interpreter, the "Used N memories" chip and the reminders that wait for a
@@ -87,7 +88,7 @@ export const ASSIST_BN: Record<AssistKey, string> = {
 
 export function interpText(key: AssistKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? ASSIST_BN : ASSIST_EN)[key] ?? ASSIST_EN[key];
+  const text = withName((language() === 'bn' ? ASSIST_BN : ASSIST_EN)[key] ?? ASSIST_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

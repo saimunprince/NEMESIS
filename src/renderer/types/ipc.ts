@@ -836,6 +836,8 @@ export interface InvokeMap {
 
   // First run (features/onboarding)
   'language:get': [undefined, { mode?: string }];
+  'assistant-name:get': [undefined, { ok: true; name: string; default: string }];
+  'assistant-name:set': [{ name: string }, { ok: true; name: string; changed: boolean } | { ok: false; code: 'bad_name' | 'not_saved' }];
   'language:set': [{ mode: 'auto' | 'en' | 'bn' }, { success: boolean; mode?: string; changed?: boolean; error?: string }];
   'load-user-profile': [undefined, Record<string, unknown> | null];
   'save-user-profile': [Record<string, unknown>, Loose];

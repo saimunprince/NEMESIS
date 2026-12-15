@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * Words of Chrome control (Settings → Safety, privacy flag), English and Bangla. The app's own tables
@@ -119,7 +120,7 @@ export const CHROME_BN: Record<ChromeKey, string> = {
 
 export function cx(key: ChromeKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? CHROME_BN : CHROME_EN)[key] ?? CHROME_EN[key];
+  const text = withName((language() === 'bn' ? CHROME_BN : CHROME_EN)[key] ?? CHROME_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

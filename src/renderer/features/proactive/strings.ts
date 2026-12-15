@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of timed quiet, silenced suggestions and automatic follow-ups, English and Bangla.
@@ -127,7 +128,7 @@ export const PRO_BN: Record<ProKey, string> = {
 
 export function pt(key: ProKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? PRO_BN : PRO_EN)[key] ?? PRO_EN[key];
+  const text = withName((language() === 'bn' ? PRO_BN : PRO_EN)[key] ?? PRO_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

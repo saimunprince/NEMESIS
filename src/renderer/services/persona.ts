@@ -1,6 +1,7 @@
 import type { CharacterPayload } from '../types/ipc';
 import type { IpcClient } from './ipc';
 import { PRESETS } from './characterPresets';
+import { assistantName } from '../i18n/name';
 
 /**
  * The assistant characters: the ready-made ones, the ones the user wrote, and which one is in use.
@@ -353,7 +354,8 @@ export function spokenName(entry: CharacterEntry, touch: Touch): string {
   const given = line(touch.name, MAX_NAME);
   if (given) return given;
   if (entry.id === COMPANION_ID) return '';
-  return entry.builtIn ? JARVIS.name : entry.name;
+  // A ready-made role answers with the assistant's name (Settings › Interface; factory "Jarvis", plan R9).
+  return entry.builtIn ? assistantName() : entry.name;
 }
 
 /** The name shown in lists: the given name, else the role. */

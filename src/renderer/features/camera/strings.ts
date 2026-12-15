@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of "look through the camera" (one webcam photo on request), English and Bangla.
@@ -48,7 +49,7 @@ export const LOOK_BN: Record<LookKey, string> = {
 
 export function lk(key: LookKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? LOOK_BN : LOOK_EN)[key] ?? LOOK_EN[key];
+  const text = withName((language() === 'bn' ? LOOK_BN : LOOK_EN)[key] ?? LOOK_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * Words of the web-safety switches (Settings → Safety) and the security log check (Status → Security),
@@ -48,7 +49,7 @@ export const WS_BN: Record<WsKey, string> = {
 
 export function wst(key: WsKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? WS_BN : WS_EN)[key] ?? WS_EN[key];
+  const text = withName((language() === 'bn' ? WS_BN : WS_EN)[key] ?? WS_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

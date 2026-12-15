@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the Windows notification reader (Settings → Notifications, the privacy strip),
@@ -100,7 +101,7 @@ export const NR_BN: Record<NrKey, string> = {
 };
 
 export function nrText(key: NrKey, vars?: Record<string, string | number>): string {
-  const text = key in english ? t(key as unknown as MessageKey, vars) : (language() === 'bn' ? NR_BN : NR_EN)[key] ?? NR_EN[key];
+  const text = key in english ? t(key as unknown as MessageKey, vars) : withName((language() === 'bn' ? NR_BN : NR_EN)[key] ?? NR_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

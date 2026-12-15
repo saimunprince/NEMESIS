@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of Billing, English and Bangla.
@@ -126,7 +127,7 @@ export const BILL_BN: Record<BillKey, string> = {
 
 export function bt(key: BillKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? BILL_BN : BILL_EN)[key] ?? BILL_EN[key];
+  const text = withName((language() === 'bn' ? BILL_BN : BILL_EN)[key] ?? BILL_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

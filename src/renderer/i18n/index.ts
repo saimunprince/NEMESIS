@@ -3,6 +3,9 @@ import { enScreens } from './en-screens';
 import { bn } from './bn';
 import { bnScreens } from './bn-screens';
 import { OTHER_SYSTEM, onWindows } from './otherSystems';
+import { withName } from './name';
+
+export { assistantName } from './name';
 
 /**
  * The string tables. English is the source; Bangla has exactly the same keys (the types make a
@@ -74,7 +77,7 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): { format(value:
 
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = (windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key;
+  const text = withName((windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

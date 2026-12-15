@@ -7,6 +7,7 @@ import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
 import './styles/polish-consistency.css';
+import { withName } from './i18n/name';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
 import { initTheme } from './services/theme';
@@ -19,6 +20,8 @@ import { PresenceOverlay } from './features/presence/PresenceOverlay';
 import { WallpaperPage } from './features/presence/WallpaperPage';
 import { GestureHud } from './features/gesture/GestureHud';
 
+// Plan R9: the window title follows the assistant's name too.
+document.title = withName(document.title);
 applyMotion();
 applyQuality();
 // Every window of the app (main, floating Jarvis, wallpaper, info panel, browser) shows the saved theme.

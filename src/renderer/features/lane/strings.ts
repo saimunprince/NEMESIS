@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the new / classic voice switch and the classic work desk, English and Bangla.
@@ -119,7 +120,7 @@ export const LANE_BN: Record<LaneKey, string> = {
 /** Look up one of these strings (the app's tables first), filling `{name}` placeholders. */
 export function lx(key: LaneKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? LANE_BN : LANE_EN)[key] ?? LANE_EN[key];
+  const text = withName((language() === 'bn' ? LANE_BN : LANE_EN)[key] ?? LANE_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

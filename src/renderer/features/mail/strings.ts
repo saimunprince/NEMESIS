@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of Mail & calendar (Settings section, privacy flag, daily brief part), English and
@@ -139,7 +140,7 @@ export const MAIL_BN: Record<MailKey, string> = {
 
 export function mailText(key: MailKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? MAIL_BN : MAIL_EN)[key] ?? MAIL_EN[key];
+  const text = withName((language() === 'bn' ? MAIL_BN : MAIL_EN)[key] ?? MAIL_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

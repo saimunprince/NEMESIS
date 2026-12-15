@@ -229,6 +229,8 @@ const INVOKE_CHANNELS = new Set([
     'cloud-account:sign-up',
     'app-config:get',
     'language:get',
+    'assistant-name:get',
+    'assistant-name:set',
     'language:set',
     'app-config:sync',
     'cloud-account:status',
