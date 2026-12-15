@@ -488,6 +488,13 @@ class TaskRunner:
             self.notify("task", task=summary(task), id=task.get("id"), status=task.get("status"))
         except Exception:  # noqa: BLE001 — the app being gone never breaks a task
             pass
+        # Plan D10: news of the task is said in a live voice conversation, at a break.
+        try:
+            from jarvis_voice import task_voice
+
+            task_voice.VOICE.note(old.get("status") if old else None, summary(task))
+        except Exception:  # noqa: BLE001 — speaking about a task never breaks it
+            pass
 
     # ── Engine life ─────────────────────────────────────────────────────────
 
