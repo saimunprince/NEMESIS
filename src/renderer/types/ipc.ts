@@ -903,6 +903,8 @@ export interface InvokeMap {
   'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
   'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
   'doctor:run': [undefined, { ok: true; at: number; checks: DoctorCheck[] } | Failure];
+  'safe-mode:status': [undefined, { ok: true; on: boolean; crashes: number } | Failure];
+  'safe-mode:leave': [undefined, { ok: true } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'platform:capabilities': [undefined, PlatformCapabilities | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];

@@ -23,6 +23,7 @@ const REASON_RE = /^[a-z0-9_-]{1,40}$/;
 function createCrashRecords({ dir, now = () => Date.now(), log = null }) {
   const file = path.join(dir, 'crashes.json');
   const marker = path.join(dir, 'running.marker');
+  const resetFile = path.join(dir, 'crash-loop-reset');
   const say = (msg) => { try { log?.warn?.(`[Crash] ${msg}`); } catch { /* ignore */ } };
 
   function read() {
@@ -64,13 +65,28 @@ function createCrashRecords({ dir, now = () => Date.now(), log = null }) {
     return list.length ? list[list.length - 1] : null;
   }
 
-  /** True when `count` or more crashes happened inside the last `windowMs`. */
-  function loop({ count = 3, windowMs = 5 * 60 * 1000 } = {}) {
-    const t = now();
-    return read().filter((r) => t - r.at < windowMs).length >= count;
+  function resetAt() {
+    try { return Number(fs.readFileSync(resetFile, 'utf8')) || 0; } catch { return 0; }
   }
 
-  return { begin, cleanExit, record, last, list: read, loop };
+  /** How many crashes happened inside the last `windowMs` (and after the user last chose "start normally"). */
+  function recent(windowMs = 5 * 60 * 1000) {
+    const t = now();
+    const from = Math.max(t - windowMs, resetAt());
+    return read().filter((r) => r.at >= from).length;
+  }
+
+  /** True when `count` or more crashes happened inside the last `windowMs`. */
+  function loop({ count = 3, windowMs = 5 * 60 * 1000 } = {}) {
+    return recent(windowMs) >= count;
+  }
+
+  /** The user chose to start normally: crashes before now no longer count toward a loop (they stay listed). */
+  function resetLoop() {
+    try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(resetFile, String(now() + 1)); } catch (err) { say(`could not reset: ${err.message}`); }
+  }
+
+  return { begin, cleanExit, record, last, list: read, loop, recent, resetLoop };
 }
 
 module.exports = { createCrashRecords, KINDS };

@@ -237,6 +237,9 @@ let mainWindow = null;
 let serverUrl = null;          // http://127.0.0.1:<port>
 let quitting = false;
 let crashRecords = null; // services/crash-records.js, made at start
+// Safe mode (plan R4): after 3 crashes in 5 minutes the window still opens, but optional background
+// services do not start, so the user can see what happened and choose to start normally.
+let safeMode = false;
 const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
 let machineId = null;
@@ -1000,6 +1003,14 @@ function registerMainHandlers() {
     lastCrash: () => crashRecords?.last() || null,
   });
   handle('doctor:run', () => doctor.run());
+  handle('safe-mode:status', () => ({ ok: true, on: safeMode, crashes: crashRecords?.recent() || 0 }));
+  // "Start normally": earlier crashes stop counting toward a loop, and the app starts again.
+  handle('safe-mode:leave', () => {
+    if (!safeMode) return { ok: false, code: 'not_in_safe_mode' };
+    try { crashRecords?.resetLoop(); } catch { /* ignore */ }
+    if (!SMOKE) { app.relaunch(); setTimeout(() => app.quit(), 200); }
+    return { ok: true };
+  });
   handle('sidecars:status', () => ({
     ok: true,
     sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
@@ -1200,7 +1211,7 @@ function buildServices() {
       getWindow: () => mainWindow,
       log: console,
     });
-    void services.chromeControl.start();
+    if (!safeMode) void services.chromeControl.start();
   } catch (err) { console.warn('[ChromeControl] could not start:', err?.message || err); }
   services.voiceBeta = new VoiceBetaManager({
     chromeControl: services.chromeControl,
@@ -1257,7 +1268,7 @@ function buildServices() {
       log: console,
     });
     services.contextReminders.registerIpc(ipcMain);
-    services.contextReminders.start();
+    if (!safeMode) services.contextReminders.start();
   } catch (err) {
     console.warn('[ContextReminders] could not start:', err?.message || err);
   }
@@ -1363,7 +1374,7 @@ function buildServices() {
       getWindow: () => mainWindow,
       log: console,
     });
-    services.docIndex.start();
+    if (!safeMode) services.docIndex.start();
   } catch (err) { console.warn('[DocIndex] could not start:', err?.message || err); }
   // Lessons from failures (P13): Settings → AI brain lists / switches / clears what the engine learned.
   try {
@@ -1430,7 +1441,7 @@ function buildNotifyServices(userDataDir) {
       intervalMs: 60000,
       log: console,
     });
-    services.hardwareMonitor.start();
+    if (!safeMode) services.hardwareMonitor.start();
   } catch (err) {
     console.warn('[Hardware] could not start:', err?.message || err);
   }
@@ -1483,10 +1494,12 @@ function attachWindowToServices(win) {
   for (const s of [services.computer, services.awareness, services.faceLock, services.voiceBeta, services.gesture, services.ptt]) {
     try { s?.setWindow?.(win); } catch (err) { console.warn('[Main] setWindow failed:', err?.message); }
   }
+  if (safeMode) return; // no floating window or wallpaper in safe mode
   try { services.presence?.attachMainWindow(win); } catch (err) { console.warn('[Main] presence attach failed:', err?.message); }
 }
 
 function afterFirstPaint() {
+  if (safeMode) { console.log('[Main] First paint — safe mode: background work stays off.'); return; }
   console.log('[Main] First paint — background work may start.');
   try { services.memory.ensure(); } catch (err) { console.warn('[Memory] ensure:', err?.message); }
   setInterval(() => { try { services.memory.tick(); } catch { /* */ } }, 10 * 60 * 1000).unref();
@@ -1619,6 +1632,8 @@ app.whenReady().then(async () => {
   try {
     crashRecords = require('./services/crash-records').createCrashRecords({ dir: LOG_DIR, log: console });
     if (crashRecords.begin()) console.warn('[Crash] the last run did not close cleanly');
+    safeMode = !SMOKE && crashRecords.loop() || (SMOKE && process.env.AXE_SMOKE_SAFE_MODE === '1');
+    if (safeMode) console.warn(`[Crash] ${crashRecords.recent()} crashes in 5 minutes: safe mode (optional services stay off)`);
   } catch (err) { console.warn('[Crash] records:', err?.message || err); }
   app.on('child-process-gone', (_e, d) => {
     if (quitting || !d || d.reason === 'clean-exit') return;

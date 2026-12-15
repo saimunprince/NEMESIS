@@ -133,3 +133,18 @@ test('phone link remakes a certificate that cannot be read or is ending', () => 
   assert.equal(stillValid(real, until - 3600000), false);
   assert.equal(stillValid(real, until - 10 * 86400000), true);
 });
+
+test('crash loop: "start normally" stops earlier crashes counting, the list is kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
+  let t = NOW;
+  const rec = createCrashRecords({ dir, now: () => t });
+  for (let i = 0; i < 3; i++) { rec.record('app', 'unclean_exit'); t += 1000; }
+  assert.equal(rec.loop(), true);
+  assert.equal(rec.recent(), 3);
+  rec.resetLoop();
+  t += 1000;
+  assert.equal(rec.loop(), false);
+  assert.equal(rec.list().length, 3);
+  rec.record('window', 'crashed');
+  assert.equal(rec.recent(), 1);
+});

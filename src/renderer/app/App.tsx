@@ -48,6 +48,7 @@ import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
+import { SafeModeBanner } from '../features/status/SafeModeBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
 import { useFaceLock } from '../features/facelock/useFaceLock';
@@ -529,6 +530,7 @@ function Shell({ account }: { account: GateAccount }) {
       )}
       {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
+      <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />
       <ClipboardOffer ipc={ipc} />
     </div>
     </>
