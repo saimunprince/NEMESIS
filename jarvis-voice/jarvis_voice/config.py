@@ -1588,17 +1588,18 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
     from jarvis_voice import capabilities
 
     parts.append(capabilities.prompt_block(settings))
-    life = life_prompt(settings, agent=True)
-    if life:
-        # Kirdar ke foran baad nahi, kaam ke baad: "wo kaun hai" aur "kya kar sakta hai"
-        # pehle, phir saanjha waqt (har session badalta hai).
-        parts.append(life)
     floor = floor_rules(settings)
     if floor:
         parts.append(floor)
     # Claude Code ka compact (lambi chat ki summary) isi prompt ke saath chalta hai —
     # baat-cheet ke qaidon ke baad (unhein usi ek request ke liye hatata hai), yaadash se pehle.
     parts.append(COMPACT_RULE)
+    # Plan S7: everything above is the same from one session to the next, so the model's prompt
+    # cache can reuse it. What changes every session (the shared time: clock, "talk number N",
+    # then awareness, memory and the chat so far) comes after it.
+    life = life_prompt(settings, agent=True)
+    if life:
+        parts.append(life)
     if settings.agent.awareness.strip():
         parts.append(settings.agent.awareness.strip())
     if settings.agent.memory_dir and settings.agent.memory.strip():

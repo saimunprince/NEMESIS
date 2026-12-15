@@ -11,8 +11,10 @@ import unittest
 from jarvis_voice import safety
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CASES = json.load(open(os.path.join(HERE, "command_rule_cases.json"), encoding="utf-8"))
-RULES = json.load(open(safety._RULES_FILE, encoding="utf-8"))["rules"]
+with open(os.path.join(HERE, "command_rule_cases.json"), encoding="utf-8") as _fh:
+    CASES = json.load(_fh)
+with open(safety._RULES_FILE, encoding="utf-8") as _fh:
+    RULES = json.load(_fh)["rules"]
 
 
 class CommandRulesFileTest(unittest.TestCase):

@@ -67,6 +67,19 @@ class PromptSurfaceTest(unittest.TestCase):
             diff = "".join(list(difflib.unified_diff(approved.splitlines(True), now.splitlines(True), "approved", "now"))[:40])
             self.fail(f"The brain's prompt changed. If intended, re-approve with UPDATE_PROMPT_SURFACE=1.\n{diff}")
 
+    def test_what_changes_every_session_comes_after_the_stable_part(self):
+        # Plan S7: the shared time (clock, "talk number N") sits after the stable rules, so the
+        # prompt cache can reuse everything before it.
+        config.set_app_config(_payload())
+        settings = config.load_settings()
+        life = mock.Mock(needs_name=False)
+        life.prompt_section.return_value = "## Your time together\n\n- This is talk number 7."
+        settings.life = life
+        with mock.patch.object(config, "pc_facts", lambda _settings: "<facts about this PC>"):
+            prompt = config.agent_system_prompt(settings)
+        self.assertLess(prompt.index(config.COMPACT_RULE), prompt.index("## Your time together"))
+        self.assertLess(prompt.index("## What you can do right now"), prompt.index("## Your time together"))
+
     def test_the_surface_is_the_same_when_built_twice(self):
         self.assertEqual(surface(), surface())
 
