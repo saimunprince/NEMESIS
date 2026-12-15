@@ -225,6 +225,41 @@
    "rule": "posix-ownership",
    "command": "chmod -R 777 /",
    "bash": false
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find /etc -delete",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find / -name '*.so' -delete",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find /usr/lib -type f -exec rm -f {} \\;",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find -L /boot -execdir /bin/rm {} +",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find /tmp '/var/log' -name '*.gz' -delete",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "find /home/ -type f -exec shred -u {} \\;",
+   "bash": true
+  },
+  {
+   "rule": "posix-find-delete",
+   "command": "sudo find /root -mindepth 1 -delete",
+   "bash": true
   }
  ],
  "allow": [
@@ -286,6 +321,30 @@
   },
   {
    "command": "ls -la ~/projects",
+   "bash": true
+  },
+  {
+   "command": "find /home/assassin/Downloads -name '*.tmp' -delete",
+   "bash": true
+  },
+  {
+   "command": "find . -name '*.pyc' -delete",
+   "bash": true
+  },
+  {
+   "command": "find /tmp/build -mindepth 1 -delete",
+   "bash": true
+  },
+  {
+   "command": "find /etc -name '*.conf'",
+   "bash": true
+  },
+  {
+   "command": "find /usr -name python3",
+   "bash": true
+  },
+  {
+   "command": "find ~/projects -name node_modules -type d -prune -exec rm -rf {} +",
    "bash": true
   }
  ]

@@ -139,6 +139,12 @@
    "flags": "im",
    "why": "@core-folder",
    "pattern": "\\b(?:chmod|chown|chgrp)\\b[^\\n;|]*\\s-\\w*R\\w*\\s[^\\n;|]*\\s/(?:\\*|etc|usr|bin|sbin|lib\\w*|boot|var|home|root)?/?(?=$|[\\s;|&])"
+  },
+  {
+   "id": "posix-find-delete",
+   "flags": "im",
+   "why": "@core-folder",
+   "pattern": "\\bfind\\s+(?:-(?:[HLP]|O\\d|D\\s+\\S+)\\s+)*(?:[^\\s;|&'\\\"-]\\S*\\s+)*['\\\"]?/(?:(?:etc|usr|bin|sbin|lib\\w*|boot|var|root|opt|srv|sys|proc|dev|snap)(?:/[^\\s;|&'\\\"]*)?|home/?|\\*)?['\\\"]?(?=$|[\\s;|&])[^\\n;|&]*?\\s-(?:delete\\b|exec(?:dir)?\\s+(?:\\S*/)?(?:rm|shred|unlink)\\b)"
   }
  ]
 }
