@@ -129,6 +129,28 @@ describe('voice session', () => {
     expect(actions.find((a) => a.type === 'tool-summary')).toMatchObject({ tool: 'remember', ok: true, summary: 'Saved: Favourite colour is teal.' });
   });
 
+  it('a line that is not a quick command answers the engine but shows nothing in the chat', async () => {
+    const ipc = fakeBridge({});
+    const rtc = fakeRtc();
+    const actions: ChatAction[] = [];
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"ok":true,"delivered":true}'));
+    const session = new VoiceSession({
+      ipc: createIpcClient(ipc.bridge),
+      dispatch: (a) => actions.push(a),
+      history: () => [],
+      createClient: rtc.factory,
+      fetchImpl,
+      newId: () => 'x',
+      now: () => 1,
+    });
+    await session.send('What can you help me with?');
+    rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-tool-call', id: 'q-1', name: 'quick_command', args: { line: 'What can you help me with?' } });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.some(([url]) => String(url).endsWith('/beta/tool-result'))).toBe(true));
+    const post = fetchImpl.mock.calls.find(([url]) => String(url).endsWith('/beta/tool-result'))!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({ id: 'q-1', ok: false, text: 'NOT_QUICK' });
+    expect(actions.some((a) => a.type === 'tool-summary')).toBe(false);
+  });
+
   it('a tool call with bad arguments is answered as a failure, without touching memory', async () => {
     const ipc = fakeBridge();
     const rtc = fakeRtc();

@@ -542,6 +542,8 @@ export class VoiceSession {
     // The call may have ended meanwhile; the engine then no longer waits for this answer.
     if (engine) await engine.toolResult(callId, result.ok, result.text, result.image);
     if (generation !== this.generation || this.disposed) return;
+    // The engine asks quick_command about every short line; "not a quick command" is no event for the chat.
+    if (toolName === 'quick_command' && !result.ok) return;
     this.opts.dispatch({
       type: 'tool-summary',
       id: `app-tool-${callId}`,

@@ -161,6 +161,21 @@ describe('chat state machine', () => {
     expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(1);
   });
 
+  it('a spoken sentence of a reply already shown is not added again after a notice', () => {
+    let s = run(
+      [
+        { type: 'user-typed', id: 'u1', text: 'What can you help me with?', at: 1 },
+        { type: 'reply-start', id: 'r1', at: 2 },
+        { type: 'reply-text', id: 'r1', text: 'I am here to help, Sir. I can manage your tasks.', at: 2 },
+        { type: 'reply-end' },
+        { type: 'notice', id: 'n1', text: 'The expressive voice is unavailable.', at: 3 },
+      ],
+      online,
+    );
+    s = chatReducer(s, { type: 'bot-output', id: 'o1', text: 'I am here to help, Sir.', at: 4 });
+    expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(1);
+  });
+
   it('floor-quiet ends the turn without a reply', () => {
     const s = run([{ type: 'user-transcript', id: 'v', text: 'talking to someone else', at: 1 }, { type: 'floor-quiet' }], online);
     expect(s.turn).toBe('idle');

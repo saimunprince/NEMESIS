@@ -22,6 +22,13 @@ export function displayText(raw: string): string {
 }
 
 /** The same reply twice? Compared on what is shown, ignoring case and spacing. */
+/** Is `part` (a spoken line) already inside `whole` (a reply shown in full)? */
+export function containsReply(whole: string, part: string): boolean {
+  const norm = (s: string) => displayText(s).toLowerCase().replace(/\s+/g, ' ').trim();
+  const p = norm(part);
+  return Boolean(p) && norm(whole).includes(p);
+}
+
 export function sameReply(a: string, b: string): boolean {
   const norm = (s: string) => displayText(s).toLowerCase().replace(/\s+/g, ' ').trim();
   const x = norm(a);

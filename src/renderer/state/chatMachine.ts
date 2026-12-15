@@ -13,7 +13,7 @@
  */
 import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
-import { displayText, sameReply } from './displayText';
+import { containsReply, displayText, sameReply } from './displayText';
 import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
 import type { MadeFile } from '../services/docFiles';
 
@@ -308,8 +308,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (state.muted || state.interpreter || !action.text.trim()) return state;
       const last = state.messages[state.messages.length - 1];
       if (last && last.role === 'assistant' && (last.live || last.text)) return state;
-      // The aggregated copy of a line that already streamed in (it can arrive after a tool line).
+      // The aggregated copy of a line that already streamed in (it can arrive after a tool line, or
+      // after a notice such as the voice switching: then it is one sentence of a longer reply).
       if (saidThisTurn(state.messages, action.text)) return state;
+      for (let i = turnStart(state.messages); i < state.messages.length; i += 1) {
+        const m = state.messages[i];
+        if (m.role === 'assistant' && containsReply(m.text, action.text)) return state;
+      }
       const message: Message = { id: action.id, role: 'assistant', text: action.text, at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
