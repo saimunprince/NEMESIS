@@ -357,11 +357,18 @@ A review of the engine's command and file rules (`jarvis-voice/jarvis_voice/safe
 
 Found by the same review. Unless marked "probed", these were reported by the review run and not each reproduced again.
 
-**SA-22 · secret reads the rules miss · Medium · Partly fixed 14 Dec 2026**
+**SA-22 · secret reads the rules miss · Medium · Mostly fixed 14–15 Dec 2026 (rule limits remain)**
 - Was: a secret read through an interpreter (`python -c "print(open('.env').read())"`) or an environment key read without `$` (`(Get-Item env:OPENAI_API_KEY).Value`) was allowed.
 - Fix: `safety.py` counts `open(`, `read_text`, `readFileSync`, `createReadStream`, `file_get_contents`, `dotenv_values` and the like as readers, so the secret-file names are refused inside a one-liner too; and refuses a key-like environment name read as `env:NAME`, `os.environ[...]`, `os.getenv(...)`, `process.env.NAME`, `process.env[...]`, `ENV[...]`.
 - Verification: `tests/test_safety_gaps.py` `GroupKSecretsThroughAnInterpreter`: 18 reads refused in both shells, 14 everyday one-liners still allowed.
-- Still open: relative browser-store paths, leading wildcards, a workspace-wide Grep with no glob, key files with non-default names, and anything read by a script file. A rule on the command text cannot see those; the control for them is the question after outside content (SA-02, SA-25).
+- Still open after 14 Dec: relative browser-store paths, leading wildcards, a workspace-wide Grep with no glob, key files with non-default names, and anything read by a script file.
+- Fix, 15 Dec 2026 (`safety.py`):
+  - The brain's working folder (its `cwd`, the home folder) is passed to the rules (`review_tool(..., cwd=)`, `agent.py`). A file tool's relative path is read there. In a command, a name after `cd` / `Set-Location` / `Push-Location` is read in the folder moved to: `cd …\Chrome\User Data\Default; Copy-Item 'Login Data' x` and `cd ~/.ssh && cat github_deploy` are refused, and so is `*` read or copied in a key folder or browser profile.
+  - Key files with other names: any file in `.ssh` except `known_hosts`, `config`, `authorized_keys` and `*.pub`; `*.key`, `*.jks`, `*.keystore`, `*.p8` (the engine's task guard already counted `.key`).
+  - Leading wildcards: `*ookies`, `*_rsa`, `?ogin Data`, `*.env` count when the letters written are more than half of the secret name. `*`, `*.txt`, `*.json`, `*log*` and `*data*` do not.
+  - Grep: a search of a key folder (`.ssh`, `.aws`, `.gnupg`, `.azure`, a browser profile) is refused. A search that prints lines (`output_mode: content`) for key-like words (key, token, password, `sk-`, `AIza`, `-----BEGIN` …) with no file filter, a match-all filter or one naming secret files is sent back (`redo`) to name the file types. The default file-names-only search is not changed.
+- Verification: `tests/test_safety_sa22_sa27.py` (24 tests, about 140 cases). The same file fails on the old `safety.py` / `agent.py` (25 failures and 181 errors; most errors are the new `cwd` argument). Everyday lists: the `test_safety_gaps.py` everyday commands still pass with the working folder set, plus about 50 more ordinary commands, file-tool calls and searches.
+- Still open: anything read by a script file or a path built at run time (`$p = Get-ChildItem … | Select -First 1; gc $p`). A rule on the command text cannot see those; the control for them is the question after outside content (SA-02, SA-25).
 
 **SA-23 · download-then-run shapes · Medium · Fixed 14 Dec 2026 (for the shapes probed)**
 - Probe of 24 shapes, 14 Dec: 20 were already refused. Two were allowed: a download with no output name followed by a run (`wget https://…/a.sh; chmod +x a.sh; ./a.sh`, `Start-BitsTransfer https://…/a.msi a.msi; msiexec /i a.msi`).
@@ -384,10 +391,16 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 **SA-26 · POSIX roots through Bash on Windows · Low · Not reproduced 14 Dec 2026**
 - Probe on Windows: 11 commands with `/c/…`, `/mnt/c/…` and `/cygdrive/c/…` spellings of the Windows core folders and of secret files were all refused. No change was needed; `GroupMWindowsFoldersThroughBash` keeps them as tests.
 
-**SA-27 · smaller items · Low · Open**
-- A relative delete with no `cd` before it is judged against no folder; Bash / cmd line continuation splits a command across lines; the optional "irreversible" approval misses some forms; dead code at `jarvis-computer/action_safety.py:239`.
-- Cost: a typical review went from about 0.6 ms to 1.25 ms; two engineered inputs take about 1.1 to 1.3 s (reported by the fix run, not re-measured).
+**SA-27 · smaller items · Low · Fixed 15 Dec 2026, except the cost note**
+- Was: a relative delete with no `cd` before it is judged against no folder; Bash / cmd line continuation splits a command across lines; the optional "irreversible" approval misses some forms; dead code at `jarvis-computer/action_safety.py:239`.
+- Fix:
+  - Relative deletes are read in the brain's working folder (the home folder): `rm -rf *`, `Remove-Item . -Recurse`, `Remove-Item Documents -Recurse`, `rd /s /q Downloads` there are refused as a core-folder delete. `Remove-Item notes.txt`, `rm -rf node_modules` and deletes after `cd C:\proj` still run.
+  - A command with lines continued by `\` (Bash) or `^` (cmd) is also checked with the lines joined; a refusal of either form counts, so nothing that was refused before is allowed now.
+  - "Ask before irreversible actions" now also names `rm --recursive`, `rm -vrf` / `-dRf`, `shutil.rmtree`, `fs.rmSync(…, {recursive: true})`, `rimraf`, `find … -delete` / `-exec rm`, `Clear-Content`, `truncate -s 0`, `: > file`, `reg delete`, `Remove-Item` / `Remove-ItemProperty` on the registry, and `wsl --unregister`.
+  - The dead `_RELEASE` branch in `GuardedGui.__getattr__` is removed. keyUp / mouseUp go through their `_SPECIAL` handlers, which never check the stop flag. `jarvis-computer/tests/test_action_safety_more.py` `Releases` covers this.
+- Verification: `tests/test_safety_sa22_sa27.py` (`WorkingFolderDeletes`, `ContinuedLines`, `IrreversibleForms`, `AgentPassesItsWorkingFolder`).
+- Cost (measured 15 Dec on the dev PC, one run each): a typical review about 0.8 ms. An `rm` with 3 000 arguments first took about 2.5 s with the working folder set. Repeated names are now checked once (3 000 times the same name: about 0.16 s). 3 000 different names still take about 1.9 s, against about 0.26 s without the working folder, so about 0.5 ms per name. **Open**, Low: it needs a very long engineered command, and the brain waits for the result.
 
 ### Counts (this section)
 
-Fixed 8 (SA-17 … SA-21, SA-23, SA-24, SA-25) · Partly fixed 1 (SA-22) · Not reproduced 1 (SA-26) · Open 1 (SA-27).
+Fixed 9 (SA-17 … SA-21, SA-23, SA-24, SA-25, SA-27 except its cost note) · Mostly fixed 1 (SA-22: script files and run-time paths stay with the outside-content question) · Not reproduced 1 (SA-26).

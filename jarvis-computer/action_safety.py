@@ -208,10 +208,9 @@ class GuardedGui:
     """pyautogui stand-in for exec'd action code.
 
     Every callable checks ``stop`` before it runs and raises ``stopped_exc``
-    if it is set. keyUp / mouseUp are always allowed (they only release).
+    if it is set. keyUp / mouseUp are always allowed (they only release):
+    their ``_SPECIAL`` handlers never call ``check``.
     """
-
-    _RELEASE = frozenset({"keyUp", "mouseUp"})
 
     def __init__(self, gui: Any, stop: threading.Event, stopped_exc: Callable[[], BaseException],
                  chunk_chars: int = TYPE_CHUNK_CHARS, drag_segments: int = DRAG_SEGMENTS) -> None:
@@ -235,8 +234,6 @@ class GuardedGui:
         special = _SPECIAL.get(name)
         if special is not None:
             return lambda *a, **k: special(self, attr, *a, **k)
-        if name in self._RELEASE:
-            return attr
 
         def guarded(*a: Any, **k: Any) -> Any:
             self.check()

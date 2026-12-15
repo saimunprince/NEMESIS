@@ -2373,7 +2373,7 @@ class AgentBrain:
         if safety.writes_locked_skill(name, checked, self._config.skills_locked_dirs):
             logger.info(f"Agent: {name} refused — skills are saved with save_skill (plan F5)")
             return False, safety.SKILL_VIA_APP
-        verdict = safety.review_tool(name, checked, memory_dir=self._config.memory_dir)
+        verdict = safety.review_tool(name, checked, memory_dir=self._config.memory_dir, cwd=self._config.cwd)
         if verdict.action == "allow":
             # Chalne wala tool, magar model ne abhi tak kuch bola nahi: pehle bole.
             # Sirf usi paigham ke tools lautaye jate hain (ek saath kai hon to sab);
