@@ -38,6 +38,8 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ipcMai
     keyStore,
     isLocked,
     recordRisk,
+    // One command check for app and engine: the engine's own policy, the stricter verdict wins (F3).
+    checkCommand: require('../../services/engine-policy').createEnginePolicy({ log }).check,
     emit: (event) => {
       const win = typeof getWindow === 'function' ? getWindow() : null;
       if (win && !win.isDestroyed?.()) win.webContents?.send?.('connectors:event', event);

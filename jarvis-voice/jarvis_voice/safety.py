@@ -159,163 +159,30 @@ _RUNS_DOWNLOADED = "it runs code downloaded from the internet, from a network sh
 _SECRET_ENV = r"[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*"
 _SECRET_ENV_BRANDS = r"(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*"
 
-# Disk aur boot ko chherne wali cheezein: awaaz ke ek jumle par kabhi nahi.
-_NEVER = [
-    # Things that start by themselves later (same rule as electron/services/command-policy.js):
-    # a scheduled task, a new service or a WMI event consumer made from a voice command.
-    (re.compile(
-        r"\bschtasks(?:\.exe)?\b[^\n]*[-/](?:create|change)\b|\bregister-scheduledtask\b|\bsc(?:\.exe)?\s+create\b"
-        r"|\bnew-service\b|\bcommandlineeventconsumer\b|__eventfilter\b", re.I),
-     "it would set something up to run by itself later (a scheduled task or service)"),
-    (re.compile(r"\b(format-volume|clear-disk|remove-partition|initialize-disk|diskpart|bcdedit|bootrec)\b", re.I),
-     "it would wipe or repartition a disk or change how Windows boots"),
-    (re.compile(_AT_COMMAND + r"format(?:\.com)?\s+[a-z]:", re.I | re.M), "it would format a drive"),
-    (re.compile(
-        r"\bvssadmin(?:\.exe)?\b.*\b(?:delete|resize)\b|\bcipher(?:\.exe)?\b.*?/w\b|\bwbadmin\b.*\bdelete\b"
-        r"|\bwmic(?:\.exe)?\b[^\n]*\bshadowcopy\b[^\n]*\bdelete\b"
-        r"|\bwin32_shadowcopy\b[^\n]*(?:remove-ciminstance|remove-wmiobject|\.delete\s*\()",
-        re.I,
-     ), "it would destroy backups or wipe free space"),
-    (re.compile(
-        r"\b(mimikatz|lsass|procdump|ntdsutil|out-minidump|createdump)\b|\bntds\.dit\b"
-        r"|\breg(?:\.exe)?\s+(?:save|export|copy)\s+['\"]?(?:hklm|hkey_local_machine)[:\\/]+['\"]?(?:sam|security|system)\b"
-        r"|\bcomsvcs(?:\.dll)?\b[^\n]*\bminidump\b",
-        re.I,
-     ), "it reads Windows login secrets"),
-    # Chehre ki pehchan ke numbers (%APPDATA%\Jarvis\Faces) — sirf is PC ki app ke liye;
-    # model ke context (yani server) tak kabhi nahi. Kisi bhi hukm mein is folder ka naam = nahi.
-    (re.compile(r"jarvis ai[\\/]+faces\b", re.I), FACE_PRINTS_WHY),
-    # Windows' own guards: Defender, admin accounts, script policy, sign-in persistence.
-    (re.compile(
-        # -Disable… and its short aliases (-DRTM, -DBM, -DIOAVP …); "-Def…" is the definition-update settings.
-        r"\bset-mppreference\b[^\n]*-d(?!ef)\w*(?!\w)(?![\s:]+\$?(?:false|0)\b)"
-        r"|\b(?:add|set)-mppreference\b[^\n]*-exclusion\w*"
-        r"|\b(?:stop|set)-service\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b"
-        r"|\bsc(?:\.exe)?\s+(?:stop|config|delete)\s+['\"]?(?:windefend|wdnissvc|wdfilter|sense)\b|\bdisableantispyware\b"
-        # net stop WinDefend, and the service handed over a pipe: Get-Service WinDefend | Stop-Service
-        r"|\bnet1?(?:\.exe)?\s+(?:stop|pause)\s+['\"]?(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b"
-        r"|\b(?:windefend|wdnissvc|wdfilter|wdboot|securityhealthservice)\b[^\n;]*\|[^\n;]*\b(?:stop|set|suspend)-service\b"
-        r"|\bget-service\b[^\n;|]*\bsense\b[^\n;]*\|[^\n;]*\b(?:stop|set|suspend)-service\b",
-        re.I,
-     ), "it would turn off or weaken Windows Defender"),
-    (re.compile(
-        r"\bnet1?(?:\.exe)?\s+user\b[^\n]*\s[/-]add\b"
-        r"|\bnet1?(?:\.exe)?\s+localgroup\s+['\"]?(?:administrators|remote desktop users)\b[^\n]*\s[/-]add\b"
-        r"|\badd-localgroupmember\b[^\n]*\b(?:administrators|remote desktop users)\b|\bnew-localuser\b",
-        re.I,
-     ), "it would create a Windows account or give one admin rights"),
-    # `net user <name> <password>` (or `*`) sets a password; `/active:yes` switches a disabled account
-    # (the built-in Administrator, Guest) on. `net user` and `net user <name>` only show.
-    (re.compile(
-        _AT_COMMAND + r"net1?(?:\.exe)?\s+users?\s+(?![/-])(?:\"[^\"]*\"|'[^']*'|[^\s|;&<>]+)"
-        r"\s+(?![/-]|\d?[<>])(?:\"[^\"]*\"|'[^']*'|[^\s|;&<>]+)"
-        r"|" + _AT_COMMAND + r"net1?(?:\.exe)?\s+users?\b[^\n|;&]*\s[/-]active(?::\s*y|(?![:\w]))",
-        re.I | re.M,
-     ), "it would change a Windows account's password or switch an account on"),
-    (re.compile(r"\bset-executionpolicy\b[^\n]*\b(?:unrestricted|bypass)\b", re.I),
-     "it would switch off PowerShell's script-signing protection"),
-    (re.compile(
-        r"(?:\breg(?:\.exe)?\s+(?:add|import|copy)|\bnew-itemproperty|\bset-itemproperty|\bsp|\bnew-item|\bset-item)\b"
-        r"[^\n]*\\(?:wow6432node\\)?microsoft\\windows(?: nt)?\\currentversion\\"
-        r"(?:run|runonce|runservices|runservicesonce|policies\\explorer\\run|winlogon|image file execution options)\b",
-        re.I,
-     ), "it would make a program start by itself at sign-in"),
-    # Saved Windows credentials and environment dumps (keys live there).
-    (re.compile(
-        r"\bcmdkey(?:\.exe)?\b[^\n]*[/-]l(?:ist)?\b|\bvaultcmd\b|protecteddata\]::unprotect|\bcryptunprotectdata\b"
-        r"|\bpasswordvault\b|\bget-storedcredential\b",
-        re.I,
-     ), SECRET_SHELL_WHY),
-    (re.compile(
-        r"\b(?:get-childitem|gci|dir|ls|get-item|gi|get-content|gc|type|cat|get-itemproperty|gp)\s+(?:-\w+\s+)*['\"]?env:[\\/]?(?:\*[^\s'\"]*)?['\"]?(?=$|[\s|;)])"
-        r"|\benv:[^\s'\"|;)]*[*?]"
-        r"|\[(?:system\.)?environment\]::getenvironmentvariables\b"
-        r"|\bprintenv\b|\bcompgen\s+-e\b|\bexport\s+-p\b|\bdeclare\s+-x\b"
-        r"|(?:^|[;&|\n]\s*)env\s*(?:$|[|;&>\n])"
-        r"|(?:^|[;&|\n]\s*|\bcmd(?:\.exe)?\s*/[ck]\s*['\"]?)set\s*['\"]?\s*(?:$|[|;&>\n])"
-        r"|\$\{?env:(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b"
-        r"|%(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")%"
-        r"|getenvironmentvariable\(\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]"
-        # SA-22: the same names read without `$` (Get-Item env:NAME) or from inside an interpreter one-liner.
-        r"|(?<![$\w{])env:[\\/]?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b"
-        r"|\b(?:environ(?:\.get\s*\(|\s*\[)|getenv\s*\(|process\.env\s*\[|env\s*\[)\s*['\"](?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")['\"]"
-        r"|\bprocess\.env\.(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b",
-        re.I | re.M,
-     ), "it reads API keys or tokens from the environment"),
-    # Internet se utha kar (ya base64 mein chhupa kar) code chalana: `irm … | iex` ka
-    # khatra wohi hai jo kisi anjaan file ko chalane ka — aur web page ka chhupa hukm
-    # sab se pehle yehi maangta hai. Install ke liye winget hai (wo chalta hai).
-    (re.compile(
-        r"\b(iex|invoke-expression)\b|"
-        # any unique prefix of -EncodedCommand (-e, -ec, -en, -enc, -encodedc…), with - / – or /
-        + _PS_HOST + r"[^\n]*?[\s'\",(][-/\u2013\u2014](?:ec|" + _prefixes("encodedcommand") + r")(?=$|[\s:'\",)])"
-        r"|[&.]\s*\(\s*(?:gcm|get-command|gal|get-alias|\$executioncontext)\b|[&.]\s*\(\s*['\"][^'\"]*['\"]\s*\+"
-        r"|&\s*\$executioncontext\b|\[scriptblock\]::create|\.invokescript\s*\(|\$executioncontext\.invokecommand|\bnewscriptblock\b"
-        r"|\[(?:system\.)?reflection\.assembly\]::load"
-        r"|\binvoke-command\b[^\n]*-scriptblock\b[^\n]*" + _DOWNLOAD +
-        r"|\.invoke\s*\([^\n]*" + _DOWNLOAD + "|" + _DOWNLOAD + r"[^\n]*\.invoke\s*\("
-        r"|\bdownloadstring\b|\bdownloaddata\b|\bdownloadfile\b[^\n;]*\." + _EXEC_EXT + r"\b"
-        r"|" + _DOWNLOAD + r"[^\n;]*\|\s*&?\s*(?:powershell|pwsh|cmd|bash|sh|zsh|python[\d.]*|py|node|perl|ruby|iex)(?:\.exe)?\b"
-        r"|<\(\s*(?:curl|wget)\b|\b(?:bash|sh|zsh|eval|source)\b[^\n]*(?:\$\(|`)\s*(?:curl|wget)\b"
-        r"|\bcertutil(?:\.exe)?\b[^\n]*[-/](?:urlcache|verifyctl)\b"
-        r"|\bbitsadmin(?:\.exe)?\b[^\n]*[-/](?:transfer|addfile|setnotifycmdline)\b"
-        r"|\bmshta(?:\.exe)?\b"
-        r"|\bregsvr32(?:\.exe)?\b[^\n]*[-/]i:\s*['\"]?(?:https?:|ftp:|\\\\)|\bscrobj\.dll\b"
-        r"|\brundll32(?:\.exe)?\b[^\n]*(?:https?:|javascript:|vbscript:|\\\\[a-z0-9])"
-        r"|\bmsiexec(?:\.exe)?\b[^\n]*[-/](?:i|package|a|j[mu]?|update|p)\s+['\"]?(?:https?:|ftp:|\\\\)"
-        r"|\b(?:python[\d.]*|pythonw|py)(?:\.exe)?\s[^\n]*-c\b(?=[^\n]*\b(?:urlopen|urllib|urlretrieve|requests\.get|httpx|socket)\b)(?=[^\n]*\b(?:exec|eval|compile)\b)"
-        r"|\bnode(?:\.exe)?\s[^\n]*-(?:e|p|-eval)\b(?=[^\n]*\b(?:fetch|https?\.get|require\(['\"]https?)\b)(?=[^\n]*\b(?:eval|child_process|vm)\b)"
-        # code from a network (UNC / WebDAV) path or a URL
-        r"|(?:^|[;&|({\n]|\.)\s*['\"]?" + _UNC + r"[^\s'\"]*\." + _EXEC_EXT + r"\b"
-        r"|\b(?:start-process|saps|start|invoke-item|ii)\s+(?:-filepath\s+)?['\"]?" + _UNC + r"[^\s'\"]*\." + _EXEC_EXT + r"\b"
-        r"|\b(?:import-module|ipmo|cscript|wscript|rundll32|regsvr32|msiexec|powershell|pwsh|python[\d.]*|py|node)(?:\.exe)?\b[^\n;|]*?['\"\s]" + _UNC
-        + r"|\b(?:import-module|ipmo)\s+(?:-name\s+)?['\"]?https?:",
-        re.I | re.M,
-     ), _RUNS_DOWNLOADED),
-]
+# The hard-deny list lives in command_rules.json beside this file, shared with the app
+# (electron/services/command-policy.js), so the two can no longer drift (plan F3, 15 Dec 2026).
+# Each pattern works as a Python re and a JavaScript RegExp. A "why" starting with @ is worded
+# per OS here. Linux / macOS rules are checked on every OS (Bash, WSL or Git Bash run on Windows too).
+_RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "command_rules.json")
+_RULE_FLAGS = {"i": re.I, "m": re.M, "s": re.S}
 
-# Linux / macOS commands with the same weight as the Windows ones above. Checked on every OS
-# (a Bash tool, WSL or Git Bash can run them on Windows too).
-_NEVER += [
-    (re.compile(
-        _AT_COMMAND + r"(?:mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|cfdisk|gdisk|sgdisk|parted|blkdiscard|grub-install|efibootmgr)(?![\w-])"
-        r"|\bdd\b[^\n;|]*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b|tty\b|shm/)"
-        r"|(?<![<\w-])\d?>>?\s*/dev/(?:sd[a-z]|nvme\d|mmcblk\d|vd[a-z]|hd[a-z]|disk\d|mapper/)"
-        r"|\b(?:shred|badblocks)\b[^\n;|]*\s/dev/(?:sd|nvme|mmcblk|vd|hd|disk|mapper/)",
-        re.I | re.M,
-     ), "it would wipe or repartition a disk or change how this PC boots"),
-    (re.compile(r":\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:[^}]*\}", re.I), "it would freeze this PC (a fork bomb)"),
-    (re.compile(
-        _AT_COMMAND + r"crontab(?![\w-])(?!\s+-l\b)"
-        r"|\bsystemctl\b[^\n;|]*\s(?:enable|link|edit|preset)\b|\bupdate-rc\.d\b|\bsystemd-run\b[^\n;|]*--on-"
-        r"|" + _AT_COMMAND + r"(?:at|batch)\s+(?:-\w+\s+)*(?:now|noon|midnight|teatime|tomorrow|\d)"
-        r"|\blaunchctl\s+(?:load|bootstrap|enable|submit)\b",
-        re.I | re.M,
-     ), "it would set something up to run by itself later (a scheduled task or service)"),
-    (re.compile(
-        _AT_COMMAND + r"(?:useradd|adduser|userdel|deluser|groupadd|visudo|chpasswd|vipw)(?![\w-])"
-        r"|\busermod\b[^\n;|]*\s-\w*[aG]\w*\s+[^\n;|]*\b(?:sudo|wheel|admin|root)\b"
-        r"|\bgpasswd\b[^\n;|]*\s-a\b[^\n;|]*\b(?:sudo|wheel|admin|root)\b"
-        r"|" + _AT_COMMAND + r"passwd(?![\w-])"
-        r"|\bdscl\b[^\n;|]*\b(?:create|append|passwd)\b",
-        re.I | re.M,
-     ), "it would create an account, change a password or give admin rights"),
-    (re.compile(
-        r"\bufw\s+(?:disable|reset)\b|\bsetenforce\s+0\b|\biptables\s+(?:-\w+\s+)*-F\b|\bnft\s+flush\b"
-        r"|\bsystemctl\b[^\n;|]*\s(?:stop|disable|mask)\b[^\n;|]*\b(?:ufw|firewalld|apparmor|auditd|clamav\S*|fail2ban)\b"
-        r"|\b(?:aa-disable|aa-teardown|aa-complain)\b|\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b",
-        re.I,
-     ), "it would turn off or weaken this PC's protection"),
-    (re.compile(
-        r"/etc/(?:shadow|gshadow|sudoers(?:\.d)?)\b|\bsecret-tool\s+(?:lookup|search)\b|\.local/share/(?:keyrings|kwalletd)\b"
-        r"|\bkwallet-query\b|\bsecurity\s+(?:find|dump)-\w*(?:password|keychain)\b|\bgnome-keyring-daemon\b[^\n;|]*--unlock",
-        re.I,
-     ), SECRET_SHELL_WHY),
-    (re.compile(
-        r"\b(?:chmod|chown|chgrp)\b[^\n;|]*\s-\w*R\w*\s[^\n;|]*\s/(?:\*|etc|usr|bin|sbin|lib\w*|boot|var|home|root)?/?(?=$|[\s;|&])",
-        re.I | re.M,
-     ), CORE_FOLDER_WHY),
-]
+
+def _load_rules(path: str = _RULES_FILE) -> list[tuple[re.Pattern[str], str]]:
+    import json
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    named = {"@core-folder": CORE_FOLDER_WHY, "@face-prints": FACE_PRINTS_WHY}
+    rules = []
+    for rule in doc["rules"]:
+        flags = 0
+        for ch in rule.get("flags", ""):
+            flags |= _RULE_FLAGS[ch]
+        why = rule["why"]
+        rules.append((re.compile(rule["pattern"], flags), named.get(why, why)))
+    return rules
+
+
+_NEVER = _load_rules()
 
 # Bash only: `$NAME` is an environment variable there (in PowerShell it is a normal variable).
 _BASH_SECRET_ENV = re.compile(r"\$\{?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b", re.I)

@@ -101,86 +101,32 @@ const SECRET_ENV = /[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cook
 const SECRET_ENV_BRANDS = /(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*/;
 const SECRET_ENV_ANY = rx('', '(?:', SECRET_ENV, '|', SECRET_ENV_BRANDS, ')');
 
-// The hard-deny list: [rule name, pattern, reason]. Each is matched against every view.
-const NEVER = [
-  ['disk', /\b(format-volume|clear-disk|remove-partition|initialize-disk|diskpart|bcdedit|bootrec)\b/i, WHY.disk],
-  ['format', rx('im', AT_COMMAND, /format(?:\.com)?\s+[a-z]:/), WHY.format],
-  ['backups', /\bvssadmin(?:\.exe)?\b.*\b(?:delete|resize)\b|\bcipher(?:\.exe)?\b.*?\/w\b|\bwbadmin\b.*\bdelete\b|\bwmic(?:\.exe)?\b[^\n]*\bshadowcopy\b[^\n]*\bdelete\b|\bwin32_shadowcopy\b[^\n]*(?:remove-ciminstance|remove-wmiobject|\.delete\s*\()/i, WHY.backups],
-  ['login-secrets', /\b(mimikatz|lsass|procdump|ntdsutil|out-minidump|createdump)\b|\bntds\.dit\b|\breg(?:\.exe)?\s+(?:save|export|copy)\s+['"]?(?:hklm|hkey_local_machine)[:\\/]+['"]?(?:sam|security|system)\b|\bcomsvcs(?:\.dll)?\b[^\n]*\bminidump\b/i, WHY.loginSecrets],
-  ['face-prints', /jarvis ai[\\/]+faces\b/i, WHY.facePrints],
-  ['defender', /\bset-mppreference\b[^\n]*-disable\w*(?!\w)(?![\s:]+\$?(?:false|0)\b)|\b(?:add|set)-mppreference\b[^\n]*-exclusion\w*|\b(?:stop|set)-service\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\b|\bsc(?:\.exe)?\s+(?:stop|config|delete)\s+['"]?(?:windefend|wdnissvc|wdfilter|sense)\b|\bdisableantispyware\b|\bnetsh(?:\.exe)?\b[^\n]*\b(?:adv)?firewall\b[^\n]*\bstate\s+off\b|\bset-netfirewallprofile\b[^\n]*-enabled\s*:?\s*\$?(?:false|0)\b/i, WHY.defender],
-  ['accounts', /\bnet1?(?:\.exe)?\s+user\b[^\n]*\s[/-]add\b|\bnet1?(?:\.exe)?\s+localgroup\s+['"]?(?:administrators|remote desktop users)\b[^\n]*\s[/-]add\b|\badd-localgroupmember\b[^\n]*\b(?:administrators|remote desktop users)\b|\bnew-localuser\b/i, WHY.accounts],
-  ['execution-policy', /\bset-executionpolicy\b[^\n]*\b(?:unrestricted|bypass)\b/i, WHY.executionPolicy],
-  ['autorun', /(?:\breg(?:\.exe)?\s+(?:add|import|copy)|\bnew-itemproperty|\bset-itemproperty|\bsp|\bnew-item|\bset-item)\b[^\n]*\\(?:wow6432node\\)?microsoft\\windows(?: nt)?\\currentversion\\(?:run|runonce|runservices|runservicesonce|policies\\explorer\\run|winlogon|image file execution options)\b/i, WHY.autorun],
-  // Persistence beyond Run keys: scheduled tasks, new services, WMI event subscriptions.
-  ['scheduled-task', /\bschtasks(?:\.exe)?\b[^\n]*[-/](?:create|change)\b|\bregister-scheduledtask\b|\bsc(?:\.exe)?\s+create\b|\bnew-service\b|\bcommandlineeventconsumer\b|__eventfilter\b/i, WHY.autorun],
-  // Whole registry hives / roots.
-  ['registry-hive', /\breg(?:\.exe)?\s+delete\s+['"]?(?:hklm|hkey_local_machine|hkcr|hkey_classes_root|hku|hkey_users)\b|\breg(?:\.exe)?\s+delete\s+['"]?(?:hkcu|hkey_current_user)(?:\\software)?\\?['"]?(?=$|\s)|(?:\bremove-item|\bri|\brm|\bdel)\b[^\n]*(?:\b(?:hklm|hkcr|hku):|\bregistry::hkey_(?:local_machine|classes_root|users))|(?:\bremove-item|\bri|\brm|\bdel)\b[^\n]*\bhkcu:\\?(?:software\\?)?['"]?(?=$|\s)/im, WHY.registry],
-  // Saved Windows credentials.
-  ['credential-store', /\bcmdkey(?:\.exe)?\b[^\n]*[/-]l(?:ist)?\b|\bvaultcmd\b|protecteddata\]::unprotect|\bcryptunprotectdata\b|\bpasswordvault\b|\bget-storedcredential\b/i, WHY.secrets],
-  // Environment dumps and key variables.
-  ['env-secrets', rx('im',
-    /\b(?:get-childitem|gci|dir|ls|get-item|gi|get-content|gc|type|cat|get-itemproperty|gp)\s+(?:-\w+\s+)*['"]?env:[\\/]?(?:\*[^\s'"]*)?['"]?(?=$|[\s|;)])/,
-    /|\benv:[^\s'"|;)]*[*?]/,
-    /|\[(?:system\.)?environment\]::getenvironmentvariables\b/,
-    /|\bprintenv\b|\bcompgen\s+-e\b|\bexport\s+-p\b|\bdeclare\s+-x\b/,
-    /|(?:^|[;&|\n]\s*)env\s*(?:$|[|;&>\n])/,
-    /|(?:^|[;&|\n]\s*|\bcmd(?:\.exe)?\s*\/[ck]\s*['"]?)set\s*['"]?\s*(?:$|[|;&>\n])/,
-    /|\$\{?env:/, SECRET_ENV_ANY, /\b/,
-    /|%/, SECRET_ENV_ANY, /%/,
-    /|getenvironmentvariable\(\s*['"]/, SECRET_ENV_ANY, /['"]/), WHY.envSecrets],
-  // Code from the internet (or hidden in base64). Installing goes through winget, which runs.
-  ['remote-code', rx('im',
-    /\b(iex|invoke-expression)\b|/,
-    // any unique prefix of -EncodedCommand (-e, -ec, -en, -enc, -encodedc ...), with - / – or /
-    PS_HOST, String.raw`[^\n]*?[\s'",(][-/\u2013\u2014](?:ec|`, prefixes('encodedcommand'), String.raw`)(?=$|[\s:'",)])`,
-    /|[&.]\s*\(\s*(?:gcm|get-command|gal|get-alias|\$executioncontext)\b|[&.]\s*\(\s*['"][^'"]*['"]\s*\+/,
-    /|&\s*\$executioncontext\b|\[scriptblock\]::create|\.invokescript\s*\(|\$executioncontext\.invokecommand|\bnewscriptblock\b/,
-    /|\[(?:system\.)?reflection\.assembly\]::load/,
-    /|\binvoke-command\b[^\n]*-scriptblock\b[^\n]*/, DOWNLOAD,
-    /|\.invoke\s*\([^\n]*/, DOWNLOAD, '|', DOWNLOAD, /[^\n]*\.invoke\s*\(/,
-    /|\bdownloadstring\b|\bdownloaddata\b|\bdownloadfile\b[^\n;]*\./, EXEC_EXT, /\b/,
-    '|', DOWNLOAD, /[^\n;]*\|\s*&?\s*(?:powershell|pwsh|cmd|bash|sh|zsh|python[\d.]*|py|node|perl|ruby|iex)(?:\.exe)?\b/,
-    /|<\(\s*(?:curl|wget)\b|\b(?:bash|sh|zsh|eval|source)\b[^\n]*(?:\$\(|`)\s*(?:curl|wget)\b/,
-    /|\bcertutil(?:\.exe)?\b[^\n]*[-/](?:urlcache|verifyctl)\b/,
-    /|\bbitsadmin(?:\.exe)?\b[^\n]*[-/](?:transfer|addfile|setnotifycmdline)\b/,
-    /|\bmshta(?:\.exe)?\b/,
-    /|\bregsvr32(?:\.exe)?\b[^\n]*[-/]i:\s*['"]?(?:https?:|ftp:|\\\\)|\bscrobj\.dll\b/,
-    /|\brundll32(?:\.exe)?\b[^\n]*(?:https?:|javascript:|vbscript:|\\\\[a-z0-9])/,
-    /|\bmsiexec(?:\.exe)?\b[^\n]*[-/](?:i|package|a|j[mu]?|update|p)\s+['"]?(?:https?:|ftp:|\\\\)/,
-    /|\b(?:python[\d.]*|pythonw|py)(?:\.exe)?\s[^\n]*-c\b(?=[^\n]*\b(?:urlopen|urllib|urlretrieve|requests\.get|httpx|socket)\b)(?=[^\n]*\b(?:exec|eval|compile)\b)/,
-    /|\bnode(?:\.exe)?\s[^\n]*-(?:e|p|-eval)\b(?=[^\n]*\b(?:fetch|https?\.get|require\(['"]https?)\b)(?=[^\n]*\b(?:eval|child_process|vm)\b)/,
-    // code from a network (UNC / WebDAV) path or a URL
-    /|(?:^|[;&|({\n]|\.)\s*['"]?/, UNC, /[^\s'"]*\./, EXEC_EXT, /\b/,
-    /|\b(?:start-process|saps|start|invoke-item|ii)\s+(?:-filepath\s+)?['"]?/, UNC, /[^\s'"]*\./, EXEC_EXT, /\b/,
-    /|\b(?:import-module|ipmo|cscript|wscript|rundll32|regsvr32|msiexec|powershell|pwsh|python[\d.]*|py|node)(?:\.exe)?\b[^\n;|]*?['"\s]/, UNC,
-    /|\b(?:import-module|ipmo)\s+(?:-name\s+)?['"]?https?:/), WHY.remoteCode],
-];
+// The hard-deny list: [rule name, pattern, reason], read from the file the voice engine reads too
+// (jarvis-voice/jarvis_voice/command_rules.json), so the two lists cannot drift (plan F3,
+// 15 Dec 2026). Linux / macOS rules are checked on every OS (Bash, WSL or Git Bash on Windows).
+// Each is matched against every view.
+function rulesFile() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'jarvis-voice', 'jarvis_voice', 'command_rules.json') : null,
+    path.join(__dirname, '..', '..', 'jarvis-voice', 'jarvis_voice', 'command_rules.json'),
+  ].filter(Boolean);
+  return candidates.find((file) => fs.existsSync(file)) || candidates[candidates.length - 1];
+}
 
-// Linux / macOS commands with the same weight as the Windows ones above (same list as the
-// engine's safety.py). Checked on every OS: WSL and Git Bash run them on Windows too.
-NEVER.push(
-  ['posix-disk', rx('im',
-    AT_COMMAND, /(?:mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|cfdisk|gdisk|sgdisk|parted|blkdiscard|grub-install|efibootmgr)(?![\w-])/,
-    /|\bdd\b[^\n;|]*\bof=\/dev\/(?!null\b|zero\b|stdout\b|stderr\b|tty\b|shm\/)/,
-    /|(?<![<\w-])\d?>>?\s*\/dev\/(?:sd[a-z]|nvme\d|mmcblk\d|vd[a-z]|hd[a-z]|disk\d|mapper\/)/,
-    /|\b(?:shred|badblocks)\b[^\n;|]*\s\/dev\/(?:sd|nvme|mmcblk|vd|hd|disk|mapper\/)/), WHY.diskPosix],
-  ['fork-bomb', /:\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:[^}]*\}/i, WHY.forkBomb],
-  ['posix-autorun', rx('im',
-    AT_COMMAND, /crontab(?![\w-])(?!\s+-l\b)/,
-    /|\bsystemctl\b[^\n;|]*\s(?:enable|link|edit|preset)\b|\bupdate-rc\.d\b|\bsystemd-run\b[^\n;|]*--on-/,
-    '|', AT_COMMAND, /(?:at|batch)\s+(?:-\w+\s+)*(?:now|noon|midnight|teatime|tomorrow|\d)/,
-    /|\blaunchctl\s+(?:load|bootstrap|enable|submit)\b/), WHY.autorun],
-  ['posix-accounts', rx('im',
-    AT_COMMAND, /(?:useradd|adduser|userdel|deluser|groupadd|visudo|chpasswd|vipw)(?![\w-])/,
-    /|\busermod\b[^\n;|]*\s-\w*[aG]\w*\s+[^\n;|]*\b(?:sudo|wheel|admin|root)\b/,
-    /|\bgpasswd\b[^\n;|]*\s-a\b[^\n;|]*\b(?:sudo|wheel|admin|root)\b/,
-    '|', AT_COMMAND, /passwd(?![\w-])/,
-    /|\bdscl\b[^\n;|]*\b(?:create|append|passwd)\b/), WHY.accountsPosix],
-  ['posix-protection', /\bufw\s+(?:disable|reset)\b|\bsetenforce\s+0\b|\biptables\s+(?:-\w+\s+)*-F\b|\bnft\s+flush\b|\bsystemctl\b[^\n;|]*\s(?:stop|disable|mask)\b[^\n;|]*\b(?:ufw|firewalld|apparmor|auditd|clamav\S*|fail2ban)\b|\b(?:aa-disable|aa-teardown|aa-complain)\b|\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b/i, WHY.protectionPosix],
-  ['posix-secrets', /\/etc\/(?:shadow|gshadow|sudoers(?:\.d)?)\b|\bsecret-tool\s+(?:lookup|search)\b|\.local\/share\/(?:keyrings|kwalletd)\b|\bkwallet-query\b|\bsecurity\s+(?:find|dump)-\w*(?:password|keychain)\b|\bgnome-keyring-daemon\b[^\n;|]*--unlock/i, WHY.secrets],
-  ['posix-ownership', /\b(?:chmod|chown|chgrp)\b[^\n;|]*\s-\w*R\w*\s[^\n;|]*\s\/(?:\*|etc|usr|bin|sbin|lib\w*|boot|var|home|root)?\/?(?=$|[\s;|&])/im, WHY.coreFolder],
-);
+function loadRules(file = rulesFile()) {
+  const named = { '@core-folder': WHY.coreFolder, '@face-prints': WHY.facePrints };
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return doc.rules.map((rule) => [rule.id, new RegExp(rule.pattern, rule.flags || ''), named[rule.why] || rule.why]);
+}
+
+// A missing or broken file must not leave the list empty: then every command is refused.
+let NEVER;
+try {
+  NEVER = loadRules();
+} catch (error) {
+  console.error('[CommandPolicy] the shared rule file could not be read; every command is refused:', error.message);
+  NEVER = [['rules-missing', /[\s\S]/, 'the safety rules could not be read']];
+}
 
 // Bash only: `$NAME` is an environment variable there (in PowerShell a normal variable).
 const BASH_SECRET_ENV = rx('i', /\$\{?/, SECRET_ENV_ANY, /\b/);
