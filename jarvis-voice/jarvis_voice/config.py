@@ -495,6 +495,8 @@ class AppConfig:
     screen_aim: str = "off"
     # User ki "Stay quiet" setting (app ki Jarvis Voice Settings). Default band.
     stay_quiet: bool = False
+    # Plan A4: the user's own "never run" phrases (the app's Settings > Safety); safety.py refuses them.
+    blocked_commands: list[str] = field(default_factory=list)
     skills: Skills = field(default_factory=Skills)
     # "How Jarvis listens" (app ki Settings): conversation = VAD / Smart Turn baari kaat-te hain;
     # ptt = push-to-talk — app ka "shuru / khatam" (/beta/turn) hi baari hai.
@@ -876,6 +878,19 @@ def _parse_history(raw: Any) -> list[HistoryTurn]:
     return list(reversed(kept))
 
 
+def _blocked_commands(raw: Any) -> list[str]:
+    """Plan A4: at most 50 plain phrases of 2 to 120 characters; anything else is left out."""
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw[:50]:
+        if isinstance(item, str):
+            phrase = " ".join(item.split())
+            if 2 <= len(phrase) <= 120 and phrase not in out:
+                out.append(phrase)
+    return out
+
+
 def parse_app_config(payload: Any) -> AppConfig:
     """App ka bheja hua config jaancho. Jo ghalat ho us par saaf wajah."""
     if not isinstance(payload, dict):
@@ -948,6 +963,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         mode=mode, voice_engine=voice_engine, brain=brain, character=character, keys=keys, cloud=cloud, agent=agent, screen_aim=screen_aim,
         # Sirf saaf `true` par chalu — field na aaye (purani app) ya kuch aur ho to band.
         stay_quiet=payload.get("stay_quiet") is True,
+        blocked_commands=_blocked_commands(payload.get("blocked_commands")),
         skills=_parse_skills(payload.get("skills")),
         # Sirf saaf "ptt" par push-to-talk — field na aaye (purani app) ya kuch aur ho to aam baat-cheet.
         listen="ptt" if payload.get("listen") == "ptt" else "conversation",
@@ -1017,6 +1033,9 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.agent = app.agent
     settings.screen_aim = app.screen_aim
     settings.stay_quiet = app.stay_quiet
+    from jarvis_voice import safety
+
+    safety.set_user_blocked(app.blocked_commands)
     settings.skills = app.skills
     settings.listen = app.listen
     settings.clip = app.clip

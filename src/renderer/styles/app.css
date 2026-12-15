@@ -6775,3 +6775,6 @@ html:lang(bn) * {
   flex: 1 1 180px;
   max-width: 260px;
 }
+
+/* Plan A4: the "Never run" list in Settings > Safety. */
+.nx-blocked-text { width: 100%; min-height: 5.5rem; resize: vertical; font-family: var(--font-mono, monospace); }

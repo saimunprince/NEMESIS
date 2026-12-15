@@ -22,6 +22,7 @@ import { Explore } from '../features/explore/Explore';
 import { ThemeMenu } from '../features/theme/ThemeMenu';
 import { fillComposer } from '../features/world/ask';
 import { watchWakeName } from '../features/settings/wakeName';
+import { wakeCommandEnabled, wakeCommandOf } from '../services/wakeCommand';
 import { OPEN_PAGE_EVENT } from '../features/character/CharacterRow';
 import { FeedbackButton } from '../features/feedback/FeedbackButton';
 import { BillingButton } from '../features/billing/BillingButton';
@@ -153,8 +154,12 @@ function Shell({ account }: { account: GateAccount }) {
   const [approvals, setApprovals] = useState(0);
   // Behind the lock screen nothing opens the microphone: not the wake word, not a clap.
   const isLocked = lock.status === null || lock.status.locked;
-  const wake = useCallback(() => {
-    if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice();
+  const wake = useCallback((message?: unknown) => {
+    if (isLocked) return;
+    // Plan S5 (a switch, off by default): words said after the name are the first line.
+    const command = wakeCommandEnabled() ? wakeCommandOf(message) : '';
+    if (jarvis.state.voice === 'off') jarvis.startVoice();
+    if (command) jarvis.send(command);
   }, [jarvis, isLocked]);
   // Locking ends a conversation that is under way.
   const hangupRef = useRef(jarvis.hangup);

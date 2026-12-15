@@ -10,7 +10,7 @@ export const WAKE_FLASH_MS = 2500;
  * need a clock: the short "completed" pulse after a turn whose tool succeeded, and the note that
  * the wake word was just heard (the real `wake-word-detected` event from the listener).
  */
-export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient, onWake?: () => void): { core: CoreState; sub: Subsystems; wakeWord: boolean | null; wakeHeard: boolean } {
+export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient, onWake?: (message?: unknown) => void): { core: CoreState; sub: Subsystems; wakeWord: boolean | null; wakeHeard: boolean } {
   const [completedUntil, setCompletedUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [wakeWord, setWakeWord] = useState<boolean | null>(null);
@@ -50,11 +50,11 @@ export function useCoreState(chat: ChatState, approvals: number, ipc: IpcClient,
     read();
     window.addEventListener('focus', read);
     window.addEventListener('jarvis:wake-word', read);
-    const off = ipc.on('wake-word-detected', () => {
+    const off = ipc.on('wake-word-detected', (message?: unknown) => {
       setWakeHeard(true);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => setWakeHeard(false), WAKE_FLASH_MS);
-      onWakeRef.current?.();
+      onWakeRef.current?.(message);
     });
     return () => {
       live = false;

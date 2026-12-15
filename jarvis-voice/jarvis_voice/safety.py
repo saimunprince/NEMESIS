@@ -1148,6 +1148,24 @@ def review_memory_delete(command: str, memory_dir: str) -> Verdict | None:
     return ALLOW
 
 
+# Plan A4: the user's own "never run" phrases (the app's Settings > Safety), set with each session's config.
+_USER_BLOCKED: tuple[str, ...] = ()
+
+
+def set_user_blocked(phrases: Any) -> None:
+    global _USER_BLOCKED
+    _USER_BLOCKED = tuple(" ".join(str(p).lower().split()) for p in (phrases or []) if str(p).strip())
+
+
+def _user_blocked(views: Any) -> str:
+    for view in (views.raw, views.norm, views.bare):
+        folded = " ".join(str(view).lower().split())
+        for phrase in _USER_BLOCKED:
+            if phrase and phrase in folded:
+                return phrase
+    return ""
+
+
 def review_powershell(command: str, memory_dir: str = "", bash: bool = False) -> Verdict:
     """Shell command (PowerShell, or Bash with `bash=True`): checked in its original and normalized forms."""
     text = str(command or "")
@@ -1155,6 +1173,9 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False) ->
     for pattern, why in _NEVER:
         if any(pattern.search(view) for view in views.all):
             return _deny(why)
+    blocked = _user_blocked(views)
+    if blocked:
+        return _deny(f'the user blocked commands that contain "{blocked}" (Settings > Safety)')
     if views.bash and any(_BASH_SECRET_ENV.search(view) for view in (views.raw, views.bare)):
         return _deny("it reads API keys or tokens from the environment")
     if any(_downloads_and_runs(view) for view in (views.norm, views.bare)):

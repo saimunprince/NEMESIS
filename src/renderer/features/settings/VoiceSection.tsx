@@ -10,6 +10,7 @@ import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useS
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { AudioGroup } from './AudioGroup';
 import { clapEnabled, setClapEnabled } from '../../services/clap';
+import { setWakeCommandEnabled, wakeCommandEnabled } from '../../services/wakeCommand';
 import { RemindersGroup } from './RemindersGroup';
 import { ContextRemindersGroup } from '../assist/ContextRemindersGroup';
 import { FollowUpsGroup } from '../proactive/FollowUpsGroup';
@@ -92,6 +93,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
   const config = voice.config;
 
   const [clap, setClap] = useState(clapEnabled);
+  const [wakeCommand, setWakeCommand] = useState(wakeCommandEnabled);
   const wakeSave = useSaveState();
   // undefined while asked, null when the answer was not a yes or no.
   const [wake, setWake] = useState<boolean | null | undefined>(undefined);
@@ -189,6 +191,9 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
           <p className="nx-set-hint" data-wake-name={wakeName}>
             {tx('wake.name', { name: wakeName })}
           </p>
+        )}
+        {wake === true && (
+          <Toggle label={t('wake.commandLabel')} checked={wakeCommand} onChange={(on) => { setWakeCommandEnabled(on); setWakeCommand(on); }} hint={t('wake.commandHint')} />
         )}
         <SaveStatus state={wakeSave.state} />
         <hr className="nx-set-divider" />

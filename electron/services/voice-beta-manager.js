@@ -877,6 +877,15 @@ class VoiceBetaManager {
     };
   }
 
+  /** Plan A4: the user's own "never run" phrases (Settings > Safety); the engine refuses them. */
+  _blockedPhrases() {
+    try {
+      return require('./user-blocked').createUserBlocked({ userDataDir: this.userDataDir }).get();
+    } catch {
+      return [];
+    }
+  }
+
   _appName() {
     try {
       return require('./assistant-name').createAssistantName({ userDataDir: this.userDataDir }).get();
@@ -956,6 +965,7 @@ class VoiceBetaManager {
         character: this._characterPayload(character),
         screen: { aim: cloudAim },
         stay_quiet: config.stayQuiet,
+        blocked_commands: this._blockedPhrases(),
         language: this._language(),
         phone: this._phoneOn(),
         // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
@@ -1003,6 +1013,7 @@ class VoiceBetaManager {
       screen: { aim },
       // User ki "Stay quiet" setting — engine (config.py `uses_floor`) sirf `true` par chalu karta hai.
       stay_quiet: config.stayQuiet,
+      blocked_commands: this._blockedPhrases(),
       language: this._language(),
       phone: this._phoneOn(),
       approve_irreversible: config.askBeforeIrreversible === true,

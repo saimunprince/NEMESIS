@@ -326,6 +326,11 @@ const LANGUAGE_RULES = {
 };
 const languageFile = () => path.join(USER_DATA, 'language.json');
 let assistantNameStore = null;
+let userBlockedStore = null;
+function userBlocked() {
+  if (!userBlockedStore) userBlockedStore = require('./services/user-blocked').createUserBlocked({ userDataDir: USER_DATA });
+  return userBlockedStore;
+}
 function assistantName() {
   if (!assistantNameStore) assistantNameStore = require('./services/assistant-name').createAssistantName({ userDataDir: USER_DATA });
   return assistantNameStore;
@@ -1149,6 +1154,13 @@ function registerMainHandlers() {
   });
   handle('language:get', () => ({ mode: readLanguage() }));
   // Plan R9: the assistant's name (services/assistant-name.js). A new name reloads the page, like a new language.
+  // Plan A4: the user's own "never run" phrases (services/user-blocked.js); the engine gets them with the next session.
+  handle('user-blocked:get', () => ({ ok: true, phrases: userBlocked().get() }));
+  handle('user-blocked:set', (arg) => {
+    const res = userBlocked().set(Array.isArray(arg) ? arg.slice(0, 200) : typeof arg === 'string' ? arg.slice(0, 20000) : []);
+    if (res.ok) require('./services/command-policy').setUserBlocked(res.phrases);
+    return res;
+  });
   // Plan R5: repeating reminders the app carries on with after the harness's 7 days (reminder-watch.js).
   handle('reminders:kept', () => ({ ok: true, items: services.reminderWatch?.kept?.() || [] }));
   handle('reminders:forget', (arg) => {
@@ -1752,6 +1764,8 @@ app.whenReady().then(async () => {
     const u = updateGuard.prepare();
     if (u.trial) console.log(`[Update] ${u.version} is on trial (start ${u.trial.starts})`);
   } catch (err) { console.warn('[Update] guard:', err?.message || err); }
+  // Plan A4: the app's own command checks know the user's blocked phrases from the start.
+  try { require('./services/command-policy').setUserBlocked(userBlocked().get()); } catch { /* none */ }
   // Plan R9: read the assistant's name once now, so the notices below use it from the start.
   try { assistantName().get(); } catch { /* the factory name stays */ }
   app.on('child-process-gone', (_e, d) => {

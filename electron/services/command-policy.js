@@ -736,6 +736,9 @@ function checkCommand(command, options = {}) {
     if (shellSecret(v)) return deny('secret-file', WHY.secrets);
     if (wipesARoot(v)) return deny('core-folder', WHY.coreFolder);
     if (writesProtected(v)) return deny('protected-write', WHY.protectedWrite);
+    // Plan A4: the user's own list (Settings > Safety), on the command as written and decoded.
+    const hit = [v.raw, v.norm, v.bare].map((view) => blockedBy(view, userBlocked)).find(Boolean);
+    if (hit) return deny('user-blocked', `you blocked commands that contain "${hit}" (Settings > Safety)`);
   } catch (error) {
     // A rule that throws must not turn into "allowed".
     return deny('check-failed', `the safety check could not read the command (${error.message})`);
@@ -748,4 +751,11 @@ function normalizeCommand(command, bash = false) {
   return views(command, bash).norm;
 }
 
-module.exports = { checkCommand, normalizeCommand, MAX_COMMAND_LENGTH };
+// Plan A4: the user's own "never run" phrases (user-blocked.js); main sets them at start and on save.
+const { blockedBy } = require('./user-blocked');
+let userBlocked = [];
+function setUserBlocked(phrases) {
+  userBlocked = Array.isArray(phrases) ? phrases.filter((p) => typeof p === 'string' && p.trim()) : [];
+}
+
+module.exports = { checkCommand, normalizeCommand, setUserBlocked, MAX_COMMAND_LENGTH };

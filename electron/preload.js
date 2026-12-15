@@ -259,6 +259,8 @@ const INVOKE_CHANNELS = new Set([
     'voice-beta:reminders',
     'reminders:kept',
     'reminders:forget',
+    'user-blocked:get',
+    'user-blocked:set',
     'voice-beta:save-config',
     'voice-beta:soul-stop',
     'voice-beta:soul-think',

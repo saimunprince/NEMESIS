@@ -895,6 +895,8 @@ export interface InvokeMap {
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:kept': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:forget': [string, { ok: true } | Failure];
+  'user-blocked:get': [undefined, { ok: true; phrases: string[] } | Failure];
+  'user-blocked:set': [string[], { ok: true; phrases: string[] } | Failure];
   'phone-link:info': [undefined, PhoneLinkInfo | Failure];
   'file-memory:list': [undefined, { ok: true; dir: string; notes: MemoryFile[] } | TextFailure];
   'file-memory:read': [{ path: string }, { ok: true; text: string } | TextFailure];
