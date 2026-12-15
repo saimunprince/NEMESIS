@@ -45,6 +45,8 @@ export interface Jarvis {
   send: (text: string) => void;
   stop: () => void;
   startVoice: () => void;
+  /** A line answered here without the AI (a quick command): shown in the chat as a turn. */
+  localTurn: (text: string, reply: string) => void;
   /** Jarvis Remote: talk with a microphone that is not this PC's (the phone's). True when the voice is on. */
   startRemoteVoice: (microphone: MediaStream) => Promise<boolean>;
   stopVoice: () => void;
@@ -186,6 +188,7 @@ export function useJarvis(): Jarvis {
     if (!(last && last.role === 'notice' && last.text === text)) dispatch({ type: 'notice', id: `lane-${Date.now().toString(36)}-${++chatCounter}`, text, at: Date.now() });
   }, [session, dispatch]);
   const stopVoice = useCallback(() => session.stopVoice(), [session]);
+  const localTurn = useCallback((text: string, reply: string) => dispatch({ type: 'local-turn', id: `quick-${Date.now().toString(36)}-${++chatCounter}`, text, reply, at: Date.now() }), [dispatch]);
   // A call from the phone always talks to Jarvis Voice, whichever lane the home screen shows.
   const startRemoteVoice = useCallback(
     async (microphone: MediaStream) => {
@@ -243,5 +246,5 @@ export function useJarvis(): Jarvis {
   const levels = useCallback(() => session.levels(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, startRemoteVoice, stopVoice, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, startRemoteVoice, stopVoice, localTurn, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
 }

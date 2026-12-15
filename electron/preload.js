@@ -125,6 +125,7 @@ const INVOKE_CHANNELS = new Set([
     'mail-calendar:watch-cancel',
     'mail-calendar:watch-set',
     'media:control',
+    'quick:run',
     'media:play',
     'memory:backup',
     'meeting:close',

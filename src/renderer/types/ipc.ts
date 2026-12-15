@@ -690,6 +690,7 @@ export interface InvokeMap {
   'send-notification': [{ title: string; body: string }, Loose];
   'media:play': [Record<string, unknown>, Loose];
   'media:control': [Record<string, unknown>, Loose];
+  'quick:run': [{ action: 'key' | 'open_site' | 'open_app'; id: string; amount?: string }, { ok: true } | { ok: false; code: string }];
 
   // Settings (features/settings)
   'voice-beta:save-config': [ConfigPatch, ConfigResult];

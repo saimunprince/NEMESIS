@@ -41,6 +41,8 @@ import { BootSequence } from '../features/boot/BootSequence';
 import { bootEnabled } from '../features/boot/logic';
 import { reducedMotion } from '../services/motion';
 import { onUiCommand, parseUiCommand, sendUiCommand, type UiCommand } from '../services/uiCommands';
+import { parseQuickCommand, quickAction, quickCommandsOn } from '../services/quickCommands';
+import { quickReply } from '../services/quickReply';
 import { providerName } from '../hooks/useDashboard';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
@@ -237,7 +239,20 @@ function Shell({ account }: { account: GateAccount }) {
     const command = parseUiCommand(text);
     // "back", "close" or "home" with nothing open is not a command: it goes to Jarvis like any other line.
     if (command?.screen === 'home' && !settingsOpen && page === null && !visualOpen && pastOpen === null) return false;
-    return command ? sendUiCommand(command) : false;
+    if (command) return sendUiCommand(command);
+    return runQuick(text);
+  };
+  // A quick command (volume, media keys, the time, a known site or app) is done here, with no AI.
+  const runQuick = (text: string): boolean => {
+    if (!quickCommandsOn()) return false;
+    const quick = parseQuickCommand(text);
+    if (!quick) return false;
+    void (async () => {
+      const action = quickAction(quick);
+      const done = action ? await ipc.invoke('quick:run', action) : { ok: true as const };
+      jarvis.localTurn(text, quickReply(quick, done));
+    })();
+    return true;
   };
   // The floating window shows what the home shows while this window is minimised.
   usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'), isLocked);

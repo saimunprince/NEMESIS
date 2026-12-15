@@ -1,0 +1,137 @@
+'use strict';
+/**
+ * Quick actions: the few everyday commands that need no AI at all.
+ *
+ * "Volume up", "mute", "next song", "open YouTube", "open Notepad" are done here directly, in a
+ * fraction of a second, the same way every time, and without a model call (plan S1 / D13: users
+ * ask for "more features but less LLM"). The interface decides that a line is such a command
+ * (src/renderer/services/quickCommands.ts) and asks for it through `quick:run`.
+ *
+ * Only a fixed list is understood here. Nothing typed by the user reaches a command line: an app
+ * or a site is picked from the lists below by its id, never built from words. Anything not on the
+ * lists goes to Jarvis as usual.
+ */
+const { execFile } = require('child_process');
+
+/** Media and volume keys (the key names of the keyboard helper, see wayland-robot.js). */
+const KEYS = Object.freeze({
+  volume_up: 'audio_vol_up',
+  volume_down: 'audio_vol_down',
+  mute: 'audio_mute',
+  play_pause: 'audio_play',
+  next: 'audio_next',
+  previous: 'audio_prev',
+});
+/** How many key presses "a little" and "a lot" are (each press is about 2% on Windows). */
+const STEPS = Object.freeze({ one: 2, few: 5, lot: 10 });
+
+/** Sites, by id: always these https addresses, nothing else. */
+const SITES = Object.freeze({
+  youtube: 'https://www.youtube.com/',
+  google: 'https://www.google.com/',
+  gmail: 'https://mail.google.com/',
+  facebook: 'https://www.facebook.com/',
+  whatsapp: 'https://web.whatsapp.com/',
+  maps: 'https://www.google.com/maps',
+  github: 'https://github.com/',
+  chatgpt: 'https://chatgpt.com/',
+  wikipedia: 'https://www.wikipedia.org/',
+  netflix: 'https://www.netflix.com/',
+  linkedin: 'https://www.linkedin.com/',
+  x: 'https://x.com/',
+  instagram: 'https://www.instagram.com/',
+});
+
+/**
+ * Apps, by id, per OS: the program and its fixed arguments. `uri` opens through the system's own
+ * handler (settings pages). Apps that are not standard parts of the OS are left out: they may not
+ * be installed, and Jarvis can find them itself.
+ */
+const APPS = Object.freeze({
+  windows: {
+    notepad: { file: 'notepad.exe' },
+    calculator: { file: 'calc.exe' },
+    files: { file: 'explorer.exe' },
+    paint: { file: 'mspaint.exe' },
+    task_manager: { file: 'taskmgr.exe' },
+    settings: { uri: 'ms-settings:' },
+    terminal: { file: 'wt.exe', fallback: { file: 'cmd.exe', args: ['/c', 'start', 'cmd.exe'] } },
+  },
+  linux: {
+    files: { file: 'xdg-open', args: ['.'] },
+    calculator: { file: 'gnome-calculator' },
+    settings: { file: 'gnome-control-center' },
+    terminal: { file: 'x-terminal-emulator' },
+    notepad: { file: 'gnome-text-editor' },
+  },
+  macos: {
+    files: { file: 'open', args: ['-a', 'Finder'] },
+    calculator: { file: 'open', args: ['-a', 'Calculator'] },
+    notepad: { file: 'open', args: ['-a', 'TextEdit'] },
+    settings: { file: 'open', args: ['-a', 'System Settings'] },
+    terminal: { file: 'open', args: ['-a', 'Terminal'] },
+  },
+});
+
+const ACTIONS = new Set(['key', 'open_site', 'open_app']);
+
+/**
+ * @param {{ os: () => string, loadRobot?: () => any, openExternal: (url: string) => Promise<void>,
+ *           run?: typeof execFile, isLocked?: () => boolean }} deps
+ */
+function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false }) {
+  let robot = null;
+  const keyboard = () => {
+    if (!robot) robot = loadRobot();
+    return robot;
+  };
+
+  const start = (entry) => new Promise((resolve) => {
+    if (entry.uri) {
+      openExternal(entry.uri).then(() => resolve(true), () => resolve(false));
+      return;
+    }
+    try {
+      const child = run(entry.file, entry.args || [], { windowsHide: false, detached: true, stdio: 'ignore' }, () => undefined);
+      child.on('error', () => (entry.fallback ? start(entry.fallback).then(resolve) : resolve(false)));
+      child.on('spawn', () => { try { child.unref(); } catch { /* */ } resolve(true); });
+    } catch {
+      if (entry.fallback) start(entry.fallback).then(resolve); else resolve(false);
+    }
+  });
+
+  /** @returns {Promise<{ ok: true } | { ok: false, code: string }>} */
+  async function runAction(input) {
+    const action = input && typeof input === 'object' ? input.action : null;
+    if (!ACTIONS.has(action)) return { ok: false, code: 'unknown' };
+    if (isLocked()) return { ok: false, code: 'locked' };
+
+    if (action === 'key') {
+      const key = Object.prototype.hasOwnProperty.call(KEYS, input.id) ? KEYS[input.id] : null;
+      if (!key) return { ok: false, code: 'unknown' };
+      const times = input.id === 'volume_up' || input.id === 'volume_down' ? (STEPS[input.amount] || STEPS.few) : 1;
+      try {
+        const r = keyboard();
+        for (let i = 0; i < times; i += 1) r.keyTap(key);
+        return { ok: true };
+      } catch {
+        return { ok: false, code: 'no_keyboard' };
+      }
+    }
+
+    if (action === 'open_site') {
+      const url = Object.prototype.hasOwnProperty.call(SITES, input.id) ? SITES[input.id] : null;
+      if (!url) return { ok: false, code: 'unknown' };
+      try { await openExternal(url); return { ok: true }; } catch { return { ok: false, code: 'failed' }; }
+    }
+
+    const list = APPS[os()] || {};
+    const entry = Object.prototype.hasOwnProperty.call(list, input.id) ? list[input.id] : null;
+    if (!entry) return { ok: false, code: 'unknown' };
+    return (await start(entry)) ? { ok: true } : { ok: false, code: 'failed' };
+  }
+
+  return { run: runAction };
+}
+
+module.exports = { createQuickActions, KEYS, SITES, APPS, STEPS };

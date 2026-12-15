@@ -144,6 +144,8 @@ export type ChatAction =
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
+  /** A line answered here without the AI (a quick command): the line and its answer, nothing sent anywhere. */
+  | { type: 'local-turn'; id: string; text: string; reply: string; at: number }
   /** The classic work desk's report on a background job: a reply of its own, whatever the turn is doing. */
   | { type: 'desk-report'; id: string; text: string; at: number; stopped?: boolean }
   | { type: 'error'; id: string; text: string; detail?: string; fatal?: boolean; at: number }
@@ -399,6 +401,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'stop':
       if (state.turn === 'idle' && !state.botSpeaking) return state;
       return { ...endTurn(state, true), muted: true, botSpeaking: false };
+
+    case 'local-turn': {
+      if (!action.text.trim() || !action.reply.trim()) return state;
+      const asked: Message = { id: `${action.id}-q`, role: 'user', text: action.text.trim(), via: 'typed', at: action.at };
+      const answered: Message = { id: `${action.id}-a`, role: 'assistant', text: action.reply, at: action.at };
+      return { ...state, messages: [...state.messages, asked, answered] };
+    }
 
     case 'notice':
       return { ...state, messages: [...state.messages, { id: action.id, role: 'notice', text: action.text, detail: action.detail, at: action.at }] };

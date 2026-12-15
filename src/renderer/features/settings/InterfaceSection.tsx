@@ -5,6 +5,7 @@ import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } f
 import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
+import { quickCommandsOn, setQuickCommandsOn } from '../../services/quickCommands';
 import { Group, Section, Segmented, Toggle } from './ui';
 import { LanguageControl } from './LanguageControl';
 
@@ -18,6 +19,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
   const [boot, setBoot] = useState(bootEnabled);
   const [sounds, setSounds] = useState(sfxEnabled);
+  const [quick, setQuick] = useState(quickCommandsOn);
   // Floating on the desktop: null until the main process has answered (or when it cannot).
   const [floating, setFloating] = useState<boolean | null>(null);
   useEffect(() => {
@@ -92,6 +94,17 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           />
         </Group>
       )}
+      <Group title={t('iface.quick')}>
+        <Toggle
+          label={t('iface.quickOn')}
+          checked={quick}
+          onChange={(on) => {
+            setQuick(on);
+            setQuickCommandsOn(on);
+          }}
+          hint={t('iface.quickHint')}
+        />
+      </Group>
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

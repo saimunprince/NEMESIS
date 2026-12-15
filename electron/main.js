@@ -992,6 +992,8 @@ function registerMainHandlers() {
     focus: () => services.awareness?.currentFocus?.() || null,
   });
   handle('system:metrics', () => systemMetrics.sample());
+  // Quick commands (volume, media keys, a fixed list of sites and apps): no AI, see services/quick-actions.js.
+  handle('quick:run', (arg) => services.quickActions ? services.quickActions.run(arg && typeof arg === 'object' ? { action: String(arg.action || ''), id: String(arg.id || '').slice(0, 40), amount: String(arg.amount || '').slice(0, 8) } : null) : { ok: false, code: 'not_ready' });
   handle('security:recent', (n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
   handle('phone-link:info', async () => {
     const state = services.account.status();
@@ -1069,6 +1071,12 @@ function buildServices() {
   const log = (level, msg) => (console[level] || console.log)(msg);
   const owner = () => localAccount().email || 'local';
   const isLocked = () => Boolean(services.faceLock?.isLocked?.());
+  services.quickActions = require('./services/quick-actions').createQuickActions({
+    os: () => require('./platform').current().os,
+    loadRobot: () => require('./services/wayland-robot').loadRobot(),
+    openExternal: (url) => shell.openExternal(url),
+    isLocked,
+  });
   // Sign-in is required (owner, 9 Dec 2026): while nobody is signed in, the jobs Jarvis runs on its
   // own (routines, situation reminders, follow-ups, mail checks) wait, as they do behind Face Lock.
   // Only when accounts exist in this build; a build without them runs on this PC alone.
