@@ -718,6 +718,8 @@ class SkillsLibrary {
       if (clean) extra.requires = clean; else delete extra.requires;
     }
     writeAtomic(file, renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: text }));
+    // Plan F4 (log-only): a skill is read into the brain's prompt; note override or exfiltration text.
+    require('../injection-scan').scanAndLog('skill_write', `${desc}\n${when}\n${text}`, { path: `skills/${slug}` });
     return { ok: true, skill: this._load(root, slug) };
   }
 

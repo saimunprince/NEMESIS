@@ -853,6 +853,8 @@ class FileMemory extends EventEmitter {
         fs.mkdirSync(path.dirname(target.abs), { recursive: true });
         writeAtomic(target.abs, this._prepare(target, body, ctx));
         if (!existed && !target.isIndex) this.addPointers([{ rel: target.rel, description: parseNote(body).description }]);
+        // Plan F4 (log-only): notes reach the brain's prompt; note override or exfiltration text.
+        require('../injection-scan').scanAndLog('memory_write', body, { path: target.virtual });
         this.emit('changed', { op: existed ? 'update' : 'create', path: target.virtual });
         return { ok: true, text: `Saved ${target.virtual}.`, changed: target.virtual };
       } catch (err) {

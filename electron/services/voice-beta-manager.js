@@ -898,6 +898,13 @@ class VoiceBetaManager {
     // Nayi yaadash: SDK ki auto memory ka folder — sirf jab FileMemoryService
     // ka asal folder ho. Na mile to field hi nahi (engine yaadash band rakhta hai).
     const memoryDir = this._memoryDir(agent.memory_dir);
+    // Plan F4 (log-only): what is loaded into this conversation's prompt is scanned again, since
+    // the brain's own file tools can write memory notes without passing the store.
+    try {
+      const scan = require('./injection-scan');
+      if (typeof agent.memory === 'string') scan.scanAndLog('memory_load', agent.memory);
+      if (memoryDir) scan.scanAndLog('memory_index_load', fs.readFileSync(path.join(memoryDir, 'MEMORY.md'), 'utf8').slice(0, 200000), { path: 'MEMORY.md' });
+    } catch { /* no index yet */ }
     return {
       tools,
       memory: clean(agent.memory, MAX_AGENT_MEMORY_CHARS),
