@@ -335,7 +335,7 @@ Read from the trackers on 14 December 2026 at commit `4faa0f5`. "Here" is the it
 | CA-07, CA-19 | Phone never tried on a real phone; LAN notifications fail on the self-made certificate | G2 below, A1 | A phone |
 | CA-08 | Voice, microphone, camera, Face Lock, gestures not hand-tested | G3 below | Owner at the PC |
 | CA-09, SA-22, SA-27 | Secret reads the rules cannot see (SA-22 partly fixed 14 Dec; SA-23, SA-24, SA-25 fixed); smaller items (SA-27) | Own (`SECURITY_AUDIT.md`); F3 and F4 reduce it | |
-| CA-10 | Memory about 540 MB against a 350 MB goal; orb CPU | Own (`PERFORMANCE_BASELINE.md`); orb stays moving by the owner's choice | **2026-12-15:** ~550 -> ~390 MB working set by running GPU and network inside the main process (separate again after a crash). The orb is ~40 MB of it; the rest is Chromium itself |
+| CA-10 | Memory about 540 MB against a 350 MB goal; orb CPU | Own (`PERFORMANCE_BASELINE.md`); orb stays moving by the owner's choice | **2026-12-15:** network service moved into the main process. Running the GPU there too gave ~390 MB but left the owner's window blank grey, so it was taken back the same day (opt-in `JARVIS_IN_PROCESS_GPU=1` only). Still above the goal; open. |
 | CA-11, cross-platform plan | Linux hand checks open; platform layer step 4 unfinished; macOS and Arch unproven; keys on a Linux desktop with no keyring | Own (`CROSS_PLATFORM_TESTING.md`) | Office Ubuntu PC; owner decision on keys |
 | CA-14 | Bangla interface mixes two spellings of the name | R9 | Owner picks the spelling |
 | T-003, constraint 4 | Approval default for irreversible actions | Decision 1 in section 13 | Owner |

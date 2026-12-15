@@ -120,20 +120,18 @@ protocol.registerSchemesAsPrivileged([
 
 const USER_DATA = app.getPath('userData');
 const LOG_DIR = path.join(USER_DATA, 'logs');
-// Lower memory (plan P-memory, measured 15 Dec 2026 on the dev PC, 15 s after start, 2 runs each):
-// running Chromium's GPU and network services inside the main process instead of two more
-// processes takes the app from ~550 to ~400 MB working set (private ~450 -> ~390 MB). The cost: a
-// graphics-driver fault then closes the whole app instead of one helper process. So when the last
-// run did not close cleanly, or crashed again and again, this run keeps them separate.
-// JARVIS_SEPARATE_GPU=1 always keeps them separate.
+// Lower memory (plan P-memory, measured 15 Dec 2026 on the dev PC): running Chromium's network
+// service inside the main process saves one helper process. The GPU service stays a separate
+// process: inside the main process (in-process-gpu) it left the owner's window a blank grey
+// surface on 15 Dec 2026, so it is opt-in only (JARVIS_IN_PROCESS_GPU=1, for measuring).
+// After an unclean exit or a crash loop both stay separate. JARVIS_SEPARATE_GPU=1 keeps them separate.
 {
   const { lastRunUnclean } = require('./services/crash-records');
   const separate = process.env.JARVIS_SEPARATE_GPU === '1' || lastRunUnclean(LOG_DIR);
-  if (!separate) {
-    app.commandLine.appendSwitch('in-process-gpu');
-    app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
-  }
-  console.log(`[Main] GPU and network services: ${separate ? 'separate processes (safer after a crash)' : 'in the main process (less memory)'}`);
+  const gpuInMain = !separate && process.env.JARVIS_IN_PROCESS_GPU === '1';
+  if (!separate) app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
+  if (gpuInMain) app.commandLine.appendSwitch('in-process-gpu');
+  console.log(`[Main] network service: ${separate ? 'separate' : 'in the main process'}; GPU: ${gpuInMain ? 'in the main process' : 'separate'}`);
 }
 securityLog = createSecurityLog({ dir: LOG_DIR });
 
