@@ -711,6 +711,23 @@ SKILL_TOOL = "Skill"
 SKILL_SETTINGS: dict[str, Any] = {"disableBundledSkills": True, "disableSkillShellExecution": True}
 
 
+def prompt_surface(config: AgentConfig) -> str:
+    """Plan M2: how big the stable part of each request is (system prompt and app-tool schemas).
+
+    Characters, and a rough token count (about 4 characters a token for English text and JSON).
+    The SDK's own tools add their schemas on top; the per-turn "cache" figure in the turn log
+    shows how much of it all the provider read from its cache.
+    """
+    import json as _json
+
+    system = len(config.system_prompt or "")
+    tools = sum(len(tool.name) + len(tool.description or "") + len(_json.dumps(tool.schema or {})) for tool in config.app_tools)
+    return (
+        f"system {system} chars, {len(config.app_tools)} app tools {tools} chars, "
+        f"{len(config.builtin_tools)} built-in tools; about {round((system + tools) / 4)} tokens before the SDK's own"
+    )
+
+
 def skill_options(plugin: str, skills: list[str]) -> dict[str, Any]:
     """User ki skills ke liye SDK ke official options: plugin folder + sirf chalu skills.
 
@@ -1480,6 +1497,7 @@ class AgentBrain:
             f"Agent brain ready — {self._config.model}, {round((time.perf_counter() - started) * 1000)} ms"
             + (f", notebook {'resume' if self._config.resume else 'new'}" if self._config.session_id else "")
         )
+        logger.info(f"Agent: prompt surface — {prompt_surface(self._config)}")
         await self._tell_session()
         self._point_task = asyncio.create_task(self._learn_compact_point(client), name="jarvis-agent-compact-point")
         if self._config.resume:

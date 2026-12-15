@@ -112,3 +112,21 @@ Verdict: **the 2 % CPU goal at rest is not met while the orb is on screen, by th
 - Memory is not improved: about 530 to 590 MB against the 350 MB goal (two later runs read 720 to 800 MB working set with the same private bytes; shared pages, not looked into). The GPU process alone holds about 225 to 285 MB.
 - One run per row; no spread is known.
 - The flat (no WebGL) core in `Core.tsx` keeps its own loop; it was not changed.
+
+## Prompt size and cache reads (plan M2), 15 December 2026
+
+Test profile, Gemini brain (gemini-3.5-flash-lite through the relay), typed turns, commit 9b122f0 plus the
+size log. Mail and Home Assistant are not connected there, so their tools are not offered (S6).
+
+| What | Value |
+|---|---|
+| System prompt | 16,100 characters |
+| App tools offered | 24, schemas 18,880 characters |
+| Built-in tools | 10 (their schemas come from the SDK) |
+| Estimate before the SDK's own part | about 8,700 tokens |
+| Input of one turn, as billed | 23,791 tokens (first session after the tool list changed: cache 0) |
+| Next session, same turn | 3,627 new + 20,164 read from cache (85 %) |
+| Cost of that turn | $0.122 cold, $0.036 warm |
+
+The engine logs the first two rows when a brain starts ("Agent: prompt surface") and the input and
+cache split at the end of every turn ("Agent: turn ended").
