@@ -82,6 +82,16 @@ TURN_SETTLE_SECS = 0.05
 SETTLE_WAIT_SECS = 1.5
 # Ek jumle ka jawab shor ki wajah se itni dafa dobara.
 MAX_RETRIES = 2
+
+# Quick commands (plan S1): a short spoken line is first offered to the app's quick-command
+# matcher (src/renderer/services/tools/quick.ts). When it is one ("volume up", "next song", "what
+# time is it", "open YouTube") the app does it and its answer is spoken at once, with no model
+# call. The app answers NOT_QUICK otherwise, and the line goes to the brain as before.
+QUICK_TOOL = "quick_command"
+QUICK_NOT = "NOT_QUICK"
+QUICK_MAX_CHARS = 60
+QUICK_MAX_WORDS = 8
+QUICK_WAIT_SECS = 2.0
 # Raasta khulne ke ishare (user ki baat nahi) kabhi kisi jumle ke saath nahi jurte:
 # config.is_opening_cue (salaam, wapsi, aur saanjhe waqt ke ishare — life.py).
 
@@ -375,6 +385,8 @@ class ClaudeAgentLLMService(LLMService):
         if self._user_turn and patient:
             self._inbox.appendleft(("line", text))
             return False
+        if await self._quick(text):
+            return True
         if self._brain.working and is_stop_request(text):
             logger.info("Agent: the user asked to stop — stopping the running job")
             if self._brain.on_screen:
@@ -398,6 +410,37 @@ class ClaudeAgentLLMService(LLMService):
         note = "\n\n".join(part for part in (moment, note) if part)
         await self._brain.say(text, note=note, mid_job=mid_job)
         self._owed, self._retries = text, 0
+        return True
+
+    async def _quick(self, text: str) -> bool:
+        """A quick command is done by the app and its answer spoken here; True = the line is handled.
+
+        Only short lines are asked about, and never while the brain works on the screen (there the
+        line steers that work). Any trouble reaching the app means the brain gets the line.
+        """
+        line = str(text or "").strip()
+        if (
+            self._bridge is None
+            or not line
+            or len(line) > QUICK_MAX_CHARS
+            or len(line.split()) > QUICK_MAX_WORDS
+            or is_opening_cue(line)
+            or self._brain.on_screen
+        ):
+            return False
+        try:
+            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": line}), timeout=QUICK_WAIT_SECS)
+        except Exception as error:  # noqa: BLE001 — the brain answers instead
+            logger.debug(f"Agent: quick command not checked — {type(error).__name__}: {error}")
+            return False
+        reply = str(result.get("text") or "").strip() if isinstance(result, dict) else ""
+        if not (isinstance(result, dict) and result.get("ok") is True and reply and reply != QUICK_NOT):
+            return False
+        logger.info("Agent: quick command done without the brain")
+        await self._deliver("reply_start", {})
+        await self._deliver("text", {"text": reply})
+        await self._deliver("reply_end", {})
+        self._owed, self._retries = None, 0
         return True
 
     async def _answer_unheard(self) -> None:

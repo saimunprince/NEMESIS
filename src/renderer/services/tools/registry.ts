@@ -31,6 +31,7 @@ import { quietMode } from './quiet';
 import { searchMyDocuments } from './myDocuments';
 import { HOME_TOOLS } from './home';
 import { NOTIFICATION_TOOLS } from './notifications';
+import { quickCommand } from './quick';
 
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
@@ -61,6 +62,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   searchMyDocuments,
   ...HOME_TOOLS,
   ...NOTIFICATION_TOOLS,
+  quickCommand,
 ];
 
 /** The engine's own wait is 90 s (bridge.py); answer well before that. */
