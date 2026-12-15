@@ -271,7 +271,8 @@ class HoldToTalkShortcut(unittest.TestCase):
         self.release(world, 1400)
         code, lines = self.run_main(world)
         # One at the press, one after the 250 ms delay, then every 33 ms: 1283, 1316, 1349, 1382.
-        self.assertEqual(lines[1:], [{"ev": "hk"}] * 6)
+        # Plan S8: a real release is reported once, after the repeats.
+        self.assertEqual(lines[1:], [{"ev": "hk"}] * 6 + [{"ev": "up"}])
         self.assertEqual(code, 0)
 
     def test_a_short_tap_is_one_event(self):
@@ -279,7 +280,7 @@ class HoldToTalkShortcut(unittest.TestCase):
         self.press(world, 1000)
         self.release(world, 1100)
         _, lines = self.run_main(world)
-        self.assertEqual(lines[1:], [{"ev": "hk"}])
+        self.assertEqual(lines[1:], [{"ev": "hk"}, {"ev": "up"}])
 
     def test_a_key_still_held_repeats_until_the_helper_is_told_to_quit(self):
         world = self.world(quit_at=1400)
@@ -293,8 +294,8 @@ class HoldToTalkShortcut(unittest.TestCase):
         self.press(world, 1200)                    # pressed again before the first repeat
         self.release(world, 1460)
         _, lines = self.run_main(world)
-        # 1000, 1200, then 1450 (one delay after the second press): no repeat at 1250.
-        self.assertEqual(len(lines[1:]), 3)
+        # 1000, 1200, then 1450 (one delay after the second press): no repeat at 1250. Then the release.
+        self.assertEqual(lines[1:], [{"ev": "hk"}] * 3 + [{"ev": "up"}])
 
     def test_other_shortcuts_and_other_sessions_are_ignored(self):
         world = self.world()
@@ -305,7 +306,7 @@ class HoldToTalkShortcut(unittest.TestCase):
         self.release(world, 2020, session=PORTAL_PATH + "/session/9_99/other")
         self.release(world, 2260)
         _, lines = self.run_main(world)
-        self.assertEqual(lines[1:], [{"ev": "hk"}] * 2)             # 2000 and 2250
+        self.assertEqual(lines[1:], [{"ev": "hk"}] * 2 + [{"ev": "up"}])   # 2000, 2250, then our release
 
     def test_the_user_says_no(self):
         world = self.world(bind=(1, {}))
