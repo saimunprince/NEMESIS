@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../i18n';
 import { Icon } from './Icon';
+import { useFocusRescue } from './focusTrap';
 import '../styles/dialog.css';
 
 const STOPS = 'button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
@@ -15,6 +16,7 @@ const STOPS = 'button:not(:disabled), input:not(:disabled):not([tabindex="-1"]),
 export function Dialog({ titleId, title, kicker, className, locked = false, onClose, children }: { titleId: string; title: string; kicker?: string; className?: string; locked?: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
+  useFocusRescue(box);
 
   useEffect(() => {
     opener.current = document.activeElement;

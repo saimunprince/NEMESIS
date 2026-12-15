@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachInterpreter, interpreterState, reportInterpreter, resetInterpreterForTests, stopInterpreterIfAsked, wantsInterpreterStop } from './interpreter';
 import { parseQuickCommand, withoutName } from './quickCommands';
 import { setAssistantName } from '../i18n/name';
+import { chatReducer, initialChatState, type ChatAction } from '../state/chatMachine';
+import { onScreenWork } from '../state/coreState';
 
 afterEach(() => {
   resetInterpreterForTests();
@@ -58,5 +60,23 @@ describe("the assistant's name in front of a typed quick command", () => {
     setAssistantName('Google');
     expect(kind('open google')).toBe('site:google');
     expect(kind('google, mute')).toBe('mute');
+  });
+});
+
+describe('a typed line while Jarvis works on the screen (the engine: agent_service.py, on_screen)', () => {
+  const run = (...actions: ChatAction[]) => actions.reduce(chatReducer, initialChatState);
+  const asked: ChatAction = { type: 'user-typed', id: 'u1', text: 'fill in the form', at: 1 };
+
+  it('is screen work only while the turn runs and its latest step is a screen tool', () => {
+    const clicking: ChatAction = { type: 'tool-start', id: 't1', label: 'Clicking', tool: 'left_click', at: 2, screen: true };
+    expect(onScreenWork(run(asked))).toBe(false);
+    expect(onScreenWork(run(asked, clicking))).toBe(true);
+    // A screen step that is done still counts while the turn runs (the engine looks at the last tool used).
+    expect(onScreenWork(run(asked, clicking, { type: 'tool-done', id: 't1', ok: true }))).toBe(true);
+    // A later step that is not a screen tool (a web search, a recall) is not screen work.
+    expect(onScreenWork(run(asked, clicking, { type: 'tool-start', id: 't2', label: 'Searching', tool: 'web_search', at: 3 }))).toBe(false);
+    // The built-in browser is not the screen either, as in the engine.
+    expect(onScreenWork(run(asked, { type: 'tool-start', id: 't3', label: 'Opening', tool: 'browse_open', at: 2 }))).toBe(false);
+    expect(onScreenWork(run(asked, clicking, { type: 'turn-idle' }))).toBe(false);
   });
 });

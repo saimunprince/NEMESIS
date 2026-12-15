@@ -108,3 +108,15 @@ describe('Awareness in the top bar', () => {
     expect(items[1].textContent).toContain('Noticed, stayed quiet');
   });
 });
+
+describe('Awareness menu and the keyboard (plan D14)', () => {
+  it('Escape from a control inside closes it and hands the focus back to its button', async () => {
+    setup();
+    await open();
+    const box = screen.getByRole('switch', { name: 'Stay aware' });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('switch', { name: 'Stay aware' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Awareness' }));
+  });
+});

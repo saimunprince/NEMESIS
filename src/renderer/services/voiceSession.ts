@@ -26,7 +26,7 @@ import { describeEngineError, describeStartFailure, describeConnectError, descri
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
-import { stepTarget } from '../state/turnSteps';
+import { isScreenTool, stepTarget } from '../state/turnSteps';
 import { attachInterpreter, reportInterpreter, type InterpreterProblem } from './interpreter';
 import { readLane } from './lane';
 import { interpText } from '../features/assist/strings';
@@ -565,7 +565,7 @@ export class VoiceSession {
         if (message.state === 'working' && IMAGE_TOOLS.has(shortToolName(message.tool))) imageStarted(String(message.id));
         else if (message.state === 'step_done') imageEnded(String(message.id));
         else if (message.state === 'idle') imagesIdle();
-        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), at: now });
+        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), at: now, ...(isScreenTool(message.tool) ? { screen: true } : null) });
         else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined });
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
         else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });

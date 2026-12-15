@@ -128,7 +128,7 @@ export type ChatAction =
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
-  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string }
+  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean }
   | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
@@ -323,7 +323,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (state.muted) return state;
       const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
       const exists = state.messages.some((m) => m.id === action.id);
-      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '' }) : state.steps;
+      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '', ...(action.screen ? { screen: true } : null) }) : state.steps;
       if (!exists && action.tool) {
         // The engine can hand a tool call back once ("say something first") and run it right after:
         // one row per tool and turn while it has no result yet, so the retry reuses that row.

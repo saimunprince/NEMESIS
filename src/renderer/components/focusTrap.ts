@@ -54,6 +54,26 @@ export function useAskFocus(asking: boolean) {
   return { ask, yes };
 }
 
+/**
+ * The control that held the focus goes away (Save or Delete closes the editor, a step changes, a
+ * button gets disabled while it works): the browser drops the focus to the page behind, where
+ * Escape and Tab no longer reach this page. The focus goes to the page itself instead, so a
+ * screen reader says where it is and the next Tab starts inside it.
+ */
+export function useFocusRescue(box: React.RefObject<HTMLElement>, on = true) {
+  useEffect(() => {
+    const el = box.current;
+    if (!on || !el || typeof MutationObserver === 'undefined') return;
+    const watch = new MutationObserver(() => {
+      const active = document.activeElement;
+      if ((active && active !== document.body) || !el.isConnected || el.closest('[hidden]')) return;
+      el.focus();
+    });
+    watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden'] });
+    return () => watch.disconnect();
+  }, [box, on]);
+}
+
 /** Escape inside the question cancels it, instead of closing the whole page. */
 export function cancelOnEscape(cancel: () => void) {
   return (e: React.KeyboardEvent) => {

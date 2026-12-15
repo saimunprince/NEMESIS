@@ -170,6 +170,8 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
           e.stopPropagation();
           setOpen(false);
           setAsking(false);
+          // Back to the button that opened it (the focus may have been on a control inside).
+          wrap.current?.querySelector<HTMLButtonElement>('button')?.focus();
         }
       }}
     >

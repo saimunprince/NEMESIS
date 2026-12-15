@@ -201,3 +201,35 @@ describe('chat panel', () => {
     expect(within(log()).getByText('first answer')).toBeTruthy();
   });
 });
+
+describe('a typed line while Jarvis works on the screen (plan D7)', () => {
+  const quickRuns = (ipc: Awaited<ReturnType<typeof setup>>['ipc']) => ipc.invoke.mock.calls.filter(([channel]) => channel === 'quick:run');
+
+  it('steers that work like a spoken line; with no screen work it is a quick command again', async () => {
+    const { ipc, rtc, user } = await setup({ 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: true, clip: false }, 'quick:run': { ok: true } });
+    await user.type(input(), 'Fill in the form on screen{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'working', id: '1', tool: 'mcp__computer__left_click', label: 'Clicking' }));
+
+    // "mute" is a quick command, but now it goes to the engine, which stops the hands and hands it to the brain.
+    await user.type(input(), 'mute{Enter}');
+    await waitFor(() => expect(rtc.state.sent.map((s) => s.text)).toEqual(['Fill in the form on screen', 'mute']));
+    expect(quickRuns(ipc)).toEqual([]);
+
+    // The turn ends: the same line is a quick command again, done here with no AI.
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'idle' }));
+    await user.type(input(), 'mute{Enter}');
+    await waitFor(() => expect(quickRuns(ipc)).toHaveLength(1));
+    expect(rtc.state.sent).toHaveLength(2);
+  });
+
+  it('other work (a web search) does not change a quick command', async () => {
+    const { ipc, rtc, user } = await setup({ 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: true, clip: false }, 'quick:run': { ok: true } });
+    await user.type(input(), 'Search the news{Enter}');
+    await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
+    act(() => rtc.state.callbacks.onServerMessage?.({ type: 'jarvis-activity', state: 'working', id: '7', tool: 'web_search', label: 'Searching the web' }));
+    await user.type(input(), 'mute{Enter}');
+    await waitFor(() => expect(quickRuns(ipc)).toHaveLength(1));
+    expect(rtc.state.sent).toHaveLength(1);
+  });
+});

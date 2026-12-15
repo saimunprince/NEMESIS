@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { Icon, type IconName } from '../../components/Icon';
-import { keepTabInside } from '../../components/focusTrap';
+import { keepTabInside, useFocusRescue } from '../../components/focusTrap';
 import { useVoiceConfig } from './useVoiceConfig';
 import { KeysSection } from './KeysSection';
 import { BrainSection } from './BrainSection';
@@ -92,6 +92,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   const content = useRef<HTMLDivElement>(null);
+  useFocusRescue(page);
 
   useEffect(() => {
     opener.current = document.activeElement;

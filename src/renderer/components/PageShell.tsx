@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { t } from '../i18n';
-import { cancelOnEscape, keepTabInside, useAskFocus } from './focusTrap';
+import { cancelOnEscape, keepTabInside, useAskFocus, useFocusRescue } from './focusTrap';
 import '../styles/polish-design-pages1.css';
 
 /**
@@ -12,6 +12,7 @@ import '../styles/polish-design-pages1.css';
  */
 export function PageShell({ id, title, titleHint, icon, actions, onClose, children }: { id: string; title: string; /** Tooltip for a title that may be cut (a chat's name). */ titleHint?: string; icon: IconName; actions?: ReactNode; onClose: () => void; children: ReactNode }) {
   const page = useRef<HTMLDivElement>(null);
+  useFocusRescue(page);
 
   useEffect(() => {
     const opener = document.activeElement;
