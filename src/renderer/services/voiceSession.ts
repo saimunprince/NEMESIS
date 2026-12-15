@@ -63,6 +63,8 @@ export interface SessionOptions {
   audioElement?: () => HTMLAudioElement | null;
   /** The app tools the brain may call (default: every tool in services/tools). */
   tools?: ToolRegistry;
+  /** The open chat's id, named when a conversation starts (a chat switch hangs up first). */
+  chatId?: () => string;
 }
 
 let counter = 0;
@@ -89,7 +91,7 @@ export function shortToolName(name: unknown): string {
 }
 
 export class VoiceSession {
-  private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl' | 'tools'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl'>;
+  private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl' | 'tools' | 'chatId'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl' | 'chatId'>;
   private readonly tools: ToolRegistry;
   private client: RtcClient | null = null;
   private mic: MicManager | null = null;
@@ -420,7 +422,8 @@ export class VoiceSession {
     dispatch({ type: 'connect-start' });
     await this.readListenMode();
     const tools = this.tools.definitions();
-    const agent: AgentPayload = { greet, ...(history.length ? { history } : null), ...(tools.length ? { tools } : null) };
+    const chat = this.opts.chatId?.() ?? '';
+    const agent: AgentPayload = { greet, ...(history.length ? { history } : null), ...(tools.length ? { tools } : null), ...(chat ? { chat } : null) };
     // The character chosen on the Character page; read for every new conversation.
     const character = await currentCharacter(ipc);
     if (generation !== this.generation || this.disposed) return false;

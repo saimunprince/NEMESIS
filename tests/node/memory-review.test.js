@@ -117,6 +117,47 @@ test('a run that ends before its conversation is saved is tied to the next save'
   assert.equal(JSON.parse(job.payload).sessionKey, 'voice:late');
 });
 
+test('a run that names its chat is reviewed on that chat, not on the chat written to last', (t) => {
+  const { svc, clock } = setup(t);
+  talk(svc, clock, 'chat-a');
+  clock.t += 30 * 1000;
+  talk(svc, clock, 'chat-b'); // the newer turns: the guess would pick this one
+  const r = svc.noteRun({ ...RUN, chat: 'chat-a' });
+  assert.equal(r.queued, true);
+  assert.equal(r.sessionKey, 'voice:chat-a');
+  // Without a name the old guess still applies.
+  assert.equal(svc.noteRun(RUN).sessionKey, 'voice:chat-b');
+  // A name that is not a chat id is ignored: the guess again.
+  assert.equal(svc.noteRun({ ...RUN, chat: '../x y' }).sessionKey, 'voice:chat-b');
+});
+
+test('a named chat not saved yet waits for its own turns; another chat saved first does not take it', (t) => {
+  const { svc, clock } = setup(t);
+  const r = svc.noteRun({ ...RUN, chat: 'chat-late' });
+  assert.equal(r.why, 'waiting_for_turns');
+  assert.equal(r.sessionKey, 'voice:chat-late');
+  talk(svc, clock, 'chat-other');
+  assert.equal(reviewJobs(svc).length, 0, 'the other chat is not this run\'s');
+  clock.t += 2 * MIN;
+  talk(svc, clock, 'chat-late');
+  const jobs = reviewJobs(svc);
+  assert.equal(jobs.length, 1);
+  assert.equal(JSON.parse(jobs[0].payload).sessionKey, 'voice:chat-late');
+});
+
+test('a named run waits only the bind window, and turning the look back off drops it', (t) => {
+  const { svc, clock } = setup(t);
+  svc.noteRun({ ...RUN, chat: 'chat-slow' });
+  clock.t += REVIEW.bindWindowMs + MIN;
+  talk(svc, clock, 'chat-slow');
+  assert.equal(reviewJobs(svc).length, 0, 'too late to be this run\'s');
+  svc.noteRun({ ...RUN, chat: 'chat-off' });
+  svc.setReviewEnabled(false);
+  svc.setReviewEnabled(true);
+  talk(svc, clock, 'chat-off');
+  assert.equal(reviewJobs(svc).length, 0);
+});
+
 test('turning it off drops the waiting reviews', (t) => {
   const { svc, clock } = setup(t);
   talk(svc, clock);

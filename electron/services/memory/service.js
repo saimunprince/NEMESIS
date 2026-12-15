@@ -43,6 +43,8 @@ const {
 } = require('./config');
 
 const OFF = (reason) => ({ ok: false, enabled: false, reason });
+/** A chat id as the page makes them (useJarvis newChatId) and chat-feed keys its turns by. */
+const CHAT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const isoMinute = (ts) => {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, '0');
@@ -104,6 +106,8 @@ class MemoryService extends EventEmitter {
     this.review = null;
     this._reviewAbort = null;
     this._pendingReview = null;
+    // Runs that named their conversation (the chat they ran in) but came before its turns: by key.
+    this._pendingByKey = new Map();
     // The injection scan and its log (services/injection-scan.js); tests pass their own.
     this._scan = typeof opts.scan === 'function' ? opts.scan : (text) => require('../injection-scan').scanText(text);
     this._recordRisk = typeof opts.recordRisk === 'function' ? opts.recordRisk : (area, fields) => require('../security-log').recordRisk(area, fields);
@@ -209,6 +213,7 @@ class MemoryService extends EventEmitter {
     this._askCount.clear();
     this._lastMaintenance = 0;
     this._pendingReview = null;
+    this._pendingByKey.clear();
     this._abortReview();
     return true;
   }
@@ -652,7 +657,7 @@ class MemoryService extends EventEmitter {
     if (!made.ok) {
       return { ok: false, reason: made.reason, message: 'It could not be saved.' };
     }
-    if (made.duplicateOf) return { ok: true, id: made.id, duplicate: true, dueTs, message: 'Already on the follow-up list; nothing new was added.' };
+    if (made.duplicateOf) return this._duplicateFollowUp(made.id, { dueTs, source, now });
     this._changed('intentions');
     return {
       ok: true,
@@ -661,6 +666,31 @@ class MemoryService extends EventEmitter {
       message: event
         ? `Saved. You will ask how it went once, about ${Math.round(EVENTS.askAfterMs / MIN)} minutes after it (${dueText(dueTs, now)}).`
         : dueTs ? `Saved. It is due ${dueText(dueTs, now)}.` : 'Saved to follow-ups, with no time set.',
+    };
+  }
+
+  /**
+   * The follow-up asked for is already open. When the brain asked (source 'voice') and the open one
+   * is a timed follow-up whose time has come, the answer says it is due, so the brain has it as due
+   * in this conversation: it is marked raised, and the reminder watch does not notify it as well.
+   * Anything else (not due yet, an event, meeting notes' "Remind me") is left as it was.
+   */
+  _duplicateFollowUp(id, { dueTs, source, now }) {
+    const plain = { ok: true, id, duplicate: true, dueTs, message: 'Already on the follow-up list; nothing new was added.' };
+    if (source !== 'voice') return plain;
+    const row = this.store.getIntention(Number(id));
+    const due = row && row.status === 'open' && row.cue_type === 'time' && row.due_ts != null && Number(row.due_ts) <= now
+      && (row.expiry_ts == null || Number(row.expiry_ts) > now);
+    if (!due) return plain;
+    if (!Number(row.surfaced_count)) {
+      this.store.markIntentionSurfaced(Number(id));
+      this._changed('intentions');
+    }
+    return {
+      ...plain,
+      dueTs: Number(row.due_ts),
+      due: true,
+      message: `Already on the follow-up list, and it is due now (it was due ${dueText(Number(row.due_ts), now)}); nothing new was added.`,
     };
   }
 
@@ -679,8 +709,8 @@ class MemoryService extends EventEmitter {
 
   /**
    * reminder-watch.js: open follow-ups WITH a time (cue 'time': "remind me", meeting notes' "Remind me")
-   * whose time has come and that nothing has raised yet (surfaced_count 0: not by the brain's due
-   * list, not by an earlier notification). Oldest first. Only those due after `since`, so a long
+   * whose time has come and that nothing has raised yet (surfaced_count 0: not told to the brain as
+   * due by its `follow_up` tool or the due list, not by an earlier notification). Oldest first. Only those due after `since`, so a long
    * backlog is never read whole. Expired ones are closed on the way. Memory off or paused: [].
    * @param {{ since?: number, limit?: number }} [input]
    * @returns {{ id: number, what: string, dueTs: number }[]}
@@ -1152,6 +1182,7 @@ class MemoryService extends EventEmitter {
     if (!enabled) {
       // Off means no more model calls for it: the one in progress stops, the waiting ones go.
       this._pendingReview = null;
+      this._pendingByKey.clear();
       this._abortReview();
       this.store.q("delete from jobs where kind = 'review' and state = 'queued'").run();
     }
@@ -1163,7 +1194,12 @@ class MemoryService extends EventEmitter {
    * main.js: a run of the brain ended (voice-beta's run record: counts and tool names, never text).
    * A completed run the user asked for, with at least REVIEW.minToolCalls tool calls, queues one
    * review of its conversation, after the digest's quiet wait.
-   * @param {{ status?: string, trigger?: string, toolCalls?: number, durationMs?: number, tools?: Array<string|{name: string}> }} run
+   * Which conversation: `chat` (the chat the voice conversation was opened for, voice-beta-manager)
+   * names it, so with several chats the review reads the right one; that chat's turns may be saved
+   * after the run ends, and then the run waits for them. Without `chat` (Classic work desk, older
+   * engines): the conversation that had turns during the run, else the next one saved within
+   * REVIEW.bindWindowMs.
+   * @param {{ status?: string, trigger?: string, toolCalls?: number, durationMs?: number, tools?: Array<string|{name: string}>, chat?: string }} run
    */
   noteRun(run) {
     if (!run || typeof run !== 'object') return { queued: false, why: 'bad_run' };
@@ -1180,6 +1216,16 @@ class MemoryService extends EventEmitter {
       .map((t) => (typeof t === 'string' ? t : t && t.name))
       .filter((n) => typeof n === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(n)).slice(0, 20);
     const task = { sinceTs, toolCalls, tools, at: now };
+    const chat = typeof run.chat === 'string' && CHAT_ID.test(run.chat) ? run.chat : '';
+    if (chat) {
+      const key = sessionKey('voice', chat);
+      if (this.store.getSession(key)) return this._queueReview(key, task);
+      this._pendingByKey.delete(key);
+      this._pendingByKey.set(key, task);
+      // A few at most: the oldest waiting one goes first.
+      while (this._pendingByKey.size > REVIEW.maxPendingRuns) this._pendingByKey.delete(this._pendingByKey.keys().next().value);
+      return { queued: false, why: 'waiting_for_turns', sessionKey: key };
+    }
     // The conversation written to while this run went on (the user's request is saved when sent).
     const recent = this.store.q("select id from sessions where channel != 'awareness' and last_turn_at >= ? order by last_turn_at desc limit 1")
       .get(sinceTs - REVIEW.leadMs);
@@ -1200,11 +1246,12 @@ class MemoryService extends EventEmitter {
     const session = this.store.getSession(key);
     if (!session || session.channel === 'awareness') return;
     const now = this.now();
-    const pending = this._pendingReview;
-    if (pending) {
-      this._pendingReview = null;
-      if (now - pending.at <= REVIEW.bindWindowMs && this.reviewEnabled()) this._queueReview(key, pending);
-    }
+    // A run that named this conversation is bound to it; a run that named none, to the next saved one.
+    const named = this._pendingByKey.get(key);
+    const pending = named || this._pendingReview;
+    if (named) this._pendingByKey.delete(key);
+    else this._pendingReview = null;
+    if (pending && now - pending.at <= REVIEW.bindWindowMs && this.reviewEnabled()) this._queueReview(key, pending);
     this.userActive({ sessionKey: key });
   }
 

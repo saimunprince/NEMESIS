@@ -101,6 +101,54 @@ test('one the brain already raised is never notified', async (t) => {
   assert.equal(ctx.sent.length, 0);
 });
 
+test('the brain\'s follow_up tool told it a due one is already there: marked raised, not notified', async (t) => {
+  const ctx = setup(t);
+  await ctx.watch.tick();
+  const made = ctx.svc.followUp({ what: 'Call the bank about the card', when: '+10m', source: 'voice' });
+  ctx.live = true;
+  ctx.clock += 11 * MIN;
+  // In the live conversation the brain saves the same follow-up again (the user brought it up).
+  const again = ctx.svc.followUp({ what: 'Call the bank about the card', source: 'voice' });
+  assert.equal(again.ok, true);
+  assert.equal(again.duplicate, true);
+  assert.equal(again.due, true);
+  assert.equal(again.dueTs, made.dueTs);
+  assert.match(again.message, /due now/);
+  assert.equal(Number(ctx.row(made.id).surfaced_count), 1, 'marked raised');
+  assert.equal(ctx.row(made.id).status, 'open', 'still open: the user closes it');
+  ctx.live = false;
+  ctx.clock += MIN;
+  const r = await ctx.watch.tick();
+  assert.deepEqual(r.notified, []);
+  assert.equal(ctx.sent.length, 0);
+  // Saved again once more: still marked once.
+  ctx.svc.followUp({ what: 'Call the bank about the card', source: 'voice' });
+  assert.equal(Number(ctx.row(made.id).surfaced_count), 1);
+});
+
+test('only what the brain was told is due is marked: not due yet, or "Remind me" from the user, still notifies', async (t) => {
+  const ctx = setup(t);
+  await ctx.watch.tick();
+  const early = ctx.svc.followUp({ what: 'Renew the car insurance', when: '+30m', source: 'voice' });
+  const fromUser = ctx.svc.followUp({ what: 'Rina: Share the slides', when: '+10m', source: 'user' });
+  ctx.clock += 11 * MIN;
+  // The brain re-saves one that is not due yet: the plain answer, nothing marked.
+  const notDue = ctx.svc.followUp({ what: 'Renew the car insurance', source: 'voice' });
+  assert.equal(notDue.duplicate, true);
+  assert.equal(notDue.due, undefined);
+  assert.doesNotMatch(notDue.message, /due now/);
+  assert.equal(Number(ctx.row(early.id).surfaced_count), 0);
+  // The meeting card's "Remind me" clicked twice on a due one: the user's click, not the brain.
+  const click = ctx.svc.followUp({ what: 'Rina: Share the slides', source: 'user' });
+  assert.equal(click.duplicate, true);
+  assert.equal(Number(ctx.row(fromUser.id).surfaced_count), 0);
+  await ctx.watch.tick();
+  assert.deepEqual(ctx.sent.map((n) => n.body), ['Rina: Share the slides']);
+  ctx.clock += 20 * MIN;
+  await ctx.watch.tick();
+  assert.deepEqual(ctx.sent.map((n) => n.body), ['Rina: Share the slides', 'Renew the car insurance']);
+});
+
 test('during a live conversation it waits; afterwards it is shown unless the brain raised it meanwhile', async (t) => {
   const ctx = setup(t);
   await ctx.watch.tick();

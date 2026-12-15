@@ -79,6 +79,8 @@ export interface AgentPayload {
   greet?: boolean;
   history?: HistoryTurn[];
   tools?: AgentToolDefinition[];
+  /** The chat this conversation is for: kept in main to tie its runs to that chat (memory's look back), never sent to the engine. */
+  chat?: string;
 }
 
 export interface StartArgs {

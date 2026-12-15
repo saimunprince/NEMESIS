@@ -4,7 +4,7 @@ import { createIpcClient } from './ipc';
 import { fakeBridge, fakeRtc } from '../test/fakes';
 import type { ChatAction } from '../state/chatMachine';
 
-function make(answers: Record<string, unknown> = {}) {
+function make(answers: Record<string, unknown> = {}, chatId?: () => string) {
   const ipc = fakeBridge(answers);
   const rtc = fakeRtc();
   const actions: ChatAction[] = [];
@@ -18,6 +18,7 @@ function make(answers: Record<string, unknown> = {}) {
     newId: () => `id${++n}`,
     now: () => 1,
     speakReplies: () => false,
+    chatId,
   });
   return { ipc, rtc, actions, session };
 }
@@ -29,6 +30,17 @@ describe('voice session', () => {
     const start = ipc.invoke.mock.calls.find(([c]) => c === 'voice-beta:start')!;
     expect(start[1]).toMatchObject({ agent: { greet: false, history: [{ role: 'user', text: 'earlier' }] } });
     expect(rtc.state.sent[0]).toEqual({ text: 'hello', options: { run_immediately: true, audio_response: false } });
+  });
+
+  it('names the open chat when a conversation starts, and leaves it out when there is none', async () => {
+    const named = make({}, () => 'chat-abc-1');
+    await named.session.send('hello');
+    const start = named.ipc.invoke.mock.calls.find(([c]) => c === 'voice-beta:start')!;
+    expect((start[1] as { agent: { chat?: string } }).agent.chat).toBe('chat-abc-1');
+    const plain = make();
+    await plain.session.send('hello');
+    const bare = plain.ipc.invoke.mock.calls.find(([c]) => c === 'voice-beta:start')!;
+    expect((bare[1] as { agent: Record<string, unknown> }).agent).not.toHaveProperty('chat');
   });
 
   it('connects once for messages sent while connecting', async () => {

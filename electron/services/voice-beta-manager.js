@@ -292,6 +292,8 @@ const RUN_ROUTES = new Set(['anthropic', 'openrouter', 'gemini', 'ollama']);
 const RUN_KIND = /^[a-z0-9_]{1,40}$/;
 const RUN_TOOL = /^[A-Za-z0-9_.-]{1,64}$/;
 const RUN_MAX_TOOLS = 20;
+// The page's chat id (useJarvis newChatId), as memory's chat feed keys that chat's turns.
+const RUN_CHAT = /^[A-Za-z0-9_.:-]{1,80}$/;
 
 // Chat box se aayi wo files jin ki disk par koi jagah nahi (paste ki gayi
 // tasveer): dimagh unhein khol sake, is liye yahan rakhi jati hain. Har bhejne
@@ -2734,6 +2736,9 @@ class VoiceBetaManager {
         tools,
       };
       if (run.mode === 'classic') run.origin = WORK_ORIGINS.has(message.origin) ? message.origin : 'task';
+      // A New-lane run belongs to the chat its conversation was opened for (only for memory's look back:
+      // main's telemetry keeps a fixed list of fields, and this is not one).
+      else if (this._session?.chat) run.chat = this._session.chat;
       this._recordRun(run);
     } catch (err) {
       console.warn('[VoiceBeta] run accounting failed (ignored):', err?.message || err);
@@ -2864,6 +2869,10 @@ class VoiceBetaManager {
         // Web search (aur aage koi bhi tool jo key maange) isi raaste par chale
         // jis par ye baat-cheet shuru hui — beech mein Settings badlein to bhi.
         this._session = { mode: cloud ? 'cloud' : 'custom', provider: cloud ? null : this._provider(config) };
+        // The chat this conversation was opened for (the page hangs up on a chat switch): its runs name
+        // it, so the memory's look back (plan D4) reads that chat. Never sent to the engine.
+        const chat = typeof agent?.chat === 'string' ? agent.chat.trim() : '';
+        if (RUN_CHAT.test(chat)) this._session.chat = chat;
         // Naya (ya garam) engine: use pata ho ke mouse abhi kis ke paas hai.
         await this._pushMouse();
       }
@@ -3010,6 +3019,8 @@ class VoiceBetaManager {
   /** Chalti baat-cheet band (engine chalta rehta hai). */
   async hangup() {
     this._memoryBusy(false);
+    // A run that ends after this is not tied to the chat any more (memory falls back to its own guess).
+    if (this._session) delete this._session.chat;
     this._endScreen('stopped');
     if (!this.child || this.state !== 'ready') return { ok: true };
     try { await this._request('POST', '/beta/hangup'); } catch { /* engine ja chuka */ }
