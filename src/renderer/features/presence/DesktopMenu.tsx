@@ -66,6 +66,8 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
         if (e.key === 'Escape' && open) {
           e.stopPropagation();
           setOpen(false);
+          // Back to the button that opened it (the focus may have been on a switch inside).
+          wrap.current?.querySelector<HTMLButtonElement>('button')?.focus();
         }
       }}
     >

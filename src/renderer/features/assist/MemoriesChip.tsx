@@ -35,7 +35,12 @@ export function MemoriesChip({ memories }: { memories: MemoryRef[] }) {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // From inside the list, the focus goes back to the chip instead of falling out of the chat.
+      if (box.current?.contains(document.activeElement)) box.current.querySelector<HTMLButtonElement>('.nx-memchip')?.focus();
+      setOpen(false);
+    };
     const onDown = (e: PointerEvent) => {
       if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
     };
@@ -65,7 +70,16 @@ export function MemoriesChip({ memories }: { memories: MemoryRef[] }) {
         <div className="nx-memchip-panel" id={panelId} role="dialog" aria-label={ax('mem.listTitle')}>
           <div className="nx-memchip-head">
             <span className="nx-micro">{ax('mem.listTitle')}</span>
-            <button type="button" className="nx-memchip-close" onClick={() => setOpen(false)} aria-label={ax('mem.close')} title={ax('mem.close')}>
+            <button
+              type="button"
+              className="nx-memchip-close"
+              onClick={() => {
+                box.current?.querySelector<HTMLButtonElement>('.nx-memchip')?.focus();
+                setOpen(false);
+              }}
+              aria-label={ax('mem.close')}
+              title={ax('mem.close')}
+            >
               ×
             </button>
           </div>

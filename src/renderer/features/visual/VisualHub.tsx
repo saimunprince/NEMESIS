@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import type { VisualHub as Hub, VisualItem } from '../../services/visual/hub';
@@ -45,6 +45,18 @@ export function VisualHubView({ hub, onClose, ipc, onExplain }: { hub: Hub; onCl
   const live = shown ? shown.status === 'starting' || shown.status === 'drawing' : false;
   const canChange = Boolean(shown && shown.status === 'done');
 
+  // Closed (Close, Escape, a page opened over it): if the focus was in here, it goes back to what
+  // had it when the hub opened, instead of falling out of the app.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const own = root.current;
+    return () => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || Boolean(own?.contains(active));
+      if (lost && opener && opener !== document.body && opener.isConnected) opener.focus();
+    };
+  }, []);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = prompt.trim();
@@ -58,7 +70,18 @@ export function VisualHubView({ hub, onClose, ipc, onExplain }: { hub: Hub; onCl
   };
 
   return (
-    <section className="nx-visual" aria-labelledby={`${ids}-title`} data-testid="visual-hub" ref={root}>
+    <section
+      className="nx-visual"
+      aria-labelledby={`${ids}-title`}
+      data-testid="visual-hub"
+      ref={root}
+      onKeyDown={(e) => {
+        // Escape closes the hub (its own menus close first: they stop the key).
+        if (e.key !== 'Escape' || !onClose) return;
+        e.stopPropagation();
+        onClose();
+      }}
+    >
       <header className="nx-visual-head">
         <h2 id={`${ids}-title`} className="nx-visual-title">
           <Icon name="visual" size={16} />

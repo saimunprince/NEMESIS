@@ -3,6 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { VoiceConfig } from '../../types/ipc';
 import { language, setLanguage, t, uiLanguageFor, type MessageKey, type UiLanguage } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import { keepTabInside, useFocusRescue } from '../../components/focusTrap';
 import { MicCheck } from './MicCheck';
 import { STEPS, brainState, canContinue, cleanName, finishOnboarding, flowReducer, initialState, skipOnboarding, MAX_NAME, type Answers, type LanguageMode, type Step } from './logic';
 
@@ -62,6 +63,8 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   const [problem, setProblem] = useState('');
   const startLanguage = useRef<UiLanguage>(language());
   const heading = useRef<HTMLHeadingElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusRescue(box);
   const ids = useId();
   const suggested = useRef(suggestedName);
   const { step, answers } = state;
@@ -98,6 +101,21 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   useEffect(() => {
     if (settingsRound > 0) void readConfig();
   }, [settingsRound, readConfig]);
+
+  // Run again from Settings: when it ends, the focus goes back to what opened it (the first run has nothing behind it).
+  // Settings hands the focus back to its own button as it closes, so that is read first; a box
+  // inside may already have taken it, so what had it while drawing is the fallback.
+  const [drawnWith] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    const own = box.current;
+    const now = document.activeElement as HTMLElement | null;
+    const opener = now && !own?.contains(now) ? now : drawnWith;
+    return () => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || Boolean(own?.contains(active));
+      if (lost && opener && opener !== document.body && opener.isConnected) opener.focus();
+    };
+  }, [drawnWith]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -137,7 +155,24 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   const brain = brainState(config as VoiceConfig);
 
   return (
-    <div className="nx-onb" hidden={hidden} role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`}>
+    <div
+      className="nx-onb"
+      hidden={hidden}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${ids}-title`}
+      ref={box}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        // Tab stays in the setup; Escape closes it when it was opened again from Settings (the first run is left with Skip).
+        if (e.key === 'Escape' && rerun) {
+          e.stopPropagation();
+          leave();
+          return;
+        }
+        keepTabInside(e, box.current);
+      }}
+    >
       <div className="nx-backdrop" aria-hidden="true" />
       {/* The same signs as the home screen: the ring of the orb and the state word under it. */}
       <div className="nx-onb-brand" aria-hidden="true">

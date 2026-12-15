@@ -123,6 +123,30 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
   const reminding = useRef(new Set<number>());
   const lock = useFaceLock(ipc);
   const locked = lock.status?.locked === true;
+  // The card changes under the keyboard (Take notes, Start, Stop): the focus goes to the new card
+  // instead of falling out of the app, if it was on the card or the badge.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  const follow = {
+    onFocus: () => {
+      hadFocus.current = true;
+    },
+    onBlur: (e: React.FocusEvent) => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) hadFocus.current = false;
+    },
+  };
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!hadFocus.current || (active && active !== document.body)) return;
+    if (cardRef.current) cardRef.current.focus();
+    else hadFocus.current = false;
+  }, [phase.kind]);
+  /** Escape on a card that only asks or tells (never one that would throw notes away). */
+  const escapeTo = (leave: () => void) => (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    leave();
+  };
 
   const endCapture = useCallback(() => {
     const c = capture.current;
@@ -361,8 +385,9 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
 
   const badge =
     phase.kind === 'recording' ? (
-      <span className="nx-meet-badge" role="status" title={mt('meet.badgeHint')}>
-        <span className="nx-flag nx-meet-flag" data-on="true" data-tone="live">
+      <span className="nx-meet-badge" role="status" title={mt('meet.badgeHint')} {...follow}>
+        {/* The clock ticks every second: not read out each time. */}
+        <span className="nx-flag nx-meet-flag" data-on="true" data-tone="live" aria-live="off">
           <span className="nx-flag-dot" aria-hidden="true" />
           {mt('meet.badge', { time: clock(now - phase.startedAt) })}
         </span>
@@ -375,7 +400,18 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
   let card: ReactElement | null = null;
   if (phase.kind === 'offer') {
     card = (
-      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')}>
+      <div
+        className="nx-meet-card"
+        role="dialog"
+        aria-label={mt('meet.prepTitle')}
+        ref={cardRef}
+        tabIndex={-1}
+        {...follow}
+        onKeyDown={escapeTo(() => {
+          dismissed.current.add(phase.app);
+          setPhase({ kind: 'idle' });
+        })}
+      >
         <p className="nx-meet-text">{phase.app ? mt('meet.offer', { app: phase.app }) : mt('meet.offerNoApp')}</p>
         <div className="nx-meet-row">
           <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={() => void openPrep(phase.app)}>
@@ -399,7 +435,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     const routeWords = s ? routeText(s.route) : '';
     const brain = s ? brainText(s.brain) : '';
     card = (
-      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')}>
+      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')} ref={cardRef} tabIndex={-1} {...follow} onKeyDown={escapeTo(() => setPhase({ kind: 'idle' }))}>
         <h3 className="nx-meet-title">{mt('meet.prepTitle')}</h3>
         <p className="nx-meet-text">{mt('meet.prepWhat')}</p>
         {routeWords && <p className="nx-meet-text">{mt('meet.prepRoute', { route: routeWords })}</p>}
@@ -432,8 +468,8 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     );
   } else if (phase.kind === 'recording') {
     card = (
-      <div className="nx-meet-card nx-meet-live" role="region" aria-label={mt('meet.prepTitle')}>
-        <p className="nx-meet-rec">
+      <div className="nx-meet-card nx-meet-live" role="region" aria-label={mt('meet.prepTitle')} ref={cardRef} tabIndex={-1} {...follow}>
+        <p className="nx-meet-rec" aria-live="off">
           <span className="nx-flag-dot" aria-hidden="true" /> {mt('meet.badge', { time: clock(now - phase.startedAt) })}
         </p>
         <p className="nx-meet-consent">{mt('meet.remind')}</p>
@@ -450,7 +486,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     );
   } else if (phase.kind === 'stopped') {
     card = (
-      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')}>
+      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')} ref={cardRef} tabIndex={-1} {...follow}>
         <p className="nx-meet-text">{phase.by === 'locked' ? mt('meet.stoppedLocked') : mt('meet.stoppedOther')}</p>
         <div className="nx-meet-row">
           <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={() => void finish(phase.id)}>
@@ -464,7 +500,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     );
   } else if (phase.kind === 'finishing') {
     card = (
-      <div className="nx-meet-card" role="status">
+      <div className="nx-meet-card" role="status" ref={cardRef} tabIndex={-1} {...follow}>
         <p className="nx-meet-text">{phase.summarizing ? mt('meet.summarizing') : mt('meet.finishing')}</p>
       </div>
     );
@@ -472,7 +508,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     const audio = phase.result?.audioFile && !phase.audioGone ? phase.result.audioFile : null;
     const actions = Array.isArray(phase.result?.actions) ? phase.result.actions : [];
     card = (
-      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')}>
+      <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')} ref={cardRef} tabIndex={-1} {...follow} onKeyDown={phase.error && !phase.title ? undefined : escapeTo(() => void close())}>
         {phase.title && <p className="nx-meet-text">{mt('meet.saved', { title: phase.title })}</p>}
         {phase.notice && <p className="nx-meet-text">{phase.notice}</p>}
         {phase.error && <p className="nx-meet-err" role="alert">{phase.error}</p>}

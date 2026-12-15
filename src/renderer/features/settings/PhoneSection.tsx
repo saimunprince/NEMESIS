@@ -64,6 +64,10 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
               <button type="button" className="nx-btn nx-btn-small" onClick={() => void copy()}>
                 {copied ? t('phone.copied') : t('phone.copy')}
               </button>
+              {/* A screen reader does not hear the button's new word; it hears this. */}
+              <span className="nx-visually-hidden" role="status">
+                {copied ? t('phone.copied') : ''}
+              </span>
             </div>
           )}
           {url && <p className="nx-set-hint">{info.hosted ? t('phone.anywhere') : t('phone.sameWifi')}</p>}
