@@ -49,6 +49,15 @@ export function toolKind(name: string | undefined): ToolKind {
   return 'tool';
 }
 
+/**
+ * Jarvis is working on the screen right now: a turn is running and its latest step was a screen
+ * tool. The engine's own test (agent.py `on_screen`): there a line from the user steers that work
+ * instead of being run as a quick command, typed or spoken (plan D7).
+ */
+export function onScreenWork(chat: Pick<ChatState, 'turn' | 'steps'>): boolean {
+  return chat.turn !== 'idle' && chat.steps[chat.steps.length - 1]?.screen === true;
+}
+
 /** The tools running right now, oldest first. */
 export function liveTools(messages: readonly Message[]): Message[] {
   return messages.filter((m) => m.role === 'tool' && m.live);

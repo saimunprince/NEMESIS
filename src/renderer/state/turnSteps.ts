@@ -13,9 +13,14 @@ export interface TurnStep {
   live: boolean;
   ok?: boolean;
   ms?: number;
+  /** The step works the screen through the computer tools (the engine's `mcp__computer__*`, its "screen work"). */
+  screen?: boolean;
 }
 
 export const MAX_STEPS = 80;
+
+/** The engine's screen tools (jarvis-voice safety.py SCREEN_PREFIX): the full name, before it is shortened. */
+export const isScreenTool = (name: unknown): boolean => typeof name === 'string' && name.startsWith('mcp__computer__');
 
 /** Tools that work the mouse, the keyboard, the screen or the built-in browser. */
 const CONTROL = /^(screenshot|zoom|left_click|double_click|right_click|triple_click|mouse_move|left_click_drag|scroll|type|key|wait|take_screenshot|browse_[a-z]+)$/;

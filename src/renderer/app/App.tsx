@@ -72,6 +72,7 @@ import { QUALITIES, setQualityChoice } from '../services/quality';
 import { usePresenceHost } from '../features/presence/usePresenceHost';
 import { useRemoteLink } from '../features/remote/useRemoteLink';
 import { activityLine } from '../features/stage/Stage';
+import { onScreenWork } from '../state/coreState';
 
 const pageStorage = (): Storage | null => {
   try {
@@ -249,6 +250,9 @@ function Shell({ account }: { account: GateAccount }) {
       jarvis.localTurn(text, interpText('interp.ended'));
       return true;
     }
+    // While Jarvis works on the screen, a line steers that work: it goes to the engine, which
+    // stops the hands and gives it to the brain at once, as it does with a spoken line (plan D7).
+    if (onScreenWork(jarvis.state)) return false;
     const command = parseUiCommand(text);
     // "back", "close" or "home" with nothing open is not a command: it goes to Jarvis like any other line.
     if (command?.screen === 'home' && !settingsOpen && page === null && !visualOpen && pastOpen === null) return false;
