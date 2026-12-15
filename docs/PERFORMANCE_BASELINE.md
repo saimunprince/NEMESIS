@@ -130,3 +130,64 @@ size log. Mail and Home Assistant are not connected there, so their tools are no
 
 The engine logs the first two rows when a brain starts ("Agent: prompt surface") and the input and
 cache split at the end of every turn ("Agent: turn ended").
+
+## Idle memory, CA-10, 15 December 2026 (later)
+
+Method: smoke runs on the `jarvis-smoke` profile, own UI, home screen, no models, voice engine path set
+(`JARVIS_VOICE_PYTHON`, so no error state), commit `6fc5488` before. Memory per process from the smoke
+step `metrics` (`app.getAppMetrics()`: working set / private, MB), read 20 to 60 s after launch; the step
+now also logs `cpu` (Electron's `percentCPUUsage` since the previous step). The network service already
+ran inside the main process in every row. The desktop was shared with other work, so the window was not
+always in view; runs marked "in view" were started with `--disable-features=CalculateNativeWinOcclusion`
+and the page reported `visible` at every step. Two to three runs per row; ranges, not averages.
+
+| Build | Main | GPU process | Window (renderer) | Audio service | Total working set |
+|---|---|---|---|---|---|
+| before, no sound played yet (3 runs) | 128-140 / 86-99 | 169-211 / 232-240 | 152-169 / 89-104 | none | 457-503 |
+| before, after the first sound (3 runs) | 126-138 / 84-97 | 167-233 / 234-241 | 137-173 / 77-110 | 94-95 / 10 | 525-615 |
+| after, in view, a sound context open (2 runs) | 129-142 / 86-97 | 208-218 / 231-234 (other run 293-315 / 328-347) | 135-159 / 73-86 | none (in main) | 472-500 (581-614 with the GPU outlier) |
+| after, default start (3 runs) | 128-138 / 85-99 | 183-206 / 219-252 | 129-138 / 66-75 | none | 440-482 |
+
+Changes kept (`electron/main.js`, next to the network service switch):
+
+1. **Audio service inside the main process** (`disable-features=AudioServiceOutOfProcess`). Before, the
+   first sound of any kind (a UI click or hover tone is enough; seen in runs where nothing was played on
+   purpose) started a separate audio process of 94-95 MB working set (10 MB private) that stayed for the
+   whole session; closing the sound context did not end it (still there 16 s later). After: no audio
+   process; main grows by about 3-5 MB. A silent test tone in the page ran normally (`AudioContext`
+   state `running`, its clock advanced 46 s in 46 s). Same rule as the network service: separate after
+   an unclean exit or a crash loop; `JARVIS_SEPARATE_AUDIO=1` keeps it separate. Effect: about -90 MB
+   working set and -10 MB private for the process that is gone, once any sound has played; main's own
+   private memory stayed inside its run-to-run spread. Linux and macOS not measured.
+2. **V8 keeps its heaps small** (`js-flags=--optimize-for-size`, applies to the windows). Before, the
+   window's JavaScript heap grew from about 35 to 47 MB within a minute while 16-29 MB was in use; after,
+   it stays at 17-27 MB. Paired runs with the window in view (per-run averages): renderer private 73-87 MB after
+   against 81-101 MB before (about 15 MB less on average); renderer CPU 1.0 / 1.0 after against 1.4 / 0.8
+   before, GPU process 0.7 / 0.7 against 1.1 / 0.7: no change seen. `JARVIS_V8_DEFAULT_HEAP=1` turns it off.
+
+Tried and not kept (no measurable effect, so taken back):
+
+- Releasing the WebGL test context the home screen opens to check for WebGL: GPU private 227-233 MB
+  against 232-245 MB before, inside the run-to-run spread.
+- Loading 13 pages and Settings only when first opened (`React.lazy`): the main script went from 2,512 to
+  2,258 kB, but the window process read 151-165 MB working set / 89-99 MB private against 148-163 / 85-99
+  before.
+- `js-flags=--max-semi-space-size=4`: window private 84-94 MB against 84-105 MB; smaller than item 2.
+
+Looked at, nothing to change:
+
+- Hidden windows: none at idle. The floating Jarvis, wallpaper, gesture ring, info panel and browser
+  window are created only when used (`wins` in every metrics line lists the main window alone).
+- Compositor layers of the home screen (DevTools LayerTree): 13 drawing layers, 5.2 megapixels in all,
+  about 21 MB at 4 bytes a pixel. They are not where the GPU process's 215-240 MB private goes. The rest was
+  not broken down (Chromium's GPU process itself, the graphics driver, the orb: about 40 MB by the
+  measurement in commit `807b757`).
+- A window that is covered or minimised reads far less (one run: GPU 57 MB private, renderer 56 MB),
+  because Chromium stops drawing it. Compare only runs with the same window state.
+- One run of about 25 showed a "Video Capture" process (113 MB working set, 17 MB private) appear at about 24 s
+  with no camera in use. Cause not found; it did not repeat.
+
+Verdict: **the 350 MB goal is not met.** The app reads about 440-500 MB working set at idle on the
+home screen, and it no longer rises to about 525-615 MB after the first sound. The GPU process (about
+170-215 MB working set) plus main (about 130 MB) already reach the goal; the only large lever left is
+the GPU process inside main, which left the owner's window blank grey and stays opt-in.
