@@ -872,7 +872,17 @@ class VoiceBetaManager {
       name: clean(character?.name, 60),
       gender: character?.gender === 'female' ? 'female' : 'male',
       prompt: clean(character?.prompt, MAX_PROMPT_CHARS),
+      // Plan R9: the app's own name (Settings > Interface > Assistant name); the engine's prompts use it.
+      app_name: this._appName(),
     };
+  }
+
+  _appName() {
+    try {
+      return require('./assistant-name').createAssistantName({ userDataDir: this.userDataDir }).get();
+    } catch {
+      return 'Jarvis';
+    }
   }
 
   /** Renderer ka bheja hua agent wala hissa, saaf kiya hua. Kuch na ho to null. */

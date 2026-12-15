@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
+import { withName } from '../../i18n/name';
 import type { IpcClient } from '../../services/ipc';
 import { FeedbackGroup, type FeedbackFetch } from './FeedbackGroup';
 import { Group, SaveStatus, Section, useSaveState } from './ui';
@@ -31,7 +32,7 @@ export function AboutSection({ ipc, feedbackFetch, onTour }: { ipc: IpcClient; f
   return (
     <Section id="nx-set-about" title={t('about.title')} intro={t('about.intro')}>
       <Group title={t('about.version')}>
-        <p className="nx-about-version">{version === undefined ? '…' : version ? `Jarvis ${version}` : t('about.unavailable')}</p>
+        <p className="nx-about-version">{version === undefined ? '…' : version ? `${withName('Jarvis')} ${version}` : t('about.unavailable')}</p>
       </Group>
       {onTour && (
         <Group title={t('tour.group')} hint={t('tour.groupHint')}>

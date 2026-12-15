@@ -1,4 +1,5 @@
 'use strict';
+const { named } = require('../../services/assistant-name');
 /**
  * Routines (electron/services/routines.js): the service, its IPC channels and the window event.
  *
@@ -61,9 +62,9 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
       defaultId: 1,
       cancelId: 1,
       noLink: true,
-      title: 'Jarvis routine',
+      title: named('Jarvis routine'),
       message: `Send this routine's results to your phone?`,
-      detail: `Jarvis wants to set up the routine "${String(name).slice(0, 80)}" (${kind === 'watch' ? 'watch a page' : 'a scheduled request'}: ${String(what || '').slice(0, 200)}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.`,
+      detail: `${named('Jarvis')} wants to set up the routine "${String(name).slice(0, 80)}" (${kind === 'watch' ? 'watch a page' : 'a scheduled request'}: ${String(what || '').slice(0, 200)}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.`,
     };
     const res = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     return res && res.response === 0;

@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of everything that uses the camera for faces: Face Lock set-up and unlock, the
@@ -326,7 +327,7 @@ export const FACE_BN: Record<FaceKey, string> = {
 /** Look up one of these strings and fill `{name}` placeholders. */
 export function ft(key: FaceKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? FACE_BN : FACE_EN)[key] ?? FACE_EN[key];
+  const text = withName((language() === 'bn' ? FACE_BN : FACE_EN)[key] ?? FACE_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

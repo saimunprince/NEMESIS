@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * The words of the .ics calendar links (Settings → Mail & calendar), English and Bangla. The app's
@@ -72,7 +73,7 @@ export const ICS_BN: Record<IcsKey, string> = {
 };
 
 export function icsText(key: IcsKey, vars?: Record<string, string | number>): string {
-  const text = key in english ? t(key as unknown as MessageKey, vars) : (language() === 'bn' ? ICS_BN : ICS_EN)[key] ?? ICS_EN[key];
+  const text = key in english ? t(key as unknown as MessageKey, vars) : withName((language() === 'bn' ? ICS_BN : ICS_EN)[key] ?? ICS_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

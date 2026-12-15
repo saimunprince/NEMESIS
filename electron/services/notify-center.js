@@ -1,4 +1,5 @@
 'use strict';
+const { named } = require('./assistant-name');
 /**
  * Notification centre: the single place every alert goes through.
  *
@@ -327,10 +328,11 @@ function createNotifyCenter({
   function notify(input = {}) {
     if (!isPlainObject(input)) return { ok: false, error: 'invalid' };
     const key = clip(input.key, MAX_KEY).trim();
-    const title = clip(input.title, MAX_TITLE).trim();
+    // Plan R9: the assistant's chosen name in place of "Jarvis" (assistant-name.js).
+    const title = named(clip(input.title, MAX_TITLE).trim());
     if (!key) return { ok: false, error: 'key_required' };
     if (!title) return { ok: false, error: 'title_required' };
-    const body = clip(input.body, MAX_BODY);
+    const body = named(clip(input.body, MAX_BODY));
     const urgent = input.priority === 'urgent';
     const t = now();
 

@@ -15,7 +15,7 @@ const PHASES = { connecting: 'Connecting…', ringing: 'Connecting…', listenin
 const ENDED = { locked: 'Your PC is locked with Face Lock.', network: 'The connection dropped.', timeout: 'Your PC did not answer in time.', replaced: 'The call moved to another phone.', ended: 'Call ended.', no_beta: 'Jarvis Voice could not start on your PC.', hangup: 'Call ended.' };
 
 const $ = (id) => document.getElementById(id);
-const say = (el, text, good = false) => { el.textContent = text || ''; el.classList.toggle('good', Boolean(good)); };
+const say = (el, text, good = false) => { el.textContent = named(text || ''); el.classList.toggle('good', Boolean(good)); };
 
 let config = null;
 let supabase = null;
@@ -35,6 +35,42 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
   drop(key) { try { localStorage.removeItem(key); } catch { /* private mode */ } },
 };
+
+// ── the assistant's name (plan R9) ───────────────────────────────────────────
+// The PC sends the name chosen in its Settings (presence `app`); the page is written with
+// "Jarvis" and shows that name instead. Remembered, so the next open starts with it.
+const APP_NAME_KEY = 'jarvis-app-name';
+const NAME_SHAPE = /^\p{L}[\p{L}\p{M}\p{N} '-]{1,23}$/u;
+let appName = NAME_SHAPE.test(store.get(APP_NAME_KEY) || '') ? store.get(APP_NAME_KEY) : 'Jarvis';
+function named(text) {
+  return appName === 'Jarvis' || typeof text !== 'string' ? text : text.replace(/\bJarvis\b/g, appName);
+}
+// The page's own text as written, so a later name replaces the factory one, not the last name.
+const ORIGINAL = [];
+function collectOriginals() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/\bJarvis\b/.test(n.nodeValue)) ORIGINAL.push([n, 'text', n.nodeValue]);
+  for (const el of document.querySelectorAll('[aria-label*="Jarvis"],[title*="Jarvis"]')) {
+    for (const attr of ['aria-label', 'title']) if (/\bJarvis\b/.test(el.getAttribute(attr) || '')) ORIGINAL.push([el, attr, el.getAttribute(attr)]);
+  }
+  ORIGINAL.push([document, 'title', document.title]);
+}
+function applyName() {
+  for (const [target, kind, text] of ORIGINAL) {
+    if (target === document) document.title = named(text);
+    else if (kind === 'text') target.nodeValue = named(text);
+    else target.setAttribute(kind, named(text));
+  }
+}
+function useAppName(raw) {
+  const next = NAME_SHAPE.test(String(raw || '')) ? String(raw) : 'Jarvis';
+  if (next === appName) return;
+  appName = next;
+  if (next === 'Jarvis') store.drop(APP_NAME_KEY); else store.set(APP_NAME_KEY, next);
+  applyName();
+}
+collectOriginals();
+applyName();
 
 // ── start ──────────────────────────────────────────────────────────────────────────────────────
 async function boot() {
@@ -259,8 +295,9 @@ function drawHome() {
   pick.replaceChildren(...desktops.map((d) => new Option(d.label || d.deviceId, d.deviceId, false, d.deviceId === target)));
   $('orb').disabled = !pc && !call;
 
+  if (pc) useAppName(pc.app);
   const soul = pc?.soul;
-  $('call-name').textContent = soul?.active?.name || 'Jarvis';
+  $('call-name').textContent = soul?.active?.name || appName;
   const character = $('character');
   const list = soul?.characters || [];
   character.disabled = !list.length || Boolean(call);
@@ -622,7 +659,7 @@ function when(task) {
 }
 function drawTasks() {
   const list = $('task-list');
-  if (!tasks.length) return list.replaceChildren(node('p', { className: 'empty', textContent: 'Nothing to do. Add one above, or just tell Jarvis.' }));
+  if (!tasks.length) return list.replaceChildren(node('p', { className: 'empty', textContent: named('Nothing to do. Add one above, or just tell Jarvis.') }));
   list.replaceChildren(...tasks.map((task) => {
     const due = when(task);
     const row = node('button', { className: 'row' + (task.status === 'done' ? ' done' : '') }, [
@@ -710,7 +747,7 @@ const bytesToB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).re
 
 function drawPush(state, on, link) {
   $('push-row').hidden = false;
-  $('push-state').textContent = state;
+  $('push-state').textContent = named(state);
   // A way on: the same page on the web, where notifications are allowed.
   if (link) $('push-state').append(' ', node('a', { href: link, textContent: 'Open it there', rel: 'noopener' }));
   const button = $('push-toggle');

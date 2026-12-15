@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 
 /**
  * Words of "Show saved key" (savedKey.tsx), English and Bangla. The app's own tables (i18n/*.ts)
@@ -32,7 +33,7 @@ export const SK_BN: Record<SkKey, string> = {
 
 export function sk(key: SkKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);
-  const text = (language() === 'bn' ? SK_BN : SK_EN)[key] ?? SK_EN[key];
+  const text = withName((language() === 'bn' ? SK_BN : SK_EN)[key] ?? SK_EN[key]);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
 }

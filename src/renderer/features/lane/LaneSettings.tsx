@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import { LaneSwitch } from './LaneSwitch';
 import { DeskStatus } from './DeskStatus';
 import { lx } from './strings';
+import { withName } from '../../i18n/name';
 import '../../styles/lane.css';
 
 /** The part of the voice settings (voice-beta:get-config) this group shows. */
@@ -16,7 +17,7 @@ interface BrainConfig {
 /** Where PC jobs run, from the saved settings; null when they do not say. */
 export function brainLine(config: BrainConfig | null | undefined): string | null {
   if (!config) return null;
-  if (config.mode === 'cloud') return 'Jarvis Cloud';
+  if (config.mode === 'cloud') return withName('Jarvis Cloud');
   const provider = typeof config.provider === 'string' ? config.provider : '';
   if (!provider) return null;
   const model = config.models?.[provider];

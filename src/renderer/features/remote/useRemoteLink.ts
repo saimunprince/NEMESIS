@@ -6,6 +6,7 @@ import { tokenSubject } from '../../services/tools/dataStore';
 import { pastedPictures, withAttachments } from '../../services/attachments';
 import { CHARACTER_EVENT, activate, activeCharacter, findCharacter, listCharacters, shownName, touchFor } from '../../services/persona';
 import { RemoteChannel, type ChannelStatus } from '../../services/remote/realtime';
+import { assistantName } from '../../i18n/name';
 import { RemoteLink, type PeerLike, type Phase } from '../../services/remote/remoteLink';
 
 /**
@@ -55,6 +56,8 @@ export function presenceOf(id: string, label: string, chats: readonly Chat[], ac
     role: 'desktop',
     deviceId: id,
     label,
+    // Plan R9: the assistant's name as set on this PC; the phone page shows it in place of "Jarvis".
+    app: assistantName(),
     online_at: new Date().toISOString(),
     soul: {
       active: { id: active.id, name: shownName(active, touchFor(active.id)) },

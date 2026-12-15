@@ -74,6 +74,8 @@ let securityLog = null; // security.log (B7), created once LOG_DIR is known
 // ─── identity, paths, flags ───────────────────────────────────────────────────
 
 const APP_NAME = 'Jarvis';
+// Plan R9: the assistant's chosen name in this process's notices, dialogs and tray (not in folder names).
+const { named } = require('./services/assistant-name');
 const APP_ID = 'com.jarvis.desktop';
 /** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
 const USER_DATA_NAME = String((!app.isPackaged && process.env.AXE_PROFILE) || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
@@ -446,8 +448,8 @@ function createMainWindow() {
     asking = true;
     try {
       const { response } = await dialog.showMessageBox(win, {
-        type: 'warning', title: APP_NAME, noLink: true, defaultId: 0, cancelId: 0,
-        message: 'Jarvis is not responding',
+        type: 'warning', title: named(APP_NAME), noLink: true, defaultId: 0, cancelId: 0,
+        message: named('Jarvis is not responding'),
         detail: 'It may be busy with something large. You can wait, reload the window, or quit.',
         buttons: ['Keep waiting', 'Reload', 'Quit'],
       });
@@ -501,7 +503,7 @@ function createMainWindow() {
     console.error('[Main] Renderer gone:', d?.reason);
     if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
-      dialog.showMessageBox(win, { type: 'error', title: APP_NAME, message: `${APP_NAME} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
+      dialog.showMessageBox(win, { type: 'error', title: named(APP_NAME), message: `${named(APP_NAME)} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
     }
   });
@@ -1507,7 +1509,7 @@ function buildNotifyServices(userDataDir) {
         // also sounds the alarm in the Jarvis window, whatever the interface-sounds switch says.
         if (urgent) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notify:urgent', { title: String(title || '').slice(0, 120) }); } catch { /* window gone */ } }
         if (Notification.isSupported && !Notification.isSupported()) return;
-        new Notification({ title: title || APP_NAME, body: body || '', silent: false, ...(urgent ? { urgency: 'critical' } : null) }).show();
+        new Notification({ title: named(title || APP_NAME), body: named(body || ''), silent: false, ...(urgent ? { urgency: 'critical' } : null) }).show();
       },
       sendToPhone: (text) => services.phonePush?.send(text),
       now: () => Date.now(),
@@ -1542,7 +1544,7 @@ async function notifyReminder({ key, title, body, priority, phone }) {
     return services.notifyCenter.notify({ key, title, body, priority, phone });
   }
   const { Notification } = require('electron');
-  if (Notification.isSupported()) new Notification({ title, body, urgency: 'critical' }).show();
+  if (Notification.isSupported()) new Notification({ title: named(title), body: named(body), urgency: 'critical' }).show();
   if (phone && services.phonePush) services.phonePush.send(body, { title }).catch(() => {});
   return { ok: true };
 }
@@ -1650,9 +1652,9 @@ function createLinuxTray() {
     const { Tray, Menu, nativeImage } = require('electron');
     const icon = nativeImage.createFromPath(APP_ICON).resize({ width: 22, height: 22 });
     linuxTray = new Tray(icon);
-    linuxTray.setToolTip('Jarvis');
+    linuxTray.setToolTip(named('Jarvis'));
     linuxTray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Show Jarvis', click: () => revealMain() },
+      { label: named('Show Jarvis'), click: () => revealMain() },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
     ]));
@@ -1743,6 +1745,8 @@ app.whenReady().then(async () => {
     const u = updateGuard.prepare();
     if (u.trial) console.log(`[Update] ${u.version} is on trial (start ${u.trial.starts})`);
   } catch (err) { console.warn('[Update] guard:', err?.message || err); }
+  // Plan R9: read the assistant's name once now, so the notices below use it from the start.
+  try { assistantName().get(); } catch { /* the factory name stays */ }
   app.on('child-process-gone', (_e, d) => {
     if (quitting || !d || d.reason === 'clean-exit') return;
     crashRecords?.record('helper', String(d.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
@@ -1880,7 +1884,7 @@ app.whenReady().then(async () => {
 }).catch((err) => {
   // A start that failed must not leave a windowless process holding the single-instance lock.
   console.error('[Main] start failed:', err);
-  try { dialog.showErrorBox(APP_NAME, String(err?.message || err)); } catch { /* ignore */ }
+  try { dialog.showErrorBox(named(APP_NAME), String(err?.message || err)); } catch { /* ignore */ }
   app.exit(1);
 });
 

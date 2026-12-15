@@ -1,7 +1,7 @@
 import type { CharacterPayload } from '../types/ipc';
 import type { IpcClient } from './ipc';
 import { PRESETS } from './characterPresets';
-import { assistantName } from '../i18n/name';
+import { assistantName, withName } from '../i18n/name';
 
 /**
  * The assistant characters: the ready-made ones, the ones the user wrote, and which one is in use.
@@ -360,7 +360,8 @@ export function spokenName(entry: CharacterEntry, touch: Touch): string {
 
 /** The name shown in lists: the given name, else the role. */
 export function shownName(entry: CharacterEntry, touch: Touch): string {
-  return line(touch.name, MAX_NAME) || entry.name;
+  // Plan R9: a built-in character named after the app shows the app's chosen name.
+  return line(touch.name, MAX_NAME) || (entry.builtIn ? withName(entry.name) : entry.name);
 }
 
 /** The personality as the engine gets it: the age and "what they call you" lines, then the text. */

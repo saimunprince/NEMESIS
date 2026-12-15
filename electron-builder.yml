@@ -1,6 +1,10 @@
 appId: com.jarvis.desktop
+# Plan R9: the product's name in the installers comes from productName (the file names, the
+# shortcut and the uninstall entry use ${productName}); a forced rename changes this line, the Linux maintainer below and
+# APP_NAME in electron/main.js. The data folder does not move with it (USER_DATA_NAME in main.js).
+# The customer's own name for the assistant is a setting in the app, not this.
 productName: Jarvis
-copyright: Jarvis
+copyright: ${productName}
 directories:
   output: release
   buildResources: build
@@ -65,7 +69,7 @@ win:
     - target: nsis
       arch: [x64]
   icon: build/icon.ico
-  artifactName: Jarvis-Setup-${version}.${ext}
+  artifactName: ${productName}-Setup-${version}.${ext}
 # Linux (pnpm dist:linux). tar.gz: unpack anywhere in the home folder and run ./jarvis, no root
 # rights and nothing else to install. deb: for Ubuntu / Debian, adds the launcher entry.
 # (AppImage is left out: electron-builder's AppImage needs libfuse2, which Ubuntu no longer ships.)
@@ -78,8 +82,8 @@ linux:
   icon: build/icon.png
   category: Utility
   synopsis: Voice-first desktop assistant
-  maintainer: Jarvis
-  artifactName: Jarvis-${version}-linux-${arch}.${ext}
+  maintainer: Jarvis  # not macro-expanded by electron-builder: change it with productName (plan R9)
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
 deb:
   # python3-gi: the screenshot, input and shortcut portal helpers run on the system Python.
   # bubblewrap, socat: the work desk's commands run in a sandbox on Linux, and it will not start
@@ -92,6 +96,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Jarvis
-  uninstallDisplayName: Jarvis
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
   deleteAppDataOnUninstall: false

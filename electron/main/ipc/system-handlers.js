@@ -192,7 +192,7 @@ function registerSystemHandlers() {
         } catch { /* ignored: shown without an icon */ }
       }
       const notification = new Notification({
-        title: title || 'Jarvis',
+        title: require('../../services/assistant-name').named(title || 'Jarvis'),
         body: body || '',
         icon: safeIcon,
       });

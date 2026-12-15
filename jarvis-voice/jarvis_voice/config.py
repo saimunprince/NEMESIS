@@ -307,6 +307,9 @@ class Character:
     name: str = ""
     gender: str = "male"  # male | female
     prompt: str = ""
+    # Plan R9: the app's name, one setting in the app (factory "Jarvis"). The prompts are written
+    # with "Jarvis"; app_named() puts this name in its place.
+    app_name: str = "Jarvis"
 
 
 @dataclass
@@ -925,6 +928,7 @@ def parse_app_config(payload: Any) -> AppConfig:
         name=_text(raw_character.get("name"), MAX_NAME_CHARS),
         gender=_text(raw_character.get("gender"), 10).lower() or Character.gender,
         prompt=_text(raw_character.get("prompt"), MAX_PROMPT_CHARS),
+        app_name=_text(raw_character.get("app_name"), 24) or Character.app_name,
     )
     if character.gender not in GENDER_NAMES:
         raise ConfigError("bad_config", f"character.gender '{character.gender}' — male or female")
@@ -1204,19 +1208,30 @@ def character_extras(character_id: str) -> dict[str, str]:
     return {key: str(data.get(key, "")).strip() for key in _EXTRA_KEYS}
 
 
+# "Jarvis" as a word, but not in the names of real folders and files ("Jarvis Data", Jarvis.exe,
+# %APPDATA%\\Jarvis\\...): those do not change with the setting. The same rule as the app's withName.
+_APP_WORD = re.compile(r"\bJarvis\b(?![ _-]?(?:Data|\.exe|\.json|\\|/))")
+
+
+def app_named(text: str, settings: Any) -> str:
+    """Plan R9: the text with the app's chosen name in place of "Jarvis" (unchanged for the factory name)."""
+    name = getattr(getattr(settings, "character", None), "app_name", "") or "Jarvis"
+    return text if name == "Jarvis" else _APP_WORD.sub(name, text)
+
+
 def system_prompt(settings: Settings) -> str:
     """prompt.md ka dhancha + chuna hua kirdar + likhai aur jins ke qaide."""
     voice = settings.voice
     gender = GENDERS[settings.character.gender]
     extras = character_extras(settings.character.id)
     script_example = extras[f"script_example_{voice.script}"] or gender[voice.script]
-    template = PROMPT_FILE.read_text(encoding="utf-8")
+    template = app_named(PROMPT_FILE.read_text(encoding="utf-8"), settings)
     if settings.life is not None and settings.life.needs_name:
         # Naam abhi nahi — wo khud chunegi (life.py). "Jarvis" naam us ke munh mein nahi.
         template = settings.life.unnamed_prompt(template)
     return (
         template
-        .replace("{{NAME}}", settings.character.name or "Jarvis")
+        .replace("{{NAME}}", settings.character.name or settings.character.app_name or "Jarvis")
         .replace("{{CHARACTER}}", settings.character.prompt)
         .replace("{{SCRIPT_RULE}}", _SCRIPT_RULES[voice.script].format(example=script_example))
         .replace("{{LANGUAGE_RULE}}", LANGUAGE_RULES.get(getattr(settings, "language", "auto"), LANGUAGE_RULES["auto"]))
@@ -1582,7 +1597,7 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
         .replace("{{PC_FACTS}}", pc_facts(settings))
         .strip()
     )
-    work = hostos.localize(re.sub(r"\n{3,}", "\n\n", work))
+    work = app_named(hostos.localize(re.sub(r"\n{3,}", "\n\n", work)), settings)
     parts = [system_prompt(settings), work]
     # W7: a short, true list of what this session can do (built only from the settings).
     from jarvis_voice import capabilities
@@ -1676,7 +1691,7 @@ def work_system_prompt(settings: Settings) -> str:
         .replace("{{PC_FACTS}}", pc_facts(settings))
         .strip()
     )
-    return hostos.localize(re.sub(r"\n{3,}", "\n\n", text)) + "\n\n" + UNTRUSTED_CONTENT_RULE
+    return app_named(hostos.localize(re.sub(r"\n{3,}", "\n\n", text)), settings) + "\n\n" + UNTRUSTED_CONTENT_RULE
 
 
 # Security review E-06: the work brain has PowerShell and reads web pages, files and the

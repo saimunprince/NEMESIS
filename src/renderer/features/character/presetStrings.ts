@@ -1,4 +1,5 @@
 import { english, language, t, type MessageKey } from '../../i18n';
+import { withName } from '../../i18n/name';
 import type { CharacterEntry, Gender } from '../../services/persona';
 
 /**
@@ -96,7 +97,7 @@ export const PRESET_BN: Record<PresetKey, string> = {
 
 export function presetText(key: PresetKey): string {
   if (key in english) return t(key as unknown as MessageKey);
-  return (language() === 'bn' ? PRESET_BN : PRESET_EN)[key] ?? PRESET_EN[key];
+  return withName((language() === 'bn' ? PRESET_BN : PRESET_EN)[key] ?? PRESET_EN[key]);
 }
 
 /** The one line under a character: a ready-made one's tagline in the interface's language, else the stored words. */

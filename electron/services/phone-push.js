@@ -160,6 +160,8 @@ function createPhonePush({ account, log = console }) {
 
     /** Send one notification to every phone on the account. */
     async send(text, { title = 'Jarvis' } = {}) {
+      // Plan R9: the assistant's chosen name in place of "Jarvis".
+      title = require('./assistant-name').named(title);
       const body = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
       if (!body) return { ok: false, code: 'empty' };
       const token = await account.token();

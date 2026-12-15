@@ -6,6 +6,7 @@ import type { IpcClient } from '../ipc';
 import type { FetchLike } from '../engine';
 import type { ToolContext, ToolDefinition, ToolResult, ToolSpec } from './types';
 import { validateArgs } from './validate';
+import { withName } from '../../i18n/name';
 import { remember } from './remember';
 import { recall } from './recall';
 import { pastConversations } from './pastConversations';
@@ -99,7 +100,8 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
 
   return {
     definitions() {
-      return [...tools.values()].filter((tool) => tool.offered !== false).map(({ name, description, parameters }) => ({ name, description, parameters }));
+      // Plan R9: the descriptions say "Jarvis" for the app; the brain reads the chosen name.
+      return [...tools.values()].filter((tool) => tool.offered !== false).map(({ name, description, parameters }) => ({ name, description: withName(description), parameters }));
     },
     has(name) {
       return tools.has(name);

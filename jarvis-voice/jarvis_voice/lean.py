@@ -607,7 +607,9 @@ def lean_prompt(settings: Any, tools_line: str, memory_rule: str) -> str:
 
     voice = settings.voice
     gender = GENDERS[settings.character.gender]
-    template = LEAN_PROMPT_FILE.read_text(encoding="utf-8")
+    from jarvis_voice.config import app_named
+
+    template = app_named(LEAN_PROMPT_FILE.read_text(encoding="utf-8"), settings)
     life = settings.life
     if life is not None and life.needs_name:
         template = life.unnamed_prompt(template).replace(
@@ -615,7 +617,7 @@ def lean_prompt(settings: Any, tools_line: str, memory_rule: str) -> str:
         )
     text = (
         template
-        .replace("{{NAME}}", settings.character.name or "Jarvis")
+        .replace("{{NAME}}", settings.character.name or settings.character.app_name or "Jarvis")
         .replace("{{CHARACTER}}", _character(settings.character.prompt))
         .replace("{{LANGUAGE_RULE}}", LANGUAGE_RULES.get(getattr(settings, "language", "auto"), LANGUAGE_RULES["auto"]))
         .replace("{{SPOKEN_LANGUAGES}}", speech_languages.rule_for(settings, lean=True))
@@ -836,7 +838,9 @@ def work_plan_for(
         if shell not in chosen:
             lines.append(LEAN_WORK_TOOL_LINES["no_shell"])
         os_name = "Windows" if os.name == "nt" else ("Mac" if sys.platform == "darwin" else "Linux")
-        return LEAN_WORK_PROMPT.format(os_name=os_name, tools="\n".join(lines), facts=facts.strip() or "-").strip()
+        from jarvis_voice.config import app_named
+
+        return app_named(LEAN_WORK_PROMPT.format(os_name=os_name, tools="\n".join(lines), facts=facts.strip() or "-").strip(), settings)
 
     chosen: list[str] = []
     fixed = sum(breakdown.values()) + estimate_tokens(prompt_for(chosen))

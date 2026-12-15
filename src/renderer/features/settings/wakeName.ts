@@ -5,12 +5,14 @@
  */
 import type { IpcClient } from '../../services/ipc';
 import { CHARACTER_EVENT, currentCharacter } from '../../services/persona';
+import { assistantName, withName } from '../../i18n/name';
 
 type Invoke = (channel: string, arg: unknown) => Promise<unknown>;
 
 /** The name to listen for, for a character. */
 export function wakeNameFor(character: { name?: string } | null | undefined): string {
-  return String(character?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Jarvis';
+  // Plan R9: a character still called "Jarvis" answers to the app's chosen name; no name → that name too.
+  return withName(String(character?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)) || assistantName();
 }
 
 // The name last handed over on this page: a repeat would only restart the listener for nothing.
