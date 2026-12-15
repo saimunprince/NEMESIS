@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
+import { cancelOnEscape, useAskFocus } from '../../components/focusTrap';
 import { Icon } from '../../components/Icon';
 import { ViewSwitch } from '../../components/ViewSwitch';
 import { t } from '../../i18n';
@@ -57,6 +58,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
   const [kept, setKept] = useState<Touch>({ name: '' });
   const [editing, setEditing] = useState<CustomInput | null>(null);
   const [asking, setAsking] = useState(false);
+  const askFocus = useAskFocus(asking);
   const [userName, setUserName] = useState('');
   const save = useSaveState();
   const ids = useId();
@@ -345,7 +347,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                     {tc('char.edit')}
                   </button>
                   {!asking && (
-                    <button type="button" className="nx-btn nx-btn-danger" disabled={save.busy} onClick={() => setAsking(true)}>
+                    <button type="button" ref={askFocus.ask} className="nx-btn nx-btn-danger" disabled={save.busy} onClick={() => setAsking(true)}>
                       {t('common.delete')}
                     </button>
                   )}
@@ -358,9 +360,9 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
               )}
             </div>
             {asking && (
-              <p className="nx-chr-ask" role="alert">
+              <p className="nx-chr-ask" role="alert" onKeyDown={cancelOnEscape(() => setAsking(false))}>
                 <span>{tc('char.deleteAsk', { name: selected.name })}</span>
-                <button type="button" className="nx-btn nx-btn-danger" onClick={() => void remove()}>
+                <button type="button" ref={askFocus.yes} className="nx-btn nx-btn-danger" onClick={() => void remove()}>
                   {tc('char.deleteYes')}
                 </button>
                 <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setAsking(false)}>

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { Icon, type IconName } from '../../components/Icon';
+import { keepTabInside } from '../../components/focusTrap';
 import { useVoiceConfig } from './useVoiceConfig';
 import { KeysSection } from './KeysSection';
 import { BrainSection } from './BrainSection';
@@ -113,18 +114,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
       onClose();
       return;
     }
-    if (e.key !== 'Tab' || !page.current) return;
-    const items = [...page.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')];
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    keepTabInside(e, page.current);
   };
 
   const onNavKey = (e: React.KeyboardEvent, index: number) => {

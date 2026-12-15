@@ -232,3 +232,19 @@ describe('notifications, startup, account', () => {
     expect(await screen.findByLabelText('Main brain')).toBeTruthy();
   });
 });
+
+// Plan D14: Settings keeps the keyboard inside it, also after a press on an empty part of it.
+describe('Settings and the keyboard', () => {
+  it('Shift+Tab from the page itself goes to its last control, and Tab from there back to the first', async () => {
+    const { user } = setup('about');
+    const page = await screen.findByRole('dialog', { name: 'Settings' });
+    await screen.findByRole('button', { name: /^AI keys/ });
+    page.focus();
+    await user.tab({ shift: true });
+    const last = document.activeElement as HTMLElement;
+    expect(page.contains(last)).toBe(true);
+    expect(last).not.toBe(page);
+    await user.tab();
+    expect(document.activeElement).toBe(within(page).getAllByRole('button')[0]);
+  });
+});

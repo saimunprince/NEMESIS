@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Select } from '../../components/Select';
 import type { IpcClient } from '../../services/ipc';
 import { PageShell } from '../../components/PageShell';
+import { cancelOnEscape, useAskFocus } from '../../components/focusTrap';
 import { Icon } from '../../components/Icon';
 import { Blank } from '../../components/Blank';
 import { Group, Segmented, Toggle } from '../settings/ui';
@@ -130,6 +131,7 @@ export function RoutinesPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => 
 
 function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { routine: Routine; locked: boolean; onRun: () => void; onPause: () => void; onEdit: () => void; onDelete: () => void }) {
   const [sure, setSure] = useState(false);
+  const sureFocus = useAskFocus(sure);
   const failed = r.lastStatus === 'error' || r.lastStatus === 'skipped';
   return (
     <li className="nx-routine" data-paused={r.paused ? 'true' : undefined} data-running={r.running ? 'true' : undefined}>
@@ -167,9 +169,9 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
           <Icon name="edit" size={12} /> {rx('routines.edit')}
         </button>
         {sure ? (
-          <span className="nx-routine-sure" role="group">
+          <span className="nx-routine-sure" role="group" aria-label={rx('routines.deleteSure', { name: r.name })} onKeyDown={cancelOnEscape(() => setSure(false))}>
             <span>{rx('routines.deleteSure', { name: r.name })}</span>
-            <button type="button" className="nx-btn nx-btn-small nx-btn-danger" onClick={onDelete}>
+            <button type="button" ref={sureFocus.yes} className="nx-btn nx-btn-small nx-btn-danger" onClick={onDelete}>
               {rx('routines.deleteYes')}
             </button>
             <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setSure(false)}>
@@ -177,7 +179,7 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
             </button>
           </span>
         ) : (
-          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setSure(true)}>
+          <button type="button" ref={sureFocus.ask} className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setSure(true)}>
             <Icon name="trash" size={12} /> {rx('routines.delete')}
           </button>
         )}

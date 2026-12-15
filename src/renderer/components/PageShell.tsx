@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { t } from '../i18n';
+import { cancelOnEscape, keepTabInside, useAskFocus } from './focusTrap';
 import '../styles/polish-design-pages1.css';
 
 /**
@@ -28,18 +29,7 @@ export function PageShell({ id, title, titleHint, icon, actions, onClose, childr
       onClose();
       return;
     }
-    if (e.key !== 'Tab' || !page.current) return;
-    const items = [...page.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')];
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    keepTabInside(e, page.current);
   };
 
   return (
@@ -68,23 +58,20 @@ export function PageShell({ id, title, titleHint, icon, actions, onClose, childr
  */
 export function ConfirmButton({ label, question, yes, onConfirm, disabled, small = true }: { label: ReactNode; question: string; yes: string; onConfirm: () => void; disabled?: boolean; small?: boolean }) {
   const [asking, setAsking] = useState(false);
-  const yesRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (asking) yesRef.current?.focus();
-  }, [asking]);
+  const focus = useAskFocus(asking);
   const size = small ? ' nx-btn-small' : '';
   if (!asking)
     return (
-      <button type="button" className={`nx-btn nx-btn-danger${size}`} onClick={() => setAsking(true)} disabled={disabled}>
+      <button type="button" ref={focus.ask} className={`nx-btn nx-btn-danger${size}`} onClick={() => setAsking(true)} disabled={disabled}>
         {label}
       </button>
     );
   return (
-    <span className="nx-confirm" role="group" aria-label={question}>
+    <span className="nx-confirm" role="group" aria-label={question} onKeyDown={cancelOnEscape(() => setAsking(false))}>
       <span className="nx-confirm-q">{question}</span>
       <button
         type="button"
-        ref={yesRef}
+        ref={focus.yes}
         className={`nx-btn nx-btn-danger-solid${size}`}
         onClick={() => {
           setAsking(false);

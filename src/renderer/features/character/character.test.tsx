@@ -368,6 +368,13 @@ describe('Character page', () => {
     const own = listCustom(storage)[0];
     expect(own).toMatchObject({ name: 'Zara', gender: 'female', basedOn: 'female_listener' });
 
+    // Plan D14: the question takes the focus; Escape cancels only the question, and the focus goes back.
+    await user.click(screen.getByRole('button', { name: t('common.delete') }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: tc('char.deleteYes') }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: tc('char.deleteYes') })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t('common.delete') }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: t('common.delete') }));
     await user.click(screen.getByRole('button', { name: tc('char.deleteYes') }));
     await waitFor(() => expect(listCustom(storage)).toEqual([]));

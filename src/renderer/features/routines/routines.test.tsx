@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -194,6 +194,28 @@ describe('the Routines page', () => {
     expect(fake.invoke).toHaveBeenCalledWith('routines:run-now', { id: 'r-abc123' });
     await userEvent.click(screen.getByRole('button', { name: 'Pause' }));
     expect(fake.invoke).toHaveBeenCalledWith('routines:update', { id: 'r-abc123', patch: { paused: true }, source: 'page' });
+  });
+
+  it('keeps the keyboard in the delete question: focus on Yes, Cancel and Escape give it back (plan D14)', async () => {
+    const onClose = vi.fn();
+    const fake = fakeBridge({ 'routines:list': list([routine()]) });
+    const user = userEvent.setup();
+    render(<RoutinesPage ipc={createIpcClient(fake.bridge)} onClose={onClose} />);
+    await screen.findByText('Morning');
+    const del = () => screen.getByRole('button', { name: 'Delete' });
+    await user.click(del());
+    const question = screen.getByRole('group', { name: /Its history goes with it/ });
+    expect(question.textContent).toMatch(/Its history goes with it/);
+    expect(document.activeElement).toBe(within(question).getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(del());
+    await user.click(del());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/Its history goes with it/)).toBeNull();
+    expect(document.activeElement).toBe(del());
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('creates a routine from the form (source page, phone off by default)', async () => {
