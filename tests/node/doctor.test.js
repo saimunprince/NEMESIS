@@ -13,7 +13,7 @@ const NOW = Date.parse('2026-12-15T12:00:00Z');
 const GB = 1024 ** 3;
 
 test('every check has a fixed id, the microphone is left to the page', () => {
-  assert.deepEqual(d.IDS, ['key', 'microphone', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash']);
+  assert.deepEqual(d.IDS, ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash']);
   assert.ok(!d.MAIN_IDS.includes('microphone'));
 });
 
@@ -161,4 +161,15 @@ test('before start: a leftover marker or two recent crashes mean "keep GPU separ
   assert.equal(lastRunUnclean(dir, NOW + 20 * 60000), false);
   fs.writeFileSync(path.join(dir, 'crashes.json'), 'garbage');
   assert.equal(lastRunUnclean(dir, NOW), false);
+});
+
+test('T-016: the wake word row says off, listening, restarting or why it stopped', () => {
+  const { checkWakeWord } = require('../../electron/services/doctor');
+  assert.equal(checkWakeWord(null).status, 'skip');
+  assert.equal(checkWakeWord({ enabled: false }).code, 'wake_off');
+  assert.equal(checkWakeWord({ enabled: true, running: true }).code, 'wake_listening');
+  assert.equal(checkWakeWord({ enabled: true, restarting: true }).status, 'warn');
+  const gaveUp = checkWakeWord({ enabled: true, gaveUp: { reason: 'microphone' } });
+  assert.deepEqual([gaveUp.status, gaveUp.code, gaveUp.data.reason], ['fail', 'wake_gave_up', 'microphone']);
+  assert.equal(checkWakeWord({ enabled: true, gaveUp: { reason: 'C:\\secret path' } }).data.reason, 'unknown');
 });

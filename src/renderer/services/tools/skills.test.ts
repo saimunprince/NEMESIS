@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { saveSkill } from './skills';
 
 function ctx(existing: { name: string; whenToUse?: string }[], saveAnswer: unknown) {
-  const invoke = vi.fn(async (channel: string) => {
+  const invoke = vi.fn(async (channel: string, _args?: unknown) => {
     if (channel === 'skills-get-all') return { success: true, skills: existing.map((s) => ({ ...s, description: 'd', enabled: true, usable: true, problems: [] })) };
     if (channel === 'skills-save') return saveAnswer;
     throw new Error(channel);

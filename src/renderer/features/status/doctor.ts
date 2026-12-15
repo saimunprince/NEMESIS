@@ -2,8 +2,8 @@ import type { DoctorCheck } from '../../types/ipc';
 import { t, type MessageKey } from '../../i18n';
 import type { Tone } from './logic';
 
-/** The order the ten checks are shown in (electron/services/doctor.js IDS). */
-export const DOCTOR_IDS: readonly DoctorCheck['id'][] = ['key', 'microphone', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
+/** The order the eleven checks are shown in (electron/services/doctor.js IDS). */
+export const DOCTOR_IDS: readonly DoctorCheck['id'][] = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
 
 /** The microphone check: only the page can see audio devices. Labels are not read. */
 export async function micCheck(devices: () => Promise<MediaDeviceInfo[]>): Promise<DoctorCheck> {
@@ -29,6 +29,7 @@ export function doctorTone(status: DoctorCheck['status']): Tone {
 export function doctorLine(c: DoctorCheck): string {
   const data: Record<string, string | number> = { ...(c.data || {}) };
   if (typeof data.kind === 'string') data.kind = t(`doctor.kind.${data.kind}` as MessageKey);
+  if (typeof data.reason === 'string') data.reason = t(`doctor.reason.${data.reason}` as MessageKey);
   const key = `doctor.${c.code}`;
   const line = t(key as MessageKey, data);
   return line === key ? t('doctor.check_error') : line;

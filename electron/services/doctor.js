@@ -12,7 +12,7 @@
 
 const crypto = require('crypto');
 
-const IDS = ['key', 'microphone', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
+const IDS = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
 const MAIN_IDS = IDS.filter((id) => id !== 'microphone');
 
 const GB = 1024 ** 3;
@@ -101,6 +101,18 @@ function checkLastCrash(last, now) {
   return result('last_crash', 'ok', 'crash_old', { hours, kind });
 }
 
+/** T-016: the wake word listener (main.js wakeStatus). */
+function checkWakeWord(s) {
+  if (!s) return result('wake_word', 'skip', 'wake_unknown');
+  if (!s.enabled) return result('wake_word', 'ok', 'wake_off');
+  if (s.gaveUp) {
+    const reason = ['microphone', 'model', 'runtime'].includes(s.gaveUp.reason) ? s.gaveUp.reason : 'unknown';
+    return result('wake_word', 'fail', 'wake_gave_up', { reason });
+  }
+  if (s.restarting) return result('wake_word', 'warn', 'wake_restarting');
+  return result('wake_word', 'ok', s.running ? 'wake_listening' : 'wake_starting');
+}
+
 function withTimeout(promise, ms) {
   let timer;
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); });
@@ -141,6 +153,7 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
       one('network', async () => checkNetworkAndClock(await src.probeServer(), now())),
       one('phone_cert', () => checkPhoneCert(src.phoneCert(), now())),
       one('last_crash', () => checkLastCrash(src.lastCrash(), now())),
+      one('wake_word', () => checkWakeWord(src.wakeStatus ? src.wakeStatus() : null)),
     ]);
     const byId = new Map(parts.flat().map((r) => [r.id, r]));
     return { ok: true, at: now(), checks: MAIN_IDS.map((id) => byId.get(id) || result(id, 'skip', 'check_error')) };
@@ -150,5 +163,5 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
 
 module.exports = {
   IDS, MAIN_IDS, createDoctor,
-  checkKey, checkEngine, checkDatabase, checkDisk, checkSkills, checkNetworkAndClock, checkPhoneCert, checkLastCrash,
+  checkKey, checkEngine, checkDatabase, checkDisk, checkSkills, checkNetworkAndClock, checkPhoneCert, checkLastCrash, checkWakeWord,
 };

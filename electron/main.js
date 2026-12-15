@@ -265,7 +265,24 @@ const services = {
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
 };
-const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '' };
+const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '', startedAt: 0, lastError: '', gaveUp: null };
+// T-016: a listener that keeps failing quickly is not restarted for ever. After this many quick
+// failures in a row it stops, says why (self-check, a notification), and waits for the switch.
+const WAKE_MAX_TRIES = 6;
+const WAKE_HEALTHY_MS = 5 * 60 * 1000;
+/** A short fixed word for why the listener failed (never the raw text). */
+function wakeReason(text) {
+  const t = String(text || '');
+  if (/input device|portaudio|-999[0-9]|microphone|no default input|errno -9/i.test(t)) return 'microphone';
+  if (/model|onnx|sherpa|tokens\.txt|keywords/i.test(t)) return 'model';
+  if (/modulenotfound|no module named|importerror|dll load failed/i.test(t)) return 'runtime';
+  return 'unknown';
+}
+/** For the self-check: on, listening, restarting, or stopped after repeated failures (and why). */
+function wakeStatus() {
+  const enabled = Boolean(wakeSettings().enabled);
+  return { enabled, running: Boolean(wake.child), restarting: Boolean(wake.timer), gaveUp: wake.gaveUp };
+}
 
 // ─── keys (reference key-store envelope) ─────────────────────────────────────
 
@@ -809,6 +826,7 @@ function startWakeWord() {
   console.log('[WakeWord] starting', py.python, args.join(' '));
   const child = spawn(py.python, args, { windowsHide: true, env: { ...pythonSpawnEnv(process.env, py), PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' } });
   wake.child = child;
+  wake.startedAt = Date.now();
   let buf = '';
   child.stdout.on('data', (d) => {
     buf += d.toString();
@@ -818,16 +836,41 @@ function startWakeWord() {
       if (!line) continue;
       let msg; try { msg = JSON.parse(line); } catch { console.log('[WakeWord]', line); continue; }
       if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected'); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } revealMain(); }
-      else console.log('[WakeWord]', msg.type, msg.msg || '');
+      else {
+        console.log('[WakeWord]', msg.type, msg.msg || '');
+        if (/error/i.test(String(msg.type))) wake.lastError = String(msg.msg || msg.type).slice(0, 300);
+      }
     }
   });
-  child.stderr.on('data', (d) => console.log('[WakeWord][stderr]', d.toString().trim().slice(0, 500)));
+  child.stderr.on('data', (d) => {
+    const text = d.toString().trim().slice(0, 500);
+    console.log('[WakeWord][stderr]', text);
+    if (text) wake.lastError = text.slice(-300);
+  });
   // A listener that cannot start at all is treated like one that stopped.
   child.on('error', (err) => { console.warn('[WakeWord] could not start:', err?.message || err); if (wake.child === child) wake.child = null; });
   child.on('exit', (code) => {
     if (wake.child !== child) return;
     wake.child = null;
     if (!wakeSettings().enabled || quitting) return;
+    // A listener that ran a good while was healthy: its failure starts the count again.
+    if (Date.now() - wake.startedAt > WAKE_HEALTHY_MS) wake.restarts = 0;
+    if (wake.restarts >= WAKE_MAX_TRIES) {
+      const reason = wakeReason(wake.lastError);
+      wake.gaveUp = { at: Date.now(), reason, tries: wake.restarts };
+      console.warn(`[WakeWord] gave up after ${wake.restarts} quick failures in a row (${reason}); switch it off and on to try again`);
+      try {
+        services.notifyCenter?.notify?.({
+          key: 'wake-word-gave-up',
+          title: 'Wake word stopped',
+          body: reason === 'microphone'
+            ? 'Jarvis could not open the microphone for the wake word. Check the microphone, then switch the wake word off and on.'
+            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.',
+          priority: 'normal',
+        });
+      } catch { /* the log line above is enough */ }
+      return;
+    }
     const delay = Math.min(60000, 2000 * 2 ** Math.min(wake.restarts++, 5));
     console.warn(`[WakeWord] exited (${code}); restart in ${delay}ms`);
     wake.timer = setTimeout(startWakeWord, delay);
@@ -948,6 +991,7 @@ function registerMainHandlers() {
     const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);
     writeJson(WAKE_FILE(), { ...wakeSettings(), enabled });
     wake.restarts = 0;
+    wake.gaveUp = null;
     if (enabled) startWakeWord(); else stopWakeWord();
     return { success: true, enabled };
   });
@@ -1015,6 +1059,7 @@ function registerMainHandlers() {
     },
     phoneCert: () => { try { return JSON.parse(fs.readFileSync(path.join(USER_DATA, 'phone-cert.json'), 'utf8')).cert || null; } catch { return null; } },
     lastCrash: () => crashRecords?.last() || null,
+    wakeStatus,
   });
   handle('doctor:run', () => doctor.run());
   handle('safe-mode:status', () => ({ ok: true, on: safeMode, crashes: crashRecords?.recent() || 0 }));

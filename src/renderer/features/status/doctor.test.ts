@@ -23,6 +23,7 @@ describe('self-check (page side)', () => {
   it('turns codes into plain sentences, with an unknown code read as "could not check"', () => {
     expect(doctorLine({ id: 'disk', status: 'ok', code: 'disk_ok', data: { gb: 40 } })).toBe('40 GB free.');
     expect(doctorLine({ id: 'last_crash', status: 'warn', code: 'crash_recent', data: { kind: 'window', hours: 2 } })).toBe('The window stopped 2 h ago.');
+    expect(doctorLine({ id: 'wake_word', status: 'fail', code: 'wake_gave_up', data: { reason: 'microphone' } })).toContain('the microphone could not be opened');
     expect(doctorLine({ id: 'clock', status: 'skip', code: 'nonsense' })).toBe('Could not check.');
   });
 

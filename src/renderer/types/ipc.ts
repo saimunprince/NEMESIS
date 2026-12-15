@@ -290,7 +290,7 @@ export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth 
 
 /** One self-check line (electron/services/doctor.js). `code` picks the sentence; `data` fills it. */
 export interface DoctorCheck {
-  id: 'key' | 'microphone' | 'engine' | 'database' | 'disk' | 'skills' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
+  id: 'key' | 'microphone' | 'wake_word' | 'engine' | 'database' | 'disk' | 'skills' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
   status: 'ok' | 'warn' | 'fail' | 'skip';
   code: string;
   data?: Record<string, number | string>;
