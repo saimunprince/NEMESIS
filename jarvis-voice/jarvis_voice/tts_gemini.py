@@ -705,6 +705,12 @@ class LiveSpeech:
         return self._session
 
     @staticmethod
+    def _closed_for_idling(error: BaseException) -> bool:
+        """Google ended the Live session because it sat unused (1008 "client inactivity" / "idle")."""
+        text = " ".join(str(error).split()).lower()
+        return "1008" in text and ("inactivity" in text or "idle" in text)
+
+    @staticmethod
     def _unavailable(error: BaseException) -> SpeechUnavailable:
         if isinstance(error, SpeechUnavailable):
             return error
@@ -740,19 +746,33 @@ class LiveSpeech:
                         )
                         break
                     except Exception as error:
+                        # A session Google closed for sitting idle is not a failure: a fresh one, once
+                        # (owner's Linux PC, 16 Dec 2026: "The voice failed … client inactivity").
+                        if attempt == 1 and self._closed_for_idling(error):
+                            logger.info(f"Gemini Live: the {self._model} session was closed for idling — opening a fresh one")
+                            self._reconnect()
+                            continue
                         unavailable = self._unavailable(error)
                         # Key ki hadd: ek dafa user ki spare key par (live_keys.py), phir wohi ghalti.
                         if attempt == 1 and await self._switch_key(unavailable):
                             continue
                         raise unavailable from error
                 got_audio = False
-                async for message in session.receive():
-                    if message.data:
-                        got_audio = True
-                        yield message.data
-                    if message.server_content and message.server_content.turn_complete:
-                        finished = True
-                        break
+                try:
+                    async for message in session.receive():
+                        if message.data:
+                            got_audio = True
+                            yield message.data
+                        if message.server_content and message.server_content.turn_complete:
+                            finished = True
+                            break
+                except Exception as error:
+                    # Closed for idling before a sound of this line came: the next round says it again
+                    # in a fresh session. Anything else, or audio already played, is the old failure.
+                    if got_audio or round_ == 2 or not self._closed_for_idling(error):
+                        raise
+                    logger.info(f"Gemini Live: the {self._model} session was closed for idling mid-line — saying it again")
+                    continue
                 if got_audio:
                     break
             if not got_audio:

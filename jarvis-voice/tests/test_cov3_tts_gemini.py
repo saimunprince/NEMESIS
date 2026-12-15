@@ -245,6 +245,8 @@ class LiveSession:
     async def receive(self):
         messages = self.replies.pop(0) if self.replies else []
         for message in messages:
+            if isinstance(message, BaseException):
+                raise message
             yield message
 
 
@@ -333,6 +335,31 @@ class Live(_Skip, unittest.IsolatedAsyncioTestCase):
         self.speech = speech = self.make([first, second])
         self.assertEqual(await self.say(speech), b"x")
         self.assertEqual(len(second.sent), 1)
+
+    async def test_session_closed_for_idling_is_reopened_and_the_line_said(self):
+        # Owner's Linux PC, 16 Dec 2026: "The voice failed … 1008 (policy violation) … client inactivity".
+        idle = RuntimeError("received 1008 (policy violation) Session closed due to client inactivity.; then sent 1008")
+        first = LiveSession([idle])
+        second = LiveSession([[_audio(b"ok"), _done()]])
+        self.speech = speech = self.make([first, second])
+        self.assertEqual(await self.say(speech), b"ok")
+        self.assertEqual(second.sent, [tg.live_line("Five.", "calm")])
+
+    async def test_closed_for_idling_while_waiting_for_audio_is_said_again(self):
+        idle = RuntimeError("received 1008 (policy violation) Session closed due to client inactivity.")
+        first = LiveSession([[idle]])
+        second = LiveSession([[_audio(b"x"), _done()]])
+        self.speech = speech = self.make([first, second])
+        self.assertEqual(await self.say(speech), b"x")
+
+    async def test_other_close_or_after_audio_still_fails(self):
+        self.speech = speech = self.make([LiveSession([[RuntimeError("received 1011 internal error")]]), LiveSession([])])
+        with self.assertRaises(RuntimeError):
+            await self.say(speech)
+        idle = RuntimeError("received 1008 (policy violation) Session closed due to client inactivity.")
+        self.speech = speech = self.make([LiveSession([[_audio(b"a"), idle]]), LiveSession([])])
+        with self.assertRaises(RuntimeError):
+            await self.say(speech)
 
     async def test_silent_twice_fails(self):
         self.speech = speech = self.make([LiveSession([[_done()]]), LiveSession([[_done()]]), LiveSession([])])
