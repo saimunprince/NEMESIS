@@ -7,18 +7,21 @@ import {
   MEETING_START_EVENT,
   meetingStatus,
   onMeetingEvent,
+  remindAction,
   revealRecording,
   sendPiece,
   startMeeting,
   stopMeeting,
+  type MeetingAction,
   type MeetingResult,
   type MeetingStatus,
+  type RemindAnswer,
 } from '../../services/meeting';
 import { openMeetingCapture, pcm16Base64, RATE, type CaptureMedia, type MeetingCapture } from '../../services/meetingCapture';
 import { saveNote } from '../../services/personalData';
 import type { FetchLike } from '../../services/engine';
 import { useFaceLock } from '../facelock/useFaceLock';
-import { meetingError, mt, type MeetingKey } from './strings';
+import { meetingError, mt, pieceError, summaryError, type MeetingKey } from './strings';
 import '../../styles/meeting.css';
 
 type Phase =
@@ -58,13 +61,39 @@ export function buildNote(result: MeetingResult, route: string): { title: string
   const title = result.app ? mt('meet.noteTitle', { app: result.app, when }) : mt('meet.noteTitleNoApp', { when });
   const parts: string[] = [];
   if (result.summary) parts.push(result.summary.trim());
-  else if (result.summaryCode) parts.push(mt('meet.noSummary', { why: meetingError(result.summaryCode) }));
+  else if (result.summaryCode) parts.push(mt('meet.noSummary', { why: summaryError(result.summaryCode) }));
   parts.push(`## ${mt('meet.noteTranscript')}`, result.transcript.trim(), '---');
   parts.push(mt('meet.noteLength', { minutes: Math.max(1, Math.round(result.seconds / 60)) }));
   const routeWords = routeText(route);
   if (routeWords) parts.push(mt('meet.noteSpeech', { route: routeWords }));
   if (result.audioFile) parts.push(mt('meet.noteAudio', { file: result.audioFile }));
   return { title, body: parts.join('\n\n') };
+}
+
+/** An action item's due date ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM", local) in the app's words, or '' if unreadable. */
+export function dueText(due: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(due);
+  if (!m) return '';
+  const timed = m[4] !== undefined;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), timed ? Number(m[4]) : 0, timed ? Number(m[5]) : 0);
+  if (Number.isNaN(d.getTime())) return '';
+  const opts: Intl.DateTimeFormatOptions = timed
+    ? { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }
+    : { weekday: 'short', day: 'numeric', month: 'short' };
+  return dateFormat(opts).format(d);
+}
+
+type RemindState = { busy: boolean; ok: boolean; text: string };
+
+/** What "Remind me" did, in words. */
+export function remindText(answer: RemindAnswer, action: MeetingAction): string {
+  if (!answer.ok) return answer.kind === 'memory_off' ? mt('meet.act.memoryOff') : mt('meet.act.failed');
+  if (answer.kind === 'duplicate') return mt('meet.act.duplicate');
+  if (answer.kind === 'pastDue') return mt('meet.act.addedPast', { due: dueText(action.due) || action.due });
+  if (answer.kind === 'due' && answer.dueTs) {
+    return mt('meet.act.added', { when: dateFormat({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(answer.dueTs)) });
+  }
+  return mt('meet.act.addedNoTime');
 }
 
 type On = (channel: string, callback: (payload: unknown) => void) => () => void;
@@ -88,6 +117,10 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
   const route = useRef('');
   const offerOn = useRef(true);
   const dismissed = useRef(new Set<string>());
+  // The meeting whose notes are being written (a second Stop or Try again does nothing meanwhile).
+  const finishing = useRef('');
+  const [reminders, setReminders] = useState<Record<number, RemindState>>({});
+  const reminding = useRef(new Set<number>());
   const lock = useFaceLock(ipc);
   const locked = lock.status?.locked === true;
 
@@ -168,7 +201,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
         endCapture();
         return;
       }
-      if (p.kind === 'recording' && p.id === id) setPhase({ ...p, note: mt('meet.pieceFailed', { why: meetingError(res.code) }) });
+      if (p.kind === 'recording' && p.id === id) setPhase({ ...p, note: mt('meet.pieceFailed', { why: pieceError(res.code) }) });
     },
     [ipc, endCapture],
   );
@@ -202,23 +235,33 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
 
   const finish = useCallback(
     async (id: string) => {
-      setPhase({ kind: 'finishing', id, summarizing: false });
-      const res = await finishMeeting(ipc, id);
-      if (!res.ok) {
-        setPhase({ kind: 'done', id, result: null, title: '', error: meetingError(res.code), notice: '', audioGone: false });
-        return;
+      if (finishing.current === id) return;
+      finishing.current = id;
+      setReminders({});
+      reminding.current.clear();
+      const busy: Phase = { kind: 'finishing', id, summarizing: false };
+      phaseRef.current = busy;
+      setPhase(busy);
+      try {
+        const res = await finishMeeting(ipc, id);
+        if (!res.ok) {
+          setPhase({ kind: 'done', id, result: null, title: '', error: meetingError(res.code), notice: '', audioGone: false });
+          return;
+        }
+        if (!res.transcript.trim()) {
+          setPhase({ kind: 'done', id, result: res, title: '', error: '', notice: mt('meet.empty'), audioGone: false });
+          return;
+        }
+        const note = buildNote(res, route.current);
+        const saved = await saveNote(ipc, note, fetchImpl);
+        setPhase(
+          saved.ok
+            ? { kind: 'done', id, result: res, title: note.title, error: '', notice: '', audioGone: false }
+            : { kind: 'done', id, result: res, title: '', error: mt('meet.saveFailed', { error: saved.error }), notice: '', audioGone: false },
+        );
+      } finally {
+        finishing.current = '';
       }
-      if (!res.transcript.trim()) {
-        setPhase({ kind: 'done', id, result: res, title: '', error: '', notice: mt('meet.empty'), audioGone: false });
-        return;
-      }
-      const note = buildNote(res, route.current);
-      const saved = await saveNote(ipc, note, fetchImpl);
-      setPhase(
-        saved.ok
-          ? { kind: 'done', id, result: res, title: note.title, error: '', notice: '', audioGone: false }
-          : { kind: 'done', id, result: res, title: '', error: mt('meet.saveFailed', { error: saved.error }), notice: '', audioGone: false },
-      );
     },
     [ipc, fetchImpl],
   );
@@ -226,6 +269,10 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
   async function stop() {
     const p = phaseRef.current;
     if (p.kind !== 'recording') return;
+    // At once, before anything is awaited: a second click (badge and card, or the microphone ending) is a no-op.
+    const busy: Phase = { kind: 'finishing', id: p.id, summarizing: false };
+    phaseRef.current = busy;
+    setPhase(busy);
     endCapture();
     await stopMeeting(ipc, p.id);
     // Give the last piece (flushed by the capture) a moment to arrive before the notes are written.
@@ -251,6 +298,16 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     if (p.kind !== 'done') return;
     const res = await closeMeeting(ipc, p.id, true);
     if (res.ok) setPhase({ ...p, audioGone: true, notice: mt('meet.audioDeleted') });
+  };
+
+  // "Remind me" on one action item: only from this click, once per item, through the app's follow-ups.
+  const remind = async (index: number, action: MeetingAction) => {
+    if (reminding.current.has(index)) return;
+    reminding.current.add(index);
+    setReminders((r) => ({ ...r, [index]: { busy: true, ok: false, text: '' } }));
+    const answer = await remindAction(ipc, action);
+    if (!answer.ok) reminding.current.delete(index); // may be tried again
+    setReminders((r) => ({ ...r, [index]: { busy: false, ok: answer.ok, text: remindText(answer, action) } }));
   };
 
   // Main stopped it (Face Lock / signed out / too long): the capture stops too.
@@ -413,11 +470,45 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     );
   } else if (phase.kind === 'done') {
     const audio = phase.result?.audioFile && !phase.audioGone ? phase.result.audioFile : null;
+    const actions = Array.isArray(phase.result?.actions) ? phase.result.actions : [];
     card = (
       <div className="nx-meet-card" role="dialog" aria-label={mt('meet.prepTitle')}>
         {phase.title && <p className="nx-meet-text">{mt('meet.saved', { title: phase.title })}</p>}
         {phase.notice && <p className="nx-meet-text">{phase.notice}</p>}
         {phase.error && <p className="nx-meet-err" role="alert">{phase.error}</p>}
+        {actions.length > 0 && (
+          <section className="nx-meet-actions" aria-label={mt('meet.act.title')}>
+            <h3 className="nx-meet-title">{mt('meet.act.title')}</h3>
+            <ul className="nx-meet-list">
+              {actions.map((action, i) => {
+                const r = reminders[i];
+                const due = dueText(action.due);
+                const meta = [action.owner ? mt('meet.act.owner', { owner: action.owner }) : '', due ? mt('meet.act.due', { due }) : ''].filter(Boolean).join(' · ');
+                return (
+                  <li key={i} className="nx-meet-item">
+                    <span className="nx-meet-task">{action.task}</span>
+                    <button
+                      type="button"
+                      className="nx-btn nx-btn-small"
+                      aria-label={mt('meet.act.remindLabel', { task: action.task })}
+                      disabled={r?.busy || r?.ok}
+                      onClick={() => void remind(i, action)}
+                    >
+                      {r?.busy ? mt('meet.act.adding') : mt('meet.act.remind')}
+                    </button>
+                    {meta && <span className="nx-meet-dim">{meta}</span>}
+                    {r?.text && (
+                      <span className={r.ok ? 'nx-meet-dim' : 'nx-meet-err'} role="status">
+                        {r.text}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="nx-meet-dim">{mt('meet.act.hint')}</p>
+          </section>
+        )}
         <div className="nx-meet-row">
           {phase.title && (
             <button

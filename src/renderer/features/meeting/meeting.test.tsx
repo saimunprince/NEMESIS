@@ -6,8 +6,9 @@ import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { pick } from '../../test/select';
-import { MeetingNotes, buildNote, clock } from './MeetingNotes';
-import { MEETING_BN, MEETING_EN, meetingError } from './strings';
+import { MeetingNotes, buildNote, clock, dueText, remindText } from './MeetingNotes';
+import { MEETING_BN, MEETING_EN, meetingError, pieceError, summaryError } from './strings';
+import { remindAction } from '../../services/meeting';
 import { PieceCutter, pcm16Base64, MAX_PIECE_SECS, MIN_PIECE_SECS, RATE, type CaptureMedia } from '../../services/meetingCapture';
 import { SPEECH_LANGUAGES } from '../../services/speechLanguages';
 import { MeetingNotesGroup, SpeechLanguagesGroup } from '../settings/SpeechLanguages';
@@ -275,5 +276,140 @@ describe('Settings › Voice', () => {
     await user.click(screen.getByRole('button', { name: 'Take meeting notes now' }));
     expect(heard).toHaveBeenCalled();
     window.removeEventListener('jarvis:meeting-start', heard);
+  });
+});
+
+describe('plan D3: action items and follow-ups', () => {
+  const actions = [
+    { task: 'send the budget to finance', owner: 'Rahim', due: '2026-12-19' },
+    { task: 'book a room for the review', owner: '', due: '' },
+  ];
+  const finished = (over: Record<string, unknown> = {}) => ({
+    ok: true,
+    app: 'Zoom',
+    startedAt: Date.UTC(2026, 11, 15, 9, 0),
+    seconds: 600,
+    transcript: '[00:00] Rahim will send the budget to finance by Friday, and someone books a room',
+    summary: '## Summary\nBudget.\n## Action items\n- [Rahim] send the budget to finance (due: 2026-12-19)\n- [?] book a room for the review',
+    summaryCode: '',
+    actions,
+    audioFile: null,
+    ...over,
+  });
+
+  async function recordAndStop(s: ReturnType<typeof setup>) {
+    const user = userEvent.setup();
+    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
+    await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+    await screen.findByText(/must be told/);
+    await user.click(screen.getAllByRole('button', { name: 'Stop' })[0]);
+    await screen.findByText(/Saved to Notes/);
+    return user;
+  }
+
+  it('lists each action item with its owner and due date; nothing is added without a click', async () => {
+    const s = setup({ 'meeting:finish': finished() });
+    await recordAndStop(s);
+    expect(screen.getByRole('heading', { name: 'Action items' })).toBeTruthy();
+    expect(screen.getByText('send the budget to finance')).toBeTruthy();
+    expect(screen.getByText(/Owner: Rahim · Due: /)).toBeTruthy();
+    expect(screen.getByText('book a room for the review')).toBeTruthy();
+    expect(screen.getByText(/adds the item to your follow-ups on this PC/)).toBeTruthy();
+    expect(s.invoke).not.toHaveBeenCalledWith('memory:follow-up', expect.anything());
+  });
+
+  it('Remind me: one click makes a follow-up on the existing path, with the due date; once only', async () => {
+    const dueTs = new Date(2026, 11, 19, 9, 0).getTime();
+    const s = setup({ 'meeting:finish': finished(), 'memory:follow-up': { ok: true, id: 7, dueTs, message: 'Saved.' } });
+    const user = await recordAndStop(s);
+    const button = screen.getByRole('button', { name: 'Remind me: send the budget to finance' });
+    await user.click(button);
+    expect(s.invoke).toHaveBeenCalledWith('memory:follow-up', { what: 'Rahim: send the budget to finance', source: 'user', when: '2026-12-19' });
+    expect(await screen.findByText(/Added to your follow-ups, due /)).toBeTruthy();
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Remind me: book a room for the review' }));
+    expect(s.invoke).toHaveBeenCalledWith('memory:follow-up', { what: 'book a room for the review', source: 'user' });
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'memory:follow-up')).toHaveLength(2);
+  });
+
+  it('a date already past: saved with no date, and it says so', async () => {
+    const calls: unknown[] = [];
+    const s = setup({
+      'meeting:finish': finished(),
+      'memory:follow-up': (args: unknown) => {
+        calls.push(args);
+        return (args as { when?: string }).when ? { ok: false, reason: 'bad_when', message: 'past' } : { ok: true, id: 8, dueTs: null };
+      },
+    });
+    const user = await recordAndStop(s);
+    await user.click(screen.getByRole('button', { name: 'Remind me: send the budget to finance' }));
+    expect(await screen.findByText(/Added to your follow-ups with no date: .* has already passed\./)).toBeTruthy();
+    expect(calls).toEqual([
+      { what: 'Rahim: send the budget to finance', source: 'user', when: '2026-12-19' },
+      { what: 'Rahim: send the budget to finance', source: 'user' },
+    ]);
+  });
+
+  it('Memory off: nothing added, a plain reason, and it can be tried again', async () => {
+    const s = setup({ 'meeting:finish': finished(), 'memory:follow-up': { ok: false, enabled: false, reason: 'disabled' } });
+    const user = await recordAndStop(s);
+    const button = screen.getByRole('button', { name: 'Remind me: book a room for the review' });
+    await user.click(button);
+    expect(await screen.findByText('Not added: follow-ups need Memory, and it is off or paused.')).toBeTruthy();
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('no action items: no list', async () => {
+    const s = setup({ 'meeting:finish': finished({ actions: [] }) });
+    await recordAndStop(s);
+    expect(screen.queryByRole('heading', { name: 'Action items' })).toBeNull();
+  });
+
+  it('two Stop clicks at once write the notes once', async () => {
+    const user = userEvent.setup();
+    const s = setup({ 'meeting:finish': finished() });
+    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
+    await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+    await screen.findByText(/must be told/);
+    const [badgeStop, cardStop] = screen.getAllByRole('button', { name: 'Stop' });
+    act(() => {
+      badgeStop.click();
+      cardStop.click();
+    });
+    await screen.findByText(/Saved to Notes/);
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:finish')).toHaveLength(1);
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:stop')).toHaveLength(1);
+    expect(s.saved).toHaveLength(1);
+  });
+
+  it('why there is no summary, and why a part was not written down, in plain words', () => {
+    expect(summaryError('timeout')).toBe('the AI brain took too long, so it was stopped.');
+    expect(summaryError('too_short')).toBe('the meeting was too short to summarise.');
+    expect(summaryError('anthropic_key_missing')).toMatch(/no key \(Settings → AI keys\)/);
+    expect(summaryError('zzz')).toBe('the AI brain could not write it.');
+    expect(pieceError('timeout')).toBe('the speech service took too long');
+    expect(pieceError('gemini_key_missing')).toMatch(/Gemini key/);
+    expect(pieceError('engine_failed')).toBe('the speech service did not answer');
+    // Never the "could not start" sentence for something that already started.
+    expect(pieceError('failed')).not.toMatch(/could not start/);
+    const note = buildNote({ ok: true, app: 'Zoom', startedAt: 0, seconds: 60, transcript: '[00:00] hi', summary: '', summaryCode: 'timeout', audioFile: null }, 'google');
+    expect(note.body).toMatch(/^No summary: the AI brain took too long/);
+  });
+
+  it('remindAction and the words for its answers', async () => {
+    const fake = fakeBridge({ 'memory:follow-up': { ok: true, id: 3, duplicate: true, dueTs: null } });
+    const ipc = createIpcClient(fake.bridge);
+    expect(await remindAction(ipc, actions[1])).toEqual({ ok: true, kind: 'duplicate', dueTs: null });
+    expect(await remindAction(ipc, { task: '  ', owner: '', due: '' })).toEqual({ ok: false, kind: 'failed' });
+    const broken = createIpcClient(fakeBridge({ 'memory:follow-up': () => { throw new Error('gone'); } }).bridge);
+    expect(await remindAction(broken, actions[1])).toEqual({ ok: false, kind: 'failed' });
+    expect(remindText({ ok: true, kind: 'duplicate', dueTs: null }, actions[1])).toBe('Already in your follow-ups.');
+    expect(remindText({ ok: true, kind: 'undated', dueTs: null }, actions[1])).toBe('Added to your follow-ups, with no date.');
+    expect(remindText({ ok: false, kind: 'failed' }, actions[1])).toBe('Not added. Try again.');
+    expect(dueText('2026-12-19')).toMatch(/19/);
+    expect(dueText('2026-12-19 17:30')).toMatch(/19/);
+    expect(dueText('soon')).toBe('');
   });
 });

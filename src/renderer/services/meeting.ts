@@ -47,6 +47,14 @@ export interface MeetingPiece {
   silent?: boolean;
 }
 
+/** One action item read from the summary (plan D3): owner '' when nobody was named, due '' when no date was said. */
+export interface MeetingAction {
+  task: string;
+  owner: string;
+  /** "YYYY-MM-DD" or "YYYY-MM-DD HH:MM", local time. */
+  due: string;
+}
+
 export interface MeetingResult {
   ok: true;
   app: string;
@@ -55,6 +63,8 @@ export interface MeetingResult {
   transcript: string;
   summary: string;
   summaryCode: string;
+  /** Absent from an older main process. */
+  actions?: MeetingAction[];
   audioFile: string | null;
 }
 
@@ -88,6 +98,54 @@ export const finishMeeting = (ipc: IpcClient, id: string, summary?: boolean) =>
   call<MeetingResult>(ipc, 'meeting:finish', summary === undefined ? { id } : { id, summary });
 export const closeMeeting = (ipc: IpcClient, id: string, deleteAudio = false) => call<{ ok: true }>(ipc, 'meeting:close', { id, deleteAudio });
 export const revealRecording = (ipc: IpcClient, file: string) => call<{ ok: true }>(ipc, 'meeting:reveal', { file });
+
+/**
+ * What became of "Remind me" on an action item (plan D3).
+ *   due       saved with its due time      undated   saved with no time (none was said)
+ *   pastDue   its date has passed or could not be used, so it was saved with no time
+ *   duplicate it was already an open follow-up
+ */
+export type RemindAnswer =
+  | { ok: true; kind: 'due' | 'undated' | 'pastDue' | 'duplicate'; dueTs: number | null }
+  | { ok: false; kind: 'memory_off' | 'failed' };
+
+const MEMORY_OFF = ['disabled', 'paused', 'not_started', 'not_initialised', 'stopped', 'signed_out', 'corrupt', 'too_new', 'driver', 'open_failed'];
+
+/** The follow-up's text: who does it, then what. */
+export function actionText(action: MeetingAction): string {
+  return (action.owner ? `${action.owner}: ${action.task}` : action.task).replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/**
+ * An action item as a follow-up, through the app's own reminder path: the memory's follow-ups
+ * (memory:follow-up, the channel of the follow_up tool: "remind me ..."). Nothing leaves the PC.
+ * Only ever called from the user's click.
+ */
+export async function remindAction(ipc: IpcClient, action: MeetingAction): Promise<RemindAnswer> {
+  const what = actionText(action);
+  if (!what) return { ok: false, kind: 'failed' };
+  const invoke = ipc.invoke as unknown as Invoke;
+  const send = async (when: string) => {
+    try {
+      const res = (await invoke('memory:follow-up', { what, source: 'user', ...(when ? { when } : null) })) as Record<string, unknown> | null;
+      return res && typeof res === 'object' ? res : {};
+    } catch {
+      return {};
+    }
+  };
+  let res = await send(action.due);
+  let pastDue = false;
+  if (res.ok !== true && res.reason === 'bad_when' && action.due) {
+    pastDue = true;
+    res = await send('');
+  }
+  if (res.ok === true) {
+    const dueTs = typeof res.dueTs === 'number' && res.dueTs > 0 ? res.dueTs : null;
+    return { ok: true, kind: res.duplicate === true ? 'duplicate' : pastDue ? 'pastDue' : dueTs ? 'due' : 'undated', dueTs };
+  }
+  const off = res.enabled === false || (typeof res.reason === 'string' && MEMORY_OFF.includes(res.reason));
+  return { ok: false, kind: off ? 'memory_off' : 'failed' };
+}
 
 export function onMeetingEvent(ipc: IpcClient, callback: (event: MeetingEvent) => void): () => void {
   const on = ipc.on as unknown as On;
