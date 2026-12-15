@@ -908,6 +908,21 @@ class MemoryService extends EventEmitter {
     return { ok: true, items: this.store.listSessions(filter) };
   }
 
+  /** Plan D6: past conversations (store.conversations), for the brain's `past_conversations` tool. */
+  conversations(input = {}) {
+    if (!this.ensure()) return { ...OFF(this.reason), items: [] };
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
+    return {
+      ok: true,
+      items: this.store.conversations({
+        sinceTs: num(input.sinceTs) ?? 0,
+        untilTs: num(input.untilTs) ?? Date.now(),
+        query: String(input.query || '').slice(0, 200),
+        limit: num(input.limit) ?? 8,
+      }),
+    };
+  }
+
   sessionTurns(key, opts = {}) {
     if (!this.ensure()) return { ...OFF(this.reason), items: [] };
     return {

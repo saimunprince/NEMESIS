@@ -8,6 +8,7 @@ import type { ToolContext, ToolDefinition, ToolResult, ToolSpec } from './types'
 import { validateArgs } from './validate';
 import { remember } from './remember';
 import { recall } from './recall';
+import { pastConversations } from './pastConversations';
 import { forget } from './forget';
 import { followUp } from './followUp';
 import { manageNotes } from './notes';
@@ -37,6 +38,7 @@ import { saveSkill } from './skills';
 export const ALL_TOOLS: readonly ToolSpec[] = [
   remember,
   recall,
+  pastConversations,
   forget,
   followUp,
   manageNotes,

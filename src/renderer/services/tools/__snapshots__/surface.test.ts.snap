@@ -46,6 +46,31 @@ exports[`tool surface > matches the approved tool list 1`] = `
   }
  },
  {
+  "name": "past_conversations",
+  "description": "Earlier conversations with the user, grouped by conversation, newest first: when they were and what they were about. Use for \\"what did we talk about yesterday\\", \\"when did we discuss the trip\\". For facts about the user use recall instead.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "when": {
+     "type": "string",
+     "enum": [
+      "today",
+      "yesterday",
+      "this_week",
+      "this_month",
+      "any"
+     ],
+     "description": "Which time (default any)."
+    },
+    "about": {
+     "type": "string",
+     "description": "Optional words that a line of the conversation must contain.",
+     "maxLength": 200
+    }
+   }
+  }
+ },
+ {
   "name": "forget",
   "description": "Remove one saved memory when the user asks you to forget something. Describe the memory in a few English words; only a clear match is removed, otherwise ask them which memory they mean.",
   "parameters": {

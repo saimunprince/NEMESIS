@@ -302,6 +302,42 @@ class MemoryStore {
     return this.q('select * from sessions order by last_turn_at desc limit ? offset ?').all(limit, offset);
   }
 
+  /**
+   * Plan D6: past conversations, newest first, for "what did we talk about (yesterday / about X)".
+   * No model call. `query` words must all be in one line of a conversation (folded text).
+   * Each conversation: when, how long, its topics (episode titles), how it opened, and up to two
+   * matching lines. Awareness lines are left out.
+   */
+  conversations({ sinceTs = 0, untilTs = this.now(), query = '', limit = 8 } = {}) {
+    const words = foldText(String(query || '')).split(' ').filter((w) => w.length >= 2).slice(0, 6);
+    const like = (w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const cap = Math.max(1, Math.min(20, Number(limit) || 8));
+    let sessions;
+    if (words.length) {
+      const cond = words.map(() => "t.fold like ? escape '\\'").join(' and ');
+      sessions = this.q(`select s.* from sessions s where s.last_turn_at >= ? and s.started_at <= ?
+        and exists (select 1 from turns t where t.session_id = s.id and t.speaker != 'awareness' and ${cond})
+        order by s.last_turn_at desc limit ?`).all(sinceTs, untilTs, ...words.map(like), cap);
+    } else {
+      sessions = this.q(`select s.* from sessions s where s.last_turn_at >= ? and s.started_at <= ?
+        and exists (select 1 from turns t where t.session_id = s.id and t.speaker != 'awareness')
+        order by s.last_turn_at desc limit ?`).all(sinceTs, untilTs, cap);
+    }
+    const brief = (text, n) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+    return sessions.map((s) => {
+      const topics = this.q('select title from episodes where session_id = ? order by start_ts limit 4').all(s.id).map((e) => e.title);
+      const opening = this.q("select text from turns where session_id = ? and speaker = 'user' order by id limit 1").get(s.id);
+      const matches = words.length
+        ? this.q(`select speaker, text from turns where session_id = ? and speaker != 'awareness' and ${words.map(() => "fold like ? escape '\\'").join(' and ')} order by id limit 2`)
+          .all(s.id, ...words.map(like)).map((t) => ({ speaker: t.speaker, text: brief(t.text, 200) }))
+        : [];
+      return {
+        id: s.id, channel: s.channel, title: s.title || '', startedAt: s.started_at, lastTurnAt: s.last_turn_at,
+        turns: s.turn_count, topics, opening: opening ? brief(opening.text, 160) : '', matches,
+      };
+    });
+  }
+
   getTurns(key, { afterId = 0, limit = 2000 } = {}) {
     return this.q('select * from turns where session_id = ? and id > ? order by id limit ?').all(key, afterId, limit);
   }

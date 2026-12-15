@@ -61,6 +61,7 @@ function registerMemoryHandlers({ getMemoryService }) {
   ipcMain.handle('memory:follow-up', call((s, p) => s.followUp(p)));
   // Hybrid: word search + meaning search through the local Ollama when an embedding model is there (D3).
   ipcMain.handle('memory:recall', call((s, p) => s.recallHybrid(p)));
+  ipcMain.handle('memory:conversations', call((s, p) => s.conversations(p)));
   ipcMain.handle('memory:embed-model', call((s, p) => s.setEmbeddingModel(p?.model)));
   ipcMain.handle('memory:embed-reindex', call((s) => s.indexEmbeddings({ force: true })));
 

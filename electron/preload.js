@@ -151,6 +151,7 @@ const INVOKE_CHANNELS = new Set([
     'memory:embed-model',
     'memory:embed-reindex',
     'memory:recall',
+    'memory:conversations',
     'memory:remember',
     'memory:set-paused',
     'memory:status',

@@ -689,6 +689,7 @@ export interface InvokeMap {
   // App tools (services/tools)
   'memory:remember': [Record<string, unknown>, Loose];
   'memory:recall': [Record<string, unknown>, Loose];
+  'memory:conversations': [{ sinceTs?: number; untilTs?: number; query?: string; limit?: number }, Loose];
   'memory:forget-query': [Record<string, unknown>, Loose];
   'memory:follow-up': [Record<string, unknown>, Loose];
   'voice-beta:web-search': [{ query: string }, Loose];
