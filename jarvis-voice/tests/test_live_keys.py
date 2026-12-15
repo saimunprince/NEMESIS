@@ -295,6 +295,66 @@ class TheMouth(unittest.TestCase):
         with mock.patch.object(tts, "speech_client", fake_client):
             self.assertEqual(asyncio.run(run()), "gemini_rate_limit")
 
+    def _sessions(self, plan):
+        """A fake Live client whose n-th session answers with plan[n] (True = audio, False = none)."""
+        opened = []
+
+        class Session:
+            def __init__(self, audio):
+                self.audio = audio
+
+            async def send_client_content(self, **_kw):
+                return None
+
+            async def receive(self):
+                if self.audio:
+                    yield SimpleNamespace(data=b"\x01\x00", server_content=None)
+                yield SimpleNamespace(data=None, server_content=SimpleNamespace(turn_complete=True))
+
+        class Ctx:
+            async def __aenter__(self):
+                audio = plan[min(len(opened), len(plan) - 1)]
+                opened.append(audio)
+                return Session(audio)
+
+            async def __aexit__(self, *a):
+                return None
+
+        def fake_client(key, _timeout):
+            async def aclose():
+                return None
+
+            return SimpleNamespace(aio=SimpleNamespace(live=SimpleNamespace(connect=lambda model, config: Ctx()), aclose=aclose))
+
+        return fake_client, opened
+
+    def _speak(self, fake_client):
+        tts = self.tts
+
+        async def run():
+            speech = tts.LiveSpeech(api_key=K1, model="m", voice="Charon", keys=None)
+            try:
+                return [chunk async for chunk in speech.speak("Five.", "")]
+            finally:
+                speech._cancel_rotation()
+                if speech._connecting is not None:
+                    speech._connecting.cancel()
+
+        with mock.patch.object(tts, "speech_client", fake_client):
+            return asyncio.run(run())
+
+    def test_a_line_with_no_audio_is_said_again_in_a_fresh_session(self):
+        fake_client, opened = self._sessions([False, True])
+        self.assertEqual(self._speak(fake_client), [b"\x01\x00"])
+        self.assertEqual(opened[:2], [False, True])
+
+    def test_twice_no_audio_still_reports_the_failure(self):
+        fake_client, opened = self._sessions([False, False])
+        with self.assertRaises(self.tts.SpeechUnavailable) as caught:
+            self._speak(fake_client)
+        self.assertEqual(caught.exception.code, "gemini_voice_failed")
+        self.assertEqual(len(opened), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

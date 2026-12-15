@@ -722,28 +722,38 @@ class LiveSpeech:
         self._cancel_rotation()
         finished = False
         try:
-            for attempt in (1, 2):
-                try:
-                    session = await self._ready()
-                    self._used = True
-                    await session.send_client_content(
-                        turns=types.Content(role="user", parts=[types.Part(text=live_line(text, style))]),
-                        turn_complete=True,
-                    )
-                    break
-                except Exception as error:
-                    unavailable = self._unavailable(error)
-                    # Key ki hadd: ek dafa user ki spare key par (live_keys.py), phir wohi ghalti.
-                    if attempt == 1 and await self._switch_key(unavailable):
-                        continue
-                    raise unavailable from error
-            got_audio = False
-            async for message in session.receive():
-                if message.data:
-                    got_audio = True
-                    yield message.data
-                if message.server_content and message.server_content.turn_complete:
-                    finished = True
+            # Live now and then ends a turn without any audio (seen 3 times on 15 Dec 2026, short
+            # lines like "Five."): that answer was then silent. Nothing was played yet, so the same
+            # line is said once more in a fresh session before giving up.
+            for round_ in (1, 2):
+                if round_ == 2:
+                    logger.info(f"Gemini Live: {self._model} gave no audio for a line — saying it again in a fresh session")
+                    finished = False
+                    self._reconnect()
+                for attempt in (1, 2):
+                    try:
+                        session = await self._ready()
+                        self._used = True
+                        await session.send_client_content(
+                            turns=types.Content(role="user", parts=[types.Part(text=live_line(text, style))]),
+                            turn_complete=True,
+                        )
+                        break
+                    except Exception as error:
+                        unavailable = self._unavailable(error)
+                        # Key ki hadd: ek dafa user ki spare key par (live_keys.py), phir wohi ghalti.
+                        if attempt == 1 and await self._switch_key(unavailable):
+                            continue
+                        raise unavailable from error
+                got_audio = False
+                async for message in session.receive():
+                    if message.data:
+                        got_audio = True
+                        yield message.data
+                    if message.server_content and message.server_content.turn_complete:
+                        finished = True
+                        break
+                if got_audio:
                     break
             if not got_audio:
                 raise SpeechUnavailable("gemini_voice_failed", f"{self._model} returned no audio for this line.")
