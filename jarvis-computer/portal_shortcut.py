@@ -10,6 +10,7 @@ the gesture logic there is used unchanged. One JSON object per line on stdout:
     {"ev": "ready", "ok": 1, "delay": 250, "interval": 33}     the shortcut is bound
     {"ev": "ready", "ok": 0, "error": 1, "why": "..."}         it could not be bound
     {"ev": "hk"}                                               the key is down (repeats while held)
+    {"ev": "up"}                                               the key was let go (a real release)
 
 Windows reports a held key through keyboard auto-repeat. The portal reports a real press
 (`Activated`) and release (`Deactivated`), so this helper turns a hold into the same stream: one
@@ -124,6 +125,7 @@ def main(argv: list) -> int:
     def on_deactivated(_c, _s, _p, _i, _sig, params, _d):
         if params.unpack()[0] == state["session"] and params.unpack()[1] == SHORTCUT_ID:
             stop_repeat()
+            say({"ev": "up"})
 
     try:
         made = request("CreateSession", "(a{sv})", (), {"session_handle_token": v("s", token())}, 10)

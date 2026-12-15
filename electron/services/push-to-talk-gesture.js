@@ -67,6 +67,18 @@ class PttGesture extends EventEmitter {
     this._armRelease();
   }
 
+  /**
+   * A real key-up (plan S8). Only helpers that know it send it (the Linux portal's `Deactivated`);
+   * on Windows the release is still read from the repeats stopping.
+   */
+  keyUp() {
+    const was = this.state;
+    if (was === 'idle') return;
+    this._clear();
+    this.state = 'idle';
+    this.emit(was === 'held' ? 'release' : 'tap');
+  }
+
   /** Sab bhool jao (helper band hua, shortcut badla, taala laga). Dabi hui key = chhori hui. */
   reset() {
     const was = this.state;

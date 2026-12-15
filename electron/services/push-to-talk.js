@@ -466,6 +466,7 @@ class PushToTalk {
       return;
     }
     if (msg.ev === 'hk') this.gesture.hotkey();
+    else if (msg.ev === 'up') this.gesture.keyUp();
   }
 
   /**
