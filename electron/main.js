@@ -127,14 +127,28 @@ const LOG_DIR = path.join(USER_DATA, 'logs');
 // process: inside the main process (in-process-gpu) it left the owner's window a blank grey
 // surface on 15 Dec 2026, so it is opt-in only (JARVIS_IN_PROCESS_GPU=1, for measuring).
 // After an unclean exit or a crash loop both stay separate. JARVIS_SEPARATE_GPU=1 keeps them separate.
+// CA-10 (15 Dec 2026, later): Chromium's audio service runs inside the main process too. It starts
+// with the first sound of any kind (a UI click tone is enough) and then stays for the whole session
+// as its own process of about 95 MB working set (10 MB private); inside the main process it adds
+// about 5 MB. Same rule as the network service: separate after an unclean exit or a crash loop,
+// and JARVIS_SEPARATE_AUDIO=1 (or JARVIS_SEPARATE_GPU=1) keeps it separate.
 {
   const { lastRunUnclean } = require('./services/crash-records');
   const separate = process.env.JARVIS_SEPARATE_GPU === '1' || lastRunUnclean(LOG_DIR);
   const gpuInMain = !separate && process.env.JARVIS_IN_PROCESS_GPU === '1';
+  const audioInMain = !separate && process.env.JARVIS_SEPARATE_AUDIO !== '1';
   if (!separate) app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
+  // Added to any --disable-features given on the command line, not in place of it.
+  if (audioInMain) app.commandLine.appendSwitch('disable-features', [app.commandLine.getSwitchValue('disable-features'), 'AudioServiceOutOfProcess'].filter(Boolean).join(','));
   if (gpuInMain) app.commandLine.appendSwitch('in-process-gpu');
-  console.log(`[Main] network service: ${separate ? 'separate' : 'in the main process'}; GPU: ${gpuInMain ? 'in the main process' : 'separate'}`);
+  console.log(`[Main] network service: ${separate ? 'separate' : 'in the main process'}; audio service: ${audioInMain ? 'in the main process' : 'separate'}; GPU: ${gpuInMain ? 'in the main process' : 'separate'}`);
 }
+// CA-10 (15 Dec 2026, later): V8 keeps its heaps small (the flag Chrome uses on low-memory phones).
+// The window's JavaScript heap otherwise grows from about 35 to 47 MB on the home screen while only
+// about 20 MB is in use; with it, it stays near 20 MB. Measured: window process about 15 MB less
+// private memory on average, no change in CPU with the orb moving. Nothing else changes.
+// JARVIS_V8_DEFAULT_HEAP=1 leaves V8 as it is, to compare.
+if (process.env.JARVIS_V8_DEFAULT_HEAP !== '1') app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 securityLog = createSecurityLog({ dir: LOG_DIR });
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
@@ -1860,7 +1874,7 @@ app.whenReady().then(async () => {
             if (step.memoryExport && services.memory) console.log('[Smoke] memory export →', JSON.stringify(services.memory.exportTo(String(step.memoryExport))).slice(0, 300));
             // Smoke runs only: memory per process (working set, MB), to find what to trim.
             if (step.metrics) {
-              const rows = app.getAppMetrics().map((m) => ({ type: m.type, name: m.name || m.serviceName || '', mb: Math.round((m.memory?.workingSetSize || 0) / 1024), priv: Math.round((m.memory?.privateBytes || 0) / 1024) }));
+              const rows = app.getAppMetrics().map((m) => ({ type: m.type, name: m.name || m.serviceName || '', mb: Math.round((m.memory?.workingSetSize || 0) / 1024), priv: Math.round((m.memory?.privateBytes || 0) / 1024), cpu: Math.round((m.cpu?.percentCPUUsage || 0) * 10) / 10 }));
               const wins = BrowserWindow.getAllWindows().map((w) => ({ id: w.webContents.getOSProcessId(), title: w.getTitle(), url: w.webContents.getURL().slice(0, 60) }));
               console.log('[Smoke] main heap →', JSON.stringify(Object.fromEntries(Object.entries(process.memoryUsage()).map(([k, v]) => [k, Math.round(v / 1048576)]))), 'modules', Object.keys(require.cache).length);
               console.log('[Smoke] metrics →', JSON.stringify({ total: rows.reduce((a, r) => a + r.mb, 0), rows, pids: app.getAppMetrics().map((m) => m.pid), wins }));
