@@ -175,7 +175,10 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
         voiceTrack,
         quietHere: (quiet) => {
           const audio = live.current.jarvis.audioRef.current;
-          if (audio) audio.muted = quiet;
+          if (!audio) return;
+          audio.muted = quiet;
+          // Stop's short mute (services/voiceSession.ts) ends on this, not on sound.
+          audio.dataset.quiet = quiet ? '1' : '';
         },
         setCharacter: (characterId) => {
           const entry = findCharacter(characterId);

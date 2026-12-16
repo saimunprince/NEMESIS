@@ -143,6 +143,8 @@ export type ChatAction =
   | { type: 'voice'; state: Voice }
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
+  /** The engine took an awareness cue: Jarvis speaks first, and that reply is shown even after a Stop. */
+  | { type: 'cue' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
   /** A line answered here without the AI (a quick command): the line and its answer, nothing sent anywhere. */
   | { type: 'local-turn'; id: string; text: string; reply: string; at: number }
@@ -406,6 +408,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'stop':
       if (state.turn === 'idle' && !state.botSpeaking) return state;
       return { ...endTurn(state, true), muted: true, botSpeaking: false };
+
+    case 'cue':
+      return state.muted ? { ...state, muted: false } : state;
 
     case 'local-turn': {
       if (!action.text.trim() || !action.reply.trim()) return state;

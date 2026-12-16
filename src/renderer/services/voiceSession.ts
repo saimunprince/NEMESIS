@@ -101,7 +101,13 @@ export class VoiceSession {
   private replyId: string | null = null;
   private voiceOn = false;
   private voiceStarting = false;
+  /** The start under way, so a phone call made meanwhile can wait for it. */
+  private starting: Promise<void> | null = null;
+  /** Bumped by stopVoice(), so a start still connecting does not open the microphone afterwards. */
+  private voiceStops = 0;
   private stops = 0;
+  /** Stop's short mute of the bot's voice, ended by a timer. */
+  private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private unsubscribe: (() => void) | null = null;
   /** Bumped on every hang-up so late callbacks of an old call are ignored. */
@@ -163,22 +169,27 @@ export class VoiceSession {
     if (this.disposed) return { ok: false, on: false, problem: 'offline' };
     if (readLane() === 'classic') return { ok: false, on: false, problem: 'classic' };
     if (await this.appLocked()) return { ok: false, on: false, problem: 'locked' };
-    if (!this.voiceOn) await this.startVoice();
-    if (!this.voiceOn || !this.engine) return { ok: false, on: false, problem: this.online ? 'mic' : 'offline' };
-    if (await this.appLocked()) return { ok: false, on: false, problem: 'locked' };
+    // A microphone opened only for the interpreter is closed again when it does not come on.
+    const opened = !this.voiceOn;
+    const fail = (problem: InterpreterProblem) => {
+      if (opened && this.voiceOn) this.stopVoice();
+      return { ok: false, on: false, problem };
+    };
+    if (opened) await this.startVoice();
+    if (!this.voiceOn || !this.engine) return fail(this.online ? 'mic' : 'offline');
+    if (await this.appLocked()) return fail('locked');
     const engine = this.engine;
     const generation = this.generation;
     const answer = await engine.interpreter(true);
-    if (generation !== this.generation || this.disposed) return { ok: false, on: false, problem: 'offline' };
+    if (generation !== this.generation || this.disposed) return fail('offline');
     if (!answer || answer.ok !== true || answer.on !== true) {
       const code = String(answer?.code || '');
-      const problem: InterpreterProblem = code === 'ptt' || code === 'no_translator' ? code : code === 'no_session' ? 'offline' : 'failed';
-      return { ok: false, on: false, problem };
+      return fail(code === 'ptt' || code === 'no_translator' ? code : code === 'no_session' ? 'offline' : 'failed');
     }
     // Locked while the engine was switching: switched straight back off.
     if (await this.appLocked()) {
       await engine.interpreter(false);
-      return { ok: false, on: false, problem: 'locked' };
+      return fail('locked');
     }
     this.markInterpreter(true);
     return { ok: true, on: true };
@@ -226,8 +237,12 @@ export class VoiceSession {
     const clean = text.trim();
     if (!clean || this.disposed) return false;
     if (!(await this.ensureConnected({ history: this.opts.history(), greet: false }))) return false;
+    const stopsBefore = this.stops;
     const answer = await this.engine?.cue(clean);
-    return Boolean(answer && answer.ok === true && answer.delivered === true);
+    const delivered = Boolean(answer && answer.ok === true && answer.delivered === true);
+    // A new turn: the reply is shown, even after a Stop that a plain brain never closes with turn-idle.
+    if (delivered && stopsBefore === this.stops) this.opts.dispatch({ type: 'cue' });
+    return delivered;
   }
 
   /** The microphone is on the call. */
@@ -238,14 +253,31 @@ export class VoiceSession {
   /**
    * Voice on: connect if needed, then ask for the microphone and put it on the call.
    * `source`: a microphone from elsewhere (the phone's, in a Jarvis Remote call) in place of this PC's.
+   * `greet`: false when a line follows at once (a wake word with a command), so Jarvis only answers it.
    */
-  async startVoice(source?: MediaStream): Promise<void> {
+  async startVoice(source?: MediaStream, greet = true): Promise<void> {
+    // A phone call while the voice is on (or opening): the phone's microphone takes over from this PC's.
+    if (source && this.voiceStarting) await this.starting;
+    if (source && this.voiceOn && this.mic) return this.mic.adopt(source);
     if (this.voiceOn || this.voiceStarting) return;
+    const run = this.openVoice(source, greet);
+    this.starting = run;
+    try {
+      await run;
+    } finally {
+      if (this.starting === run) this.starting = null;
+    }
+  }
+
+  private async openVoice(source: MediaStream | undefined, greet: boolean): Promise<void> {
     this.voiceStarting = true;
     const { dispatch } = this.opts;
     dispatch({ type: 'voice', state: 'starting' });
     const fresh = !this.online;
-    if (!(await this.ensureConnected({ history: this.opts.history(), greet: fresh && this.opts.history().length === 0 }))) {
+    const stopsBefore = this.voiceStops;
+    // Voice off was asked for while this start was under way: the microphone stays shut.
+    const stopped = () => stopsBefore !== this.voiceStops;
+    if (!(await this.ensureConnected({ history: this.opts.history(), greet: greet && fresh && this.opts.history().length === 0 })) || stopped()) {
       this.voiceStarting = false;
       dispatch({ type: 'voice', state: 'off' });
       return;
@@ -256,7 +288,7 @@ export class VoiceSession {
     try {
       if (source) await mic!.adopt(source);
       else await mic!.acquire();
-      if (generation !== this.generation) {
+      if (generation !== this.generation || stopped()) {
         mic?.release();
         dispatch({ type: 'voice', state: 'off' });
         return;
@@ -267,7 +299,7 @@ export class VoiceSession {
     } catch (err) {
       mic?.release();
       dispatch({ type: 'voice', state: 'off' });
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || stopped()) return;
       const problem = describeMicError(err);
       dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, at: this.opts.now() });
     } finally {
@@ -277,7 +309,8 @@ export class VoiceSession {
 
   /** Voice off: the microphone leaves the call; typed chat goes on. */
   stopVoice(): void {
-    if (!this.voiceOn && !this.mic) return;
+    this.voiceStops += 1;
+    if (!this.voiceOn && !this.mic && !this.voiceStarting) return;
     // No microphone, no interpreter: switched off with it.
     if (this.interpreterOn) {
       const engine = this.engine;
@@ -308,8 +341,11 @@ export class VoiceSession {
     const audio = this.opts.audioElement?.();
     if (audio) {
       audio.muted = true;
-      setTimeout(() => {
-        audio.muted = false;
+      // A second Stop restarts the wait; a Jarvis Remote call keeps this PC quiet (data-quiet) after it.
+      if (this.unmuteTimer) clearTimeout(this.unmuteTimer);
+      this.unmuteTimer = setTimeout(() => {
+        this.unmuteTimer = null;
+        audio.muted = audio.dataset.quiet === '1';
       }, 1200);
     }
     await this.engine?.interrupt();

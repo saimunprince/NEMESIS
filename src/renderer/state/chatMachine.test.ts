@@ -97,6 +97,15 @@ describe('chat state machine', () => {
     expect(s.messages.at(-1)).toMatchObject({ id: 'a2', text: 'OK' });
   });
 
+  it('a cue the engine took after a Stop is shown (plain brains send no turn-idle)', () => {
+    let s = run([{ type: 'user-typed', id: 'u1', text: 'tell me a story', at: 1 }, { type: 'reply-text', id: 'a1', text: 'Once', at: 2 }, { type: 'stop' }], online);
+    expect(s.muted).toBe(true);
+    s = run([{ type: 'cue' }, { type: 'reply-start', id: 'a2', at: 3 }, { type: 'reply-text', id: 'a2', text: 'Your meeting starts soon.', at: 4 }], s);
+    expect(s.muted).toBe(false);
+    expect(s.messages.at(-1)).toMatchObject({ id: 'a2', text: 'Your meeting starts soon.' });
+    expect(chatReducer(online, { type: 'cue' })).toBe(online);
+  });
+
   it('stop does nothing when idle', () => {
     expect(chatReducer(online, { type: 'stop' })).toBe(online);
   });

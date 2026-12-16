@@ -242,6 +242,23 @@ describe('interpreter switch (A7)', () => {
     expect(interpreterState().on).toBe(false);
   });
 
+  it('a refusal closes the microphone it opened, and leaves one that was already on', async () => {
+    for (const code of ['no_translator', 'ptt', 'oops']) {
+      const s = session({}, { ok: false, on: false, code });
+      await s.voice.init();
+      expect((await switchInterpreter(true)).ok).toBe(false);
+      expect(s.voice.isVoiceOn).toBe(false);
+      expect(s.rtc.state.micEnabled.at(-1)).toBe(false);
+      expect(s.actions.filter((a) => a.type === 'voice').at(-1)).toEqual({ type: 'voice', state: 'off' });
+      s.voice.dispose();
+    }
+    const on = session({}, { ok: false, on: false, code: 'no_translator' });
+    await on.voice.init();
+    await on.voice.startVoice();
+    expect((await switchInterpreter(true)).ok).toBe(false);
+    expect(on.voice.isVoiceOn).toBe(true);
+  });
+
   it('with no voice session there is nothing to switch', async () => {
     attachInterpreter(null);
     expect(await switchInterpreter(true)).toEqual({ ok: false, on: false, problem: 'offline' });

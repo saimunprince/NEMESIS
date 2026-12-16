@@ -63,6 +63,20 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, live =
   return { ...bridge, user };
 }
 
+describe('settings sections', () => {
+  it('a section asked for while Settings is open is shown (openSettings while open)', async () => {
+    const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': () => config(), 'voice-beta:reminders': { ok: true, items: [] }, 'get-wake-word-enabled': false }).bridge);
+    const view = (section: SectionId) => <SettingsView ipc={ipc} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />;
+    const { container, rerender } = render(view('keys'));
+    const current = () => container.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section');
+    expect(current()).toBe('keys');
+    rerender(view('voice'));
+    await waitFor(() => expect(current()).toBe('voice'));
+    rerender(view('people'));
+    await waitFor(() => expect(current()).toBe('people'));
+  });
+});
+
 describe('key masking', () => {
   it('shows "not set", or at most the last 4 characters — never more', () => {
     expect(maskHint(undefined)).toBe('Not set');

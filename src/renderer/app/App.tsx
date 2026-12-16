@@ -166,7 +166,8 @@ function Shell({ account }: { account: GateAccount }) {
     if (isLocked) return;
     // Plan S5 (a switch, off by default): words said after the name are the first line.
     const command = wakeCommandEnabled() ? wakeCommandOf(message) : '';
-    if (jarvis.state.voice === 'off') jarvis.startVoice();
+    // With a command Jarvis answers it, without a greeting first.
+    if (jarvis.state.voice === 'off') jarvis.startVoice({ greet: !command });
     if (command) jarvis.send(command);
   }, [jarvis, isLocked]);
   // Locking ends a conversation that is under way.

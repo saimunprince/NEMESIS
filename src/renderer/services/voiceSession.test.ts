@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VoiceSession } from './voiceSession';
 import { createIpcClient } from './ipc';
 import { fakeBridge, fakeRtc } from '../test/fakes';
+import { MicManager } from './micManager';
 import type { ChatAction } from '../state/chatMachine';
 
 function make(answers: Record<string, unknown> = {}, chatId?: () => string) {
@@ -174,5 +175,107 @@ describe('voice session', () => {
     const post = fetchImpl.mock.calls.find(([url]) => String(url).endsWith('/beta/tool-result'))!;
     expect(JSON.parse(String(post[1]?.body))).toMatchObject({ id: 'call-2', ok: false });
     expect(ipc.invoke.mock.calls.some(([c]) => c === 'memory:remember')).toBe(false);
+  });
+});
+
+function later<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe('voice on / off', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('voice off while the engine is still starting: the microphone never opens', async () => {
+    const started = later<unknown>();
+    const { rtc, actions, session } = make({ 'voice-beta:start': () => started.promise });
+    const acquire = vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    const on = session.startVoice();
+    await vi.waitFor(() => expect(actions).toContainEqual({ type: 'connect-start' }));
+    session.stopVoice();
+    expect(actions.at(-1)).toEqual({ type: 'voice', state: 'off' });
+    started.resolve({ ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: false });
+    await on;
+    expect(acquire).not.toHaveBeenCalled();
+    expect(rtc.state.micEnabled).not.toContain(true);
+    expect(session.isVoiceOn).toBe(false);
+    expect(actions.filter((a) => a.type === 'voice').at(-1)).toEqual({ type: 'voice', state: 'off' });
+  });
+
+  it('voice off while the microphone is opening: it is let go, not put on the call', async () => {
+    const opened = later();
+    const { rtc, session } = make();
+    vi.spyOn(MicManager.prototype, 'acquire').mockReturnValue(opened.promise);
+    const release = vi.spyOn(MicManager.prototype, 'release');
+    const on = session.startVoice();
+    await vi.waitFor(() => expect(rtc.state.mic).not.toBeNull());
+    await Promise.resolve();
+    session.stopVoice();
+    opened.resolve();
+    await on;
+    expect(rtc.state.micEnabled).not.toContain(true);
+    expect(session.isVoiceOn).toBe(false);
+    expect(release.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a phone call while desk voice is on (or still opening) puts the phone microphone on the call', async () => {
+    const { session } = make();
+    vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    const adopt = vi.spyOn(MicManager.prototype, 'adopt').mockResolvedValue(undefined);
+    const phone = {} as MediaStream;
+    await session.startVoice();
+    expect(session.isVoiceOn).toBe(true);
+    await session.startVoice(phone);
+    expect(adopt).toHaveBeenCalledWith(phone);
+
+    const other = make();
+    const second = {} as MediaStream;
+    await Promise.all([other.session.startVoice(), other.session.startVoice(second)]);
+    expect(adopt).toHaveBeenLastCalledWith(second);
+    expect(other.session.isVoiceOn).toBe(true);
+  });
+
+  it('greets a new empty chat, but not when a command follows (wake word with words)', async () => {
+    const greeted = (greet: boolean) => {
+      const ipc = fakeBridge();
+      const session = new VoiceSession({ ipc: createIpcClient(ipc.bridge), dispatch: () => {}, history: () => [], createClient: fakeRtc().factory, fetchImpl: vi.fn(async () => new Response('{}')) });
+      return session.startVoice(undefined, greet).then(() => (ipc.invoke.mock.calls.find(([c]) => c === 'voice-beta:start')![1] as { agent: { greet: boolean } }).agent.greet);
+    };
+    vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    expect(await greeted(true)).toBe(true);
+    expect(await greeted(false)).toBe(false);
+  });
+
+  it("Stop's mute ends after a second, keeps a Jarvis Remote call's quiet, and a second Stop restarts it", async () => {
+    vi.useFakeTimers();
+    const audio = document.createElement('audio');
+    const session = new VoiceSession({ ipc: createIpcClient(fakeBridge().bridge), dispatch: () => {}, history: () => [], createClient: fakeRtc().factory, audioElement: () => audio });
+    await session.stop();
+    expect(audio.muted).toBe(true);
+    vi.advanceTimersByTime(1000);
+    await session.stop();
+    vi.advanceTimersByTime(300);
+    expect(audio.muted).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(audio.muted).toBe(false);
+
+    audio.muted = true;
+    audio.dataset.quiet = '1';
+    await session.stop();
+    vi.advanceTimersByTime(1300);
+    expect(audio.muted).toBe(true);
+  });
+
+  it('a delivered cue clears the Stop mute, so the reply is shown', async () => {
+    const ipc = fakeBridge();
+    const actions: ChatAction[] = [];
+    const fetchImpl = vi.fn(async (url: string) => new Response(String(url).endsWith('/beta/cue') ? '{"ok":true,"delivered":true}' : '{}'));
+    const session = new VoiceSession({ ipc: createIpcClient(ipc.bridge), dispatch: (a) => actions.push(a), history: () => [], createClient: fakeRtc().factory, fetchImpl });
+    expect(await session.cue('Your meeting starts in five minutes.')).toBe(true);
+    expect(actions.at(-1)).toEqual({ type: 'cue' });
   });
 });

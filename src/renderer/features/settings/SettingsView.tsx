@@ -91,6 +91,8 @@ export function SettingsView(props: SettingsViewProps) {
 
 function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
+  // Asked for another section while Settings is open (openSettings('voice'), 'people'): go there.
+  useEffect(() => setCurrent(initialSection), [initialSection]);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);

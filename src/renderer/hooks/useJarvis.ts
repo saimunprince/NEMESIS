@@ -44,7 +44,8 @@ export interface Jarvis {
   levels: () => { mic: number; bot: number };
   send: (text: string) => void;
   stop: () => void;
-  startVoice: () => void;
+  /** `greet: false` when a line follows at once (a wake word with a command). */
+  startVoice: (options?: { greet?: boolean }) => void;
   /** A line answered here without the AI (a quick command): shown in the chat as a turn. */
   localTurn: (text: string, reply: string) => void;
   /** Jarvis Remote: talk with a microphone that is not this PC's (the phone's). True when the voice is on. */
@@ -170,21 +171,58 @@ export function useJarvis(): Jarvis {
     return () => window.removeEventListener('pagehide', onHide);
   }, [desk]);
 
-  // Keep the History rail in step with the open chat once a turn settles.
+  // Keep the History rail in step with the open chat once a turn settles. At most one save a second
+  // (the interpreter adds a line per sentence): the first at once, the rest gathered into the next.
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  const pendingSave = useRef<{ id: string; messages: ChatState['messages'] } | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const writeSave = useCallback(() => {
+    const due = pendingSave.current;
+    pendingSave.current = null;
+    if (!due) return;
+    // Written here, not in a state updater, so it also lands when the page is going away.
+    const next = upsertChat(chatsRef.current, due.id, due.messages, Date.now());
+    chatsRef.current = next;
+    saveChats(next);
+    setChats(next);
+    persist(due.id, due.messages);
+  }, [persist]);
+  const flushSave = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    writeSave();
+  }, [writeSave]);
   useEffect(() => {
     if (state.turn !== 'idle') return;
-    setChats((list) => {
-      const next = upsertChat(list, activeChatId, state.messages, Date.now());
-      saveChats(next);
-      return next;
-    });
-    persist(activeChatId, state.messages);
-  }, [state.turn, state.messages, activeChatId, persist]);
+    pendingSave.current = { id: activeChatId, messages: state.messages };
+    if (saveTimer.current) return;
+    writeSave();
+    // An empty chat (page start, a new chat) starts no wait.
+    if (!state.messages.length) return;
+    // The quiet second after a save: changes in it are saved together at its end.
+    const quiet = () => {
+      saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
+        if (!pendingSave.current) return;
+        writeSave();
+        quiet();
+      }, 1000);
+    };
+    quiet();
+  }, [state.turn, state.messages, activeChatId, writeSave]);
+  useEffect(() => {
+    window.addEventListener('pagehide', flushSave);
+    return () => {
+      window.removeEventListener('pagehide', flushSave);
+      flushSave();
+    };
+  }, [flushSave]);
 
   const send = useCallback((text: string) => void (readLane() === 'classic' ? deskChat.send(text) : session.send(text)), [session, deskChat]);
   const stop = useCallback(() => void session.stop(), [session]);
-  const startVoice = useCallback(() => {
-    if (readLane() !== 'classic') return void session.startVoice();
+  const startVoice = useCallback((options?: { greet?: boolean }) => {
+    if (readLane() !== 'classic') return void session.startVoice(undefined, options?.greet !== false);
     // Wake word, clap or shortcut in the classic lane: say why no microphone opens (once, not per try).
     const last = stateRef.current.messages[stateRef.current.messages.length - 1];
     const text = lx('lane.micOff');
@@ -209,6 +247,8 @@ export function useJarvis(): Jarvis {
   /** A different chat means a different conversation: the engine session starts over with its history. */
   const switchTo = useCallback(
     (id: string, messages: ChatState['messages']) => {
+      // The open chat is saved just below with its latest lines; a waiting save of it is not needed.
+      pendingSave.current = null;
       setChats((list) => {
         const next = upsertChat(list, activeChatId, stateRef.current.messages, Date.now());
         saveChats(next);

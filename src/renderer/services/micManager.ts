@@ -23,6 +23,8 @@ export class MicManager {
   private callbacks: Callbacks = {};
   private levelTimer: ReturnType<typeof setInterval> | null = null;
   private audioContext: AudioContext | null = null;
+  /** Bumped by release(), so a microphone still opening then is stopped, not kept. */
+  private releases = 0;
   /** Latest input level, 0–1 (the core visual reads it every frame). */
   level = 0;
   /** Wired by the session to `sender.replaceTrack` once the peer connection exists. */
@@ -114,7 +116,14 @@ export class MicManager {
   /** Ask for the microphone and put it on the call. Throws the browser's error (NotAllowedError, …). */
   async acquire(): Promise<void> {
     if (!this.stream) {
-      this.stream = await openMic();
+      const releases = this.releases;
+      const stream = await openMic();
+      // Let go while it was opening (voice off, the call ended): stopped, never put on the call.
+      if (releases !== this.releases) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      this.stream = stream;
       this.watchLevel(this.stream);
       window.addEventListener(AUDIO_EVENT, this.onDeviceChoice);
     }
@@ -166,6 +175,7 @@ export class MicManager {
 
   /** Take the microphone off the call and stop it (the system's "mic in use" light goes out). */
   release(): void {
+    this.releases += 1;
     window.removeEventListener(AUDIO_EVENT, this.onDeviceChoice);
     if (this.levelTimer) clearInterval(this.levelTimer);
     this.levelTimer = null;
