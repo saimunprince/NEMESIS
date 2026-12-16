@@ -58,7 +58,13 @@ describe('people: words', () => {
   });
 
   it('every refusal of the main process has its own plain sentence in both languages', () => {
-    const wanted = ['prove_first', 'weak_pin', 'wrong_pin', 'locked_out', 'consent_needed', 'already_enrolled', 'incoherent', 'bad_input', 'owner_only', 'one_owner', 'owner_stays', 'unsupported', 'disabled', 'not_found', 'too_many', 'name_needed', 'old_consent_text', 'not_saved', 'unavailable', 'forbidden', 'error', 'profile_disabled', 'no_pin'];
+    const wanted = ['prove_first', 'weak_pin', 'wrong_pin', 'locked_out', 'consent_needed', 'already_enrolled', 'incoherent', 'bad_input', 'owner_only', 'one_owner', 'owner_stays', 'unsupported', 'disabled', 'not_found', 'too_many', 'name_needed', 'old_consent_text', 'not_saved', 'unavailable', 'forbidden', 'error', 'profile_disabled', 'no_pin',
+      // a voice recording: the engine's sound checks, the engine itself, the recordings waiting for Finish, a voice conversation that is on
+      'too_short', 'too_quiet', 'too_loud', 'no_print', 'no_model', 'engine_off', 'more_samples', 'enough_samples', 'no_samples', 'conversation_live',
+      // proof by the system's own prompt
+      'os_proof_off', 'not_offered', 'pin_needed', 'other_person', 'busy', 'cancelled', 'timeout', 'not_proved', 'interrupted',
+      // a person's own memory
+      'not_yours', 'nothing_kept', 'owner_memory', 'not_deleted'];
     expect([...REASONS].sort()).toEqual([...wanted].sort());
     for (const lang of ['en', 'bn'] as const) {
       setLanguage(lang);
@@ -71,6 +77,8 @@ describe('people: words', () => {
       // Something this page has never heard of still gets a sentence.
       expect(reasonText('who_knows')).toBe(table['people.r.error']);
       expect(reasonText('bad_role')).toBe(table['people.r.bad_input']);
+      // A file that could not be written is "not saved".
+      expect(reasonText('bad_file')).toBe(table['people.r.not_saved']);
     }
   });
 
@@ -91,6 +99,14 @@ describe('people: reading the status', () => {
     expect(readIdentity(null)).toMatchObject({ supported: false, available: false, enabled: false, pinLength: 6 });
     expect(readIdentity({ available: true, enabled: false, state: { state: 'authenticated', name: 'X', authenticated: true } }).state).toMatchObject({ state: 'unknown', name: '', authenticated: false });
     expect(readIdentity(ON).state).toMatchObject({ state: 'authenticated', name: 'Rahim', role: 'owner', authenticated: true });
+  });
+
+  it('the rules only note unless the main process says they apply, and never apply while People is off', () => {
+    expect(readIdentity(ON).policyMode).toBe('log');
+    expect(readIdentity({ ...ON, policyMode: 'enforce' }).policyMode).toBe('enforce');
+    expect(readIdentity({ ...ON, policyMode: 'strict' as never }).policyMode).toBe('log');
+    expect(readIdentity({ ...OFF, policyMode: 'enforce' }).policyMode).toBe('log');
+    expect(readIdentity(null).policyMode).toBe('log');
   });
 });
 
@@ -223,11 +239,10 @@ describe('people settings: on', () => {
     expect(rows[1].textContent).toContain('Face samples: 0 · Voice samples: 0 · No PIN · Consent: none');
   });
 
-  it('the owner can be neither deleted nor disabled here; voice enrolment is said to be not there yet', async () => {
+  it('the owner can be neither deleted nor disabled here; with no voice samples there are none to remove', async () => {
     const { user } = setup();
     await user.click(await screen.findByRole('button', { name: 'Manage Rahim' }));
     expect(screen.queryByRole('button', { name: 'Delete person' })).toBeNull();
-    expect(screen.getByText('Voice enrolment is not available yet.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Remove voice samples' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove face samples' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Edit Rahim' }));
@@ -425,6 +440,53 @@ describe('people settings: on', () => {
     await waitFor(() => expect((screen.getByLabelText('Face and voice recognition') as HTMLInputElement).checked).toBe(false));
     // With it off there is no camera switch at all.
     expect(screen.queryByLabelText('Use the camera to see who is here')).toBeNull();
+    // And a person's card offers neither a face scan nor a voice recording, and says why once.
+    await user.click(screen.getByRole('button', { name: 'Manage Rahim' }));
+    expect(screen.getByText('Face and voice recognition is off, so there is no face scan and no voice recording.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Scan face' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record voice' })).toBeNull();
+  });
+
+  it('the rules: "only note" until the main process says they apply; the line under it says what each does', async () => {
+    const { invoke, user } = setup({ 'identity:set-policy-mode': (args: unknown) => ({ ok: true, status: { ...ON, policyMode: (args as { mode: string }).mode } }) });
+    const note = (await screen.findByLabelText('Only note what the rules would do')) as HTMLInputElement;
+    const apply = screen.getByLabelText('Apply the rules') as HTMLInputElement;
+    expect(note.type).toBe('radio');
+    expect([note.checked, apply.checked]).toEqual([true, false]);
+    const group = screen.getByRole('group', { name: 'Before Jarvis uses a tool' }).closest('.nx-set-group')!;
+    expect(group.textContent).toContain('Only note: the rules stop nothing');
+    expect(group.textContent).toContain('written to the security log');
+    expect(group.textContent).toContain('Apply: the rule is followed before each tool Jarvis uses');
+    expect(group.textContent).toContain('someone Jarvis does not recognise (by face, voice or PIN) can only talk');
+    await user.click(apply);
+    await screen.findByText('The rules apply now.');
+    expect(called({ invoke }, 'identity:set-policy-mode')).toEqual([{ mode: 'enforce' }]);
+    await waitFor(() => expect((screen.getByLabelText('Apply the rules') as HTMLInputElement).checked).toBe(true));
+    await user.click(screen.getByLabelText('Only note what the rules would do'));
+    await screen.findByText('The rules only note now. They stop nothing.');
+    expect(called({ invoke }, 'identity:set-policy-mode')).toEqual([{ mode: 'enforce' }, { mode: 'log' }]);
+    await waitFor(() => expect((screen.getByLabelText('Only note what the rules would do') as HTMLInputElement).checked).toBe(true));
+  });
+
+  it('the rules show what the main process last said, also when another window changed them', async () => {
+    const { emit } = setup({ 'identity:status': { ...ON, policyMode: 'enforce' } });
+    await waitFor(() => expect((screen.getByLabelText('Apply the rules') as HTMLInputElement).checked).toBe(true));
+    act(() => emit('identity:event', { type: 'changed', status: { ...ON, policyMode: 'log' } }));
+    await waitFor(() => expect((screen.getByLabelText('Only note what the rules would do') as HTMLInputElement).checked).toBe(true));
+  });
+
+  it('applying the rules needs a proof like any other change: refused, it stays as it was and the proof form opens', async () => {
+    const { invoke, user } = setup({
+      'identity:status': { ...ON, state: state({ state: 'unknown', authenticated: false, profileId: null, name: '', role: 'guest' }) },
+      'identity:set-policy-mode': { ok: false, reason: 'prove_first' },
+    });
+    await user.click(await screen.findByLabelText('Apply the rules'));
+    await screen.findByText('Prove it is you first: choose your name below and type your PIN.');
+    const pin = await screen.findByLabelText('Your PIN');
+    await waitFor(() => expect(document.activeElement).toBe(pin));
+    expect(called({ invoke }, 'identity:set-policy-mode')).toEqual([{ mode: 'enforce' }]);
+    expect((screen.getByLabelText('Apply the rules') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Only note what the rules would do') as HTMLInputElement).checked).toBe(true);
   });
 
   it('turning People off needs a proof when the main process says so', async () => {

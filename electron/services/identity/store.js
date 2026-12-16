@@ -9,7 +9,7 @@ const { migrate } = require('./schema');
 
 const newId = () => crypto.randomBytes(8).toString('hex');
 
-const PROFILE_COLUMNS = 'id, name, nickname, relationship, role, language, style, picture_path, enabled, account, created_at, updated_at';
+const PROFILE_COLUMNS = 'id, name, nickname, relationship, role, language, style, picture_path, enabled, account, created_at, updated_at, private_with_others';
 
 function rowToProfile(row) {
   if (!row) return null;
@@ -26,12 +26,17 @@ function rowToProfile(row) {
     account: row.account,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    /** This person's own choice: their memory may be used while other people are around. */
+    privateWithOthers: row.private_with_others === 1,
   };
 }
 
 function createStore(db, { now = Date.now } = {}) {
   migrate(db);
   try { db.pragma('foreign_keys = ON'); } catch { /* node:sqlite has it on already */ }
+  // A deleted person or a withdrawn print is overwritten in the file, not only unlinked: what
+  // SQLite frees would otherwise stay readable in the file's free pages.
+  try { if (typeof db.pragma === 'function') db.pragma('secure_delete = ON'); else db.exec('PRAGMA secure_delete = ON'); } catch { /* an older driver: rows still go */ }
 
   const meta = {
     get(key, fallback = '') {
@@ -50,14 +55,16 @@ function createStore(db, { now = Date.now } = {}) {
     insert(p) {
       const id = p.id || newId();
       const at = now();
-      db.prepare(`insert into profiles (id, name, nickname, relationship, role, language, style, picture_path, enabled, account, created_at, updated_at)
-                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, p.name, p.nickname || '', p.relationship || '', p.role, p.language || '', p.style || '', p.picturePath || '', p.enabled === false ? 0 : 1, p.account || '', at, at);
+      db.prepare(`insert into profiles (id, name, nickname, relationship, role, language, style, picture_path, enabled, account, created_at, updated_at, private_with_others)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, p.name, p.nickname || '', p.relationship || '', p.role, p.language || '', p.style || '', p.picturePath || '', p.enabled === false ? 0 : 1, p.account || '', at, at, p.privateWithOthers === true ? 1 : 0);
       return profiles.get(id);
     },
     update(id, p) {
-      db.prepare(`update profiles set name = ?, nickname = ?, relationship = ?, role = ?, language = ?, style = ?, picture_path = ?, enabled = ?, updated_at = ? where id = ?`)
-        .run(p.name, p.nickname || '', p.relationship || '', p.role, p.language || '', p.style || '', p.picturePath || '', p.enabled === false ? 0 : 1, now(), id);
+      // `privateWithOthers` not named by the caller: the stored choice stays as it is.
+      const withOthers = typeof p.privateWithOthers === 'boolean' ? (p.privateWithOthers ? 1 : 0) : null;
+      db.prepare(`update profiles set name = ?, nickname = ?, relationship = ?, role = ?, language = ?, style = ?, picture_path = ?, enabled = ?, private_with_others = coalesce(?, private_with_others), updated_at = ? where id = ?`)
+        .run(p.name, p.nickname || '', p.relationship || '', p.role, p.language || '', p.style || '', p.picturePath || '', p.enabled === false ? 0 : 1, withOthers, now(), id);
       return profiles.get(id);
     },
     remove(id) {

@@ -1762,6 +1762,9 @@ class AgentBrain:
 
         @tool(lean.REMEMBER_TOOL, lean.REMEMBER_DESCRIPTION, lean.REMEMBER_SCHEMA)
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            closed = self._memory_closed()  # People: memory is closed for this person
+            if closed:
+                return {"content": [{"type": "text", "text": closed}], "is_error": True}
             try:
                 ok, text = await asyncio.to_thread(lean.save_memory, memory_dir, self._their_fact((args or {}).get("fact")))
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
@@ -1778,6 +1781,9 @@ class AgentBrain:
 
         @tool(lean.RECALL_TOOL, lean.RECALL_DESCRIPTION, lean.RECALL_SCHEMA)
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            closed = self._memory_closed()  # People: memory is closed for this person
+            if closed:
+                return {"content": [{"type": "text", "text": closed}], "is_error": True}
             try:
                 ok, text = await asyncio.to_thread(lean.recall_memory, memory_dir, (args or {}).get("query"))
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
@@ -1793,6 +1799,9 @@ class AgentBrain:
 
         @tool(lean.FORGET_TOOL, lean.FORGET_DESCRIPTION, lean.FORGET_SCHEMA)
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            closed = self._memory_closed()  # People: memory is closed for this person
+            if closed:
+                return {"content": [{"type": "text", "text": closed}], "is_error": True}
             self._lean_forget_ran = True
             try:
                 ok, text = await asyncio.to_thread(lean.forget_memory, memory_dir, (args or {}).get("query"))
@@ -1899,6 +1908,8 @@ class AgentBrain:
             logger.info(f"Agent: no clear speech in that line ({len(text)} characters) — actions held, asking again")
             query = f"{query}\n\n{unheard.NOTE}"
         news = getattr(self, "_lean_news", None)
+        if news and self._memory_closed(turn=False):
+            news = None  # People: memory is closed for this person; the news waits for a later line
         if news and self._config.lean is not None:
             # MEMORY.md in the notebook is as it was at its start: what changed since rides along once.
             query = f"{query}\n\n{lean.memory_news_note(news)}"
@@ -1944,6 +1955,9 @@ class AgentBrain:
         """User ki taraf se ek turn dimagh ko (`say` / `retry`). `line` = user ke apne lafz.
 
         `client` None = no brain process could be started (`_lost`): the turn fails plainly."""
+        who = self._speaker_note(mid_job)  # People: who this turn is with, and whether memory is closed
+        if who:
+            query = f"{query}\n\n{who}"
         if self._config.floor:
             # Ye baat Jarvis se hai ya kisi aur se — dimagh ka faisla abhi aana
             # hai. Ijazat ("haan, kar do") aur screen ka taala tab, jab baat Jarvis
@@ -2026,6 +2040,9 @@ class AgentBrain:
             return False
         if self._lean_switched and not is_opening_cue(text):
             return False  # the lean prompt has no floor rules: the floor's own moments stay off
+        who = self._speaker_note()  # People: who is there now, and whether memory is closed
+        if who:
+            text = f"{text}\n\n{who}"
         self._awaiting = True
         self._may_continue = False
         self._quiet_turn = False
@@ -2171,6 +2188,8 @@ class AgentBrain:
 
     def _can_save_memory(self) -> bool:
         """This session has somewhere to save a memory (memory folder or an app remember tool)."""
+        if self._memory_closed():
+            return False  # People: memory is closed for this person, so no "save it now" nudge either
         if self._config.memory_dir or self._app_memory_on():
             return True
         return any(spec.name in _MEMORY_SAVE_TOOLS for spec in self._config.app_tools) and self._call_app is not None
@@ -2216,6 +2235,40 @@ class AgentBrain:
         if not name.startswith(LIFE_PREFIX):
             self._hush_rest = False
 
+    def _speaker_channel(self) -> str:
+        """People: this brain's side of the speaker state. A voice brain has a speaker, the work desk a person at the screen."""
+        return "voice" if self._config.voice else "typed"
+
+    def _memory_closed(self, *, turn: bool = True) -> str:
+        """People (identity_speaker.py): the refusal while memory is closed for the person this brain is dealing with, else "".
+
+        Closed now, or since this turn began (`turn`). "" at once while People is off or nothing was sent."""
+        from jarvis_voice import identity_speaker
+
+        return identity_speaker.memory_refusal(self._speaker_channel(), getattr(self, "_speaker_told", None) if turn else None)
+
+    def _memory_closed_call(self, name: str, args: dict[str, Any]) -> str:
+        """The same for one tool call, asked at the hook: a memory tool, or anything that reaches into the memory folder."""
+        from jarvis_voice import identity_speaker
+
+        refusal = identity_speaker.closed_call(
+            self._speaker_channel(), name, args, self._config.memory_dir, self._config.cwd, getattr(self, "_speaker_told", None)
+        )
+        if refusal:
+            self._tool_tried = True  # the brain did try to act this turn
+        return refusal
+
+    def _speaker_note(self, same_turn: bool = False) -> str:
+        """People: the engine note for a line that goes in now: who it is with, and that memory is closed ("" = nothing to add).
+
+        `same_turn`: the line joins work that is still running; a turn that began with memory closed stays closed."""
+        from jarvis_voice import identity_speaker
+
+        note, self._speaker_told = identity_speaker.turn_note(
+            self._speaker_channel(), getattr(self, "_speaker_told", None), same_turn=same_turn
+        )
+        return note
+
     async def _identity_refusal(self, name: str, args: dict[str, Any]) -> str:
         """People (identity_gate.py): "" when the person Jarvis is dealing with may do this, else the refusal.
 
@@ -2240,6 +2293,9 @@ class AgentBrain:
         return identity_gate.PROVE if answer.effect == "prove" else identity_gate.DENIED.format(why=answer.action.replace("_", " "))
 
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
+        closed = self._memory_closed_call(name, args)  # People: memory is closed for this person (refused here, at the call)
+        if closed:
+            return False, closed
         refusal = await self._identity_refusal(name, args)
         if refusal:
             return False, refusal
@@ -2988,6 +3044,11 @@ class AgentBrain:
 
     async def _save_typed(self) -> None:
         """Run the saves a model typed as text (`remember(fact="…")`), as the `remember` tool would."""
+        if self._typed.facts and self._memory_closed():
+            # People: memory is closed for this person. Nothing is saved; a "saved" claim stays held (honesty.py).
+            logger.info(f"Agent: remember typed as text — not saved, memory is closed for this person ({len(self._typed.facts)})")
+            self._typed.facts = []
+            return
         facts, self._typed.facts = list(self._typed.facts), []
         for fact in facts:
             try:
@@ -3004,6 +3065,11 @@ class AgentBrain:
     async def _forget_typed(self) -> None:
         """Run a `forget(...)` the model typed as text, at the end of its text block. Two or more in
         one block (it guessed several) run none: deleting is not undone."""
+        if self._typed.forgets and self._memory_closed():
+            # People: memory is closed for this person. Nothing is deleted.
+            logger.info("Agent: forget typed as text — not run, memory is closed for this person")
+            self._typed.forgets = []
+            return
         queries, self._typed.forgets = list(self._typed.forgets), []
         if queries:
             self._lean_forget_ran = True  # the model did try: the engine's own forget stays out of it
@@ -3023,6 +3089,11 @@ class AgentBrain:
     async def _recall_typed(self) -> None:
         """Look up a `recall(...)` / `[recall](…)` the model typed as text. The result is kept for the
         turn's end (_retry_handed_back): handed back only when the reply said nothing else."""
+        if self._typed.recalls and self._memory_closed():
+            # People: memory is closed for this person. Nothing is looked up or handed back.
+            logger.info("Agent: recall typed as text — not looked up, memory is closed for this person")
+            self._typed.recalls = []
+            return
         queries, self._typed.recalls = list(self._typed.recalls), []
         if not queries:
             return
@@ -3040,6 +3111,8 @@ class AgentBrain:
         (hunter-fast never took "bhule jao" as forget, 0/4). The engine forgets from THEIR line
         (lean.forget_from_line): one clear note is deleted, an unclear match deletes nothing — then
         a "deleted" claim in the reply stays held and the honest line is said instead."""
+        if self._memory_closed():
+            return False  # People: memory is closed for this person, so the engine forgets nothing for them
         if not self._typed_on() or getattr(self, "_lean_forget_ran", False) or not lean.asks_to_forget(self._turn_line):
             return False
         self._lean_forget_ran = True
@@ -3058,6 +3131,8 @@ class AgentBrain:
     async def _save_from_line(self) -> bool:
         """Lean: their line asked to remember something, the reply said it saved, and no save ran.
         The engine saves the fact from THEIR line (lean.fact_from_line), never from the reply."""
+        if self._memory_closed():
+            return False  # People: memory is closed for this person, so the engine saves nothing for them
         if not self._typed_on() or not (getattr(self, "_lean_claimed", False) or self._typed.claimed or self._claims.holding):
             return False
         fact = lean.fact_from_line(self._turn_line)

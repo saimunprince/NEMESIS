@@ -1346,9 +1346,37 @@ function buildServices() {
     try { void services.voiceBeta?.setSpeakerPrints(services.identity.wantsSpeakerPrints()); } catch { /* the engine is optional */ }
     // The engine asks "may they" before a tool call only while People is on.
     try { void services.voiceBeta?.setIdentityGate({ enabled: services.identity.isEnabled(), mode: services.identity.policyMode() }); } catch { /* the engine is optional */ }
+    // Who the engine is talking to and whether their memory may be used now (memory-scope.js sends
+    // it on through `onSpeakerState` when it changed). People off: `{ on: false }`, once.
+    try { services.memoryScope?.refresh('change'); } catch { /* the engine is optional */ }
   };
   // A locked screen, a sleeping PC or a locked app: whoever comes back proves themselves again.
   for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { try { services.identity.reset(name); } catch { /* */ } });
+
+  // People, each person's own memory (services/identity/memory-scope.js): off until its switch is
+  // turned on in Settings. While it is off the memory services above are handed out untouched.
+  // On: the Owner keeps the existing memory, every other person who agreed gets a folder of their
+  // own under identity/<account>/people/<id>/memory, and whose memory a moment belongs to is
+  // decided there, from who is speaking or at the screen. No model is handed to a person's own
+  // store, so no digest runs for it in this version.
+  services.memoryScope = require('./services/identity/memory-scope').createMemoryScope({
+    identity: services.identity,
+    ownerMemory: () => services.memory,
+    ownerNotes: () => services.fileMemory,
+    openMemory: (dir) => new MemoryService({ baseDir: dir, enabled: process.env.JARVIS_MEMORY !== '0' && process.env.AXE_MEMORY !== '0', log }),
+    openNotes: (dir) => new FileMemoryService({ rootDir: dir, ownerProvider: () => 'notes', enabled: process.env.JARVIS_FILE_MEMORY !== '0' && process.env.AXE_FILE_MEMORY !== '0', legacy: {}, log }),
+    talking: () => Boolean(services.voiceBeta?.inConversation?.()),
+    onSpeakerState: (state) => { try { void services.voiceBeta?.setSpeakerState(state); } catch { /* the engine is optional */ } },
+    log: console,
+  });
+  services.identity.attachMemoryScope(services.memoryScope);
+  // A deleted person's memory folder goes with them.
+  services.identity.onProfileDeleted((id) => { services.memoryScope.removePerson(id); });
+  // The page's memory handlers and the chat feed ask the scope whose memory a call or a turn is.
+  ipcIndex.setMemoryScope(services.memoryScope);
+  chatFeed.setRouter(services.memoryScope);
+  // Picture memories are kept in the notes folder: the same rule decides whose folder.
+  Object.defineProperty(services.visualMemory, 'fileMemory', { configurable: true, get: () => services.memoryScope.fileMemory() });
 
   // Controlled browser for the brain (browse_* tools): own session, public sites only.
   // Web agent safety (P3/P4 ports): settings + security:verify; important web actions ask on the approval banner.
@@ -1407,6 +1435,8 @@ function buildServices() {
   } catch (err) { console.warn('[Main] memory embeddings:', err?.message || err); }
   services.voiceBeta.setOverlay(services.overlay);
   services.voiceBeta.setFileMemory(services.fileMemory);
+  // People, each person's own memory: the work desk's memory tools and notes folder follow the person at the screen.
+  services.voiceBeta.setMemoryScope(services.memoryScope);
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
   // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
   try { services.voiceBeta.setToolAvailability(() => require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home })); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
@@ -1415,6 +1445,8 @@ function buildServices() {
   // A stretch too short to print is no evidence and changes nothing.
   services.voiceBeta.onSpeaker = (message) => { if (message?.ok === true) services.identity?.observeVoice({ probes: message.probes, model: message.model, overJarvis: message.over_jarvis === true }); };
   services.voiceBeta.onIdentityAsk = (ask) => services.identity.answerTool(ask);
+  // People: who said what in meeting notes. The speakers of a meeting are linked and named in this process only.
+  services.voiceBeta.meetingSpeakers = require('./services/identity/meeting-speakers').createMeetingSpeakers({ identity: () => services.identity });
   syncSpeakerPrints();
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
@@ -1685,6 +1717,8 @@ function afterFirstPaint() {
   console.log('[Main] First paint — background work may start.');
   try { services.memory.ensure(); } catch (err) { console.warn('[Memory] ensure:', err?.message); }
   setInterval(() => { try { services.memory.tick(); } catch { /* */ } }, 10 * 60 * 1000).unref();
+  // People: the upkeep (health check, backup) of each person's own open store. No digest runs there.
+  setInterval(() => { try { void services.memoryScope?.tick().catch(() => {}); } catch { /* */ } }, 10 * 60 * 1000).unref();
   startWakeWord();
   // Plan R3: two minutes up with no crash ends a new version's trial.
   setTimeout(() => {
@@ -1716,6 +1750,8 @@ async function shutdownServices() {
     ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],
+    // People: each person's own open stores are closed, and no chat waits for a speaker any more.
+    ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
     ['memory', () => services.memory?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],

@@ -19,6 +19,9 @@ let _voiceBetaManager = null;
 let _fileMemoryService = null;
 let _visualMemoryService = null;
 let _identityService = null;
+// People, each person's own memory (services/identity/memory-scope.js). Until main.js sets it, and
+// while its switch is off, the two memory getters below hand back the app's own services untouched.
+let _memoryScope = null;
 
 function registerDomainHandlers() {
   registerSystemHandlers();
@@ -31,7 +34,7 @@ function registerDomainHandlers() {
   });
   // Memory Core (Jarvis ki apni yaadash). Getter, same reason as above.
   registerMemoryHandlers({
-    getMemoryService: () => _memoryService,
+    getMemoryService: () => (_memoryScope ? _memoryScope.memory() : _memoryService),
   });
   // Face Lock (Settings → Profile ka taala). Getter, same reason as above.
   registerFaceLockHandlers({
@@ -44,7 +47,7 @@ function registerDomainHandlers() {
   });
   // Nayi yaadash — ek folder (%APPDATA%\Jarvis\Memory). Getter, same reason as above.
   registerFileMemoryHandlers({
-    getFileMemoryService: () => _fileMemoryService,
+    getFileMemoryService: () => (_memoryScope ? _memoryScope.fileMemory() : _fileMemoryService),
   });
   // Tasveer wali yaadein + chehre ki pehchan (sab isi PC par). Getter, same reason as above.
   registerVisualMemoryHandlers({
@@ -81,10 +84,12 @@ function setVisualMemoryService(svc) { _visualMemoryService = svc; }
 
 function getIdentityService() { return _identityService; }
 function setIdentityService(service) { _identityService = service; }
+function setMemoryScope(scope) { _memoryScope = scope || null; }
 
 module.exports = {
   getIdentityService,
   setIdentityService,
+  setMemoryScope,
   registerDomainHandlers,
   setMainWindow,
   getMainWindow,

@@ -480,6 +480,20 @@ async def identity_answer(request: Request):
     return {"ok": True, "delivered": identity_gate.GATE.resolve(body["id"], body.get("effect"), body.get("mode"))}
 
 
+@app.post("/beta/identity/speaker")
+async def identity_speaker_state(request: Request):
+    """People: who Jarvis is talking to on each channel, and whether their memory is open (identity_speaker.py)."""
+    from jarvis_voice import identity_speaker
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return refuse(400, "bad_request", "on is required")
+    return {"ok": True, **identity_speaker.set_state(body)}
+
+
 @app.post("/beta/speaker")
 async def speaker_switch(request: Request):
     """The app's switch for speaker prints (speaker.py): on only while People is on and recognition is allowed."""

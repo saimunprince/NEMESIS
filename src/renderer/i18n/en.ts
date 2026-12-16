@@ -929,6 +929,8 @@ export const en = {
   'pres.settingsHint': "Opens Jarvis",
   'pres.off': "Turn off floating",
   'pres.offHint': "Stays in the taskbar",
+  'pres.stayOpen': "Stay open while talking",
+  'pres.stayOpenHint': "Otherwise it opens when you point at it",
   'iface.floating': "Floating window",
   'iface.floatingOn': "Float on the desktop when minimised",
   'iface.floatingHint': "A small Jarvis at the top of the screen while the window is minimised: state, microphone and a way back.",

@@ -107,6 +107,15 @@ const RULES = {
     }
     return entry(PENDING, 'Reading missed notifications has no code for this system.');
   },
+
+  // os-auth.js: the system's own "is it you" prompt, one adapter per system (adapters/windows/os-auth.js,
+  // adapters/macos/os-auth.js). Whether Hello or Touch ID is set up is asked when it is used, not here.
+  'auth.osPrompt'({ desc }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'Windows Hello through UserConsentVerifier, started with Windows PowerShell (adapters/windows/os-auth.js); the prompt itself has not been tried by hand.');
+    if (desc.os === 'macos') return entry(IMPLEMENTED, 'Touch ID through Electron systemPreferences (adapters/macos/os-auth.js); never run on a Mac.');
+    if (desc.os === 'linux') return entry(PENDING, 'Not offered on Linux in this version: the prompt a desktop has there (polkit) proves an administrator, not the person who is signed in.');
+    return entry(PENDING, 'No system sign-in prompt for this system.');
+  },
 };
 
 /** { environment, capabilities: { id: { status, reason, fix } } } for the injected facts. */

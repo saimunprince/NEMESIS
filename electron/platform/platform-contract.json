@@ -26,7 +26,8 @@
     "tray",
     "reminders.closed",
     "computer.hud",
-    "notifications.readMissed"
+    "notifications.readMissed",
+    "auth.osPrompt"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

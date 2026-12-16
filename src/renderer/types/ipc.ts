@@ -263,6 +263,8 @@ export interface IdentityStateRaw {
   role?: IdentityRole | '';
   authenticated?: boolean;
   proofUntil?: number;
+  /** How the proof was made: 'pin', or 'os' for the system's own prompt. Empty when there is none. */
+  proofMethod?: string;
   conflict?: boolean;
   basis?: 'none' | 'face' | 'voice' | 'proof';
   speaker?: { verdict?: string; profileId?: string | null } | null;
@@ -282,9 +284,26 @@ export interface IdentityStatusRaw {
   hasOwner?: boolean;
   biometrics?: boolean;
   policyMode?: 'log' | 'enforce';
+  /** "Each person has their own memory" is on. Off (the start): memory is the account's, as before. */
+  personMemory?: boolean;
   consentTextVersion?: string;
   pinLength?: number;
+  /** Proof by the system's own prompt, as last known. `identity:os-proof-status` asks the system. */
+  osProof?: IdentityOsProofRaw;
   state?: IdentityStateRaw;
+}
+
+/**
+ * Proof by the system's own prompt (Windows Hello, Touch ID): a second way to prove the Owner, off by default.
+ * `supported`: this system has such a prompt in Jarvis. `available`: the system said it can be used now.
+ * `reason` when it is not available: not_offered (this system), not_checked (not asked yet), not_set_up,
+ * no_device, policy, busy, not_ready, timeout, error.
+ */
+export interface IdentityOsProofRaw {
+  supported?: boolean;
+  available?: boolean;
+  on?: boolean;
+  reason?: string;
 }
 
 /** One person, as the page sees them: no print, no PIN. */
@@ -299,12 +318,30 @@ export interface IdentityProfileRaw {
   enabled?: boolean;
   createdAt?: number;
   updatedAt?: number;
+  /** This person's own choice: their memory may be used while other people are around. Off at first. */
+  privateWithOthers?: boolean;
   consent?: Partial<Record<IdentityModality, { granted?: boolean; at?: number; textVersion?: string }>>;
   faceSamples?: number;
   voiceSamples?: number;
   hasPin?: boolean;
   overrides?: Record<string, IdentityEffect>;
   permissions?: Record<string, IdentityEffect>;
+}
+
+/** identity:memory-info: counts and the paused state of one person's memory, never a word of it. */
+export interface IdentityMemoryInfoRaw {
+  profileId?: string;
+  /** False for the Owner, whose memory is the app's existing one; true for a folder of the person's own. */
+  ownStore?: boolean;
+  /** The person agreed to "memory". */
+  consent?: boolean;
+  /** Something is kept for this person. */
+  kept?: boolean;
+  paused?: boolean;
+  memories?: number;
+  conversations?: number;
+  turns?: number;
+  notes?: number;
 }
 
 export interface IdentityReply {
@@ -890,7 +927,7 @@ export interface InvokeMap {
   // The floating window (features/presence)
   'presence:get-state': [undefined, import('../features/presence/protocol').PresenceState | Failure];
   'presence:go-desktop': [undefined, import('../features/presence/protocol').PresenceState | Failure];
-  'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
+  'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean; stayOpen?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
 
   // Memory page (features/memory)
   'memory:status': [undefined, MemoryStatusResult];
@@ -967,7 +1004,7 @@ export interface InvokeMap {
   'identity:set-biometrics': [{ on: boolean }, IdentityReply];
   /** `log`: a rule that would block is recorded and the action goes on. `enforce`: the rules are followed. */
   'identity:set-policy-mode': [{ mode: 'log' | 'enforce' }, IdentityReply];
-  'identity:profile-save': [{ id?: string; name: string; nickname?: string; relationship?: string; role?: IdentityRole; language?: string; style?: string; enabled?: boolean; pin?: string }, IdentityReply];
+  'identity:profile-save': [{ id?: string; name: string; nickname?: string; relationship?: string; role?: IdentityRole; language?: string; style?: string; enabled?: boolean; pin?: string; privateWithOthers?: boolean }, IdentityReply];
   'identity:profile-delete': [{ id: string }, IdentityReply];
   'identity:permission-set': [{ profileId: string; action: string; effect: IdentityEffect | '' }, IdentityReply];
   'identity:consent-set': [{ profileId: string; modality: IdentityModality; granted: boolean; textVersion?: string }, IdentityReply];
@@ -978,10 +1015,26 @@ export interface InvokeMap {
   'identity:end-proof': [undefined, IdentityReply];
   'identity:observe-faces': [{ faces: number[][][] }, IdentityReply];
   'identity:camera-off': [undefined, { ok: boolean }];
+  /** "Each person has their own memory" (off at first). A proven Owner or Admin. `reason`: disabled, prove_first. */
+  'identity:set-person-memory': [{ on: boolean }, IdentityReply];
+  /** Counts and the paused state only. The person themself, the Owner or an Admin. `reason`: disabled, not_found, not_yours, unavailable. */
+  'identity:memory-info': [{ profileId: string }, { ok: boolean; reason?: string; info?: IdentityMemoryInfoRaw }];
+  /** Only the person themself, proved. The file is chosen in a save dialog of the main process. `reason` also: prove_first, nothing_kept, cancelled, not_saved. */
+  'identity:memory-export': [{ profileId: string }, { ok: boolean; reason?: string; file?: string; notes?: number }];
+  /** Only the person themself: nothing new is kept while paused. */
+  'identity:memory-pause': [{ profileId: string; paused: boolean }, { ok: boolean; reason?: string; paused?: boolean }];
+  /** The person themself or the Owner, proved. The Owner's own memory is not deleted from here (`owner_memory`). `reason` also: prove_first, not_deleted. */
+  'identity:memory-delete': [{ profileId: string }, { ok: boolean; reason?: string; removed?: boolean }];
   /** One voice recording (16-bit mono PCM, base64). The print stays in main; only checks and the count come back. */
   'identity:voice-sample': [{ profileId: string; pcm: string; sampleRate: 16000 | 24000 | 48000 }, IdentityVoiceReply];
   'identity:voice-finish': [{ profileId: string }, IdentityVoiceReply];
   'identity:voice-cancel': [{ profileId: string }, { ok: boolean }];
+  /** Asks the system whether its own prompt can be used (nothing is shown). With People off nothing is asked. */
+  'identity:os-proof-status': [undefined, { ok: boolean; reason?: string; osProof?: IdentityOsProofRaw }];
+  /** The switch. Owner only, after the Owner's PIN. `reason`: disabled, prove_first, owner_only, pin_needed, not_offered. */
+  'identity:set-os-proof': [{ on: boolean }, IdentityReply];
+  /** Shows the system's prompt; a yes proves the Owner like a PIN. `reason`: disabled, os_proof_off, not_offered, not_found, other_person, busy, cancelled, timeout, unavailable, not_proved, interrupted. */
+  'identity:prove-os': [undefined, IdentityReply];
 
   // Approvals, clipboard quick actions (features/approval, features/clipboard)
   'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];

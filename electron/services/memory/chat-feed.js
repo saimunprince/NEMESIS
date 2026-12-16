@@ -12,6 +12,11 @@
 //     again adds nothing, and an answer that grew while it streamed replaces its shorter self.
 //   - The store's own rules still apply: secrets are stripped, and nothing is kept while memory
 //     is paused.
+//   - People, "each person has their own memory" (services/identity/memory-scope.js): while that
+//     is on, a router files each turn under whoever was speaking, or at the screen, WHEN the turn
+//     happened; a turn nobody owned is stored nowhere. A spoken turn may have to wait a moment
+//     for its speaker; the chat is then tried again here. With no router, or with the switch off,
+//     everything below is as it was: one call, to the one store.
 // Never throws: saving the chat file must not fail because of memory.
 
 'use strict';
@@ -21,15 +26,26 @@ const RECENT_MS = 30 * 60 * 1000;
 /** The newest messages of a chat are enough: older ones went in with earlier saves. */
 const MAX_TURNS = 40;
 const SPEAKERS = new Set(['user', 'assistant']);
+/** A chat waiting for a speaker is tried again this many times at most, a little after the wait asked for. */
+const MAX_RETRIES = 3;
+const RETRY_PAD_MS = 30;
 
 /**
- * @param {{ appendTurns: (input: object) => unknown, now?: () => number }} deps
- * @returns {{ feed: (chats: unknown) => { fed: number, turns: number } }}
+ * @param {{ appendTurns: (input: object) => unknown, now?: () => number,
+ *   setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} deps
+ * @returns {{ feed: (chats: unknown) => { fed: number, turns: number },
+ *   setRouter: (router: { active: () => boolean, fileTurns: (chat: object) => { stores: number, turns: number, waitMs: number } } | null) => void,
+ *   waiting: () => number, close: () => void }}
  */
-function createChatFeed({ appendTurns, now = Date.now }) {
+function createChatFeed({ appendTurns, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const seen = new Map();
+  /** Each person's own memory; null until main.js hands it in. */
+  let router = null;
+  /** Chats with a spoken turn still waiting for its speaker: chat id -> timer. */
+  const waiting = new Map();
 
-  function turnsOf(chat) {
+  /** `via`, when given, gets one entry per turn: 'voice' for a spoken one. The turns themselves are as ever. */
+  function turnsOf(chat, via = null) {
     const out = [];
     const messages = Array.isArray(chat.messages) ? chat.messages.slice(-MAX_TURNS) : [];
     for (const m of messages) {
@@ -38,6 +54,44 @@ function createChatFeed({ appendTurns, now = Date.now }) {
       const id = typeof m.id === 'string' || typeof m.id === 'number' ? String(m.id) : '';
       if (!text || !id) continue;
       out.push({ speaker: m.role, text, ts: Number(m.timestamp) > 0 ? Number(m.timestamp) : undefined, sourceRef: `${chat.id}:${id}` });
+      if (via) via.push(m.source === 'voice' ? 'voice' : 'chat');
+    }
+    return out;
+  }
+
+  /** The reference of the chat's first words (its title comes from them). */
+  function firstUserRef(chat) {
+    for (const m of Array.isArray(chat.messages) ? chat.messages : []) {
+      if (!m || typeof m !== 'object' || m.role !== 'user') continue;
+      const text = typeof m.text === 'string' ? m.text.trim() : '';
+      const id = typeof m.id === 'string' || typeof m.id === 'number' ? String(m.id) : '';
+      if (text && id) return `${chat.id}:${id}`;
+    }
+    return '';
+  }
+
+  const routed = () => { try { return Boolean(router && router.active()); } catch { return false; } };
+
+  function unwait(chatId) {
+    const timer = waiting.get(chatId);
+    if (timer === undefined) return;
+    try { clearTimer(timer); } catch { /* already gone */ }
+    waiting.delete(chatId);
+  }
+
+  /** Hands one chat's turns to the router; a turn still waiting for its speaker brings the chat back here. */
+  function fileRouted(job, tries) {
+    unwait(job.sessionId);
+    let out = null;
+    try { out = router.fileTurns(job); } catch { out = null; }
+    if (out && out.waitMs > 0 && tries < MAX_RETRIES) {
+      const timer = setTimer(() => {
+        waiting.delete(job.sessionId);
+        // The switch went off in between: these turns are dropped, never filed by guess.
+        if (routed()) fileRouted(job, tries + 1);
+      }, out.waitMs + RETRY_PAD_MS);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      waiting.set(job.sessionId, timer);
     }
     return out;
   }
@@ -46,6 +100,7 @@ function createChatFeed({ appendTurns, now = Date.now }) {
     const result = { fed: 0, turns: 0 };
     if (!Array.isArray(chats)) return result;
     const at = now();
+    const perPerson = routed();
     for (const chat of chats) {
       try {
         if (!chat || typeof chat !== 'object' || typeof chat.id !== 'string' || !chat.id) continue;
@@ -54,8 +109,14 @@ function createChatFeed({ appendTurns, now = Date.now }) {
         if (!first && seen.get(chat.id) === stamp) continue;
         seen.set(chat.id, stamp);
         if (first && at - stamp > RECENT_MS) continue;
-        const turns = turnsOf(chat);
+        const via = perPerson ? [] : null;
+        const turns = turnsOf(chat, via);
         if (!turns.some((t) => t.speaker === 'user')) continue;
+        if (perPerson) {
+          const out = fileRouted({ sessionId: chat.id, title: typeof chat.title === 'string' ? chat.title.slice(0, 200) : undefined, turns, via, firstUserRef: firstUserRef(chat) }, 0);
+          if (out && out.turns > 0) { result.fed += 1; result.turns += out.turns; }
+          continue;
+        }
         appendTurns({ channel: 'voice', sessionId: chat.id, title: typeof chat.title === 'string' ? chat.title.slice(0, 200) : undefined, turns });
         result.fed += 1;
         result.turns += turns.length;
@@ -64,7 +125,16 @@ function createChatFeed({ appendTurns, now = Date.now }) {
     return result;
   }
 
-  return { feed };
+  function setRouter(next) {
+    router = next && typeof next.active === 'function' && typeof next.fileTurns === 'function' ? next : null;
+  }
+
+  /** Quit, or another account: nothing waits any more. */
+  function close() {
+    for (const chatId of [...waiting.keys()]) unwait(chatId);
+  }
+
+  return { feed, setRouter, waiting: () => waiting.size, close };
 }
 
 module.exports = { createChatFeed, RECENT_MS, MAX_TURNS };

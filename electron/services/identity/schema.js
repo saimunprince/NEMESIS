@@ -69,6 +69,14 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 2,
+    name: 'a person may allow their memory while others are around',
+    // Off for everyone until that person's profile says otherwise (memory-scope.js).
+    sql: `
+      alter table profiles add column private_with_others integer not null default 0;
+    `,
+  },
 ];
 
 const LATEST = MIGRATIONS[MIGRATIONS.length - 1].version;

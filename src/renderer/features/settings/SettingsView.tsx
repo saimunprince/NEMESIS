@@ -181,7 +181,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           )}
           {current === 'safety' && <SafetySection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'facelock' && <FaceLockSection ipc={ipc} />}
-          {current === 'people' && <PeopleSection ipc={ipc} />}
+          {current === 'people' && <PeopleSection ipc={ipc} conversationLive={conversationLive} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}

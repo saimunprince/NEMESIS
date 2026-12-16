@@ -187,8 +187,20 @@ def clean_args(action: str, args: dict[str, Any] | None) -> dict[str, Any] | Non
     return {"query": query} if query else None
 
 
+def _closed() -> str:
+    """People (identity_speaker.py): the refusal while memory is closed for the person at the screen, else "".
+
+    Only the work desk has these tools, so the channel is "typed". "" at once while People is off."""
+    from jarvis_voice import identity_speaker
+
+    return identity_speaker.memory_refusal("typed")
+
+
 def make_handler(action: str, timeout: float = DEFAULT_TIMEOUT_SECS) -> Any:
     async def handler(args: dict[str, Any]) -> dict[str, Any]:
+        closed = _closed()
+        if closed:
+            return _error(closed)  # nothing is sent to the app's memory
         cleaned = clean_args(action, dict(args or {}))
         if cleaned is None:
             return _error("Nothing to remember." if action == "remember" else "Say what to look for.")

@@ -557,6 +557,15 @@ class VoiceBetaManager {
    */
   setFileMemory(service) { this.fileMemory = service || null; }
 
+  /**
+   * People, each person's own memory (identity/memory-scope.js). Not set, or its switch off:
+   * nothing here changes. On: the work desk's memory tools and the notes folder are those of the
+   * person at the screen, and a conversation starts with no memory text and no notes folder.
+   */
+  setMemoryScope(scope) { this._memoryScope = scope && typeof scope.active === 'function' ? scope : null; }
+  /** A conversation is open (the New lane's or Classic's): its memory tools belong to whoever is speaking. */
+  inConversation() { return Boolean(this._session || this._classicLive); }
+
   /** User ki skills (services/skills/library.js) — engine ko har session / kaam par taaza. */
   setSkills(library) { this.skills = library || null; }
   /** Plan S6: `() => Set<toolName>` of the app tools that cannot work now (tool-availability.js). */
@@ -912,6 +921,9 @@ class VoiceBetaManager {
   /** Renderer ka bheja hua agent wala hissa, saaf kiya hua. Kuch na ho to null. */
   _agentPayload(agent) {
     if (!agent || typeof agent !== 'object') return null;
+    // People, each person's own memory: the speaker can change during a conversation, so it starts
+    // with nobody's memory text and nobody's notes folder. Memory then comes per turn, from the tools.
+    if (this._memoryScope?.active?.()) agent = { ...agent, memory: '', memory_dir: '' };
     // Plan S6: tools that cannot work now (mail not connected, no Home Assistant) are not offered.
     let unavailable = new Set();
     try { unavailable = this._unavailableTools?.() || new Set(); } catch { /* offer everything */ }
@@ -1355,6 +1367,8 @@ class VoiceBetaManager {
           // People: a new engine starts with speaker prints off; the app's switch is sent again.
           if (this._speakerWanted) void this._pushSpeakerSwitch();
           if (this._identityGate?.enabled) void this._pushIdentityGate();
+          // A new engine knows nobody: while People is on, who it is talking to is sent again.
+          if (this._speakerState?.on) void this._pushSpeakerState();
           resolve();
         } else if (message.event === 'fatal') {
           fail('engine_failed', String(message.message || message.code || 'engine fatal'), true);
@@ -2029,6 +2043,29 @@ class VoiceBetaManager {
     try { await this._request('POST', '/beta/identity/answer', { id, ...answer }); } catch { /* the engine stopped: nobody is waiting */ }
   }
 
+  // ── People: who the engine is talking to (identity/memory-scope.js) ────────
+
+  /**
+   * The speaker state: who is speaking, who is at the screen, and whether their memory may be used
+   * right now. Names and preferences only, never an id. Kept here and sent again whenever the
+   * engine starts; `{ on: false }` (People off) makes the engine behave as it did before.
+   */
+  setSpeakerState(state) {
+    const one = (p) => ({ known: p?.known === true, name: clean(p?.name, 60), language: clean(p?.language, 16), style: clean(p?.style, 200), private: p?.private === true });
+    this._speakerState = state && state.on === true ? { on: true, voice: one(state.voice), typed: one(state.typed) } : { on: false };
+    return this._pushSpeakerState();
+  }
+
+  async _pushSpeakerState() {
+    if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
+    try {
+      const res = await this._request('POST', '/beta/identity/speaker', this._speakerState || { on: false });
+      return res.status === 200 && res.data?.ok ? { ok: true } : { ok: false, code: clean(res.data?.code, 40) || 'speaker_state_failed' };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
   // ── People: speaker prints (engine speaker.py) ─────────────────────────────
 
   /**
@@ -2081,8 +2118,11 @@ class VoiceBetaManager {
   /**
    * One piece of a meeting written down (engine POST /meeting/transcribe). Resolves
    * { ok, text, route, silent? } or { ok: false, code }. Never throws.
+   * People, who said what (identity/meeting-speakers.js, set as `this.meetingSpeakers` by main.js):
+   * when that wants it for this `meeting`, the engine is asked to tell the speakers apart and
+   * `text` comes back as lines "Name: …" / "Speaker 2: …". The engine's voice prints stop here.
    */
-  async meetingTranscribe({ audio, rate } = {}) {
+  async meetingTranscribe({ audio, rate, meeting } = {}) {
     if (typeof audio !== 'string' || !audio || audio.length > MAX_MEETING_AUDIO_B64 || !MEETING_RATES.includes(rate)) {
       return { ok: false, code: 'bad_request' };
     }
@@ -2111,18 +2151,27 @@ class VoiceBetaManager {
         payload = { mode: 'custom', voice: 'live', keys: { gemini }, brain: { provider: 'gemini', model: 'meeting-notes', thinking: 'low' }, ...common };
         if (speech === 'auto' && !gemini) payload.speech = 'offline';
       }
+      // Off unless main.js wired it, People and recognition are on, and the piece belongs to a known meeting.
+      const who = this.meetingSpeakers?.wanted(meeting) ? this.meetingSpeakers : null;
       let timer;
       const res = await Promise.race([
-        this._request('POST', '/meeting/transcribe', { audio, rate, config: payload }),
+        this._request('POST', '/meeting/transcribe', { audio, rate, config: payload, ...(who ? { speakers: true } : null) }),
         new Promise((resolve) => { timer = setTimeout(() => resolve({ status: 504, data: { code: 'timeout' } }), MEETING_PIECE_TIMEOUT_MS); }),
       ]).finally(() => clearTimeout(timer));
       if (res.status !== 200 || !res.data?.ok) return { ok: false, code: clean(res.data?.code, 40) || 'meeting_failed' };
-      return { ok: true, text: String(res.data.text || '').slice(0, 20000), route: clean(res.data.route, 20), silent: Boolean(res.data.silent) };
+      // null when the piece came back whole (a cloud path, no models, nothing to label): the plain text stays.
+      const said = who ? who.label({ meeting, lines: res.data.lines, speakers: res.data.speakers, model: res.data.model }) : null;
+      return { ok: true, text: String(said?.text || res.data.text || '').slice(0, 20000), route: clean(res.data.route, 20), silent: Boolean(res.data.silent) };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed' };
     } finally {
       this._idleAfterVisual();
     }
+  }
+
+  /** The meeting is over: what was kept to tell its speakers apart is dropped (identity/meeting-speakers.js). Never throws. */
+  meetingEnded(meeting) {
+    try { return this.meetingSpeakers?.end(meeting) === true; } catch { return false; }
   }
 
   /**
@@ -2201,6 +2250,8 @@ class VoiceBetaManager {
 
   /** FileMemoryService ka is waqt ka account folder (na ho to ''). */
   _worldMemoryDir() {
+    // People, each person's own memory: the notes of the person at the screen, or none.
+    if (this._memoryScope?.active?.()) { try { return this._memoryScope.notesDir('typed'); } catch { return ''; } }
     if (!this.fileMemory || typeof this.fileMemory.folder !== 'function') return '';
     try {
       const actual = String(this.fileMemory.folder() || '');
@@ -2316,6 +2367,15 @@ class VoiceBetaManager {
   }
 
   async _runMemory(action, rawArgs) {
+    // People, each person's own memory (identity/memory-scope.js): the store is the one of the person
+    // at the screen; with nobody known there the tool answers one plain sentence and uses no memory.
+    // The rest of this method then runs unchanged on that store.
+    if (!this._memoryRouted && this._memoryScope?.active?.()) {
+      let mine = null;
+      try { mine = this._memoryScope.workMemory(); } catch { mine = null; }
+      if (!mine || mine.ok !== true || !mine.store) return { ok: false, code: clean(mine?.code, 40) || 'unavailable', message: clean(mine?.message, 300) || 'Memory is not available right now.' };
+      return this._runMemory.call(Object.create(this, { _memory: { value: mine.store }, _memoryRouted: { value: true } }), action, rawArgs);
+    }
     if (!this._memory) return { ok: false, code: 'unavailable', message: 'Memory is not available in this app.' };
     const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
     const line = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
@@ -2471,6 +2531,9 @@ class VoiceBetaManager {
       return { ok: false, code, ...(message ? { message } : null) };
     };
     if (!route.ok) return refuse(route.code);
+    // People, each person's own memory: these thoughts live in the Owner's notes, so they run only
+    // while the Owner is the one at the screen and nobody else may be there.
+    if (this._memoryScope?.active?.()) { let own = false; try { own = this._memoryScope.ownerAtScreen() === true; } catch { own = false; } if (!own) return refuse('no_memory'); }
     if (!this.fileMemory || typeof this.fileMemory.agentSetup !== 'function') return refuse('no_memory');
     let setup = null;
     try { setup = await this.fileMemory.agentSetup(); } catch { setup = null; }

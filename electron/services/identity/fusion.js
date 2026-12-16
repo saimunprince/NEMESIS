@@ -16,6 +16,11 @@
  *   - Evidence goes stale: an old face or voice is no evidence.
  *   - A proof ends on a timer, when another or an unknown person speaks, when a different single
  *     face takes the screen, and on `reset` (lock, sleep, sign-out).
+ *
+ * For each person's own memory (memory-scope.js) it also says: when the state will change by
+ * itself (`deadlines`), what it will be then (`snapshot(channel, at)`), who is in the picture
+ * (`faces`), who was heard in the last minutes (`heard`), and it calls back after every piece of
+ * evidence (`subscribe`).
  */
 
 const DEFAULT_TIMES = Object.freeze({
@@ -24,14 +29,25 @@ const DEFAULT_TIMES = Object.freeze({
   proofMs: 5 * 60_000,
 });
 
+/** How long, and how many, stretches of speech `heard` remembers. In memory only. */
+const HEARD_KEEP_MS = 10 * 60_000;
+const HEARD_MAX = 200;
+/** A `reset` for these reasons also forgets who was heard: the account or the feature itself changed. */
+const HEARD_DROPPED_ON = new Set(['account', 'disabled', 'biometrics_off']);
+
 function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
   const t = { ...DEFAULT_TIMES, ...times };
   let face = null;   // { at, faces: [{ verdict, profileId }] }
   let voice = null;  // { at, verdict, profileId }
   let proof = null;  // { profileId, method, until }
   let last = '';
+  const heardLog = []; // { at, verdict, profileId }, oldest first
+  const listeners = new Set();
 
-  const fresh = (evidence, maxAge) => Boolean(evidence && now() - evidence.at <= maxAge);
+  /** Tells the subscribers that evidence or the proof changed. */
+  function tell(kind, detail = '') {
+    for (const fn of listeners) { try { fn(kind, detail); } catch { /* a listener must not break the state */ } }
+  }
 
   function currentProof() {
     if (proof && proof.until <= now()) proof = null;
@@ -46,11 +62,18 @@ function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
   }
   let lastProofEnd = '';
 
-  /** @param {'voice'|'typed'} channel how the request arrived */
-  function snapshot(channel = 'voice') {
+  /**
+   * @param {'voice'|'typed'} channel how the request arrived
+   * @param {number|null} [at] a time from now on: the state as it will be then if nothing new is
+   *   seen or heard. Left out: now. A past time cannot be asked, only the newest evidence is kept.
+   */
+  function snapshot(channel = 'voice', at = null) {
+    const when = at == null ? now() : Math.max(Number(at) || 0, now());
+    const fresh = (evidence, maxAge) => Boolean(evidence && when - evidence.at <= maxAge);
     const liveFace = fresh(face, t.faceFreshMs) ? face : null;
     const liveVoice = fresh(voice, t.voiceFreshMs) ? voice : null;
-    const proven = currentProof();
+    // Looking ahead leaves the proof as it is; only a look at "now" drops one that ran out.
+    const proven = at == null ? currentProof() : (proof && proof.until > when ? proof : null);
 
     const faces = liveFace ? liveFace.faces : [];
     const present = [...new Set(faces.filter((f) => f.verdict === 'recognized').map((f) => f.profileId))];
@@ -122,6 +145,7 @@ function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
     // A different single person now sits at the screen: the earlier proof is not theirs.
     if (p && list.length === 1 && list[0].verdict === 'recognized' && list[0].profileId !== p.profileId) endProof('other_face');
     changed();
+    tell('face');
     return snapshot('voice');
   }
 
@@ -131,19 +155,25 @@ function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
     const p = currentProof();
     // Someone else, or nobody known, is speaking: the proof does not carry over to them.
     if (p && !(verdict === 'recognized' && voice.profileId === p.profileId)) endProof(verdict === 'recognized' ? 'other_speaker' : 'unknown_speaker');
+    // Who was heard, for "was somebody else here in the last minutes". A verdict and an id, never a print.
+    heardLog.push({ at: voice.at, verdict, profileId: verdict === 'recognized' || verdict === 'candidate' ? voice.profileId : null });
+    while (heardLog.length > HEARD_MAX || (heardLog.length && voice.at - heardLog[0].at > HEARD_KEEP_MS)) heardLog.shift();
     changed();
+    tell('voice');
     return snapshot('voice');
   }
 
   function prove(profileId, method) {
     proof = { profileId: String(profileId), method: String(method || 'pin'), until: now() + t.proofMs };
     changed();
+    tell('proof');
     return snapshot('voice');
   }
 
   function unprove(reason = 'ended') {
     const had = endProof(reason);
     changed();
+    if (had) tell('proof_end', reason);
     return had;
   }
 
@@ -151,7 +181,11 @@ function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
   function reset(reason = 'reset') {
     face = null; voice = null;
     endProof(reason);
+    // After a lock or a sleep the room is the same room: who was heard just before still counts
+    // for "somebody else may be here". Another account, or the feature switched off, starts clean.
+    if (HEARD_DROPPED_ON.has(reason)) heardLog.length = 0;
     changed();
+    tell('reset', reason);
   }
 
   /** A profile was removed or disabled: it can no longer be the answer. */
@@ -159,10 +193,43 @@ function createFusion({ now = Date.now, times = {}, onChange = null } = {}) {
     if (face) face.faces = face.faces.map((f) => (f.profileId === profileId ? { verdict: 'unknown', profileId: null } : f));
     if (voice && voice.profileId === profileId) voice = null;
     if (proof && proof.profileId === profileId) endProof('profile_removed');
+    // What they said stays "somebody spoke", without their id.
+    for (const h of heardLog) { if (h.profileId === profileId) { h.verdict = 'unknown'; h.profileId = null; } }
     changed();
+    tell('forget', profileId);
   }
 
-  return { snapshot, observeFace, observeVoice, prove, unprove, reset, forget, lastProofEnd: () => lastProofEnd, times: t };
+  /** The times, from now on, at which the state changes with nothing new seen or heard. Oldest first. */
+  function deadlines() {
+    const at = now();
+    const out = [];
+    if (face && at - face.at <= t.faceFreshMs) out.push(face.at + t.faceFreshMs + 1);
+    if (voice && at - voice.at <= t.voiceFreshMs) out.push(voice.at + t.voiceFreshMs + 1);
+    if (proof && proof.until > at) out.push(proof.until);
+    return out.sort((a, b) => a - b);
+  }
+
+  /** The faces in the picture, one verdict each, as they count at `at` (now, or a time from now on). */
+  function faces(at = null) {
+    const when = at == null ? now() : Math.max(Number(at) || 0, now());
+    if (!face || when - face.at > t.faceFreshMs) return [];
+    return face.faces.map((f) => ({ verdict: f.verdict, profileId: f.verdict === 'recognized' || f.verdict === 'candidate' ? f.profileId : null }));
+  }
+
+  /** The stretches of speech of the last `sinceMs`, oldest first: `{ at, verdict, profileId }`. */
+  function heard(sinceMs) {
+    const from = now() - Math.max(0, Number(sinceMs) || 0);
+    return heardLog.filter((h) => h.at >= from).map((h) => ({ at: h.at, verdict: h.verdict, profileId: h.profileId }));
+  }
+
+  /** `fn(kind, detail)` after every piece of evidence and every change of proof. Returns the way to stop. */
+  function subscribe(fn) {
+    if (typeof fn !== 'function') return () => {};
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }
+
+  return { snapshot, observeFace, observeVoice, prove, unprove, reset, forget, lastProofEnd: () => lastProofEnd, times: t, deadlines, faces, heard, subscribe };
 }
 
 module.exports = { createFusion, DEFAULT_TIMES };

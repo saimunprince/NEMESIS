@@ -74,7 +74,11 @@ const WALLPAPER_FADE_OUT_MS = 600;
 
 // size / show / hideInCalls 14 Nov se pakke (UI se hataye): 'm', 'always' (chup ho to bhi
 // upar patli lakeer), call par khud chhupna. Neeche 'active' wala raasta ab nahi chalta.
-const DEFAULT_PREFS = Object.freeze({ enabled: false, size: 'm', wallpaper: false, show: 'always', hideInCalls: true });
+// stayOpen (16 Dec 2026, "Stay open while talking" in the floating window's menu): the card stays
+// open for the whole voice conversation, as it did before. Off (the default): it opens under the
+// pointer and tucks back to the slim tab. Only the page acts on it (PresenceOverlay); here it is
+// checked, kept in desktop-presence.json and sent with the rest.
+const DEFAULT_PREFS = Object.freeze({ enabled: false, size: 'm', wallpaper: false, show: 'always', hideInCalls: true, stayOpen: false });
 // Baat khatam: 'active' mode mein patti foran ghayab nahi — itni der "khatam" dikhe.
 const ACTIVE_LINGER_MS = 4_000;
 // Doosri app (Zoom / Meet / Teams) mic le: itni der lagataar le tab chhupo — dictation
@@ -407,6 +411,7 @@ class DesktopPresence {
         wallpaper: this.prefs.wallpaper,
         show: this.prefs.show,
         hideInCalls: this.prefs.hideInCalls,
+        stayOpen: this.prefs.stayOpen,
       },
       supported: { overlay: true, wallpaper: Boolean(this.native) },
       overlay: this.wantOverlay,
@@ -426,6 +431,7 @@ class DesktopPresence {
     const before = { ...this.prefs };
     if (typeof patch.enabled === 'boolean') this.prefs.enabled = patch.enabled;
     if (typeof patch.wallpaper === 'boolean') this.prefs.wallpaper = patch.wallpaper && Boolean(this.native);
+    if (typeof patch.stayOpen === 'boolean') this.prefs.stayOpen = patch.stayOpen;
     // size / show / hideInCalls ab badalte nahi (14 Nov: ye ikhtiyar UI se hataye) —
     // ek aam size, lakeer hamesha, call par khud chhupna. Purana patch aaye to bhi pakka.
     this.prefs.size = DEFAULT_PREFS.size;
@@ -475,6 +481,7 @@ class DesktopPresence {
         wallpaper: raw.wallpaper === true,
         show: DEFAULT_PREFS.show,
         hideInCalls: DEFAULT_PREFS.hideInCalls,
+        stayOpen: raw.stayOpen === true,
       };
     } catch {
       return { ...DEFAULT_PREFS };

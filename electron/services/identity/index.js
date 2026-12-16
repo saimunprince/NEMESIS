@@ -25,7 +25,20 @@ function createIdentityService({ userDataDir, ownerProvider, isProtected, audit,
     audit,
     send,
     log,
+    // The system's own "is it you" prompt, from the platform layer. Nothing is started here: the
+    // adapter loads when the question is first asked, and that happens only with People on.
+    osAuth: osPrompt(log),
   });
+}
+
+/** The platform's prompt, or none ("not offered") when it cannot be built: People must still start. */
+function osPrompt(log) {
+  try {
+    return require('../../platform/os-auth').createOsAuth();
+  } catch (err) {
+    log?.warn?.('[Identity] the system prompt is not offered:', err?.message || err);
+    return null;
+  }
 }
 
 module.exports = { createIdentityService };

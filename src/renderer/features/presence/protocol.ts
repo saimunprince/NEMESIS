@@ -27,7 +27,8 @@ export interface PresenceFrame {
 }
 
 export interface PresenceState {
-  prefs: { enabled: boolean; size: string; wallpaper: boolean; show: string; hideInCalls: boolean };
+  /** stayOpen: "Stay open while talking": the card stays open for the whole voice conversation instead of tucking away. */
+  prefs: { enabled: boolean; size: string; wallpaper: boolean; show: string; hideInCalls: boolean; stayOpen: boolean };
   supported: { overlay: boolean; wallpaper: boolean };
   overlay: boolean;
   wallpaper: { status: string; error: string | null };

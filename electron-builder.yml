@@ -51,7 +51,8 @@ extraResources:
     to: voice-runtime
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
     # (python-runtime.js standInVenv), so the dead links are left out.
-    filter: ["**/*", "!venv/bin/python*"]
+    # Not shipped until the owner decides (MULTI_USER_IDENTITY_PLAN.md section 10, decisions 2 and 6; LIC-16 to LIC-22): the People speaker and meeting models. Once decided, delete the "!models/offline/..." entry of each model that may ship.
+    filter: ["**/*", "!venv/bin/python*", "!models/offline/speaker/**", "!models/offline/sherpa-onnx-pyannote-segmentation-3-0/**"]
   - from: computer-runtime
     to: computer-runtime
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own

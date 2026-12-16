@@ -42,6 +42,8 @@ const cleanProfile = (raw) => {
     style: text(a.style, 'style', 300),
     enabled: boolArg(a.enabled, { field: 'enabled' }),
     pin: text(a.pin, 'pin', PIN_MAX),
+    // Their memory may be used while others are around. Left out: the stored choice stays.
+    privateWithOthers: boolArg(a.privateWithOthers, { field: 'privateWithOthers' }),
   };
 };
 const cleanId = (raw) => ({ id: idArg(objectArg(raw).id, 'id') });
@@ -65,6 +67,13 @@ const cleanPin = (raw) => {
   const a = objectArg(raw);
   return { profileId: idArg(a.profileId), pin: stringArg(a.pin, { field: 'pin', max: PIN_MAX }) };
 };
+// Each person's own memory: a switch, and whose memory is meant. Never a path, never content.
+const cleanPersonMemory = (raw) => ({ on: boolArg(objectArg(raw).on, { field: 'on', optional: false }) });
+const cleanMemoryOf = (raw) => ({ profileId: idArg(objectArg(raw).profileId) });
+const cleanMemoryPause = (raw) => {
+  const a = objectArg(raw);
+  return { profileId: idArg(a.profileId), paused: boolArg(a.paused, { field: 'paused', optional: false }) };
+};
 // One voice recording: 16-bit mono PCM as base64, at most 30 s at 16 kHz (the engine's own limit).
 const VOICE_SAMPLE_MAX_B64 = 1_400_000;
 const VOICE_RATES = [16000, 24000, 48000];
@@ -77,6 +86,8 @@ const cleanVoiceSample = (raw) => {
   };
 };
 const cleanProfileId = (raw) => ({ profileId: idArg(objectArg(raw).profileId) });
+// The switch for proof by the system's own prompt: the one thing those channels take from the page.
+const cleanOsProof = (raw) => ({ on: boolArg(objectArg(raw).on, { field: 'on', optional: false }) });
 
 const cleanObserve = (raw) => {
   const faces = arrayArg(objectArg(raw).faces, { field: 'faces', max: MAX_FACES });
@@ -92,8 +103,18 @@ function quality(q) {
   return { secs: n(q.secs), speechSecs: n(q.speech_secs), levelDb: n(q.level_db), clipped: q.clipped === true };
 }
 
-function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeakerEngine = () => null }) {
+function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeakerEngine = () => null, pickSaveFile = null }) {
   const off = () => ({ ok: false, reason: 'unavailable' });
+
+  /** Where a memory export is written: a save dialog of the main process, over the main window. */
+  const askSaveFile = async (name) => {
+    if (typeof pickSaveFile === 'function') return pickSaveFile(name);
+    const { dialog } = require('electron');
+    const win = getMainWindow();
+    const options = { title: 'Export memory', defaultPath: name, filters: [{ name: 'JSON', extensions: ['json'] }] };
+    const picked = win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    return picked && !picked.canceled && picked.filePath ? picked.filePath : '';
+  };
 
   const fromMain = (event) => {
     const win = getMainWindow();
@@ -150,6 +171,29 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeake
   ipcMain.handle('identity:voice-cancel', mainOnly((s, a) => s.cancelVoice(a), cleanProfileId));
 
   ipcMain.handle('identity:camera-off', mainOnly((s) => { s.cameraOff(); return { ok: true }; }));
+
+  // Each person's own memory (services/identity/memory-scope.js). Who may do what is decided in the
+  // main process from the person at the screen; the profile id only says WHOSE memory is meant.
+  // Counts and the paused state may come back, never a word of anybody's memory.
+  ipcMain.handle('identity:set-person-memory', mainOnly((s, a) => s.setPersonMemory(a), cleanPersonMemory));
+  ipcMain.handle('identity:memory-info', mainOnly((s, a) => s.memoryInfo(a), cleanMemoryOf));
+  ipcMain.handle('identity:memory-pause', mainOnly((s, a) => s.pauseMemory(a), cleanMemoryPause));
+  ipcMain.handle('identity:memory-delete', mainOnly((s, a) => s.deleteMemory(a), cleanMemoryOf));
+  // The file is chosen in a save dialog opened here, after the service said this person may export.
+  // Nothing the page sends is used as a path.
+  ipcMain.handle('identity:memory-export', mainOnly(async (s, a) => {
+    const may = s.mayExportMemory(a);
+    if (!may || may.ok !== true) return may || off();
+    const file = await askSaveFile(`jarvis-memory-${new Date().toISOString().slice(0, 10)}.json`);
+    if (typeof file !== 'string' || !file) return { ok: false, reason: 'cancelled' };
+    return s.exportMemory(a, file);
+  }, cleanMemoryOf));
+
+  // Proof by the system's own prompt (services/identity/os-proof.js): off by default, and it can
+  // only ever prove the Owner. The prompt takes nothing from the page: no name, no reason, no id.
+  ipcMain.handle('identity:os-proof-status', mainOnly((s) => s.osProofStatus()));
+  ipcMain.handle('identity:set-os-proof', mainOnly((s, a) => s.setOsProof(a), cleanOsProof));
+  ipcMain.handle('identity:prove-os', mainOnly((s) => s.proveByOs()));
 }
 
 module.exports = {

@@ -16,11 +16,14 @@
  *
  * No npm dependencies: Node's https + the system `tar -xjf` (Windows 10+ ships tar.exe).
  *
- * Usage: node tools/fetch-offline-models.js [--dir <folder>] [--force] [--keep-all] [--verify]
+ * Usage: node tools/fetch-offline-models.js [--dir <folder>] [--force] [--keep-all] [--verify] [--speaker] [--diarize]
  *   --dir       target folder (default: JARVIS_OFFLINE_MODELS, else voice-runtime/models/offline)
  *   --force     download again even when the files are already there and verified
  *   --keep-all  keep the full-precision Whisper files and test wavs (~290 MB the engine never reads)
  *   --verify    only check the hashes of what is there, download nothing
+ *   --speaker   the speaker-print model instead of the default set (People: who is speaking)
+ *   --diarize   the speaker segmentation model instead of the default set (People: who said what
+ *               in meeting notes; it needs --speaker too, and both may be given together)
  */
 const { spawnSync } = require('child_process');
 const crypto = require('crypto');
@@ -113,8 +116,31 @@ const SPEAKER_MODELS = [
   },
 ];
 
+/**
+ * Who said what in meeting notes (jarvis-voice/jarvis_voice/diarize.py): the speaker segmentation
+ * model of the offline diarizer. Not part of the default set and not shipped in the installer:
+ * fetched only with --diarize, for People. It works only together with the speaker-print model
+ * (--speaker). pyannote segmentation 3.0 as converted to ONNX by the sherpa-onnx project, about 6 MB.
+ * The archive carries an MIT licence text (CNRS, 2022), kept beside the model; the terms of the
+ * recordings it was trained on are not settled (docs/LICENSING_AND_ATTRIBUTION.md).
+ */
+const DIARIZE_DIR = 'sherpa-onnx-pyannote-segmentation-3-0';
+const DIARIZE_MODELS = [
+  {
+    name: DIARIZE_DIR,
+    url: `${RELEASES}/speaker-segmentation-models/${DIARIZE_DIR}.tar.bz2`,
+    files: {
+      [`${DIARIZE_DIR}/model.onnx`]: '220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079',
+      [`${DIARIZE_DIR}/LICENSE`]: '14d7016ad68e7394d6e6b78d96cc2ae431c905287b89674cfdf021e79e62b8ba',
+    },
+    // Never read by the engine: the int8 copy and the converter's own scripts (nothing here runs them).
+    trim: ['model.int8.onnx', 'export-onnx.py', 'run.sh', 'show-onnx.py', 'speaker-diarization-onnx.py', 'speaker-diarization-torch.py', 'vad-onnx.py', 'vad-torch.py']
+      .map((file) => `${DIARIZE_DIR}/${file}`),
+  },
+];
+
 function parseArgs(argv) {
-  const args = { dir: '', force: false, keepAll: false, verifyOnly: false, speaker: false };
+  const args = { dir: '', force: false, keepAll: false, verifyOnly: false, speaker: false, diarize: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dir') args.dir = argv[++i] || '';
@@ -122,9 +148,16 @@ function parseArgs(argv) {
     else if (arg === '--keep-all') args.keepAll = true;
     else if (arg === '--verify') args.verifyOnly = true;
     else if (arg === '--speaker') args.speaker = true;
+    else if (arg === '--diarize') args.diarize = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   return args;
+}
+
+/** The set this run is about: the default one, or the optional ones that were asked for. */
+function selected(args) {
+  if (!args.speaker && !args.diarize) return MODELS;
+  return [...(args.speaker ? SPEAKER_MODELS : []), ...(args.diarize ? DIARIZE_MODELS : [])];
 }
 
 function targetDir(args) {
@@ -227,7 +260,7 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   console.log(`Offline speech models: ${dir}`);
   let failed = false;
-  for (const model of args.speaker ? SPEAKER_MODELS : MODELS) {
+  for (const model of selected(args)) {
     let problems = await verifyModel(dir, model);
     if (args.verifyOnly) {
       console.log(problems.length ? `  ${model.name}: ${problems.join('; ')}` : `  ${model.name}: ok`);
@@ -257,4 +290,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { MODELS, SPEAKER_MODELS, parseArgs, targetDir, verifyModel, sha256 };
+module.exports = { MODELS, SPEAKER_MODELS, DIARIZE_MODELS, parseArgs, selected, targetDir, verifyModel, sha256 };

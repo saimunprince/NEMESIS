@@ -900,6 +900,8 @@ export const bn: Record<keyof typeof en, string> = {
   'pres.settingsHint': "জার্ভিস খোলে",
   'pres.off': "ফ্লোটিং বন্ধ করুন",
   'pres.offHint': "টাস্কবারে থাকে",
+  'pres.stayOpen': "কথা বলার সময় খোলা থাকুক",
+  'pres.stayOpenHint': "না হলে পয়েন্টার আনলে খোলে",
   'iface.floating': "ফ্লোটিং উইন্ডো",
   'iface.floatingOn': "মিনিমাইজ করলে ডেস্কটপে ভাসুক",
   'iface.floatingHint': "উইন্ডো মিনিমাইজ থাকলে স্ক্রিনের উপরে ছোট জার্ভিস: অবস্থা, মাইক্রোফোন আর ফেরার পথ।",

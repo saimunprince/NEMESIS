@@ -360,7 +360,7 @@ function createMeetingNotes({
     mine.busy += 1;
     let res;
     try {
-      res = await voiceBeta.meetingTranscribe({ audio, rate });
+      res = await voiceBeta.meetingTranscribe({ audio, rate, meeting: mine.id });
     } catch (err) {
       res = { ok: false, code: err?.code || 'engine_failed' };
     } finally {
@@ -411,9 +411,13 @@ function createMeetingNotes({
     }
   }
 
+  // People: what was kept to tell this meeting's speakers apart is dropped once no piece of it is left to write down.
+  const speakersDone = (id) => { try { voiceBeta?.meetingEnded?.(id); } catch { /* optional */ } };
+
   async function finishOnce(mine, summary) {
     const deadline = now() + 60 * 1000;
     while (mine.busy > 0 && now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    speakersDone(mine.id);
     const transcript = transcriptOf(mine);
     let notes = '';
     let summaryCode = '';
@@ -464,6 +468,7 @@ function createMeetingNotes({
     if (deleteAudio && session.audio) {
       try { fsImpl.unlinkSync(session.audio.file); } catch { /* already gone */ }
     }
+    speakersDone(session.id);
     session = null;
     emit('closed');
     return { ok: true };

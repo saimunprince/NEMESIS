@@ -1031,22 +1031,41 @@ body[data-window='presence'] {
   overflow: hidden;
 }
 
-/* The home orb in the floating window (features/home/MiniOrb). */
+/* The home orb in the floating window (features/home/MiniOrb). It sits in the card: a soft aura in
+   the state colour lies under it and a fine ring runs round it. Aura and ring are still; what
+   moves is the orb itself. */
 .nx-miniorb {
   position: relative;
   width: 148px;
   height: 148px;
   margin-top: 6px;
-  overflow: hidden;
   border-radius: 50%;
+  /* The orb's light is laid over the aura (see the canvas below), inside this box only. */
+  isolation: isolate;
+  background: radial-gradient(closest-side, rgba(var(--acc-rgb), 0.22) 0, rgba(var(--acc-rgb), 0.1) 52%, rgba(var(--acc-rgb), 0.07) 84%, rgba(var(--acc-rgb), 0) 100%);
 }
 
+.nx-miniorb::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(var(--acc-rgb), 0.36);
+  border-radius: 50%;
+  box-shadow: 0 0 3px rgba(var(--acc-rgb), 0.3), inset 0 0 14px rgba(var(--acc-rgb), 0.14);
+  pointer-events: none;
+  transition: border-color 0.4s, box-shadow 0.4s;
+}
+
+/* The scene is drawn on black: laid over the aura as light, the black adds nothing, and the
+   picture fades out before the ring, so no edge of the canvas shows and a pulse ring dies there. */
 .nx-miniorb canvas {
   position: absolute;
   inset: 0;
   width: 100% !important;
   height: 100% !important;
   margin: 0;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(closest-side, #000 84%, transparent 96%);
 }
 
 .nx-pres-orb canvas {
@@ -1075,12 +1094,70 @@ body[data-window='presence'] {
   font-size: 12px;
 }
 
+/* The slim tab is as wide as its state line needs, so a long state ("Looking at the screen") and
+   the microphone mark are never cut off; it is now the tab of a whole conversation, not only of
+   rest. interpolate-size keeps the card's width gliding between that and the open card. */
+.nx-pres-card {
+  interpolate-size: allow-keywords;
+}
+
+.nx-pres:not([data-open='true']) .nx-pres-card {
+  width: max-content;
+  min-width: 176px;
+  max-width: 340px;
+}
+
 .nx-pres-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--acc);
   box-shadow: 0 0 8px var(--acc);
+}
+
+/* The microphone is on: the dot is a microphone in the live colour, in the slim tab too. The glow
+   behind it is the real microphone level and nothing else: the page writes --mic (0 to 1) from
+   every presence:frame. No sound, no glow. */
+.nx-pres-dot[data-mic='on'] {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--nx-bad);
+  background: rgba(var(--nx-bad-rgb), 0.18);
+  box-shadow: none;
+  color: var(--nx-bad);
+}
+
+/* A heavier line than the buttons' icons: at this size it has to read as a microphone. */
+.nx-pres-dot[data-mic='on'] svg {
+  stroke-width: 2.2;
+}
+
+.nx-pres-dot[data-mic='on']::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--nx-bad);
+  opacity: calc(var(--mic, 0) * 0.45);
+  transform: scale(calc(1 + var(--mic, 0) * 0.5));
+  transition: transform 0.12s linear, opacity 0.12s linear;
+}
+
+/* Reduced motion: the level is shown by the glow's strength alone. */
+@media (prefers-reduced-motion: reduce) {
+  .nx-pres-dot[data-mic='on']::before {
+    transform: none;
+  }
+}
+
+html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
+  transform: none;
 }
 
 .nx-pres-bar {

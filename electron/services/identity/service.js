@@ -21,6 +21,8 @@ const { createFusion } = require('./fusion');
 const match = require('./match');
 const policy = require('./policy');
 const roles = require('./roles');
+const memoryRules = require('./memory-scope');
+const { createOsProof } = require('./os-proof');
 
 const DB_NAME = 'identity.db';
 const KEYS_NAME = 'identity_keys.json';
@@ -51,8 +53,9 @@ class IdentityService {
    * @param {() => number} [o.now]
    * @param {object} [o.lines]                       match lines; match.DEFAULTS when absent
    * @param {object} [o.log]
+   * @param {object} [o.osAuth]                      the system's own prompt (platform/os-auth.js) or a fake; none means it is not offered
    */
-  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = Date.now, lines = match.DEFAULTS, times, log = console }) {
+  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = Date.now, lines = match.DEFAULTS, times, log = console, osAuth = null }) {
     this.rootDir = rootDir;
     this.ownerProvider = ownerProvider;
     this.loadDriver = loadDriver;
@@ -81,6 +84,8 @@ class IdentityService {
         this._emit('state');
       },
     });
+    // Proof by the system's own prompt (os-proof.js): off by default, and only ever the Owner.
+    this.osProof = createOsProof(this, { osAuth });
   }
 
   // ── opening ────────────────────────────────────────────────────────────────
@@ -159,8 +164,11 @@ class IdentityService {
       hasOwner: opened ? Boolean(this.store.profiles.owner()) : false,
       biometrics: opened ? this.store.meta.get('biometrics', '1') === '1' : false,
       policyMode: enabled && this.store.meta.get('policy_mode', 'log') === 'enforce' ? 'enforce' : 'log',
+      // "Each person has their own memory" (memory-scope.js): off at first.
+      personMemory: enabled && this.store.meta.get(memoryRules.META_KEY, '0') === '1',
       consentTextVersion: CONSENT_TEXT_VERSION,
       pinLength: faceCore.PIN_LENGTH,
+      osProof: this.osProof.info(),
       state: this._publicState('typed'),
     };
   }
@@ -168,6 +176,9 @@ class IdentityService {
   /** The state for the page: ids and words, never a score. */
   _publicState(channel) {
     const view = this.fusion.snapshot(channel);
+    // The face at the screen and the voice that is speaking are two different people: the page
+    // is told, even when it asks about the person at the keyboard (the identity chip).
+    if (!view.conflict && channel !== 'voice' && this.fusion.snapshot('voice').conflict) view.conflict = true;
     const profile = view.profileId && this.store ? this.store.profiles.get(view.profileId) : null;
     return { ...view, name: profile ? (profile.nickname || profile.name) : '', role: profile ? profile.role : (this.isEnabled() ? 'guest' : '') };
   }
@@ -326,6 +337,8 @@ class IdentityService {
       picturePath: existing?.picturePath || '',
       // The Owner cannot be disabled: nobody could switch them back on.
       enabled: existing?.role === 'owner' ? true : input.enabled !== false,
+      // Their memory may be used while others are around (memory-scope.js). Not named: as it was.
+      privateWithOthers: typeof input.privateWithOthers === 'boolean' ? input.privateWithOthers : existing?.privateWithOthers === true,
     };
     let saved;
     if (existing) {
@@ -340,6 +353,9 @@ class IdentityService {
       }
     }
     this.audit('identity_change', { what: existing ? 'profile_changed' : 'profile_created', profile: saved.id, role: saved.role, by: this._managerId() });
+    if ((existing?.privateWithOthers === true) !== (saved.privateWithOthers === true)) {
+      this.audit('identity_change', { what: saved.privateWithOthers ? 'memory_with_others_on' : 'memory_with_others_off', profile: saved.id, by: this._managerId() });
+    }
     this._emit('changed');
     return { ok: true, profile: this._profileView(saved) };
   }
@@ -376,6 +392,39 @@ class IdentityService {
     this._emit('changed');
     return { ok: true, profile: this._profileView(profile) };
   }
+
+  // ── each person's own memory (memory-scope.js) ─────────────────────────────
+
+  /** The folder of the signed-in account's identity data; each person's memory folder is under it. */
+  accountDir() { return path.join(this.rootDir, this._account()); }
+
+  /** main.js hands the memory scope in; until then the memory controls below answer "unavailable". */
+  attachMemoryScope(scope) { this.memoryScope = scope || null; }
+
+  /** "Each person has their own memory" is on (and People is on). Off: memory is the account's, as before. */
+  personMemory() { try { return memoryRules.personMemoryOn(this); } catch { return false; } }
+
+  /** The switch. The same rule as the rules switch: a proven Owner or Admin at the app. */
+  setPersonMemory({ on } = {}) {
+    if (!this.isEnabled()) return fail('disabled');
+    if (typeof on !== 'boolean') return fail('bad_input');
+    if (policy.decide(this.actor('typed'), 'change_permissions').effect !== 'allow') return fail('prove_first');
+    this.store.meta.set(memoryRules.META_KEY, on ? '1' : '0');
+    this.audit('identity_change', { what: on ? 'person_memory_on' : 'person_memory_off', by: this._managerId() });
+    this._emit('changed');
+    return { ok: true, status: this.status() };
+  }
+
+  /** Who the engine is talking to (POST /beta/identity/speaker): names and preferences, no id. Changes nothing. */
+  speakerState() { return this.memoryScope ? this.memoryScope.speakerState() : memoryRules.speakerState(this); }
+
+  // A person's own memory controls. Who may do what is decided in memory-scope.js, from the person at the screen.
+  memoryInfo(args) { return this.memoryScope ? this.memoryScope.info(args) : fail('unavailable'); }
+  mayExportMemory(args) { return this.memoryScope ? this.memoryScope.mayExport(args) : fail('unavailable'); }
+  /** `file` is chosen in the main process's own save dialog (identity-handlers.js), never by the page. */
+  exportMemory(args, file) { return this.memoryScope ? this.memoryScope.exportTo(args, file) : fail('unavailable'); }
+  pauseMemory(args) { return this.memoryScope ? this.memoryScope.pause(args) : fail('unavailable'); }
+  deleteMemory(args) { return this.memoryScope ? this.memoryScope.remove(args) : fail('unavailable'); }
 
   // ── consent ────────────────────────────────────────────────────────────────
 
@@ -420,10 +469,26 @@ class IdentityService {
     return entry[modality];
   }
 
-  /** Enabled people who agreed to this kind of matching and have samples. */
-  _enrolled(modality, exceptId = null) {
+  /**
+   * The person's prints were made by this model: name and, when it is known, version. Prints of
+   * another model, or another version of it, are not comparable: they are never matched across,
+   * and the person enrols again.
+   */
+  _sameModel(profileId, modality, model) {
+    const wanted = clip(model?.name, 60);
+    if (!wanted) return true;
+    const row = this.store.templates.rows(profileId, modality)[0];
+    if (!row) return true;
+    if (row.model !== wanted) return false;
+    const version = clip(model?.version, 40);
+    return !version || String(row.model_version || '') === version;
+  }
+
+  /** Enabled people who agreed to this kind of matching and have samples (of `model`, when given). */
+  _enrolled(modality, exceptId = null, model = null) {
     return this.store.profiles.list()
       .filter((p) => p.enabled && p.id !== exceptId && this.store.consents.granted(p.id, modality))
+      .filter((p) => this._sameModel(p.id, modality, model))
       .map((p) => ({ id: p.id, templates: this._templates(p.id, modality) }))
       .filter((p) => p.templates.length);
   }
@@ -555,7 +620,7 @@ class IdentityService {
    */
   observeFaces({ faces } = {}) {
     if (!this._biometricsOn()) return { ok: false, reason: 'disabled', state: this._publicState('typed') };
-    const people = this._enrolled('face');
+    const people = this._enrolled('face', null, FACE_MODEL);
     const verdicts = (Array.isArray(faces) ? faces : []).slice(0, 8).map((probes) => {
       const r = match.identify(probes, people, this.lines.face);
       return { verdict: r.verdict, profileId: r.profileId };
@@ -572,16 +637,32 @@ class IdentityService {
    */
   observeVoice({ probes, model, overJarvis = false } = {}) {
     if (!this._biometricsOn()) return { ok: false, reason: 'disabled', state: this._publicState('voice') };
-    const wanted = clip(model?.name, 60);
-    const people = this._enrolled('voice').filter((p) => {
-      // Prints of another model are not comparable: they are skipped, never matched across.
-      const row = this.store.templates.rows(p.id, 'voice')[0];
-      return !wanted || !row || row.model === wanted;
-    });
+    const people = this._enrolled('voice', null, model);
     const r = match.identify(probes, people, this.lines.voice);
     if (overJarvis && r.verdict !== 'recognized') return { ok: true, ignored: true, verdict: r.verdict, profileId: null, state: this._publicState('voice') };
     this.fusion.observeVoice({ verdict: r.verdict, profileId: r.profileId });
     return { ok: true, verdict: r.verdict, profileId: r.verdict === 'recognized' ? r.profileId : null, state: this._publicState('voice') };
+  }
+
+  /**
+   * Whose voices are these: one print per speaker of a recorded meeting (meeting-speakers.js).
+   * The same people, rule and lines as live speech, but nothing is observed: the live state (who
+   * is talking to Jarvis now) is not touched and no proof ends. Needs People and recognition on;
+   * only enabled people who agreed to voice matching can be the answer. A name comes back only
+   * for `recognized`, never a score. `known[i]` is the person print i was named as before: a new
+   * naming is written to the audit log once. With no prints it only says whether it may be asked.
+   */
+  nameVoices({ prints, model, known } = {}) {
+    if (!this._biometricsOn()) return { ok: false, reason: 'disabled', voices: [] };
+    const people = this._enrolled('voice', null, model);
+    const voices = (Array.isArray(prints) ? prints : []).slice(0, 16).map((print, i) => {
+      const r = match.identify([print], people, this.lines.voice);
+      const profile = r.verdict === 'recognized' ? this.store.profiles.get(r.profileId) : null;
+      if (!profile) return { verdict: r.verdict === 'recognized' ? 'unknown' : r.verdict, profileId: null, name: '' };
+      if (!Array.isArray(known) || known[i] !== profile.id) this.audit('identity_state', { what: 'meeting_speaker_named', profile: profile.id });
+      return { verdict: 'recognized', profileId: profile.id, name: profile.nickname || profile.name };
+    });
+    return { ok: true, voices };
   }
 
   /** The camera or the microphone was switched off: old evidence is no evidence. */
@@ -647,6 +728,16 @@ class IdentityService {
     if (had) this.audit('identity_auth', { ok: true, method: 'ended' });
     return { ok: true, status: this.status() };
   }
+
+  // Proof by the system's own prompt (Windows Hello, Touch ID): os-proof.js. Off by default.
+  // None of these lets the caller say who is proved: it is the Owner or nobody.
+
+  /** Asks the system whether its prompt can be used; `status().osProof` then says so too. */
+  osProofStatus() { return this.osProof.status(); }
+  /** The switch: the Owner's alone, after the Owner's PIN. */
+  setOsProof({ on } = {}) { return this.osProof.set({ on }); }
+  /** Shows the prompt and, on the system's yes, proves the Owner as a PIN would. */
+  proveByOs() { return this.osProof.prove(); }
 
   /** A new PIN: the person's own (proved with the old one), or set by a proven Owner or Admin. */
   setPin({ profileId, pin } = {}) {

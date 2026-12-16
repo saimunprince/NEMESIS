@@ -3,7 +3,9 @@ import { Icon } from '../../components/Icon';
 import { InterpreterFlag } from '../assist/InterpreterFlag';
 import type { Subsystems } from '../../state/coreState';
 import { useCameraUses, type CameraUse } from '../../services/camera';
+import { useMicUses, type MicUse } from '../../services/micUse';
 import { ft, type FaceKey } from '../facelock/faceStrings';
+import { pt, type PeopleKey } from '../people/strings';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
 import { ipc as sharedIpc } from '../../services/ipc';
@@ -29,6 +31,11 @@ const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
   identity: 'privacy.camIdentity',
 };
 
+/** Why this page itself has the microphone open outside a conversation (services/micUse.ts). */
+const MIC_FLAG: Record<MicUse, PeopleKey> = {
+  'voice-enrol': 'people.micFlag',
+};
+
 function Flag({ on, label, title, tone }: { on: boolean; label: string; title: string; tone: 'live' | 'warn' | 'good' }) {
   return (
     <span className="nx-flag" data-on={on ? 'true' : undefined} data-tone={on ? tone : undefined} title={title}>
@@ -39,12 +46,14 @@ function Flag({ on, label, title, tone }: { on: boolean; label: string; title: s
 }
 
 /**
- * Always on screen: is the microphone in the call, is the camera on (gesture control, an Awareness
- * look, a camera test, a face scan), is a tool reading the screen, and where the model runs. Each flag is a real state; none of them is hidden for looks.
+ * Always on screen: is the microphone in the call (or open for the wake word, claps or a person's
+ * voice sample), is the camera on (gesture control, an Awareness look, a camera test, a face scan),
+ * is a tool reading the screen, and where the model runs. Each flag is a real state; none of them is hidden for looks.
  */
 export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, camera = false }: { sub: Subsystems; place: 'local' | 'cloud' | null; onMute: () => void; clap?: 'off' | 'listening' | 'error'; wake?: boolean; camera?: boolean }) {
   const micOn = sub.mic !== 'off';
   const cameraUses = [...new Set(useCameraUses())];
+  const micUses = [...new Set(useMicUses())];
   // A job of the classic work desk acts on this PC in the background: shown for as long as it runs.
   const { jobs } = useDesk();
   const screenOn = sub.vision || jobs.some((j) => j.screen === true);
@@ -59,9 +68,14 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
         <Flag on tone="warn" label={t('privacy.micWake')} title={t('privacy.micWakeHint')} />
       ) : !micOn && clap === 'listening' ? (
         <Flag on tone="warn" label={t('privacy.micClap')} title={t('privacy.micClapHint')} />
-      ) : (
+      ) : !micOn && micUses.length > 0 ? null : (
+        // "Mic off" is not said while a job of this page has the microphone open: its own flag follows.
         <Flag on={micOn} tone="live" label={micOn ? t('privacy.micOn') : t('privacy.micOff')} title={micOn ? t('privacy.micOnHint') : t('privacy.micOffHint')} />
       )}
+      {/* A microphone this page opened itself for one job: shown from before it opens until after it is closed. */}
+      {micUses.map((use) => (
+        <Flag key={use} on tone="live" label={pt(MIC_FLAG[use])} title={pt('people.micFlagHint')} />
+      ))}
       {/* Live interpreter: on only while the engine interprets; the mic flag stays on beside it. */}
       <InterpreterFlag />
       {/* Gesture control holds the camera from the moment it starts until it is off. */}
