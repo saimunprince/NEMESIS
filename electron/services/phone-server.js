@@ -63,6 +63,7 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
   let port = 0;
   let host = '';
   let starting = null;
+  let startingGeneration = -1; // the generation `starting` belongs to
   let lastError = '';
   const sockets = new Set();
   let generation = 0; // bumped by stop(), so a start still in flight does not come back to life
@@ -124,13 +125,20 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
     if (server && address === host) return { ok: true, url: `https://${host}:${port}` };
     // The network changed (another Wi-Fi, or none): the old address is not this PC's any more.
     if (server) stop();
-    if (starting) return starting;
+    if (starting) {
+      // A start of this generation is already on its way: share it. One from before a stop()
+      // (sign-out, then a quick sign-in) will resolve "stopped": let it finish, then start afresh.
+      if (startingGeneration === generation) return starting;
+      await starting.catch(() => {});
+      return start();
+    }
     if (!address) {
       lastError = NO_LAN_ERROR;
       log.warn(`[Phone] ${NO_LAN_ERROR}`);
       return { ok: false, error: NO_LAN_ERROR };
     }
     const mine = generation;
+    startingGeneration = mine;
     starting = (async () => {
       const { cert, key } = await certificate([address]);
       return new Promise((resolve) => {

@@ -104,3 +104,23 @@ test('start binds only the private address; stop closes it and open sockets', { 
   });
   assert.notStrictEqual(after, 'open');
 });
+
+test('a start right after a stop (sign-out, quick sign-in) serves the page, not the stopped start\'s result', { skip: (!realAddress && 'no private LAN address on this PC') || (!hasSelfsigned && 'selfsigned not installed') }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-phone-'));
+  fs.writeFileSync(path.join(tmp, 'index.html'), '<p>hi</p>');
+  const phone = createPhoneServer({ phoneDir: tmp, certFile: path.join(tmp, 'cert.json'), getConfig: () => ({}), log: quietLog });
+  const first = phone.start(); // still making its certificate / listening
+  phone.stop();
+  const second = phone.start();
+  const [a, b] = await Promise.all([first, second]);
+  assert.strictEqual(a.ok, false);
+  assert.match(a.error, /stopped/);
+  assert.strictEqual(b.ok, true, b.error);
+  assert.deepStrictEqual(phone.urls(), [b.url]);
+  // Two starts of the same generation still share one server.
+  phone.stop();
+  const [c, d] = await Promise.all([phone.start(), phone.start()]);
+  assert.strictEqual(c.ok, true, c.error);
+  assert.deepStrictEqual(d, c);
+  phone.stop();
+});

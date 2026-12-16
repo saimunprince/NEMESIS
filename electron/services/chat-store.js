@@ -59,6 +59,7 @@ function createChatStore({ getFilePath, logger = console } = {}) {
   // an older snapshot that finishes later must not replace it.
   let syncFlushedGen = 0;
   let writing = null;   // promise of the drain loop, while it runs
+  let lastOk = true;    // did the newest write reach the disk (save() resolves with it)
 
   async function renameWithRetry(from, to) {
     for (let attempt = 0; ; attempt += 1) {
@@ -101,7 +102,9 @@ function createChatStore({ getFilePath, logger = console } = {}) {
           pending = null;
           try {
             await writeAtomic(getFilePath(), text, gen);
+            lastOk = true;
           } catch (err) {
+            lastOk = false;
             logger.warn('[Chats] Could not save chats:', err && err.message);
           }
         }
@@ -114,7 +117,7 @@ function createChatStore({ getFilePath, logger = console } = {}) {
 
   /**
    * Queue a snapshot for saving. `chats` is the array or its JSON text.
-   * Resolves true once the newest snapshot is on disk (false if rejected).
+   * Resolves true once the newest snapshot is on disk (false if rejected, or its write failed).
    */
   function save(chats) {
     let text;
@@ -138,7 +141,7 @@ function createChatStore({ getFilePath, logger = console } = {}) {
     nextGen += 1;
     pending = text;
     pendingGen = nextGen;
-    return drain().then(() => true, () => false);
+    return drain().then(() => lastOk, () => false);
   }
 
   /** Write whatever is still waiting, synchronously. For quit / session end. */

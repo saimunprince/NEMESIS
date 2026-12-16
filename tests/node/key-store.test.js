@@ -189,3 +189,27 @@ test('async: shouldReEncrypt rewrites the file; unavailable storage still fails 
   await store.init(tmpDir());
   assert.throws(() => store.writeKeys(path.join(tmpDir(), 'k.json'), { geminiKey: 'x' }), (e) => e.code === 'secure_storage_unavailable');
 });
+
+test('async: a failed background write drops the stale cache entry and flush(file) reports it', async () => {
+  const dir = tmpDir();
+  const f = path.join(dir, 'secret_key.json');
+  const s = asyncFake();
+  store._setSafeStorageForTest(s);
+  await store.init(dir);
+  store.writeKeys(f, { geminiKey: 'AIzaOLD' });
+  assert.equal(await store.flush(f), true);
+  const errors = [];
+  await store.init(dir, { log: { error: (...a) => errors.push(a.join(' ')), warn: () => {} } });
+  s.encryptStringAsync = async () => { throw new Error('keyring locked'); };
+  store.writeKeys(f, { geminiKey: 'AIzaNEW' });
+  assert.equal(await store.flush(f), false);
+  assert.ok(errors.some((e) => /could not save/.test(e)));
+  // What is read is what is on disk (the old key), not a cache that claims the new one was saved.
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaOLD' });
+  // The next good write clears the failure.
+  s.encryptStringAsync = async (x) => Buffer.from(Buffer.from(x, 'utf8').reverse());
+  store.writeKeys(f, { geminiKey: 'AIzaNEW' });
+  assert.equal(await store.flush(f), true);
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaNEW' });
+  await store.init(dir, { log: console });
+});

@@ -383,3 +383,20 @@ test('D3 finish: two calls at once (a double click) ask the brain once and get t
   await notes.finish({ id });
   assert.equal(base.calls.summary.length, 2);
 });
+
+test('quit during a recording (dispose): the kept WAV gets its real header and the PC sound source stops', async () => {
+  const dir = tmp();
+  const sound = { on: 0, start() { this.on += 1; return true; }, stop() { this.on = 0; } };
+  const { notes } = make({ dir, opts: { platform: 'linux', systemSound: sound } });
+  const id = notes.start({ keepAudio: true }).session.id;
+  await notes.piece({ id, seq: 0, audio: tone(1), rate: 16000 });
+  const file = notes._session().audio.file;
+  assert.equal(fs.readFileSync(file).readUInt32LE(40), 0, 'header still says 0 bytes while recording');
+  notes.dispose();
+  assert.equal(sound.on, 0);
+  assert.equal(notes._session().state, 'stopped');
+  const wav = fs.readFileSync(file);
+  assert.equal(wav.readUInt32LE(4), 36 + 16000 * 2);
+  assert.equal(wav.readUInt32LE(40), 16000 * 2);
+  notes.dispose(); // twice (quit after quit) is harmless
+});

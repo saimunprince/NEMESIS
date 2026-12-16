@@ -265,6 +265,7 @@ const OK = { success: true };
 let mainWindow = null;
 let serverUrl = null;          // http://127.0.0.1:<port>
 let quitting = false;
+let shutdownDone = false; // set once shutdownServices() ended: only then may the quit go through
 let crashRecords = null; // services/crash-records.js, made at start
 // Safe mode (plan R4): after 3 crashes in 5 minutes the window still opens, but optional background
 // services do not start, so the user can see what happened and choose to start normally.
@@ -319,8 +320,10 @@ const keys = {
   openai: () => readKeyValue(paths.getOpenAIKeyPath(), ['apiKey', 'key', 'openaiKey'], 'OPENAI_API_KEY'),
   openrouter: () => readKeyValue(paths.getOpenRouterKeyPath(), ['apiKey', 'key', 'openRouterKey'], 'OPENROUTER_API_KEY'),
 };
-function saveKey(file, field, value) {
+async function saveKey(file, field, value) {
   keyStore.writeKeys(file, { [field]: String(value ?? '') });
+  // The encrypted write runs in the background: a failed one is reported, never a silent revert.
+  if (await keyStore.flush(file) === false) return { success: false, error: 'write_failed' };
   securityLog?.record('key_saved', { field, cleared: !String(value ?? '').trim() }); // never the value
   return OK;
 }
@@ -876,7 +879,23 @@ function startWakeWord() {
     if (text) wake.lastError = text.slice(-300);
   });
   // A listener that cannot start at all is treated like one that stopped.
-  child.on('error', (err) => { console.warn('[WakeWord] could not start:', err?.message || err); if (wake.child === child) wake.child = null; });
+  // spawn itself failed (ENOENT / EACCES): no 'exit' retry follows, so it is a give-up the self-check can show.
+  child.on('error', (err) => {
+    console.warn('[WakeWord] could not start:', err?.message || err);
+    if (wake.child !== child) return;
+    wake.child = null;
+    if (quitting || !wakeSettings().enabled) return;
+    wake.lastError = String(err?.message || err).slice(0, 300);
+    wake.gaveUp = { at: Date.now(), reason: 'runtime', tries: wake.restarts };
+    try {
+      services.notifyCenter?.notify?.({
+        key: 'wake-word-gave-up',
+        title: 'Wake word stopped',
+        body: 'The wake word listener could not be started. Open Status › Self-check for the reason, then switch the wake word off and on.',
+        priority: 'normal',
+      });
+    } catch { /* the log line above is enough */ }
+  });
   child.on('exit', (code) => {
     if (wake.child !== child) return;
     wake.child = null;
@@ -1028,7 +1047,8 @@ function registerMainHandlers() {
     const before = wakeSettings();
     writeJson(WAKE_FILE(), { ...before, name });
     // The page sends the name on every load: only a new name restarts a running listener.
-    if (before.enabled && (before.name !== name || !wake.child)) startWakeWord();
+    // Never in safe mode, nor after it gave up (only the on/off switch starts it again).
+    if (before.enabled && !safeMode && !wake.gaveUp && (before.name !== name || !wake.child)) startWakeWord();
     return OK;
   }));
 
@@ -1722,7 +1742,7 @@ function afterFirstPaint() {
   // People: the upkeep (health check, backup) of each person's own open store. No digest runs there.
   setInterval(() => { try { void services.memoryScope?.tick().catch(() => {}); } catch { /* */ } }, 10 * 60 * 1000).unref();
   // The page may already have started it (set-wake-word-name on load): one listener only.
-  if (!wake.child && !wake.timer) startWakeWord();
+  if (!wake.child && !wake.timer && !wake.gaveUp) startWakeWord();
   // Plan R3: two minutes up with no crash ends a new version's trial.
   setTimeout(() => {
     // Only crashes of this run count (a helper that died since start); an unclean end of the run before does not.
@@ -1734,6 +1754,8 @@ function afterFirstPaint() {
 async function shutdownServices() {
   const steps = [
     ['wake', () => stopWakeWord()],
+    // A meeting still recording: the kept WAV gets its real header and the Linux pw-loopback child is ended.
+    ['meetingNotes', () => services.meetingNotes?.dispose?.()],
     ['osReminders', async () => { services.osReminders?.stop(); await services.osReminders?.sync(); }],
     ['hardwareMonitor', () => services.hardwareMonitor?.stop()],
     ['notifyCenter', () => services.notifyCenter?.stop()],
@@ -2024,12 +2046,15 @@ app.on('before-quit', (event) => {
   try { services.localData?.stop(); } catch { /* ignore */ }
   try { services.phone?.stop(); } catch { /* ignore */ }
   try { void services.keyReveal?.clearNow(); } catch { /* ignore */ }
+  // A second quit (tray Quit again, a signal) while the services are still closing waits for them:
+  // quitting now would skip the key / chat flush and the clean-exit mark (next start counts a crash).
+  if (quitting && !shutdownDone) { event.preventDefault(); return; }
   if (quitting) return;
   quitting = true;
   event.preventDefault();
   console.log('[Shutdown] Started');
   destroyAuxWindows();
-  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } app.quit(); });
+  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } shutdownDone = true; app.quit(); });
 });
 
 app.on('window-all-closed', () => {

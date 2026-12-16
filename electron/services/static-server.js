@@ -118,6 +118,12 @@ function createStaticHandler({ distPath, getMediaDir }) {
       const chunkSize = (end - start) + 1;
       const stream = fs.createReadStream(filePath, { start, end });
 
+      // A file gone or unreadable since the stat: end this response, never an uncaught 'error'.
+      stream.on('error', (streamErr) => {
+        console.error('[Production Server] Stream failed:', filePath, streamErr.code);
+        res.destroy();
+      });
+
       res.writeHead(206, {
         'Content-Range': `bytes ${start}-${end}/${totalSize}`,
         'Accept-Ranges': 'bytes',
@@ -137,7 +143,12 @@ function createStaticHandler({ distPath, getMediaDir }) {
         'Content-Length': stats.size,
         'Accept-Ranges': 'bytes'
       });
-      fs.createReadStream(filePath).pipe(res);
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', (streamErr) => {
+        console.error('[Production Server] Stream failed:', filePath, streamErr.code);
+        res.destroy();
+      });
+      stream.pipe(res);
     } else {
       // Standard file delivery.
       //

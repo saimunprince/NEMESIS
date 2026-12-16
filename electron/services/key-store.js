@@ -59,6 +59,7 @@ const plainNodeMode = () => !injected && !process.versions.electron;
 // Before `init` (and in tests with a sync fake) the old sync calls are used as before.
 const cache = new Map(); // key(file) -> { data, blob }  (blob null while a write is pending)
 const pending = new Map(); // key(file) -> Promise of the background write
+const failed = new Set(); // key(file) whose newest background write failed (flush(file) says so)
 let asyncReady = false;
 let asyncAvailable = null;
 let log = console;
@@ -75,7 +76,7 @@ const hasAsyncApi = () => typeof safeStorage?.encryptStringAsync === 'function' 
 function _setSafeStorageForTest(fake) {
   safeStorage = fake || null;
   injected = Boolean(fake);
-  cache.clear(); pending.clear(); asyncReady = false; asyncAvailable = null; warnedSync = false;
+  cache.clear(); pending.clear(); failed.clear(); asyncReady = false; asyncAvailable = null; warnedSync = false;
 }
 
 function encryptionAvailable() {
@@ -141,15 +142,25 @@ function persist(filePath, data) {
       const blob = (await safeStorage.encryptStringAsync(json)).toString('base64');
       atomicWrite(filePath, JSON.stringify({ enc: ENC_MARK, data: blob }));
       if (cache.get(k) === entry) entry.blob = blob;
+      failed.delete(k);
     })
-    .catch((err) => { log.error?.('[KeyStore] could not save', path.basename(filePath), err?.message || err); })
+    .catch((err) => {
+      log.error?.('[KeyStore] could not save', path.basename(filePath), err?.message || err);
+      // The disk still holds the old file: the cache must not pretend otherwise (readState reads the file again).
+      if (cache.get(k) === entry) cache.delete(k);
+      failed.add(k);
+    })
     .finally(() => { if (pending.get(k) === run) pending.delete(k); });
   pending.set(k, run);
 }
 
-/** Waits for background writes (call before quitting). */
-async function flush() {
+/**
+ * Waits for background writes (call before quitting). With `filePath`: false when that file's
+ * newest write failed (the save IPC handlers report it), else true.
+ */
+async function flush(filePath) {
   while (pending.size) await Promise.allSettled([...pending.values()]);
+  return filePath === undefined ? undefined : !failed.has(cacheKey(filePath));
 }
 
 function storeError(code, message) {
