@@ -444,6 +444,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
       "voice",
       "safety",
       "facelock",
+      "people",
       "notify",
       "startup",
       "interface",

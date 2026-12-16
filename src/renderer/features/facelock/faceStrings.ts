@@ -166,6 +166,7 @@ export const FACE_EN = {
   'privacy.camTest': 'Camera: test',
   'privacy.camFaceLock': 'Camera: Face Lock',
   'privacy.camFacePhoto': 'Camera: face photo',
+  'privacy.camIdentity': 'Camera: People',
   'privacy.camHint': 'The camera is on right now. It turns off by itself when this is done.',
 };
 
@@ -321,6 +322,7 @@ export const FACE_BN: Record<FaceKey, string> = {
   'privacy.camTest': 'ক্যামেরা: পরীক্ষা',
   'privacy.camFaceLock': 'ক্যামেরা: ফেস লক',
   'privacy.camFacePhoto': 'ক্যামেরা: মুখের ছবি',
+  'privacy.camIdentity': 'ক্যামেরা: মানুষজন',
   'privacy.camHint': 'ক্যামেরা এখন চালু। কাজ শেষ হলে নিজে থেকেই বন্ধ হয়।',
 };
 

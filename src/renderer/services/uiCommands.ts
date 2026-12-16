@@ -11,10 +11,10 @@ import type { PageId } from '../components/TopBar';
 import { withoutCorrection } from './correction';
 
 export type ScreenId = PageId | 'settings' | 'home';
-export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export const SCREENS: readonly ScreenId[] = ['home', 'visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status', 'settings'];
-export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice', 'safety', 'facelock', 'notify', 'startup', 'interface', 'gesture', 'profile', 'account', 'mail', 'home', 'connectors', 'billing', 'phone', 'about'];
+export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice', 'safety', 'facelock', 'people', 'notify', 'startup', 'interface', 'gesture', 'profile', 'account', 'mail', 'home', 'connectors', 'billing', 'phone', 'about'];
 
 export interface UiCommand {
   screen: ScreenId;
@@ -66,6 +66,7 @@ const PART_NAMES: Record<SettingsPart, readonly string[]> = {
   voice: ['voice', 'voice settings'],
   safety: ['safety', 'security', 'permissions'],
   facelock: ['face lock', 'facelock'],
+  people: ['people', 'people and identity', 'identity', 'users'],
   notify: ['notifications', 'notification'],
   startup: ['startup', 'start-up'],
   interface: ['interface', 'appearance', 'visual quality'],

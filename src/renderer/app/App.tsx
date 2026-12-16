@@ -55,6 +55,8 @@ import { SafeModeBanner } from '../features/status/SafeModeBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
 import { useFaceLock } from '../features/facelock/useFaceLock';
+import { useIdentity, useIdentityWatch } from '../features/people/useIdentity';
+import { IdentityChip } from '../features/people/IdentityChip';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { QuietIndicator } from '../features/proactive/QuietIndicator';
 import { AccountGate, type GateAccount } from '../features/signin/AccountGate';
@@ -157,6 +159,9 @@ function Shell({ account }: { account: GateAccount }) {
   const [approvals, setApprovals] = useState(0);
   // Behind the lock screen nothing opens the microphone: not the wake word, not a clap.
   const isLocked = lock.status === null || lock.status.locked;
+  // People: who Jarvis is dealing with (the chip), and the short camera looks the user switched on.
+  const identity = useIdentity(ipc);
+  useIdentityWatch(ipc, identity.status, isLocked);
   const wake = useCallback((message?: unknown) => {
     if (isLocked) return;
     // Plan S5 (a switch, off by default): words said after the name are the first line.
@@ -408,7 +413,7 @@ function Shell({ account }: { account: GateAccount }) {
         onSettings={() => openSettings('keys')}
         page={settingsOpen ? null : page}
         onPage={openPage}
-        status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
+        status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><IdentityChip status={identity.status} onOpen={() => openSettings('people')} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
         extra={
           <>
           <FeedbackButton ipc={ipc} />

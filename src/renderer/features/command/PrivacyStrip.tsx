@@ -26,6 +26,7 @@ const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
   test: 'privacy.camTest',
   facelock: 'privacy.camFaceLock',
   'face-memory': 'privacy.camFacePhoto',
+  identity: 'privacy.camIdentity',
 };
 
 function Flag({ on, label, title, tone }: { on: boolean; label: string; title: string; tone: 'live' | 'warn' | 'good' }) {

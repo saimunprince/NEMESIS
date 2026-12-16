@@ -14,6 +14,8 @@ import { AccountSection } from './AccountSection';
 import { BillingSection } from './BillingSection';
 import { bt } from '../billing/strings';
 import { FaceLockSection } from '../facelock/FaceLockSection';
+import { PeopleSection } from '../people/PeopleSection';
+import { pt } from '../people/strings';
 import { AboutSection } from './AboutSection';
 import { GestureSection } from './GestureSection';
 import { PhoneSection } from './PhoneSection';
@@ -27,7 +29,7 @@ import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
 import '../../styles/polish-design-settings.css';
 
-export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
 
@@ -39,6 +41,7 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
   { id: 'gesture', group: 'voice', icon: 'hand', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
   { id: 'safety', group: 'trust', icon: 'shield', label: () => t('settings.nav.safety'), note: () => t('settings.nav.safetyNote') },
   { id: 'facelock', group: 'trust', icon: 'lock', label: () => t('settings.nav.facelock'), note: () => t('settings.nav.facelockNote') },
+  { id: 'people', group: 'trust', icon: 'person', label: () => pt('people.nav'), note: () => pt('people.navNote') },
   { id: 'notify', group: 'pc', icon: 'bell', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
   { id: 'startup', group: 'pc', icon: 'power', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
   { id: 'interface', group: 'pc', icon: 'sliders', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
@@ -178,6 +181,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           )}
           {current === 'safety' && <SafetySection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'facelock' && <FaceLockSection ipc={ipc} />}
+          {current === 'people' && <PeopleSection ipc={ipc} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}

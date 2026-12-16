@@ -50,7 +50,7 @@ const CANDIDATES =
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
 
 /** Settings sections where every change waits for the user's Approve. */
-const ASK_SECTIONS = new Set(['keys', 'safety', 'facelock', 'account', 'billing', 'phone', 'connectors', 'mail', 'home']);
+const ASK_SECTIONS = new Set(['keys', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home']);
 
 const DANGER = /\b(delete|remove|erase|clear|reset|sign ?out|log ?out|disconnect|forget|wipe|revoke|uninstall|unpair|unlink|pay|buy|subscribe|upgrade|purchase|cancel plan|send)\b/i;
 const DANGER_BN = /(মুছ|মোছ|সরা(?:ও|ন)|রিসেট|সাইন ?আউট|লগ ?আউট|বিচ্ছিন্ন|ভুলে যা|কিনু?ন|আপগ্রেড|পাঠা)/u;

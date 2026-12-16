@@ -1,0 +1,64 @@
+/* Settings → People and the identity chip (features/people). Theme colours only, no frames. */
+
+.nx-idchip {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.nx-idchip:hover {
+  color: var(--nx-text);
+}
+
+.nx-idchip-proven {
+  display: inline-flex;
+}
+
+.nx-people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nx-person,
+.nx-person-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-person-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.nx-person-name {
+  font-weight: 600;
+  color: var(--nx-text);
+}
+
+.nx-person[data-enabled='false'] .nx-person-name {
+  color: var(--nx-dim);
+}
+
+.nx-person-head .nx-btn {
+  margin-left: auto;
+}
+
+.nx-perm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.nx-perm-row .nx-set-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}

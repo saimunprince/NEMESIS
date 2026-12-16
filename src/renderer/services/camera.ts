@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * The webcam, for everything in this interface that uses it (Awareness looks, the camera test,
- * Face Lock, "remember my face", one photo the user asked the assistant to look at).
+ * Face Lock, "remember my face", one photo the user asked the assistant to look at, and People:
+ * a person's face scan and "who is here").
  *
  * One rule: every stream is opened through `openCamera`, which records who holds the camera until
  * the stream is released. The privacy strip reads that record (`useCameraUses`), so the camera can
@@ -11,7 +12,7 @@ import { useSyncExternalStore } from 'react';
  * Nothing here sends a picture anywhere. Callers decide what happens to a frame.
  */
 
-export type CameraUse = 'awareness' | 'test' | 'facelock' | 'face-memory' | 'look';
+export type CameraUse = 'awareness' | 'test' | 'facelock' | 'face-memory' | 'look' | 'identity';
 export type CameraKind = 'real' | 'virtual' | 'infrared';
 
 export interface CameraDevice {

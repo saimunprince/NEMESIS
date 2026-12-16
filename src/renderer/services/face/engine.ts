@@ -365,3 +365,85 @@ export async function readStillFaces(image: HTMLImageElement | HTMLCanvasElement
     printer.release();
   }
 }
+
+// ── who is here (People) ────────────────────────────────────────────────────
+
+/** How many faces one look at the room reads at most. */
+export const PRESENCE_FACES = 4;
+
+/** One face in one picture: where it is (0..1 across and down the picture) and its face print. */
+export interface SeenFace {
+  cx: number;
+  cy: number;
+  print: number[];
+}
+
+/**
+ * Reads every face (at most four) in single pictures, for "who is here" (services/identityWatch.ts).
+ * It is separate from the live engine above, which follows ONE face for Face Lock and is not
+ * changed by this: this one opens the mesh in picture mode with room for four faces.
+ * It opens no camera and keeps no picture: the caller hands it a canvas and gets numbers back.
+ */
+export interface PresenceReader {
+  /** Load the mesh and the print model. Rejects with an Error whose message is an `EngineFault`. */
+  load(): Promise<void>;
+  read(image: HTMLCanvasElement, width: number, height: number): Promise<SeenFace[]>;
+  dispose(): void;
+}
+
+export function createPresenceReader(loadOrt: OrtLoader = defaultOrt): PresenceReader {
+  let mesh: FaceMesh | null = null;
+  const printer = new Printer(loadOrt);
+  let disposed = false;
+  return {
+    async load() {
+      const opened = await openMesh({ mode: 'image', maxFaces: PRESENCE_FACES });
+      try {
+        await printer.load();
+      } catch {
+        closeMesh(opened);
+        printer.release();
+        throw new Error('models' satisfies EngineFault);
+      }
+      if (disposed) {
+        closeMesh(opened);
+        printer.release();
+        return;
+      }
+      mesh = opened;
+    },
+
+    async read(image, width, height) {
+      if (!mesh || !printer.ready || !width || !height) return [];
+      const out: SeenFace[] = [];
+      let faces;
+      try {
+        faces = mesh.detect(image, 0).slice(0, PRESENCE_FACES);
+      } catch {
+        return [];
+      }
+      for (const face of faces) {
+        const lm = face.landmarks;
+        // A face too small to read is not a face print worth sending.
+        if (!lm || lm.length < MESH_POINTS || eyeSpan(lm, width, height) < STILL_MIN_SPAN) continue;
+        let vec: Float32Array | null = null;
+        try {
+          vec = await printer.print(image, lm, width, height);
+        } catch {
+          vec = null;
+        }
+        if (!vec) continue;
+        const box = faceBox(lm);
+        out.push({ cx: box.cx, cy: box.cy, print: Array.from(vec) });
+      }
+      return out;
+    },
+
+    dispose() {
+      disposed = true;
+      closeMesh(mesh);
+      mesh = null;
+      printer.release();
+    },
+  };
+}
