@@ -212,6 +212,96 @@ class ModeChoice(unittest.TestCase):
         self.assertIn("OFFLINE_WAKE_UNAVAILABLE", msg["msg"])
 
 
+class OnlineMatching(unittest.TestCase):
+    """The online path matches words in a Google transcript against the name and "Jarvis"."""
+
+    def with_names(self, *names):
+        saved = wake.CUSTOM_NAMES
+        wake.CUSTOM_NAMES = set(names)
+        self.addCleanup(setattr, wake, "CUSTOM_NAMES", saved)
+
+    def test_short_words_do_not_match_a_longer_name(self):
+        self.with_names("theo", "anna", "andy")
+        for word in ("the", "theory", "an", "ann", "and", "then", "answer"):
+            self.assertFalse(wake.is_wake_word(word), word)
+        for word in ("theo", "Anna", "andy", "annas", "theos"):
+            self.assertTrue(wake.is_wake_word(word), word)
+
+    def test_a_letter_more_or_less_on_a_long_name_still_matches(self):
+        self.with_names("ayesha")
+        for word in ("ayesha", "ayeshaa", "ayesh"):
+            self.assertTrue(wake.is_wake_word(word), word)
+        for word in ("aye", "ayes", "ayeshaaa"):
+            self.assertFalse(wake.is_wake_word(word), word)
+
+    def test_everyday_words_ending_in_nic_are_not_wake_words(self):
+        self.with_names()
+        for word in ("panic", "organic", "clinic", "electronic", "picnic", "mechanic", "nick", "stink", "chronic"):
+            self.assertFalse(wake.is_wake_word(word), word)
+        for word in ("jarvis", "Jarvis", "jarviss", "jarvisk", "stonik"):
+            self.assertTrue(wake.is_wake_word(word), word)
+
+    def test_the_trigger_is_removed_by_position_not_substring(self):
+        self.with_names("anna")
+        self.assertEqual(wake.split_wake_text("can anna open the door"), ("anna", "can open the door"))
+        self.assertEqual(wake.split_wake_text("hey jarvis open chrome"), ("jarvis", "hey open chrome"))
+        self.assertEqual(wake.split_wake_text("nothing to see"), (None, "nothing to see"))
+
+
+class OnlineLoop(unittest.TestCase):
+    """A dead microphone ends the online loop; transcription failures are retried after a pause."""
+
+    class SR:
+        class UnknownValueError(Exception):
+            pass
+
+        class RequestError(Exception):
+            pass
+
+    class Recognizer:
+        def __init__(self, listens, results):
+            self.listens, self.results = list(listens), list(results)
+
+        def listen(self, source, phrase_time_limit=None):
+            item = self.listens.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+        def recognize_google(self, audio):
+            item = self.results.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    def run_loop(self, listens, results):
+        lines, sleeps = [], []
+        saved = wake.emit
+        wake.emit = lines.append
+        try:
+            with self.assertRaises(OSError) as caught:
+                wake.online_loop(self.Recognizer(listens, results), None, self.SR, sleep=sleeps.append)
+        finally:
+            wake.emit = saved
+        return lines, sleeps, caught.exception
+
+    def test_a_dead_microphone_leaves_the_loop_at_once(self):
+        lines, sleeps, error = self.run_loop([OSError("the recorder stopped")], [])
+        self.assertEqual(lines, [])
+        self.assertEqual(sleeps, [])
+        self.assertIn("recorder stopped", str(error))
+
+    def test_transcription_failures_back_off_and_keep_listening(self):
+        lines, sleeps, _ = self.run_loop(
+            ["a1", "a2", "a3", "a4", "a5", ValueError("odd"), OSError("unplugged")],
+            [TimeoutError("read timed out"), self.SR.RequestError("down"), self.SR.UnknownValueError(),
+             "hey jarvis what time is it", "panic at the clinic"],
+        )
+        self.assertEqual([line["type"] for line in lines], ["ERROR", "ERROR", "WAKE_WORD", "ERROR"])
+        self.assertEqual(lines[2]["command"], "hey what time is it")
+        self.assertEqual(len(sleeps), 3)
+
+
 @unittest.skipUnless(SPOTTER_READY, "wake word model or sherpa-onnx missing")
 class RealSpotter(unittest.TestCase):
     @classmethod

@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import action_safety  # noqa: E402
 import uia  # noqa: E402
 from test_action_safety import FakeGui  # noqa: E402
-from test_uia import FakeNode, Stopped, notepad_tree  # noqa: E402
+from test_uia import AT_POINT, FakeNode, Stopped, node_at, notepad_tree  # noqa: E402
 
 
 class Rect:
@@ -254,12 +254,15 @@ class ExecMore(unittest.TestCase):
         self.stop = threading.Event()
         self.fake = FakeGui(self.stop)
         self.gui = action_safety.GuardedGui(self.fake, self.stop, Stopped, chunk_chars=4)
-        self.hit = None
+        self.hit = AT_POINT
         self.acts = self.make()
 
     def make(self, **kw):
-        return uia.UiaActions(self.gui, self.state, root_provider=lambda: self.root, point_provider=lambda x, y: self.hit,
+        return uia.UiaActions(self.gui, self.state, root_provider=lambda: self.root, point_provider=self.point,
                               focus_wait_s=0.05, sleep=lambda s: None, **kw)
+
+    def point(self, x, y):
+        return node_at(self.root, x, y) if self.hit is AT_POINT else self.hit
 
     def clipboard(self):
         clip = FakeClipboard()

@@ -124,12 +124,13 @@ def _parent_pid(argv, environ) -> int:
 
 
 # ── Fuzzy Wake Word Matching (online path) ───────────────────────────────────
-# Google Speech API sometimes mis-hears "Jarvis" as similar words.
-# We check if any word in the transcription is phonetically close.
+# Google Speech API sometimes mis-hears the wake word as a near spelling. Only
+# spellings that are not ordinary English words are listed: a dictionary word
+# here ("sonic", "chronic", "stink", ...) or a suffix rule (once: anything ending
+# in "nic" / "nick", so "panic", "clinic" and "picnic" woke the assistant) fires
+# on everyday speech.
 WAKE_WORD_VARIANTS = {
-    "jarvis", "sonic", "tonic", "jarvisk", "stonik", "stdonic",
-    "iconic", "chronic", "bionic", "demonic",
-    "satanic", "jarviss", "stonnick", "stink",
+    "jarvis", "jarvisk", "jarviss", "stonik", "stdonic", "stonnick",
 }
 
 
@@ -163,27 +164,28 @@ def _is_custom_name(w: str) -> bool:
         if w == name:
             return True
         # Speech-to-text drops or adds a letter at the end of a name often
-        # enough ("ayesha" -> "ayeshaa", "aisha") that a little slack is worth
-        # it — but only on names of four letters or more, where a near miss is
-        # unlikely to be some other word.
-        if len(name) >= 4 and abs(len(w) - len(name)) <= 2 and (
-            w.startswith(name[:4]) or name.startswith(w[:4])
+        # enough ("ayesha" -> "ayeshaa", "ayesh") that a little slack is worth
+        # it — but only on names of four letters or more, only one letter
+        # either way, and only for a heard word that itself starts with the
+        # name's first four letters. Shorter words never match: "the" is not
+        # "Theo", "an" / "and" are not "Anna" / "Andy", "theory" is not "Theo".
+        if (
+            len(name) >= 4
+            and len(w) >= 4
+            and abs(len(w) - len(name)) <= 1
+            and w.startswith(name[:4])
         ):
             return True
     return False
 
 
-# Primary check: the character's own name, then "Jarvis" and the words it is
-# usually mis-heard as (anything ending in "nic" / "nick").
+# Primary check: the character's own name, then "Jarvis" and the spellings it
+# is mis-heard as.
 def is_wake_word(word: str) -> bool:
     w = word.lower().strip()
     if _is_custom_name(w):
         return True
-    if w in WAKE_WORD_VARIANTS:
-        return True
-    if w.endswith("nic") or w.endswith("nick"):
-        return True
-    return False
+    return w in WAKE_WORD_VARIANTS
 
 
 def find_trigger_word(words: list) -> str | None:
@@ -192,6 +194,16 @@ def find_trigger_word(words: list) -> str | None:
         if is_wake_word(word):
             return word
     return None
+
+
+def split_wake_text(text: str) -> tuple:
+    """(trigger word or None, the text without that word). The word is removed by
+    position, never by substring: "can anna open it" must not lose the "an" of "can"."""
+    words = text.split()
+    for index, word in enumerate(words):
+        if is_wake_word(word):
+            return word, " ".join(words[:index] + words[index + 1:])
+    return None, text.strip()
 
 
 # ── Offline keyword spotting (sherpa-onnx) ───────────────────────────────────
@@ -570,6 +582,44 @@ def listen_offline(models_dir: str) -> None:
 
 # ── Online path (Google Speech via speech_recognition) ───────────────────────
 
+ONLINE_ERROR_BACKOFF_SECS = 1.0
+
+
+def online_loop(r, source, sr, sleep=time.sleep) -> None:
+    """Listen, transcribe, emit. Runs until the microphone fails.
+
+    An OSError from the microphone (the recorder died, the device was unplugged) is
+    raised to the caller, which reports MICROPHONE_ERROR and exits so the app can restart
+    or give up; it must not be swallowed here, or a dead microphone spins this loop at
+    full speed. Transcription failures (network, a timeout, which is also an OSError)
+    are reported and retried after a short pause.
+    """
+    while True:
+        try:
+            audio = r.listen(source, phrase_time_limit=10)
+        except OSError:
+            raise
+        except Exception as e:
+            emit({"type": "ERROR", "msg": str(e)})
+            sleep(ONLINE_ERROR_BACKOFF_SECS)
+            continue
+        try:
+            text = r.recognize_google(audio).lower()
+        except sr.UnknownValueError:
+            continue  # no speech in that phrase: normal, keep listening
+        except sr.RequestError:
+            emit({"type": "ERROR", "msg": "Google Speech API Connection Issue"})
+            sleep(ONLINE_ERROR_BACKOFF_SECS)
+            continue
+        except Exception as e:
+            emit({"type": "ERROR", "msg": str(e)})
+            sleep(ONLINE_ERROR_BACKOFF_SECS)
+            continue
+        trigger_word, command = split_wake_text(text)
+        if trigger_word:
+            emit({"type": "WAKE_WORD", "text": text, "command": command, "mode": "online"})
+
+
 def listen_for_jarvis():
     # If speech_recognition or pyaudio is missing, emit a clean error and exit
     # instead of crashing silently.
@@ -621,26 +671,7 @@ def listen_for_jarvis():
             listening = " or ".join(sorted(CUSTOM_NAMES) + ["Jarvis"])
             emit({"type": "INFO", "msg": f"Listening in background for {listening}."})
 
-            while True:
-                try:
-                    audio = r.listen(source, phrase_time_limit=10)
-
-                    text = r.recognize_google(audio).lower()
-                    words = text.split()
-                    trigger_word = find_trigger_word(words)
-
-                    if trigger_word:
-                        # Extract the command (everything after the trigger word)
-                        command = text.replace(trigger_word, "", 1).strip()
-                        emit({"type": "WAKE_WORD", "text": text, "command": command, "mode": "online"})
-
-                except sr.UnknownValueError:
-                    # No speech detected — this is normal, just continue listening
-                    pass
-                except sr.RequestError:
-                    emit({"type": "ERROR", "msg": "Google Speech API Connection Issue"})
-                except Exception as e:
-                    emit({"type": "ERROR", "msg": str(e)})
+            online_loop(r, source, sr)
 
     except OSError as e:
         # Microphone not found or audio device error

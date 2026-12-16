@@ -24,6 +24,7 @@ let user = null;
 let desktops = [];      // presence entries of the PCs on this account
 let target = '';        // deviceId of the chosen PC
 let call = null;        // { id, pc, stream, photo, outgoing: [] }
+let dialing = null;     // { cancelled } while a call is being set up (microphone, relay list), before `call` exists
 let leaving = false;    // the user tapped Sign out (not an expired / rejected sign-in)
 
 // A sign-in on this phone lasts this long; after that the page signs out and says so.
@@ -396,7 +397,7 @@ const orb = { phase: 'off', level: 0 };
 })();
 
 // ── the call ─────────────────────────────────────────────────────────────────────────────────────
-$('orb').addEventListener('click', () => { if (!call) startCall(); });
+$('orb').addEventListener('click', () => { if (!call && !dialing) startCall(); });
 $('hangup').addEventListener('click', () => endCall('hangup', true));
 $('mute').addEventListener('click', () => {
   if (!call) return;
@@ -441,15 +442,29 @@ function tuneVoice(sdp) {
 
 async function startCall() {
   const note = $('home-note');
-  if (!currentPc()) return;
+  if (call || dialing || !currentPc()) return;
+  // Asking for the microphone and the relay list takes a while (up to 5 s): a second tap in that
+  // time must not start a second call, and a hang-up (or the page closing) must stop this one.
+  const attempt = { cancelled: false };
+  dialing = attempt;
   say(note, '');
   let stream;
+  let iceServers;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
-  } catch {
-    return say(note, 'Allow the microphone for this page, then tap again.');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
+    } catch {
+      if (!attempt.cancelled) say(note, 'Allow the microphone for this page, then tap again.');
+      return;
+    }
+    if (!attempt.cancelled) iceServers = await relayServers();
+  } finally {
+    if (dialing === attempt) dialing = null;
   }
-  const iceServers = await relayServers();
+  if (attempt.cancelled || call) {
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
   const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
   call = { id: crypto.randomUUID(), pc, stream, photo: null, outgoing: [], flush: 0 };
   stream.getTracks().forEach((track) => pc.addTrack(track, stream));
@@ -481,9 +496,10 @@ async function startCall() {
     // Jarvis's voice comes with a fuller sound and repair data for lost packets (see tuneVoice).
     const sdp = tuneVoice(offer.sdp);
     await pc.setLocalDescription({ type: 'offer', sdp });
+    if (call?.pc !== pc) return; // hung up while the offer was being made
     await send(EVENT.offer, { callId: call.id, sdp, target, iceServers });
   } catch {
-    endCall('network', false);
+    if (call?.pc === pc) endCall('network', false);
   }
 }
 
@@ -519,6 +535,7 @@ function setPhase(phase, detail) {
 }
 
 function endCall(reason, tellPc, message) {
+  if (dialing) { dialing.cancelled = true; dialing = null; }
   if (!call) return;
   const ended = call;
   call = null;
@@ -586,20 +603,31 @@ $('photo-file').addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
   event.target.value = '';
   if (!file || !call) return;
+  // The call this photo is for. Every await below can outlive it (hang-up, a new call), so it is
+  // checked again after each one and the photo is dropped rather than sent into another call.
+  const sending = call;
+  const live = () => call === sending && sending.photo?.readyState === 'open';
   const note = $('home-note');
-  if (call.photo?.readyState !== 'open') return say(note, 'The call is still connecting. Try again in a moment.');
+  const failed = () => { if (call === sending) say(note, 'The photo could not be sent.'); }; // a call that ended already said why
+  if (sending.photo?.readyState !== 'open') return say(note, 'The call is still connecting. Try again in a moment.');
   say(note, 'Sending the photo…', true);
   const blob = await shrink(file);
+  if (call !== sending) return;
   if (!blob || blob.size > PHOTO_MAX_BYTES) return say(note, 'That photo is too large.');
   const id = crypto.randomUUID();
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  call.photo.send(JSON.stringify({ t: 'photo', id, size: bytes.length, caption: '' }));
-  for (let at = 0; at < bytes.length; at += PHOTO_CHUNK) {
-    while (call?.photo.bufferedAmount > 512 * 1024) await new Promise((resolve) => setTimeout(resolve, 40));
-    if (!call) return;
-    call.photo.send(bytes.subarray(at, at + PHOTO_CHUNK));
+  if (!live()) return failed();
+  try {
+    sending.photo.send(JSON.stringify({ t: 'photo', id, size: bytes.length, caption: '' }));
+    for (let at = 0; at < bytes.length; at += PHOTO_CHUNK) {
+      while (live() && sending.photo.bufferedAmount > 512 * 1024) await new Promise((resolve) => setTimeout(resolve, 40));
+      if (!live()) return failed();
+      sending.photo.send(bytes.subarray(at, at + PHOTO_CHUNK));
+    }
+    sending.photo.send(JSON.stringify({ t: 'end', id }));
+  } catch {
+    failed();
   }
-  call.photo.send(JSON.stringify({ t: 'end', id }));
 });
 
 function onPhotoReply(event) {

@@ -781,8 +781,10 @@ class UiaActions:
         rect = _rect_of(node)
         x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
         hit = _safe(lambda: self._point(x, y))
-        if hit is not None and not _is_inside(hit, node):
-            return False  # something covers it; do not click blind
+        if hit is None or not _is_inside(hit, node):
+            # Something covers it, or the point could not be checked: do not click blind.
+            # The caller falls back to the element's own patterns (Invoke / Toggle / Select).
+            return False
         self._check()
         self._gui.click(x, y, clicks=1, button="left")
         return True

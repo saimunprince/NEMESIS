@@ -88,6 +88,23 @@ class FakeNode:
         return self._pattern("toggle")
 
 
+def node_at(root, x, y):
+    """The smallest node whose rect holds the point: what element_from_point answers on a real desktop."""
+    found, found_area = None, None
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children())
+        left, top, right, bottom = node.rect
+        area = (right - left) * (bottom - top)
+        if left <= x < right and top <= y < bottom and (found is None or area <= found_area):
+            found, found_area = node, area
+    return found
+
+
+AT_POINT = object()  # ExecTests.hit default: answer with the real node under the point
+
+
 def notepad_tree(handle=11):
     edit = FakeNode("Document", "Text editor", "RichEditD2DPT", rect=(0, 60, 800, 600), invoke=False)
     save = FakeNode("Button", "Save", "SaveBtn", rect=(10, 10, 60, 40))
@@ -285,13 +302,13 @@ class ExecTests(unittest.TestCase):
         self.stop = threading.Event()
         self.fake = FakeGui(self.stop)
         self.gui = action_safety.GuardedGui(self.fake, self.stop, Stopped, chunk_chars=4)
-        self.hit = None  # element_from_point result; None = unknown (click allowed)
+        self.hit = AT_POINT  # element_from_point result; None = the hit test failed (no blind click)
         self.acts = self._acts()
 
     def _acts(self, root=None):
         r = root if root is not None else self.root
         return uia.UiaActions(self.gui, self.state, root_provider=lambda: r,
-                              point_provider=lambda x, y: self.hit,
+                              point_provider=lambda x, y: node_at(r, x, y) if self.hit is AT_POINT else self.hit,
                               focus_wait_s=0.05, sleep=lambda s: None)
 
     # -- click --
@@ -306,6 +323,12 @@ class ExecTests(unittest.TestCase):
 
     def test_covered_element_is_invoked_not_clicked(self):
         self.hit = FakeNode("Pane", "overlay")  # something else is on top
+        self.acts.click_element(0, self.sid)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.n["save"].done, ["invoke"])
+
+    def test_no_blind_click_when_the_point_cannot_be_checked(self):
+        self.hit = None  # element_from_point failed
         self.acts.click_element(0, self.sid)
         self.assertEqual(self.fake.calls, [])
         self.assertEqual(self.n["save"].done, ["invoke"])
