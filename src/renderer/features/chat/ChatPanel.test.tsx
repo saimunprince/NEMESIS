@@ -54,8 +54,8 @@ describe('chat panel', () => {
 
     act(() => {
       rtc.state.callbacks.onBotLlmStarted?.();
-      rtc.state.callbacks.onBotLlmText?.({ text: '4' } as never);
-      rtc.state.callbacks.onBotLlmText?.({ text: '2' } as never);
+      rtc.state.callbacks.onLlmRawText?.({ text: '4' } as never);
+      rtc.state.callbacks.onLlmRawText?.({ text: '2' } as never);
     });
     expect(within(log()).getByText('42')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
@@ -96,10 +96,10 @@ describe('chat panel', () => {
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => {
       rtc.state.callbacks.onBotLlmStarted?.();
-      rtc.state.callbacks.onBotLlmText?.({ text: 'Once upon' } as never);
+      rtc.state.callbacks.onLlmRawText?.({ text: 'Once upon' } as never);
     });
     await user.click(screen.getByRole('button', { name: 'Stop' }));
-    act(() => rtc.state.callbacks.onBotLlmText?.({ text: ' a time' } as never));
+    act(() => rtc.state.callbacks.onLlmRawText?.({ text: ' a time' } as never));
     expect(within(log()).getByText('Once upon')).toBeTruthy();
     expect(within(log()).getByText(/stopped/)).toBeTruthy();
     expect((fetchImpl.mock.calls as unknown as [string][]).some(([url]) => String(url).endsWith('/beta/interrupt'))).toBe(true);
@@ -140,7 +140,7 @@ describe('chat panel', () => {
     expect(getUserMedia).toHaveBeenCalled();
     expect(rtc.state.micEnabled).toEqual([true]);
     expect(screen.getByText('Listening')).toBeTruthy();
-    act(() => rtc.state.callbacks.onUserTranscript?.({ text: 'hello jarvis', final: true } as never));
+    act(() => rtc.state.callbacks.onUserInput?.({ text: 'hello jarvis', final: true, input_type: 'transcription' } as never));
     expect(within(log()).getByText('hello jarvis')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'End voice' }));
     expect(rtc.state.micEnabled).toEqual([true, false]);
@@ -191,7 +191,7 @@ describe('chat panel', () => {
     await user.type(input(), 'first question{Enter}');
     await waitFor(() => expect(rtc.state.sent).toHaveLength(1));
     act(() => {
-      rtc.state.callbacks.onBotLlmText?.({ text: 'first answer' } as never);
+      rtc.state.callbacks.onLlmRawText?.({ text: 'first answer' } as never);
       rtc.state.callbacks.onBotLlmStopped?.();
     });
     await user.click(screen.getByRole('button', { name: 'New chat' }));

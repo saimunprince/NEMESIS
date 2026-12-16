@@ -936,13 +936,14 @@ class GeminiDirectedTTSService(GeminiTTSService):
         self._style = self._base_style
         await self._speaker.new_reply()
 
-    async def _push_tts_frames(self, src_frame: AggregatedTextFrame, *args, **kwargs):
+    async def _handle_aggregated_text(self, src_frame: AggregatedTextFrame, *args, **kwargs):
         # ... aur har naya paragraph bhi. Parent aage ja kar shuru ki khali
-        # lines kaat deta hai, is liye tukre ke shuru ka paragraph yahin pata
-        # chalta hai (beech wale split_reply dekhta hai).
+        # lines kaat deta hai (`_trim_text`), is liye tukre ke shuru ka paragraph
+        # yahin pata chalta hai (beech wale split_reply dekhta hai). Pipecat 1.18
+        # mein har likha tukra isi darwaze se guzarta hai (1.12 ka `_push_tts_frames`).
         if starts_paragraph(src_frame.text):
             self._style = self._base_style
-        await super()._push_tts_frames(src_frame, *args, **kwargs)
+        await super()._handle_aggregated_text(src_frame, *args, **kwargs)
 
     async def _run_genai_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
         logger.debug(f"{self}: Generating voice [{text}]")

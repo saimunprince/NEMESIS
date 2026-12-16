@@ -59,7 +59,7 @@ describe('voice session', () => {
     expect(session.isOnline).toBe(false);
     expect(rtc.state.disconnected).toBe(1);
     const before = actions.length;
-    old.onBotLlmText?.({ text: 'late' } as never);
+    old.onLlmRawText?.({ text: 'late' } as never);
     expect(actions.length).toBe(before);
   });
 

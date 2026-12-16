@@ -481,7 +481,8 @@ export class VoiceSession {
         this.replyId = id();
         dispatch({ type: 'reply-start', id: this.replyId, at: now() });
       },
-      onBotLlmText: (data) => {
+      // The reply as the LLM streams it (RTVI 2.2 `llm-raw-text`; the engine turns it on in pipeline.py).
+      onLlmRawText: (data) => {
         if (!live()) return;
         const text = (data as { text?: unknown })?.text;
         if (typeof text !== 'string') return;
@@ -498,10 +499,12 @@ export class VoiceSession {
         const text = (data as { text?: unknown })?.text;
         if (typeof text === 'string') dispatch({ type: 'bot-output', id: id(), text, at: now() });
       },
-      onUserTranscript: (data) => {
+      // What the user said (RTVI 2.2 `user-input`). Only speech: typed text is already in the chat,
+      // and a backchannel ("mhm" while Jarvis talks) is not a turn.
+      onUserInput: (data) => {
         if (!live()) return;
-        const { text, final } = (data ?? {}) as { text?: unknown; final?: unknown };
-        if (typeof text !== 'string') return;
+        const { text, final, input_type: kind } = (data ?? {}) as { text?: unknown; final?: unknown; input_type?: unknown };
+        if (typeof text !== 'string' || kind !== 'transcription') return;
         if (final === true) dispatch({ type: 'user-transcript', id: id(), text, at: now() });
         else dispatch({ type: 'user-interim', text });
       },

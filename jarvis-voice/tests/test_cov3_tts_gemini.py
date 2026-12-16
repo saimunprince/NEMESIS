@@ -610,11 +610,11 @@ class Service(_Skip, unittest.IsolatedAsyncioTestCase):
     async def test_paragraph_start_resets_style(self):
         service = self.make(FakeSpeaker())
         service._style = "angry"
-        with mock.patch.object(tg.GeminiTTSService, "_push_tts_frames", mock.AsyncMock()):
-            await service._push_tts_frames(SimpleNamespace(text="\n\nNew paragraph."))
+        with mock.patch.object(tg.GeminiTTSService, "_handle_aggregated_text", mock.AsyncMock()):
+            await service._handle_aggregated_text(SimpleNamespace(text="\n\nNew paragraph."))
             self.assertEqual(service._style, "warm")
             service._style = "angry"
-            await service._push_tts_frames(SimpleNamespace(text="Same paragraph."))
+            await service._handle_aggregated_text(SimpleNamespace(text="Same paragraph."))
         self.assertEqual(service._style, "angry")
 
     async def test_start_checks_the_speaker(self):

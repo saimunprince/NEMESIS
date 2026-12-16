@@ -36,6 +36,7 @@ huroof — user ke lafz kabhi nahi. Agli dafa "atak gaya" ho to log batata hai k
 from __future__ import annotations
 
 import asyncio
+import copy
 import re
 import time
 from collections.abc import Callable
@@ -43,7 +44,6 @@ from typing import Any
 
 from loguru import logger
 from pipecat.frames.frames import Frame, InterimTranscriptionFrame, VADUserStoppedSpeakingFrame
-from pipecat.turns.types import ProcessFrameResult
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
 
 # Jumle ka aakhri nishan (English, Bangla ka daari "।", aur full-width), peeche band hone wale quote / bracket chal sakte hain.
@@ -109,12 +109,11 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
 
     # ── Pipecat ke darwaze ───────────────────────────────────────────────────
 
-    async def process_frame(self, frame: Frame) -> ProcessFrameResult:
-        result = await super().process_frame(frame)
+    async def process_frame(self, frame: Frame) -> None:
+        await super().process_frame(frame)
         if isinstance(frame, InterimTranscriptionFrame):
             # Google naye lafz likh raha hai: user abhi bol raha hai.
             await self._cancel_finish()
-        return result
 
     async def _handle_vad_user_stopped_speaking(self, frame: VADUserStoppedSpeakingFrame) -> None:
         self._silent_since = self._now() - float(getattr(frame, "stop_secs", 0.0) or 0.0)
@@ -128,6 +127,12 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
         # Ginti pehle: upar wala isi jumle par baari khatam kar sakta hai (aur log likhta hai).
         self._chars += len(str(getattr(frame, "text", "") or "").strip())
         await super()._handle_transcription(frame)
+        await self._maybe_finish_early()
+
+    async def _handle_transcription_finalized(self) -> None:
+        # Pipecat 1.18: Google "aur kuch nahi aayega" alag frame mein bhi keh sakta hai
+        # (TranscriptionFinalizedFrame) — jumla pehle aa chuka, ab pakka hua.
+        await super()._handle_transcription_finalized()
         await self._maybe_finish_early()
 
     async def _discard_pending_end_of_turn(self) -> None:
@@ -148,10 +153,10 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
         self._silent_since = 0.0
         await super().handle_user_turn_stopped()
 
-    async def trigger_user_turn_stopped(self, **kwargs: Any) -> None:
+    async def report_user_turn_stopped(self, **kwargs: Any) -> None:
         if not self._why:
             self._why = self._infer_why()
-        await super().trigger_user_turn_stopped(**kwargs)
+        await super().report_user_turn_stopped(**kwargs)
 
     async def cleanup(self) -> None:
         await self._cancel_finish()
@@ -192,7 +197,7 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
             return
         self._why = WHY_GOOGLE
         self._turn_complete = True
-        await self._maybe_trigger_user_turn_stopped()
+        await self._maybe_report_user_turn_stopped()
 
     async def _cancel_finish(self) -> None:
         task, self._finish_task = self._finish_task, None
@@ -233,7 +238,10 @@ class JarvisTurnStopStrategy(TurnAnalyzerUserTurnStopStrategy):
 #      Yahan: "end" ke `EMPTY_GRACE_SECS` baad bhi kuch na likha ho to baari band.
 #   2. Google ne kacha jumla likha magar pakka nahi kiya (atki line): Pipecat kacche
 #      par intezar karta rehta. Yahan: `STUCK_INTERIM_SECS` baad jo likha hai wohi.
-# Pipecat 1.12 par jama (requirements.txt); upgrade par ye class dobara milao.
+# Pipecat 1.18 par jama (requirements.txt); upgrade par ye class dobara milao.
+# 1.18 ka parent ab "end" ke baad har `timeout` par dobara nahi dekhta (sirf adhoore
+# jumle ke baad ek timer): upar ki dono hifazatein waqt guzarne par hi jaagti hain, is
+# liye "end" se faisle tak apni nigrani (`_watch`) yahan chalti hai.
 
 from pipecat.turns.user_stop import ExternalUserTurnStopStrategy  # noqa: E402
 
@@ -264,6 +272,8 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
         self._clip_pending_since = 0.0
         self._clip_heard_at = 0.0
         self.clip_mode = False
+        # "End" ke baad har `timeout` par dobara dekhna (khali / atki baari ki hifazat).
+        self._watch_task: asyncio.Task | None = None
 
     # ── Clip kaan (clip_ears.ClipSTTService) ─────────────────────────────────
 
@@ -293,6 +303,13 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
         return bool(self._clip_heard_at and not self._text and now - self._clip_heard_at < CLIP_TEXT_WAIT_SECS)
 
     async def _handle_transcription(self, frame: Any) -> None:
+        if not self.clip_mode and getattr(frame, "finalized", False):
+            # Streaming kaan (Gemini) har bole hue tukre ko "pakka" kehte hain, baari ke
+            # aakhri lafz ko nahi: Pipecat 1.18 pakke jumle par foran band karta, aur
+            # chhodte waqt raaste mein pada doosra tukra agli baari mein chala jata.
+            # 1.12 ki tarah `timeout` tak aur jumlon ka intezar (clip ka jumla foran, neeche).
+            frame = copy.copy(frame)
+            frame.finalized = False
         await super()._handle_transcription(frame)
         # Clip ka jumla poora hota hai: chhod chuka ho aur koi aur clip baqi na ho to foran.
         if self.clip_mode and self._released_at and not self._user_speaking and not self._clips_pending and self._text:
@@ -304,22 +321,46 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
         await super().handle_user_turn_started()
         self._released_at = 0.0
         self._clip_heard_at = 0.0
+        await self._stop_watch()
 
     async def handle_user_turn_stopped(self) -> None:
         await super().handle_user_turn_stopped()
         self._released_at = 0.0
         self._clip_heard_at = 0.0
+        await self._stop_watch()
+
+    async def cleanup(self) -> None:
+        await self._stop_watch()
+        await super().cleanup()
 
     async def _handle_user_started_speaking(self, *, announced_elsewhere: bool) -> None:
         self._released_at = 0.0
+        await self._stop_watch()
         await super()._handle_user_started_speaking(announced_elsewhere=announced_elsewhere)
 
     async def _handle_user_stopped_speaking(self, *, announced_elsewhere: bool) -> None:
         self._released_at = self._now()
         await super()._handle_user_stopped_speaking(announced_elsewhere=announced_elsewhere)
+        if self._released_at and not self._decided and self._watch_task is None:
+            self._watch_task = self.create_task(self._watch(), f"{self}::watch")
 
-    async def _maybe_trigger_user_turn_stopped(self) -> None:
-        if self._user_speaking:
+    async def _watch(self) -> None:
+        """Chhodne se faisle tak: har `timeout` par hifazatein dobara dekho."""
+        try:
+            while self._released_at and not self._decided:
+                await asyncio.sleep(self._timeout)
+                await self._maybe_report_user_turn_stopped()
+        finally:
+            if self._watch_task is asyncio.current_task():
+                self._watch_task = None
+
+    async def _stop_watch(self) -> None:
+        task, self._watch_task = self._watch_task, None
+        if task is not None and task is not asyncio.current_task():
+            await self.cancel_task(task)
+
+    async def _maybe_report_user_turn_stopped(self) -> None:
+        if self._user_speaking or self._decided:
             return
         if self._waiting_for_clip():
             return
@@ -331,6 +372,8 @@ class PushToTalkStopStrategy(ExternalUserTurnStopStrategy):
             await self._finish("empty turn")
 
     async def _finish(self, why: str) -> None:
+        if self._decided:
+            return
         logger.info(f"Push-to-talk: turn ended ({why}, {len(self._text)} chars)")
         self._released_at = 0.0
-        await self._trigger_user_turn_stopped()
+        await self._report_user_turn_stopped()

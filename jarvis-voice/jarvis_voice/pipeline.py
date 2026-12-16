@@ -57,7 +57,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
-from pipecat.processors.frameworks.rtvi import RTVIServerMessageFrame
+from pipecat.processors.frameworks.rtvi import RTVIObserverParams, RTVIServerMessageFrame
 from pipecat.services.google.gemini_live.stt import GeminiSTTService
 from pipecat.services.google.tts import GeminiTTSService
 from pipecat.services.llm_service import LLMService
@@ -1035,6 +1035,9 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
                 enable_usage_metrics=True,
             ),
             observers=[latency, _StartTimeline(state)],
+            # App (voiceSession.ts) jawab ka bahta matn `llm-raw-text` se leti hai (Pipecat 1.18:
+            # purana `bot-llm-text` deprecated, 2.0 mein khatam). Ye message default band hai.
+            rtvi_observer_params=RTVIObserverParams(llm_raw_text_enabled=True),
             # Lab mein khamoshi par session band nahi hoti thi (test ke dauran
             # banda minton chup rehta hai). Yahan hoti hai: bhooli hui session
             # ka mic aur connection ghanton khula na rahe (settings.toml mein
