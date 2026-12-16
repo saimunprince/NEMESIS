@@ -1025,8 +1025,10 @@ function registerMainHandlers() {
   });
   handle('set-wake-word-name', checked((v) => {
     const name = checks.wakeName(v);
-    writeJson(WAKE_FILE(), { ...wakeSettings(), name });
-    if (wakeSettings().enabled) startWakeWord();
+    const before = wakeSettings();
+    writeJson(WAKE_FILE(), { ...before, name });
+    // The page sends the name on every load: only a new name restarts a running listener.
+    if (before.enabled && (before.name !== name || !wake.child)) startWakeWord();
     return OK;
   }));
 
@@ -1719,7 +1721,8 @@ function afterFirstPaint() {
   setInterval(() => { try { services.memory.tick(); } catch { /* */ } }, 10 * 60 * 1000).unref();
   // People: the upkeep (health check, backup) of each person's own open store. No digest runs there.
   setInterval(() => { try { void services.memoryScope?.tick().catch(() => {}); } catch { /* */ } }, 10 * 60 * 1000).unref();
-  startWakeWord();
+  // The page may already have started it (set-wake-word-name on load): one listener only.
+  if (!wake.child && !wake.timer) startWakeWord();
   // Plan R3: two minutes up with no crash ends a new version's trial.
   setTimeout(() => {
     // Only crashes of this run count (a helper that died since start); an unclean end of the run before does not.
