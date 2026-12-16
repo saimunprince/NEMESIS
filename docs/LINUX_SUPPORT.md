@@ -2,7 +2,7 @@
 
 What JARVIS does on Linux today, what is missing for Arch-based distributions, and the ordered work to get there. Arch on both X11 and Wayland comes first because the owner's home PC runs it.
 
-> **Honest state, 10 December 2026.** A Linux port exists and was run from the source tree on one PC: Ubuntu 26.04, GNOME on Wayland, at commit `4aaea35` (3 December 2026). Nothing has been run on Arch, on KDE, Hyprland or Sway, or on a plain X11 session. There is no Linux package. Every statement below about behaviour on Linux is **predicted from source** unless it says otherwise. Findings such as `EL-01` or `PY-01` are in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md); per-feature status is in [PLATFORM_COMPATIBILITY_MATRIX.md](PLATFORM_COMPATIBILITY_MATRIX.md).
+> **Honest state, 10 December 2026.** A Linux port exists and was run from the source tree on one PC: Ubuntu 26.04, GNOME on Wayland, at commit `4aaea35` (3 December 2026). Nothing has been run on Arch, on KDE, Hyprland or Sway, or on a plain X11 session. A second run, with a built `.deb` and `.tar.gz`, is recorded in section 10 (Pop!_OS 26.04, COSMIC on Wayland, 16 December 2026). Every other statement below about behaviour on Linux is **predicted from source** unless it says otherwise. Findings such as `EL-01` or `PY-01` are in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md); per-feature status is in [PLATFORM_COMPATIBILITY_MATRIX.md](PLATFORM_COMPATIBILITY_MATRIX.md).
 
 ## 1. What exists today
 
@@ -157,7 +157,7 @@ JARVIS stores API keys, the cloud session, mail tokens and connector secrets thr
 | EL-01 (Electron audit) | `safeStorage` reports encryption unavailable; the key store fails closed; no key and no sign-in can be saved, so the sign-in screen returns on every launch |
 | NAT-07 (packaging audit) | `safeStorage` falls back to the `basic_text` backend, which uses a hard-coded password; the key store's availability check passes; secrets are written with no real protection |
 
-`key-store.js` asks only `safeStorage.isEncryptionAvailable()` (and its async twin) and never calls `getSelectedStorageBackend()`, so the code cannot tell the two cases apart either. **Status: Not verified: needs a real Linux run.** The full comparison, with the Electron documentation each reading rests on, is in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md), section 2.1.
+`key-store.js` asks only `safeStorage.isEncryptionAvailable()` (and its async twin) and never calls `getSelectedStorageBackend()`, so the code cannot tell the two cases apart either. **Status: superseded.** The code now reads the backend (`electron/platform/probes/secrets.js`); what a real run showed is in section 10. The full comparison, with the Electron documentation each reading rests on, is in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md), section 2.1.
 
 - **A tiling window manager with gnome-keyring installed** can still end up on `basic_text`, because Chromium picks the backend from the desktop name. Proposed: pass `--password-store=gnome-libsecret` when `org.freedesktop.secrets` is owned on the session bus (EL-01).
 - **What to set up on Arch until the app handles this itself:** install `gnome-keyring` and `libsecret` (or `kwallet` and `kwallet-pam`), and make sure the keyring is started and unlocked at login. Whether that alone is enough on Hyprland or Sway is part of the same unverified question.
@@ -199,3 +199,20 @@ Each step names the findings it closes. A step is done when its cell in the matr
 | The owner's Arch PC | everything marked "Not verified on Linux" | |
 
 The test layers and the benchmark task list are in [CROSS_PLATFORM_TESTING.md](CROSS_PLATFORM_TESTING.md).
+
+## 10. Verified run: Pop!_OS 26.04, COSMIC on Wayland (16 December 2026)
+
+Run on the branch `linux-production`, on a 4-core PC with 5.7 GB of RAM and no camera. "Verified" here means it was done on this PC, not predicted.
+
+| Area | Result |
+|---|---|
+| Packages | `pnpm dist:linux` builds `Jarvis-1.0.0-linux-x64.tar.gz` and `Jarvis-1.0.0-linux-amd64.deb`. `tools/build-linux.js` keeps electron-builder's temporary files on disk, because a `/tmp` tmpfs of a few GB fails the deb with `EDQUOT`. `apt-get install --simulate` resolves every dependency: `libgtk-3-0` and `libatspi2.0-0` are provided by the `t64` packages. |
+| Read-only install | With the resources copied to a read-only folder, the voice runtime starts from a stand-in venv in `$XDG_STATE_HOME/jarvis/venvs`, and pipecat, aiortc, google.genai, onnxruntime, claude_agent_sdk and docx import. |
+| Launcher pairing | `jarvis.desktop` plus `app.setDesktopName('jarvis.desktop')` on Wayland; under X11 the window class is `('jarvis', 'Jarvis')`, matching `StartupWMClass=Jarvis`. |
+| Keyring | With GNOME Keyring the backend is `gnome_libsecret` and secrets are reported protected. With `--password-store=basic` the app starts, Settings reports secrets as "Partially supported (basic_text)" with the fix to install a keyring, and Face Lock refuses to save. |
+| Screen lock | **Not seen on COSMIC.** COSMIC's `org.freedesktop.ScreenSaver` offers only Inhibit and never sends `ActiveChanged`; its locker runs from `loginctl lock-session` and listens to logind. The capability report says "Partially supported" on COSMIC. A logind watcher needs a manual lock and unlock test first, since COSMIC may never announce the unlock. |
+| Memory | The packaged app, idle with no engine running, held a flat ~450 MB (main tree plus children) over a 3-minute sample. |
+| Test switches | A packaged build ignores `AXE_SMOKE`, so its sign-in screen cannot be skipped. |
+| Other checks | Portal screenshot (1920x1080, file removed afterwards), 52 `.desktop` apps found, `globalShortcut` registers, robotjs and better-sqlite3 load, `pw-record` records the mic, autostart on and off, playerctl with no players. The AT-SPI window list works but does not list COSMIC's own apps. Input works only through XWayland. |
+| UI walk-through (dev build, test profile) | 45 screens, 19 tabs, 142 controls, no JavaScript errors and no crash screens. |
+
