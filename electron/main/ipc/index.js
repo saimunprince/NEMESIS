@@ -8,6 +8,7 @@ const { registerFileMemoryHandlers } = require('./file-memory-handlers');
 const { registerVisualMemoryHandlers } = require('./visual-memory-handlers');
 const { registerWorldFeedHandlers } = require('./world-feed-handlers');
 const { registerWeatherHandlers } = require('./weather-handlers');
+const { registerIdentityHandlers } = require('./identity-handlers');
 
 // Shared state for cross-module access (set by main.js after window creation)
 let _mainWindow = null;
@@ -17,6 +18,7 @@ let _faceLockManager = null;
 let _voiceBetaManager = null;
 let _fileMemoryService = null;
 let _visualMemoryService = null;
+let _identityService = null;
 
 function registerDomainHandlers() {
   registerSystemHandlers();
@@ -49,6 +51,11 @@ function registerDomainHandlers() {
     getVisualMemoryService: () => _visualMemoryService,
     getMainWindow: () => _mainWindow,
   });
+  // People and identity (several people, one Jarvis). Getter, same reason as above.
+  registerIdentityHandlers({
+    getIdentityService: () => _identityService,
+    getMainWindow: () => _mainWindow,
+  });
   // World Feed: apni khabrein (khule zariye se), main process mein cache.
   registerWorldFeedHandlers();
   // Mausam ("Around you"): MET Norway, main process mein cache.
@@ -70,7 +77,12 @@ function setFileMemoryService(svc) { _fileMemoryService = svc; }
 function getVisualMemoryService() { return _visualMemoryService; }
 function setVisualMemoryService(svc) { _visualMemoryService = svc; }
 
+function getIdentityService() { return _identityService; }
+function setIdentityService(service) { _identityService = service; }
+
 module.exports = {
+  getIdentityService,
+  setIdentityService,
   registerDomainHandlers,
   setMainWindow,
   getMainWindow,

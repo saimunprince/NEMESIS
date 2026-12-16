@@ -37,6 +37,9 @@ const KINDS = new Set([
   // Settings › AI keys › Show / Copy saved key (electron/services/key-reveal.js): which slot and
   // what was done, never the key.
   'key_viewed',
+  // People and identity (electron/services/identity/service.js): profiles, consent, enrolment,
+  // proofs, the state and refused actions. Never a face or voice print, a PIN or a score.
+  'identity_change', 'identity_auth', 'identity_state', 'identity_policy',
 ]);
 const FILE = 'security.log';
 const MAX_BYTES = 2 * 1024 * 1024;

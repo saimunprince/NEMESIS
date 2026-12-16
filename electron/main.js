@@ -1127,6 +1127,8 @@ function registerMainHandlers() {
   });
   // The page is loaded again after a change of account: its data client is built once, for one account.
   const afterAccountChange = (result) => {
+    // Another account has its own people; nobody's proof carries over.
+    try { services.identity?.accountChanged(); } catch { /* */ }
     if (result?.ok && !result.needsConfirmation) services.phonePush.prepare().catch(() => {});
     // Signed in again: the jobs held while signed out pick up, as after Face Lock opens.
     if (result?.ok && !result.needsConfirmation && services.account?.status?.().signedIn) {
@@ -1324,6 +1326,20 @@ function buildServices() {
   ipcIndex.setFaceLockManager(services.faceLock);
   try { services.faceLock.attachPowerMonitor(powerMonitor); } catch (err) { console.warn('[FaceLock] powerMonitor:', err?.message); }
 
+  // People and identity (several people, one Jarvis): off until it is switched on in Settings.
+  // Templates, PIN records and every "who is this" and "may they" answer stay in this process.
+  services.identity = require('./services/identity').createIdentityService({
+    userDataDir,
+    ownerProvider: owner,
+    isProtected: () => services.faceLock.isSupported(),
+    audit: (kind, fields) => securityLog?.record(kind, fields),
+    send: (event) => { const win = ipcIndex.getMainWindow(); try { if (win && !win.isDestroyed()) win.webContents.send('identity:event', event); } catch { /* window gone */ } },
+    log: console,
+  });
+  ipcIndex.setIdentityService(services.identity);
+  // A locked screen, a sleeping PC or a locked app: whoever comes back proves themselves again.
+  for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { try { services.identity.reset(name); } catch { /* */ } });
+
   // Controlled browser for the brain (browse_* tools): own session, public sites only.
   // Web agent safety (P3/P4 ports): settings + security:verify; important web actions ask on the approval banner.
   services.webSafety = require('./main/ipc/web-safety-handlers').registerWebSafety({ userDataDir, getSecurityLog: () => securityLog, isLocked });
@@ -1416,6 +1432,7 @@ function buildServices() {
   // Face Lock changes: keep sub-windows and voice in step.
   try {
     services.faceLock.onChange((state) => {
+      if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
     });

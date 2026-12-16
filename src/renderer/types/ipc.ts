@@ -248,6 +248,88 @@ export interface FaceLockReply {
   status?: FaceLockStatusRaw;
 }
 
+// ── People and identity (electron/main/ipc/identity-handlers.js, services/identity/service.js) ──
+
+export type IdentityRole = 'owner' | 'admin' | 'trusted' | 'family' | 'custom' | 'guest';
+export type IdentityEffect = 'allow' | 'confirm' | 'prove' | 'deny';
+export type IdentityModality = 'face' | 'voice' | 'memory';
+export type IdentityStateName = 'unknown' | 'candidate' | 'ambiguous' | 'recognized' | 'authentication_required' | 'authenticated';
+
+/** Who Jarvis is dealing with now (fusion.js). Ids and words only: never a score or a print. */
+export interface IdentityStateRaw {
+  state?: IdentityStateName;
+  profileId?: string | null;
+  name?: string;
+  role?: IdentityRole | '';
+  authenticated?: boolean;
+  proofUntil?: number;
+  conflict?: boolean;
+  basis?: 'none' | 'face' | 'voice' | 'proof';
+  speaker?: { verdict?: string; profileId?: string | null } | null;
+  present?: string[];
+  faceCount?: number;
+  unknownFaces?: number;
+  camera?: boolean;
+  microphone?: boolean;
+}
+
+/** identity:status */
+export interface IdentityStatusRaw {
+  supported?: boolean;
+  available?: boolean;
+  reason?: string;
+  enabled?: boolean;
+  hasOwner?: boolean;
+  biometrics?: boolean;
+  consentTextVersion?: string;
+  pinLength?: number;
+  state?: IdentityStateRaw;
+}
+
+/** One person, as the page sees them: no print, no PIN. */
+export interface IdentityProfileRaw {
+  id?: string;
+  name?: string;
+  nickname?: string;
+  relationship?: string;
+  role?: IdentityRole;
+  language?: string;
+  style?: string;
+  enabled?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+  consent?: Partial<Record<IdentityModality, { granted?: boolean; at?: number; textVersion?: string }>>;
+  faceSamples?: number;
+  voiceSamples?: number;
+  hasPin?: boolean;
+  overrides?: Record<string, IdentityEffect>;
+  permissions?: Record<string, IdentityEffect>;
+}
+
+export interface IdentityReply {
+  ok: boolean;
+  reason?: string;
+  status?: IdentityStatusRaw;
+  profile?: IdentityProfileRaw;
+  state?: IdentityStateRaw;
+  attemptsLeft?: number;
+  lockoutMs?: number;
+}
+
+export interface IdentityProfilesReply {
+  ok: boolean;
+  reason?: string;
+  profiles?: IdentityProfileRaw[];
+  roles?: IdentityRole[];
+  actions?: string[];
+  effects?: IdentityEffect[];
+}
+
+export interface IdentityEvent {
+  type: 'state' | 'changed';
+  status?: IdentityStatusRaw;
+}
+
 export interface FaceLockEvent {
   type: 'locked' | 'unlocked' | 'changed';
   reason?: string;
@@ -870,6 +952,23 @@ export interface InvokeMap {
   'facelock:disable': [{ ticket: string }, FaceLockReply];
   'facelock:lock-now': [undefined, FaceLockReply];
 
+  // People and identity (features/people)
+  'identity:status': [undefined, IdentityStatusRaw];
+  'identity:profiles': [undefined, IdentityProfilesReply];
+  'identity:set-enabled': [{ enabled: boolean; ownerName?: string; pin?: string }, IdentityReply];
+  'identity:set-biometrics': [{ on: boolean }, IdentityReply];
+  'identity:profile-save': [{ id?: string; name: string; nickname?: string; relationship?: string; role?: IdentityRole; language?: string; style?: string; enabled?: boolean; pin?: string }, IdentityReply];
+  'identity:profile-delete': [{ id: string }, IdentityReply];
+  'identity:permission-set': [{ profileId: string; action: string; effect: IdentityEffect | '' }, IdentityReply];
+  'identity:consent-set': [{ profileId: string; modality: IdentityModality; granted: boolean; textVersion?: string }, IdentityReply];
+  'identity:face-enroll': [{ profileId: string; templates: number[][]; condition?: string }, IdentityReply];
+  'identity:biometric-clear': [{ profileId: string; modality: 'face' | 'voice' }, IdentityReply];
+  'identity:pin-set': [{ profileId: string; pin: string }, IdentityReply];
+  'identity:authenticate': [{ profileId: string; pin: string }, IdentityReply];
+  'identity:end-proof': [undefined, IdentityReply];
+  'identity:observe-faces': [{ faces: number[][][] }, IdentityReply];
+  'identity:camera-off': [undefined, { ok: boolean }];
+
   // Approvals, clipboard quick actions (features/approval, features/clipboard)
   'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];
   'clipboard-actions:run': [{ action: string; text: string }, { ok: boolean; text?: string; direction?: string; message?: string; code?: string }];
@@ -999,6 +1098,8 @@ export interface EventMap {
   'world-feed:updated': WorldFeed & { changed?: boolean };
   /** Face Lock locked, unlocked or changed (facelock-manager `_emit`). */
   'facelock:event': FaceLockEvent;
+  /** Who Jarvis is dealing with changed, or people were changed (identity/service.js `_emit`). */
+  'identity:event': IdentityEvent;
   /** The engine asks before an irreversible action (voice-beta-manager `_onApprove`). */
   'voice-beta:approve': ApprovalAsk;
   /** A question was answered elsewhere, timed out or the engine went away (id null = all). */
