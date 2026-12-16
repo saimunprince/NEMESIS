@@ -147,6 +147,46 @@
    "bash": false
   },
   {
+   "rule": "env-secrets",
+   "command": "cat /proc/self/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "cat /proc/$PPID/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "tr '\\0' '\\n' < /proc/$PPID/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "cat /proc/${PPID}/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "strings /proc/1234/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "cat /proc/*/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "cat /proc/thread-self/environ",
+   "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "cat /proc/1/task/1/environ",
+   "bash": true
+  },
+  {
    "rule": "remote-code",
    "command": "$ExecutionContext.InvokeCommand.InvokeScript('x')",
    "bash": false
@@ -345,6 +385,10 @@
   },
   {
    "command": "find ~/projects -name node_modules -type d -prune -exec rm -rf {} +",
+   "bash": true
+  },
+  {
+   "command": "cat /proc/cpuinfo",
    "bash": true
   }
  ]

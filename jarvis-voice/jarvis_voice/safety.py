@@ -242,10 +242,21 @@ def _expand_env(text: str) -> str:
     return re.sub(r"\$env:([a-z()0-9_]+)|\$\{env:([a-z()0-9_]+)\}", lambda m: _slashed((_ENV_ROOTS.get(m.group(1) or m.group(2), lambda: m.group(0))() or m.group(0)).lower()), text)
 
 
+def _one_root_slash(text: str) -> str:
+    """Mac/Linux: `//home/x` aur `///home/x` wahi `/home/x` hain, network share (UNC) nahi.
+
+    Ulti slash mein `\\\\home\\x` ntpath ke liye share ban jata aur har mehfooz raaste ki jaanch se bach nikalta.
+    """
+    if IS_WINDOWS:
+        return text
+    return re.sub(r"^[\\/]{2,}", lambda m: m.group(0)[0], text)
+
+
 def _norm(path: str) -> str:
     """Raasta muqable ke liye: chhote huroof, ulti slash, aakhir ki slash aur `\\*` ke baghair."""
     text = _expand_env(str(path or "").strip().strip("\"'").replace("/", "\\").lower())
     text = re.sub(r"^(\$home|~)(?=\\|$)", lambda _m: _slashed(os.path.expanduser("~").lower()), text)
+    text = _one_root_slash(text)
     text = re.sub(r"(\\\*)+$", "", text)
     return text.rstrip("\\")
 
@@ -566,12 +577,12 @@ def _clean_path(token: str, bash: bool) -> str:
     text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip()
     if not text:
         return ""
-    text = text.replace("/", "\\")
+    text = _one_root_slash(text.replace("/", "\\"))  # Mac/Linux: //home/x is /home/x, not a share
     if IS_WINDOWS:
         bash_drive = re.match(r"^\\(mnt\\|cygdrive\\)?([a-z])(\\.*)?$", text, re.I)
         if bash_drive and (bash_drive.group(1) or bash_drive.group(3) or bash):
             text = bash_drive.group(2) + ":" + (bash_drive.group(3) or "\\")
-    if not (re.match(r"^[a-z]:", text, re.I) or text.startswith("\\\\") or (not IS_WINDOWS and text.startswith("\\"))):
+    if not (re.match(r"^[a-z]:", text, re.I) or (IS_WINDOWS and text.startswith("\\\\")) or (not IS_WINDOWS and text.startswith("\\"))):
         return ""
     text = ntpath.normpath(_long_path(text))
     text = re.sub(r"(\\\*(?:\.\*)?)+$", "", text)
@@ -800,10 +811,14 @@ _STARTUP_DIR = re.compile(r"\\start menu\\programs\\startup(?:\\|$)", re.I)
 
 
 # Linux / macOS: what runs by itself at sign-in or in every new terminal.
+# Also: who may sign in over SSH (authorized_keys) and what runs then (~/.ssh/rc), the session's
+# environment (environment.d), menu launchers (.desktop), and ~/.local/bin, which comes before
+# /usr/bin in PATH (a `ls` there runs instead of the real one).
 _POSIX_STARTUP = re.compile(
-    r"\\\.config\\(?:autostart|systemd\\user)(?:\\|$)|\\library\\launchagents(?:\\|$)"
-    r"|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$"
-    r"|\\\.config\\fish\\config\.fish$",
+    r"\\\.config\\(?:autostart|systemd\\user|environment\.d|fish\\(?:conf\.d|functions))(?:\\|$)|\\library\\launchagents(?:\\|$)"
+    r"|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$"
+    r"|\\\.config\\fish\\config\.fish$|\\\.ssh\\(?:authorized_keys2?|rc|config)$"
+    r"|\\\.local\\share\\applications(?:\\|$)|\\\.local\\bin(?:\\|$)",
     re.I,
 )
 
@@ -824,11 +839,14 @@ def _write_protected(path: str) -> bool:
 
 _WRITE_VERB = re.compile(
     _AT_COMMAND + r"(set-content|sc|add-content|ac|out-file|tee-object|tee|new-item|ni|md|mkdir|copy-item|copy|cp|cpi"
-    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|icacls|takeown)(?![\w-])"
+    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|ln|icacls|takeown)(?![\w-])"
     r"|\[(?:system\.)?io\.file\]::(write|append|copy|move|create|replace)\w*",
     re.I,
 )
 _COPY_VERBS = frozenset({"copy-item", "copy", "cp", "cpi", "move-item", "move", "mv", "mi", "xcopy", "robocopy", "expand-archive", "copy", "move"})
+# `ln` and `cp -s` / `cp -l` make a link: both ends are checked, since a write through the link
+# lands on its source (`ln -s ~/.bashrc /tmp/notes.txt`, then /tmp/notes.txt is written).
+_LINK_COPY = re.compile(r"(?<!\S)(?:-(?!-)[a-z]*[sl][a-z]*|--symbolic-link|--link)(?!\S)", re.I)
 _DESTINATION = re.compile(r"-destination(?:path)?\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|[^\s,()|;]+)", re.I)
 _REDIRECT = re.compile(r"(?<![<\w-])\d?>>?\s*(\"[^\"]*\"|'[^']*'|[^\s|;&()]+)")
 # A redirect whose target is worked out in brackets: > ('C:\Windows\x.txt'), > $(Join-Path C:\Windows x.txt)
@@ -892,7 +910,9 @@ def _writes_protected(views: _Views, check=None) -> bool:
             elif name in _COPY_VERBS or name in ("copy", "move"):
                 targets = _path_tokens(segment, views.bash, claude)
                 # The first path is the source, unless the source is relative ("cp /tmp/x C:\…", "copy x.ps1 C:\…").
-                if _copy_source_is_path(segment[verb.end():], views.bash, claude):
+                # A link copy (`cp -s`) keeps its source: writes through the link land there.
+                linked = views.bash and name == "cp" and _LINK_COPY.search(segment[verb.end():])
+                if not linked and _copy_source_is_path(segment[verb.end():], views.bash, claude):
                     targets = targets[1:]
             else:
                 targets = _path_tokens(segment, views.bash, claude)
@@ -1000,7 +1020,7 @@ _READER = re.compile(
     r"\b(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi|move-item|"
     r"move|mv|mi|format-hex|fhx|import-csv|import-clixml|xcopy|robocopy|compress-archive|tar|7z|notepad|code|start|"
     r"invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl|awk|sed|"
-    r"sort|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer|"
+    r"sort|ln|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer|"
     # SA-22: reads written inside an interpreter one-liner (python -c, node -e, ruby -e, php -r).
     r"open|read_text|read_bytes|readfile|readfilesync|createreadstream|file_get_contents|slurp|load_dotenv|dotenv_values)\b",
     re.I,
@@ -1496,10 +1516,11 @@ def _inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder + "\\")
 
 
-def _file_path(raw: Any, cwd: str = "") -> str:
+def _file_path(raw: Any, cwd: str = "", real: bool = False) -> str:
     """A file tool's path, comparable: `\\\\?\\` / admin shares mapped, 8.3 expanded, NTFS stream dropped.
 
     `cwd`: the brain's working folder; a relative path is read there, as the tools do (SA-22).
+    `real`: symbolic links followed (where the file truly is), for `review_file`'s second look.
     """
     text = str(raw or "").strip().strip("\"'")
     if not text:
@@ -1510,7 +1531,14 @@ def _file_path(raw: Any, cwd: str = "") -> str:
         text = os.path.expanduser("~") + text[1:]
     if cwd and not os.path.isabs(text) and not re.match(r"^(?:[a-z]:|[\\/])", text, re.I):
         text = os.path.join(cwd, text)
-    text = os.path.abspath(text)
+    # Mac/Linux: abspath keeps exactly two leading slashes (`//home/x`), which would read as a share.
+    text = os.path.abspath(_one_root_slash(text))
+    if real:
+        try:
+            # A link is judged by where it leads too: /tmp/notes.txt -> ~/.bashrc (a missing file: its folder's link).
+            text = os.path.realpath(text)
+        except (OSError, ValueError):
+            pass
     if IS_WINDOWS:
         drive, rest = (text[:2], text[2:]) if re.match(r"^[a-z]:", text, re.I) else ("", text)
         if not rest.startswith("\\\\"):
@@ -1548,22 +1576,65 @@ _SECRET_GLOB_WORDS = re.compile(
 )
 
 
+# Lines a secret file holds. A pattern that fits one prints keys even when it names none (`=`, `.`, `^\w+`).
+_SECRET_LINES = (
+    "OPENAI_API_KEY=sk-proj-abc123", "export GROQ_KEY='gsk_abc123'", "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "password: hunter2", '  "token": "ghp_abc123",', "aws_secret_access_key = abc/123+xyz", "b3BlbnNzaC1rZXktdjEAAAAA",
+)
+# Secret file names a glob may reach without naming them: `*.json` reaches credentials.json.
+_SECRET_FILE_SAMPLES = (
+    ".env", ".env.local", "id_rsa", "id_ed25519", "credentials", "credentials.json", ".npmrc", ".pypirc", ".netrc",
+    ".git-credentials", "secrets.json", "server.key", "server.pem", "cert.pfx", "cert.p12", "app.keystore",
+)
+
+
+def _pattern_fits_secret(tool_input: Mapping[str, Any]) -> bool:
+    pattern = str(tool_input.get("pattern") or "")
+    if _KEY_LIKE.search(pattern):
+        return True
+    try:
+        regex = re.compile(pattern, re.I if tool_input.get("-i") else 0)
+    except (re.error, OverflowError, RecursionError):
+        return False  # ripgrep syntax Python cannot read: the key words above decide
+    return any(regex.search(line) for line in _SECRET_LINES)
+
+
+def _glob_reaches_secret(glob: str) -> bool:
+    """`*.json`, `*`, `*.{py,pem}`: a glob some secret file name fits (a `!` glob excludes, it reaches nothing)."""
+    for part in re.split(r"[\s,](?![^{]*\})", glob.replace("\\", "/").lower()):
+        braces = re.fullmatch(r"(.*)\{([^{}]*)\}(.*)", part.strip())
+        choices = [braces.group(1) + item + braces.group(3) for item in braces.group(2).split(",")] if braces else [part.strip()]
+        for choice in choices:
+            name = choice.rsplit("/", 1)[-1].strip()
+            if name and not name.startswith("!") and any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_FILE_SAMPLES):
+                return True
+    return False
+
+
 def _grep_prints_secrets(tool_input: Mapping[str, Any]) -> bool:
     if str(tool_input.get("output_mode") or "").lower() != "content":
         return False
-    if not _KEY_LIKE.search(str(tool_input.get("pattern") or "")):
+    if not _pattern_fits_secret(tool_input):
         return False
-    names = " ".join(str(tool_input.get(field) or "") for field in ("glob", "type")).strip()
-    # No filter, a filter that matches every file (`*`, `**/*`), or one that names secret files.
-    return not re.sub(r"[*?/\\{},.\s]", "", names) or bool(_SECRET_GLOB_WORDS.search(names))
+    glob = str(tool_input.get("glob") or "")
+    kind = str(tool_input.get("type") or "").strip().lower()
+    names = " ".join((glob, kind)).strip()
+    # No filter, a filter that matches every file (`*`, `**/*`), or one that names or reaches secret files.
+    if not re.sub(r"[*?/\\{},.\s]", "", names) or _SECRET_GLOB_WORDS.search(names):
+        return True
+    return (bool(glob.strip()) and _glob_reaches_secret(glob)) or kind == "json"
 
 
 def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str = "", cwd: str = "") -> Verdict:
     raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
     path = _file_path(raw, cwd) if raw else ""
+    # A symbolic link is judged twice: by its own name and by where it leads (`ln -s ~/.bashrc /tmp/notes.txt`
+    # then Write /tmp/notes.txt would change .bashrc). Either form refused = refused.
+    real = _file_path(raw, cwd, real=True) if raw else ""
+    paths = [path] + ([real] if real and real != path else [])
     if tool_name == "Grep":
         # SA-22: a key folder searched as a whole (`.ssh`, `.aws`, a browser profile) prints its secrets.
-        if path and _SECRET_DIR.search(path):
+        if any(_SECRET_DIR.search(item) for item in paths if item):
             return _deny(SECRET_WHY)
     # Glob ka pattern bhi poora raasta ho sakta hai ("C:\…\Jarvis\Faces\*.json").
     pattern = _norm(str(tool_input.get("pattern") or "")) if tool_name in ("Glob", "Grep") else ""
@@ -1584,6 +1655,15 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
         return Verdict("redo", GREP_SECRET_WHY)  # only the shape must change: no question, no block entry
     if not path:
         return ALLOW
+    for item in paths:
+        verdict = _review_file_path(tool_name, item, memory_dir)
+        if verdict.action != ALLOW.action:
+            return verdict
+    return ALLOW
+
+
+def _review_file_path(tool_name: str, path: str, memory_dir: str) -> Verdict:
+    """One comparable path of a file tool (its own name, or where its link leads)."""
     writing = tool_name in WRITE_TOOLS
     if _FACE_PRINTS.search(path):
         return _deny(FACE_PRINTS_WHY)

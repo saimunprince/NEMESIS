@@ -185,14 +185,31 @@ def source(name: str, args: Mapping[str, Any] | None = None) -> str:
 
 
 def _inside(path: str, folder: str) -> bool:
+    """Inside `folder` by its name AND by where it really is: a link in the memory folder that leads
+    out of it (`memory/x -> ~/.bashrc`) is not a safe write."""
     if not folder:
         return False
     try:
-        target = os.path.normcase(os.path.abspath(path))
-        root = os.path.normcase(os.path.abspath(folder))
-        return os.path.commonpath([target, root]) == root
+        for resolve in (os.path.abspath, os.path.realpath):
+            target = os.path.normcase(resolve(path))
+            root = os.path.normcase(resolve(folder))
+            if os.path.commonpath([target, root]) != root:
+                return False
+        return True
     except (ValueError, OSError):  # different drives, odd input
         return False
+
+
+def _reaches(path: str, folder: str) -> bool:
+    """`path` is in `folder` by its name or by where it really is (case ignored: Windows and macOS)."""
+    try:
+        for resolve in (os.path.abspath, os.path.realpath):
+            target, root = resolve(path).lower(), resolve(folder).lower()
+            if os.path.commonpath([target, root]) == root:
+                return True
+    except (ValueError, OSError):
+        return True  # cannot tell: ask
+    return False
 
 
 def _clip(text: Any, limit: int) -> str:
@@ -202,12 +219,14 @@ def _clip(text: Any, limit: int) -> str:
 
 def gated_action(
     name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = (), sources: Iterable[str] = (),
+    gated_dirs: Iterable[str] = (),
 ) -> str:
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
     Every shell command, background task start or note to a running task, scheduled prompt,
     and screen typing / key press is gated. A file change
-    is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder).
+    is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
+    and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
     A file change with no path fails closed.
 
     `sources` = what tainted the turn. When the screen is the only source (owner, 9 Dec 2026),
@@ -239,7 +258,10 @@ def gated_action(
         return f"schedule ({when}{repeat}): {_clip(args.get('prompt'), SUMMARY_LIMIT)}"
     if name in WRITE_TOOLS:
         target = _norm(args.get("file_path") or args.get("notebook_path") or args.get("path") or "")
-        if target and any(_inside(target, folder) for folder in safe_dirs if folder):
+        if (
+            target and any(_inside(target, folder) for folder in safe_dirs if folder)
+            and not any(_reaches(target, folder) for folder in gated_dirs if folder)
+        ):
             return ""
         verb = "write" if name == "Write" else "change"
         return f"{verb} the file {_clip(target or '(no path given)', SUMMARY_LIMIT)}"

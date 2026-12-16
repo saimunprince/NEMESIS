@@ -483,6 +483,9 @@ const tokenOf = (m) => (m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : 
 function cleanPath(token, bash) {
   let text = token.trim().replace(/^-\w+:/, '').trim().replace(/^["']+|["']+$/g, '').trim();
   if (!text) return '';
+  // Linux / macOS: "//home/x" is "/home/x" (only Windows has \\server\share paths). Left as two
+  // slashes it reads as a network share and slips past every core-folder check.
+  if (!IS_WINDOWS) text = text.replace(/^\/{2,}/, '/');
   text = text.replace(/\//g, '\\');
   if (IS_WINDOWS) {
     const bashDrive = text.match(/^\\(mnt\\|cygdrive\\)?([a-z])(\\.*)?$/i);
@@ -574,11 +577,14 @@ const claudeConfig = (p) => {
 
 // Linux / macOS: what runs by itself at sign-in or in every new terminal.
 const POSIX_STARTUP = /\\\.config\\(?:autostart|systemd\\user)(?:\\|$)|\\library\\launchagents(?:\\|$)|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$|\\\.config\\fish\\config\.fish$/i;
+// ... and what else runs by itself or holds the door: aliases, login keys, the sign-in environment,
+// fish snippets, app launchers, and commands that shadow others on PATH (as jarvis_voice/safety.py).
+const POSIX_STARTUP_MORE = /\\\.bash_aliases$|\\\.ssh\\(?:authorized_keys2?|rc|config)$|\\\.config\\(?:environment\.d|fish\\conf\.d|fish\\functions)(?:\\|$)|\\\.local\\(?:share\\applications|bin)(?:\\|$)/i;
 
 function writeProtected(p) {
   if (!p) return false;
   if (STARTUP_DIR.test(p) || PROFILE_FILE.test(p)) return true;
-  if (!IS_WINDOWS && POSIX_STARTUP.test(p)) return true;
+  if (!IS_WINDOWS && (POSIX_STARTUP.test(p) || POSIX_STARTUP_MORE.test(p))) return true;
   if (claudeConfig(p)) return true;
   if (engineDirs().some((folder) => inside(p, folder))) return true;
   if (tempExempt(p)) return false;

@@ -25,6 +25,7 @@ Libraries: python-docx, openpyxl, python-pptx (voice-runtime venv, jarvis-voice/
 from __future__ import annotations
 
 import asyncio
+import errno
 import importlib.util
 import math
 import os
@@ -562,12 +563,38 @@ def _tmp_path(folder: str, ext: str) -> str:
     return os.path.join(folder, f".~jarvis-{uuid.uuid4().hex[:10]}{ext}")
 
 
+# os.link errors that mean "this drive has no hard links", not "that name is taken".
+_NO_HARD_LINKS = frozenset(
+    code for code in (getattr(errno, name, None) for name in ("EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "ENOSYS", "EMLINK", "EACCES"))
+    if code is not None
+)
+
+
 def _claim(tmp: str, final: str) -> None:
     """Move `tmp` to `final` only if `final` does not exist (FileExistsError otherwise)."""
     if os.name == "nt":
         os.rename(tmp, final)  # Windows: refuses an existing destination
         return
-    os.link(tmp, final)  # POSIX: link refuses an existing destination; rename would replace it
+    try:
+        os.link(tmp, final)  # POSIX: link refuses an existing destination; rename would replace it
+    except FileExistsError:
+        raise
+    except OSError as error:
+        if error.errno not in _NO_HARD_LINKS:
+            raise
+        # vfat / exFAT / some FUSE and network drives have no hard links: reserve the name first
+        # (O_EXCL refuses an existing file), then put the finished file in its place.
+        fd = os.open(final, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        os.close(fd)
+        try:
+            os.replace(tmp, final)
+        except BaseException:
+            try:
+                os.remove(final)
+            except OSError:
+                pass
+            raise
+        return
     os.remove(tmp)
 
 

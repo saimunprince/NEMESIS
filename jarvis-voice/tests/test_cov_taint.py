@@ -208,6 +208,32 @@ class FileChangesAndSafeFolders(unittest.TestCase):
         other_drive = "Q:" if not self.safe.upper().startswith("Q:") else "R:"
         self.assertEqual(gated_action("Write", {"file_path": other_drive + r"\Jarvis Data\a.md"}, self.dirs), f"write the file {other_drive}\\Jarvis Data\\a.md")
 
+    def test_prompt_files_inside_a_safe_folder_are_gated(self):
+        gated = [os.path.join(self.safe, name) for name in ("skills", "agents", "SOUL.md", "MEMORY.md")]
+        for path in (
+            os.path.join(self.safe, "skills", "custom", "evil", "SKILL.md"), os.path.join(self.safe, "agents", "helper.md"),
+            os.path.join(self.safe, "SOUL.md"), os.path.join(self.safe, "MEMORY.md"),
+            os.path.join(self.safe, "notes", "..", "skills", "x", "SKILL.md"),
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(gated_action("Write", {"file_path": path}, self.dirs, (), gated).startswith("write the file "))
+        for path in (os.path.join(self.safe, "notes", "a.md"), os.path.join(self.safe, "skills-notes.md"), os.path.join(self.memory, "n.md")):
+            with self.subTest(path=path):
+                self.assertEqual(gated_action("Write", {"file_path": path}, self.dirs, (), gated), "")
+
+    @unittest.skipIf(os.name == "nt", "symbolic links need extra rights on Windows")
+    def test_a_link_out_of_a_safe_folder_is_gated(self):
+        os.makedirs(self.memory)
+        os.makedirs(self.other)
+        link = os.path.join(self.memory, "out")
+        os.symlink(self.other, link)
+        self.assertTrue(gated_action("Write", {"file_path": os.path.join(link, "run.sh")}, self.dirs).startswith("write the file "))
+        os.makedirs(os.path.join(self.safe, "notes"))
+        os.symlink(os.path.join(self.safe, "skills"), os.path.join(self.safe, "notes", "s"))
+        gated = [os.path.join(self.safe, "skills")]
+        target = os.path.join(self.safe, "notes", "s", "x", "SKILL.md")
+        self.assertTrue(gated_action("Write", {"file_path": target}, self.dirs, (), gated).startswith("write the file "))
+
     def test_a_safe_folder_does_not_excuse_the_shell(self):
         command = f"Set-Content '{os.path.join(self.safe, 'a.md')}' x"
         self.assertEqual(gated_action("PowerShell", {"command": command}, self.dirs), f"run: {command}")

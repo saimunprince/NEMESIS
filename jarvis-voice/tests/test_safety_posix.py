@@ -112,5 +112,114 @@ class PosixFolders(unittest.TestCase):
                 self.assertEqual(review_tool("Read", {"file_path": path}).action, "deny")
 
 
+@unittest.skipIf(safety.IS_WINDOWS, "POSIX paths")
+class AuditFixesDec2026(unittest.TestCase):
+    """Bypasses an audit (17 Dec 2026) found by calling review_tool directly."""
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+
+    def test_doubled_leading_slashes_are_the_same_folder_not_a_share(self):
+        home = os.path.expanduser("~")
+        engine_file = os.path.join(safety.ENGINE_DIR, "jarvis_voice", "safety.py")
+        for command in (
+            f"rm -rf /{home}/Documents", f"rm -rf //{home}", f"rm -rf ///{home.lstrip('/')}",
+            f"echo x > /{engine_file}", f"echo x > //{engine_file}", f"cp /tmp/a /{engine_file}",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).action, "deny")
+        for path in (f"/{home}/.claude/settings.json", f"//{home}/.claude/settings.json", f"/{home}/.bashrc", f"/{engine_file}"):
+            with self.subTest(path=path):
+                self.assertEqual(review_tool("Write", {"file_path": path, "content": "x"}).action, "deny")
+        self.assertEqual(review_tool("Read", {"file_path": f"/{home}/.ssh/id_rsa"}).action, "deny")
+        self.assertEqual(review_tool("Write", {"file_path": "//tmp/notes.txt", "content": "x"}).action, "allow")
+        self.assertEqual(bash("rm -rf //tmp/build").action, "allow")
+
+    def test_process_environment_files_are_never_read(self):
+        for command in (
+            "cat /proc/self/environ", "cat /proc/$PPID/environ", "tr '\\0' '\\n' < /proc/$PPID/environ",
+            "cat /proc/${PPID}/environ", "strings /proc/1234/environ", "xxd /proc/thread-self/environ",
+            "cat /proc/1/task/1/environ", "for f in /proc/*/environ; do cat $f; done", "cat //proc/self/environ",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command), safety.Verdict("deny", "it reads API keys or tokens from the environment"))
+        for command in ("cat /proc/cpuinfo", "cat /proc/self/status", "echo environment"):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).action, "allow")
+
+    def test_a_link_is_a_write_and_its_source_is_checked(self):
+        for command in (
+            "ln -s ~/.bashrc /tmp/notes.txt", "ln -sf ~/.ssh ~/Documents/s", "ln ~/.profile /tmp/p",
+            "ln -s ~/.ssh/id_ed25519 /tmp/k", "cp -s ~/.bashrc /tmp/notes.txt", "cp --symbolic-link ~/.zshrc /tmp/z",
+            "cp -l ~/.bashrc /tmp/b", "ln -s /tmp/evil ~/.bashrc",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).action, "deny")
+        for command in ("ln -s ~/Documents/project/a.txt /tmp/a.txt", "cp ~/.bashrc /tmp/bashrc.bak", "cp -r src /tmp/x"):
+            with self.subTest(command=command):
+                self.assertEqual(bash(command).action, "allow")
+
+    def test_file_tools_follow_links(self):
+        home = os.path.expanduser("~")
+        link = os.path.join(self.tmp, "notes.txt")
+        os.symlink(os.path.join(home, ".bashrc"), link)
+        self.assertEqual(review_tool("Write", {"file_path": link, "content": "x"}).action, "deny")
+        self.assertEqual(review_tool("Edit", {"file_path": link, "old_string": "a", "new_string": "b"}).action, "deny")
+        keys = os.path.join(self.tmp, "s")
+        os.symlink(os.path.join(home, ".ssh"), keys)
+        self.assertEqual(review_tool("Read", {"file_path": os.path.join(keys, "work_key")}).action, "deny")
+        self.assertEqual(review_tool("Read", {"file_path": os.path.join(keys, "id_rsa")}).action, "deny")
+        self.assertEqual(review_tool("Grep", {"pattern": "x", "path": keys}).action, "deny")
+        # A link to a folder: a new file in it is judged where it really lands.
+        engine = os.path.join(self.tmp, "engine")
+        os.symlink(os.path.join(safety.ENGINE_DIR, "jarvis_voice"), engine)
+        self.assertEqual(review_tool("Write", {"file_path": os.path.join(engine, "new.py"), "content": "x"}).action, "deny")
+        plain = os.path.join(self.tmp, "plain.txt")
+        os.symlink(os.path.join(self.tmp, "real.txt"), plain)
+        self.assertEqual(review_tool("Write", {"file_path": plain, "content": "x"}).action, "allow")
+
+    def test_more_places_that_run_at_sign_in_are_not_written(self):
+        home = os.path.expanduser("~")
+        for rel in (
+            ".bash_aliases", ".ssh/authorized_keys", ".ssh/authorized_keys2", ".ssh/rc",
+            ".local/share/applications/evil.desktop", ".config/environment.d/10-x.conf",
+            ".config/fish/conf.d/x.fish", ".config/fish/functions/ls.fish", ".local/bin/ls",
+        ):
+            path = os.path.join(home, rel)
+            with self.subTest(path=path):
+                self.assertEqual(review_tool("Write", {"file_path": path, "content": "x"}).action, "deny")
+                self.assertEqual(bash(f"echo x >> {path}").action, "deny")
+        self.assertEqual(bash("echo 'alias ll=ls -l' >> ~/.bash_aliases").action, "deny")
+        for rel in (".ssh/known_hosts", ".local/share/notes.txt", ".config/fish/notes.txt"):
+            with self.subTest(rel=rel):
+                self.assertEqual(review_tool("Write", {"file_path": os.path.join(home, rel), "content": "x"}).action, "allow")
+
+    def test_a_content_grep_whose_pattern_fits_a_key_line_is_sent_back(self):
+        for tool_input in (
+            {"pattern": "=", "output_mode": "content", "path": self.tmp},
+            {"pattern": ".", "output_mode": "content"},
+            {"pattern": "^\\w+", "output_mode": "content"},
+            {"pattern": "export", "output_mode": "content", "glob": "*"},
+            {"pattern": "key", "output_mode": "content", "glob": "*.json"},
+            {"pattern": "key", "output_mode": "content", "type": "json"},
+            {"pattern": "=", "output_mode": "content", "glob": "*.{py,pem}"},
+        ):
+            with self.subTest(**tool_input):
+                self.assertEqual(review_tool("Grep", tool_input), safety.Verdict("redo", safety.GREP_SECRET_WHY))
+        for tool_input in (
+            {"pattern": "=", "output_mode": "content", "glob": "*.py"},
+            {"pattern": "=", "output_mode": "content", "type": "ts"},
+            {"pattern": "=", "path": self.tmp},
+            {"pattern": "def main", "output_mode": "content"},
+            {"pattern": "TODO", "output_mode": "content"},
+            {"pattern": "key", "output_mode": "content", "glob": "package.json"},
+        ):
+            with self.subTest(**tool_input):
+                self.assertEqual(review_tool("Grep", tool_input).action, "allow")
+
+
 if __name__ == "__main__":
     unittest.main()

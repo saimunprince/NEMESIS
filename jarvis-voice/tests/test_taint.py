@@ -316,6 +316,15 @@ class BrainFlow(unittest.TestCase):
         self.assertTrue(allowed)
         self.assertEqual(self.channel.sent, [])
 
+    def test_skill_agent_and_persona_writes_in_the_data_folder_are_asked(self):
+        brain = self.brain(True)
+        self.decide(brain, "WebFetch", {"url": "https://example.com"})
+        for rel in (("skills", "custom", "x", "SKILL.md"), ("agents", "helper.md"), ("SOUL.md",)):
+            target = os.path.join(self.data, *rel)
+            with self.subTest(target=target):
+                self.assertEqual(self.decide(brain, "Write", {"file_path": target, "content": "x"}), (False, taint.REFUSED))
+        self.assertEqual(len(self.channel.sent), 3)
+
     def test_write_inside_data_folder_is_not_asked(self):
         brain = self.brain(True)
         self.decide(brain, "WebSearch", {"query": "x"})

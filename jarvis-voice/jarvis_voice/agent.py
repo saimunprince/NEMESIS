@@ -2371,7 +2371,7 @@ class AgentBrain:
             self._typed_line = ""
 
     def _safe_dirs(self) -> list[str]:
-        """Jarvis's own data folders: file changes there skip the taint gate."""
+        """Jarvis's own data folders: file changes there skip the taint gate (but see `_prompt_files`)."""
         dirs = [self._config.memory_dir] if self._config.memory_dir else []
         try:
             from jarvis_voice.tasks.store import data_root
@@ -2380,6 +2380,19 @@ class AgentBrain:
         except Exception as error:  # noqa: BLE001 — no data folder = nothing is exempt
             logger.debug(f"Agent: no Jarvis Data folder for the taint gate: {error}")
         return dirs
+
+    @staticmethod
+    def _prompt_files() -> list[str]:
+        """Inside Jarvis Data, what every later brain reads as instructions: skills/ (SKILL.md), agents/ (*.md),
+        SOUL.md and MEMORY.md. A write there after a web page or a mail is a lasting prompt injection,
+        so it is asked about like any other file change (audit, 17 Dec 2026)."""
+        try:
+            from jarvis_voice.tasks.store import data_root
+
+            root = str(data_root())
+        except Exception:  # noqa: BLE001 — no data folder: nothing was exempt either
+            return []
+        return [os.path.join(root, name) for name in ("skills", "agents", "SOUL.md", "MEMORY.md")]
 
     def _skill_opened(self, args: dict[str, Any]) -> None:
         """The model opened a skill: if it declared permissions, enforce them for the rest of this turn."""
@@ -2498,7 +2511,7 @@ class AgentBrain:
                 # content this turn, every shell command, file change outside Jarvis's own folders,
                 # task start / note, schedule and screen typing / key press needs approval, saying why.
                 # Screen alone (owner, 9 Dec 2026): only shell and file changes ask (taint.gated_action).
-                action = taint.gated_action(name, args, self._safe_dirs(), self._taint)
+                action = taint.gated_action(name, args, self._safe_dirs(), self._taint, self._prompt_files())
                 if action:
                     tainted = taint.audit_label(self._taint)
                     kind = safety.irreversible(name, args, self._config.memory_dir) or sends

@@ -140,6 +140,32 @@ def _secret_glob(pattern: Any) -> bool:
     return False
 
 
+def _glob_reaches_secret(pattern: Any) -> bool:
+    """A Grep `glob` some secret file name fits without naming it: `*`, `*.json` (credentials.json), `*.{py,pem}`."""
+    samples = (*SECRET_NAMES, ".env.local", *("x" + suffix for suffix in SECRET_SUFFIXES))
+    for part in re.split(r"[\s,](?![^{]*\})", str(pattern or "").replace("\\", "/").lower()):
+        braces = re.fullmatch(r"(.*)\{([^{}]*)\}(.*)", part.strip())
+        choices = [braces.group(1) + item + braces.group(3) for item in braces.group(2).split(",")] if braces else [part.strip()]
+        for choice in choices:
+            name = choice.rsplit("/", 1)[-1].strip()
+            if name and not name.startswith("!") and any(fnmatch.fnmatchcase(secret, name) for secret in samples):
+                return True
+    return False
+
+
+def _prints_folder_secrets(args: Mapping[str, Any], target: str) -> bool:
+    """A Grep printing lines from a whole workspace folder reads its .env / keys too, unless its glob or type
+    keeps to other files (`*.py`, type `ts`). File names only (the default) and one named file are fine."""
+    if str(args.get("output_mode") or "").lower() != "content" or not os.path.isdir(target):
+        return False
+    glob = str(args.get("glob") or "").strip()
+    kind = str(args.get("type") or "").strip().lower()
+    if kind and kind != "json":
+        return False  # `type: py` keeps to .py files (a `.env` or a key has no such type)
+    # Only `!` globs leave every other file in.
+    return not glob or glob.startswith("!") or _glob_reaches_secret(glob)
+
+
 def workspace_ok(raw: Any) -> tuple[str, str]:
     """(normalised folder, "") for a usable workspace, or ("", reason)."""
     text = str(raw or "").strip()
@@ -215,6 +241,9 @@ def check(
             return False, "Grep's glob must stay inside the task folder (no absolute paths or '..')."
         if name == "Grep" and in_workspace and _secret_glob(args.get("glob")):
             return False, "That glob picks files that look like they hold secrets; background tasks do not read them."
+        if name == "Grep" and in_workspace and _prints_folder_secrets(args, target):
+            return False, ("Printing matching lines from a whole folder would show its secret files (.env, keys) too: "
+                           "add a glob or type for the files meant (for example *.py), or search for file names only.")
         return True, ""
     if name == "WebFetch":
         if not public_url(args.get("url")):

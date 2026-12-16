@@ -55,3 +55,25 @@ test('system and sign-in places are not written', posixOnly, () => {
     'cp a.desktop ~/.config/autostart/a.desktop', 'cp x.service ~/.config/systemd/user/x.service', 'echo x >> ~/.profile'], 'protected-write');
   allowed(['echo x > ~/Documents/notes.txt', 'cp a.txt /tmp/b.txt', 'mv ~/a.txt ~/b.txt', 'cp /etc/hosts ~/hosts.bak']);
 });
+
+// Audit, 17 Dec 2026: "//home/x" is "/home/x" on Linux, and more places run code at sign-in.
+test('a doubled leading slash is the same path, not a network share', posixOnly, () => {
+  const home = require('os').homedir();
+  assert.strictEqual(checkCommand(`rm -rf /${home}/Documents`, true).allowed, false);
+  assert.strictEqual(checkCommand(`rm -rf //${home.slice(1)}/Documents`, true).allowed, false);
+  assert.strictEqual(checkCommand('rm //tmp/x', true).allowed, true);
+});
+
+test('aliases, SSH login keys and config, the sign-in environment, launchers and ~/.local/bin are write-protected', posixOnly, () => {
+  for (const c of [
+    'echo x >> ~/.bash_aliases',
+    'echo k >> ~/.ssh/authorized_keys',
+    'echo x >> ~/.ssh/config',
+    'echo x > ~/.ssh/rc',
+    'echo x > ~/.config/environment.d/a.conf',
+    'cp a.fish ~/.config/fish/conf.d/',
+    'cp a.desktop ~/.local/share/applications/',
+    'cp evil ~/.local/bin/ls',
+  ]) assert.strictEqual(checkCommand(c, true).allowed, false, c);
+  for (const c of ['cat ~/.ssh/config', 'cat ~/.local/bin/x', 'echo hi > ~/Documents/notes.txt']) assert.strictEqual(checkCommand(c, true).allowed, true, c);
+});

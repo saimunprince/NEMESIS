@@ -183,6 +183,37 @@ class Workspace(Folders):
         self.refused("Read", {"file_path": path}, OUTSIDE)
         self.refused("Read", {"file_path": path}, OUTSIDE, workspace="")
 
+    def test_printing_lines_from_a_whole_workspace_needs_a_file_filter(self):
+        why = "would show its secret files"
+        ws = str(self.workspace)
+        (self.workspace / ".env").write_text("OPENAI_API_KEY=sk-x\n")
+        (self.workspace / "src" / "a.py").write_text("x = 1\n")
+        for args in (
+            {"pattern": "=", "path": ws, "output_mode": "content"},
+            {"pattern": "x", "path": ws, "output_mode": "content", "glob": "*"},
+            {"pattern": "x", "path": ws, "output_mode": "content", "glob": "*.json"},
+            {"pattern": "x", "path": ws, "output_mode": "content", "glob": "**/*.{py,json}"},
+            {"pattern": "x", "path": ws, "output_mode": "content", "glob": "!*.md"},
+            {"pattern": "x", "path": ws, "output_mode": "content", "type": "json"},
+            {"pattern": "x", "path": str(self.workspace / "src"), "output_mode": "content"},
+        ):
+            with self.subTest(**args):
+                self.refused("Grep", args, why, workspace=self.workspace)
+        for args in (
+            {"pattern": "=", "path": ws},
+            {"pattern": "=", "path": ws, "output_mode": "files_with_matches"},
+            {"pattern": "=", "path": ws, "output_mode": "count"},
+            {"pattern": "=", "path": ws, "output_mode": "content", "glob": "*.py"},
+            {"pattern": "=", "path": ws, "output_mode": "content", "glob": "**/*.{ts,tsx}"},
+            {"pattern": "=", "path": ws, "output_mode": "content", "type": "py"},
+            {"pattern": "=", "path": ws, "output_mode": "content", "glob": "*", "type": "py"},
+            {"pattern": "=", "path": str(self.workspace / "src" / "a.py"), "output_mode": "content"},
+        ):
+            with self.subTest(**args):
+                self.ok("Grep", args, workspace=self.workspace)
+        # The task's own folder holds only what the task wrote.
+        self.ok("Grep", {"pattern": "=", "output_mode": "content"}, workspace=self.workspace)
+
     def test_the_refusal_names_both_places(self):
         allowed, reason = self.check("Read", {"file_path": str(self.other / "x")}, workspace=self.workspace)
         self.assertFalse(allowed)

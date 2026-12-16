@@ -406,6 +406,68 @@ class Tools(DocsCase):
         self.assertFalse(documents.is_tool("make_word"))
 
 
+@unittest.skipIf(os.name == "nt", "Windows renames instead of linking")
+class ClaimWithoutHardLinks(unittest.TestCase):
+    """vfat / exFAT / FUSE drives refuse os.link (EPERM, ENOTSUP, EXDEV): the save must still work there."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.tmp = os.path.join(self.dir, ".~jarvis-x.docx")
+        self.final = os.path.join(self.dir, "Report.docx")
+        with open(self.tmp, "w", encoding="utf-8") as fh:
+            fh.write("new")
+
+    def test_a_drive_without_hard_links_falls_back(self):
+        import errno
+
+        for code in (errno.EPERM, errno.ENOTSUP, errno.EXDEV):
+            with self.subTest(code=code):
+                if not os.path.exists(self.tmp):
+                    with open(self.tmp, "w", encoding="utf-8") as fh:
+                        fh.write("new")
+                if os.path.exists(self.final):
+                    os.remove(self.final)
+                with mock.patch.object(documents.os, "link", side_effect=OSError(code, "no links")):
+                    documents._claim(self.tmp, self.final)
+                self.assertFalse(os.path.exists(self.tmp))
+                with open(self.final, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "new")
+
+    def test_the_fallback_never_replaces_an_existing_file(self):
+        import errno
+
+        with open(self.final, "w", encoding="utf-8") as fh:
+            fh.write("old")
+        with mock.patch.object(documents.os, "link", side_effect=OSError(errno.EPERM, "no links")):
+            with self.assertRaises(FileExistsError):
+                documents._claim(self.tmp, self.final)
+        with open(self.final, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "old")
+        self.assertTrue(os.path.exists(self.tmp))
+
+    def test_a_taken_name_and_other_errors_still_raise(self):
+        import errno
+
+        with mock.patch.object(documents.os, "link", side_effect=FileExistsError(errno.EEXIST, "taken")):
+            with self.assertRaises(FileExistsError):
+                documents._claim(self.tmp, self.final)
+        with mock.patch.object(documents.os, "link", side_effect=OSError(errno.ENOSPC, "full")):
+            with self.assertRaises(OSError):
+                documents._claim(self.tmp, self.final)
+        self.assertFalse(os.path.exists(self.final))
+
+    def test_a_failed_move_leaves_no_empty_file(self):
+        import errno
+
+        with mock.patch.object(documents.os, "link", side_effect=OSError(errno.EPERM, "no links")), \
+                mock.patch.object(documents.os, "replace", side_effect=OSError(errno.EIO, "io")):
+            with self.assertRaises(OSError):
+                documents._claim(self.tmp, self.final)
+        self.assertFalse(os.path.exists(self.final))
+
+
 class Wiring(unittest.TestCase):
     """agent.py offers the docs tools only where the brain may already write files; skill permissions know them."""
 
