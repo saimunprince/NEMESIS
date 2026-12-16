@@ -324,7 +324,7 @@
    "bash": true
   },
   {
-   "command": "find /home/assassin/Downloads -name '*.tmp' -delete",
+   "command": "find /home/me/Downloads -name '*.tmp' -delete",
    "bash": true
   },
   {
