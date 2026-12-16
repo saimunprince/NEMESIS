@@ -3,7 +3,9 @@ import type { CoreState } from '../../state/coreState';
 import { Core } from '../../components/Core';
 import { reducedMotion } from '../../services/motion';
 import { THEME_EVENT, shownTheme, themedPalettes } from '../../services/theme';
-import { PALETTES, createOrb, type Orb } from './orbScene';
+// The 3D scene (and three.js with it) is loaded when the orb is first shown, as the home's is:
+// a static import here would pull it into the page's main bundle.
+import type { Orb } from './orbScene';
 
 /** Close and centred: the outer shell spans about four fifths of the box, the rest is room for its glow and the ring. */
 export const MINI_FRAME = { lift: 0, distance: 5.1 } as const;
@@ -62,38 +64,46 @@ export function MiniOrb({ state, levels, label }: { state: CoreState; levels: ()
     const el = box.current;
     if (!el || flat) return undefined;
     let watcher: IntersectionObserver | null = null;
-    try {
-      orb.current = createOrb(el, {
-        palettes: themedPalettes(PALETTES, theme),
-        quality: 'lightweight',
-        compact: true,
-        frame: MINI_FRAME,
-        level: () => {
-          const lv = live.current.levels();
-          const s = live.current.state;
-          return s === 'speaking' ? lv.bot : s === 'listening' || s === 'transcribing' ? lv.mic : 0;
-        },
-        minInterval: () => (document.hidden || !seen.current ? MINI_UNSEEN_MS : MINI_FRAME_MS),
-        reducedMotion,
-      });
-      orb.current.setState(live.current.state);
-      given.current = live.current.state;
-      // The card that holds the orb folds to nothing when it is closed: the orb is then not on screen.
-      // Until the page says so, the orb counts as seen (it is never slowed on a guess).
-      if (typeof IntersectionObserver !== 'undefined') {
-        watcher = new IntersectionObserver(
-          (entries) => {
-            const last = entries[entries.length - 1];
-            if (last) seen.current = last.intersectionRatio >= MINI_SEEN_PART;
+    let gone = false;
+    const build = ({ createOrb, PALETTES }: typeof import('./orbScene')) => {
+      if (gone) return;
+      try {
+        orb.current = createOrb(el, {
+          palettes: themedPalettes(PALETTES, theme),
+          quality: 'lightweight',
+          compact: true,
+          frame: MINI_FRAME,
+          level: () => {
+            const lv = live.current.levels();
+            const s = live.current.state;
+            return s === 'speaking' ? lv.bot : s === 'listening' || s === 'transcribing' ? lv.mic : 0;
           },
-          { threshold: MINI_SEEN_PART },
-        );
-        watcher.observe(el);
+          minInterval: () => (document.hidden || !seen.current ? MINI_UNSEEN_MS : MINI_FRAME_MS),
+          reducedMotion,
+        });
+        orb.current.setState(live.current.state);
+        given.current = live.current.state;
+        // The card that holds the orb folds to nothing when it is closed: the orb is then not on screen.
+        // Until the page says so, the orb counts as seen (it is never slowed on a guess).
+        if (typeof IntersectionObserver !== 'undefined') {
+          watcher = new IntersectionObserver(
+            (entries) => {
+              const last = entries[entries.length - 1];
+              if (last) seen.current = last.intersectionRatio >= MINI_SEEN_PART;
+            },
+            { threshold: MINI_SEEN_PART },
+          );
+          watcher.observe(el);
+        }
+      } catch {
+        setFlat(true);
       }
-    } catch {
-      setFlat(true);
-    }
+    };
+    import('./orbScene').then(build, () => {
+      if (!gone) setFlat(true);
+    });
     return () => {
+      gone = true;
       watcher?.disconnect();
       seen.current = true;
       orb.current?.dispose();

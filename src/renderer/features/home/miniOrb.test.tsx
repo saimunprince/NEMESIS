@@ -48,6 +48,11 @@ const last = () => scene.made[scene.made.length - 1];
 const options = () => last().options as unknown as OrbOptions;
 const hide = (hidden: boolean) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
 const quiet = () => ({ mic: 0, bot: 0 });
+/** The scene is loaded when the orb is first shown: wait until `count` scenes have been made. */
+const built = (count = 1) =>
+  act(async () => {
+    await vi.waitFor(() => expect(scene.made).toHaveLength(count));
+  });
 
 beforeEach(() => {
   scene.made.length = 0;
@@ -173,8 +178,9 @@ describe('a ring goes out when something begins, not when it ends', () => {
 });
 
 describe('the floating window\'s orb', () => {
-  it('asks for the home\'s orb, staged for the small box', () => {
+  it('asks for the home\'s orb, staged for the small box', async () => {
     render(<MiniOrb state="idle" levels={quiet} label="Standing by" />);
+    await built();
     expect(scene.made).toHaveLength(1);
     expect(last().el).toBe(screen.getByRole('img', { name: 'Standing by' }));
     expect(last().el.className).toBe('nx-miniorb');
@@ -191,9 +197,10 @@ describe('the floating window\'s orb', () => {
     expect(last().orb.emitPulse).not.toHaveBeenCalled();
   });
 
-  it('answers the real level of the one who is speaking, and nothing else', () => {
+  it('answers the real level of the one who is speaking, and nothing else', async () => {
     const levels = { mic: 0.4, bot: 0.7 };
     const view = render(<MiniOrb state="listening" levels={() => levels} label="x" />);
+    await built();
     const level = () => options().level?.();
     expect(level()).toBe(0.4);
     view.rerender(<MiniOrb state="transcribing" levels={() => levels} label="x" />);
@@ -212,8 +219,9 @@ describe('the floating window\'s orb', () => {
     expect(scene.made).toHaveLength(1);
   });
 
-  it('is given every state, and sends a ring only for one that begins', () => {
+  it('is given every state, and sends a ring only for one that begins', async () => {
     const view = render(<MiniOrb state="idle" levels={quiet} label="x" />);
+    await built();
     const { orb } = last();
     const to = (state: CoreState) => view.rerender(<MiniOrb state={state} levels={quiet} label="x" />);
     to('listening');
@@ -240,8 +248,9 @@ describe('the floating window\'s orb', () => {
     expect(scene.made).toHaveLength(1);
   });
 
-  it('draws at most 30 frames a second, and one a second while it cannot be seen', () => {
+  it('draws at most 30 frames a second, and one a second while it cannot be seen', async () => {
     render(<MiniOrb state="idle" levels={quiet} label="x" />);
+    await built();
     const gap = () => options().minInterval?.();
     expect(MINI_FRAME_MS).toBe(33);
     expect(MINI_UNSEEN_MS).toBe(1000);
@@ -264,30 +273,33 @@ describe('the floating window\'s orb', () => {
     expect(gap()).toBe(MINI_FRAME_MS);
   });
 
-  it('runs without the watcher where the page has none', () => {
+  it('runs without the watcher where the page has none', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     render(<MiniOrb state="idle" levels={quiet} label="x" />);
+    await built();
     expect(scene.made).toHaveLength(1);
     expect(options().minInterval?.()).toBe(MINI_FRAME_MS);
   });
 
-  it('lets everything go when it leaves', () => {
+  it('lets everything go when it leaves', async () => {
     const view = render(<MiniOrb state="idle" levels={quiet} label="x" />);
+    await built();
     const { orb } = last();
     view.unmount();
     expect(orb.dispose).toHaveBeenCalledTimes(1);
     expect(Watcher.all[0].closed).toBe(true);
   });
 
-  it('is built again in the colours of a new theme, without a ring and still seen', () => {
+  it('is built again in the colours of a new theme, without a ring and still seen', async () => {
     const view = render(<MiniOrb state="thinking" levels={quiet} label="x" />);
+    await built();
     const first = last();
     Watcher.all[0].show(0);
     act(() => {
       document.documentElement.dataset.theme = 'hacker';
       window.dispatchEvent(new Event(THEME_EVENT));
     });
-    expect(scene.made).toHaveLength(2);
+    await built(2);
     expect(first.orb.dispose).toHaveBeenCalledTimes(1);
     expect(Watcher.all[0].closed).toBe(true);
     expect(options().palettes).toEqual(themedPalettes(PALETTES, 'hacker'));
@@ -302,9 +314,14 @@ describe('the floating window\'s orb', () => {
     expect(first.orb.emitPulse).not.toHaveBeenCalled();
   });
 
-  it('falls back to the sphere of points where the 3D scene cannot be made', () => {
+  it('falls back to the sphere of points where the 3D scene cannot be made', async () => {
     scene.broken = true;
     const view = render(<MiniOrb state="idle" levels={quiet} label="Standing by" />);
+    // The scene module loads, the attempt fails, and the page draws the fallback.
+    await act(async () => {
+      await import('./orbScene');
+      await new Promise((done) => setTimeout(done, 0));
+    });
     const shown = screen.getByRole('img', { name: 'Standing by' });
     expect(shown.tagName).toBe('CANVAS');
     expect(shown.className).toBe('nx-core-canvas');
