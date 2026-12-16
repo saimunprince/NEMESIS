@@ -99,14 +99,29 @@ const MODELS = [
   },
 ];
 
+/**
+ * Who is speaking (jarvis-voice/jarvis_voice/speaker.py): a speaker-print model. Not part of the
+ * default set and not shipped in the installer: fetched only with --speaker, for People
+ * (several people, one Jarvis). 3D-Speaker CAM++, 192 numbers per print, about 28 MB.
+ * Its licence and training-data terms are not settled (docs/LICENSING_AND_ATTRIBUTION.md).
+ */
+const SPEAKER_MODELS = [
+  {
+    name: 'speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
+    url: `${RELEASES}/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`,
+    files: { 'speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx': '53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b' },
+  },
+];
+
 function parseArgs(argv) {
-  const args = { dir: '', force: false, keepAll: false, verifyOnly: false };
+  const args = { dir: '', force: false, keepAll: false, verifyOnly: false, speaker: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dir') args.dir = argv[++i] || '';
     else if (arg === '--force') args.force = true;
     else if (arg === '--keep-all') args.keepAll = true;
     else if (arg === '--verify') args.verifyOnly = true;
+    else if (arg === '--speaker') args.speaker = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   return args;
@@ -195,6 +210,7 @@ async function fetchModel(dir, model, args) {
       fs.rmSync(path.join(dir, model.name), { recursive: true, force: true });
       extract(file, dir);
     } else {
+      fs.mkdirSync(path.dirname(path.join(dir, model.name)), { recursive: true });
       fs.copyFileSync(file, path.join(dir, model.name));
     }
   } finally {
@@ -211,7 +227,7 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   console.log(`Offline speech models: ${dir}`);
   let failed = false;
-  for (const model of MODELS) {
+  for (const model of args.speaker ? SPEAKER_MODELS : MODELS) {
     let problems = await verifyModel(dir, model);
     if (args.verifyOnly) {
       console.log(problems.length ? `  ${model.name}: ${problems.join('; ')}` : `  ${model.name}: ok`);
@@ -241,4 +257,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { MODELS, parseArgs, targetDir, verifyModel, sha256 };
+module.exports = { MODELS, SPEAKER_MODELS, parseArgs, targetDir, verifyModel, sha256 };

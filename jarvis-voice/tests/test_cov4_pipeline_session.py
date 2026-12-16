@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 try:
-    from jarvis_voice import errors, interpreter, lean, offline_voice, pipeline, speed
+    from jarvis_voice import errors, interpreter, lean, offline_voice, pipeline, speaker, speed
     from jarvis_voice.config import ConfigError
 
     _MISSING = ""
@@ -155,6 +155,8 @@ class _Session(unittest.IsolatedAsyncioTestCase):
                     await test.script(worker)
 
         self.stt, self.tts, self.gate = object(), object(), object()
+        # No models: the speaker tap is in the pipeline only when a test asks for one.
+        speaker_tap = extra.pop("speaker_tap", None)
         self.user_params = object()
         aggregators = SimpleNamespace(user=lambda: "user-aggregator", assistant=lambda: "assistant-aggregator")
         names = {
@@ -187,6 +189,7 @@ class _Session(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(interpreter, "build_gate", mock.MagicMock(return_value=self.gate)),
             mock.patch.object(interpreter, "sdk_translator", mock.MagicMock(return_value="translator")),
             mock.patch.object(offline_voice, "set_ears", mock.MagicMock()),
+            mock.patch.object(speaker, "build_tap", mock.MagicMock(return_value=speaker_tap)),
         ]
         for patcher in patches:
             patcher.start()
@@ -195,6 +198,16 @@ class _Session(unittest.IsolatedAsyncioTestCase):
 
 
 class Happy(_Session):
+    async def test_the_speaker_tap_sits_right_after_the_microphone_when_there_is_a_model(self) -> None:
+        tap = object()
+        self.run_with(_settings(), _Llm(), speaker_tap=tap)
+        await asyncio.wait_for(pipeline.run_session(_Connection()), 10)
+        processors = _Worker.made[0].pipeline.processors
+        self.assertIs(processors[0], _Transport.made[0].input_side)
+        self.assertIs(processors[1], tap)
+        self.assertIs(processors[2], self.stt)
+        self.assertEqual(len(processors), 9)
+
     async def test_a_full_session_wires_the_parts_and_answers_every_event(self) -> None:
         settings = _settings()
         llm = _Llm()

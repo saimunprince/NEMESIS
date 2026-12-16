@@ -1016,6 +1016,13 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         state.interpreter = gate
 
         processors = [transport.input(), stt, gate, aggregators.user(), llm, tts, transport.output(), aggregators.assistant()]
+        # Who is speaking (speaker.py): only in the pipeline when the speaker model is installed,
+        # and it does nothing until the app switches it on. It passes every frame on untouched.
+        from jarvis_voice import speaker
+
+        speaker_tap = speaker.build_tap(AUDIO_IN_SAMPLE_RATE)
+        if speaker_tap is not None:
+            processors.insert(1, speaker_tap)
 
         latency = UserBotLatencyObserver()
 

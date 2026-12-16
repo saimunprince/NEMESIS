@@ -23,8 +23,15 @@ test('manifest: six sherpa-onnx release assets (Whisper small optional, wake wor
 });
 
 test('arguments', () => {
-  assert.deepStrictEqual(fetcher.parseArgs([]), { dir: '', force: false, keepAll: false, verifyOnly: false });
-  assert.deepStrictEqual(fetcher.parseArgs(['--dir', 'x', '--force', '--keep-all', '--verify']), { dir: 'x', force: true, keepAll: true, verifyOnly: true });
+  assert.deepStrictEqual(fetcher.parseArgs([]), { dir: '', force: false, keepAll: false, verifyOnly: false, speaker: false });
+  assert.deepStrictEqual(fetcher.parseArgs(['--dir', 'x', '--force', '--keep-all', '--verify']), { dir: 'x', force: true, keepAll: true, verifyOnly: true, speaker: false });
+  assert.strictEqual(fetcher.parseArgs(['--speaker']).speaker, true);
+  // The speaker-print model is its own set: never part of the default download, hash pinned.
+  assert.strictEqual(fetcher.MODELS.some((m) => m.name.startsWith('speaker/')), false);
+  for (const model of fetcher.SPEAKER_MODELS) {
+    assert.match(model.url, /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\//);
+    for (const hash of Object.values(model.files)) assert.match(hash, /^[0-9a-f]{64}$/);
+  }
   assert.throws(() => fetcher.parseArgs(['--nope']));
   assert.strictEqual(fetcher.targetDir({ dir: 'some/dir' }), path.resolve('some/dir'));
 });
