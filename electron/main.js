@@ -1333,10 +1333,20 @@ function buildServices() {
     ownerProvider: owner,
     isProtected: () => services.faceLock.isSupported(),
     audit: (kind, fields) => securityLog?.record(kind, fields),
-    send: (event) => { const win = ipcIndex.getMainWindow(); try { if (win && !win.isDestroyed()) win.webContents.send('identity:event', event); } catch { /* window gone */ } },
+    send: (event) => {
+      const win = ipcIndex.getMainWindow();
+      try { if (win && !win.isDestroyed()) win.webContents.send('identity:event', event); } catch { /* window gone */ }
+      // The engine makes speaker prints only while People is on and somebody agreed to voice matching.
+      if (event?.type === 'changed') syncSpeakerPrints();
+    },
     log: console,
   });
   ipcIndex.setIdentityService(services.identity);
+  const syncSpeakerPrints = () => {
+    try { void services.voiceBeta?.setSpeakerPrints(services.identity.wantsSpeakerPrints()); } catch { /* the engine is optional */ }
+    // The engine asks "may they" before a tool call only while People is on.
+    try { void services.voiceBeta?.setIdentityGate({ enabled: services.identity.isEnabled(), mode: services.identity.policyMode() }); } catch { /* the engine is optional */ }
+  };
   // A locked screen, a sleeping PC or a locked app: whoever comes back proves themselves again.
   for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { try { services.identity.reset(name); } catch { /* */ } });
 
@@ -1401,6 +1411,11 @@ function buildServices() {
   // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
   try { services.voiceBeta.setToolAvailability(() => require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home })); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
+  // People: the engine's speaker prints go to the identity service, which answers "who is speaking".
+  // A stretch too short to print is no evidence and changes nothing.
+  services.voiceBeta.onSpeaker = (message) => { if (message?.ok === true) services.identity?.observeVoice({ probes: message.probes, model: message.model, overJarvis: message.over_jarvis === true }); };
+  services.voiceBeta.onIdentityAsk = (ask) => services.identity.answerTool(ask);
+  syncSpeakerPrints();
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
   services.presence.registerIpc();

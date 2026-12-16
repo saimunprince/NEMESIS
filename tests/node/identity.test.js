@@ -528,3 +528,83 @@ test('service: the audit trail carries what happened and no print, PIN or score'
   assert.equal(text.includes(PIN), false);
   assert.equal(/score|template|sealed/.test(text), false);
 });
+
+// ── voice enrolment and Jarvis's own voice ───────────────────────────────────
+
+test('service: a voice is enrolled from several recordings that sound alike; nothing is stored before the finish', () => {
+  const ctx = ready();
+  const { service } = ctx;
+  const a = person(1, 192); const b = person(2, 192);
+  const model = { name: 'm1', version: '192' };
+  const id = ctx.owner.id;
+  assert.equal(service.wantsSpeakerPrints(), false, 'nobody agreed to voice matching yet');
+  assert.equal(service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model }).reason, 'consent_needed');
+  assert.equal(service.setConsent({ profileId: id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION }).ok, true);
+  assert.equal(service.wantsSpeakerPrints(), true);
+
+  assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples');
+  assert.deepEqual(service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model }), { ok: true, samples: 1, needed: 4 });
+  assert.equal(service.addVoiceSample({ profileId: id, probes: b(0.05, 1), model }).reason, 'incoherent', 'another voice is not mixed in');
+  assert.equal(service.addVoiceSample({ profileId: id, probes: [[1, 2]], model }).reason, 'bad_input');
+  service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model });
+  service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model });
+  assert.equal(service.finishVoice({ profileId: id }).reason, 'more_samples');
+  assert.equal(service.listProfiles().profiles[0].voiceSamples, 0);
+  assert.equal(service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model }).samples, 4);
+
+  const done = service.finishVoice({ profileId: id });
+  assert.equal(done.ok, true, done.reason);
+  assert.equal(done.profile.voiceSamples, 4);
+  assert.equal(JSON.stringify(done).includes('vectors'), false);
+  assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples', 'the waiting prints are gone');
+  assert.equal(service.observeVoice({ probes: a(0.05, 1), model }).verdict, 'recognized');
+});
+
+test('service: a half-done voice enrolment is forgotten after ten minutes and on cancel', () => {
+  const ctx = ready();
+  const { service, clock } = ctx;
+  const a = person(1, 192);
+  const model = { name: 'm1', version: '192' };
+  const id = ctx.owner.id;
+  service.setConsent({ profileId: id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION });
+  for (let i = 0; i < 4; i += 1) service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model });
+  service.cancelVoice({ profileId: id });
+  assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples');
+
+  for (let i = 0; i < 4; i += 1) service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model });
+  clock.t += 11 * 60_000;
+  assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples');
+});
+
+test('service: an unknown voice heard while Jarvis talks does not unseat the speaker; a known one does', () => {
+  const ctx = ready();
+  const { service } = ctx;
+  const a = person(1, 192); const b = person(2, 192);
+  const model = { name: 'm1', version: '192' };
+  const second = addPerson(ctx, 'Second');
+  for (const [profile, who] of [[ctx.owner, a], [second, b]]) {
+    service.setConsent({ profileId: profile.id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION });
+    assert.equal(service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model }).ok, true);
+  }
+  service.observeVoice({ probes: a(0.05, 1), model });
+  assert.equal(service.decide('payments').effect, 'allow', 'the Owner, proven');
+
+  const echo = service.observeVoice({ probes: person(9, 192)(0.05, 1), model, overJarvis: true });
+  assert.equal(echo.ignored, true);
+  assert.equal(service.decide('payments').effect, 'allow', 'Jarvis talking changed nothing');
+
+  service.observeVoice({ probes: b(0.05, 1), model, overJarvis: true });
+  assert.equal(service.decide('payments').effect, 'deny', 'the second person cut in: their rules now');
+});
+
+test('service: two people in one stretch of speech are not one person', () => {
+  const ctx = ready();
+  const { service } = ctx;
+  const a = person(1, 192); const b = person(2, 192);
+  const model = { name: 'm1', version: '192' };
+  service.setConsent({ profileId: ctx.owner.id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION });
+  service.enrollVoice({ profileId: ctx.owner.id, templates: a(0.05, 4), model });
+  const mixed = service.observeVoice({ probes: [...a(0.05, 1), ...b(0.05, 1)], model });
+  assert.equal(mixed.verdict, 'unknown');
+  assert.equal(service.decide('everyday').effect, 'deny');
+});

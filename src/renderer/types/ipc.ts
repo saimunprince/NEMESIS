@@ -281,6 +281,7 @@ export interface IdentityStatusRaw {
   enabled?: boolean;
   hasOwner?: boolean;
   biometrics?: boolean;
+  policyMode?: 'log' | 'enforce';
   consentTextVersion?: string;
   pinLength?: number;
   state?: IdentityStateRaw;
@@ -314,6 +315,13 @@ export interface IdentityReply {
   state?: IdentityStateRaw;
   attemptsLeft?: number;
   lockoutMs?: number;
+}
+
+/** identity:voice-sample / voice-finish. `reason` also: too_short, too_quiet, too_loud, no_print, no_model, engine_off, incoherent, more_samples, enough_samples, no_samples. */
+export interface IdentityVoiceReply extends IdentityReply {
+  samples?: number;
+  needed?: number;
+  quality?: { secs: number; speechSecs: number; levelDb: number; clipped: boolean };
 }
 
 export interface IdentityProfilesReply {
@@ -957,6 +965,8 @@ export interface InvokeMap {
   'identity:profiles': [undefined, IdentityProfilesReply];
   'identity:set-enabled': [{ enabled: boolean; ownerName?: string; pin?: string }, IdentityReply];
   'identity:set-biometrics': [{ on: boolean }, IdentityReply];
+  /** `log`: a rule that would block is recorded and the action goes on. `enforce`: the rules are followed. */
+  'identity:set-policy-mode': [{ mode: 'log' | 'enforce' }, IdentityReply];
   'identity:profile-save': [{ id?: string; name: string; nickname?: string; relationship?: string; role?: IdentityRole; language?: string; style?: string; enabled?: boolean; pin?: string }, IdentityReply];
   'identity:profile-delete': [{ id: string }, IdentityReply];
   'identity:permission-set': [{ profileId: string; action: string; effect: IdentityEffect | '' }, IdentityReply];
@@ -968,6 +978,10 @@ export interface InvokeMap {
   'identity:end-proof': [undefined, IdentityReply];
   'identity:observe-faces': [{ faces: number[][][] }, IdentityReply];
   'identity:camera-off': [undefined, { ok: boolean }];
+  /** One voice recording (16-bit mono PCM, base64). The print stays in main; only checks and the count come back. */
+  'identity:voice-sample': [{ profileId: string; pcm: string; sampleRate: 16000 | 24000 | 48000 }, IdentityVoiceReply];
+  'identity:voice-finish': [{ profileId: string }, IdentityVoiceReply];
+  'identity:voice-cancel': [{ profileId: string }, { ok: boolean }];
 
   // Approvals, clipboard quick actions (features/approval, features/clipboard)
   'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];

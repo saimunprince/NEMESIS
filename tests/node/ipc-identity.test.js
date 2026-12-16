@@ -120,3 +120,44 @@ test('a service that throws is answered as an error, not a crash', async () => {
   assert.ok(handlers.has('identity:authenticate'));
   assert.deepStrictEqual(await call('identity:authenticate', { profileId: ID, pin: '482915' }), { ok: false, reason: 'error' });
 });
+
+test('voice-sample: the recording goes to the engine only after the service agrees, and no print comes back', async () => {
+  const { handlers } = require('./_ipc-electron-stub');
+  const seen = [];
+  const engine = { result: { ok: true, probes: [[0.6, 0.8]], model: { name: 'm1', version: '2' }, quality: { secs: 3, speech_secs: 2.5, level_db: -20, clipped: false } }, speakerPrint: async (a) => { seen.push(a); return engine.result; } };
+  const svc = {
+    may: { ok: true },
+    added: [],
+    mayRecordVoice() { return this.may; },
+    addVoiceSample(a) { this.added.push(a); return { ok: true, samples: 1, needed: 4 }; },
+    finishVoice: (a) => ({ ok: true, a }),
+    cancelVoice: () => ({ ok: true }),
+  };
+  registerIdentityHandlers({ getIdentityService: () => svc, getMainWindow: () => ({ isDestroyed: () => false, webContents: mainContents }), getSpeakerEngine: () => engine });
+  assert.ok(handlers.has('identity:voice-sample'));
+  const pcm = 'A'.repeat(4000);
+
+  const ok = await call('identity:voice-sample', { profileId: ID, pcm, sampleRate: 16000 });
+  assert.deepStrictEqual(ok, { ok: true, samples: 1, needed: 4, quality: { secs: 3, speechSecs: 2.5, levelDb: -20, clipped: false } });
+  assert.strictEqual(JSON.stringify(ok).includes('0.6'), false);
+  assert.deepStrictEqual(svc.added[0].probes, [[0.6, 0.8]]);
+
+  // Not allowed: the engine never hears the recording.
+  seen.length = 0;
+  svc.may = { ok: false, reason: 'prove_first' };
+  assert.deepStrictEqual(await call('identity:voice-sample', { profileId: ID, pcm, sampleRate: 16000 }), { ok: false, reason: 'prove_first' });
+  assert.strictEqual(seen.length, 0);
+  svc.may = { ok: true };
+
+  engine.result = { ok: false, code: 'too_quiet', quality: { secs: 3, speech_secs: 0, level_db: -60, clipped: false } };
+  assert.strictEqual((await call('identity:voice-sample', { profileId: ID, pcm, sampleRate: 16000 })).reason, 'too_quiet');
+  engine.result = { ok: false, code: 'engine_unreachable' };
+  assert.strictEqual((await call('identity:voice-sample', { profileId: ID, pcm, sampleRate: 16000 })).reason, 'engine_off');
+
+  for (const bad of [{ profileId: ID, pcm, sampleRate: 44100 }, { profileId: ID, pcm: 'not base64 !!'.repeat(200), sampleRate: 16000 }, { profileId: ID, pcm: 'AAAA', sampleRate: 16000 }, { profileId: ID, sampleRate: 16000 }]) {
+    assert.deepStrictEqual(await call('identity:voice-sample', bad), { ok: false, reason: 'bad_input' });
+  }
+  assert.deepStrictEqual(await call('identity:voice-sample', { profileId: ID, pcm, sampleRate: 16000 }, otherContents), { ok: false, reason: 'forbidden' });
+  assert.strictEqual((await call('identity:voice-finish', { profileId: ID })).ok, true);
+  assert.deepStrictEqual(await call('identity:voice-finish', { profileId: 'x' }), { ok: false, reason: 'bad_input' });
+});

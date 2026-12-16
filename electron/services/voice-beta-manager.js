@@ -251,6 +251,8 @@ const WORK_INTENTS = new Set(['task', 'update', 'resume']);
 const VISUAL_KINDS = new Set(['page', 'meeting']);
 // Meeting notes (meeting-notes.js): one piece of audio (base64 PCM16, <= 60 s at 48 kHz) and the summary's waits.
 const MAX_MEETING_AUDIO_B64 = Math.ceil((60 * 48000 * 2 * 4) / 3) + 16;
+// One enrolment recording for a speaker print: the engine takes up to 1,400,000 base64 characters.
+const MAX_SPEAKER_SAMPLE_B64 = 1_400_000;
 const MEETING_RATES = [16000, 24000, 48000];
 const MEETING_PIECE_TIMEOUT_MS = 60 * 1000;
 const MEETING_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
@@ -1350,9 +1352,20 @@ class VoiceBetaManager {
           this._setState('ready');
           this._supervisor.started();
           if (launch.shipped) this._scheduleLegacyCacheSweep(runtime);
+          // People: a new engine starts with speaker prints off; the app's switch is sent again.
+          if (this._speakerWanted) void this._pushSpeakerSwitch();
+          if (this._identityGate?.enabled) void this._pushIdentityGate();
           resolve();
         } else if (message.event === 'fatal') {
           fail('engine_failed', String(message.message || message.code || 'engine fatal'), true);
+        } else if (message.event === 'identity_ask') {
+          // People: "may the person Jarvis is dealing with do this?" (engine identity_gate.py).
+          // The identity service answers; the engine waits a few seconds, then falls back by itself.
+          if (this.child === child) void this._answerIdentity(message);
+        } else if (message.event === 'speaker') {
+          // Who is speaking (engine speaker.py): prints of one stretch of speech, for the identity
+          // service only. Never logged, never sent to a window.
+          if (this.child === child && typeof this.onSpeaker === 'function') { try { this.onSpeaker(message); } catch { /* never break the reader */ } }
         } else if (message.event === 'screen') {
           if (this.child === child) this._onScreen(message);
         } else if (message.event === 'pointer') {
@@ -1982,6 +1995,86 @@ class VoiceBetaManager {
       return { ...base, route: online, online };
     } catch {
       return { route: '', code: 'unavailable' };
+    }
+  }
+
+  // ── People: the may-they question before a tool call (engine identity_gate.py) ──
+
+  /** People is on or off, and whether its answers are followed (`enforce`) or only recorded (`log`). Re-sent on every engine start. */
+  setIdentityGate({ enabled, mode } = {}) {
+    this._identityGate = { enabled: Boolean(enabled), mode: mode === 'enforce' ? 'enforce' : 'log' };
+    return this._pushIdentityGate();
+  }
+
+  async _pushIdentityGate() {
+    if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
+    try {
+      const res = await this._request('POST', '/beta/identity', this._identityGate || { enabled: false, mode: 'log' });
+      return res.status === 200 && res.data?.ok ? { ok: true, enabled: res.data.enabled === true } : { ok: false, code: clean(res.data?.code, 40) || 'identity_failed' };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
+  async _answerIdentity(message) {
+    const id = clean(message.id, 40);
+    if (!id) return;
+    let answer = { effect: 'deny', mode: this._identityGate?.mode || 'log' };
+    try {
+      if (typeof this.onIdentityAsk === 'function') {
+        const given = this.onIdentityAsk({ action: clean(message.action, 40), channel: message.channel === 'typed' ? 'typed' : 'voice', tool: clean(message.tool, 80) });
+        if (given && typeof given.effect === 'string') answer = { effect: given.effect, mode: given.mode === 'enforce' ? 'enforce' : 'log' };
+      }
+    } catch { /* the deny above stands */ }
+    try { await this._request('POST', '/beta/identity/answer', { id, ...answer }); } catch { /* the engine stopped: nobody is waiting */ }
+  }
+
+  // ── People: speaker prints (engine speaker.py) ─────────────────────────────
+
+  /**
+   * The app's switch for speaker prints. Kept here and sent again whenever the engine starts.
+   * Resolves the engine's answer `{ ok, enabled, available, model }`, or `{ ok: false, code }`
+   * while no engine runs (the switch is then applied when one does).
+   */
+  setSpeakerPrints(on) {
+    this._speakerWanted = Boolean(on);
+    return this._pushSpeakerSwitch();
+  }
+
+  async _pushSpeakerSwitch() {
+    if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
+    try {
+      const res = await this._request('POST', '/beta/speaker', { enabled: this._speakerWanted === true });
+      if (res.status !== 200 || !res.data?.ok) return { ok: false, code: clean(res.data?.code, 40) || 'speaker_failed' };
+      return { ok: true, enabled: res.data.enabled === true, available: res.data.available === true, model: clean(res.data.model, 80) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
+  /**
+   * One enrolment recording (16-bit mono PCM, base64) in, its speaker print and sound checks out.
+   * Starts the engine if it is not running. The print is for the identity service only.
+   * Resolves `{ ok, probes, model, quality }` or `{ ok: false, code, quality? }`. Never throws.
+   */
+  async speakerPrint({ pcm, sampleRate } = {}) {
+    if (typeof pcm !== 'string' || !pcm || pcm.length > MAX_SPEAKER_SAMPLE_B64 || !Number.isInteger(sampleRate)) return { ok: false, code: 'bad_request' };
+    this._cancelIdleStop();
+    try {
+      await this._ensureEngine();
+      this._speakerWanted = true;
+      const on = await this._pushSpeakerSwitch();
+      if (!on.ok) return on;
+      if (!on.available) return { ok: false, code: 'no_model' };
+      const res = await this._request('POST', '/beta/speaker/embed', { pcm, sample_rate: sampleRate });
+      const data = res.data || {};
+      if (res.status !== 200) return { ok: false, code: clean(data.code, 40) || 'speaker_failed' };
+      if (!data.ok) return { ok: false, code: clean(data.reason, 40) || 'no_print', quality: data.quality };
+      return { ok: true, probes: data.probes, model: data.model, quality: data.quality };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_failed' };
+    } finally {
+      this._idleAfterVisual();
     }
   }
 

@@ -55,6 +55,8 @@ function registerDomainHandlers() {
   registerIdentityHandlers({
     getIdentityService: () => _identityService,
     getMainWindow: () => _mainWindow,
+    // The voice engine makes the speaker prints (voice-beta-manager `speakerPrint`).
+    getSpeakerEngine: () => _voiceBetaManager,
   });
   // World Feed: apni khabrein (khule zariye se), main process mein cache.
   registerWorldFeedHandlers();

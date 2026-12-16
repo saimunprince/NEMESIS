@@ -65,12 +65,34 @@ const cleanPin = (raw) => {
   const a = objectArg(raw);
   return { profileId: idArg(a.profileId), pin: stringArg(a.pin, { field: 'pin', max: PIN_MAX }) };
 };
+// One voice recording: 16-bit mono PCM as base64, at most 30 s at 16 kHz (the engine's own limit).
+const VOICE_SAMPLE_MAX_B64 = 1_400_000;
+const VOICE_RATES = [16000, 24000, 48000];
+const cleanVoiceSample = (raw) => {
+  const a = objectArg(raw);
+  return {
+    profileId: idArg(a.profileId),
+    pcm: stringArg(a.pcm, { field: 'pcm', max: VOICE_SAMPLE_MAX_B64, min: 1000, pattern: /^[A-Za-z0-9+/]+={0,2}$/ }),
+    sampleRate: enumArg(a.sampleRate, VOICE_RATES, { field: 'sampleRate' }),
+  };
+};
+const cleanProfileId = (raw) => ({ profileId: idArg(objectArg(raw).profileId) });
+
 const cleanObserve = (raw) => {
   const faces = arrayArg(objectArg(raw).faces, { field: 'faces', max: MAX_FACES });
   return { faces: faces.map((probes, i) => vectorListArg(probes, { field: `faces[${i}]`, max: MAX_PROBES })) };
 };
 
-function registerIdentityHandlers({ getIdentityService, getMainWindow }) {
+/** Why a recording gave no print, as the page may be told. Anything else is "the engine is not there". */
+const VOICE_REASONS = new Set(['too_short', 'too_quiet', 'too_loud', 'no_print', 'no_model']);
+/** The sound checks of a recording, numbers only. */
+function quality(q) {
+  if (!q || typeof q !== 'object') return undefined;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return { secs: n(q.secs), speechSecs: n(q.speech_secs), levelDb: n(q.level_db), clipped: q.clipped === true };
+}
+
+function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeakerEngine = () => null }) {
   const off = () => ({ ok: false, reason: 'unavailable' });
 
   const fromMain = (event) => {
@@ -99,6 +121,7 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow }) {
 
   ipcMain.handle('identity:profiles', mainOnly((s) => s.listProfiles()));
   ipcMain.handle('identity:set-enabled', mainOnly((s, a) => s.setEnabled(a), cleanSetEnabled));
+  ipcMain.handle('identity:set-policy-mode', mainOnly((s, a) => s.setPolicyMode(a), (raw) => ({ mode: enumArg(objectArg(raw).mode, ['log', 'enforce'], { field: 'mode' }) })));
   ipcMain.handle('identity:set-biometrics', mainOnly((s, a) => s.setBiometrics(a), cleanBiometrics));
   ipcMain.handle('identity:profile-save', mainOnly((s, a) => s.saveProfile(a), cleanProfile));
   ipcMain.handle('identity:profile-delete', mainOnly((s, a) => s.deleteProfile(a), cleanId));
@@ -110,10 +133,27 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow }) {
   ipcMain.handle('identity:authenticate', mainOnly((s, a) => s.authenticate(a), cleanPin));
   ipcMain.handle('identity:end-proof', mainOnly((s) => s.endProof()));
   ipcMain.handle('identity:observe-faces', mainOnly((s, a) => s.observeFaces(a), cleanObserve));
+  // Voice enrolment: the page records, the engine turns one recording into a print, the service
+  // keeps the prints until the person finishes. The recording is not kept anywhere and the print
+  // never comes back to the page: only the sound checks and the count do.
+  ipcMain.handle('identity:voice-sample', mainOnly(async (s, a) => {
+    const may = s.mayRecordVoice({ profileId: a.profileId });
+    if (!may.ok) return may;
+    const engine = getSpeakerEngine();
+    if (!engine) return { ok: false, reason: 'engine_off' };
+    const made = await engine.speakerPrint({ pcm: a.pcm, sampleRate: a.sampleRate });
+    if (!made.ok) return { ok: false, reason: VOICE_REASONS.has(made.code) ? made.code : 'engine_off', quality: quality(made.quality) };
+    const kept = s.addVoiceSample({ profileId: a.profileId, probes: made.probes, model: made.model });
+    return { ...kept, quality: quality(made.quality) };
+  }, cleanVoiceSample));
+  ipcMain.handle('identity:voice-finish', mainOnly((s, a) => s.finishVoice(a), cleanProfileId));
+  ipcMain.handle('identity:voice-cancel', mainOnly((s, a) => s.cancelVoice(a), cleanProfileId));
+
   ipcMain.handle('identity:camera-off', mainOnly((s) => { s.cameraOff(); return { ok: true }; }));
 }
 
 module.exports = {
   registerIdentityHandlers,
+  cleanVoiceSample, cleanProfileId,
   cleanSetEnabled, cleanProfile, cleanPermission, cleanConsent, cleanEnrollFace, cleanClear, cleanPin, cleanObserve, cleanId,
 };

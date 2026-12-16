@@ -451,6 +451,81 @@ async def approve(request: Request):
     return {"ok": True, "delivered": approval.APPROVALS.resolve(body["id"], body.get("approved") is True)}
 
 
+@app.post("/beta/identity")
+async def identity_switch(request: Request):
+    """People is on or off in the app, and whether its answers are followed or only recorded (identity_gate.py)."""
+    from jarvis_voice import identity_gate
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return refuse(400, "bad_request", "enabled is required")
+    mode = "enforce" if body.get("mode") == "enforce" else "log"
+    return {"ok": True, "enabled": identity_gate.GATE.set_enabled(body["enabled"], mode), "mode": mode}
+
+
+@app.post("/beta/identity/answer")
+async def identity_answer(request: Request):
+    """The app's answer to an "identity_ask": may the person Jarvis is dealing with do this (identity_gate.py)."""
+    from jarvis_voice import identity_gate
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+        return refuse(400, "bad_request", "id is required")
+    return {"ok": True, "delivered": identity_gate.GATE.resolve(body["id"], body.get("effect"), body.get("mode"))}
+
+
+@app.post("/beta/speaker")
+async def speaker_switch(request: Request):
+    """The app's switch for speaker prints (speaker.py): on only while People is on and recognition is allowed."""
+    from jarvis_voice import speaker
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return refuse(400, "bad_request", "enabled is required")
+    on = speaker.set_enabled(body["enabled"])
+    return {"ok": True, "enabled": on, "available": speaker.available(), "model": speaker.model_name()}
+
+
+# One enrolment sample: 30 s of 16 kHz 16-bit mono is 960 KB; base64 makes it a third longer.
+SPEAKER_SAMPLE_MAX_B64 = 1_400_000
+
+
+@app.post("/beta/speaker/embed")
+async def speaker_embed(request: Request):
+    """One enrolment recording in, its speaker print and sound checks out (speaker.py).
+
+    The print goes only to the app's main process, which seals it; the sound is dropped here.
+    Refused while the switch is off, so nothing is printed without the app having asked consent.
+    """
+    from jarvis_voice import speaker
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("pcm"), str) or len(body["pcm"]) > SPEAKER_SAMPLE_MAX_B64:
+        return refuse(400, "bad_request", "pcm (base64, 16-bit mono) is required")
+    rate = body.get("sample_rate", speaker.SAMPLE_RATE)
+    if not isinstance(rate, int) or isinstance(rate, bool) or not 8000 <= rate <= 48000:
+        return refuse(400, "bad_request", "sample_rate is out of range")
+    if not speaker.enabled():
+        return refuse(409, "speaker_off", "speaker recognition is off or its model is not installed")
+    try:
+        pcm = base64.b64decode(body["pcm"], validate=True)
+    except (binascii.Error, ValueError):
+        return refuse(400, "bad_request", "pcm is not base64")
+    return await asyncio.to_thread(speaker.embed, pcm, rate, min_speech_secs=2.0)
+
+
 @app.post("/beta/mouse")
 async def mouse(request: Request):
     """App ki khabar: Jarvis ka doosra computer agent mouse chala raha hai / chhor chuka (hands.py)."""

@@ -17,7 +17,8 @@
 const DEFAULTS = Object.freeze({
   face: Object.freeze({ dim: 128, accept: 0.5, candidate: 0.363, margin: 0.08, coherence: 0.45, minProbes: 2, maxProbes: 8 }),
   // Speaker models differ in size; `dim` is checked against the enrolled templates instead.
-  voice: Object.freeze({ dim: 0, accept: 0.6, candidate: 0.45, margin: 0.1, coherence: 0, minProbes: 1, maxProbes: 4 }),
+  // `coherence`: the windows of one long stretch of speech must agree, or two people spoke in it.
+  voice: Object.freeze({ dim: 0, accept: 0.6, candidate: 0.45, margin: 0.1, coherence: 0.35, minProbes: 1, maxProbes: 4 }),
 });
 
 function unit(raw, dim) {

@@ -29,6 +29,10 @@ const CONSENT_TEXT_VERSION = '2026-12-16';
 const FACE_MODEL = { name: 'sface', version: '128' };
 const MODALITIES = ['face', 'voice', 'memory'];
 const MAX_PROFILES = 24;
+const VOICE_SAMPLES_MIN = 4;
+const VOICE_SAMPLES_MAX = 10;
+/** An enrolment left half done is forgotten after this long. */
+const VOICE_PENDING_MS = 10 * 60_000;
 const LIMITS = { name: 60, nickname: 40, relationship: 40, language: 16, style: 200 };
 
 const clip = (value, max) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -67,6 +71,8 @@ class IdentityService {
     /** Opened templates, kept in memory only: profile id → { face: number[][], voice: number[][] }. */
     this.cache = new Map();
     this.deleteHooks = new Set();
+    /** Voice recordings' prints of an enrolment in progress: profile id → { model, vectors, at }. */
+    this.pendingVoice = new Map();
     this.fusion = createFusion({
       now,
       times,
@@ -115,6 +121,7 @@ class IdentityService {
     try { this.db?.close?.(); } catch { /* already closed */ }
     this.db = null; this.store = null; this.vault = null; this.openedFor = null;
     this.cache.clear();
+    this.pendingVoice?.clear();
   }
 
   /** The signed-in account changed, or the app locked or slept. */
@@ -151,6 +158,7 @@ class IdentityService {
       enabled,
       hasOwner: opened ? Boolean(this.store.profiles.owner()) : false,
       biometrics: opened ? this.store.meta.get('biometrics', '1') === '1' : false,
+      policyMode: enabled && this.store.meta.get('policy_mode', 'log') === 'enforce' ? 'enforce' : 'log',
       consentTextVersion: CONSENT_TEXT_VERSION,
       pinLength: faceCore.PIN_LENGTH,
       state: this._publicState('typed'),
@@ -197,6 +205,36 @@ class IdentityService {
       this.audit('identity_policy', { action, effect: verdict.effect, reason: verdict.reason, role: verdict.role || '', profile: actor.profile?.id || '', channel });
     }
     return { ...verdict, state: actor.state, profileId: actor.profile?.id || null };
+  }
+
+  /**
+   * Whether the answers above are followed at a tool call (`enforce`) or only recorded (`log`).
+   * It starts as `log`: a rule that would block is written down and the action goes on, so wrong
+   * blocks show up before anyone is stopped by one.
+   */
+  policyMode() {
+    return this.isEnabled() && this.store.meta.get('policy_mode', 'log') === 'enforce' ? 'enforce' : 'log';
+  }
+
+  setPolicyMode({ mode } = {}) {
+    if (!this.isEnabled()) return fail('disabled');
+    if (mode !== 'log' && mode !== 'enforce') return fail('bad_input');
+    if (policy.decide(this.actor('typed'), 'change_permissions').effect !== 'allow') return fail('prove_first');
+    this.store.meta.set('policy_mode', mode);
+    this.audit('identity_change', { what: mode === 'enforce' ? 'rules_enforced' : 'rules_log_only', by: this._managerId() });
+    this._emit('changed');
+    return { ok: true, status: this.status() };
+  }
+
+  /** The answer for the engine's question before a tool call, with the stage it is in. */
+  answerTool({ action, channel, tool } = {}) {
+    const mode = this.policyMode();
+    const actor = this.actor(channel === 'typed' ? 'typed' : 'voice');
+    const verdict = policy.decide(actor, action);
+    if (actor.enabled && verdict.effect !== 'allow') {
+      this.audit('identity_policy', { action: clip(action, 40), effect: verdict.effect, reason: verdict.reason, role: verdict.role || '', profile: actor.profile?.id || '', channel: channel === 'typed' ? 'typed' : 'voice', tool: clip(tool, 80), mode });
+    }
+    return { effect: verdict.effect, mode };
   }
 
   /** People pages are worked by hand, so the channel is `typed`. */
@@ -437,6 +475,60 @@ class IdentityService {
       (raw) => match.prepareTemplates(raw, { min: 3, max: 12, coherence: this.lines.voice.candidate }));
   }
 
+  // Voice enrolment is several recordings, one at a time. Their prints wait here, in memory only,
+  // until the person finishes; nothing is stored before that and the page never sees a print.
+
+  /** True when a recording for this person may be taken now (the handler asks before using the microphone's sound). */
+  mayRecordVoice({ profileId } = {}) {
+    if (!this._biometricsOn()) return fail('disabled');
+    if (!this.isSupported()) return fail('unsupported');
+    if (!this._mayManage()) return fail('prove_first');
+    const profile = this.store.profiles.get(String(profileId || ''));
+    if (!profile) return fail('not_found');
+    if (!this.store.consents.granted(profile.id, 'voice')) return fail('consent_needed');
+    return { ok: true };
+  }
+
+  /** One recording's print, from the engine. Refused when it does not sound like the earlier ones. */
+  addVoiceSample({ profileId, probes, model } = {}) {
+    const may = this.mayRecordVoice({ profileId });
+    if (!may.ok) return may;
+    const name = clip(model?.name, 60);
+    const vector = match.unit(Array.isArray(probes) ? probes[0] : null);
+    if (!name || !vector) return fail('bad_input');
+    let pending = this.pendingVoice.get(profileId);
+    if (!pending || pending.model.name !== name || this.now() - pending.at > VOICE_PENDING_MS) pending = { model: { name, version: clip(model?.version, 40) }, vectors: [], at: this.now() };
+    if (pending.vectors.length >= VOICE_SAMPLES_MAX) return fail('enough_samples', { samples: pending.vectors.length, needed: VOICE_SAMPLES_MIN });
+    if (pending.vectors.length && match.cosine(pending.vectors[0], vector) < this.lines.voice.candidate) return fail('incoherent', { samples: pending.vectors.length, needed: VOICE_SAMPLES_MIN });
+    pending.vectors.push(vector);
+    pending.at = this.now();
+    this.pendingVoice.set(profileId, pending);
+    return { ok: true, samples: pending.vectors.length, needed: VOICE_SAMPLES_MIN };
+  }
+
+  /** Stores the waiting recordings' prints as this person's voice. */
+  finishVoice({ profileId } = {}) {
+    const pending = this.pendingVoice.get(profileId);
+    if (!pending || this.now() - pending.at > VOICE_PENDING_MS) { this.pendingVoice.delete(profileId); return fail('no_samples'); }
+    if (pending.vectors.length < VOICE_SAMPLES_MIN) return fail('more_samples', { samples: pending.vectors.length, needed: VOICE_SAMPLES_MIN });
+    const result = this.enrollVoice({ profileId, templates: pending.vectors, model: pending.model });
+    if (result.ok) this.pendingVoice.delete(profileId);
+    return result;
+  }
+
+  cancelVoice({ profileId } = {}) {
+    this.pendingVoice.delete(profileId);
+    return { ok: true };
+  }
+
+  /** The engine should make speaker prints only while this is true. */
+  wantsSpeakerPrints() {
+    try {
+      if (!this._biometricsOn()) return false;
+      return this.store.profiles.list().some((p) => p.enabled && this.store.consents.granted(p.id, 'voice'));
+    } catch { return false; }
+  }
+
   /** Removes the samples of one kind; consent stays as it is. */
   clearBiometric({ profileId, modality } = {}) {
     if (!this.isEnabled()) return fail('disabled');
@@ -472,8 +564,13 @@ class IdentityService {
     return { ok: true, state: this._publicState('typed') };
   }
 
-  /** One stretch of speech, as speaker prints from the engine. */
-  observeVoice({ probes, model } = {}) {
+  /**
+   * One stretch of speech, as speaker prints from the engine.
+   * `overJarvis`: heard while Jarvis was talking, so it may be Jarvis's own voice from the
+   * speakers. Such a stretch counts only when it is clearly an enrolled person cutting in; an
+   * unknown one changes nothing, or Jarvis would unseat the speaker by talking.
+   */
+  observeVoice({ probes, model, overJarvis = false } = {}) {
     if (!this._biometricsOn()) return { ok: false, reason: 'disabled', state: this._publicState('voice') };
     const wanted = clip(model?.name, 60);
     const people = this._enrolled('voice').filter((p) => {
@@ -482,6 +579,7 @@ class IdentityService {
       return !wanted || !row || row.model === wanted;
     });
     const r = match.identify(probes, people, this.lines.voice);
+    if (overJarvis && r.verdict !== 'recognized') return { ok: true, ignored: true, verdict: r.verdict, profileId: null, state: this._publicState('voice') };
     this.fusion.observeVoice({ verdict: r.verdict, profileId: r.profileId });
     return { ok: true, verdict: r.verdict, profileId: r.verdict === 'recognized' ? r.profileId : null, state: this._publicState('voice') };
   }

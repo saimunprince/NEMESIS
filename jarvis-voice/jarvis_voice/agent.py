@@ -2216,7 +2216,33 @@ class AgentBrain:
         if not name.startswith(LIFE_PREFIX):
             self._hush_rest = False
 
+    async def _identity_refusal(self, name: str, args: dict[str, Any]) -> str:
+        """People (identity_gate.py): "" when the person Jarvis is dealing with may do this, else the refusal.
+
+        Asked of the app before the engine's own checks; an allow here skips none of them. While
+        People is off this returns at once."""
+        from jarvis_voice import identity_gate
+
+        try:
+            answer = await identity_gate.GATE.check(name, args, channel="voice" if self._config.voice else "typed")
+        except Exception as error:  # noqa: BLE001 — a broken gate must not take the engine's own checks with it
+            logger.warning(f"Agent: identity check failed for {name} ({type(error).__name__})")
+            return ""
+        if answer.effect == "allow" or not answer.enforce:
+            return ""
+        if answer.effect == "confirm":
+            summary = safety.approval_summary(name, args, self._config.memory_dir) or f"{name}: {str(args.get('command') or args.get('file_path') or args.get('path') or '')[:200]}".strip(": ")
+            if await approval.APPROVALS.ask(summary):
+                return ""
+            logger.info(f"Agent: {name} refused — not approved on screen ({answer.action})")
+            return identity_gate.DECLINED
+        logger.info(f"Agent: {name} refused — identity says {answer.effect} for {answer.action}")
+        return identity_gate.PROVE if answer.effect == "prove" else identity_gate.DENIED.format(why=answer.action.replace("_", " "))
+
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
+        refusal = await self._identity_refusal(name, args)
+        if refusal:
+            return False, refusal
         allowed, message = await self._review(name, args)
         if allowed and name == SKILL_TOOL:
             self._skill_opened(args)
