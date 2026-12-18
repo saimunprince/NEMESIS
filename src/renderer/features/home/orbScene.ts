@@ -21,6 +21,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { CoreState } from '../../state/coreState';
 import type { Quality } from '../../services/quality';
+import { createShelf } from './orbitShelf';
 
 export const MEMORY_NODES = 40;
 export const AGENT_SLOTS = 6;
@@ -208,6 +209,8 @@ export interface Orb {
   asleep(): boolean;
   /** Draw one frame now, as the scene stands (after a resize while stopped). */
   draw(): void;
+  /** Pictures to circle the orb (data: URIs, the newest few; orbitShelf.ts). Not in the small orb. */
+  setOrbit(pictures: readonly string[]): void;
   dispose(): void;
   fps: { now: number };
   gpu: string;
@@ -580,6 +583,9 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     return { sat, satMat, beam, beamMat, halo, haloMat, on: 0, target: 0, ph: (i / AGENT_SLOTS) * Math.PI * 2, tilt: ((i % 3) - 1) * 0.5 };
   });
 
+  // Pictures Jarvis made, circling outside everything else (orbitShelf.ts). Not in the small orb.
+  const shelf = compact ? null : createShelf(root);
+
   // Memory constellation: one node per stored memory on a shell around the orb.
   const memGroup = new THREE.Group();
   root.add(memGroup);
@@ -759,6 +765,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       swarm.rotation.copy(outer.rotation);
     }
     const still = options.reducedMotion?.() ?? false;
+    shelf?.step(dt, still, whole);
     const v = still ? 0 : speed * dt * 60;
     outer.rotation.y += 0.0015 * v;
     outer.rotation.x = Math.sin(t * 0.08) * 0.05;
@@ -931,6 +938,9 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     setMemories(count) {
       memNodes.forEach((x, i) => (x.target = i < count ? 1 : 0));
     },
+    setOrbit(pictures) {
+      shelf?.set(pictures);
+    },
     screenInfo() {
       const c = toScreen(new THREE.Vector3(0, 0, 0));
       const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(R1);
@@ -989,6 +999,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       cancelAnimationFrame(rafId);
       observer?.disconnect();
       controls.dispose();
+      shelf?.dispose();
       scene.traverse((o) => {
         const item = o as THREE.Mesh;
         item.geometry?.dispose();
