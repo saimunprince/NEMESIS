@@ -277,6 +277,7 @@ const infoPanels = new Map();  // panelId → { win, data }
 let browserWindow = null;
 let machineId = null;
 const quiet = { launch: false, used: false };
+let quietWait = null; // waitForQuietMoment() while a quiet start waits to load the page
 
 const services = {
   chatStore: null, mediaBrowser: null, launchAtLogin: null,
@@ -562,14 +563,22 @@ async function loadMainWindow() {
   if (!mainWindow) return;
   await dropStalePageCache();
   if (quiet.launch) {
-    const r = await waitForQuietMoment({ log: console });
+    // Wait for the PC to settle after sign-in (CPU calm and online, 4-90 s). Opening Jarvis meanwhile
+    // (revealMain) releases the wait: the page loads at once.
+    quietWait = waitForQuietMoment({ log: console });
+    const r = await quietWait.promise;
+    quietWait = null;
     console.log('[Startup] Quiet start: loading now', r);
   }
   mainWindow.loadURL(pageUrl()).catch((err) => console.error('[Main] main load failed:', err?.message || err));
 }
 
 function revealMain() {
-  if (!mainWindow || mainWindow.isDestroyed()) { mainWindow = createMainWindow(); ipcIndex.setMainWindow(mainWindow); attachWindowToServices(mainWindow); loadMainWindow(); return; }
+  // The main window is in front from now on: the quiet start's background (floating only) ends.
+  try { services.presence?.setBackground(false); } catch { /* ignore */ }
+  quietWait?.release();
+  // A window made again here is shown: the quiet start was for the first one only.
+  if (!mainWindow || mainWindow.isDestroyed()) { quiet.launch = false; mainWindow = createMainWindow(); ipcIndex.setMainWindow(mainWindow); attachWindowToServices(mainWindow); loadMainWindow(); return; }
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
@@ -1879,7 +1888,7 @@ app.whenReady().then(async () => {
     const ks = await keyStore.init(USER_DATA, { log: console });
     console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
-  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP === '1' }) || Boolean(LAUNCH_REMINDER_ID));
+  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP }) || Boolean(LAUNCH_REMINDER_ID));
 
   // Not awaited: the hardware lookup can take seconds and the window does not need it.
   getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }).then((id) => { machineId = id; }).catch((err) => console.warn('[Main] machine id:', err?.message));
@@ -1922,6 +1931,9 @@ app.whenReady().then(async () => {
   mainWindow = createMainWindow();
   if (!SMOKE) createLinuxTray();
   attachWindowToServices(mainWindow);
+  // Quiet start (Start with Windows / a reminder): the main window stays hidden and the floating
+  // Jarvis is its face (services/desktop-presence.js, "Background"); closing the floating does not quit.
+  if (quiet.launch) { try { services.presence?.setBackground(true); } catch (err) { console.warn('[Presence] background start failed:', err?.message || err); } }
   mainWindow.webContents.once('did-finish-load', () => setTimeout(afterFirstPaint, 1500));
   await loadMainWindow();
 

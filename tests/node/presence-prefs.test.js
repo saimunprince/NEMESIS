@@ -139,3 +139,51 @@ test('a floating window that has just loaded is told the saved preference first'
   assert.equal(overlay.sent[0].channel, 'presence:state');
   assert.equal(overlay.sent[0].payload.prefs.stayOpen, true);
 });
+
+// Quiet start (17 Dec 2026): main.js now calls setBackground(quiet.launch); showing the main window ends it.
+test('the quiet start shows the floating Jarvis once the app is ready, and showing the main window ends it', () => {
+  const p = presence();
+  const shown = [];
+  p._ensureOverlay = () => { p.overlay = p.overlay || { isDestroyed: () => false }; };
+  p._syncOverlay = () => shown.push(p.wantOverlay);
+  p._afterOverlayChange = () => {};
+  p.isLocked = () => false;
+  p.setBackground(true);
+  assert.equal(p.background, true);
+  assert.deepEqual(shown, [], 'not before the app is ready');
+  p.hostReady = true;
+  p._presentForBackground();
+  assert.equal(p.wantOverlay, true);
+  p._onMainRestore();
+  assert.equal(p.background, false, 'the main window in front ends the background');
+  assert.equal(p.wantOverlay, false);
+});
+
+test('main.js starts a quiet launch in the background and ends it when the window is revealed', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /if \(quiet\.launch\) \{ try \{ services\.presence\?\.setBackground\(true\)/);
+  const reveal = main.slice(main.indexOf('function revealMain()'), main.indexOf('function infoPanelWindow('));
+  assert.match(reveal, /setBackground\(false\)/);
+  assert.match(reveal, /quiet\.launch = false; mainWindow = createMainWindow\(\)/);
+});
+
+test('the dev switch JARVIS_SIMULATE_STARTUP=1 reaches isQuietLaunch as the string it checks', () => {
+  const { isQuietLaunch } = require('../../electron/services/launch-at-login');
+  assert.equal(isQuietLaunch([], { simulate: '1' }), true);
+  assert.equal(isQuietLaunch([], { simulate: undefined }), false);
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /isQuietLaunch\(process\.argv, \{ simulate: process\.env\.JARVIS_SIMULATE_STARTUP \}\)/);
+});
+
+test('the quiet start really waits for a calm moment, and opening Jarvis releases the wait', async () => {
+  const { waitForQuietMoment } = require('../../electron/services/launch-at-login');
+  const timers = [];
+  const wait = waitForQuietMoment({ uptimeS: () => 30, cpus: () => null, setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer: () => {} });
+  assert.equal(typeof wait.promise.then, 'function', 'a { promise, release } pair, not a promise');
+  wait.release();
+  assert.equal((await wait.promise).reason, 'released');
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /quietWait = waitForQuietMoment\(\{ log: console \}\);\s*const r = await quietWait\.promise;/);
+  const reveal = main.slice(main.indexOf('function revealMain()'), main.indexOf('function infoPanelWindow('));
+  assert.match(reveal, /quietWait\?\.release\(\)/);
+});

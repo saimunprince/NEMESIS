@@ -508,6 +508,8 @@ class DesktopPresence {
   }
 
   _onMainRestore() {
+    // Bari window ab user ke saamne: quiet start ka background khatam (us ke baad band karna aam band hai).
+    this.background = false;
     if (!this.wantOverlay) return;
     this.wantOverlay = false;
     this._syncOverlay();
