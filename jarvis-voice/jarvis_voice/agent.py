@@ -79,6 +79,7 @@ from jarvis_voice import promises, unheard
 from jarvis_voice import lessons
 from jarvis_voice import images
 from jarvis_voice import connectors
+from jarvis_voice import hold_line
 from jarvis_voice import chrome
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
@@ -265,6 +266,11 @@ NO_OUTPUT_SECS = 90.0
 GIVE_UP_WAIT_SECS = 8.0
 # Moqa (Floor / Awareness) aaya aur dimagh abhi uth raha hai: itni der intezar.
 CUE_READY_WAIT_SECS = 15.0
+# Nothing said this long after the user's line (a thinking model still thinking): one short hold
+# line ("One moment.", hold_line.py). Not again within HOLD_LINE_GAP_SECS, so a slow brain does
+# not open every answer the same way.
+HOLD_LINE_SECS = 4.0
+HOLD_LINE_GAP_SECS = 25.0
 
 
 class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, VoiceMixin, RunsMixin):
@@ -427,6 +433,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # No-output watchdog (NO_OUTPUT_SECS): armed when a line goes to the CLI, off at its first output.
         self._watchdog: asyncio.Task[None] | None = None
         self._output_seen = False
+        # Hold line (HOLD_LINE_SECS): armed when the user's line goes out, said only into silence.
+        self._hold: asyncio.Task[None] | None = None
+        self._hold_lines = hold_line.Picker()
+        self._hold_said_at = 0.0
         # This turn was given up (code, e.g. "ollama_unreachable"): its late result is a failure, not a stop.
         self._gave_up = ""
         self._giving_up = False
@@ -757,6 +767,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._closed = True
         self._ready.set()
         self._disarm_watchdog()
+        self._disarm_hold()
         if self._working:
             # Kaam ke beech band (call kati / desk band): turn ka natija kabhi nahi aayega — roka gaya.
             await self._run_end("stopped")
@@ -909,6 +920,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._job_steps = 0
         self._working = True
         self._user_pending = True
+        self._arm_hold(line, mid_job=mid_job)
         if self._lean_track and not is_opening_cue(line):
             self._lean_turns.append(lean.Turn("user", line))
             if self._config.lean is not None:
@@ -1432,6 +1444,57 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._output_seen = True
         if self._watchdog is not None:
             self._disarm_watchdog()
+
+    # ── Silence after the user's line: one hold line (hold_line.py) ─────────
+
+    def _arm_hold(self, line: str, *, mid_job: bool) -> None:
+        """The user's line went out: if nothing is said HOLD_LINE_SECS from now, say a hold line.
+
+        Voice only (typed chat shows "Thinking…"), never for the opening cue or a line in the middle
+        of a job (the job already spoke), and never twice inside HOLD_LINE_GAP_SECS.
+        """
+        self._disarm_hold()
+        if not self._config.voice or mid_job or is_opening_cue(line):
+            return
+        if self._hold_said_at and time.monotonic() - self._hold_said_at < HOLD_LINE_GAP_SECS:
+            return
+        try:
+            self._hold = asyncio.get_running_loop().create_task(self._hold_after(line), name="jarvis-agent-hold-line")
+        except RuntimeError:
+            self._hold = None
+
+    def _disarm_hold(self) -> None:
+        task, self._hold = self._hold, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _hold_wanted(self) -> bool:
+        """Still the same silent turn, and nobody would be talked over."""
+        return not (
+            self._closed or not self._working or self._spoke or self._turn_spoken or self._reply_open
+            or self._user_speaking or self._cut or self._compacting or self._cue_turn
+            # Floor: the brain has not yet decided the words were for Jarvis — maybe they were not.
+            or self._awaiting
+            # The brain called a tool first and was handed back SPEAK_FIRST: its own line is coming.
+            or self._nudged_seq != -1
+        )
+
+    async def _hold_after(self, line: str) -> None:
+        await asyncio.sleep(HOLD_LINE_SECS)
+        if self._hold is not asyncio.current_task():
+            return
+        self._hold = None
+        if not self._hold_wanted():
+            return
+        text = self._hold_lines.pick(line, self._spoken_tail, self._config.voice_script)
+        self._hold_said_at = time.monotonic()
+        logger.info(f"Agent: nothing said {HOLD_LINE_SECS:g} s after their line — hold line: {text}")
+        # Like the compact notice: its own short reply, not in the brain's notebook, and not the
+        # brain having spoken (SPEAK_FIRST still asks for its own line before a slow tool).
+        self._reply_open = True
+        await self._emit("reply_start")
+        await self._emit("text", {"text": text})
+        await self._close_reply()
 
     def _rung_down(self, rung: Any) -> bool:
         """An Ollama rung whose server did not answer moment ago (cached answer only, no network)."""
