@@ -58,7 +58,8 @@ describe('tool registry', () => {
     expect(names).toContain('show_visual');
     expect(names).toContain('open_info_panel');
     expect(names).toContain('show_screen');
-    expect(defs.length).toBeLessThanOrEqual(40);
+    // The engine takes at most 48 (jarvis_voice/config.py MAX_TOOLS); more would be cut off.
+    expect(defs.length).toBeLessThanOrEqual(48);
     for (const def of defs) {
       expect(def.name).toMatch(/^[a-z][a-z0-9_]{1,48}$/);
       expect(def.description.length).toBeGreaterThan(10);

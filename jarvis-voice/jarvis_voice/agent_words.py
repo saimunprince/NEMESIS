@@ -219,6 +219,8 @@ QUICK_APP_TOOLS = frozenset({
     "memory", "recall", "remember", "follow_up", "query_recent_chat",
     "manage_notes", "manage_tasks", "send_notification", "media_control",
     "clipboard_read", "clipboard_write",
+    # Recolouring the interface (change_look): done in a moment, and they see it happen.
+    "change_look",
 })
 
 

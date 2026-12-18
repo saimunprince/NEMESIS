@@ -591,6 +591,7 @@ Readings:
 | Orbitron (new UI) | `@fontsource/orbitron` 5.3.1, bundled into `dist/next/assets` | npm | SIL OFL 1.1 (`node_modules/@fontsource/orbitron/LICENSE`) | OFL text not shipped |
 | Icons in the new UI | none as files; inline SVG in components | own code | - | no icon library in `package.json` or `src/renderer` imports |
 | Orb scene | `src/renderer/features/home/orbScene.ts` | port of the owner's design file `J.A.R.V.I.S.html`, "refactored from the Ultron orb by Sagar Tamang (MIT)" (lines 4-5) | MIT as stated; text missing | design file not in the repository; **needs owner confirmation** |
+| Jarvis recolouring its own interface | `src/renderer/services/tools/look.ts`, the accent part of `src/renderer/services/theme.ts` | idea from github.com/adewaskar/jarvis at `9ae5ec8`, `bridge/ui.mjs` (`ui_theme` / `ui_reset`), added 19 Dec 2026 | MIT, (c) 2026 Aditya Dewaskar (its `LICENSE`) | idea and the approach to the tool description only; no code copied. Credited in both files' headers |
 
 Names: the product brand is "J.A.R.V.I.S." (`src/renderer/i18n/en.ts` line 7) and the orb is credited to an "Ultron" design; both are Marvel character names. This is a trademark question, recorded as LIC-08 in LICENSING_AND_ATTRIBUTION.md.
 
