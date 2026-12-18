@@ -314,3 +314,18 @@ test('writes into ~/.claude or ~/.claude.json are refused; reading and look-alik
     String.raw`New-Item $HOME\.claude-plugin\x.txt`,
   ]) assert.equal(checkCommand(c).allowed, true, c);
 });
+
+// Hidden characters (as jarvis-voice/tests/test_safety_hidden_chars.py).
+test('a control character inside a command is refused; tab and line breaks are not', () => {
+  for (const c of ['su\x01do rm -rf /', 'ls\x1b[2J', 'echo hi\x7f']) assert.strictEqual(checkCommand(c, { bash: true }).rule, 'control-char', JSON.stringify(c));
+  assert.strictEqual(checkCommand('ls -la\tx\nls\r\n', { bash: true }).allowed, true);
+});
+
+test('an invisible format character does not hide a refused command', () => {
+  for (const c of ['mk\u200bfs.ext4 /dev/sda1', 'cron\u00adtab -r', 'cron\u200dtab -r']) assert.strictEqual(checkCommand(c, { bash: true }).allowed, false, JSON.stringify(c));
+  assert.strictEqual(checkCommand('for\u200bmat c:').allowed, false);
+});
+
+test('Bangla with zero-width joiners stays allowed', () => {
+  assert.strictEqual(checkCommand("echo 'র\u200dয\u200cকি'", { bash: true }).allowed, true);
+});

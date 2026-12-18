@@ -725,12 +725,35 @@ const deny = (rule, reason) => ({ allowed: false, rule, reason });
  * @param {{ bash?: boolean }} [options]
  * @returns {{ allowed: boolean, reason?: string, rule?: string }}
  */
+// Hidden characters (as jarvis_voice/safety.py HIDDEN_CHARS_WHY): a control character, or an invisible
+// format character (Unicode Cf: zero-width space, soft hyphen, bidi overrides …) inside a word, let a
+// command pass the rules that read that word ("su\x01do", "mk\u200bfs", "for\u200bmat c:").
+// Control characters other than tab and line breaks are refused. A command with format characters is
+// checked again without them and refused if that copy would be (Bangla needs the zero-width joiners,
+// so having them is not itself a reason).
+const COMMAND_CONTROL = /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const FORMAT_CHARS = /\p{Cf}/gu;
+
 function checkCommand(command, options = {}) {
   if (typeof command !== 'string') return deny('not-a-string', 'the command must be text');
   if (command.length > MAX_COMMAND_LENGTH) {
     return deny('too-long', `the command is longer than ${MAX_COMMAND_LENGTH} characters`);
   }
   if (command.includes('\0')) return deny('nul-byte', 'the command contains a NUL character');
+  if (COMMAND_CONTROL.test(command)) return deny('control-char', 'the command hides a control character');
+  const verdict = checkText(command, options);
+  if (verdict.allowed) {
+    const bare = command.replace(FORMAT_CHARS, '');
+    if (bare !== command) {
+      const again = checkText(bare, options);
+      if (!again.allowed) return again;
+    }
+  }
+  return verdict;
+}
+
+/** `checkCommand` without the length and hidden-character checks. */
+function checkText(command, options) {
   let v;
   try {
     v = views(command, Boolean(options.bash));
