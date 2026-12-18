@@ -1122,6 +1122,7 @@ function registerMainHandlers() {
     phoneCert: () => { try { return JSON.parse(fs.readFileSync(path.join(USER_DATA, 'phone-cert.json'), 'utf8')).cert || null; } catch { return null; } },
     lastCrash: () => crashRecords?.last() || null,
     wakeStatus,
+    toolStats: () => services.toolStats?.summary({ days: 7, limit: 200 }) || null,
   });
   handle('doctor:run', () => doctor.run());
   handle('safe-mode:status', () => ({ ok: true, on: safeMode, crashes: crashRecords?.recent() || 0 }));

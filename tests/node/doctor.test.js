@@ -13,7 +13,7 @@ const NOW = Date.parse('2026-12-15T12:00:00Z');
 const GB = 1024 ** 3;
 
 test('every check has a fixed id, the microphone is left to the page', () => {
-  assert.deepEqual(d.IDS, ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash']);
+  assert.deepEqual(d.IDS, ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash']);
   assert.ok(!d.MAIN_IDS.includes('microphone'));
 });
 
@@ -172,4 +172,13 @@ test('T-016: the wake word row says off, listening, restarting or why it stopped
   const gaveUp = checkWakeWord({ enabled: true, gaveUp: { reason: 'microphone' } });
   assert.deepEqual([gaveUp.status, gaveUp.code, gaveUp.data.reason], ['fail', 'wake_gave_up', 'microphone']);
   assert.equal(checkWakeWord({ enabled: true, gaveUp: { reason: 'C:\\secret path' } }).data.reason, 'unknown');
+});
+
+test('tools: a tool that keeps failing is flagged by name; a few failures are not', () => {
+  const { checkTools } = require('../../electron/services/doctor');
+  assert.equal(checkTools(null).status, 'skip');
+  assert.equal(checkTools({ calls: 0, tools: [] }).code, 'tools_none');
+  assert.deepEqual(checkTools({ calls: 12, tools: [{ name: 'Read', calls: 10, okRate: 90 }, { name: 'Bash', calls: 2, okRate: 0 }] }), { id: 'tools', status: 'ok', code: 'tools_ok', data: { calls: 12 } });
+  assert.deepEqual(checkTools({ calls: 20, tools: [{ name: 'Read', calls: 10, okRate: 70 }, { name: 'web', calls: 10, okRate: 40 }] }).data, { name: 'web', rate: 40, calls: 10, more: 1 });
+  assert.equal(checkTools({ calls: 6, tools: [{ name: 'Read', calls: 6, okRate: 50 }] }).code, 'tools_failing');
 });
