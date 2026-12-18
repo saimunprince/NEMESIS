@@ -118,6 +118,13 @@
   background: rgba(var(--nx-accent-rgb), 0.14);
 }
 
+/* "Show earlier messages": at the top of a long chat, not stuck to the bottom like "Jump to latest". */
+.nx-earlier {
+  position: static;
+  margin: 0 auto 8px;
+  box-shadow: none;
+}
+
 /* ── History ── */
 .nx-rail-search {
   margin-bottom: 8px;

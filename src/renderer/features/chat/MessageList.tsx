@@ -196,6 +196,13 @@ function useMemoriesByReply(messages: Message[]): Map<string, MemoryRef[]> {
  * "Jump to latest" shows). `retryId`: the row that gets "Retry" (the last reply or error of the
  * chat); `onRetry` sends the last message again.
  */
+/**
+ * A long conversation shows its newest `SHOWN_ROWS` rows; "Show earlier" adds that many more each
+ * time. Every row is still in the chat and its saved history: this only keeps an hour-long meeting
+ * (interpreter: two rows a sentence) from re-rendering thousands of rows on each streamed word.
+ */
+export const SHOWN_ROWS = 200;
+
 export function MessageList({ messages, children, retryId, onRetry, retryBusy }: { messages: Message[]; children?: React.ReactNode; retryId?: string | null; onRetry?: () => void; retryBusy?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -217,6 +224,19 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
   const retry = useCallback(() => retryRef.current?.(), []);
   // Which saved memories each reply used (the `recall` results just before it).
   const used = useMemoriesByReply(messages);
+  // How many of the newest rows show. A new chat (another first row) starts again at SHOWN_ROWS.
+  const first = messages[0]?.id ?? '';
+  const [shown, setShown] = useState({ first, count: SHOWN_ROWS });
+  const limit = shown.first === first ? shown.count : SHOWN_ROWS;
+  const hidden = Math.max(0, messages.length - limit);
+  const visible = hidden ? messages.slice(hidden) : messages;
+  // "Show earlier" keeps the row being read where it was (the new rows go above it).
+  const keepFromBottom = useRef<number | null>(null);
+  const showEarlier = () => {
+    const el = scroller.current;
+    keepFromBottom.current = el ? el.scrollHeight - el.scrollTop : null;
+    setShown({ first, count: limit + SHOWN_ROWS });
+  };
 
   useEffect(() => {
     const el = scroller.current;
@@ -231,8 +251,11 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (el && keepFromBottom.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+    } else if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [messages, limit]);
 
   const jump = () => {
     const el = scroller.current;
@@ -244,8 +267,13 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
 
   return (
     <div ref={scroller} className="nx-scroll" tabIndex={0} aria-label={t('chat.label')}>
+      {hidden > 0 && (
+        <button type="button" className="nx-jump nx-earlier" onClick={showEarlier}>
+          {s('chat.earlier', { count: Math.min(hidden, SHOWN_ROWS) })}
+        </button>
+      )}
       <ol className="nx-log" role="log" aria-live="polite" aria-relevant="additions text">
-        {messages.map((m) => (
+        {visible.map((m) => (
           <Row key={m.id} message={m} tools={tools.current!} onRetry={onRetry && m.id === retryId ? retry : undefined} retryBusy={m.id === retryId ? retryBusy : undefined} memories={used.get(m.id)} />
         ))}
       </ol>

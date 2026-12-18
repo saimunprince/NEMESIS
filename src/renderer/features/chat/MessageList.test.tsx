@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MessageList } from './MessageList';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MessageList, SHOWN_ROWS } from './MessageList';
+import type { Message } from '../../state/chatMachine';
 
 describe('message list', () => {
   it('never shows voice directions, and shows a tool result under its line', () => {
@@ -15,5 +16,30 @@ describe('message list', () => {
     expect(screen.getByText('মনে রেখেছি, স্যার।')).toBeTruthy();
     expect(document.body.textContent).not.toContain('[smiling]');
     expect(screen.getByText('Saved: Their favourite colour is teal.')).toBeTruthy();
+  });
+
+  it('a long chat shows its newest rows, and "Show earlier" adds more; a new chat starts again', () => {
+    const chat = (prefix: string, count: number): Message[] =>
+      Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, role: i % 2 ? 'assistant' : 'user', text: `${prefix} line ${i}`, at: i }) as Message);
+    const long = chat('a', SHOWN_ROWS * 2 + 50);
+    const view = render(<MessageList messages={long} />);
+    const rows = () => document.querySelectorAll('.nx-log > li').length;
+    expect(rows()).toBe(SHOWN_ROWS);
+    expect(screen.queryByText(`a line ${long.length - 1}`)).toBeTruthy();
+    expect(screen.queryByText('a line 0')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: `Show ${SHOWN_ROWS} earlier messages` }));
+    expect(rows()).toBe(SHOWN_ROWS * 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 50 earlier messages' }));
+    expect(rows()).toBe(long.length);
+    expect(screen.queryByText('a line 0')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /earlier messages/ })).toBeNull();
+    // Another chat: back to the newest rows.
+    view.rerender(<MessageList messages={chat('b', SHOWN_ROWS + 1)} />);
+    expect(rows()).toBe(SHOWN_ROWS);
+  });
+
+  it('a short chat shows every row and no "Show earlier"', () => {
+    render(<MessageList messages={[{ id: 'u', role: 'user', text: 'hi', at: 1 } as Message]} />);
+    expect(screen.queryByRole('button', { name: /earlier messages/ })).toBeNull();
   });
 });

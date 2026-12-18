@@ -40,11 +40,21 @@ export function loadChats(storage: Pick<Storage, 'getItem'> | null = safeStorage
   }
 }
 
-export function saveChats(chats: Chat[], storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
-  try {
-    storage?.setItem(KEY, JSON.stringify(chats));
-  } catch {
-    /* full or blocked: the list just is not kept */
+/**
+ * Keep the list for a reload. sessionStorage holds ~5 MB: when the list is bigger, fewer whole chats
+ * are kept (the newest first), never part of one — a reload would bring a cut chat back as the whole
+ * of it and it would be saved over its full history (chats.json keeps every chat in full).
+ * Returns how many chats were kept.
+ */
+export function saveChats(chats: Chat[], storage: Pick<Storage, 'setItem'> | null = safeStorage()): number {
+  if (!storage) return 0;
+  for (let keep = chats.length; ; keep = Math.floor(keep / 2)) {
+    try {
+      storage.setItem(KEY, JSON.stringify(chats.slice(0, keep)));
+      return keep;
+    } catch {
+      if (keep === 0) return 0; // blocked: the list just is not kept
+    }
   }
 }
 
