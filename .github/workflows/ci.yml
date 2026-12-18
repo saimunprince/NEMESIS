@@ -38,7 +38,8 @@ jobs:
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: New UI typecheck
-        run: npx tsc -p src/renderer/tsconfig.json
+        # Straight to the package: on Windows npx followed pnpm's shim to a path that does not exist.
+        run: node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
       - name: New UI tests
         run: pnpm ui:test
       - name: New UI build
