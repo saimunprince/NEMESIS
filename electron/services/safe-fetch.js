@@ -27,6 +27,7 @@ const DEFAULTS = {
   timeoutMs: 30000,
   maxRedirects: 5,
   methods: ['GET', 'HEAD'],
+  raw: false,
 };
 
 // Request headers a renderer may set. Nothing that carries identity or changes routing.
@@ -265,7 +266,8 @@ async function safeFetch({ url, method, headers } = {}, options = {}) {
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && verb !== 'HEAD')) verb = 'GET';
         continue;
       }
-      const data = parseBody(res.body, res.headers);
+      // raw: the bytes as they came (pictures, panel-media.js); otherwise text / JSON.
+      const data = cfg.raw ? res.body : parseBody(res.body, res.headers);
       if (res.status < 200 || res.status >= 300) {
         return { error: `Request failed with status code ${res.status}`, status: res.status, data };
       }

@@ -8,6 +8,12 @@ import '../../styles/polish-design-pages2.css';
 
 type Load = { kind: 'loading' } | { kind: 'missing' } | { kind: 'ready'; data: InfoPanelData };
 
+/** The pictures main fetched for this panel (url → data: URI, '' = failed); anything else is none. */
+function pictures(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+}
+
 /**
  * The info panel window (main.js open-info-panel → `?mode=info&panelId=…`): a frameless window with
  * a title and Markdown text from the brain. The same panel id updates it in place.
@@ -60,7 +66,7 @@ export function InfoPanelWindow({ ipc, panelId }: { ipc: IpcClient; panelId: str
         )}
         {load.kind === 'missing' && <p className="nx-status-empty">{t('info.missing')}</p>}
         {load.kind === 'ready' &&
-          (typeof load.data.content === 'string' && load.data.content.trim() ? <Markdown source={load.data.content} onLink={openLink} /> : <p className="nx-status-empty">{t('info.empty')}</p>)}
+          (typeof load.data.content === 'string' && load.data.content.trim() ? <Markdown source={load.data.content} onLink={openLink} media={pictures(load.data.media)} /> : <p className="nx-status-empty">{t('info.empty')}</p>)}
       </main>
       {load.kind === 'ready' && load.data.updatedAt ? (
         <footer className="nx-win-foot">{t('info.updated', { time: new Date(load.data.updatedAt).toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' }) })}</footer>

@@ -5288,6 +5288,51 @@ html[data-motion='reduced'] *::after {
   user-select: text;
 }
 
+/* Info panel pictures and video (markdown.tsx `media`): full width, rounded, in the accent's frame. */
+.nx-md-figure,
+.nx-md-video {
+  margin: 12px 0;
+}
+.nx-md-figure img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--nx-line);
+  background: var(--nx-bg-1);
+}
+.nx-md-figure figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+.nx-md-figure-wait {
+  display: block;
+  padding: 18px 14px;
+  border: 1px dashed var(--nx-line-strong);
+  border-radius: 10px;
+  color: var(--nx-dim);
+  font-size: 13px;
+}
+.nx-md-figure[data-state='loading'] .nx-md-figure-wait {
+  animation: nx-md-wait 1.4s ease-in-out infinite;
+}
+@keyframes nx-md-wait {
+  50% { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-md-figure[data-state='loading'] .nx-md-figure-wait { animation: none; }
+}
+.nx-md-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: #000;
+}
+
 .nx-md h2,
 .nx-md h3,
 .nx-md h4,

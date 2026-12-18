@@ -4,6 +4,14 @@ import type { ReactNode } from 'react';
  * A small Markdown reader for the info panel: headings, paragraphs, lists, quotes, code blocks,
  * tables, **bold**, *italic*, `code` and [links](https://…). It builds React elements only — no
  * HTML from the text is ever inserted — and links are handed to `onLink` (never followed in-page).
+ *
+ * In the info panel only (`media` given), two more kinds of line (idea from adewaskar/jarvis, MIT,
+ * (c) 2026 Aditya Dewaskar, bridge/panels.mjs: the assistant's panels carry pictures and video):
+ *   ![caption](https://…)        a picture, shown from the bytes the app fetched (`media`), never
+ *                                loaded by the page; until then, or if it failed, its caption
+ *   a YouTube or Vimeo address   that video, playable in the panel (youtube-nocookie / Vimeo
+ *   (alone on its line)          player), in a sandboxed frame that sends no referrer
+ * The chat uses the same reader without `media`: such lines stay ordinary text there.
  */
 export type Block =
   | { type: 'heading'; level: number; text: string }
@@ -12,7 +20,40 @@ export type Block =
   | { type: 'quote'; text: string }
   | { type: 'code'; text: string }
   | { type: 'table'; head: string[]; rows: string[][] }
-  | { type: 'rule' };
+  | { type: 'rule' }
+  | { type: 'image'; alt: string; url: string }
+  | { type: 'video'; src: string; title: string };
+
+const IMAGE_LINE = /^\s*!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)\s*$/;
+
+/** The embed address of a YouTube / Vimeo link (a bare URL, or [title](url)), or null. */
+export function videoEmbed(line: string): { src: string; title: string } | null {
+  const linked = /^\s*\[([^\]]+)\]\((https:\/\/[^)\s]+)\)\s*$/.exec(line);
+  const raw = linked ? linked[2] : line.trim();
+  const title = linked ? linked[1] : '';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || /\s/.test(raw)) return null;
+  const host = url.hostname.replace(/^(www\.|m\.)/, '');
+  let id = '';
+  if (host === 'youtu.be') id = url.pathname.slice(1);
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    id = url.pathname === '/watch' ? url.searchParams.get('v') ?? '' : (/^\/(?:embed|shorts|live)\/([^/]+)/.exec(url.pathname)?.[1] ?? '');
+  }
+  if (/^[A-Za-z0-9_-]{11}$/.test(id)) return { src: `https://www.youtube-nocookie.com/embed/${id}`, title: title || 'YouTube video' };
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const vid = /^\/(?:video\/)?(\d{1,12})\/?$/.exec(url.pathname)?.[1];
+    if (vid) return { src: `https://player.vimeo.com/video/${vid}`, title: title || 'Vimeo video' };
+  }
+  return null;
+}
+
+/** Only pictures the app fetched and checked: a base64 PNG / JPEG / GIF / WebP. */
+const SAFE_PICTURE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 
 const splitRow = (line: string) =>
   line
@@ -22,8 +63,9 @@ const splitRow = (line: string) =>
     .split('|')
     .map((c) => c.trim());
 
-/** `breaks`: a paragraph keeps its line breaks (chat replies); otherwise its lines join into one. */
-export function parseBlocks(source: string, breaks = false): Block[] {
+/** `breaks`: a paragraph keeps its line breaks (chat replies); otherwise its lines join into one.
+ * `rich`: picture and video lines become their own blocks (the info panel). */
+export function parseBlocks(source: string, breaks = false, rich = false): Block[] {
   const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
   const out: Block[] = [];
   let i = 0;
@@ -32,6 +74,15 @@ export function parseBlocks(source: string, breaks = false): Block[] {
     if (!line.trim()) {
       i++;
       continue;
+    }
+    if (rich) {
+      const img = IMAGE_LINE.exec(line);
+      const video = img ? null : videoEmbed(line);
+      if (img || video) {
+        out.push(img ? { type: 'image', alt: img[1].trim(), url: img[2] } : { type: 'video', ...video! });
+        i++;
+        continue;
+      }
     }
     if (/^\s*```/.test(line)) {
       const body: string[] = [];
@@ -79,7 +130,7 @@ export function parseBlocks(source: string, breaks = false): Block[] {
       continue;
     }
     const body: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i])) body.push(lines[i++].trim());
+    while (i < lines.length && lines[i].trim() && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]) && !(rich && body.length && (IMAGE_LINE.test(lines[i]) || videoEmbed(lines[i])))) body.push(lines[i++].trim());
     if (!body.length) body.push(lines[i++].trim());
     out.push({ type: 'para', text: body.join(breaks ? '\n' : ' ') });
   }
@@ -129,8 +180,8 @@ export function inline(text: string, onLink: (url: string) => void, key = 'i'): 
 }
 
 /** `codeAction` draws something beside each code block (the chat puts a Copy button there). */
-export function Markdown({ source, onLink, breaks = false, codeAction }: { source: string; onLink: (url: string) => void; breaks?: boolean; codeAction?: (code: string) => ReactNode }) {
-  const blocks = parseBlocks(source, breaks);
+export function Markdown({ source, onLink, breaks = false, codeAction, media }: { source: string; onLink: (url: string) => void; breaks?: boolean; codeAction?: (code: string) => ReactNode; media?: Record<string, string> }) {
+  const blocks = parseBlocks(source, breaks, media !== undefined);
   return (
     <div className="nx-md">
       {blocks.map((b, i) => {
@@ -161,6 +212,30 @@ export function Markdown({ source, onLink, breaks = false, codeAction }: { sourc
             );
           case 'rule':
             return <hr key={k} />;
+          case 'image': {
+            const got = media?.[b.url];
+            const ready = typeof got === 'string' && SAFE_PICTURE.test(got);
+            return (
+              <figure key={k} className="nx-md-figure" data-state={ready ? 'ready' : typeof got === 'string' ? 'failed' : 'loading'}>
+                {ready ? <img src={got} alt={b.alt} /> : <span className="nx-md-figure-wait">{b.alt || b.url}</span>}
+                {b.alt && ready ? <figcaption>{b.alt}</figcaption> : null}
+              </figure>
+            );
+          }
+          case 'video':
+            return (
+              <figure key={k} className="nx-md-video">
+                <iframe
+                  src={b.src}
+                  title={b.title}
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  referrerPolicy="no-referrer"
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  loading="lazy"
+                />
+              </figure>
+            );
           case 'list': {
             const items = b.items.map((it, j) => <li key={j}>{inline(it, onLink, `${k}-${j}`)}</li>);
             return b.ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>;

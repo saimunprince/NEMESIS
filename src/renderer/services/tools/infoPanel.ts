@@ -4,13 +4,19 @@ const PANEL_ID = /^[A-Za-z0-9_-]{1,60}$/;
 
 /**
  * `open_info_panel` → the app's info panel: a separate small window (electron/main.js
- * `open-info-panel`) that shows a title and Markdown text. The same id updates the same window.
+ * `open-info-panel`) that shows a title and Markdown text, with pictures and video
+ * (features/windows/markdown.tsx; pictures fetched by main, services/panel-media.js). The same id
+ * updates the same window. Pictures and video: idea from adewaskar/jarvis (MIT, (c) 2026 Aditya
+ * Dewaskar), bridge/panels.mjs.
  */
 export const openInfoPanel: ToolSpec = {
   name: 'open_info_panel',
   description:
     'Open a small separate window with text for the user to read: a list, steps, a recipe, a summary, a table. "content" is Markdown. ' +
-    'Use it when detail is easier to read than to hear. The same panel_id updates the window that is already open.',
+    'Use it when detail is easier to read than to hear. The same panel_id updates the window that is already open. ' +
+    'Pictures and video: a line that is only ![caption](https://…) shows that picture (the app fetches it; use only image addresses a tool result gave you, never guess one), ' +
+    'and a line that is only a YouTube or Vimeo link plays that video in the panel. When a search came back with pictures or a video, show them: ' +
+    'a few pictures beside the headlines beat headlines alone. At most 8 pictures.',
   parameters: {
     type: 'object',
     properties: {

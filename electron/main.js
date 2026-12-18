@@ -1019,7 +1019,20 @@ function registerMainHandlers() {
     if (!infoPanels.has(panelId) && infoPanels.size >= 8) return { success: false, error: 'too_many_panels' };
     const entry = infoPanelWindow(panelId);
     entry.data = { theme: 'cyan', ...data, panelId, updatedAt: Date.now() };
+    delete entry.data.media;
     try { entry.win.webContents.send('info-panel-updated', entry.data); } catch { /* not loaded yet; it will ask */ }
+    // Pictures (`![caption](https://…)` lines) are fetched here, never by the panel page
+    // (services/panel-media.js); the text shows at once and the pictures follow.
+    const { imageUrls, fetchPanelImages } = require('./services/panel-media');
+    if (imageUrls(entry.data.content).length) {
+      const shown = entry.data;
+      void fetchPanelImages(shown.content).then((media) => {
+        // The panel was updated or closed meanwhile: these pictures belong to text no longer shown.
+        if (entry.data !== shown || entry.win.isDestroyed()) return;
+        entry.data = { ...shown, media };
+        try { entry.win.webContents.send('info-panel-updated', entry.data); } catch { /* it will ask */ }
+      });
+    }
     return OK;
   }));
   handle('get-info-panel-data', (arg) => {
