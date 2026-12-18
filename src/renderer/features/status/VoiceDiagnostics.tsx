@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { VoiceDiagnostics as Snapshot } from '../../services/voiceSession';
 import { t } from '../../i18n';
 import { Icon } from '../../components/Icon';
-import { ago, ears, mouth } from './voiceDiagnostics';
+import { ago, ears, mouth } from './voiceVerdicts';
 
 /** How often the panel reads the counters while it is open. */
 export const POLL_MS = 250;

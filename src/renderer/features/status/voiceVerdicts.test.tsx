@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { VoiceDiagnostics as Snapshot } from '../../services/voiceSession';
-import { ago, ears, mouth, STALE_MS } from './voiceDiagnostics';
+import { ago, ears, mouth, STALE_MS } from './voiceVerdicts';
 import { POLL_MS, VoiceDiagnostics } from './VoiceDiagnostics';
 
 const base: Snapshot = {
