@@ -34,6 +34,14 @@ class ShortFolderNames(unittest.TestCase):
         path = os.path.join(self.long, "skills", "x", "SKILL.md")
         self.assertTrue(safety.writes_locked_skill("Write", {"file_path": path}, [os.path.join(self.short, "skills")]))
 
+    def test_a_command_naming_a_locked_folder_by_either_name_is_caught(self) -> None:
+        locked = [os.path.join(self.short, "skills")]
+        for base in (self.short, self.long):
+            command = f"Set-Content '{os.path.join(base, 'skills', 'x', 'SKILL.md')}' x"
+            with self.subTest(base=base):
+                self.assertTrue(safety.writes_locked_skill("PowerShell", {"command": command}, locked))
+        self.assertFalse(safety.writes_locked_skill("PowerShell", {"command": "Set-Content 'C:\\other\\x' x"}, locked))
+
     def test_the_engine_folder_named_short_is_still_protected(self) -> None:
         engine = os.path.join(self.short, "Programs", "Jarvis", "resources", "jarvis-voice")
         with mock.patch.object(safety, "ENGINE_DIR", engine):

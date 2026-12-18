@@ -1954,8 +1954,10 @@ def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, lo
         path = _file_path(raw) if raw else ""
         return bool(path) and any(_inside(path, folder) for folder in folders)
     if tool_name in SHELL_TOOLS:
+        # A command is text: it may name the folder by its long name or by the short one it was given as.
         text = _norm(str(tool_input.get("command") or "").replace("/", "\\"))
-        return any(folder in text for folder in folders)
+        names = {*folders, *(_norm(os.path.abspath(str(folder))) for folder in locked if folder)}
+        return any(name in text for name in names)
     return False
 
 

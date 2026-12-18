@@ -117,7 +117,9 @@ class CoreFoldersAreNeverDeletedWhole(Case):
         ))
 
     def test_malformed_delete_commands_do_not_crash_or_block(self):
-        self.passes(("Remove-Item '' -Recurse", "Remove-Item -Recurse", "Remove-Item -Path: -Recurse", ";;;", "|||", "'", '"', "\x00", "a" * 5000))
+        self.passes(("Remove-Item '' -Recurse", "Remove-Item -Recurse", "Remove-Item -Path: -Recurse", ";;;", "|||", "'", '"', "a" * 5000))
+        # A null byte is refused for hiding characters (safety.HIDDEN_CHARS_WHY), not for a folder.
+        self.refused(("\x00",), safety.HIDDEN_CHARS_WHY)
         # An unclosed quote still shows the folder.
         self.refused((r"Remove-Item 'C:\Windows -Recurse",), safety.CORE_FOLDER_WHY)
 

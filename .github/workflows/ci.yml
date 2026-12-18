@@ -34,7 +34,7 @@ jobs:
           set -e
           for f in electron/main.js electron/preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
       - name: Unit tests
-        run: node --test tests/node/
+        run: node --test "tests/node/*.test.js"
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: New UI typecheck
