@@ -8,7 +8,7 @@ the desktop, not to the bundled runtimes.
 
     /usr/bin/python3 linux_windows.py
 
-One JSON line: {"ok": true, "windows": [{"title", "processName", "pid", "active", "x", "y", "width", "height"}, …]}
+One JSON line: {"ok": true, "windows": [{"title", "processName", "pid", "active", "minimized", "x", "y", "width", "height"}, …]}
            or: {"ok": false, "error": "..."}
 """
 from __future__ import annotations
@@ -51,9 +51,12 @@ def list_windows() -> dict:
                 if not title and not states.contains(Atspi.StateType.ACTIVE):
                     continue  # popups and tooltips
                 box = window.get_extents(Atspi.CoordType.SCREEN)
+                iconified = getattr(Atspi.StateType, "ICONIFIED", None)
                 windows.append({
                     "title": title, "processName": name, "pid": pid,
                     "active": bool(states.contains(Atspi.StateType.ACTIVE) and states.contains(Atspi.StateType.SHOWING)),
+                    # Minimized: not in any screenshot (computer control's privacy check skips it).
+                    "minimized": bool(iconified is not None and states.contains(iconified)),
                     "x": box.x, "y": box.y, "width": box.width, "height": box.height,
                 })
         except Exception:

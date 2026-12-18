@@ -139,7 +139,7 @@ from PIL import Image  # noqa: E402
 import desktop_layout  # noqa: E402
 
 
-def _linux_grab():
+def _linux_screen():
     """Linux: the whole screen through the desktop portal (portal_screenshot.py). An X11 grab on
     Wayland shows only XWayland windows on black, and the planner would click blind. If the portal
     is not there (a bare X11 session), the X11 grab is the right one."""
@@ -155,6 +155,106 @@ def _linux_grab():
         if os.environ.get("WAYLAND_DISPLAY"):
             raise RuntimeError(f"The screen could not be read on this Wayland session: {err}") from err
         return pyautogui.screenshot()
+
+
+# ── Linux privacy: private windows never go to the planner ──────────────────
+#
+# Windows blacks them out from the Win32 window list (desktop_layout.grab_desktop). Linux has no
+# such list on Wayland, but the accessibility bus (linux_windows.py, on the SYSTEM Python: the
+# desktop's PyGObject/Atspi) names every app's windows on Wayland and X11 alike. Same rule as
+# Windows (desktop_layout.is_private): private browsing and password managers.
+#   - X11: window positions are real -> those windows are blacked out, as on Windows.
+#   - Wayland: an app is not told where its window sits, so a position may be made up; blacking
+#     out the wrong place would send the window itself. A private window on screen stops the
+#     step instead, with what to do (minimize or close it).
+#   - The list cannot be read (no accessibility service): nothing is sent (fail closed).
+# Minimized windows are in no picture and do not count. The check is kept for a moment: the
+# freshness guard also grabs before every action.
+
+LINUX_SYSTEM_PYTHON = "/usr/bin/python3"
+LINUX_WINDOWS_TIMEOUT_SECS = 5.0
+LINUX_PRIVATE_CACHE_SECS = 1.5
+_linux_private_cache: Dict[str, Any] = {"at": 0.0, "answer": None}
+
+
+class PrivateWindowShowing(RuntimeError):
+    """A screenshot that would show a private window, or that could not be checked."""
+
+
+def _linux_window_list() -> Optional[List[Dict[str, Any]]]:
+    """The open windows (linux_windows.py), or None when the list cannot be read."""
+    import json
+    import subprocess
+
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linux_windows.py")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
+    try:
+        done = subprocess.run(
+            [LINUX_SYSTEM_PYTHON, "-I", script], capture_output=True, text=True,
+            timeout=LINUX_WINDOWS_TIMEOUT_SECS, env=env, check=False,
+        )
+        answer = json.loads((done.stdout or "").strip().splitlines()[-1])
+    except Exception as err:  # noqa: BLE001 - no system Python, a hang, no JSON: not checked
+        log.warning("Private-window check: the window list could not be read (%s)", err)
+        return None
+    if not isinstance(answer, dict) or not answer.get("ok") or not isinstance(answer.get("windows"), list):
+        log.warning("Private-window check: %s", (answer or {}).get("error", "no window list") if isinstance(answer, dict) else "no window list")
+        return None
+    return answer["windows"]
+
+
+def _linux_private_windows() -> Optional[List[Dict[str, Any]]]:
+    """The private windows not minimized (a short-lived cache), or None when that cannot be known."""
+    now = time.monotonic()
+    if now - _linux_private_cache["at"] < LINUX_PRIVATE_CACHE_SECS:
+        return _linux_private_cache["answer"]
+    windows = _linux_window_list()
+    found = None if windows is None else [
+        w for w in windows
+        if isinstance(w, dict) and not w.get("minimized")
+        and desktop_layout.is_private(str(w.get("title") or ""), str(w.get("processName") or ""))
+    ]
+    _linux_private_cache.update(at=now, answer=found)
+    return found
+
+
+def _linux_redact(image: Any) -> Any:
+    """Black out (X11) or refuse (Wayland, or unchecked) the private windows in a Linux screenshot."""
+    found = _linux_private_windows()
+    if found is None:
+        raise PrivateWindowShowing(
+            "The screen was not sent: Jarvis could not check it for private windows (password "
+            "managers, private browsing) because the desktop's accessibility service did not answer."
+        )
+    if not found:
+        return image
+    names = ", ".join(sorted({str(w.get("processName") or w.get("title") or "?") for w in found}))
+    if os.environ.get("WAYLAND_DISPLAY"):
+        raise PrivateWindowShowing(
+            f"The screen was not sent: a private window is open ({names}). "
+            "Minimize or close it, then try again."
+        )
+    rects = []
+    for w in found:
+        try:
+            x, y, width, height = (int(w.get(k) or 0) for k in ("x", "y", "width", "height"))
+        except (TypeError, ValueError):
+            width = height = 0
+        if width <= 0 or height <= 0:
+            # A private window with no place on screen cannot be blacked out: not sent.
+            raise PrivateWindowShowing(
+                f"The screen was not sent: a private window is open ({names}) and its place on the "
+                "screen is not known. Minimize or close it, then try again."
+            )
+        rects.append((x, y, x + width, y + height))
+    hidden = desktop_layout.blank(image, rects, (0, 0))
+    log.info("%d private window(s) blacked out of the screenshot", hidden)
+    return image
+
+
+def _linux_grab():
+    """The Linux screen (`_linux_screen`) with its private windows dealt with (`_linux_redact`)."""
+    return _linux_redact(_linux_screen())
 
 
 pyautogui.FAILSAFE = True

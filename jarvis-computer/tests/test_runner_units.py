@@ -400,7 +400,7 @@ def png(size=(64, 32), colour=(10, 200, 30)):
 
 
 class LinuxScreenRead(unittest.TestCase):
-    """_linux_grab with a stand-in portal helper: no portal and no screenshot."""
+    """_linux_screen with a stand-in portal helper: no portal and no screenshot."""
 
     def portal(self, grab):
         fake = types.ModuleType("portal_screenshot")
@@ -409,7 +409,7 @@ class LinuxScreenRead(unittest.TestCase):
 
     def test_the_portal_picture_is_used(self):
         with self.portal(lambda: png()):
-            image = runner._linux_grab()
+            image = runner._linux_screen()
         self.assertEqual((image.mode, image.size), ("RGB", (64, 32)))
         self.assertEqual(image.getpixel((5, 5)), (10, 200, 30))
 
@@ -421,7 +421,7 @@ class LinuxScreenRead(unittest.TestCase):
         with self.portal(refused), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0"}), \
                 mock.patch.object(runner.pyautogui, "screenshot", x11):
             with self.assertRaises(RuntimeError) as cm:
-                runner._linux_grab()
+                runner._linux_screen()
         self.assertIn("could not be read on this Wayland session", str(cm.exception))
         self.assertIn("the screenshot was refused", str(cm.exception))
         x11.assert_not_called()
@@ -434,13 +434,86 @@ class LinuxScreenRead(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
         with self.portal(no_portal), mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(runner.pyautogui, "screenshot", lambda: picture):
-            self.assertIs(runner._linux_grab(), picture)
+            self.assertIs(runner._linux_screen(), picture)
 
     def test_a_broken_picture_file_counts_as_a_failed_portal(self):
         with self.portal(lambda: b"not a png"), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0"}):
             with self.assertRaises(RuntimeError) as cm:
-                runner._linux_grab()
+                runner._linux_screen()
         self.assertIn("Wayland session", str(cm.exception))
+
+
+class LinuxPrivateWindows(unittest.TestCase):
+    """_linux_grab: private windows (desktop_layout.is_private) never reach the planner on Linux."""
+
+    def setUp(self):
+        runner._linux_private_cache.update(at=0.0, answer=None)
+        self.addCleanup(runner._linux_private_cache.update, at=0.0, answer=None)
+
+    def grab(self, windows, *, wayland):
+        env = {"WAYLAND_DISPLAY": "wayland-0"} if wayland else {}
+        picture = Image.new("RGB", (200, 100), (255, 255, 255))
+        with mock.patch.object(runner, "_linux_screen", return_value=picture), \
+                mock.patch.object(runner, "_linux_window_list", return_value=windows) as listed, \
+                mock.patch.dict(os.environ, env, clear=False):
+            if not wayland:
+                os.environ.pop("WAYLAND_DISPLAY", None)
+            return runner._linux_grab(), listed
+
+    def win(self, title, app, box=(10, 10, 50, 40), minimized=False):
+        x, y, w, h = box
+        return {"title": title, "processName": app, "pid": 1, "active": False, "minimized": minimized, "x": x, "y": y, "width": w, "height": h}
+
+    def test_no_private_window_sends_the_screen_as_it_is(self):
+        image, _ = self.grab([self.win("notes.txt - gedit", "gedit")], wayland=True)
+        self.assertEqual(image.getpixel((20, 20)), (255, 255, 255))
+
+    def test_x11_blacks_out_the_private_windows_only(self):
+        windows = [self.win("Vault - Bitwarden", "bitwarden", (10, 10, 50, 40)),
+                   self.win("Mozilla Firefox Private Browsing", "firefox", (100, 50, 60, 30)),
+                   self.win("notes.txt - gedit", "gedit", (0, 60, 40, 30))]
+        image, _ = self.grab(windows, wayland=False)
+        self.assertEqual(image.getpixel((20, 20)), (0, 0, 0))
+        self.assertEqual(image.getpixel((120, 60)), (0, 0, 0))
+        self.assertEqual(image.getpixel((5, 90)), (255, 255, 255))
+        self.assertEqual(image.getpixel((190, 5)), (255, 255, 255))
+
+    def test_wayland_refuses_a_private_window_on_screen(self):
+        with self.assertRaises(runner.PrivateWindowShowing) as cm:
+            self.grab([self.win("Vault - Bitwarden", "bitwarden")], wayland=True)
+        self.assertIn("bitwarden", str(cm.exception))
+        self.assertIn("Minimize or close it", str(cm.exception))
+
+    def test_a_minimized_private_window_does_not_count(self):
+        image, _ = self.grab([self.win("New Incognito Tab - Google Chrome", "chrome", minimized=True)], wayland=True)
+        self.assertEqual(image.getpixel((20, 20)), (255, 255, 255))
+
+    def test_an_unreadable_window_list_sends_nothing(self):
+        for wayland in (True, False):
+            runner._linux_private_cache.update(at=0.0, answer=None)
+            with self.subTest(wayland=wayland), self.assertRaises(runner.PrivateWindowShowing) as cm:
+                self.grab(None, wayland=wayland)
+            self.assertIn("could not check it for private windows", str(cm.exception))
+
+    def test_x11_private_window_without_a_place_is_refused(self):
+        with self.assertRaises(runner.PrivateWindowShowing):
+            self.grab([self.win("KeePassXC", "keepassxc", (0, 0, 0, 0))], wayland=False)
+
+    def test_the_check_is_kept_for_a_moment(self):
+        with mock.patch.object(runner, "_linux_window_list", return_value=[]) as listed:
+            runner._linux_private_windows()
+            runner._linux_private_windows()
+        self.assertEqual(listed.call_count, 1)
+
+    def test_the_window_list_helper_failing_is_none(self):
+        done = types.SimpleNamespace(stdout=json.dumps({"ok": False, "error": "no bus"}) + "\n")
+        with mock.patch("subprocess.run", return_value=done):
+            self.assertIsNone(runner._linux_window_list())
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("/usr/bin/python3")):
+            self.assertIsNone(runner._linux_window_list())
+        ok = types.SimpleNamespace(stdout=json.dumps({"ok": True, "windows": [{"title": "a"}]}) + "\n")
+        with mock.patch("subprocess.run", return_value=ok):
+            self.assertEqual(runner._linux_window_list(), [{"title": "a"}])
 
 
 class Tesseract(unittest.TestCase):

@@ -147,7 +147,7 @@ class XCookiePatch(unittest.TestCase):
 
 # ── linux_windows: a stand-in accessibility tree ────────────────────────────
 
-ACTIVE, SHOWING = "active", "showing"
+ACTIVE, SHOWING, ICONIFIED = "active", "showing", "iconified"
 
 
 class Box:
@@ -222,7 +222,7 @@ def atspi(*desktops):
 
     return types.SimpleNamespace(
         get_desktop=get_desktop,
-        StateType=types.SimpleNamespace(ACTIVE=ACTIVE, SHOWING=SHOWING),
+        StateType=types.SimpleNamespace(ACTIVE=ACTIVE, SHOWING=SHOWING, ICONIFIED=ICONIFIED),
         CoordType=types.SimpleNamespace(SCREEN="screen"),
     )
 
@@ -243,9 +243,13 @@ class WindowList(unittest.TestCase):
     def test_every_apps_windows_with_the_focused_one_marked(self):
         got = self.list(desk(EDITOR, BROWSER))
         self.assertEqual(got, {"ok": True, "windows": [
-            {"title": "notes.txt - gedit", "processName": "gedit", "pid": 4100, "active": True, "x": 10, "y": 20, "width": 900, "height": 700},
-            {"title": "Mozilla Firefox", "processName": "firefox", "pid": 4200, "active": False, "x": 100, "y": 50, "width": 1200, "height": 800},
+            {"title": "notes.txt - gedit", "processName": "gedit", "pid": 4100, "active": True, "minimized": False, "x": 10, "y": 20, "width": 900, "height": 700},
+            {"title": "Mozilla Firefox", "processName": "firefox", "pid": 4200, "active": False, "minimized": False, "x": 100, "y": 50, "width": 1200, "height": 800},
         ]})
+
+    def test_a_minimized_window_is_marked(self):
+        got = self.list(desk(App("keepassxc", 4300, [Window("Passwords - KeePassXC", states=(ICONIFIED,))])))
+        self.assertEqual([(w["title"], w["minimized"]) for w in got["windows"]], [("Passwords - KeePassXC", True)])
 
     def test_the_desktops_own_surfaces_are_not_windows(self):
         shell = [App(name, 1, [Window("Top bar", states=(ACTIVE, SHOWING))]) for name in sorted(linux_windows.SHELL_APPS)]
