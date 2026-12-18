@@ -114,7 +114,7 @@ def _engine_dirs() -> list[str]:
     for item in dirs:
         if not item:
             continue
-        norm = _norm(os.path.abspath(item))
+        norm = _folder(item)
         # Never protect a drive root or a whole user folder by accident (odd venv layouts).
         if len(norm) > 3 and norm not in roots:
             out.append(norm)
@@ -259,6 +259,13 @@ def _norm(path: str) -> str:
     text = _one_root_slash(text)
     text = re.sub(r"(\\\*)+$", "", text)
     return text.rstrip("\\")
+
+
+def _folder(path: str) -> str:
+    """A folder the rules protect or allow, in the same form `_file_path` gives a file: absolute, 8.3
+    names expanded (C:\\Users\\RUNNER~1 → C:\\Users\\runneradmin), compared lower case. Without the
+    expansion a folder known by its short name never matched a file named by its long one."""
+    return _norm(_long_path(os.path.abspath(str(path))))
 
 
 def _roots() -> set[str]:
@@ -1684,7 +1691,7 @@ def _review_file_path(tool_name: str, path: str, memory_dir: str) -> Verdict:
     # Apni yaadash (Claude Code ki auto memory ka folder): yaad likhna / badalna
     # model ka apna kaam hai — Claude Code bhi is folder ki likhai par nahi poochhta.
     # Chhupi cheezein (muntaqli ka backup / nishan) kabhi nahi.
-    memory_root = _norm(os.path.abspath(memory_dir)) if memory_dir else ""
+    memory_root = _folder(memory_dir) if memory_dir else ""
     if memory_root and _inside(path, memory_root):
         if path == memory_root or any(part.startswith(".") for part in path[len(memory_root):].split("\\") if part):
             return _deny(MEMORY_BACKUP)
@@ -1941,7 +1948,7 @@ def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, lo
     if not locked:
         return False
     tool_input = tool_input or {}
-    folders = [_norm(os.path.abspath(folder)) for folder in locked if folder]
+    folders = [_folder(folder) for folder in locked if folder]
     if tool_name in WRITE_TOOLS:
         raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
         path = _file_path(raw) if raw else ""

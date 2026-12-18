@@ -470,7 +470,8 @@ class JarvisDataFolder(Case):
         self.refused((f"dir '{self.memory}'",), safety.JARVIS_DATA_WHY)
 
     def test_where_the_profile_is(self):
-        norm = lambda path: path.replace("/", "\\").lower()  # noqa: E731 - the comparable form the rule uses
+        # The comparable form the rule uses: 8.3 names expanded (a hosted runner's temp is C:\\Users\\RUNNER~1\\…).
+        norm = lambda path: safety._long_path(path).replace("/", "\\").lower()  # noqa: E731
         self.assertEqual(safety.jarvis_data_roots(), [norm(self.profile), norm(os.path.join(self.appdata, "axe"))])
         dev = os.path.join(self.tmp, "dev-profile")
         with mock.patch.dict(os.environ, {"JARVIS_VOICE_AGENT_HOME": os.path.join(dev, "voice-beta-agent") + os.sep}):
