@@ -1,0 +1,285 @@
+'use strict';
+// The engine asking the app: browser, memory, connectors, Chrome, phone, and approvals.
+// Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
+// as if written in the class; `this` is the manager.
+
+const crypto = require('crypto');
+const { answerBody, parseAsk } = require('../approval-requests');
+const {
+  BUSY_MAX_MS,
+  MEMORY_ABOUT_MAX,
+  MEMORY_QUERY_MAX,
+  MEMORY_RESULT_MAX,
+  MEMORY_TEXT_MAX,
+  clean,
+  pickMemory,
+} = require('./shared');
+
+class BridgesPart {
+  // ── Browser (Wave E2): the engine asks, web-agent.js acts, the result goes back ──
+
+  /**
+   * Engine event `{"event":"browser","id","action","args"}`: run it in the web agent and POST the
+   * result to `/browser/result`. Page content is passed through as data; the engine wraps it as
+   * untrusted before the brain sees it. Never throws.
+   */
+  async _onBrowser(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this._webAgent) {
+      result = { ok: false, code: 'unavailable', message: 'The browser is not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this._webAgent.run(String(message.action || ''), args);
+      } catch (err) {
+        result = { ok: false, code: 'browser_failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/browser/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  // ── Memory for the work desk: the engine asks, memory/service.js acts, the result goes back ──
+
+  /**
+   * Engine event `{"event":"memory","id","action","args"}` (jarvis_voice/app_memory.py): run it on the
+   * memory store and POST the result to `/memory/result`. Only remember / recall / forget; fields are
+   * checked and capped here. Never throws.
+   */
+  async _onMemory(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    try {
+      result = await this._runMemory(String(message.action || ''), message.args);
+    } catch (err) {
+      result = { ok: false, code: 'memory_failed', message: String(err?.message || err).slice(0, 300) };
+    }
+    try {
+      await this._request('POST', '/memory/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  async _runMemory(action, rawArgs) {
+    // People, each person's own memory (identity/memory-scope.js): the store is the one of the person
+    // at the screen; with nobody known there the tool answers one plain sentence and uses no memory.
+    // The rest of this method then runs unchanged on that store.
+    if (!this._memoryRouted && this._memoryScope?.active?.()) {
+      let mine = null;
+      try { mine = this._memoryScope.workMemory(); } catch { mine = null; }
+      if (!mine || mine.ok !== true || !mine.store) return { ok: false, code: clean(mine?.code, 40) || 'unavailable', message: clean(mine?.message, 300) || 'Memory is not available right now.' };
+      return this._runMemory.call(Object.create(this, { _memory: { value: mine.store }, _memoryRouted: { value: true } }), action, rawArgs);
+    }
+    if (!this._memory) return { ok: false, code: 'unavailable', message: 'Memory is not available in this app.' };
+    const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
+    const line = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+    if (action === 'remember') {
+      const text = line(args.text);
+      if (!text) return { ok: false, code: 'empty', message: 'Nothing to remember.' };
+      if (text.length > MEMORY_TEXT_MAX) {
+        return { ok: false, code: 'too_long', message: `Not saved: one memory holds at most ${MEMORY_TEXT_MAX} characters. Save it as two or more memories.` };
+      }
+      const about = line(args.about).slice(0, MEMORY_ABOUT_MAX);
+      // Same provenance as the New lane's remember tool (renderer tools/remember.ts): source 'voice', no
+      // session key, so the store marks it as written by the assistant. sourceRef names the work desk.
+      const out = await this._memory.remember({ text, source: 'voice', sourceRef: 'remember:work', ...(about ? { about } : null) });
+      return pickMemory(out, ['message', 'duplicate']);
+    }
+    if (action === 'recall' || action === 'forget') {
+      const query = line(args.query).slice(0, MEMORY_QUERY_MAX);
+      if (!query) return { ok: false, code: 'empty', message: 'Say what to look for.' };
+      if (action === 'forget') {
+        if (typeof this._memory.forgetByQuery !== 'function') return { ok: false, code: 'unavailable', message: 'Forgetting is not available.' };
+        return pickMemory(await this._memory.forgetByQuery({ query, mind: 'voice' }), ['message']);
+      }
+      const recall = typeof this._memory.recallHybrid === 'function' ? 'recallHybrid' : typeof this._memory.recall === 'function' ? 'recall' : '';
+      if (!recall) return { ok: false, code: 'unavailable', message: 'Memory search is not available.' };
+      const out = await this._memory[recall]({ query, mind: 'voice' });
+      if (!out || out.ok === false) return { ok: false, code: out && out.enabled === false ? 'off' : 'memory_failed', message: 'Memory is off or could not be searched.' };
+      return { ok: true, status: clean(out.status, 20), text: String(out.text || '').slice(0, MEMORY_RESULT_MAX) };
+    }
+    return { ok: false, code: 'bad_action', message: 'Unknown memory action.' };
+  }
+
+  /**
+   * The switched-on, tested connectors with their tool lists (no secrets, no command lines). Nothing
+   * while locked or signed out (the service checks) or when there are none: the field is left out.
+   */
+  _connectorsPayload() {
+    if (!this.connectors) return null;
+    try {
+      const list = this.connectors.forEngine();
+      return Array.isArray(list) && list.length > 0 ? list : null;
+    } catch (err) {
+      console.warn('[VoiceBeta] connectors not ready:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
+   * Engine event `{"event":"connector","id","connector","tool","args"}` (jarvis_voice/connectors.py, B1):
+   * run the call in the connectors service (it checks the lock, that the connector is on and the tool
+   * known, shows the privacy flag, cuts the answer) and POST the result to `/connector/result`. The
+   * engine already asked the user per the connector's permission. Never throws; args are never logged.
+   */
+  async _onConnector(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this.connectors) {
+      result = { ok: false, code: 'unavailable', text: 'Connectors are not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this.connectors.call(String(message.connector || '').slice(0, 16), String(message.tool || '').slice(0, 64), args);
+      } catch (err) {
+        result = { ok: false, code: 'connector_failed', text: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/connector/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  /**
+   * Engine event `{"event":"chrome","id","action","args"}` (jarvis_voice/chrome.py, B9): run it in Chrome
+   * control (chrome-control.js asks the user, redacts, checks the allowlist) and POST the result to
+   * `/chrome/result`. Never throws.
+   */
+  async _onChrome(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this._chrome) {
+      result = { ok: false, code: 'unavailable', message: 'Chrome control is not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this._chrome.run(String(message.action || ''), args);
+      } catch (err) {
+        result = { ok: false, code: 'chrome_failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/chrome/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
+  _closeBrowser(reason) {
+    try { this._webAgent?.close(reason); } catch { /* ignore */ }
+  }
+
+  /**
+   * Engine ka "run" (ek kaam wale turn ka hisaab, New ya Classic) — saaf kar ke
+   * `recordRun` ko. Sirf fehrist wali qeemat aur ginti; raasta (Cloud / apni key)
+   * isi waqt ki settings se. Kuch bhi ghalat ho to chup chaap gira do — ye kabhi
+   * throw nahi karta, na engine ke stdout ko rokta hai.
+   */
+  _phoneOn() {
+    try { return Boolean(this._sendToPhone && this._phoneReady()); } catch { return false; }
+  }
+
+  _onPhone(message) {
+    const text = typeof message.text === 'string' ? message.text.slice(0, 300) : '';
+    if (!text || !this._sendToPhone) return;
+    Promise.resolve(this._sendToPhone(text))
+      .then((result) => console.log('[VoiceBeta] phone:', result?.ok ? `sent (${result.sent})` : result?.code || 'not sent'))
+      .catch((err) => console.warn('[VoiceBeta] phone:', err?.message || err));
+  }
+
+  _onApprove(message) {
+    const ask = this._approvals.add(message);
+    if (!ask) return;
+    const win = this.mainWindow;
+    if (!win || win.isDestroyed()) {
+      this.answerApproval({ id: ask.id, approved: false }).catch(() => {});
+      return;
+    }
+    console.log('[VoiceBeta] approval asked');
+    win.webContents.send('voice-beta:approve', ask);
+    try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
+  }
+
+  /** Tell the banner to close (answered elsewhere, timed out or engine gone). null = all. */
+  _sendApprovalClosed(id) {
+    const win = this.mainWindow;
+    if (win && !win.isDestroyed()) win.webContents.send('voice-beta:approve-closed', { id });
+  }
+
+  /**
+   * A question from the app itself (mail-calendar: an email to send, an event to add) on the same
+   * banner. Answered here in main: never forwarded to the engine, and no brain can answer it.
+   * Resolves true only for Approve in time; no window, a timeout, an engine stop or anything else is no.
+   */
+  askUser({ summary, detail = '', timeoutSecs = 120 } = {}) {
+    if (!this._localAsks) this._localAsks = new Map();
+    const ask = parseAsk({ id: crypto.randomBytes(16).toString('hex'), summary, detail, timeout: timeoutSecs });
+    const win = this.mainWindow;
+    if (!ask || !win || win.isDestroyed()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const settle = (approved) => {
+        if (!this._localAsks.delete(ask.id)) return;
+        clearTimeout(timer);
+        this._sendApprovalClosed(ask.id);
+        resolve(approved === true);
+      };
+      const timer = setTimeout(() => settle(false), ask.timeoutSecs * 1000 + 2000);
+      timer.unref?.();
+      this._localAsks.set(ask.id, settle);
+      console.log('[VoiceBeta] app approval asked');
+      win.webContents.send('voice-beta:approve', ask);
+      try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
+    });
+  }
+
+  /** The user's answer from the banner: forwarded only for an id the engine itself asked about. */
+  async answerApproval(args = {}) {
+    const body = answerBody(args);
+    const local = this._localAsks?.get(body.id);
+    if (local) {
+      try { this.mainWindow?.flashFrame?.(false); } catch { /* cosmetic */ }
+      local(body.approved);
+      return { ok: true, delivered: true };
+    }
+    if (!this._approvals.take(body.id)) return { ok: false, code: 'unknown_approval' };
+    this._sendApprovalClosed(body.id);
+    try { this.mainWindow?.flashFrame?.(false); } catch { /* cosmetic */ }
+    try {
+      const res = await this._request('POST', '/beta/approve', body);
+      return { ok: res.status === 200, delivered: Boolean(res.data?.delivered) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
+  /**
+   * Beta khula: engine uthao, settings do. Jawab mein wo pata jis par renderer
+   * WebRTC ka offer bhejta hai.
+   */
+  /**
+   * The user started talking or typing: the memory store's look back after a task (plan D4), if one
+   * is running, stops now and waits for quiet again. The digest already waits on _memoryBusy.
+   */
+  _memoryUserActive() {
+    try { this._memory?.userActive?.(); } catch { /* memory is optional */ }
+  }
+
+  /**
+   * While a conversation is open the memory store's digest and indexer wait, so a background model
+   * call never competes with the turn the user is waiting for (NEXT_LEVEL_PLAN F1). A call that is
+   * never hung up (the window crashed) does not hold them off for good: after BUSY_MAX_MS it lets go.
+   */
+  _memoryBusy(on) {
+    if (this._busyTimer) { clearTimeout(this._busyTimer); this._busyTimer = null; }
+    try { this._memory?.setBusy?.(on); } catch { /* memory is optional */ }
+    if (on) {
+      this._busyTimer = setTimeout(() => { this._busyTimer = null; try { this._memory?.setBusy?.(false); } catch { /* */ } }, BUSY_MAX_MS);
+      if (typeof this._busyTimer.unref === 'function') this._busyTimer.unref();
+    }
+  }
+}
+
+module.exports = { BridgesPart };

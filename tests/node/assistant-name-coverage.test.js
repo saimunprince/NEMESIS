@@ -72,7 +72,8 @@ test('the phone page shows the name the PC sends', () => {
 });
 
 test('the engine gets the name for its prompts', () => {
-  const manager = fs.readFileSync(path.join(ROOT, 'electron', 'services', 'voice-beta-manager.js'), 'utf8');
+  // The agent payload is in the manager's settings part (voice-beta/config.js).
+  const manager = fs.readFileSync(path.join(ROOT, 'electron', 'services', 'voice-beta', 'config.js'), 'utf8');
   assert.match(manager, /app_name: this\._appName\(\)/);
   const config = fs.readFileSync(path.join(ROOT, 'jarvis-voice', 'jarvis_voice', 'config.py'), 'utf8');
   assert.match(config, /def app_named\(/);

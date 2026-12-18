@@ -36,8 +36,10 @@ test('a run is dropped quietly when no recordRun is given', () => {
 test('the old telemetry module is gone and nothing in the manager asks for it', () => {
   const services = path.join(__dirname, '..', '..', 'electron', 'services');
   assert.equal(fs.existsSync(path.join(services, 'telemetry.js')), false);
-  const source = fs.readFileSync(path.join(services, 'voice-beta-manager.js'), 'utf8');
-  assert.equal(/require\(['"]\.\/telemetry['"]\)/.test(source), false);
+  // The manager and its parts (voice-beta/).
+  const parts = fs.readdirSync(path.join(services, 'voice-beta')).map((f) => path.join(services, 'voice-beta', f));
+  const source = [path.join(services, 'voice-beta-manager.js'), ...parts].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  assert.equal(/require\(['"](\.\.?)\/telemetry['"]\)/.test(source), false);
 });
 
 test('a given recordRun gets the cleaned counts and tool names', () => {
