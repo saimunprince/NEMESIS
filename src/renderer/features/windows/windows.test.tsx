@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { readRoute } from './route';
-import { inline, parseBlocks } from './markdown';
+import { inline, Markdown, parseBlocks, videoEmbed } from './markdown';
 import { InfoPanelWindow } from './InfoPanelWindow';
 import { BrowserWindowPage, cleanAddress } from './BrowserWindowPage';
 import { ClipboardOffer, AUTO_HIDE_MS } from '../clipboard/ClipboardOffer';
@@ -41,6 +41,54 @@ describe('markdown', () => {
     expect(html('an _important_ and __strong__ point (_yes_).')).toBe('<p>an <em>important</em> and <strong>strong</strong> point (<em>yes</em>).</p>');
     expect(html('*a*b and **c**d')).toBe('<p><em>a</em>b and <strong>c</strong>d</p>');
   });
+
+  it('videoEmbed: YouTube and Vimeo links become privacy-friendly players; nothing else does', () => {
+    const yt = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+    expect(videoEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ')?.src).toBe(yt);
+    expect(videoEmbed('https://youtu.be/dQw4w9WgXcQ?t=10')?.src).toBe(yt);
+    expect(videoEmbed('https://youtube.com/shorts/dQw4w9WgXcQ')?.src).toBe(yt);
+    expect(videoEmbed('  [The launch](https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=x)  ')).toEqual({ src: yt, title: 'The launch' });
+    expect(videoEmbed('https://vimeo.com/76979871')?.src).toBe('https://player.vimeo.com/video/76979871');
+    expect(videoEmbed('https://evil.example/watch?v=dQw4w9WgXcQ')).toBeNull();
+    expect(videoEmbed('https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ')).toBeNull();
+    expect(videoEmbed('https://www.youtube.com/watch?v=short')).toBeNull();
+    expect(videoEmbed('javascript:alert(1)')).toBeNull();
+    expect(videoEmbed('Watch https://youtu.be/dQw4w9WgXcQ now')).toBeNull();
+  });
+
+  it('pictures and video lines are blocks only in rich mode (the info panel); chat is unchanged', () => {
+    const src = 'Intro\n![Pad](https://example.com/a.png)\nhttps://youtu.be/dQw4w9WgXcQ\nOutro';
+    expect(parseBlocks(src, false, true).map((b) => b.type)).toEqual(['para', 'image', 'video', 'para']);
+    expect(parseBlocks(src).map((b) => b.type)).toEqual(['para']);
+  });
+
+  it('a picture shows only from a fetched data: URI; never straight from the web', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const src = ['![Ready](https://a.example/1.png)', '![Failed](https://a.example/2.png)', '![Waiting](https://a.example/3.png)', '![Sneaky](https://a.example/4.png)'].join('\n');
+    const media = { 'https://a.example/1.png': png, 'https://a.example/2.png': '', 'https://a.example/4.png': 'javascript:alert(1)' };
+    const { container } = render(<Markdown source={src} onLink={() => {}} media={media} />);
+    const imgs = container.querySelectorAll('img');
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute('src')).toBe(png);
+    expect(imgs[0].getAttribute('alt')).toBe('Ready');
+    const states = [...container.querySelectorAll('figure')].map((f) => f.getAttribute('data-state'));
+    expect(states).toEqual(['ready', 'failed', 'loading', 'failed']);
+    expect(container.innerHTML).not.toContain('https://a.example/1.png"');
+    expect(screen.getByText('Waiting', { selector: '.nx-md-figure-wait' })).toBeTruthy();
+
+    const chat = render(<Markdown source="![Ready](https://a.example/1.png)" onLink={() => {}} />).container;
+    expect(chat.querySelector('img')).toBeNull();
+  });
+
+  it('a video plays in a sandboxed player with no referrer', () => {
+    const { container } = render(<Markdown source="[Launch](https://www.youtube.com/watch?v=dQw4w9WgXcQ)" onLink={() => {}} media={{}} />);
+    const frame = container.querySelector('iframe');
+    expect(frame?.getAttribute('src')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(frame?.getAttribute('sandbox')).toContain('allow-scripts');
+    expect(frame?.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+    expect(frame?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(frame?.getAttribute('title')).toBe('Launch');
+  });
 });
 
 describe('info panel window', () => {
@@ -61,6 +109,20 @@ describe('info panel window', () => {
     expect(screen.getByRole('heading', { name: 'Dal v2' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(ipc.invoke).toHaveBeenCalledWith('close-info-panel', { panelId: 'recipe' });
+  });
+
+  it('shows the pictures main fetched, and only usable ones', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const ipc = fakeBridge({
+      'get-info-panel-data': { panelId: 'news', title: 'News', content: '![Rocket](https://a.example/r.png)\n![Moon](https://a.example/m.png)', media: { 'https://a.example/r.png': png, 'https://a.example/m.png': 42 } },
+    });
+    const { container } = render(<InfoPanelWindow ipc={createIpcClient(ipc.bridge)} panelId="news" />);
+    await screen.findByRole('heading', { name: 'News' });
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(png);
+    act(() => ipc.emit('info-panel-updated', { panelId: 'news', title: 'News', content: '![Rocket](https://a.example/r.png)', media: 'nonsense' }));
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('figure')?.getAttribute('data-state')).toBe('loading');
   });
 
   it('says so when the panel has no data', async () => {
