@@ -59,6 +59,11 @@ describe('voice diagnostics panel', () => {
     act(() => vi.advanceTimersByTime(POLL_MS));
     expect(screen.getByText(/The key was refused · 2.0 s ago/).getAttribute('data-bad')).toBe('true');
 
+    // A closed microphone is a state, not a fault: neither green nor red.
+    snap = { ...snap, micOpen: false };
+    act(() => vi.advanceTimersByTime(POLL_MS));
+    expect(screen.getByText('● Microphone is off').hasAttribute('data-ok')).toBe(false);
+
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
