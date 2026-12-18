@@ -7015,3 +7015,62 @@ html:lang(bn) * {
   color: var(--nx-dim);
   font-size: 11px;
 }
+
+/* Start-up reticle and resolving name (features/boot/reticle.ts): they follow the real checks. */
+.nx-boot-reticle {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(62vh, 62vw);
+  height: min(62vh, 62vw);
+  translate: -50% -50%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--nx-accent);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nx-accent) 55%, transparent));
+  animation: nx-boot-in 0.9s ease both;
+}
+.nx-boot-ring {
+  transform-origin: 0 0;
+  transform-box: view-box;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.9s ease;
+}
+.nx-boot-ring circle { stroke-width: 0.6; }
+.nx-boot-marks path {
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke: color-mix(in srgb, var(--nx-accent) 25%, transparent);
+  transition: stroke 0.5s ease;
+}
+.nx-boot-marks path[data-state='pending'] { animation: nx-boot-wait 1.2s ease-in-out infinite; }
+.nx-boot-marks path[data-state='ready'] { stroke: var(--nx-accent); }
+.nx-boot-marks path[data-state='standby'],
+.nx-boot-marks path[data-state='off'] { stroke: color-mix(in srgb, var(--nx-accent) 55%, transparent); }
+.nx-boot-marks path[data-state='unavailable'] { stroke: var(--nx-warn); }
+.nx-boot-reticle[data-whole='true'] {
+  animation: nx-boot-lock 0.8s ease-out both;
+}
+@keyframes nx-boot-lock {
+  40% { filter: drop-shadow(0 0 16px var(--nx-accent)); }
+}
+.nx-boot-name {
+  margin: 0 0 10px;
+  font: 600 20px/1 var(--nx-mono);
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: color-mix(in srgb, var(--nx-accent) 22%, transparent);
+}
+.nx-boot-name span {
+  transition: color 0.35s ease, text-shadow 0.35s ease;
+}
+.nx-boot-name span[data-lit='true'] {
+  color: var(--nx-accent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--nx-accent) 70%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-boot-ring { transition: none; }
+  .nx-boot-reticle,
+  .nx-boot-reticle[data-whole='true'],
+  .nx-boot-marks path[data-state='pending'] { animation: none; }
+}

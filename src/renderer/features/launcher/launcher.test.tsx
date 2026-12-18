@@ -64,6 +64,6 @@ describe('interface sounds', () => {
     expect(sfxForState('listening', 'transcribing')).toBeNull();
     expect(sfxForState('idle', 'completed')).toBeNull();
     expect(sfxForState('thinking', 'thinking')).toBeNull();
-    expect(Object.keys(TONES).sort()).toEqual(['alarm', 'approval', 'click', 'done', 'hover', 'listen', 'send', 'toggle', 'tool', 'warn']);
+    expect(Object.keys(TONES).sort()).toEqual(['alarm', 'approval', 'boot', 'click', 'done', 'hover', 'listen', 'send', 'toggle', 'tool', 'warn']);
   });
 });
