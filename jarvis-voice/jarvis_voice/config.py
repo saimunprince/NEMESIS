@@ -89,7 +89,9 @@ MAX_MODEL_CHARS = 120
 MAX_KEY_CHARS = 400
 MAX_TOKEN_CHARS = 4096  # login token (JWT) lamba hota hai; device key chhoti
 MAX_URL_CHARS = 300
-MAX_TOOLS = 40
+# App tools in one session. Kept in step with MAX_AGENT_TOOLS (electron/services/voice-beta/shared.js)
+# and the registry test. 40 until 19 Dec 2026, when the 41st (change_look) came; room for a few more.
+MAX_TOOLS = 48
 MAX_TOOL_DESCRIPTION_CHARS = 2000
 MAX_MEMORY_CHARS = 40_000
 # Yaadash ka folder (Claude Agent SDK ki auto memory, `autoMemoryDirectory`).

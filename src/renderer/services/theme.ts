@@ -44,24 +44,184 @@ export function currentTheme(): ThemeId {
   }
 }
 
-/** Put a theme (the saved one when left out) on this page. */
+/** Put a theme (the saved one when left out) on this page, with the accent Jarvis set, if any. */
 export function applyTheme(id: ThemeId = currentTheme()): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const before = root.dataset.theme ?? 'default';
+  const before = `${root.dataset.theme ?? 'default'}|${root.dataset.accent ?? ''}`;
   if (id === 'default') delete root.dataset.theme;
   else root.dataset.theme = id;
-  if (before !== id) window.dispatchEvent(new Event(THEME_EVENT));
+  showAccent(root, savedAccent()?.rgb ?? null);
+  if (before !== `${id}|${root.dataset.accent ?? ''}`) window.dispatchEvent(new Event(THEME_EVENT));
 }
 
-/** Save the choice and show it here; other windows pick it up from the storage event. */
+/** Save the choice and show it here; other windows pick it up from the storage event. Picking a
+ * theme ends an accent Jarvis set: the user chose how it should look. */
 export function setTheme(id: ThemeId): void {
   try {
     localStorage.setItem(THEME_KEY, id);
+    localStorage.removeItem(ACCENT_KEY);
   } catch {
     /* not kept */
   }
   applyTheme(id);
+}
+
+// ── an accent Jarvis sets himself ("make it red") ───────────────────────────
+//
+// Idea from adewaskar/jarvis (MIT, (c) 2026 Aditya Dewaskar), bridge/ui.mjs `ui_theme`: the
+// assistant retints its own interface when the colour means something. Here it is one colour laid
+// over the chosen theme: the accent family (the resting orb, borders, labels) and the "working"
+// family turn to its hue; amber, green, memory teal and grey keep their meaning, as with themes.
+// It ends by itself (ACCENT_DEFAULT_MINUTES, at most ACCENT_MAX_MINUTES), so a colour that
+// earned its moment does not stay up for days; "reset" or picking a theme ends it at once.
+
+/** Where the accent is kept, so every window of the app shows it (the storage event). */
+export const ACCENT_KEY = 'jarvis_hud_accent';
+export const ACCENT_DEFAULT_MINUTES = 120;
+export const ACCENT_MAX_MINUTES = 24 * 60;
+
+const NAMED: Record<string, string> = {
+  red: '#ff3b30', crimson: '#dc143c', scarlet: '#ff2400', orange: '#ff8c1a', amber: '#ffbf00', gold: '#ffd700',
+  yellow: '#ffe600', lime: '#a6ff00', green: '#00e676', emerald: '#2ecc71', teal: '#00c9b7', cyan: '#00d9ff',
+  aqua: '#00ffff', blue: '#2f7bff', azure: '#3399ff', navy: '#1f3a93', indigo: '#5b4bff', violet: '#8f5bff',
+  purple: '#a64dff', magenta: '#ff2bd6', pink: '#ff5ca8', rose: '#ff4d7d', white: '#e8f4ff', silver: '#c8d3dc',
+};
+
+/** A colour the model wrote: a name above, #rgb / #rrggbb, rgb(…) or hsl(…). Null when unreadable. */
+export function parseColour(value: unknown): Rgb | null {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return null;
+  const named = NAMED[text.replace(/[\s_-]+/g, '')];
+  if (named) return parseColour(named);
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(text);
+  if (m) {
+    const hex = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+  }
+  m = /^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/.exec(text);
+  if (m) {
+    const rgb = [m[1], m[2], m[3]].map(Number);
+    return rgb.every((c) => c <= 255) ? (rgb as Rgb) : null;
+  }
+  m = /^hsla?\(\s*(-?\d+(?:\.\d+)?)(?:deg)?[\s,]+(\d+(?:\.\d+)?)%[\s,]+(\d+(?:\.\d+)?)%/.exec(text);
+  if (m) {
+    const [h, s, l] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (s > 100 || l > 100) return null;
+    return fromHsl([((h % 360) + 360) % 360, s / 100, l / 100]);
+  }
+  return null;
+}
+
+/** The same hue, bright and strong enough to glow on the dark page (a navy accent would vanish). */
+export function readableAccent(rgb: Readonly<Rgb>): Rgb {
+  const [h, s, l] = toHsl([rgb[0], rgb[1], rgb[2]]);
+  // A grey has no hue: keep it grey, only lift it.
+  if (s < 0.08) return fromHsl([h, s, Math.min(0.82, Math.max(0.62, l))]);
+  return fromHsl([h, Math.max(0.7, s), Math.min(0.68, Math.max(0.5, l))]);
+}
+
+interface SavedAccent {
+  rgb: Rgb;
+  until: number;
+}
+
+/** The accent in force (kept for all windows), or null when there is none or it has ended. */
+export function savedAccent(now: number = Date.now()): SavedAccent | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ACCENT_KEY) ?? 'null') as Partial<SavedAccent> | null;
+    const rgb = raw?.rgb;
+    if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((c) => Number.isInteger(c) && c >= 0 && c <= 255)) return null;
+    if (typeof raw?.until !== 'number' || raw.until <= now) return null;
+    return { rgb: [rgb[0], rgb[1], rgb[2]], until: raw.until };
+  } catch {
+    return null;
+  }
+}
+
+/** Lay an accent over the theme for `minutes` (clamped). Returns the colour shown, or null when
+ * the colour could not be read (nothing changes then). */
+export function setAccent(colour: unknown, minutes: number = ACCENT_DEFAULT_MINUTES, now: number = Date.now()): { rgb: Rgb; until: number } | null {
+  const parsed = parseColour(colour);
+  if (!parsed) return null;
+  const rgb = readableAccent(parsed);
+  const span = Math.min(ACCENT_MAX_MINUTES, Math.max(1, Number.isFinite(minutes) ? minutes : ACCENT_DEFAULT_MINUTES));
+  const until = now + Math.round(span * 60_000);
+  try {
+    localStorage.setItem(ACCENT_KEY, JSON.stringify({ rgb, until }));
+  } catch {
+    /* shown here only */
+  }
+  applyTheme(currentTheme());
+  // Not kept (storage refused): still show it on this page.
+  if (!document.documentElement.dataset.accent) {
+    showAccent(document.documentElement, rgb);
+    window.dispatchEvent(new Event(THEME_EVENT));
+  }
+  return { rgb, until };
+}
+
+/** End the accent: the theme's own colours again, in every window. */
+export function clearAccent(): void {
+  try {
+    localStorage.removeItem(ACCENT_KEY);
+  } catch {
+    /* nothing kept */
+  }
+  applyTheme(currentTheme());
+}
+
+/** The accent this page shows now, or null. */
+export function shownAccent(): Rgb | null {
+  const text = typeof document === 'undefined' ? '' : document.documentElement.dataset.accent ?? '';
+  const parts = text.split(',').map(Number);
+  return parts.length === 3 && parts.every((c) => Number.isInteger(c) && c >= 0 && c <= 255) ? (parts as Rgb) : null;
+}
+
+/** Theme and accent as one value: what a canvas is drawn for (it is rebuilt when this changes). */
+export function shownLook(): string {
+  return `${shownTheme()}|${document.documentElement.dataset.accent ?? ''}`;
+}
+
+const ACCENT_VARS = ['--nx-accent', '--nx-accent-rgb', '--nx-accent-soft', '--nx-accent-ink', '--nx-label', '--nx-electric', '--nx-work', '--nx-work-rgb', '--nx-bad', '--nx-bad-rgb', '--nx-err-rgb', '--nx-bad-line'];
+const hex = ([r, g, b]: Rgb) => `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+/** Red and pink accents: an error must still look unlike the resting colour (as the danger theme does). */
+const isReddish = (hue: number) => hue >= 330 || hue <= 20;
+
+function accentHues(rgb: Readonly<Rgb>): { main: number; work: number; error?: number; lift: number } {
+  const [h] = toHsl([rgb[0], rgb[1], rgb[2]]);
+  return { main: h, work: (h + 22) % 360, ...(isReddish(h) ? { error: 313 } : {}), lift: isReddish(h) || (h > 280 && h < 330) ? 0.05 : 0 };
+}
+
+/** Set (or remove) the colour variables of an accent on the root element; inline beats the sheets. */
+function showAccent(root: HTMLElement, rgb: Rgb | null): void {
+  if (!rgb) {
+    delete root.dataset.accent;
+    ACCENT_VARS.forEach((name) => root.style.removeProperty(name));
+    return;
+  }
+  const [h, s, l] = toHsl(rgb);
+  const work = fromHsl([(h + 22) % 360, s, Math.min(0.72, l + 0.04)]);
+  const label = fromHsl([h, s, Math.min(0.78, l + 0.08)]);
+  const ink = fromHsl([h, Math.min(1, s), 0.09]);
+  root.dataset.accent = rgb.join(',');
+  root.style.setProperty('--nx-accent', hex(rgb));
+  root.style.setProperty('--nx-accent-rgb', rgb.join(', '));
+  root.style.setProperty('--nx-accent-soft', `rgba(${rgb.join(', ')}, 0.1)`);
+  root.style.setProperty('--nx-accent-ink', hex(ink));
+  root.style.setProperty('--nx-label', hex(label));
+  root.style.setProperty('--nx-electric', hex(work));
+  root.style.setProperty('--nx-work', hex(work));
+  root.style.setProperty('--nx-work-rgb', work.join(', '));
+  if (isReddish(h)) {
+    // Everything is red now, so red cannot mean "wrong": errors turn magenta, as in the danger theme.
+    root.style.setProperty('--nx-bad', '#ff5ce1');
+    root.style.setProperty('--nx-bad-rgb', '255, 92, 225');
+    root.style.setProperty('--nx-err-rgb', '255, 92, 225');
+    root.style.setProperty('--nx-bad-line', 'rgba(255, 92, 225, 0.5)');
+  } else {
+    ['--nx-bad', '--nx-bad-rgb', '--nx-err-rgb', '--nx-bad-line'].forEach((name) => root.style.removeProperty(name));
+  }
 }
 
 /**
@@ -71,12 +231,29 @@ export function setTheme(id: ThemeId): void {
 export function initTheme(): () => void {
   applyTheme();
   if (typeof window === 'undefined') return () => {};
+  // An accent ends by itself: show the theme's own colours again when its time is up.
+  let ends: ReturnType<typeof setTimeout> | undefined;
+  const watchEnd = () => {
+    clearTimeout(ends);
+    const accent = savedAccent();
+    if (accent) ends = setTimeout(() => { applyTheme(); watchEnd(); }, Math.min(accent.until - Date.now() + 50, 2 ** 31 - 1));
+  };
   const onStorage = (e: StorageEvent) => {
     // key is null when the whole storage was cleared.
-    if (e.key === THEME_KEY || e.key === null) applyTheme();
+    if (e.key === THEME_KEY || e.key === ACCENT_KEY || e.key === null) {
+      applyTheme();
+      watchEnd();
+    }
   };
+  const onLocal = () => watchEnd();
+  watchEnd();
   window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  window.addEventListener(THEME_EVENT, onLocal);
+  return () => {
+    clearTimeout(ends);
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(THEME_EVENT, onLocal);
+  };
 }
 
 /** The theme this page shows now. */
@@ -157,10 +334,10 @@ function fromHsl([h, s, l]: Rgb): Rgb {
 }
 
 /** A state's colour in a theme: the same shade, turned to the theme's hue. */
-export function themedRgb(rgb: Readonly<Rgb>, state: CoreState, theme: ThemeId = shownTheme()): Rgb {
+export function themedRgb(rgb: Readonly<Rgb>, state: CoreState, theme: ThemeId = shownTheme(), accent: Rgb | null = shownAccent()): Rgb {
   const tone = TONE[state] ?? 'main';
-  if (theme === 'default' || tone === 'keep') return [rgb[0], rgb[1], rgb[2]];
-  const to = HUES[theme];
+  if ((theme === 'default' && !accent) || tone === 'keep') return [rgb[0], rgb[1], rgb[2]];
+  const to = accent ? accentHues(accent) : HUES[theme as Exclude<ThemeId, 'default'>];
   const target = to[tone];
   if (target === undefined) return [rgb[0], rgb[1], rgb[2]];
   const [h, s, l] = toHsl([rgb[0], rgb[1], rgb[2]]);
@@ -175,7 +352,7 @@ export type OrbPalettes = Record<CoreState, readonly [number, number, number, nu
 
 /** The orb's colour tiers (0xRRGGBB) for a theme, made from the default ones. */
 export function themedPalettes(base: OrbPalettes, theme: ThemeId = shownTheme()): OrbPalettes {
-  if (theme === 'default') return base;
+  if (theme === 'default' && !shownAccent()) return base;
   const out = {} as Record<CoreState, [number, number, number, number, number]>;
   (Object.keys(base) as CoreState[]).forEach((state) => {
     out[state] = base[state].map((hex) => {

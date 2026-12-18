@@ -6,7 +6,7 @@ import type { CoreState } from '../../state/coreState';
 import { Core } from '../../components/Core';
 import { reducedMotion } from '../../services/motion';
 import { currentQuality } from '../../services/quality';
-import { THEME_EVENT, shownTheme, themedPalettes } from '../../services/theme';
+import { THEME_EVENT, shownLook, themedPalettes } from '../../services/theme';
 import { canWebGl } from '../home/OrbLayer';
 import type { Orb } from '../home/orbScene';
 import { presenceSend, type PresenceSnapshot, type WallpaperEvents } from './protocol';
@@ -97,10 +97,10 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
 
   // The scene. It is built again when the power source changes (a lighter one on battery).
   const quality = sceneQuality(battery, currentQuality());
-  // ...and when the colour theme changes (picked in the main window).
-  const [theme, setThemeShown] = useState(shownTheme);
+  // ...and when the colour theme or Jarvis's accent changes (theme and accent as one value).
+  const [theme, setThemeShown] = useState(shownLook);
   useEffect(() => {
-    const sync = () => setThemeShown(shownTheme());
+    const sync = () => setThemeShown(shownLook());
     sync();
     window.addEventListener(THEME_EVENT, sync);
     return () => window.removeEventListener(THEME_EVENT, sync);
@@ -121,7 +121,7 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
         const { createOrb, PALETTES } = await import('../home/orbScene');
         if (gone) return;
         made = createOrb(el, {
-          palettes: themedPalettes(PALETTES, theme),
+          palettes: themedPalettes(PALETTES),
           quality,
           maxDpr: sceneDpr(live.current.battery),
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
@@ -270,7 +270,7 @@ function SideWorld({ core, active, battery, theme, levels }: { core: CoreState; 
         const { createOrb, PALETTES } = await import('../home/orbScene');
         if (gone) return;
         made = createOrb(el, {
-          palettes: themedPalettes(PALETTES, theme as Parameters<typeof themedPalettes>[1]),
+          palettes: themedPalettes(PALETTES),
           quality: 'lightweight',
           maxDpr: 1,
           level: () => {
