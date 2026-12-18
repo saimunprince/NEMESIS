@@ -8,7 +8,7 @@ const { checkDocPath, createDocFiles } = require('../../electron/services/doc-fi
 const { registerDocs } = require('../../electron/main/ipc/docs-handlers');
 
 function setup() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docs-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docs-')));
   const documents = path.join(base, 'Documents');
   const jarvis = path.join(documents, 'Jarvis');
   fs.mkdirSync(jarvis, { recursive: true });

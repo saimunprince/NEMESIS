@@ -63,7 +63,7 @@ test('a malformed or unsatisfiable range is 416 with the size, and the server st
   assert.equal((await get('bytes=0-0')).body, '0');
 });
 
-test('a media file that cannot be read after the stat ends that response, and the server stays up', { timeout: 5000, skip: process.getuid?.() === 0 && 'root reads any file' }, async () => {
+test('a media file that cannot be read after the stat ends that response, and the server stays up', { timeout: 5000, skip: (process.platform === 'win32' && 'chmod 000 does not lock a file on Windows') || (process.getuid?.() === 0 && 'root reads any file') }, async () => {
   const locked = path.join(media, 'locked.mp4');
   fs.writeFileSync(locked, '0123456789');
   fs.chmodSync(locked, 0o000);
