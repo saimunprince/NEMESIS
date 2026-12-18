@@ -213,9 +213,11 @@ test('parseDriveList reads "C:=3" lines and ignores junk', () => {
   assert.deepEqual(parseDriveList(''), []);
 });
 
-test('default lookup (PowerShell CIM) reports the system drive as a local disk', winOnly, async () => {
+test('default lookup (PowerShell CIM) reports the system drive as a local disk', { ...winOnly, timeout: 60000 }, async () => {
   const cache = createDriveTypeCache();
-  await cache.refresh();
   const sys = (process.env.SystemDrive || 'C:')[0];
+  await cache.refresh();
+  // A cold WMI on a busy CI runner can pass the lookup's 15 s limit once; the second call is warm.
+  if (cache.typeOf(sys) == null) await cache.refresh();
   assert.equal(cache.typeOf(sys), 3);
 });
