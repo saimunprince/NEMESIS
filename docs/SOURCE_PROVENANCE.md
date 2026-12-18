@@ -558,8 +558,14 @@ The brief allows ports from zoya, ERIX, ai-os and red-hawk, but not third-party 
 | zoya | `backend/zoya_nudge_learning.py`, `zoya_nudge_feedback.py` | `4153f0a`, `c60f848` (20-21 Jun) | owner | 0.7 %, 4.3 % | `electron/services/nudge-learning.js` |
 | zoya | `backend/zoya_open_loops.py` | `1182620` (18 Jul) | owner | 3.0 % | `electron/services/follow-ups.js`, `memory/config.js`, `memory/digest.js` |
 | zoya | `backend/zoya_quiet.py`, `zoya_unheard.py` | `ac44fa5` (1 Aug), `d285428` (2 Aug) | owner | 2.4 %, 1.4 % | `electron/services/notify-center.js`, `src/renderer/services/tools/quiet.ts`, `jarvis-voice/jarvis_voice/unheard.py` |
+| zoya | `backend/sleep_inference.py` (+ the five-nights rule of `zoya_quiet.py`) | `69a2e78` (1 Aug) | owner | not measured (JavaScript port of Python) | `electron/services/sleep-inference.js` |
+| zoya | `backend/zoya_heard.py` | `f931f0c` (3 Aug) | owner | not measured (JavaScript port of Python) | `electron/services/heard.js` |
+| zoya | `backend/zoya_metrics.py` (per-tool half) | `73e78c0` (4 Aug) | owner | not measured (JavaScript port of Python) | `electron/services/tool-stats.js` |
+| zoya | `backend/zoya_tool_guard.py` ("fail closed on null bytes") | `83146e5` (23 Jun) | owner | idea only, no code | `jarvis-voice/jarvis_voice/safety.py` (hidden characters) |
 | ai-os | `src/domain/trigger/trigger.ts` | `482f6d9` (11 Jul) | owner | 0.0 % | `electron/services/context-reminders.js` (loop safety) |
 | ai-os | `src/infrastructure/tools/builtin/knowledge-tools.ts` | `5e6b958` (3 Jul) | owner | 0.0 % | `electron/services/doc-index.js` |
+
+Added 18 Dec 2026 (after the count above): the four zoya rows just above, four more files with an origin note (`electron/services/sleep-inference.js`, `heard.js`, `tool-stats.js`, and the hidden-character note in `jarvis-voice/jarvis_voice/safety.py`), citing four more zoya files at `783f785`. Every commit on those four files is by the owner.
 
 Readings:
 

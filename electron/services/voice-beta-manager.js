@@ -2874,7 +2874,7 @@ class VoiceBetaManager {
         if (tools.length >= RUN_MAX_TOOLS) break;
         const name = typeof item?.name === 'string' ? item.name : '';
         if (!RUN_TOOL.test(name) || tools.some((tool) => tool.name === name)) continue;
-        tools.push({ name, calls: count(item.calls, 10000), errors: count(item.errors, 10000) });
+        tools.push({ name, calls: count(item.calls, 10000), errors: count(item.errors, 10000), ms: count(item.ms, 24 * 60 * 60 * 1000) });
       }
       const errorKind = typeof message.error_kind === 'string' && RUN_KIND.test(message.error_kind) ? message.error_kind : '';
       const run = {

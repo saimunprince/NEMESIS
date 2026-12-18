@@ -241,6 +241,9 @@ const { GestureControl } = require('./services/gesture-control');
 const { PushToTalk } = require('./services/push-to-talk');
 const { getSkillsLibrary } = require('./main/ipc/skills-handlers');
 const { createNotifyCenter } = require('./services/notify-center');
+const { learnQuietHours } = require('./services/sleep-inference');
+const { heardSummary } = require('./services/heard');
+const { createToolStats } = require('./services/tool-stats');
 const { createHardwareMonitor } = require('./services/hardware-monitor');
 
 const paths = createPaths(app);
@@ -280,7 +283,7 @@ const quiet = { launch: false, used: false };
 let quietWait = null; // waitForQuietMoment() while a quiet start waits to load the page
 
 const services = {
-  chatStore: null, mediaBrowser: null, launchAtLogin: null,
+  chatStore: null, toolStats: null, mediaBrowser: null, launchAtLogin: null,
   computer: null, overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
@@ -1265,6 +1268,7 @@ function buildServices() {
   const heldOrLocked = () => isLocked() || signedOut();
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
+  try { services.toolStats = createToolStats({ userDataDir, log: console }); } catch (err) { console.warn('[ToolStats] could not start:', err?.message || err); }
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
@@ -1456,6 +1460,8 @@ function buildServices() {
       for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];
       if (Array.isArray(run?.tools)) keep.tools = run.tools.slice(0, 20).map((t) => (typeof t === 'string' ? t.slice(0, 40) : t?.name ? String(t.name).slice(0, 40) : null)).filter(Boolean);
       services.record?.('agent_run', keep);
+      // Per tool, per day: calls, failures and time, for Status → AI brain (tool-stats.js).
+      services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
     },
@@ -1672,6 +1678,27 @@ function buildNotifyServices(userDataDir) {
 
   handle('notify:get-settings', () => services.notifyCenter.getSettings());
   handle('notify:set-settings', (partial) => services.notifyCenter.setSettings(partial));
+  // Learned quiet hours: a suggestion from the user's own message times, never applied by itself.
+  handle('notify:learned-quiet', async () => {
+    let chats;
+    try { chats = await services.chatStore?.load?.(); } catch { chats = null; }
+    try {
+      return learnQuietHours({ chats: chats || [], now: Date.now(), current: services.notifyCenter.getSettings().quietHours });
+    } catch (err) {
+      return { ok: false, reason: 'failed', error: err?.message || String(err) };
+    }
+  });
+  // Per-tool success rate and time over the last days (tool-stats.js).
+  handle('tool-stats:summary', (args) => services.toolStats ? services.toolStats.summary({ days: args?.days }) : { ok: false, error: 'not_running' });
+  // "Did Jarvis understand?": how often the user had to say the same thing again (Status → AI brain).
+  handle('heard:summary', async () => {
+    try {
+      const chats = await services.chatStore?.load?.();
+      return heardSummary({ chats: chats || [], now: Date.now() });
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
 
   try {
     services.hardwareMonitor = createHardwareMonitor({
@@ -1789,6 +1816,7 @@ async function shutdownServices() {
     ['memory', () => services.memory?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
+    ['tool-stats', () => { services.toolStats?.flush?.(); }],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
     ['chromeControl', () => services.chromeControl?.shutdown()],
     ['connectors', () => services.connectors?.shutdown()],

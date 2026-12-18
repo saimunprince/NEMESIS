@@ -1109,7 +1109,7 @@ class _Run:
     held: int = 0
     refused: int = 0
     error_kind: str = ""
-    tools: dict[str, list[int]] = field(default_factory=dict)   # naam -> [calls, errors]
+    tools: dict[str, list[int]] = field(default_factory=dict)   # naam -> [calls, errors, ms]
     keys: dict[str, str] = field(default_factory=dict)          # tool id -> naam
 
 
@@ -2709,11 +2709,13 @@ class AgentBrain:
                     await self._claims_made_true(kinds)
                 self._tools.pop(block.tool_use_id, None)
                 started = self._tool_started.pop(block.tool_use_id, None)
+                ms = round((time.monotonic() - started) * 1000) if started is not None else None
+                self._run_time(block.tool_use_id, ms)
                 await self._emit("tool_end", {
                     "id": block.tool_use_id,
                     "ok": not block.is_error,
                     "output": tool_output(block.content),
-                    "ms": round((time.monotonic() - started) * 1000) if started is not None else None,
+                    "ms": ms,
                 })
 
     # ── Peeche chalte command ───────────────────────────────────────────────
@@ -3931,7 +3933,16 @@ class AgentBrain:
         short = run_tool_name(name)
         run.tool_calls += 1
         run.keys[key] = short
-        run.tools.setdefault(short, [0, 0])[0] += 1
+        run.tools.setdefault(short, [0, 0, 0])[0] += 1
+
+    def _run_time(self, key: str, ms: int | None) -> None:
+        """Tool kitni der chala: us ke naam ke hisaab mein jor do (Status → tools; ms ki ginti, kuch aur nahi)."""
+        run = self._run
+        if run is None or ms is None or ms < 0:
+            return
+        counts = run.tools.get(run.keys.get(key, ""))
+        if counts is not None:
+            counts[2] += ms
 
     def _run_result(self, block: ToolResultBlock, ran: bool) -> None:
         """Tool ka natija: chala hua tool nakaam (`is_error`), ya pehre ne rad / roka (chala hi nahi)."""
@@ -3974,5 +3985,5 @@ class AgentBrain:
             "held": run.held,
             "refused": run.refused,
             "duration_ms": max(0, round((time.monotonic() - run.started) * 1000)),
-            "tools": [{"name": name, "calls": calls, "errors": errors} for name, (calls, errors) in tools],
+            "tools": [{"name": name, "calls": calls, "errors": errors, "ms": ms} for name, (calls, errors, ms) in tools],
         })

@@ -1952,14 +1952,73 @@ def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, lo
     return False
 
 
+# Hidden characters (idea ported from the owner's Zoya repo, backend/zoya_tool_guard.py: "fail closed
+# on null bytes"). The rules below read text; a character the reader does not see can split a word
+# they look for: "su\x00do", "cront\x00ab", "mk\u200bfs", ".config/autostart\x00/x" all passed them.
+# Today the OS refuses a null byte and a zero-width space only makes an unknown command, so nothing
+# ran; the rules must not lean on that.
+#   - A control character in a command (other than tab and line breaks) or in a file path: refused.
+#   - An invisible format character (Unicode Cf: zero-width space, bidi overrides, soft hyphen …):
+#     the call is reviewed again without them, and refused if that copy would be. Not refused for
+#     being there: Bangla needs the zero-width joiner and non-joiner in ordinary words.
+HIDDEN_CHARS_WHY = "it hides characters (a null byte or another control character) inside a command or a file path"
+_PATH_KEYS = ("file_path", "path", "notebook_path")
+_COMMAND_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_PATH_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _has_format_char(text: str) -> bool:
+    import unicodedata
+
+    return any(unicodedata.category(ch) == "Cf" for ch in text)
+
+
+def _without_format_chars(text: str) -> str:
+    import unicodedata
+
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
+def _checked_fields(tool_name: str) -> tuple[str, ...]:
+    if tool_name in SHELL_TOOLS:
+        return ("command",)
+    if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
+        return _PATH_KEYS
+    if tool_name in SCREEN_TEXT_TOOLS:
+        return ("text",)
+    return ()
+
+
 def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", cwd: str = "") -> Verdict:
     """Ek tool call ka faisla. Jo tool yahan pehchana na jaye (Jarvis ke apne tools) wo chalta hai.
 
     `memory_dir` = yaadash ka folder (Claude Code ki auto memory): wahan notes
     likhna / badalna (review_file) aur mitana (review_memory_delete) bina poochhe.
     `cwd` = the brain's working folder: relative paths and deletes are read there (SA-22, SA-27).
+    Hidden characters are dealt with first (see HIDDEN_CHARS_WHY above).
     """
     tool_input = tool_input or {}
+    fields = _checked_fields(tool_name)
+    stripped: dict[str, Any] = {}
+    for key in fields:
+        value = tool_input.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        control = _COMMAND_CONTROL if key in ("command", "text") else _PATH_CONTROL
+        if key != "text" and control.search(value):
+            return _deny(HIDDEN_CHARS_WHY)
+        if _has_format_char(value):
+            stripped[key] = _without_format_chars(value)
+    verdict = _review_tool_text(tool_name, tool_input, memory_dir, cwd)
+    if stripped and verdict.action != "deny":
+        again = _review_tool_text(tool_name, {**tool_input, **stripped}, memory_dir, cwd)
+        if again.action == "deny":
+            return again
+    return verdict
+
+
+def _review_tool_text(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str, cwd: str) -> Verdict:
+    """`review_tool` without the hidden-character pass."""
     if tool_name in SHELL_TOOLS:
         return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash", cwd=cwd)
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:

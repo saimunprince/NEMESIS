@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import type { DoctorCheck, NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
+import type { DoctorCheck, HeardSummary, ToolStatsSummary, NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
 import { t, type MessageKey } from '../../i18n';
 import { cx } from '../chat/strings';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -300,7 +300,112 @@ function BrainTab({ ipc }: { ipc: IpcClient }) {
           })}
         </ul>
       )}
+
+      <ToolsSection ipc={ipc} />
+      <UnderstandingSection ipc={ipc} />
     </div>
+  );
+}
+
+// ── Tools: success rate and time per tool (electron/services/tool-stats.js) ──
+
+/** A tool that failed at least this share of at least TOOL_WARN_MIN calls is flagged. */
+const TOOL_WARN_RATE = 80;
+const TOOL_WARN_MIN = 5;
+
+function ToolsSection({ ipc }: { ipc: IpcClient }) {
+  const [stats, setStats] = useState<Load<ToolStatsSummary>>({ kind: 'loading' });
+  useEffect(() => {
+    let live = true;
+    void ipc.invoke('tool-stats:summary', { days: 7 }).then((r) => {
+      if (!live) return;
+      setStats(r && r.ok === true ? { kind: 'ready', value: r } : { kind: 'none', why: '' });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
+  return (
+    <>
+      <Heading>{t('tools.title')}</Heading>
+      {stats.kind === 'loading' ? (
+        <Loading />
+      ) : stats.kind === 'none' ? (
+        <Empty>{notAvailable()}</Empty>
+      ) : !stats.value.tools.length ? (
+        <Empty>{t('tools.none', { days: stats.value.days })}</Empty>
+      ) : (
+        <>
+          <ul className="nx-status-list" data-tool-stats>
+            {stats.value.tools.slice(0, 12).map((x) => (
+              <li key={x.name} className="nx-status-row" data-tool={x.name}>
+                <span className="nx-status-name">{x.name}</span>
+                <Badge tone={x.calls >= TOOL_WARN_MIN && x.okRate < TOOL_WARN_RATE ? 'warn' : x.errors ? 'info' : 'good'}>{`${x.okRate}%`}</Badge>
+                <span className="nx-status-meta">
+                  {[t('tools.calls', { calls: x.calls, errors: x.errors }), x.avgMs != null ? t('tools.avg', { secs: secs(x.avgMs) }) : ''].filter(Boolean).join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="nx-status-foot">{t('tools.foot', { days: stats.value.days })}</p>
+        </>
+      )}
+    </>
+  );
+}
+
+// ── "Did Jarvis understand?" (electron/services/heard.js) ──
+
+function UnderstandingSection({ ipc }: { ipc: IpcClient }) {
+  const [heard, setHeard] = useState<Load<HeardSummary>>({ kind: 'loading' });
+  useEffect(() => {
+    let live = true;
+    void ipc.invoke('heard:summary').then((r) => {
+      if (!live) return;
+      setHeard(r && r.ok === true ? { kind: 'ready', value: r } : { kind: 'none', why: '' });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
+  return (
+    <>
+      <Heading>{t('heard.title')}</Heading>
+      {heard.kind === 'loading' ? (
+        <Loading />
+      ) : heard.kind === 'none' ? (
+        <Empty>{notAvailable()}</Empty>
+      ) : !heard.value.turns ? (
+        <Empty>{t('heard.none', { days: heard.value.days })}</Empty>
+      ) : (
+        <>
+          <ul className="nx-status-list" data-heard>
+            {(['voice', 'typed'] as const)
+              .filter((src) => heard.value.bySource[src].turns > 0)
+              .map((src) => {
+                const s = heard.value.bySource[src];
+                return (
+                  <li key={src} className="nx-status-row">
+                    <span className="nx-status-name">{t(src === 'voice' ? 'heard.voice' : 'heard.typed')}</span>
+                    <Badge tone={s.rate >= 10 ? 'warn' : s.repeats ? 'info' : 'good'}>{`${s.rate}%`}</Badge>
+                    <span className="nx-status-meta">{t('heard.line', { repeats: s.repeats, turns: s.turns, days: heard.value.days })}</span>
+                  </li>
+                );
+              })}
+          </ul>
+          {heard.value.samples.length > 0 && (
+            <ul className="nx-status-list">
+              {heard.value.samples.map((x) => (
+                <li key={`${x.at}-${x.source}`} className="nx-status-row">
+                  <span className="nx-status-meta">{`“${x.text}” · ${ago(x.at)}`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="nx-status-foot">{t('heard.foot')}</p>
+        </>
+      )}
+    </>
   );
 }
 
