@@ -60,7 +60,7 @@ export function VoiceDiagnostics({ read, onClose, now = () => Date.now() }: { re
         </button>
       </header>
       <p className="nx-diag-verdict" role="status" aria-live="polite">
-        <span data-ok={e === 'ok' ? 'true' : 'false'}>{t(`diag.ears.${e}`)}</span>
+        <span data-ok={e === 'ok' ? 'true' : e === 'off' ? undefined : 'false'}>{t(`diag.ears.${e}`)}</span>
         <span data-ok={m === 'ok' ? 'true' : m === 'not-yet' ? undefined : 'false'}>{t(`diag.mouth.${m}`)}</span>
       </p>
 
