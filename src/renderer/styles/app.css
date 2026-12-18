@@ -6935,3 +6935,83 @@ html:lang(bn) * {
 .nx-chr-tools { display: grid; gap: 6px; margin-top: 8px; }
 .nx-chr-tool { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .nx-chr-tool input { accent-color: var(--accent, #39c6ff); width: 16px; height: 16px; }
+
+/* Live voice diagnostics (features/status/VoiceDiagnostics.tsx): a small panel, top right, over everything but the lock screen. */
+.nx-diag {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  z-index: 300;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 12px;
+  background: var(--nx-bg-2);
+  color: var(--nx-text);
+  font-size: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.nx-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nx-diag-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.nx-diag-verdict {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 6px;
+  font-weight: 600;
+}
+.nx-diag-verdict [data-ok='true'] { color: var(--nx-good); }
+.nx-diag-verdict [data-ok='false'] { color: var(--nx-bad); }
+.nx-diag h3 {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--nx-dim);
+}
+.nx-diag dl { margin: 0; }
+.nx-diag-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.nx-diag-row dt { color: var(--nx-dim); }
+.nx-diag-row dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.nx-diag-row dd[data-bad='true'] { color: var(--nx-bad); }
+.nx-diag-meter {
+  height: 4px;
+  margin-bottom: 6px;
+  border-radius: 2px;
+  background: var(--nx-line);
+  overflow: hidden;
+}
+.nx-diag-meter span {
+  display: block;
+  height: 100%;
+  background: var(--nx-accent);
+  transition: width 0.2s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-diag-meter span { transition: none; }
+}
+.nx-diag-foot {
+  margin: 10px 0 0;
+  color: var(--nx-dim);
+  font-size: 11px;
+}
