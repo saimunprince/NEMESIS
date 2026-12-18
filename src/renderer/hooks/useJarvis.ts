@@ -3,7 +3,7 @@ import { chatReducer, historyOf, initialChatState, type ChatAction, type ChatSta
 import { logs } from '../services/logs';
 import { loadChats, saveChats, upsertChat, type Chat } from '../state/chats';
 import { ipc as sharedIpc, type IpcClient } from '../services/ipc';
-import { VoiceSession, type ClientFactory } from '../services/voiceSession';
+import { VoiceSession, type ClientFactory, type VoiceDiagnostics } from '../services/voiceSession';
 import type { FetchLike } from '../services/engine';
 import { createChatPersister } from '../services/chatPersist';
 import { readLane, useLane, type Lane } from '../services/lane';
@@ -42,6 +42,8 @@ export interface Jarvis {
   speakReplies: boolean;
   audioRef: React.RefObject<HTMLAudioElement>;
   levels: () => { mic: number; bot: number };
+  /** Live voice loop counters for the diagnostics panel (VoiceSession.diagnostics). */
+  diagnostics: () => VoiceDiagnostics;
   send: (text: string) => void;
   stop: () => void;
   /** `greet: false` when a line follows at once (a wake word with a command). */
@@ -288,7 +290,8 @@ export function useJarvis(): Jarvis {
   }, []);
 
   const levels = useCallback(() => session.levels(), [session]);
+  const diagnostics = useCallback(() => session.diagnostics(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, send, stop, startVoice, startRemoteVoice, stopVoice, localTurn, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, diagnostics, send, stop, startVoice, startRemoteVoice, stopVoice, localTurn, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
 }

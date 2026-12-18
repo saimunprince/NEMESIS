@@ -69,6 +69,7 @@ import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness
 import { ActionTrail } from '../features/command/ActionTrail';
 import { Icon } from '../components/Icon';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
+import { VoiceDiagnostics } from '../features/status/VoiceDiagnostics';
 import { SFX_EVENT, installUiSounds, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
 import { QUALITIES, setQualityChoice } from '../services/quality';
 import { usePresenceHost } from '../features/presence/usePresenceHost';
@@ -306,6 +307,9 @@ function Shell({ account }: { account: GateAccount }) {
 
   // The command launcher: Ctrl + K opens and closes it.
   const [launcher, setLauncher] = useState(false);
+  // Live voice diagnostics: Ctrl + Shift + D (features/status/VoiceDiagnostics.tsx).
+  const [diagOpen, setDiagOpen] = useState(false);
+  const closeDiag = useCallback(() => setDiagOpen(false), []);
   const [tour, setTour] = useState(false);
   const [explore, setExplore] = useState(false);
   // Opened from the profile panel; lives here because that panel closes on a click outside it.
@@ -319,6 +323,9 @@ function Shell({ account }: { account: GateAccount }) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setLauncher((open) => !open);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setDiagOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -362,6 +369,7 @@ function Shell({ account }: { account: GateAccount }) {
         ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
         ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
         { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },
+        { id: 'voice-diagnostics', label: t('diag.title'), group: t('launch.gVoice'), run: () => setDiagOpen(true) },
         { id: 'speak', label: jarvis.speakReplies ? t('launch.speakOff') : t('launch.speakOn'), group: t('launch.gVoice'), run: () => jarvis.setSpeakReplies(!jarvis.speakReplies) },
         {
           id: 'stop',
@@ -552,6 +560,7 @@ function Shell({ account }: { account: GateAccount }) {
         }} onOpenSettings={(section) => openSettings(section)} />
       )}
       {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
+      {diagOpen && <VoiceDiagnostics read={jarvis.diagnostics} onClose={closeDiag} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />
       <ClipboardOffer ipc={ipc} />
