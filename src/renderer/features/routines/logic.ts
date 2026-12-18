@@ -13,6 +13,8 @@ export interface RoutineForm {
   at: string;
   day: string;
   every: string;
+  /** daily / weekdays: after the user wakes up (learned), else at `time`. */
+  afterWake: boolean;
   delivery: Delivery;
   /** Plan D1: calendar / mail / reminders read before a prompt routine runs. */
   include: BriefPart[];
@@ -37,6 +39,7 @@ export function emptyForm(now = Date.now()): RoutineForm {
     at: localInputValue(now + 60 * 60_000),
     day: '1',
     every: '6',
+    afterWake: false,
     delivery: { desktop: true, chat: true, phone: false },
     include: [],
   };
@@ -56,6 +59,7 @@ export function formOf(r: Routine, now = Date.now()): RoutineForm {
     at: s.type === 'once' ? localInputValue(s.at) : base.at,
     day: s.type === 'weekly' ? String(s.day) : base.day,
     every: s.type === 'hours' ? String(s.every) : base.every,
+    afterWake: (s.type === 'daily' || s.type === 'weekdays') && s.afterWake === true,
     delivery: { ...r.delivery },
     include: [...(r.include ?? [])],
   };
@@ -81,7 +85,7 @@ export function inputOf(form: RoutineForm): { value: RoutineInput } | { error: R
       const day = Number(form.day);
       if (!Number.isInteger(day) || day < 0 || day > 6) return { error: 'routines.err.schedule_day' };
       schedule = { type: 'weekly', time, day };
-    } else schedule = { type: form.type, time };
+    } else schedule = form.afterWake ? { type: form.type, time, afterWake: true } : { type: form.type, time };
   }
   if (form.kind === 'prompt') {
     const prompt = form.prompt.trim();
@@ -107,9 +111,9 @@ export function scheduleLabel(s: Schedule): string {
     case 'once':
       return `${rx('routines.sOnce')} · ${whenText(s.at)}`;
     case 'daily':
-      return `${rx('routines.sDaily')} · ${s.time}`;
+      return `${rx('routines.sDaily')} · ${s.afterWake ? rx('routines.afterWakeShort', { time: s.time }) : s.time}`;
     case 'weekdays':
-      return `${rx('routines.sWeekdays')} · ${s.time}`;
+      return `${rx('routines.sWeekdays')} · ${s.afterWake ? rx('routines.afterWakeShort', { time: s.time }) : s.time}`;
     case 'weekly':
       return `${dayName(s.day)} · ${s.time}`;
     case 'hours':

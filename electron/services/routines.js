@@ -12,6 +12,9 @@
  *
  * Schedules: once at a time, daily at HH:MM, weekdays at HH:MM, weekly on a day at HH:MM, every N
  * hours (N 1–24). Day / weekday / week slots go through cron.js (the reminders' own clock).
+ * A daily / weekdays routine may run "after I wake up" (`afterWake`): at the learned end of the user's
+ * quiet hours + 15 min (main.js `wakeTime`, from sleep-inference.js; idea ported from the owner's Zoya
+ * repo, backend/zoya_morning_digest.py), else at its own time. It still runs at most once a day.
  *
  * Rules:
  *   - A slot that passed while Jarvis was not running (PC off, app closed) runs ONCE on the next
@@ -108,7 +111,15 @@ function cleanSchedule(raw, { kind = 'prompt', nowMs = Date.now() } = {}) {
     if (!Number.isInteger(day) || day < 0 || day > 6) return { error: 'schedule_day' };
     return { value: { type, time: raw.time, day } };
   }
-  return { value: { type, time: raw.time } };
+  // daily / weekdays: "after I wake up" — the learned end of the user's quiet hours (+15 min) when
+  // there is one (sleep-inference.js), else `time`. Never applied to a weekly or once routine.
+  return { value: raw.afterWake === true ? { type, time: raw.time, afterWake: true } : { type, time: raw.time } };
+}
+
+/** The schedule as it runs today: an `afterWake` one takes the learned wake time when there is one. */
+function effectiveSchedule(schedule, wake) {
+  if (schedule && schedule.afterWake && typeof wake === 'string' && TIME_RE.test(wake)) return { ...schedule, time: wake };
+  return schedule;
 }
 
 function cleanDelivery(raw) {
@@ -130,8 +141,8 @@ function cronOf(schedule) {
 }
 
 /** The next slot strictly after `afterMs` (epoch ms), or null (a once-routine that has run). */
-function nextSlot(routine, afterMs) {
-  const s = routine.schedule;
+function nextSlot(routine, afterMs, wake = null) {
+  const s = effectiveSchedule(routine.schedule, wake);
   if (s.type === 'once') return routine.done || s.at <= afterMs ? null : s.at;
   if (s.type === 'hours') {
     const period = s.every * HOUR_MS;
@@ -145,8 +156,8 @@ function nextSlot(routine, afterMs) {
 }
 
 /** The latest slot in (routine.lastSlot, nowMs], or null when nothing is due. */
-function dueSlot(routine, nowMs) {
-  const s = routine.schedule;
+function dueSlot(routine, nowMs, wake = null) {
+  const s = effectiveSchedule(routine.schedule, wake);
   const last = Number(routine.lastSlot) || 0;
   if (s.type === 'once') return !routine.done && s.at <= nowMs && s.at > last ? s.at : null;
   if (s.type === 'hours') {
@@ -164,6 +175,8 @@ function dueSlot(routine, nowMs) {
     found = at.getTime();
     at = cron.nextAfter(expr, at);
   }
+  // The wake time moves from day to day: a routine that already ran today never runs twice.
+  if (found !== null && s.afterWake && last && dayKey(found) === dayKey(last)) return null;
   return found;
 }
 
@@ -209,8 +222,8 @@ function cleanInput(raw, { partial = false, current = null, nowMs = Date.now() }
 }
 
 /** What the renderer sees of a routine (the watched page's full text stays here). */
-function publicRoutine(r, nowMs, extra = {}) {
-  const next = r.paused ? null : nextSlot(r, Math.max(nowMs, Number(r.lastSlot) || 0));
+function publicRoutine(r, nowMs, extra = {}, wake = null) {
+  const next = r.paused ? null : nextSlot(r, Math.max(nowMs, Number(r.lastSlot) || 0), wake);
   return {
     id: r.id,
     name: r.name,
@@ -247,6 +260,7 @@ function createRoutines({
   isLocked = () => false,
   confirmOffPc = async () => false,
   gatherContext = null,
+  wakeTime = () => null,
   now = () => Date.now(),
   log = console,
   tickMs = TICK_MS,
@@ -257,6 +271,15 @@ function createRoutines({
   if (typeof notify !== 'function') throw new Error('routines: notify is required');
   const file = path.join(userDataDir, FILE_NAME);
   const startedAt = now();
+  /** The learned wake time ("07:45"), or null: never throws. */
+  const wake = () => {
+    try {
+      const v = wakeTime();
+      return typeof v === 'string' && TIME_RE.test(v) ? v : null;
+    } catch {
+      return null;
+    }
+  };
   let data = load();
   let timer = null;
   let running = null; // { id, name, kind, startedAt }
@@ -322,7 +345,7 @@ function createRoutines({
     const nowMs = now();
     return {
       ok: true,
-      routines: data.routines.map((r) => publicRoutine(r, nowMs, { running: running?.id === r.id })),
+      routines: data.routines.map((r) => publicRoutine(r, nowMs, { running: running?.id === r.id }, wake())),
       settings: { ...data.settings },
       today: { runs: runsToday(nowMs), max: data.settings.maxRunsPerDay },
       running: running ? { ...running } : null,
@@ -364,7 +387,7 @@ function createRoutines({
     data.routines.push(routine);
     changed(routine);
     log.log?.(`[Routines] created ${routine.id} (${routine.kind}, ${routine.schedule.type}${routine.delivery.phone ? ', phone' : ''}) by ${source}`);
-    return { ok: true, routine: publicRoutine(routine, nowMs) };
+    return { ok: true, routine: publicRoutine(routine, nowMs, {}, wake()) };
   }
 
   async function update(id, raw, { source = 'page' } = {}) {
@@ -399,7 +422,7 @@ function createRoutines({
       if (routine.schedule.type === 'hours') routine.anchor = nowMs;
     }
     changed(routine);
-    return { ok: true, routine: publicRoutine(routine, nowMs) };
+    return { ok: true, routine: publicRoutine(routine, nowMs, {}, wake()) };
   }
 
   function remove(id) {
@@ -655,7 +678,7 @@ function createRoutines({
         dirty = true;
       }
       if (routine.paused || routine.done) continue;
-      const slot = dueSlot(routine, nowMs);
+      const slot = dueSlot(routine, nowMs, wake());
       if (slot === null) continue;
       if (routine.breaker && Number(routine.breaker.openUntil) > nowMs) {
         // Resting after failures: this slot passes without a run (and without an alert).
@@ -699,6 +722,6 @@ function createRoutines({
 }
 
 module.exports = {
-  createRoutines, cleanSchedule, cleanInput, dueSlot, nextSlot, cronOf, publicRoutine,
+  createRoutines, cleanSchedule, effectiveSchedule, cleanInput, dueSlot, nextSlot, cronOf, publicRoutine,
   MAX_ROUTINES, MAX_PROMPT, DEFAULT_MAX_RUNS, MAX_RUNS_LIMIT, FILE_NAME, BREAKER_FAILS, BREAKER_BASE_MS, BREAKER_MAX_MS,
 };

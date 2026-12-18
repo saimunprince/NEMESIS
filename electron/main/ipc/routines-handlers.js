@@ -40,8 +40,9 @@ function sourceOf(args) {
  * @param {() => boolean} o.isLocked     Face Lock
  * @param {() => any} o.getWindow        the main BrowserWindow (or null)
  * @param {object} [o.dialog]            electron dialog (confirmation before phone delivery)
+ * @param {() => string | null} [o.wakeTime]  learned wake time "HH:MM" for `afterWake` routines
  */
-function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, gatherContext = null, ipcMain = electronIpcMain, log = console } = {}) {
+function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, gatherContext = null, wakeTime = () => null, ipcMain = electronIpcMain, log = console } = {}) {
   const emit = (type, payload) => {
     try {
       const win = getWindow?.();
@@ -85,6 +86,7 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
     isLocked,
     confirmOffPc,
     gatherContext,
+    wakeTime,
     log,
   });
 

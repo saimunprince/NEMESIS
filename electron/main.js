@@ -1556,8 +1556,11 @@ function buildServices() {
         getMail: () => services.mailCalendar,
         readReminders: () => readVoiceReminders(),
       }).gather(args),
+      // "After I wake up" routines: the learned end of quiet hours + 15 min (see learnedWake below).
+      wakeTime: () => learnedWake.time,
       log: console,
     });
+    void refreshLearnedWake();
   } catch (err) { console.warn('[Routines] could not start:', err?.message || err); }
   // Word / Excel / PowerPoint files Jarvis made (B5): the chat's file card opens / reveals them (Documents\Jarvis only).
   try {
@@ -1654,6 +1657,32 @@ function buildServices() {
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
+// Learned wake time for "after I wake up" routines: the end of the quiet hours the user's own messages
+// show (sleep-inference.js) + 15 min, kept here and refreshed every few hours. Only a morning end
+// (04:00 to 12:00) counts; otherwise null and the routine keeps its own time.
+const WAKE_AFTER_MIN = 15;
+const WAKE_REFRESH_MS = 3 * 60 * 60 * 1000;
+const learnedWake = { time: null, timer: null };
+async function refreshLearnedWake() {
+  try {
+    const chats = await services.chatStore?.load?.();
+    const r = learnQuietHours({ chats: chats || [], now: Date.now() });
+    let time = null;
+    if (r.ok) {
+      const [h, m] = r.end.split(':').map(Number);
+      const minutes = h * 60 + m + WAKE_AFTER_MIN;
+      if (h >= 4 && h < 12) time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    }
+    learnedWake.time = time;
+  } catch (err) {
+    console.warn('[Routines] learned wake time:', err?.message || err);
+  }
+  if (!learnedWake.timer) {
+    learnedWake.timer = setInterval(() => { void refreshLearnedWake(); }, WAKE_REFRESH_MS);
+    try { learnedWake.timer.unref?.(); } catch { /* ignore */ }
+  }
+}
+
 function buildNotifyServices(userDataDir) {
   try {
     const { Notification } = require('electron');
