@@ -117,7 +117,9 @@ class CoreFoldersAreNeverDeletedWhole(Case):
         ))
 
     def test_malformed_delete_commands_do_not_crash_or_block(self):
-        self.passes(("Remove-Item '' -Recurse", "Remove-Item -Recurse", "Remove-Item -Path: -Recurse", ";;;", "|||", "'", '"', "\x00", "a" * 5000))
+        self.passes(("Remove-Item '' -Recurse", "Remove-Item -Recurse", "Remove-Item -Path: -Recurse", ";;;", "|||", "'", '"', "a" * 5000))
+        # A null byte is refused for hiding characters (safety.HIDDEN_CHARS_WHY), not for a folder.
+        self.refused(("\x00",), safety.HIDDEN_CHARS_WHY)
         # An unclosed quote still shows the folder.
         self.refused((r"Remove-Item 'C:\Windows -Recurse",), safety.CORE_FOLDER_WHY)
 
@@ -470,7 +472,8 @@ class JarvisDataFolder(Case):
         self.refused((f"dir '{self.memory}'",), safety.JARVIS_DATA_WHY)
 
     def test_where_the_profile_is(self):
-        norm = lambda path: path.replace("/", "\\").lower()  # noqa: E731 - the comparable form the rule uses
+        # The comparable form the rule uses: 8.3 names expanded (a hosted runner's temp is C:\\Users\\RUNNER~1\\…).
+        norm = lambda path: safety._long_path(path).replace("/", "\\").lower()  # noqa: E731
         self.assertEqual(safety.jarvis_data_roots(), [norm(self.profile), norm(os.path.join(self.appdata, "axe"))])
         dev = os.path.join(self.tmp, "dev-profile")
         with mock.patch.dict(os.environ, {"JARVIS_VOICE_AGENT_HOME": os.path.join(dev, "voice-beta-agent") + os.sep}):

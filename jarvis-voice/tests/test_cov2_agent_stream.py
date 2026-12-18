@@ -84,7 +84,10 @@ class ToolSteps(BrainCase):
         await self.feed(result(num_turns=2))
         run = self.of("run")[0]
         self.assertEqual((run["status"], run["tool_calls"], run["tool_errors"], run["refused"], run["held"]), ("completed", 2, 1, 0, 0))
-        self.assertEqual(run["tools"], [{"name": "Read", "calls": 2, "errors": 1}])
+        self.assertEqual([{k: v for k, v in tool.items() if k != "ms"} for tool in run["tools"]], [{"name": "Read", "calls": 2, "errors": 1}])
+        # The time each tool took, summed per tool name (Status → tools); a number, never text.
+        self.assertIsInstance(run["tools"][0]["ms"], int)
+        self.assertGreaterEqual(run["tools"][0]["ms"], 0)
         self.assertEqual(run["mode"], "classic")
 
     async def test_the_run_summary_carries_names_and_counts_never_arguments_or_results(self) -> None:

@@ -176,6 +176,31 @@ export interface NotifySettings {
   hardwareAlerts: boolean;
 }
 
+/** Quiet hours learned from the user's own message times (electron/services/sleep-inference.js). */
+export type LearnedQuiet =
+  | { ok: true; start: string; end: string; nights: number; days: number; current: NotifySettings['quietHours'] | null; driftMinutes: number | null; matches: boolean }
+  | { ok: false; reason: string; nights?: number; days?: number; error?: string };
+
+/** Per-tool calls, failures and time over the last days (electron/services/tool-stats.js). */
+export interface ToolStatsSummary {
+  ok: true;
+  days: number;
+  calls: number;
+  errors: number;
+  tools: { name: string; calls: number; errors: number; okRate: number; avgMs: number | null }[];
+}
+
+/** How often the user had to say something again (electron/services/heard.js). */
+export interface HeardSummary {
+  ok: true;
+  days: number;
+  turns: number;
+  repeats: number;
+  rate: number;
+  bySource: Record<'voice' | 'typed', { turns: number; repeats: number; rate: number }>;
+  samples: { text: string; source: 'voice' | 'typed'; similarity: number; at: number }[];
+}
+
 export interface StartupState {
   supported: boolean;
   enabled: boolean;
@@ -421,7 +446,7 @@ export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth 
 
 /** One self-check line (electron/services/doctor.js). `code` picks the sentence; `data` fills it. */
 export interface DoctorCheck {
-  id: 'key' | 'microphone' | 'wake_word' | 'engine' | 'database' | 'disk' | 'skills' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
+  id: 'key' | 'microphone' | 'wake_word' | 'engine' | 'database' | 'disk' | 'skills' | 'tools' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
   status: 'ok' | 'warn' | 'fail' | 'skip';
   code: string;
   data?: Record<string, number | string>;
@@ -860,6 +885,9 @@ export interface InvokeMap {
   'clipboard-actions:set': [{ enabled: boolean }, Loose & { enabled?: boolean }];
   'notify:get-settings': [undefined, NotifySettings | Failure];
   'notify:set-settings': [Partial<NotifySettings> | { quietHours: Partial<NotifySettings['quietHours']> }, { ok: boolean; error?: string; settings?: NotifySettings }];
+  'notify:learned-quiet': [undefined, LearnedQuiet];
+  'heard:summary': [undefined, HeardSummary | Failure];
+  'tool-stats:summary': [{ days?: number } | undefined, ToolStatsSummary | Failure];
   'startup:get-state': [undefined, StartupState];
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
   'cloud-account:status': [undefined, AccountState | Failure];

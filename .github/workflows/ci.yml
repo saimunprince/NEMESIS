@@ -19,9 +19,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
+      # the action stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -34,11 +34,12 @@ jobs:
           set -e
           for f in electron/main.js electron/preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
       - name: Unit tests
-        run: node --test tests/node/
+        run: node --test "tests/node/*.test.js"
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: New UI typecheck
-        run: npx tsc -p src/renderer/tsconfig.json
+        # Straight to the package: on Windows npx followed pnpm's shim to a path that does not exist.
+        run: node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
       - name: New UI tests
         run: pnpm ui:test
       - name: New UI build
@@ -70,9 +71,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
+      # the action stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 24

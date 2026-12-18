@@ -51,7 +51,8 @@ test('a given recordRun gets the cleaned counts and tool names', () => {
     assert.equal(seen[0].steps, 3);
     assert.equal(seen[0].toolCalls, 2);
     assert.equal(seen[0].durationMs, 1200);
-    assert.deepEqual(seen[0].tools, [{ name: 'recall', calls: 2, errors: 0 }]);
+    // `ms`: the time the tool took, summed (0 when the engine did not send it).
+    assert.deepEqual(seen[0].tools, [{ name: 'recall', calls: 2, errors: 0, ms: 0 }]);
     assert.deepEqual(warned, []);
   });
 });

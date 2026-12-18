@@ -584,6 +584,10 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "maximum": 24,
      "description": "For hours: run every N hours (1 to 24)."
     },
+    "after_wake": {
+     "type": "boolean",
+     "description": "For daily / weekdays: run about 15 minutes after the user usually wakes up (learned from when they start talking), and at \`time\` until that is known. Use when they say \\"when I wake up\\" / \\"ghum theke uthle\\"."
+    },
     "notify_desktop": {
      "type": "boolean",
      "description": "Show a desktop notification with the result (default true)."
@@ -657,6 +661,10 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "minimum": 1,
      "maximum": 24,
      "description": "For hours: run every N hours (1 to 24)."
+    },
+    "after_wake": {
+     "type": "boolean",
+     "description": "For daily / weekdays: run about 15 minutes after the user usually wakes up (learned from when they start talking), and at \`time\` until that is known. Use when they say \\"when I wake up\\" / \\"ghum theke uthle\\"."
     },
     "notify_desktop": {
      "type": "boolean",

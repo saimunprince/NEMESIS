@@ -307,6 +307,9 @@ function RoutineEditor({ ipc, routine, onDone }: { ipc: IpcClient; routine: Rout
             <input aria-label={rx('routines.every')} className="nx-input nx-routine-every" type="number" min={1} max={24} step={1} value={form.every} onChange={(e) => set({ every: e.target.value })} />
           )}
         </div>
+        {(form.type === 'daily' || form.type === 'weekdays') && (
+          <Toggle label={rx('routines.afterWake')} hint={rx('routines.afterWakeHint')} checked={form.afterWake} onChange={(on) => set({ afterWake: on })} />
+        )}
       </div>
 
       <fieldset className="nx-routine-deliver">

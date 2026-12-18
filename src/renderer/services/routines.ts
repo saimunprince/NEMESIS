@@ -12,7 +12,8 @@ export type ScheduleType = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hours';
 
 export type Schedule =
   | { type: 'once'; at: number }
-  | { type: 'daily' | 'weekdays'; time: string }
+  /** `afterWake`: run at the learned wake time (+15 min) when there is one, else at `time`. */
+  | { type: 'daily' | 'weekdays'; time: string; afterWake?: boolean }
   | { type: 'weekly'; time: string; day: number }
   | { type: 'hours'; every: number };
 

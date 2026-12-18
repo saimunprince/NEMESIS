@@ -2,7 +2,7 @@ import { TimeField } from '../../components/DateTimeFields';
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
-import type { NotifySettings } from '../../types/ipc';
+import type { LearnedQuiet, NotifySettings } from '../../types/ipc';
 import { errorText } from './logic';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
 import { QuietGroups } from '../proactive/QuietGroups';
@@ -20,7 +20,18 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [learned, setLearned] = useState<LearnedQuiet | null>(null);
   const save = useSaveState();
+
+  // When the user really sleeps, from their own message times. A suggestion only: nothing changes until they press the button.
+  const loadLearned = useCallback(async () => {
+    const result = await ipc.invoke('notify:learned-quiet');
+    setLearned(result && typeof result === 'object' && 'ok' in result ? (result as LearnedQuiet) : null);
+  }, [ipc]);
+
+  useEffect(() => {
+    void loadLearned();
+  }, [loadLearned]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -49,6 +60,7 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
       save.saved(t('settings.savedNow'));
       // Quiet hours changed: "Quiet for a while" says the new truth at once.
       void refreshProactive(ipc);
+      if ('quietHours' in partial) void loadLearned();
     } else save.failed(errorText(result));
   };
 
@@ -81,6 +93,24 @@ export function NotifySection({ ipc }: { ipc: IpcClient }) {
                 {t('notify.saveTimes')}
               </button>
             </div>
+            {learned?.ok && !learned.matches && (
+              <div className="nx-set-inline" data-learned-quiet>
+                <p className="nx-set-hint">{t('notify.learned', { start: learned.start, end: learned.end, nights: String(learned.nights), days: String(learned.days) })}</p>
+                <button
+                  type="button"
+                  className="nx-btn nx-btn-small"
+                  onClick={() => {
+                    setStart(learned.start);
+                    setEnd(learned.end);
+                    void apply({ quietHours: { enabled: true, start: learned.start, end: learned.end } });
+                  }}
+                  disabled={save.busy}
+                >
+                  {t('notify.useLearned')}
+                </button>
+              </div>
+            )}
+            {learned?.ok && learned.matches && <p className="nx-set-hint" data-learned-quiet>{t('notify.learnedMatches', { nights: String(learned.nights) })}</p>}
           </Group>
           <QuietGroups ipc={ipc} />
           <Group title={t('notify.alerts')}>

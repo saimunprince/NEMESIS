@@ -241,6 +241,9 @@ const { GestureControl } = require('./services/gesture-control');
 const { PushToTalk } = require('./services/push-to-talk');
 const { getSkillsLibrary } = require('./main/ipc/skills-handlers');
 const { createNotifyCenter } = require('./services/notify-center');
+const { learnQuietHours } = require('./services/sleep-inference');
+const { heardSummary } = require('./services/heard');
+const { createToolStats } = require('./services/tool-stats');
 const { createHardwareMonitor } = require('./services/hardware-monitor');
 
 const paths = createPaths(app);
@@ -280,7 +283,7 @@ const quiet = { launch: false, used: false };
 let quietWait = null; // waitForQuietMoment() while a quiet start waits to load the page
 
 const services = {
-  chatStore: null, mediaBrowser: null, launchAtLogin: null,
+  chatStore: null, toolStats: null, mediaBrowser: null, launchAtLogin: null,
   computer: null, overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
@@ -1119,6 +1122,7 @@ function registerMainHandlers() {
     phoneCert: () => { try { return JSON.parse(fs.readFileSync(path.join(USER_DATA, 'phone-cert.json'), 'utf8')).cert || null; } catch { return null; } },
     lastCrash: () => crashRecords?.last() || null,
     wakeStatus,
+    toolStats: () => services.toolStats?.summary({ days: 7, limit: 200 }) || null,
   });
   handle('doctor:run', () => doctor.run());
   handle('safe-mode:status', () => ({ ok: true, on: safeMode, crashes: crashRecords?.recent() || 0 }));
@@ -1265,6 +1269,7 @@ function buildServices() {
   const heldOrLocked = () => isLocked() || signedOut();
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
+  try { services.toolStats = createToolStats({ userDataDir, log: console }); } catch (err) { console.warn('[ToolStats] could not start:', err?.message || err); }
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
@@ -1456,6 +1461,8 @@ function buildServices() {
       for (const name of ['mode', 'route', 'trigger', 'origin', 'status', 'errorKind', 'steps', 'toolCalls', 'toolErrors', 'held', 'refused', 'durationMs']) if (run && run[name] != null) keep[name] = run[name];
       if (Array.isArray(run?.tools)) keep.tools = run.tools.slice(0, 20).map((t) => (typeof t === 'string' ? t.slice(0, 40) : t?.name ? String(t.name).slice(0, 40) : null)).filter(Boolean);
       services.record?.('agent_run', keep);
+      // Per tool, per day: calls, failures and time, for Status → AI brain (tool-stats.js).
+      services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
     },
@@ -1550,8 +1557,11 @@ function buildServices() {
         getMail: () => services.mailCalendar,
         readReminders: () => readVoiceReminders(),
       }).gather(args),
+      // "After I wake up" routines: the learned end of quiet hours + 15 min (see learnedWake below).
+      wakeTime: () => learnedWake.time,
       log: console,
     });
+    void refreshLearnedWake();
   } catch (err) { console.warn('[Routines] could not start:', err?.message || err); }
   // Word / Excel / PowerPoint files Jarvis made (B5): the chat's file card opens / reveals them (Documents\Jarvis only).
   try {
@@ -1648,6 +1658,32 @@ function buildServices() {
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
+// Learned wake time for "after I wake up" routines: the end of the quiet hours the user's own messages
+// show (sleep-inference.js) + 15 min, kept here and refreshed every few hours. Only a morning end
+// (04:00 to 12:00) counts; otherwise null and the routine keeps its own time.
+const WAKE_AFTER_MIN = 15;
+const WAKE_REFRESH_MS = 3 * 60 * 60 * 1000;
+const learnedWake = { time: null, timer: null };
+async function refreshLearnedWake() {
+  try {
+    const chats = await services.chatStore?.load?.();
+    const r = learnQuietHours({ chats: chats || [], now: Date.now() });
+    let time = null;
+    if (r.ok) {
+      const [h, m] = r.end.split(':').map(Number);
+      const minutes = h * 60 + m + WAKE_AFTER_MIN;
+      if (h >= 4 && h < 12) time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    }
+    learnedWake.time = time;
+  } catch (err) {
+    console.warn('[Routines] learned wake time:', err?.message || err);
+  }
+  if (!learnedWake.timer) {
+    learnedWake.timer = setInterval(() => { void refreshLearnedWake(); }, WAKE_REFRESH_MS);
+    try { learnedWake.timer.unref?.(); } catch { /* ignore */ }
+  }
+}
+
 function buildNotifyServices(userDataDir) {
   try {
     const { Notification } = require('electron');
@@ -1672,6 +1708,27 @@ function buildNotifyServices(userDataDir) {
 
   handle('notify:get-settings', () => services.notifyCenter.getSettings());
   handle('notify:set-settings', (partial) => services.notifyCenter.setSettings(partial));
+  // Learned quiet hours: a suggestion from the user's own message times, never applied by itself.
+  handle('notify:learned-quiet', async () => {
+    let chats;
+    try { chats = await services.chatStore?.load?.(); } catch { chats = null; }
+    try {
+      return learnQuietHours({ chats: chats || [], now: Date.now(), current: services.notifyCenter.getSettings().quietHours });
+    } catch (err) {
+      return { ok: false, reason: 'failed', error: err?.message || String(err) };
+    }
+  });
+  // Per-tool success rate and time over the last days (tool-stats.js).
+  handle('tool-stats:summary', (args) => services.toolStats ? services.toolStats.summary({ days: args?.days }) : { ok: false, error: 'not_running' });
+  // "Did Jarvis understand?": how often the user had to say the same thing again (Status → AI brain).
+  handle('heard:summary', async () => {
+    try {
+      const chats = await services.chatStore?.load?.();
+      return heardSummary({ chats: chats || [], now: Date.now() });
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
 
   try {
     services.hardwareMonitor = createHardwareMonitor({
@@ -1789,6 +1846,7 @@ async function shutdownServices() {
     ['memory', () => services.memory?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
+    ['tool-stats', () => { services.toolStats?.flush?.(); }],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
     ['chromeControl', () => services.chromeControl?.shutdown()],
     ['connectors', () => services.connectors?.shutdown()],

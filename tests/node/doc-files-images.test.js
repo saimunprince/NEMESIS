@@ -15,7 +15,7 @@ const { registerDocs } = require('../../electron/main/ipc/docs-handlers');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 function setup() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pics-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pics-')));
   const documents = path.join(base, 'Documents');
   const images = path.join(documents, 'Jarvis', 'Images');
   fs.mkdirSync(images, { recursive: true });

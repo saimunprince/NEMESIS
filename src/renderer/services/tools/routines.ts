@@ -27,6 +27,7 @@ const SCHEDULE_PROPS = {
   date_time: { type: 'string', description: 'Local "YYYY-MM-DDTHH:MM" for once.', maxLength: 25 },
   weekday: { type: 'string', enum: DAY_NAMES, description: 'Day for weekly.' },
   every_hours: { type: 'integer', minimum: 1, maximum: 24, description: 'For hours: run every N hours (1 to 24).' },
+  after_wake: { type: 'boolean', description: 'For daily / weekdays: run about 15 minutes after the user usually wakes up (learned from when they start talking), and at `time` until that is known. Use when they say "when I wake up" / "ghum theke uthle".' },
   notify_desktop: { type: 'boolean', description: 'Show a desktop notification with the result (default true).' },
   add_to_chat: { type: 'boolean', description: 'Put the result in the chat (default true).' },
   send_to_phone: { type: 'boolean', description: 'Also send the result to the user\'s phone (default false). Only when the user asked for it; the user is asked to confirm.' },
@@ -54,7 +55,7 @@ export function scheduleFrom(args: Record<string, unknown>, now: number): { valu
       if (day < 0) return { error: 'weekday is needed for a weekly routine.' };
       return { value: { type, time, day } };
     }
-    return { value: { type, time } };
+    return { value: args.after_wake === true ? { type, time, afterWake: true } : { type, time } };
   }
   return { error: 'schedule must be once, daily, weekdays, weekly or hours.' };
 }
@@ -67,7 +68,7 @@ function scheduleText(s: Schedule): string {
   if (s.type === 'once') return `once at ${new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
   if (s.type === 'hours') return `every ${s.every} hours`;
   if (s.type === 'weekly') return `every ${DAY_NAMES[s.day]} at ${s.time}`;
-  return `${s.type === 'daily' ? 'every day' : 'weekdays'} at ${s.time}`;
+  return `${s.type === 'daily' ? 'every day' : 'weekdays'} ${s.afterWake ? `after the user wakes up (${s.time} until that is learned)` : `at ${s.time}`}`;
 }
 
 function routineLine(r: Routine): string {

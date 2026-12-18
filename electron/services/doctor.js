@@ -12,7 +12,7 @@
 
 const crypto = require('crypto');
 
-const IDS = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
+const IDS = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash'];
 const MAIN_IDS = IDS.filter((id) => id !== 'microphone');
 
 const GB = 1024 ** 3;
@@ -22,6 +22,10 @@ const CLOCK_WARN_MS = 2 * 60 * 1000;
 const CERT_WARN_DAYS = 30;
 const CRASH_RECENT_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 6000;
+// A tool is flagged when it ran at least TOOL_MIN_CALLS times in the last week and worked in under
+// TOOL_OK_RATE % of them (tool-stats.js; the Status page uses the same line).
+const TOOL_MIN_CALLS = 5;
+const TOOL_OK_RATE = 80;
 
 const result = (id, status, code, data) => (data ? { id, status, code, data } : { id, status, code });
 
@@ -101,6 +105,22 @@ function checkLastCrash(last, now) {
   return result('last_crash', 'ok', 'crash_old', { hours, kind });
 }
 
+/**
+ * Tools that keep failing (tool-stats.js summary of the last 7 days). Names only.
+ * @param {{ calls: number, tools: { name: string, calls: number, okRate: number }[] } | null} summary
+ */
+function checkTools(summary) {
+  if (!summary || !Array.isArray(summary.tools)) return result('tools', 'skip', 'tools_unknown');
+  if (!summary.calls) return result('tools', 'ok', 'tools_none');
+  const failing = summary.tools.filter((t) => t.calls >= TOOL_MIN_CALLS && t.okRate < TOOL_OK_RATE).sort((a, b) => a.okRate - b.okRate);
+  if (!failing.length) return result('tools', 'ok', 'tools_ok', { calls: summary.calls });
+  const worst = failing[0];
+  const name = String(worst.name).slice(0, 64);
+  return failing.length === 1
+    ? result('tools', 'warn', 'tools_failing', { name, rate: worst.okRate, calls: worst.calls })
+    : result('tools', 'warn', 'tools_failing_more', { name, rate: worst.okRate, calls: worst.calls, more: failing.length - 1 });
+}
+
 /** T-016: the wake word listener (main.js wakeStatus). */
 function checkWakeWord(s) {
   if (!s) return result('wake_word', 'skip', 'wake_unknown');
@@ -150,6 +170,7 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
       one('database', () => checkDatabase(src.databaseStatus())),
       one('disk', async () => checkDisk(await src.statfs())),
       one('skills', () => checkSkills(src.skillCounts())),
+      one('tools', () => checkTools(src.toolStats ? src.toolStats() : null)),
       one('network', async () => checkNetworkAndClock(await src.probeServer(), now())),
       one('phone_cert', () => checkPhoneCert(src.phoneCert(), now())),
       one('last_crash', () => checkLastCrash(src.lastCrash(), now())),
@@ -163,5 +184,5 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
 
 module.exports = {
   IDS, MAIN_IDS, createDoctor,
-  checkKey, checkEngine, checkDatabase, checkDisk, checkSkills, checkNetworkAndClock, checkPhoneCert, checkLastCrash, checkWakeWord,
+  checkKey, checkEngine, checkDatabase, checkDisk, checkSkills, checkTools, checkNetworkAndClock, checkPhoneCert, checkLastCrash, checkWakeWord,
 };

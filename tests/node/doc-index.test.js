@@ -106,7 +106,8 @@ function makeDocx(blocks) {
 // ── helpers ─────────────────────────────────────────────────────────────────
 
 function world(t, { url = 'http://localhost:11434', embed = true, limits } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docidx-'));
+  // The long name (not C:\Users\RUNNER~1): the file policy compares real paths.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-docidx-')));
   t.after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* windows lock */ } });
   const home = path.join(root, 'home');
   const docs = path.join(home, 'Documents', 'Work');
