@@ -105,21 +105,17 @@
       "lines": 1,
       "reason": "Becomes the one robot loader behind input (7.1)."
     },
-    "tools/dev-tools.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "tools/fetch-offline-models.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "tools/install-linux-desktop.js": {
+    "tools/audit-shipped.js": {
       "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+      "reason": "Developer tool (not shipped): runs pnpm through a shell on Windows only."
     },
-    "tools/setup-runtimes.js": {
-      "lines": 1,
-      "reason": "Build time; three-way package checks (PY-04, CI-06)."
+    "tools/perf/measure.js": {
+      "lines": 3,
+      "reason": "Developer measurement tool (not shipped): reads the OS to find the profile folder and label the machine in its report."
     }
   },
   "python": {
@@ -214,6 +210,10 @@
     "wake_word_bg.py": {
       "lines": 3,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/verify_done.py": {
+      "lines": 1,
+      "reason": "Turns a Git Bash drive path (/c/x) into C:/x on Windows when checking that a written file exists; a path-form question, not a feature check."
     }
   }
 }

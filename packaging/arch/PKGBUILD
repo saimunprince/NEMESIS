@@ -1,0 +1,91 @@
+# Arch Linux package for Jarvis, made from an app the repository already built.
+#
+# Private project: this package is for the owner's own machines. It is not published to the AUR
+# or anywhere else (see docs/LICENSING_AND_ATTRIBUTION.md for what blocks giving it to anyone).
+#
+# Build (on Arch, as a normal user; makepkg refuses root):
+#   pnpm install && pnpm engines:setup        # the Python runtimes, built on this machine
+#   pnpm dist:linux                           # leaves the unpacked app in release/linux-unpacked
+#   cd packaging/arch && makepkg -si
+#
+# The other route is electron-builder's own pacman target: `pnpm dist:arch` (needs bsdtar).
+#
+# depends and optdepends come from electron/platform/linux-packages.js; the test
+# tests/node/platform-packaging.test.js fails when the two disagree. Status: Implemented, not
+# verified (no makepkg run has been recorded yet; docs/CROSS_PLATFORM_TESTING.md section 10).
+
+pkgname=jarvis-desktop
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Voice-first desktop assistant'
+arch=('x86_64')
+license=('LicenseRef-Jarvis-Proprietary')
+depends=(
+  'gtk3'
+  'nss'
+  'libnotify'
+  'libxss'
+  'libxtst'
+  'xdg-utils'
+  'at-spi2-core'
+  'util-linux-libs'
+  'libsecret'
+  'alsa-lib'
+  'python'
+  'python-gobject'
+  'bubblewrap'
+  'socat'
+  'xdg-desktop-portal'
+)
+optdepends=(
+  'xdg-desktop-portal-gnome: the portal backend for this desktop'
+  'xdg-desktop-portal-kde: the portal backend for this desktop'
+  'xdg-desktop-portal-hyprland: the portal backend for this desktop'
+  'xdg-desktop-portal-wlr: the portal backend for this desktop'
+  'xdg-desktop-portal-gtk: the portal backend for this desktop'
+  'gnome-keyring: protected key storage (without a keyring keys are not saved)'
+  'kwallet: protected key storage (without a keyring keys are not saved)'
+  'glib2: the screen-lock watch and the backend probes'
+  'pipewire-pulse: the microphone and the wake word recorder'
+  'pulseaudio: the microphone and the wake word recorder'
+  'playerctl: media keys'
+  'tesseract: reading text on screen in computer control'
+  'wl-clipboard: typing Bangla and other non-ASCII text in computer control'
+  'xclip: typing Bangla and other non-ASCII text in computer control'
+  'xsel: typing Bangla and other non-ASCII text in computer control'
+  'ydotool: input on wlroots compositors (no code uses it yet)'
+)
+# The bundled Python runtimes and native modules are kept as built: stripping them breaks wheels.
+options=('!strip' '!debug')
+source=('jarvis.desktop')
+sha256sums=('SKIP')
+
+# The app as electron-builder left it, two folders up from this file.
+_unpacked="${startdir}/../../release/linux-unpacked"
+_icon="${startdir}/../../build/icon.png"
+
+prepare() {
+  if [[ ! -x "${_unpacked}/jarvis" ]]; then
+    echo "No built app at ${_unpacked}. Run 'pnpm dist:linux' in the repository first." >&2
+    return 1
+  fi
+}
+
+package() {
+  # /opt/Jarvis, the folder electron-builder's own pacman and deb packages use (/opt/${productName}),
+  # under the same package name (pacman.packageName in electron-builder.yml): the two routes make
+  # one package that replaces the other.
+  install -dm755 "${pkgdir}/opt/Jarvis"
+  cp -a "${_unpacked}/." "${pkgdir}/opt/Jarvis/"
+
+  # Chromium's setuid sandbox helper, root-owned with mode 4755: it works with or without
+  # unprivileged user namespaces. (electron-builder's package sets 0755 after install when user
+  # namespaces work; pnpm diag:linux accepts either.)
+  chmod 4755 "${pkgdir}/opt/Jarvis/chrome-sandbox"
+
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s /opt/Jarvis/jarvis "${pkgdir}/usr/bin/jarvis"
+
+  install -Dm644 "${srcdir}/jarvis.desktop" "${pkgdir}/usr/share/applications/jarvis.desktop"
+  install -Dm644 "${_icon}" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/jarvis.png"
+}

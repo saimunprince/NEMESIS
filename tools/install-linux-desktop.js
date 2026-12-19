@@ -45,7 +45,7 @@ function targetFile(env = process.env, home = os.homedir()) {
 }
 
 function main(argv) {
-  if (process.platform !== 'linux') { console.error('This is for Linux.'); return 1; }
+  if (require('../electron/platform').current().os !== 'linux') { console.error('This is for Linux.'); return 1; }
   const file = targetFile();
   if (argv.includes('--remove')) {
     fs.rmSync(file, { force: true });

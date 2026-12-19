@@ -1,0 +1,2 @@
+# makepkg reads PKGBUILD with bash: a CRLF checkout on Windows would break it (PKG-11).
+* text eol=lf

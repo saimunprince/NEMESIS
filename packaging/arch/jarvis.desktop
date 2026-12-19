@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis
+GenericName=Voice Assistant
+Comment=Jarvis desktop assistant
+Exec=/usr/bin/jarvis %U
+Icon=jarvis
+Terminal=false
+Categories=Utility;
+StartupWMClass=Jarvis
+StartupNotify=true

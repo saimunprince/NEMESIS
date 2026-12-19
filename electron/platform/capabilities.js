@@ -22,6 +22,35 @@ function entry(status, reason, fix = '') {
   return { status, reason, fix };
 }
 
+/**
+ * A backend probe's result (backends.js) when it was run, applies here and got an answer; null
+ * otherwise. A timeout, or a check that had no bus tool to ask with, says nothing about the
+ * backend, so the answer stays as it is without probes (the portal helpers do not use gdbus).
+ */
+function probed(backends, id) {
+  const r = backends && backends[id];
+  if (!r || typeof r !== 'object' || typeof r.success !== 'boolean') return null;
+  if (!r.success && (r.errorCode === 'UNSUPPORTED_CAPABILITY' || r.errorCode === 'TIMED_OUT')) return null;
+  if (!r.success && ['timeout', 'no-tool', 'unasked'].includes(r.details?.cause)) return null;
+  return r;
+}
+
+/**
+ * The lowered answer for a failed probe: "Requires permission" when the session bus refused the
+ * question, "Requires dependency" when the probe found the backend missing or no session bus.
+ */
+function lowered(probe, missingReason) {
+  const from = probe.details?.from;
+  if (probe.errorCode === 'PERMISSION_DENIED') return entry(PERMISSION, `The session bus refused the check${from ? ` (${from.toLowerCase()})` : ''}; the backend could not be reached from Jarvis.`, probe.errorMessage);
+  return entry(DEPENDENCY, from ? `${from} could not be reached, so this cannot work here.` : missingReason, probe.errorMessage);
+}
+
+/** A macOS permission state from the macPermissions probe, or '' when not probed. */
+function macPermission(backends, id) {
+  const r = probed(backends, 'macPermissions');
+  return (r && r.success && r.result?.permissions?.[id]?.state) || '';
+}
+
 const RULES = {
   // key-store.js over Electron safeStorage.
   secrets({ desc, secrets }) {
@@ -29,7 +58,8 @@ const RULES = {
     if (desc.os === 'macos') return entry(IMPLEMENTED, 'macOS Keychain through safeStorage (key-store.js); never run on a Mac.');
     if (desc.os !== 'linux') return entry(PENDING, 'No secret store for this system.');
     if (!secrets.available) return entry(DEPENDENCY, 'No encryption is available for saved keys.', KEYRING_FIX);
-    if (!secrets.protected) return entry(PARTIAL, `Saved keys use Chromium's built-in fixed password (${secrets.backend || 'unknown'} store), not a keyring.`, KEYRING_FIX);
+    // Remediation S01: such a store never gets a secret; keys typed in Settings last until Jarvis closes.
+    if (!secrets.protected) return entry(PARTIAL, `No keyring answers (${secrets.backend || 'unknown'} store): keys are kept only until Jarvis closes and are never written with Chromium's built-in fixed password. Files saved that way earlier still open and are encrypted again after a keyring is set up and the keys are saved again.`, KEYRING_FIX);
     return entry(IMPLEMENTED, `Saved keys are protected by the ${secrets.backend} keyring.`);
   },
 
@@ -52,12 +82,22 @@ const RULES = {
   },
 
   // desktop-manager.js through wayland-robot.js loadRobot().
-  'input.desktop'({ desc, exists }) {
+  // With backend probes (backends.js), a missing route found on the machine overrides the answer
+  // read from the session type alone; without them the answer is as before.
+  'input.desktop'({ desc, exists, backends }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'robotjs (desktop-manager.js).');
-    if (desc.os === 'macos') return entry(PERMISSION, 'robotjs needs the Accessibility permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Accessibility.');
-    if (desc.environment === 'linux-x11') return entry(IMPLEMENTED, 'robotjs over the X display.');
+    if (desc.os === 'macos') {
+      if (macPermission(backends, 'accessibility') === 'granted') return entry(IMPLEMENTED, 'robotjs; the Accessibility permission is granted (read with systemPreferences); never run on a Mac.');
+      return entry(PERMISSION, 'robotjs needs the Accessibility permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Accessibility.');
+    }
+    const probe = probed(backends, 'input');
+    if (desc.environment === 'linux-x11') {
+      if (probe && !probe.success) return lowered(probe, 'The input probe found no X display to send input to.');
+      return entry(IMPLEMENTED, 'robotjs over the X display.');
+    }
     if (desc.environment === 'linux-wayland-portal') {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'Wayland input runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
+      if (probe && !probe.success) return lowered(probe, 'The input probe found no RemoteDesktop portal route on this machine.');
       return entry(PERMISSION, 'The RemoteDesktop portal (wayland-robot.js); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
     }
     if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'No input backend for wlroots compositors yet (virtual pointer or ydotool).');
@@ -65,14 +105,37 @@ const RULES = {
   },
 
   // screen-shots.js (desktopCapturer) on Windows; linux-desktop.js screenshotPng() (portal) on Linux.
-  'capture.screen'({ desc, exists }) {
+  'capture.screen'({ desc, exists, backends }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'desktopCapturer, every screen (screen-shots.js).');
-    if (desc.os === 'macos') return entry(PERMISSION, 'desktopCapturer needs the Screen Recording permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Screen Recording.');
+    if (desc.os === 'macos') {
+      if (macPermission(backends, 'screen') === 'granted') return entry(IMPLEMENTED, 'desktopCapturer; Screen Recording is granted (read with systemPreferences); never run on a Mac.');
+      return entry(PERMISSION, 'desktopCapturer needs the Screen Recording permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Screen Recording.');
+    }
     if (desc.os === 'linux' && desc.environment !== 'unknown') {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'The portal screenshot runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
+      const probe = probed(backends, 'capture');
+      if (probe && !probe.success) return lowered(probe, 'The capture probe found no working screenshot route on this machine.');
+      if (probe && probe.result?.route === 'x11-tool') return entry(PARTIAL, 'No Screenshot portal: only the computer-use sidecar\'s X11 tools can take a picture; the Jarvis screenshot tool cannot.', 'Install xdg-desktop-portal and the backend for this desktop.');
       return entry(IMPLEMENTED, 'The desktop Screenshot portal (linux-desktop.js); the whole desktop in one picture.');
     }
     return entry(PENDING, 'No screen capture for this session.');
+  },
+
+  // The stop keys are Electron globalShortcut registrations (computer-manager.js emergency stop,
+  // gesture-control.js stop key); push-to-talk on Linux has its own GlobalShortcuts portal helper
+  // (push-to-talk.js, portal_shortcut.py). On Wayland a key binds only through the GlobalShortcuts
+  // portal; whether Chromium's own registration reaches it on each desktop is open (EL-04), so a
+  // portal found is "Requires permission", never more.
+  'shortcuts.global'({ desc, backends }) {
+    if (desc.os === 'windows' || desc.os === 'macos') return entry(IMPLEMENTED, `Electron globalShortcut${desc.os === 'macos' ? '; never run on a Mac' : ''}.`);
+    if (desc.environment === 'linux-x11') return entry(IMPLEMENTED, 'Electron globalShortcut through an X11 key grab.');
+    if (desc.os === 'linux' && desc.sessionType === 'wayland') {
+      const probe = probed(backends, 'shortcuts');
+      if (probe && !probe.success) return lowered(probe, 'The shortcut probe found no GlobalShortcuts portal on this machine; a stop key cannot be bound.');
+      if (probe && probe.success) return entry(PERMISSION, `The GlobalShortcuts portal answers (version ${probe.result.version ?? '?'}); the desktop asks once before a shortcut is bound.`, 'Allow the shortcut when the desktop asks.');
+      return entry(PERMISSION, 'Through the GlobalShortcuts portal, if this desktop\'s portal backend has one (not probed); the desktop asks once.', 'Allow the shortcut when the desktop asks; if it never asks, install a portal backend that has GlobalShortcuts (GNOME, KDE, Hyprland).');
+    }
+    return entry(PENDING, 'No global shortcuts for this session.');
   },
 
   // main.js createLinuxTray().
@@ -118,9 +181,13 @@ const RULES = {
   },
 };
 
-/** { environment, capabilities: { id: { status, reason, fix } } } for the injected facts. */
-function resolveCapabilities({ desc, secrets, which = () => '', exists = () => false, packaged = false }) {
-  const facts = { desc, secrets, which, exists, packaged };
+/**
+ * { environment, capabilities: { id: { status, reason, fix } } } for the injected facts.
+ * `backends` (optional) is backends.js probeBackends().probes: where a probe ran, a route it did
+ * not find lowers the answer. Without it every answer is read from the description and tools alone.
+ */
+function resolveCapabilities({ desc, secrets, which = () => '', exists = () => false, packaged = false, backends = null }) {
+  const facts = { desc, secrets, which, exists, packaged, backends };
   const capabilities = {};
   for (const id of CAPABILITIES) {
     const rule = RULES[id];

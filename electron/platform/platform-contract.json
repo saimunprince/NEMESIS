@@ -27,7 +27,8 @@
     "reminders.closed",
     "computer.hud",
     "notifications.readMissed",
-    "auth.osPrompt"
+    "auth.osPrompt",
+    "shortcuts.global"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

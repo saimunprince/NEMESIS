@@ -91,6 +91,56 @@ deb:
   # without them: every command failed with "socat not installed" (Ubuntu 26.04, 14 Dec 2026).
   depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi", "bubblewrap", "socat"]
   compression: xz
+# Arch Linux (pnpm dist:arch, on Arch: electron-builder's pacman target, needs bsdtar). Not in the
+# default linux targets above, so `pnpm dist:linux` on Ubuntu is unchanged. The same list is in
+# packaging/arch/PKGBUILD (the makepkg route) and comes from electron/platform/linux-packages.js;
+# tests/node/platform-packaging.test.js keeps them equal. Implemented, not verified (no Arch build
+# has been run).
+# Both routes make the same package: the name jarvis-desktop (without packageName electron-builder
+# would call it "jarvis", after package.json) installed in /opt/Jarvis (electron-builder's
+# /opt/${productName}), so one replaces the other instead of both claiming /usr/bin/jarvis.
+pacman:
+  packageName: jarvis-desktop
+  depends: ["gtk3", "nss", "libnotify", "libxss", "libxtst", "xdg-utils", "at-spi2-core", "util-linux-libs", "libsecret", "alsa-lib", "python", "python-gobject", "bubblewrap", "socat", "xdg-desktop-portal"]
+# macOS (pnpm dist:mac, on a Mac of each CPU: the Python runtimes and native modules are built per
+# CPU and cannot be copied). The arch lists below name both packages; tools/build-mac.js builds
+# only this Mac's CPU ("dmg:arm64 zip:arm64"), because a plain `electron-builder --mac`, with or
+# without --arm64, builds every arch listed here. Never built or run: Implemented, not verified
+# (docs/MACOS_SUPPORT.md).
+# Signing and notarisation read only environment variables; nothing secret is in the repository:
+#   signing:      CSC_LINK (the .p12 Developer ID certificate, a path or base64) and
+#                 CSC_KEY_PASSWORD; or CSC_NAME for an identity already in the keychain.
+#                 With none of them electron-builder skips signing (a local test build).
+#   notarisation: APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID, or APPLE_API_KEY +
+#                 APPLE_API_KEY_ID + APPLE_API_ISSUER, or APPLE_KEYCHAIN_PROFILE. With none of
+#                 them notarisation is skipped with a warning.
+# Known blockers before a first build (docs/CROSS_PLATFORM_TESTING.md section 10): the icon is
+# 256 px and macOS needs 512 px or an .icns (PKG-05); tools/prepare-dist.js is not checked on macOS
+# (PKG-02); the Intel voice runtime has no wheels for three pinned packages (PY-05).
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.productivity
+  # Electron 44 and later run on macOS 13, but the bundled voice runtime does not: on Apple Silicon
+  # av 17.1.0 and onnxruntime have only macosx_14_0 wheels (uv dry run, CROSS_PLATFORM_TESTING.md
+  # section 10), so a package opened on macOS 13 would install and then lose the voice engine with
+  # no clear reason. macOS 14 is the minimum for both CPUs (the Intel voice runtime is blocked in
+  # tools/setup-runtimes.js anyway, PY-05).
+  minimumSystemVersion: "14.0"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: true
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  extendInfo:
+    NSMicrophoneUsageDescription: Jarvis listens when you talk to it, for the wake word and for meeting notes you start.
+    NSCameraUsageDescription: Jarvis uses the camera only for camera tools, gesture control and Face Lock that you switch on.
+    NSAppleEventsUsageDescription: Jarvis asks System Events which window is in front and opens apps you ask for.
+    NSAudioCaptureUsageDescription: Jarvis records the other side of a meeting only when you start meeting notes.
 nsis:
   oneClick: false
   perMachine: false
