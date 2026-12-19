@@ -496,6 +496,8 @@ local, but runner.py does not check it itself (not changed here). Speed: one mor
 not measured.
 Security: no gate changed; nothing more is allowed. The check reads only the file the tool just
 wrote, on this PC; the note names the file and its size, never its content.
+```
+
 ### Desktop agent, wave 1 (T-041 to T-046), started 19 Dec 2026
 
 Plan: `docs/DESKTOP_AGENT_PLAN.md`. Branch `desktop-agent` (worktree `NEMESIS-desktop`, from origin/main `edb84bb`). Owner decisions given with the go-ahead (19 Dec 2026): one screen-control stack, the engine's live path; the sidecar's original safety modules move into the engine, and the sidecar itself is not deleted in this wave; grounding by UI Automation and local OCR, the existing cloud UI-TARS aim stays optional and off by default; all new code is original (no copying from vendor-derived files; `SOURCE_PROVENANCE.md` REFERENCE_* files may be edited where they are, not copied); no release; dry-run on by default for medium and high risk workflows (next wave, T-047); scheduled background jobs never touch the screen. Every new feature is behind a default-off engine flag, except checks that only refuse more (verify-before is on by default and must never make a correct action fail). Not touched in this wave: the People / identity files (another branch; a merge follows). No commit or push without the owner's word.
