@@ -7,8 +7,6 @@ import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
 import './styles/polish-consistency.css';
-// The home refresh (19 Dec 2026): last, over every rule above.
-import './styles/polish-home-refresh.css';
 import { withName } from './i18n/name';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
