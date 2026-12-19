@@ -311,6 +311,12 @@ async def run(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ConfigError("bad_request", "a JSON object is required")
     run_id = _run_id(payload.get("run"))
+    from jarvis_voice import local_only
+
+    sent = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+    refused = local_only.world_refusal(sent.get("local_only") is True)  # Local-only mode: the brief searches the web
+    if refused is not None:
+        return refused
     system, prompt, settings, memory_dir, max_searches = _request(payload)
     # Dimagh ka raasta wohi jo Classic ke kaam / Visual Hub ka hai (Claude, ya muft Gemini key ka pul).
     missing = route_missing(settings)

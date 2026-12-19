@@ -123,6 +123,10 @@ async function ollamaEmbed({ baseUrl, model, texts, timeoutMs, fetchImpl }) {
   const base = cleanEmbedBaseUrl(baseUrl);
   if (base === '') throw embedError('no_url', 'No Ollama server is set.');
   if (base === null) throw embedError('bad_url', 'The Ollama address is not a plain http(s) server address.');
+  // Local-only mode (services/local-only.js, L01): text goes to no embedding server outside the PC / network.
+  if (require('../local-only').refuses(base)) {
+    throw embedError('local_only', `Local-only mode is on: the embedding server ${new URL(base).host} is not on this PC or your local network, so nothing was sent.`);
+  }
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') throw embedError('unreachable', 'fetch is not available.');
   let res;
@@ -353,7 +357,7 @@ class EmbeddingIndex {
     this.lastErrorCode = code;
     this.lastError = String((err && err.message) || code).slice(0, 200);
     this.lastErrorAt = this.now();
-    const wait = code === 'model_missing' || code === 'unsupported'
+    const wait = code === 'model_missing' || code === 'unsupported' || code === 'local_only'
       ? EMBED.modelMissingRetryMs
       : Math.min(EMBED.backoffMaxMs, EMBED.backoffBaseMs * 2 ** (this.failures - 1));
     this.nextTryAt = this.now() + wait;

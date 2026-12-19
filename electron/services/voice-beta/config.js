@@ -121,11 +121,15 @@ class ConfigPart {
    * ho to Jarvis Cloud, warna apni keys.
    */
   _mode(config) {
+    // Local-only mode (services/local-only.js, L01): never Jarvis Cloud, whatever was chosen.
+    if (require('../local-only').enabled()) return 'custom';
     if (config.mode) return config.mode;
     return this._cloudState().active ? 'cloud' : 'custom';
   }
 
   _missing(config) {
+    // Local-only mode: no keys at all; the brain is the user's own Ollama (its address), speech is offline.
+    if (require('../local-only').enabled()) return this._provider(config) === 'ollama' && config.ollamaUrl ? [] : ['ollama'];
     // Jarvis Cloud par koi key nahi lagti (login aur plan start() par poochhe jate hain).
     if (this._mode(config) === 'cloud') return [];
     const provider = this._provider(config);
@@ -284,7 +288,8 @@ class ConfigPart {
       keyStore.writeObject(this.configPath, { version: 1, updatedAt: Date.now(), ...config });
     } catch (err) {
       console.error('[VoiceBeta] settings could not be written:', err.message);
-      return { ok: false, code: 'save_failed' };
+      // Remediation S01: a refusal for want of a (protected) key store keeps its own code, so the page can say why.
+      return { ok: false, code: err?.code === 'secure_storage_unprotected' || err?.code === 'secure_storage_unavailable' ? err.code : 'save_failed' };
     }
     return this.getConfig();
   }

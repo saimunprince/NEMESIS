@@ -238,7 +238,13 @@ async def _ollama_models(url: str) -> dict[str, Any]:
 async def list_models(provider: str, key: str, url: str = "") -> dict[str, Any]:
     """{ok: True, models: [{id, label, note}]} ya {ok: False, code, message}.
 
-    Ollama takes no key: `url` is its server (the key field also works, for an older app)."""
+    Ollama takes no key: `url` is its server (the key field also works, for an older app).
+    Local-only mode (local_only.py): cloud providers are not contacted, nor an Ollama outside the network."""
+    from jarvis_voice import local_only
+
+    refused = local_only.models_refusal(provider, url or (key if provider == "ollama" else ""))
+    if refused is not None:
+        return refused
     if provider == "ollama":
         return await _ollama_models(url or key)
     if not key:

@@ -330,6 +330,14 @@ class VoiceBetaManager {
    * (`cloud` — _openCloudSession ka jawab) aur koi provider key nahi.
    */
   _enginePayload(config, character, cloud = null, agent = null) {
+    const payload = this._enginePayloadFields(config, character, cloud, agent);
+    // Local-only mode (services/local-only.js, L01): the engine keeps the brain, speech, connectors and
+    // web tools local and guards its own network. The field goes only while it is on (payload unchanged otherwise).
+    if (require('./local-only').enabled()) payload.local_only = true;
+    return payload;
+  }
+
+  _enginePayloadFields(config, character, cloud = null, agent = null) {
     const extra = this._agentPayload(agent);
     const skills = this._skillsPayload();
     const connectors = this._connectorsPayload();

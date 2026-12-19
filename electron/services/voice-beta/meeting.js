@@ -55,7 +55,8 @@ class MeetingPart {
     this._cancelIdleStop();
     try {
       await this._ensureEngine();
-      const speech = config.speech || 'cloud';
+      // Local-only mode (services/local-only.js, L01): meetings are written down offline or not at all.
+      const speech = require('../local-only').enabled() ? 'offline' : config.speech || 'cloud';
       // Only what writing a meeting down needs: the speech path, never the brain's keys.
       const common = {
         character: { id: 'meeting', name: 'Jarvis', gender: 'male', prompt: 'Jarvis' },
@@ -76,6 +77,9 @@ class MeetingPart {
         payload = { mode: 'custom', voice: 'live', keys: { gemini }, brain: { provider: 'gemini', model: 'meeting-notes', thinking: 'low' }, ...common };
         if (speech === 'auto' && !gemini) payload.speech = 'offline';
       }
+      // Local-only mode: the engine's switch follows every config it gets, this one too (meeting.py
+      // skips the brain check for its placeholder brain); without the field it would turn the guard off.
+      if (require('../local-only').enabled()) payload.local_only = true;
       // Off unless main.js wired it, People and recognition are on, and the piece belongs to a known meeting.
       const who = this.meetingSpeakers?.wanted(meeting) ? this.meetingSpeakers : null;
       let timer;

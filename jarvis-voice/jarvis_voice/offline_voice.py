@@ -150,10 +150,16 @@ def choose_speech(settings: Settings, probe: Callable[[Settings], bool] = speech
     auto     offline when it can run AND (the brain is the owner's Ollama, or there is no
              Gemini key on own keys, or the cloud speech does not answer); else cloud
     """
-    if settings.speech == "cloud":
+    local_only = getattr(settings, "local_only", False) is True
+    if settings.speech == "cloud" and not local_only:
         return "cloud"
     problem = offline_speech_problem()
-    if settings.speech == "offline":
+    if local_only and problem:
+        # Local-only mode (local_only.py): offline or nothing — never the cloud speech, never a probe of it.
+        from jarvis_voice import local_only as local_only_mode
+
+        raise ConfigError(local_only_mode.CODE_MISSING, local_only_mode.speech_problem(problem))
+    if settings.speech == "offline" or local_only:
         if problem:
             raise ConfigError("offline_models_missing", f"Offline speech is not available: {problem}")
         return "offline"

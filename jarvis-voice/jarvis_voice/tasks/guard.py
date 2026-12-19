@@ -208,6 +208,11 @@ def check(
     args = dict(args or {})
     folder = Path(folder)
     allowed = set(allowed)
+    from jarvis_voice import local_only
+
+    offline = local_only.tool_refusal(name, args)  # Local-only mode (L01): WebSearch / WebFetch and the like
+    if offline:
+        return False, offline
     if name.startswith(BRAIN_TASK_PREFIX):
         return False, NO_DELEGATION
     if name in TASK_TOOLS:

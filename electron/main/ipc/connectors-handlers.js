@@ -69,6 +69,15 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ipcMai
   const onError = (err) => { log.warn?.('[connectors] failed:', err?.code || err?.name || 'error'); return failed(); };
   const safely = (fn) => guard(fn, bad, onError);
 
+  // Remediation S02: the token is written to the key store in the background; the answer to an
+  // add or remove waits until it is on disk, and fails when it is not.
+  const secretsFile = userDataDir ? require('path').join(String(userDataDir), 'connectors-secrets.json') : '';
+  const durable = async (outOrPromise) => {
+    const out = await outOrPromise;
+    if (!out || out.ok === false || !secretsFile || typeof keyStore?.flush !== 'function') return out;
+    return (await keyStore.flush(secretsFile)) === false ? failed() : out;
+  };
+
   ipcMain.handle('connectors:list', safely(() => connectors.list()));
   ipcMain.handle('connectors:preview', safely((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 4 });
@@ -78,7 +87,7 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ipcMai
     const args = objectArg(raw, { optional: false, depth: 4 });
     const draft = draftArg(args.draft);
     const confirmLine = stringArg(args.confirmLine, { field: 'confirmLine', max: 70000, optional: true });
-    return connectors.add(draft, { confirmLine });
+    return durable(connectors.add(draft, { confirmLine }));
   }));
   ipcMain.handle('connectors:set', safely((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
@@ -89,7 +98,7 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ipcMai
     if (args.name !== undefined) patch.name = stringArg(args.name, { field: 'name', max: 200 });
     return connectors.set(id, patch);
   }));
-  ipcMain.handle('connectors:remove', safely((_e, raw) => connectors.remove(idArg(objectArg(raw, { optional: false, depth: 1 })))));
+  ipcMain.handle('connectors:remove', safely((_e, raw) => durable(connectors.remove(idArg(objectArg(raw, { optional: false, depth: 1 }))))));
   ipcMain.handle('connectors:test', safely((_e, raw) => connectors.test(idArg(objectArg(raw, { optional: false, depth: 1 })))));
   ipcMain.handle('connectors:busy', safely(() => ({ ok: true, busy: connectors.busyNow() })));
   return connectors;

@@ -24,6 +24,10 @@ class ProvidersPart {
       return this.checkProvider({ provider: 'gemini', key: spare });
     }
     if (!PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
+    // Local-only mode (services/local-only.js, L01): a cloud provider is not contacted, not even to check a key.
+    if (provider !== 'ollama' && require('../local-only').enabled()) {
+      return { ok: false, code: 'local_only_refused', message: `Local-only mode is on, so ${provider} (a cloud service) is not contacted.` };
+    }
     const config = this._read();
     if (provider === 'ollama') {
       // Ollama: no key — the check is its model list (GET /api/tags) at the given or saved server.
@@ -31,6 +35,12 @@ class ProvidersPart {
       if (draftUrl === null) return { ok: false, code: 'ollama_bad_url' };
       const useUrl = draftUrl || config.ollamaUrl;
       if (!useUrl) return { ok: false, code: 'ollama_url_missing' };
+      // Local-only mode: an Ollama outside this PC / the LAN is refused here, before the engine
+      // (whose own switch follows the last config it got, maybe none yet) is asked to contact it.
+      const localOnly = require('../local-only');
+      if (localOnly.refuses(useUrl)) {
+        return { ok: false, code: 'local_only_refused', message: 'Local-only mode is on, and that Ollama address is not on this PC or your local network, so it was not contacted.' };
+      }
       this._cancelIdleStop();
       try {
         await this._ensureEngine();

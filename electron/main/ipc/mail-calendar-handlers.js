@@ -119,16 +119,34 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
     return result;
   };
 
+  // Remediation S02: the services write their key files in the background; an answer that says
+  // "saved" waits until the file is on disk, and says so when it is not (the earlier file stays).
+  const keyFile = (name) => (userDataDir ? require('path').join(String(userDataDir), name) : '');
+  const durable = async (name, outOrPromise) => {
+    const out = await outOrPromise;
+    const file = keyFile(name);
+    if (!out || out.ok === false || !file || typeof keyStore?.flush !== 'function') return out;
+    if (await keyStore.flush(file) === false) return { ok: false, code: 'failed', message: 'It did not work: it could not be written to disk, so nothing was saved.' };
+    return out;
+  };
+
   ipcMain.handle('mail-calendar:status', () => service.status());
   ipcMain.handle('mail-calendar:set-client', guard((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
-    return service.setClient(provider(args, false), {
+    const pid = provider(args, false);
+    return durable(`mail-${pid}.json`, service.setClient(pid, {
       clientId: stringArg(args.clientId ?? '', { field: 'clientId', max: 200 }),
       clientSecret: args.clientSecret === undefined || args.clientSecret === null ? undefined : stringArg(args.clientSecret, { field: 'clientSecret', max: 200 }),
-    });
+    }));
   }, bad));
-  ipcMain.handle('mail-calendar:connect', guard(async (_e, raw) => afterSignIn(await service.connect(provider(objectArg(raw, { optional: false, depth: 1 }), false))), bad));
-  ipcMain.handle('mail-calendar:disconnect', guard((_e, raw) => service.disconnect(provider(objectArg(raw, { optional: false, depth: 1 }), false)), bad));
+  ipcMain.handle('mail-calendar:connect', guard(async (_e, raw) => {
+    const pid = provider(objectArg(raw, { optional: false, depth: 1 }), false);
+    return afterSignIn(await durable(`mail-${pid}.json`, service.connect(pid)));
+  }, bad));
+  ipcMain.handle('mail-calendar:disconnect', guard((_e, raw) => {
+    const pid = provider(objectArg(raw, { optional: false, depth: 1 }), false);
+    return durable(`mail-${pid}.json`, service.disconnect(pid));
+  }, bad));
   ipcMain.handle('mail-calendar:calendar', guard((_e, raw) => {
     const args = objectArg(raw, { depth: 1 });
     return service.readCalendar({
@@ -166,7 +184,7 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
   ipcMain.handle('mail-calendar:ics-list', () => ics.list());
   ipcMain.handle('mail-calendar:ics-add', guard((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
-    return ics.addUrl({ url: stringArg(args.url, { field: 'url', max: 2000 }), name: stringArg(args.name ?? '', { field: 'name', max: 120 }) });
+    return durable('mail-ics.json', ics.addUrl({ url: stringArg(args.url, { field: 'url', max: 2000 }), name: stringArg(args.name ?? '', { field: 'name', max: 120 }) }));
   }, bad));
   ipcMain.handle('mail-calendar:ics-add-file', guard(async (event, raw) => {
     const args = objectArg(raw, { depth: 1 });
@@ -182,9 +200,9 @@ function registerMailCalendar({ userDataDir, keyStore, openBrowser, isLocked, as
     } catch { picked = { canceled: true }; }
     const filePath = !picked?.canceled && Array.isArray(picked?.filePaths) ? picked.filePaths[0] : '';
     if (!filePath) return { ok: false, code: 'cancelled', message: 'No file was picked.' };
-    return ics.addFile({ name, filePath });
+    return durable('mail-ics.json', ics.addFile({ name, filePath }));
   }, bad));
-  ipcMain.handle('mail-calendar:ics-remove', guard((_e, raw) => ics.remove({ id: icsId(objectArg(raw, { optional: false, depth: 1 }).id) }), bad));
+  ipcMain.handle('mail-calendar:ics-remove', guard((_e, raw) => durable('mail-ics.json', ics.remove({ id: icsId(objectArg(raw, { optional: false, depth: 1 }).id) })), bad));
   ipcMain.handle('mail-calendar:ics-refresh', guard((_e, raw) => {
     const args = objectArg(raw, { depth: 1 });
     return ics.refresh(args.id === undefined || args.id === null ? {} : { id: icsId(args.id) });

@@ -142,6 +142,7 @@ const MESSAGES = {
   bad_request: 'Home Assistant refused the request.',
   server_error: 'Home Assistant had a problem. Try again later.',
   network: 'Could not reach Home Assistant at that address. Is it on, and is this PC on the same network?',
+  local_only_refused: 'NOT ALLOWED: Local-only mode is on, and this Home Assistant address is not on this PC or its local network, so it was not contacted. The user can turn Local-only mode off in Settings > Safety > Local-only mode.',
   timeout: 'Home Assistant did not answer in time.',
   too_large: 'Home Assistant’s answer was too large.',
   redirect: 'Home Assistant answered with a redirect, which is not followed. Use the address it redirects to.',
@@ -244,7 +245,9 @@ async function haRequest({ fetchImpl, base, token, method = 'GET', apiPath, json
     try {
       res = await fetchImpl(`${base}${apiPath}`, { method, headers, body, redirect: 'manual', signal: controller.signal });
     } catch (err) {
-      throw coded(err?.name === 'AbortError' ? 'timeout' : 'network');
+      // Local-only mode (services/local-only.js): main's fetch guard refused an address outside the network.
+      const refused = err?.code === 'local_only_refused' || err?.cause?.code === 'local_only_refused';
+      throw coded(err?.name === 'AbortError' ? 'timeout' : (refused ? 'local_only_refused' : 'network'));
     }
     const status = Number(res.status) || 0;
     if (res.type === 'opaqueredirect' || (status >= 300 && status < 400)) throw coded('redirect', status);

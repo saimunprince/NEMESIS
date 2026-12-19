@@ -84,7 +84,8 @@ def meeting_settings(payload: Any) -> Settings:
     """The app's config for this piece: route, keys, speech mode, language and added languages."""
     if not isinstance(payload, dict):
         raise ConfigError("bad_config", "config: an object is required")
-    parsed = config.parse_app_config({**payload, "character": dict(_MEETING_CHARACTER), "agent": None})
+    # Local-only mode: the app sends `local_only: true` here too; the placeholder brain is never called.
+    parsed = config.parse_app_config({**payload, "character": dict(_MEETING_CHARACTER), "agent": None}, need_brain=False)
     settings = config._file_settings()
     settings.mode, settings.voice_engine = parsed.mode, parsed.voice_engine
     settings.brain, settings.keys, settings.cloud = parsed.brain, parsed.keys, parsed.cloud

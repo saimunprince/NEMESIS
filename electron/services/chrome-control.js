@@ -200,9 +200,11 @@ function createSettings({ userDataDir, keyStore, fsImpl = fs }) {
       if (!secretFile) return memorySecret;
       try { return keyStore.readKey(secretFile, ['secret']).value || null; } catch { return null; }
     },
-    setSecret(value) {
+    /** Resolves once the secret is on disk (remediation S02: the pairing code shown must work). */
+    async setSecret(value) {
       if (!secretFile) { memorySecret = value || null; return; }
-      keyStore.writeKeys(secretFile, { secret: value || '' });
+      if (typeof keyStore.writeKeysDurable === 'function') await keyStore.writeKeysDurable(secretFile, { secret: value || '' });
+      else keyStore.writeKeys(secretFile, { secret: value || '' });
     },
   };
 }
@@ -553,8 +555,9 @@ function createChromeControl({
     if (locked()) return refuse('locked', 'Jarvis is locked.');
     if (!settings.get().enabled) return refuse('off', 'Switch Chrome control on first.');
     const secret = crypto.randomBytes(24).toString('base64url');
-    try { settings.setSecret(secret); } catch (err) {
-      problem = err?.code === 'secure_storage_unavailable' ? 'secure_storage_unavailable' : 'not_saved';
+    try { await settings.setSecret(secret); } catch (err) {
+      // A weak Linux store (S01) shows the same "cannot store it safely" text as no store at all.
+      problem = err?.code === 'secure_storage_unavailable' || err?.code === 'secure_storage_unprotected' ? 'secure_storage_unavailable' : 'not_saved';
       changed();
       return refuse(problem, 'The pairing code could not be stored safely on this PC.');
     }
@@ -568,7 +571,7 @@ function createChromeControl({
 
   async function unpair() {
     if (locked()) return refuse('locked', 'Jarvis is locked.');
-    try { settings.setSecret(''); } catch { /* still stop below */ }
+    try { await settings.setSecret(''); } catch { /* still stop below */ }
     settings.patch({ origin: '' });
     await stopServer();
     risk({ what: 'unpaired', site: '', outcome: 'ok' });

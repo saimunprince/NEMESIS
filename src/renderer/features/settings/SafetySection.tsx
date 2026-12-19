@@ -7,6 +7,7 @@ import type { VoiceConfigApi } from './useVoiceConfig';
 import { WebSafetyGroup } from '../websafety/WebSafetyGroup';
 import { ChromeGroup } from '../chrome/ChromeGroup';
 import { BlockedCommandsGroup } from './BlockedCommandsGroup';
+import { LocalOnlyGroup } from './LocalOnlyGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -82,6 +83,7 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
           </>
         )}
       </Group>
+      <LocalOnlyGroup ipc={ipc} conversationLive={conversationLive} />
       <BlockedCommandsGroup ipc={ipc} />
       <WebSafetyGroup ipc={ipc} />
       <ChromeGroup ipc={ipc} />

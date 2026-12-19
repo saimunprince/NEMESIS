@@ -54,15 +54,24 @@ function registerHome({ userDataDir, keyStore, isLocked, askUser, getWindow, ipc
     log,
   });
 
+  // Remediation S02: the service writes in the background; the answer waits until the file is on
+  // disk and says so when it is not (the earlier file stays as it was).
+  const homeFile = userDataDir ? require('path').join(String(userDataDir), 'home-assistant.json') : '';
+  const durable = async (out) => {
+    if (!out || out.ok === false || !homeFile || typeof keyStore?.flush !== 'function') return out;
+    if (await keyStore.flush(homeFile) === false) return { ok: false, code: 'failed', message: 'It did not work: the settings could not be written to disk, so nothing was saved.' };
+    return out;
+  };
+
   ipcMain.handle('home:status', () => service.status());
   ipcMain.handle('home:set-connection', guard((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
-    return service.setConnection({
+    return durable(service.setConnection({
       url: stringArg(args.url, { field: 'url', max: 300 }),
       token: stringArg(args.token, { field: 'token', max: 2000, optional: true }),
-    });
+    }));
   }, bad));
-  ipcMain.handle('home:forget', () => service.forget());
+  ipcMain.handle('home:forget', () => durable(service.forget()));
   ipcMain.handle('home:set-allow', guard((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 2 });
     const out = {};
@@ -76,7 +85,7 @@ function registerHome({ userDataDir, keyStore, isLocked, askUser, getWindow, ipc
     }
     if (args.areas !== undefined) out.areas = arrayArg(args.areas, { field: 'areas', max: 50 }).map((a, i) => stringArg(a, { field: `areas[${i}]`, max: 100 }));
     if (args.entities !== undefined) out.entities = arrayArg(args.entities, { field: 'entities', max: 300 }).map((x, i) => stringArg(x, { field: `entities[${i}]`, max: 170 }));
-    return service.setAllow(out);
+    return durable(service.setAllow(out));
   }, bad));
   ipcMain.handle('home:test', () => service.test());
   ipcMain.handle('home:state', guard((_e, raw) => {
