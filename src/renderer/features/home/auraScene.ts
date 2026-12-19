@@ -262,9 +262,15 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const from = new Float32Array(count * 3);
   const seeds = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
-    from[i * 3] = (rnd() - 0.5) * 18;
-    from[i * 3 + 1] = (rnd() - 0.5) * 10;
-    from[i * 3 + 2] = (rnd() - 0.5) * 9 - 1.5;
+    // Scattered round the sphere, not across the screen: a loose shell of dust about its own centre,
+    // each point a little off its own direction, so the gathering reads as the cloud drawing in on itself.
+    const jx = dirs[i * 3] + (rnd() - 0.5) * 0.9;
+    const jy = dirs[i * 3 + 1] + (rnd() - 0.5) * 0.9;
+    const jz = dirs[i * 3 + 2] + (rnd() - 0.5) * 0.9;
+    const far = (RADIUS * (1.3 + 0.9 * Math.pow(rnd(), 0.7))) / (Math.hypot(jx, jy, jz) || 1);
+    from[i * 3] = jx * far;
+    from[i * 3 + 1] = jy * far;
+    from[i * 3 + 2] = jz * far;
     seeds[i * 2] = rnd();
     seeds[i * 2 + 1] = rnd();
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { sfx } from '../../services/sfx';
@@ -32,6 +32,38 @@ export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Prop
   const gone = useRef(onGone);
   gone.current = onGone;
   const ended = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  const reticle = useRef<SVGSVGElement>(null);
+  // The reticle sits round the orb, wherever the home has put it (a panel open at the side moves it).
+  useLayoutEffect(() => {
+    const place = () => {
+      const svg = reticle.current;
+      const ring = document.querySelector('.nx-hud-ring');
+      const own = box.current?.getBoundingClientRect();
+      if (!svg || !own) return;
+      const at = ring?.getBoundingClientRect();
+      if (!at || at.width < 40) {
+        svg.style.removeProperty('left');
+        svg.style.removeProperty('top');
+        svg.style.removeProperty('width');
+        svg.style.removeProperty('height');
+        return;
+      }
+      // The marks (radius 78 of 100) lie on the home's ring.
+      const size = `${Math.round((at.width * 100) / 78)}px`;
+      svg.style.left = `${Math.round(at.left + at.width / 2 - own.left)}px`;
+      svg.style.top = `${Math.round(at.top + at.height / 2 - own.top)}px`;
+      svg.style.width = size;
+      svg.style.height = size;
+    };
+    place();
+    const again = setInterval(place, 250);
+    window.addEventListener('resize', place);
+    return () => {
+      clearInterval(again);
+      window.removeEventListener('resize', place);
+    };
+  }, []);
   // Ends once: the home comes up at once, the sequence itself fades out and is then taken away.
   const done = useRef(() => {
     if (ended.current) return;
@@ -82,12 +114,12 @@ export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Prop
   const name = nameLetters(t('app.name'), share);
 
   return (
-    <div className="nx-boot" role="status" aria-label={t('boot.title')} data-leaving={leaving ? 'true' : undefined} onClick={() => done.current()}>
+    <div ref={box} className="nx-boot" role="status" aria-label={t('boot.title')} data-leaving={leaving ? 'true' : undefined} onClick={() => done.current()}>
       {/*
         The reticle round the gathering orb: its rings close in and its marks light as the real
         checks answer (one arc per check, coloured by that check's answer). Decoration only.
       */}
-      <svg className="nx-boot-reticle" viewBox="-100 -100 200 200" aria-hidden="true" data-whole={share >= 1 ? 'true' : undefined}>
+      <svg ref={reticle} className="nx-boot-reticle" viewBox="-100 -100 200 200" aria-hidden="true" data-whole={share >= 1 ? 'true' : undefined}>
         {RETICLE_RINGS.map((ring, i) => (
           <g key={ring.r} className="nx-boot-ring" style={{ transform: `scale(${ringScale(i, share)}) rotate(${ring.turn * (1 - share)}deg)`, opacity: 0.25 + 0.6 * share }}>
             <circle r={ring.r} strokeDasharray={ring.dash} />
