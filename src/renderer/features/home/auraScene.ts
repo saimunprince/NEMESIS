@@ -100,9 +100,11 @@ vec3 wind(vec3 d, float amount) {
 }
 void main() {
   vec3 dir = normalize(wind(aDir, uThink * 0.55));
-  float wave = vnoise(dir * 1.7 + vec3(0.0, uFlow * 0.32, uFlow * 0.21)) * 0.65
-             + vnoise(dir * 3.6 - vec3(uFlow * 0.45)) * 0.35 - 0.5;
-  float r = uRadius * (1.0 + 0.03 * uBreath) + wave * (0.16 + uLevel * 0.42 + uThink * 0.08);
+  // Owner (19 Dec 2026): the voice moves the shape smoothly. Broad, slow swells (one soft octave
+  // and a faint second), and the voice mostly swells the whole ball, so it stays round and calm.
+  float wave = vnoise(dir * 1.25 + vec3(0.0, uFlow * 0.26, uFlow * 0.17)) * 0.82
+             + vnoise(dir * 2.4 - vec3(uFlow * 0.3)) * 0.18 - 0.5;
+  float r = uRadius * (1.0 + 0.03 * uBreath + uLevel * 0.07) + wave * (0.13 + uLevel * 0.12 + uThink * 0.06);
 
   // Leaning in to listen: the side towards the camera sinks a little.
   float ear = smoothstep(0.35, 1.0, dot(dir, uEar)) * uListen;
@@ -111,7 +113,7 @@ void main() {
   // Sparks: about one point in seven leaves the surface on a loud word, travels out and fades.
   float spark = step(0.86, aSeed.x) * (1.0 - uStill) * clamp(uLevel * 2.0, 0.0, 1.0);
   float travel = fract(aSeed.y * 5.3 + uTime * 0.42);
-  r += spark * travel * 1.5;
+  r += spark * travel * 0.7;
 
   // A pulse: a band of light from the top pole to the bottom one.
   float lat = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
@@ -424,7 +426,8 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     listen += (listenTarget - listen) * Math.min(1, follow * 4);
     think += (thinkTarget - think) * Math.min(1, follow * 2);
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
-    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 10) : Math.max(heard, energy - follow * 0.8);
+    // Rises quickly and settles softly, both on an easing curve: no step, no snap.
+    energy += (heard - energy) * Math.min(1, follow * (heard > energy ? 6 : 2.5));
     cur.equator.lerp(tgt.equator, k);
     cur.pole.lerp(tgt.pole, k);
     cur.accent.lerp(tgt.accent, k);

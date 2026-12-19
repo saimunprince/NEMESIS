@@ -720,7 +720,8 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     // The nucleus follows the real audio level and falls back on its own.
     // It rises smoothly and is capped, so a loud room swells the nucleus without washing the orb out.
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
-    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 10) : Math.max(heard, energy - follow * 0.8);
+    // Rises quickly and settles softly, both on an easing curve: no step, no snap.
+    energy += (heard - energy) * Math.min(1, follow * (heard > energy ? 6 : 2.5));
     for (let i = 0; i < 5; i++) {
       cur[i].lerp(tgt[i], k);
       for (const m of tiers[i]) m.color.copy(cur[i]);
