@@ -116,6 +116,108 @@ def one_shot_time(cron: str, created_at: float) -> float | None:
     return None
 
 
+# ── People: whose a schedule is (docs/MULTI_USER_IDENTITY_PLAN.md, decision D5) ──
+#
+# A prompt that fires later is judged as the person whose request created it, never as whoever
+# is speaking at that moment. The engine keeps the app's opaque `who` (the profile id the
+# CronCreate call was judged as) beside the prompt; the model never sees it. Kept in the engine's
+# own home (JARVIS_VOICE_AGENT_HOME, inside the app's data folder, which commands and file tools
+# never open: safety.py), not beside the harness's file in the working folder. Nothing is written
+# while People is off. A schedule with no entry, or two entries that disagree, has no `who` and
+# is judged as a guest.
+WHO_FILE = "identity_schedules.json"
+WHO_HEAD_CHARS = 120   # the harness reports a fired prompt cut to 200 characters: compare the start
+WHO_KEEP_SECS = 400 * 24 * 60 * 60  # a one-shot reminder may be set months ahead (first value)
+WHO_MAX_ENTRIES = 200
+WHO_MIN_INSIDE_CHARS = 4  # a kept start shorter than this must equal the fired text, not just appear in it
+
+
+def who_path(root: str | None = None) -> str:
+    base = root or os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip()
+    if not base:
+        import tempfile
+
+        base = os.path.join(tempfile.gettempdir(), "jarvis-voice-agent")
+    return os.path.join(base, WHO_FILE)
+
+
+def _who_entries(path: str) -> list[dict[str, Any]]:
+    try:
+        if os.path.getsize(path) > MAX_FILE_BYTES:
+            return []
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    items = data.get("schedules") if isinstance(data, dict) else None
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+
+def _head(prompt: Any) -> str:
+    return " ".join(str(prompt or "").split())
+
+
+def keep_who(prompt: str, cron: str, who: str, *, root: str | None = None, now: float | None = None) -> bool:
+    """Remember the `who` a schedule was created for. False = not written (nothing to keep, or the disk refused)."""
+    head = _head(prompt)[:WHO_HEAD_CHARS]
+    if not head:
+        return False
+    now = time.time() if now is None else now
+    path = who_path(root)
+    entries = [e for e in _who_entries(path) if isinstance(e.get("at"), (int, float)) and now - e["at"] < WHO_KEEP_SECS]
+    entries.append({"head": head, "cron": str(cron or "")[:80], "who": str(who or "")[:80], "at": now})
+    entries = entries[-WHO_MAX_ENTRIES:]
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temp = f"{path}.{os.getpid()}.tmp"
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump({"schedules": entries}, handle)
+        os.replace(temp, path)
+    except OSError:
+        return False
+    return True
+
+
+def who_for(prompt: str, cron: str = "", *, root: str | None = None, now: float | None = None) -> str:
+    """The `who` of a fired schedule, matched by the start of its prompt (and its cron when known); '' = none or unclear."""
+    head = _head(prompt)[:WHO_HEAD_CHARS]
+    if not head:
+        return ""
+    now = time.time() if now is None else now
+    found = {
+        str(e.get("who") or "")
+        for e in _who_entries(who_path(root))
+        if e.get("head") == head
+        and (not cron or not e.get("cron") or e.get("cron") == cron)
+        and isinstance(e.get("at"), (int, float)) and now - e["at"] < WHO_KEEP_SECS
+    }
+    return found.pop() if len(found) == 1 else ""
+
+
+def who_in(text: str, *, root: str | None = None, now: float | None = None) -> str:
+    """The `who` of the schedule whose kept prompt start appears in `text`, '' = none or unclear.
+
+    For a fire notice that carries only the harness's text of the fired prompt (the stream's
+    `content`, or the fired user message), not the prompt field itself. The longest matching
+    start wins (one prompt may begin with another); two owners for it name nobody."""
+    body = _head(text)
+    if not body:
+        return ""
+    now = time.time() if now is None else now
+    matches = [
+        (len(head), str(e.get("who") or ""))
+        for e in _who_entries(who_path(root))
+        for head in [str(e.get("head") or "")]
+        if head and (head == body or (len(head) >= WHO_MIN_INSIDE_CHARS and head in body))
+        and isinstance(e.get("at"), (int, float)) and now - e["at"] < WHO_KEEP_SECS
+    ]
+    if not matches:
+        return ""
+    longest = max(n for n, _ in matches)
+    found = {who for n, who in matches if n == longest}
+    return found.pop() if len(found) == 1 else ""
+
+
 def due_within(cwd: str, secs: float, now: float | None = None) -> bool:
     """Koi ek dafa wala reminder agle `secs` second mein bajna hai?
 

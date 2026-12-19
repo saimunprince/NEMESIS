@@ -8,20 +8,190 @@ const {
   clean,
 } = require('./shared');
 
+const EFFECTS = ['allow', 'confirm', 'prove', 'deny'];
+const ORIGINS = ['spoken', 'typed', 'scheduled'];
+// The rules stage push: first retry after this, doubling up to the cap, until the engine confirms.
+// First values, not measured.
+const IDENTITY_RETRY_FIRST_MS = 500;
+const IDENTITY_RETRY_MAX_MS = 30 * 1000;
+// While enforcing, this many unconfirmed pushes in a row are reported in the manager's status.
+const IDENTITY_FAILING_AFTER = 3;
+
+/**
+ * The rules stage of an identity service: { enabled, mode }. `gateState()` when it has one (a store
+ * that cannot be opened answers "enforce" there), else isEnabled() + policyMode(), else off.
+ */
+function identityGateOf(service) {
+  try {
+    if (service && typeof service.gateState === 'function') {
+      const g = service.gateState();
+      if (g && typeof g === 'object' && typeof g.enabled === 'boolean') return { enabled: g.enabled, mode: g.enabled && g.mode === 'enforce' ? 'enforce' : 'log' };
+    }
+  } catch { /* the older questions below */ }
+  try {
+    if (service && typeof service.isEnabled === 'function') {
+      const enabled = service.isEnabled() === true;
+      return { enabled, mode: enabled && typeof service.policyMode === 'function' && service.policyMode() === 'enforce' ? 'enforce' : 'log' };
+    }
+  } catch { /* nothing more to ask */ }
+  return { enabled: false, mode: 'log' };
+}
+
+/** [first, last] stretch numbers, or null. */
+function stretchPair(value) {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [first, last] = value;
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || first > last) return null;
+  return [first, last];
+}
+
+/**
+ * The engine's question before a tool call, in clean fields (shared interface "identity_ask"):
+ * { action, actions, channel, origin, tool, stretches, who }. `actions` always holds `action`.
+ */
+function identityAsk(message = {}) {
+  const channel = message.channel === 'typed' ? 'typed' : 'voice';
+  const origin = ORIGINS.includes(message.origin) ? message.origin : (channel === 'typed' ? 'typed' : 'spoken');
+  const action = clean(message.action, 40);
+  const actions = [];
+  for (const one of Array.isArray(message.actions) ? message.actions.slice(0, 20) : []) {
+    const kind = clean(one, 40);
+    if (kind && !actions.includes(kind)) actions.push(kind);
+  }
+  if (action && !actions.includes(action)) actions.unshift(action);
+  return {
+    action: action || actions[0] || '',
+    actions,
+    channel,
+    origin,
+    tool: clean(message.tool, 80),
+    stretches: origin === 'spoken' ? stretchPair(message.stretches) : null,
+    who: origin === 'scheduled' ? clean(message.who, 80) : '',
+  };
+}
+
+/** One engine "speaker" event as the identity service's observeVoice takes it (every stretch, printed or not). */
+function voiceEvidence(message = {}) {
+  const model = message.model && typeof message.model === 'object'
+    ? { name: clean(message.model.name, 80), version: clean(message.model.version, 40) }
+    : { name: clean(message.model, 80), version: '' };
+  // An older engine says `ok` instead of `printed`.
+  const printed = typeof message.printed === 'boolean' ? message.printed : message.ok === true;
+  return {
+    seq: Number.isSafeInteger(message.seq) && message.seq > 0 ? message.seq : null,
+    probes: printed && Array.isArray(message.probes) ? message.probes : [],
+    model,
+    overJarvis: message.over_jarvis === true,
+    printed,
+    reason: clean(message.reason, 40),
+    mixed: message.mixed === true,
+  };
+}
+
+/**
+ * The engine's note around a quick command (stdout "identity_quick"): before the page is asked,
+ * where the line came from ({ origin, stretches, call }); after the page answered, { done: true, call }.
+ * `call` is the engine's one-time id of that page call ('' from an older engine).
+ */
+function quickContext(message = {}) {
+  const call = clean(message.call, 40);
+  if (message.done === true) return { done: true, call };
+  const origin = ORIGINS.includes(message.origin) ? message.origin : 'spoken';
+  return { origin, stretches: origin === 'spoken' ? stretchPair(message.stretches) : null, call };
+}
+
 class IdentityPart {
   // ── People: the may-they question before a tool call (engine identity_gate.py) ──
 
-  /** People is on or off, and whether its answers are followed (`enforce`) or only recorded (`log`). Re-sent on every engine start. */
+  /**
+   * People is on or off, and whether its answers are followed (`enforce`) or only recorded (`log`).
+   * Sent at once; until the engine confirms that stage it is sent again with backoff (the engine
+   * keeps the stage it was started in meanwhile: JARVIS_IDENTITY_GATE, `identityStartStage`).
+   * Resolves the first push's answer.
+   */
   setIdentityGate({ enabled, mode } = {}) {
     this._identityGate = { enabled: Boolean(enabled), mode: mode === 'enforce' ? 'enforce' : 'log' };
-    return this._pushIdentityGate();
+    return this._syncIdentityGate();
   }
 
-  async _pushIdentityGate() {
+  /**
+   * The stage a new engine starts in ('off' | 'log' | 'enforce'), read from `identityGateSource`
+   * (main sets it: the identity service's gateState) when there is one, else the last one set.
+   */
+  identityStartStage() {
+    if (typeof this.identityGateSource === 'function') {
+      let g = null;
+      try { g = this.identityGateSource(); } catch { g = null; }
+      if (g && typeof g === 'object' && typeof g.enabled === 'boolean') {
+        this._identityGate = { enabled: g.enabled, mode: g.enabled && g.mode === 'enforce' ? 'enforce' : 'log' };
+      }
+    }
+    const now = this._identityGate;
+    return now && now.enabled ? now.mode : 'off';
+  }
+
+  /**
+   * A new engine is being started (called before its stdout is read). Main sets `onEngineStart` to
+   * tell the identity service (voiceEngineStarted): stretches of the old run are never used again,
+   * even when the new run's numbers come back to the same values (D1). Never throws.
+   */
+  _identityEngineStarts() {
+    if (typeof this.onEngineStart !== 'function') return;
+    try { this.onEngineStart(); } catch (err) { console.warn('[VoiceBeta] People: the new engine run could not be told:', err?.message || err); }
+  }
+
+  /** For the manager's status: the stage wanted, whether the running engine confirmed it, and whether that keeps failing. */
+  identityGateStatus() {
+    const st = this._identityGateState;
+    if (!st) return null;
+    return { enabled: st.enabled, mode: st.mode, confirmed: st.confirmed, failing: st.failing, attempts: st.attempts };
+  }
+
+  _stopIdentityRetry() {
+    if (this._identityTimer) { clearTimeout(this._identityTimer); this._identityTimer = null; }
+  }
+
+  _syncIdentityGate() {
+    this._stopIdentityRetry();
+    const gen = (this._identityGen = (this._identityGen || 0) + 1);
+    const want = { ...(this._identityGate || { enabled: false, mode: 'log' }) };
+    const child = this.child;
+    const st = { enabled: want.enabled, mode: want.mode, confirmed: false, failing: false, attempts: 0 };
+    this._identityGateState = st;
+    const first = Number.isFinite(this._identityRetryMs) ? this._identityRetryMs : IDENTITY_RETRY_FIRST_MS;
+    const attempt = async () => {
+      st.attempts += 1;
+      const res = await this._pushIdentityGate(want);
+      if (gen !== this._identityGen) return res;
+      if (res.ok && res.enabled === want.enabled && (!want.enabled || res.mode === want.mode)) {
+        st.confirmed = true;
+        st.failing = false;
+        return res;
+      }
+      if (want.enabled && want.mode === 'enforce' && st.attempts >= IDENTITY_FAILING_AFTER && !st.failing) {
+        st.failing = true;
+        console.warn(`[VoiceBeta] People: the engine has not confirmed the enforced rules after ${st.attempts} tries; it keeps the stage it was started in`);
+      }
+      // Only this engine: a new one starts in the right stage and is pushed again when it is ready.
+      if (child && this.child === child && this.port) {
+        const delay = Math.min(first * 2 ** (st.attempts - 1), IDENTITY_RETRY_MAX_MS);
+        this._identityTimer = setTimeout(() => {
+          this._identityTimer = null;
+          if (gen === this._identityGen && this.child === child) void attempt();
+        }, delay);
+        if (typeof this._identityTimer.unref === 'function') this._identityTimer.unref();
+      }
+      return res;
+    };
+    return attempt();
+  }
+
+  async _pushIdentityGate(want = this._identityGate) {
     if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
     try {
-      const res = await this._request('POST', '/beta/identity', this._identityGate || { enabled: false, mode: 'log' });
-      return res.status === 200 && res.data?.ok ? { ok: true, enabled: res.data.enabled === true } : { ok: false, code: clean(res.data?.code, 40) || 'identity_failed' };
+      const res = await this._request('POST', '/beta/identity', want || { enabled: false, mode: 'log' });
+      if (res.status !== 200 || !res.data?.ok) return { ok: false, code: clean(res.data?.code, 40) || 'identity_failed' };
+      return { ok: true, enabled: res.data.enabled === true, mode: res.data.mode === 'enforce' ? 'enforce' : 'log' };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_unreachable' };
     }
@@ -30,11 +200,14 @@ class IdentityPart {
   async _answerIdentity(message) {
     const id = clean(message.id, 40);
     if (!id) return;
-    let answer = { effect: 'deny', mode: this._identityGate?.mode || 'log' };
+    const gate = this._identityGate;
+    let answer = { effect: 'deny', mode: gate?.mode === 'enforce' ? 'enforce' : 'log', reason: 'store_fault', who: '' };
     try {
       if (typeof this.onIdentityAsk === 'function') {
-        const given = this.onIdentityAsk({ action: clean(message.action, 40), channel: message.channel === 'typed' ? 'typed' : 'voice', tool: clean(message.tool, 80) });
-        if (given && typeof given.effect === 'string') answer = { effect: given.effect, mode: given.mode === 'enforce' ? 'enforce' : 'log' };
+        const given = await this.onIdentityAsk(identityAsk(message));
+        if (given && EFFECTS.includes(given.effect)) {
+          answer = { effect: given.effect, mode: given.mode === 'enforce' ? 'enforce' : 'log', reason: clean(given.reason, 40), who: clean(given.who, 80) };
+        }
       }
     } catch { /* the deny above stands */ }
     try { await this._request('POST', '/beta/identity/answer', { id, ...answer }); } catch { /* the engine stopped: nobody is waiting */ }
@@ -113,4 +286,4 @@ class IdentityPart {
   }
 }
 
-module.exports = { IdentityPart };
+module.exports = { IdentityPart, identityAsk, identityGateOf, voiceEvidence, quickContext, stretchPair };

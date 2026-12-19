@@ -15,6 +15,13 @@ export const ROLES: readonly IdentityRole[] = ['owner', 'admin', 'trusted', 'fam
 export const EFFECTS: readonly IdentityEffect[] = ['allow', 'confirm', 'prove', 'deny'];
 export const MODALITIES: readonly IdentityModality[] = ['face', 'voice', 'memory'];
 const STATES: readonly IdentityStateName[] = ['unknown', 'candidate', 'ambiguous', 'recognized', 'authentication_required', 'authenticated'];
+/** The states in which the main process names a person. In any other the person is nobody in particular. */
+const KNOWN: readonly IdentityStateName[] = ['recognized', 'authentication_required', 'authenticated'];
+const BASES = ['none', 'face', 'voice', 'proof', 'session'] as const;
+export type Basis = (typeof BASES)[number];
+/** Seconds between two looks of the camera watch (the shared interface: 10, 15 or 20). */
+export const WATCH_EVERY = [10, 15, 20] as const;
+export type WatchEvery = (typeof WATCH_EVERY)[number];
 
 export interface IdentityState {
   state: IdentityStateName;
@@ -25,8 +32,20 @@ export interface IdentityState {
   /** How the proof was made: a PIN, or the system's own prompt. '' when there is no proof, or it does not say. */
   proofMethod: 'pin' | 'os' | '';
   conflict: boolean;
+  /** What the main process went by: a face, a voice, a proof, or a proof that ran out by time (`session`). */
+  basis: Basis;
+  /** When the proof runs out (ms since 1970); 0 when there is none or it was not said. */
+  proofUntil: number;
   faceCount: number;
   unknownFaces: number;
+}
+
+/** Who is speaking, as the main process judges a spoken request. */
+export interface HeardState {
+  state: IdentityStateName;
+  name: string;
+  conflict: boolean;
+  basis: Basis;
 }
 
 /** Proof by the system's own prompt (Windows Hello, Touch ID), as the main process last knew it. */
@@ -54,7 +73,20 @@ export interface IdentityStatus {
   consentTextVersion: string;
   pinLength: number;
   osProof: OsProof;
+  /** The keyboard and screen. */
   state: IdentityState;
+  /** The voice. */
+  heard: HeardState;
+  /** Someone enabled has agreed to face recognition and has usable face samples. */
+  faceReady: boolean;
+  /** Someone enabled has agreed to voice recognition and has usable voice samples. */
+  voiceReady: boolean;
+  /** The camera watch, as the main process keeps it with the People set of this local account. */
+  watch: { camera: boolean; everySec: WatchEvery };
+  /** '' or why People's store cannot be used now (`cannot_open`). */
+  fault: string;
+  /** The keys that open People's sealed records are lost. */
+  keysLost: boolean;
 }
 
 const count = (v: unknown, max: number) => {
@@ -72,6 +104,10 @@ export function readIdentity(raw: IdentityStatusRaw | null | undefined): Identit
   const authenticated = enabled && s.authenticated === true;
   const os = r.osProof && typeof r.osProof === 'object' ? r.osProof : {};
   const osSupported = os.supported === true;
+  const h = r.heard && typeof r.heard === 'object' ? r.heard : {};
+  const w = r.watch && typeof r.watch === 'object' ? r.watch : {};
+  const until = Number(s.proofUntil);
+  const ready = (v: unknown) => enabled && (v === true || (typeof v === 'number' && v > 0));
   return {
     supported: r.supported === true,
     available,
@@ -97,16 +133,51 @@ export function readIdentity(raw: IdentityStatusRaw | null | undefined): Identit
       authenticated,
       proofMethod: authenticated && (s.proofMethod === 'pin' || s.proofMethod === 'os') ? s.proofMethod : '',
       conflict: enabled && s.conflict === true,
+      basis: basisOf(enabled, s.basis),
+      proofUntil: authenticated && Number.isFinite(until) && until > 0 ? until : 0,
       faceCount: enabled ? count(s.faceCount, 8) : 0,
       unknownFaces: enabled ? count(s.unknownFaces, 8) : 0,
     },
+    heard: {
+      state: enabled && STATES.includes(h.state as IdentityStateName) ? (h.state as IdentityStateName) : 'unknown',
+      name: enabled && typeof h.name === 'string' ? h.name.trim() : '',
+      conflict: enabled && h.conflict === true,
+      basis: basisOf(enabled, h.basis),
+    },
+    faceReady: ready(r.faceReady),
+    voiceReady: ready(r.voiceReady),
+    // The camera is believed on only while People is on; a pace this page does not offer reads as the first one.
+    watch: { camera: enabled && w.camera === true, everySec: (WATCH_EVERY as readonly number[]).includes(Number(w.everySec)) ? (Number(w.everySec) as WatchEvery) : WATCH_EVERY[WATCH_EVERY.length - 1] },
+    // A fault and lost keys are said whether People reads as on or not: they are why it may not.
+    fault: typeof r.fault === 'string' ? r.fault : '',
+    keysLost: r.keysLost === true,
   };
 }
+
+const basisOf = (enabled: boolean, v: unknown): Basis => (enabled && (BASES as readonly string[]).includes(String(v)) ? (v as Basis) : 'none');
+
+/** The main process names a person in this state (recognised, proof needed, proven). */
+export const known = (state: IdentityStateName): boolean => KNOWN.includes(state);
 
 export const roleText = (role: IdentityRole | '' | undefined): string => (role && ROLES.includes(role) ? pt(`people.role.${role}` as PeopleKey) : '');
 export const effectText = (effect: IdentityEffect | undefined): string => (effect && EFFECTS.includes(effect) ? pt(`people.eff.${effect}` as PeopleKey) : '');
 /** An action the page has no words for yet is shown by its own name, never hidden. */
 export const actionText = (action: string): string => (`people.act.${action}` in PEOPLE_EN ? pt(`people.act.${action}` as PeopleKey) : action.replace(/_/g, ' '));
+/** One line on what a kind of action covers; '' for a kind this page has no words for. */
+export const actionHint = (action: string): string => (`people.actHint.${action}` in PEOPLE_EN ? pt(`people.actHint.${action}` as PeopleKey) : '');
+
+/** "Allow", or "Allow, after proof" when the main process says this holds only once the person proved who they are. */
+export function effectLine(effect: IdentityEffect | undefined, needsProof: boolean): string {
+  const said = effectText(effect);
+  if (!said) return '';
+  return needsProof && effect !== 'deny' && effect !== 'prove' ? pt('people.afterProof', { effect: said }) : said;
+}
+
+/** A row of the list as someone not proven is shown it: name and role only. */
+export const isReduced = (profile: IdentityProfileRaw): boolean => profile.reduced === true;
+
+/** What a refusal leads to on the page: the proof form, or only the sentence. */
+export const leadsToProof = (reason: string | undefined): boolean => reason === 'prove_first' || reason === 'pin_needed';
 
 /**
  * Who Jarvis is dealing with, in one or two words: the person's name only when the main process
@@ -114,10 +185,35 @@ export const actionText = (action: string): string => (`people.act.${action}` in
  * "Guest" (nobody in particular).
  */
 export function whoText(s: IdentityState): string {
-  if ((s.state === 'recognized' || s.state === 'authenticated' || s.state === 'authentication_required') && s.name) return s.name;
+  if (known(s.state) && s.name) return s.name;
   if (s.state === 'candidate' || s.state === 'ambiguous' || s.conflict) return pt('people.who.unsure');
   if (s.unknownFaces > 0) return pt('people.who.unknown');
   return pt('people.who.guest');
+}
+
+/**
+ * The role is shown only for someone the main process names. A guess ("maybe", "cannot tell") is
+ * treated as a guest by the rules, so no role of the person guessed at is shown for it.
+ */
+export const shownRole = (s: { state: IdentityStateName; name: string; role?: IdentityRole | '' }): string => (known(s.state) && s.name ? roleText(s.role) : roleText('guest'));
+
+/** "Recognised from an earlier proof": the proof ran out by time and the person is still known from it. */
+export const basisText = (basis: Basis): string => (basis === 'session' ? pt('people.basis.session') : '');
+
+/** Who is speaking, in one or two words: a name only when the main process names them. */
+export function heardText(h: HeardState): string {
+  if (known(h.state) && h.name) return h.name;
+  if (h.state === 'candidate' || h.state === 'ambiguous' || h.conflict) return pt('people.who.unsure');
+  return pt('people.heard.nobody');
+}
+
+/** The line about the voice: "Speaking: Mitu · recognised", "Speaking: not sure who · cannot tell who". */
+export function heardLine(h: HeardState): string {
+  const parts = [pt('people.heard', { who: heardText(h) })];
+  if (known(h.state) || h.state === 'candidate' || h.state === 'ambiguous') parts.push(pt(`people.st.${h.state}` as PeopleKey));
+  const why = basisText(h.basis);
+  if (why) parts.push(why);
+  return parts.join(' · ');
 }
 
 export const unknownFacesText = (n: number): string => (n <= 0 ? '' : n === 1 ? pt('people.unknownFace') : pt('people.unknownFaces', { n }));
@@ -142,8 +238,10 @@ export function osProofLine(os: OsProof, asking: boolean): string {
 
 export interface ChipView {
   text: string;
+  /** Who is speaking, when that is not the person at the screen; '' otherwise. */
+  speaking: string;
   proven: boolean;
-  /** A conflict, or a face nobody knows: drawn as a warning. */
+  /** A conflict, a voice nobody can tell, or a face nobody knows: drawn as a warning. */
   warn: boolean;
   title: string;
 }
@@ -152,9 +250,30 @@ export interface ChipView {
 export function chipView(status: IdentityStatus | null): ChipView | null {
   if (!status || !status.enabled) return null;
   const s = status.state;
+  const h = status.heard;
   const text = whoText(s);
-  const parts = [pt('people.chip', { who: text }), roleText(s.role), pt(`people.st.${s.state}` as PeopleKey), provenText(s), unknownFacesText(s.unknownFaces), s.conflict ? pt('people.conflict') : '', pt('people.chipOpen')];
-  return { text, proven: s.authenticated, warn: s.conflict || s.unknownFaces > 0, title: parts.filter(Boolean).join(' · ') };
+  // The voice is shown only once the main process has heard something to judge.
+  const heardSomething = h.state !== 'unknown' || h.conflict || h.basis !== 'none';
+  const voice = heardSomething ? heardText(h) : '';
+  const conflict = s.conflict || h.conflict;
+  const parts = [
+    pt('people.chip', { who: text }),
+    shownRole(s),
+    pt(`people.st.${s.state}` as PeopleKey),
+    basisText(s.basis),
+    provenText(s),
+    unknownFacesText(s.unknownFaces),
+    heardSomething ? heardLine(h) : '',
+    conflict ? pt('people.conflict') : '',
+    pt('people.chipOpen'),
+  ];
+  return {
+    text,
+    speaking: voice && voice !== text ? voice : '',
+    proven: s.authenticated,
+    warn: conflict || s.unknownFaces > 0 || h.state === 'ambiguous',
+    title: parts.filter(Boolean).join(' · '),
+  };
 }
 
 /** Every refusal the main process can give, in plain words. */
@@ -167,6 +286,9 @@ export const REASONS = [
   'os_proof_off', 'not_offered', 'pin_needed', 'other_person', 'busy', 'cancelled', 'timeout', 'not_proved', 'interrupted',
   // A person's own memory (memory-scope.js).
   'not_yours', 'nothing_kept', 'owner_memory', 'not_deleted',
+  // The rules: this person may not (proven or not); the Owner keeps this; asked too often; who spoke
+  // is not clear; the rules could not be asked.
+  'not_allowed', 'owner_keeps', 'too_often', 'speaker_unclear', 'store_fault', 'keys_lost',
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -180,6 +302,8 @@ const SAME_AS: Record<string, Reason> = { bad_role: 'bad_input', bad_action: 'ba
 const IN_PLACE = {
   os: { unavailable: 'people.os.unavailable', disabled: 'people.os.peopleOff', not_found: 'people.os.noOwner' },
   memory: { cancelled: 'people.mem.exportCancelled', unavailable: 'people.mem.unavailable' },
+  // Making the first owner on a PC with Face Lock: the PIN asked for is Face Lock's (`proof: 'facelock'`).
+  facelock: { pin_needed: 'people.facelockPin.needed' },
 } as const satisfies Record<string, Record<string, PeopleKey>>;
 export type Place = keyof typeof IN_PLACE;
 

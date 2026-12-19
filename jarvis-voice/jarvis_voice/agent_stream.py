@@ -94,6 +94,8 @@ class StreamMixin:
         elif isinstance(message, UserMessage):
             # Compact ki summary ka echo: auto par blocks, manual (/compact) par saada text (naapa).
             content = message.content
+            # People: a fired schedule's own prompt says whose it is when the fire notice did not (agent_gate.py).
+            self._identity_fired_message(getattr(message, "origin", None), content)
             texts = [content] if isinstance(content, str) else [getattr(block, "text", None) for block in content] if isinstance(content, list) else []
             for text in texts:
                 if isinstance(text, str) and text.startswith(COMPACT_SUMMARY_START) and not summary_ok(text):
@@ -254,6 +256,9 @@ class StreamMixin:
     async def _on_system(self, message: SystemMessage) -> None:
         """CLI ke haal ke paigham: sirf compact wale kaam ke hain (baqi chup chaap chhor diye jate hain)."""
         data = message.data or {}
+        if message.subtype == "scheduled_task_fire":
+            self._identity_fired(data)  # People: whose schedule fired (agent_gate.py)
+            return
         if message.subtype == "api_retry":
             await self._on_api_retry(data)
             return
@@ -315,6 +320,7 @@ class StreamMixin:
                 # Ye jawab user ke jumle ka nahi: session ne khud shuru kiya. Koi intezar
                 # mein nahi baitha, is liye "pehle bolo" ka pehra yahan nahi lagta — aur
                 # khabar / reminder foran bola jata hai.
+                self._identity_self_started(self._notice_due)  # People: a fired schedule is judged as its maker (agent_gate.py)
                 self._notice_due = False
                 self._spoke = True
                 self._job_steps = 0

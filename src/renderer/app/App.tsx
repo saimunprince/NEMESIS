@@ -151,6 +151,8 @@ function Shell({ account }: { account: GateAccount }) {
   const lock = useFaceLock(ipc);
   const [setup, setSetup] = useState<'first' | 'rerun' | null>(() => (needsOnboarding(pageStorage()) ? 'first' : null));
   const [settingsSection, setSettingsSection] = useState<SectionId>('keys');
+  // Goes up at every request for a section: asking for the same one again still goes there.
+  const [settingsAsk, setSettingsAsk] = useState(0);
   const [settingsRound, setSettingsRound] = useState(0);
 
   useEffect(() => watchBrainHealth(ipc), [ipc]);
@@ -188,12 +190,21 @@ function Shell({ account }: { account: GateAccount }) {
     setPage(null);
     setPastOpen(null);
     setSettingsSection(section);
+    setSettingsAsk((n) => n + 1);
     setSettingsOpen(true);
   };
   const closeSettings = () => {
     setSettingsOpen(false);
     if (setup) setSettingsRound((n) => n + 1);
   };
+  // Locking closes Settings, and Settings does not open while locked: a face scan, a voice
+  // recording or any other camera step in it is unmounted, never left running behind the lock screen.
+  const closeSettingsRef = useRef(closeSettings);
+  closeSettingsRef.current = closeSettings;
+  const lockedNow = lock.status?.locked === true;
+  useEffect(() => {
+    if (lockedNow && settingsOpen) closeSettingsRef.current();
+  }, [lockedNow, settingsOpen]);
 
   // A new visual (asked by the brain or on the hub) brings the hub into the middle.
   useEffect(() => {
@@ -508,6 +519,7 @@ function Shell({ account }: { account: GateAccount }) {
         }}
         onClose={closeSettings}
         initialSection={settingsSection}
+        sectionAsk={settingsAsk}
         onRerunSetup={() => {
           setSettingsOpen(false);
           setSetup('rerun');

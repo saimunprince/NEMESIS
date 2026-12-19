@@ -10,7 +10,7 @@ Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
 | Step | Where | What it does |
 |---|---|---|
-| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 249 names. **One set serves both invoke and send.** |
+| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 298 names (19 Dec 2026). **One set serves both invoke and send.** |
 | 2. Sender gate | `electron/main.js` lines 36-69 (wraps `ipcMain.handle` and `ipcMain.on` before any handler registers) | The message is served only if it comes from the **top frame** of a page whose origin is exactly the local page server (`services/url-guard.js` `isAppUrl`). Otherwise the handler throws `Not allowed from this page.` and `ipc_refused` goes to `security.log`. |
 | 3. Per-handler checks | each handler | Argument validation (table below). Some handlers add a window check: Face Lock and face enrol / rename / forget accept only the main window; presence and gesture `send` channels accept only their own overlay / HUD / main window. |
 
@@ -24,8 +24,9 @@ Things the allowlist does **not** do:
 
 | | Count |
 |---|---|
-| Allowlisted channels (`check-ipc.js`, 14 Dec 2026) | 249 (296 at `edb84bb`, 19 Dec 2026: see the note below) |
-| `invoke` handler registrations (`ipcMain.handle`) | 284 |
+| Allowlisted channels (`check-ipc.js`, 19 Dec 2026, worktree `people-fixes`: "allowlist 298 · handled 298 · owed 0 · unreachable 0") | 298 |
+| Allowlisted channels with a row in the tables below (19 Dec 2026) | 192. The other 106 (connectors, docindex, mail-calendar, meeting, routines, proactive, home, chrome and others added after 3 Dec) have a handler but no row yet; that gap is older than People |
+| `invoke` handler registrations (`ipcMain.handle`) | 284 (counted 3 Dec 2026; not recounted since) |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
 | Validation: yes | 247 |
 | Validation: partial | 48 (incl. `memory:entities` / `memory:entity`, not yet in the table below) |
@@ -48,6 +49,8 @@ Column meanings:
 | `desktop-screenshot`, `awareness:screenshot` | Full-screen capture returned to the page. |
 | `skills-save`, `file-memory:*`, `memory:remember` | Persistent text that later becomes part of a model prompt. Only `skills-save` asks the user. |
 | `jarvis-cloud-token` | Returns the Supabase session JWT to the page. |
+| `keys:show-saved`, `keys:copy-saved` | Return a saved provider key to the page, or put it on the clipboard, after the page's own confirm dialog. While People's rules are enforced they also ask the rules (action `credentials`). |
+| `identity:set-enabled`, `identity:set-policy-mode` | Switch People on or off and move its rules from "log" to "enforce". Both are the Owner's alone (D8); a script in the page cannot pass them without the Owner's PIN or a live Owner proof. |
 
 ## Argument checks added on 3 Dec 2026
 
@@ -231,6 +234,80 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `facelock:verify-face` | invoke | main/ipc/facelock-handlers.js:83 | Unlock by face embeddings (main window only) | yes (validate.js vectors, enum) | reads biometrics (compare) |
 | `facelock:verify-pin` | invoke | main/ipc/facelock-handlers.js:84 | Unlock by PIN (scrypt compare; main window only) | yes (PIN <= 32 chars) | reads secrets (PIN hash compare) |
 
+### People and identity (29)
+
+Written 19 Dec 2026 from the worktree `people-fixes` (uncommitted work on top of `edb84bb`). Handlers: `electron/main/ipc/identity-handlers.js`; the decisions are made in `electron/services/identity/service.js` (and `memory-scope.js`, `os-proof.js`). Types: `src/renderer/types/ipc.ts`. The plan and the decisions D1 to D10 are in [MULTI_USER_IDENTITY_PLAN.md](MULTI_USER_IDENTITY_PLAN.md).
+
+Rules for every channel in this table:
+
+- All are `invoke`. All but `identity:status` answer only the **main window**; any other window gets `{ ok: false, reason: 'forbidden' }`.
+- Every payload is checked in `identity-handlers.js` (`validate.js`) before the service runs. A malformed payload gets `{ ok: false, reason: 'bad_input' }` and never counts as a PIN try. A service that throws gets `{ ok: false, reason: 'error' }`. No service at all: `{ ok: false, reason: 'unavailable' }`. Profile ids are 8 to 32 hex characters.
+- Replies carry names, counts, dates, states and words. Never a face or voice print, a PIN record or a match score.
+- Refusal words that many channels share: `disabled` (People is off), `prove_first` (a proof would open it), `not_allowed` (this person may not, proven or not; never said as `prove_first` to someone already proven), `owner_only` (the Owner's alone), `not_found`, `unavailable` (the store cannot be opened).
+- "Manager" below means a proven person whose role, with overrides, allows `manage_people` (Owner and Admin by default). An Admin manages Family, Trusted, Custom and Guest people only (D8).
+
+| Channel | Payload | Reply | Refusal reasons (besides the shared ones) | Who may | Sensitivity |
+|---|---|---|---|---|---|
+| `identity:status` | none | `{ supported, available, reason, enabled, hasOwner, biometrics, policyMode, personMemory, consentTextVersion, pinLength, osProof: { supported, available, on, reason }, state, heard: { state, name, conflict, basis }, faceReady, voiceReady, watch: { camera, everySec }, fault: '' \| 'cannot_open', keysLost }`. `state` is the typed side (the person at the screen), `heard` the spoken side. On any failure: `{ supported: false, available: false, enabled: false, hasOwner: false }` | none | any app window | the shown name of whoever is recognised now |
+| `identity:profiles` | none | `{ ok, profiles, roles, actions, effects, sensitive }`. People off: `profiles: []`. Not proven: short rows `{ id, name, role, enabled, hasPin, reduced: true }`. Proven, not a manager: own full row, short rows for the others. Manager: full rows (`consent`, `consentOutdated` per kind, `faceSamples`, `voiceSamples`, `hasPin`, `overrides`, `permissions`, `needsProof` per action) | `unavailable` (with `profiles: []`) | anyone; the detail depends on proof | people's names, roles and rules |
+| `identity:set-enabled` | `{ enabled: boolean, ownerName?: string <= 80, pin?: string <= 32, lockPin?: string <= 32 }` | `{ ok, status, ownerProof?: 'facelock' \| 'none' }`. The first switch-on makes the Owner with a PIN and proves them; it may answer only after the key file reached the disk (a promise). Off keeps everything stored | on: `unsupported`, `busy`, `keys_lost`, `name_needed`, `weak_pin`, `pin_needed` (with `proof: 'facelock'`: Face Lock is set up and its PIN was not given), `wrong_pin` / `locked_out` (with `attemptsLeft`, `lockoutMs`), `no_pin`, `store_fault`, `not_saved`, `interrupted`. off: `owner_only`, `prove_first` | first switch-on: whoever is at the window (plus the Face Lock PIN when Face Lock is set up). Later on: the Owner's PIN. Off: the proven Owner | WRITES SECRETS (sealed PIN record, key file) |
+| `identity:set-policy-mode` | `{ mode: 'log' \| 'enforce' }` | `{ ok, status }` | `owner_only` | the proven Owner (D8) | CHANGES WHAT IS BLOCKED |
+| `identity:set-biometrics` | `{ on: boolean }` | `{ ok, status }`. Off stops face and voice matching at once; profiles and rules stay | on: `prove_first`, `not_allowed` | off: anyone. On: a manager | settings (recognition) |
+| `identity:profile-save` | `{ id?, name: string <= 80, nickname? <= 60, relationship? <= 60, role?: owner\|admin\|trusted\|family\|custom\|guest, language? <= 24, style? <= 300, enabled?: boolean, pin? <= 32, privateWithOthers?: boolean }` (the service then cuts name to 60, nickname and relationship to 40, language to 16, style to 200) | `{ ok, profile }`; with a new PIN it may answer only after the key file write | `name_needed`, `bad_role`, `one_owner`, `owner_only` (making or changing an Admin, changing the Owner), `not_allowed` (gives more than the giver has, or changes one's own role), `weak_pin`, `too_many` (24 people), `unsupported`, `not_saved`, `interrupted` | a manager | user data (people) |
+| `identity:profile-delete` | `{ id }` | `{ ok }`. Removes the person's samples, PIN, overrides, consent records and key, and their own memory folder | `owner_stays`, `owner_only` (an Admin) | a manager | DELETES BIOMETRICS AND MEMORY |
+| `identity:permission-set` | `{ profileId, action: /^[a-z_]{2,40}$/, effect: allow\|confirm\|prove\|deny\|'' }` (`''` clears the override) | `{ ok, profile }` | `bad_action`, `bad_effect`, `owner_only` (on an Owner or Admin, or any sensitive kind), `owner_keeps` (`change_permissions` or `manage_people` on the Owner), `not_allowed` (looser than the giver's own) | a proven person allowed `change_permissions` | CHANGES WHAT A PERSON MAY DO |
+| `identity:consent-set` | `{ profileId, modality: face\|voice\|memory, granted: boolean, textVersion?: string <= 24 }` | `{ ok, profile }`. A no deletes that kind's samples at once and replaces the person's key in the background | `bad_modality`, `old_consent_text` (a yes to a wording that is not the current one), `not_allowed`, `owner_only` | yes: for an Owner or Admin the Owner or that person proven; for anyone else a manager. No: that person proven, a manager, or anyone when the person has no PIN | writes user data; deletes biometrics |
+| `identity:face-enroll` | `{ profileId, templates: <= 12 vectors (the 128-number face prints from the page's guided scan), condition?: string <= 40 }` | `{ ok, profile }` | `disabled` (People or recognition off), `unsupported` (no protected secret store), `consent_needed`, `bad_input`, `incoherent` (the samples are not one face), `already_enrolled` (the face matches someone else), `not_allowed`, `owner_only`, `not_saved` | for an Owner or Admin the Owner or that person proven; else a manager who does not give the person more than they have | WRITES BIOMETRICS (sealed) |
+| `identity:biometric-clear` | `{ profileId, modality: face\|voice }` | `{ ok, profile }`. Consent stays; a live PIN proof and the session stay | `bad_modality`, `not_allowed`, `owner_only` | the person proven (their own); else as `face-enroll` | deletes biometrics |
+| `identity:pin-set` | `{ profileId, pin: string <= 32, currentPin?: string <= 32 }` | `{ ok, profile }` | `weak_pin`, `pin_needed` (one's own PIN without `currentPin`), `wrong_pin`, `locked_out`, `no_pin`, `keys_lost`, `store_fault`, `not_saved`, `interrupted`, `not_allowed`, `owner_only` | one's own: proven, with the current PIN. Someone else's: a manager, within D8 | WRITES SECRETS (sealed PIN record) |
+| `identity:authenticate` | `{ profileId, pin }` (`currentPin` is not read) | `{ ok, status }` | `profile_disabled`, `no_pin` (`lost: true` when only this person's key is gone), `wrong_pin` (`attemptsLeft`, `lockoutMs`), `locked_out` (`lockoutMs`), `keys_lost`, `store_fault`. Five free tries, then a growing wait (Face Lock's counting) | anyone at the main window | reads secrets (PIN compare) |
+| `identity:end-proof` | none | `{ ok, status }`. Ends the proof and the session | none | anyone | UI only |
+| `identity:observe-faces` | `{ faces: <= 8 faces, each <= 8 face prints }` | `{ ok, state }` | `disabled` (with `state`), `too_often` (looks closer than 2 s, or during a 60 s pause after 6 looks in a row that recognised nobody, or after 40 unknown faces in 60 s; first values, not measured) | anyone at the main window | reads biometrics (compare in main) |
+| `identity:camera-off` | none | `{ ok: true }`. Face evidence is dropped at once (D3) | none | anyone | UI only |
+| `identity:set-watch` | `{ camera?: boolean, everySec?: 10 \| 15 \| 20 }` | `{ ok, status }`. Kept per local account in the People store | `bad_input`, `prove_first`, `not_allowed` | switching the camera on: what `manage_people` needs. Off, or a different period: anyone | settings (camera use) |
+| `identity:reset` | `{ confirm: true }` | `{ ok, removed, status }`. Removes every person, sample, PIN, rule, consent and key, and each person's own memory folder; People is off afterwards. The account's (Owner's) memory stays | `not_allowed` (the keys are not lost), `unavailable` | anyone, but only while `status().keysLost` is true | DELETES BIOMETRICS AND MEMORY |
+| `identity:voice-sample` | `{ profileId, pcm: base64 16-bit mono PCM, 1000 to 1 400 000 characters (about 30 s at 16 kHz), sampleRate: 16000 \| 24000 \| 48000 }` | `{ ok, samples, needed: 4, quality: { secs, speechSecs, levelDb, clipped } }`. The engine makes one print; the recording is not kept; the print waits in main's memory until finish, cancel or 10 minutes | `disabled`, `unsupported`, `consent_needed`, `engine_off`, `conversation_live` (a voice conversation is running), `too_short`, `too_quiet`, `too_loud`, `no_print`, `no_model`, `incoherent`, `enough_samples` (10), `not_allowed`, `owner_only` | as `face-enroll` | microphone audio passes main to the local engine |
+| `identity:voice-finish` | `{ profileId }` | `{ ok, profile }` | `no_samples`, `more_samples` (`samples`, `needed`), and the `face-enroll` refusals (`already_enrolled`, `incoherent`, `not_saved`, ...) | as `face-enroll` | WRITES BIOMETRICS (sealed) |
+| `identity:voice-cancel` | `{ profileId }` | `{ ok: true }`. The waiting prints are dropped | none | anyone at the main window | UI only |
+| `identity:set-person-memory` | `{ on: boolean }` | `{ ok, status }` | `bad_input`, `owner_only` | the proven Owner (D8) | settings (whose memory is used) |
+| `identity:memory-info` | `{ profileId }` | `{ ok, info: { profileId, ownStore, consent, kept, paused, memories, conversations, turns, notes } }`. Counts only, never a word of the memory | `not_yours` | the person themself (recognised), or a recognised Owner or Admin | counts of user data |
+| `identity:memory-export` | `{ profileId }` | `{ ok, file, notes }`. The file is picked in a save dialog opened by main; nothing from the page is a path | `not_yours`, `prove_first`, `nothing_kept`, `cancelled`, `bad_file`, `not_saved` | the person themself, proven | writes files (a copy of one person's memory) |
+| `identity:memory-pause` | `{ profileId, paused: boolean }` | `{ ok, paused }` | `not_yours` | the person themself (recognised) | settings |
+| `identity:memory-delete` | `{ profileId }` | `{ ok, removed }` | `owner_memory` (the Owner's memory is the app's own and is not deleted here), `not_yours`, `prove_first`, `not_deleted` | the person themself, proven, or the proven Owner | DELETES USER DATA |
+| `identity:os-proof-status` | none | `{ ok, osProof: { supported, available, on, reason } }`. Asks the system whether its prompt can be used (answer kept for a while); shows nothing. While People is off nothing is started | none | anyone at the main window | starts a short PowerShell process on Windows |
+| `identity:set-os-proof` | `{ on: boolean }` | `{ ok, status }` | `bad_input`, `prove_first`, `owner_only`, `pin_needed` (the Owner is proven, but not by PIN), `not_offered` | the Owner, proven by PIN | settings (what can prove the Owner) |
+| `identity:prove-os` | none | `{ ok, status }`. Shows Windows Hello or Touch ID; on the system's own yes the Owner is proven. The page cannot say who is proven | `os_proof_off`, `not_offered`, `other_person` (someone else is recognised at the screen), `busy`, `interrupted`, `cancelled`, `timeout`, `unavailable`, `not_proved` | anyone at the main window; it can only ever prove the Owner | AUTHENTICATES THE OWNER |
+
+### Saved keys (2)
+
+Handler: `electron/main/ipc/key-reveal-handlers.js`; service: `electron/services/key-reveal.js`. Slots: `gemini`, `geminiBackup`, `anthropic`, `groq`, `openrouter`.
+
+| Channel | Payload | Reply | Refusal codes | Sensitivity |
+|---|---|---|---|---|
+| `keys:show-saved` | `{ slot, confirmed: true }` | `{ ok: true, key }` (the page shows it for 20 s at most) | `bad_request`, `not_confirmed`, `locked` (Face Lock on, or signed out), `not_set`, `unavailable`, `failed`; and only while People's rules are enforced: `prove_first`, `not_allowed`, `store_fault` | RETURNS A SECRET |
+| `keys:copy-saved` | `{ slot, confirmed: true }` | `{ ok: true, clearsInMs }` (main writes the clipboard and empties it 30 s later if it still holds that key) | as `keys:show-saved` | writes a secret to the clipboard |
+
+Refusals have the shape `{ ok: false, code, message }`. Every show and copy writes `key_viewed` to the security log (slot and action, never the key).
+
+### People's rules on channels outside People
+
+Some main-process channels ask People's rules before they act (`electron/services/identity/ipc-gate.js`, `mayRun` / `guardCall`). They ask as the person at the screen (channel and origin `typed`), so the answer is the same one the engine's tool calls get and the same `identity_policy` audit entry is written.
+
+- People off, or the rules in the "log" stage: the channel answers exactly as before. In "log" the rules' answer is only written down.
+- Rules enforced: `allow` runs. `confirm` runs only on a channel that asks for its own yes (the key reveal's confirm dialog); elsewhere it is refused with `confirm_needed`. `prove` is refused with `prove_first`. `deny` is refused with `not_allowed`, or `prove_first` when the asker is nobody in particular (`not_recognized`, `ambiguous_identity`, `speaker_unclear`) and a proven person of some role could do it, or `store_fault`.
+- If asking the rules fails, the stage is read again: enforced gives `store_fault`, anything else lets the call through.
+
+| Channel | Action asked | When | Refusal shape |
+|---|---|---|---|
+| `keys:show-saved`, `keys:copy-saved` | `credentials` | every call; the page's confirm dialog counts as the yes | `{ ok: false, code, message }` |
+| `save-gemini-token`, `save-openrouter-token` | `credentials` | a real save or removal (an echoed placeholder is not asked) | `{ success: false, code, error }` |
+| `voice-beta:save-config` | `credentials` | only when the patch saves or removes a provider key | `{ ok: false, code, message }` |
+| `phone-link:info` | `remote_control` | when signed in, before the phone server starts | `{ ok: false, code, message }` |
+| `payment-claim-submit` | `payments` | every call | `{ success: false, code, error }` |
+| `quick:run` | `everyday`; `personal_accounts` for sites that open a signed-in account (gmail, facebook, whatsapp, github, chatgpt, netflix, linkedin, x, instagram) | asked on every call while People is on, refused only while enforced (`services/voice-beta/identity-quick.js`); a spoken quick command is judged by the stretches of speech behind it, anything else as typed | `{ ok: false, code }` with `prove_first`, `not_allowed`, `speaker_unclear`, `confirm_needed` or `store_fault`, besides its older `not_ready` |
+
+Known difference (open for the owner): for an unrecognised person `quick:run` maps a `deny` with reason `not_recognized` to `not_allowed`, while `ipc-gate.js` gives `prove_first` for the same case. The two can word the same refusal differently.
+
 ### Skills (6)
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
@@ -310,5 +387,6 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 | `memory:event` | `main/ipc/memory-handlers.js` | Memory changed |
 | `file-memory:changed`, `visual-memory:face-changed` | their handler files | Change notices |
 | `awareness:event`, `facelock:event`, `ptt:event`, `ptt:state` | their services | Activity, lock and push-to-talk state |
+| `identity:event` | `main.js` (People service `send`, main window only) | `{ type: 'state' \| 'changed', status }`: the same status `identity:status` gives. `changed` follows a change of people or switches; `state` a change of who is recognised or proven |
 | `presence:*` (`state`, `snapshot`, `frame`, `command`, `ghost`, `host-config`, `visible`, `wallpaper-*`), `gesture:to-hud` | `services/desktop-presence.js`, `services/gesture-control.js` | Overlay / HUD state |
 | `info-panel-updated`, `main-window-close`, `startup:launch`, `wake-word-detected`, `update-status` | `main.js` | Window and launch notices; wake word text |

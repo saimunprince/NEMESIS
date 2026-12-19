@@ -9,17 +9,17 @@ import { cleanPin, newPinProblem } from '../facelock/logic';
 import { faceMeshAvailable } from '../../services/face/mesh';
 import type { FaceEngine } from '../../services/face/engine';
 import type { EnrolScan } from '../facelock/scan';
-import { saveWatchSettings, useWatchSettings, WATCH_EVERY_CHOICES } from '../../services/identityWatch';
 import type { recordVoiceSample } from '../../services/voiceSample';
 import { useIdentity } from './useIdentity';
 import { FaceEnrolDialog } from './FaceEnrolDialog';
 import { VoiceEnrolDialog } from './VoiceEnrolDialog';
 import { PersonMemory, type Says } from './PersonMemory';
-import { EFFECTS, MODALITIES, ROLES, actionText, consentLine, effectText, granted, osProofLine, provenText, replyText, roleText, shownName, unknownFacesText, whoText, type IdentityStatus } from './logic';
+import { EFFECTS, MODALITIES, ROLES, WATCH_EVERY, actionHint, actionText, basisText, consentLine, effectLine, effectText, granted, heardLine, isReduced, leadsToProof, osProofLine, provenText, replyText, roleText, shownName, shownRole, unknownFacesText, whoText, type IdentityStatus } from './logic';
 import { pt, type PeopleKey } from './strings';
 import '../../styles/people.css';
 
-type Reply = (Partial<IdentityReply> & { code?: string }) | null | undefined;
+/** `proof: 'facelock'`: the PIN asked for (or found wrong) is Face Lock's, before the first owner is made. */
+type Reply = (Partial<IdentityReply> & { code?: string; proof?: string }) | null | undefined;
 /** Sends one request, shows how it went, and gives the answer back only when it worked. */
 type Run = (call: () => Promise<IdentityReply>, done: string) => Promise<IdentityReply | null>;
 
@@ -70,6 +70,8 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
   const [data, setData] = useState<IdentityProfilesReply | null>(null);
   const [proveOpen, setProveOpen] = useState(false);
   const [lead, setLead] = useState(0);
+  /** The person a "Prove you are …" button chose; '' = the form picks its own default. */
+  const [proveFor, setProveFor] = useState('');
   const [openId, setOpenId] = useState('');
   const [adding, setAdding] = useState(false);
   /** The question "can the system's prompt be used?" is out. */
@@ -142,15 +144,22 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
       </Section>
     );
 
-  const needProof = () => {
+  const needProof = (who = '') => {
+    setProveFor(who);
     setProveOpen(true);
     setLead((n) => n + 1);
   };
 
   const refuse = (reply: Reply) => {
-    // `pin_needed`: the proof that stands was made with the system's prompt, and this needs the PIN.
-    if (reply?.reason === 'prove_first' || reply?.reason === 'pin_needed') needProof();
-    save.failed(replyText(reply));
+    // `prove_first`: a proof would open it. `pin_needed`: the proof that stands was made with the
+    // system's prompt, and this needs the PIN. Anything else (`not_allowed` above all: this person
+    // may not, proven or not) is only said: proving again would change nothing. While People is
+    // off there is nobody to prove (the first owner's Face Lock PIN is asked by the form itself).
+    const faceLock = reply?.proof === 'facelock';
+    if (enabled && !faceLock && leadsToProof(reply?.reason)) needProof();
+    save.failed(replyText(reply, faceLock ? 'facelock' : undefined));
+    // A refusal carries no status, and it may be the first sign that a proof ended: read it again.
+    void refresh();
   };
 
   const run: Run = async (call, done) => {
@@ -189,10 +198,14 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
 
   const says: Says = { busy: save.saving, done: save.saved, problem: save.failed, clear: save.reset };
   const profiles = data?.ok ? (data.profiles ?? []) : [];
+  // Someone not proven is given names and roles only; a proven person who does not manage people,
+  // their own card and the names and roles of the others. A short row has no card to open.
+  const reduced = profiles.some(isReduced);
   const os = status.osProof;
 
   return (
     <Section id="nx-set-people" title={pt('people.title')} intro={pt('people.intro')}>
+      <Faults ipc={ipc} status={status} run={run} />
       {!status.available ? (
         <Group>
           <p className="nx-set-hint">{pt('people.unavailable')}</p>
@@ -203,12 +216,14 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
             <p className="nx-set-hint">{pt('people.unsupported')}</p>
           </Group>
         ) : (
-          <TurnOn ipc={ipc} status={status} run={run} onProblem={save.failed} />
+          // With the keys lost no PIN can be checked: only starting again (said above) helps.
+          !status.keysLost && <TurnOn ipc={ipc} status={status} run={run} onProblem={save.failed} />
         )
       ) : (
         <>
           <Group hint={pt('people.proveHint')}>
             <NowLine status={status} />
+            <Ready status={status} />
             <div className="nx-row-buttons">
               <button type="button" className="nx-btn" aria-expanded={proveOpen} onClick={() => setProveOpen((v) => !v)}>
                 {pt('people.prove')}
@@ -220,7 +235,7 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
               )}
             </div>
           </Group>
-          {proveOpen && <Prove ipc={ipc} ids={ids} status={status} profiles={profiles} run={run} onDone={() => setProveOpen(false)} osAsking={osAsking} osWaiting={osWaiting} proveOs={proveOs} />}
+          {proveOpen && <Prove ipc={ipc} ids={ids} status={status} profiles={profiles} run={run} onDone={() => setProveOpen(false)} osAsking={osAsking} osWaiting={osWaiting} proveOs={proveOs} initial={proveFor} lead={lead} />}
 
           <Group title={pt('people.os.title')}>
             <p className="nx-set-current">
@@ -243,7 +258,7 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
               hint={pt('people.biometricsHint')}
               onChange={(on) => void run(() => ipc.invoke('identity:set-biometrics', { on }), on ? pt('people.bioOn') : pt('people.bioOff'))}
             />
-            {status.biometrics && <WatchControls ids={ids} />}
+            {status.biometrics && <WatchControls ids={ids} ipc={ipc} status={status} run={run} busy={save.busy} />}
           </Group>
 
           <Group title={pt('people.list')}>
@@ -256,33 +271,41 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
             ) : profiles.length === 0 ? (
               <p className="nx-set-hint">{pt('people.none')}</p>
             ) : (
-              <ul className="nx-people-list">
-                {profiles.map((p) => (
-                  <Person
-                    key={p.id}
-                    ipc={ipc}
-                    profile={p}
-                    status={status}
-                    roles={data.roles ?? ROLES}
-                    actions={data.actions ?? []}
-                    effects={data.effects ?? EFFECTS}
-                    open={openId === p.id}
-                    onToggle={() => setOpenId((cur) => (cur === p.id ? '' : (p.id ?? '')))}
-                    run={run}
-                    says={says}
-                    onProblem={save.failed}
-                    onNeedProof={needProof}
-                    onChanged={() => void load()}
-                    live={conversationLive}
-                    engine={engine}
-                    scan={scan}
-                    record={record}
-                    random={random}
-                  />
-                ))}
-              </ul>
+              <>
+                {reduced && <p className="nx-set-hint">{pt(status.state.authenticated ? 'people.reducedHintProven' : 'people.reducedHint')}</p>}
+                <ul className="nx-people-list">
+                  {profiles.map((p) =>
+                    isReduced(p) ? (
+                      <ReducedPerson key={p.id} profile={p} onProve={needProof} />
+                    ) : (
+                      <Person
+                        key={p.id}
+                        ipc={ipc}
+                        profile={p}
+                        status={status}
+                        roles={data.roles ?? ROLES}
+                        actions={data.actions ?? []}
+                        effects={data.effects ?? EFFECTS}
+                        open={openId === p.id}
+                        onToggle={() => setOpenId((cur) => (cur === p.id ? '' : (p.id ?? '')))}
+                        run={run}
+                        says={says}
+                        onProblem={save.failed}
+                        onNeedProof={needProof}
+                        onChanged={() => void load()}
+                        live={conversationLive}
+                        engine={engine}
+                        scan={scan}
+                        record={record}
+                        random={random}
+                      />
+                    ),
+                  )}
+                </ul>
+              </>
             )}
             {data?.ok &&
+              !reduced &&
               (adding ? (
                 <PersonForm
                   title={pt('people.add')}
@@ -304,6 +327,9 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
           </Group>
 
           <Group title={pt('people.rules')} hint={pt('people.rulesHint')}>
+            <p className="nx-set-current" role="status">
+              <span className="nx-micro">{pt('people.rulesNow')}</span> {status.policyMode === 'enforce' ? pt('people.rulesEnforce') : pt('people.rulesLog')}
+            </p>
             <Segmented
               label={pt('people.rulesLabel')}
               value={status.policyMode}
@@ -324,7 +350,7 @@ export function PeopleSection({ ipc, conversationLive = false, engine, scan, rec
               hint={pt('people.mem.hint')}
               onChange={(on) => void run(() => ipc.invoke('identity:set-person-memory', { on }), on ? pt('people.mem.turnedOn') : pt('people.mem.turnedOff'))}
             />
-            {status.personMemory && data?.ok && <MemoryWho profiles={profiles} />}
+            {status.personMemory && data?.ok && !reduced && <MemoryWho profiles={profiles} />}
           </Group>
 
           <Group hint={pt('people.turnOffHint')}>
@@ -354,21 +380,116 @@ function MemoryWho({ profiles }: { profiles: IdentityProfileRaw[] }) {
   );
 }
 
-/** Who Jarvis is dealing with now: only what the main process last said. */
+/**
+ * Who Jarvis is dealing with now: only what the main process last said. The first line is the
+ * keyboard and screen; the second, once something was heard, the voice (spoken requests are judged
+ * by it). A role is shown only for someone the main process names: a guess is treated as a guest.
+ */
 function NowLine({ status }: { status: IdentityStatus }) {
   const s = status.state;
-  const parts = [whoText(s), roleText(s.role), pt(`people.st.${s.state}` as PeopleKey), provenText(s), unknownFacesText(s.unknownFaces)].filter(Boolean);
+  const h = status.heard;
+  const parts = [whoText(s), shownRole(s), pt(`people.st.${s.state}` as PeopleKey), basisText(s.basis), provenText(s), unknownFacesText(s.unknownFaces)].filter(Boolean);
+  const heard = h.state !== 'unknown' || h.conflict || h.basis !== 'none';
   return (
     <>
       <p className="nx-set-current" role="status">
         <span className="nx-micro">{pt('people.now')}</span> {parts.join(' · ')}
       </p>
-      {s.conflict && (
+      {heard && (
+        <p className="nx-set-current">
+          <span className="nx-micro">{pt('people.nowVoice')}</span> {heardLine(h)}
+        </p>
+      )}
+      {(s.conflict || h.conflict) && (
         <p className="nx-set-hint" data-kind="error" role="alert">
           {pt('people.conflict')}
         </p>
       )}
     </>
+  );
+}
+
+/** What can be recognised on this PC now, and whether the camera looks: as the main process says. */
+function Ready({ status }: { status: IdentityStatus }) {
+  if (!status.biometrics) return null;
+  return (
+    <>
+      <p className="nx-set-hint">{pt(status.faceReady ? 'people.ready.face.yes' : 'people.ready.face.no')}</p>
+      <p className="nx-set-hint">{pt(status.voiceReady ? 'people.ready.voice.yes' : 'people.ready.voice.no')}</p>
+      {/* The camera looks only with the switch on and someone to look for (useIdentityWatch). */}
+      <p className="nx-set-hint">{!status.watch.camera ? pt('people.watchState.off') : status.faceReady ? pt('people.watchState.on', { n: status.watch.everySec }) : pt('people.watchState.idle')}</p>
+    </>
+  );
+}
+
+/**
+ * Said before anything else: People's store cannot be opened, or the keys to what it sealed are
+ * lost. Lost keys can only be got past by starting People again, behind a clear question.
+ */
+function Faults({ ipc, status, run }: { ipc: IpcClient; status: IdentityStatus; run: Run }) {
+  const ids = useId();
+  const [asking, setAsking] = useState(false);
+  if (!status.fault && !status.keysLost) return null;
+  return (
+    <Group>
+      <div className="nx-people-alert" role="alert">
+        {status.fault && <p className="nx-set-hint" data-kind="error">{pt(status.fault === 'cannot_open' ? 'people.fault.cannot_open' : 'people.fault.other')}</p>}
+        {status.keysLost && (
+          <>
+            <h4 className="nx-micro nx-set-group-title">{pt('people.keysLost.title')}</h4>
+            <p className="nx-set-hint" data-kind="error">
+              {pt('people.keysLost.body')}
+            </p>
+            <div className="nx-row-buttons">
+              <button type="button" className="nx-btn nx-btn-danger" onClick={() => setAsking(true)}>
+                {pt('people.keysLost.reset')}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {asking && (
+        <Dialog titleId={`${ids}-reset`} title={pt('people.reset.title')} kicker={pt('people.title')} onClose={() => setAsking(false)}>
+          <div className="nx-face-body">
+            <p className="nx-set-intro">{pt('people.reset.body')}</p>
+            <div className="nx-set-actions">
+              <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setAsking(false)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="nx-btn nx-btn-danger"
+                onClick={() => {
+                  setAsking(false);
+                  void run(() => ipc.invoke('identity:reset', { confirm: true }), pt('people.reset.done'));
+                }}
+              >
+                {pt('people.reset.confirm')}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </Group>
+  );
+}
+
+/** One person as someone not proven is shown them: name and role, and a way to prove it is them. */
+function ReducedPerson({ profile, onProve }: { profile: IdentityProfileRaw; onProve: (id: string) => void }) {
+  const name = shownName(profile);
+  const id = profile.id ?? '';
+  return (
+    <li className="nx-person" data-reduced="true">
+      <div className="nx-person-head">
+        <span className="nx-person-name">{name}</span>
+        <span className="nx-set-label">{roleText(profile.role)}</span>
+        {id && profile.hasPin && profile.enabled !== false && (
+          <button type="button" className="nx-btn nx-btn-small" onClick={() => onProve(id)}>
+            {pt('people.proveAs', { name })}
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -378,6 +499,9 @@ function TurnOn({ ipc, status, run, onProblem }: { ipc: IpcClient; status: Ident
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
+  /** Face Lock is set up on this PC: the main process asked for its PIN before it makes the first owner. */
+  const [lockAsked, setLockAsked] = useState(false);
+  const [lockPin, setLockPin] = useState('');
   const len = status.pinLength;
 
   const submit = async (e: React.FormEvent) => {
@@ -388,11 +512,25 @@ function TurnOn({ ipc, status, run, onProblem }: { ipc: IpcClient; status: Ident
       if (!name.trim()) return onProblem(pt('people.r.name_needed'));
       const problem = newPinProblem(pin, again, len);
       if (problem) return onProblem(problem);
+      // Face Lock's PIN has the same length (facelock-core.js).
+      if (lockAsked && lockPin.length !== len) return onProblem(t('lock.pinDigits', { n: len }));
     }
     const typed = pin;
+    const typedAgain = again;
+    const typedLock = lockPin;
     setPin('');
     setAgain('');
-    await run(() => ipc.invoke('identity:set-enabled', status.hasOwner ? { enabled: true, pin: typed } : { enabled: true, ownerName: name.trim(), pin: typed }), pt('people.turnedOn'));
+    setLockPin('');
+    const args = status.hasOwner ? { enabled: true, pin: typed } : { enabled: true, ownerName: name.trim(), pin: typed, ...(lockAsked ? { lockPin: typedLock } : {}) };
+    const got: { reply: Reply } = { reply: null };
+    const done = await run(async () => (got.reply = await ipc.invoke('identity:set-enabled', args)), pt('people.turnedOn'));
+    if (!done && !status.hasOwner && got.reply?.proof === 'facelock') {
+      // Only Face Lock's PIN is owed (asked for, wrong, or too many tries): the name and the new PIN
+      // were accepted, so they stay in their boxes and only the Face Lock PIN is typed.
+      setLockAsked(true);
+      setPin(typed);
+      setAgain(typedAgain);
+    }
   };
 
   return (
@@ -415,6 +553,12 @@ function TurnOn({ ipc, status, run, onProblem }: { ipc: IpcClient; status: Ident
             <TextField id={`${ids}-name`} label={pt('people.ownerName')} value={name} onChange={setName} max={60} />
             <PinField id={`${ids}-pin`} label={pt('people.pin', { n: len })} value={pin} onChange={setPin} length={len} />
             <PinField id={`${ids}-again`} label={pt('people.pinAgain')} value={again} onChange={setAgain} length={len} />
+            {lockAsked && (
+              <>
+                <p className="nx-set-hint">{pt('people.facelockPin.hint')}</p>
+                <PinField id={`${ids}-lock`} label={pt('people.facelockPin')} value={lockPin} onChange={setLockPin} length={len} autoFocus />
+              </>
+            )}
           </>
         )}
         <div className="nx-row-buttons">
@@ -432,11 +576,23 @@ function TurnOn({ ipc, status, run, onProblem }: { ipc: IpcClient; status: Ident
  * For the owner there is a second way when the owner switched it on and the system says it can be
  * used: the system's own prompt. It takes nothing from here, and while it is open no PIN is sent.
  */
-function Prove({ ipc, ids, status, profiles, run, onDone, osAsking, osWaiting, proveOs }: { ipc: IpcClient; ids: string; status: IdentityStatus; profiles: IdentityProfileRaw[]; run: Run; onDone: () => void; osAsking: boolean; osWaiting: boolean; proveOs: () => Promise<boolean> }) {
+function Prove({ ipc, ids, status, profiles, run, onDone, onCancel = onDone, osAsking, osWaiting, proveOs, initial = '', lead = 0 }: { ipc: IpcClient; ids: string; status: IdentityStatus; profiles: IdentityProfileRaw[]; run: Run; onDone: () => void; onCancel?: () => void; osAsking: boolean; osWaiting: boolean; proveOs: () => Promise<boolean>; /** A person chosen by a "Prove you are …" button. */ initial?: string; /** Goes up each time something asks for this form again. */ lead?: number }) {
   const able = profiles.filter((p) => p.enabled !== false && p.hasPin && p.id);
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState(initial);
   const [pin, setPin] = useState('');
-  const chosen = able.find((p) => p.id === who) ?? able.find((p) => p.id === status.state.profileId) ?? able.find((p) => p.role === 'owner') ?? able[0];
+  const fallback = able.find((p) => p.id === status.state.profileId) ?? able.find((p) => p.role === 'owner') ?? able[0];
+  const fallbackId = fallback?.id ?? '';
+  const valid = able.some((p) => p.id === who);
+  // The default is fixed once, when the form opens (or the list arrives): a look or a voice that
+  // names someone else while the PIN is typed does not change whom the PIN is sent for.
+  useEffect(() => {
+    if (!valid && fallbackId) setWho(fallbackId);
+  }, [valid, fallbackId]);
+  // A "Prove you are …" button chose someone: that person, even with the form already open.
+  useEffect(() => {
+    if (initial) setWho(initial);
+  }, [initial, lead]);
+  const chosen = able.find((p) => p.id === who) ?? fallback;
   const os = status.osProof;
   // The system's prompt proves the holder of this computer account: for Jarvis that is the owner and nobody else.
   const osForThem = os.on && chosen?.role === 'owner';
@@ -476,7 +632,7 @@ function Prove({ ipc, ids, status, profiles, run, onDone, osAsking, osWaiting, p
                 {pt('people.os.use')}
               </button>
             )}
-            <button type="button" className="nx-btn nx-btn-ghost" onClick={onDone}>
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={onCancel}>
               {t('common.cancel')}
             </button>
           </div>
@@ -494,17 +650,37 @@ function Prove({ ipc, ids, status, profiles, run, onDone, osAsking, osWaiting, p
   );
 }
 
-/** The user's own camera switch for "who is here" (kept in this browser profile, off by default). */
-function WatchControls({ ids }: { ids: string }) {
-  const settings = useWatchSettings();
+/**
+ * The camera switch for "who is here" (off by default). The main process keeps it with the People set of this local account
+ * (`status.watch`, `identity:set-watch`): what is shown is what it last said. While nobody has
+ * agreed to face recognition and has usable face samples there is nobody to look for, so it cannot
+ * be switched on (an "on" left from before can still be switched off).
+ */
+function WatchControls({ ids, ipc, status, run, busy }: { ids: string; ipc: IpcClient; status: IdentityStatus; run: Run; busy: boolean }) {
   if (!faceMeshAvailable()) return <p className="nx-set-hint">{pt('people.watchNoReader')}</p>;
+  const watch = status.watch;
   return (
     <>
-      <Toggle label={pt('people.watch')} checked={settings.camera} hint={pt('people.watchHint')} onChange={(camera) => saveWatchSettings({ camera })} />
-      {settings.camera && (
+      <Toggle
+        label={pt('people.watch')}
+        checked={watch.camera}
+        disabled={busy || (!status.faceReady && !watch.camera)}
+        hint={pt('people.watchHint')}
+        onChange={(camera) => void run(() => ipc.invoke('identity:set-watch', { camera }), camera ? pt('people.watchTurnedOn') : pt('people.watchTurnedOff'))}
+      />
+      {!status.faceReady && <p className="nx-set-hint">{pt('people.watch.nobodyReady')}</p>}
+      {watch.camera && (
         <label className="nx-field" htmlFor={`${ids}-every`}>
           <span className="nx-set-label">{pt('people.watchEvery')}</span>
-          <Select id={`${ids}-every`} value={String(settings.everySec)} onChange={(v) => saveWatchSettings({ everySec: Number(v) })} options={WATCH_EVERY_CHOICES.map((n) => ({ value: String(n), label: pt('people.seconds', { n }) }))} />
+          <Select
+            id={`${ids}-every`}
+            value={String(watch.everySec)}
+            onChange={(v) => {
+              const everySec = WATCH_EVERY.find((n) => String(n) === v);
+              if (everySec) void run(() => ipc.invoke('identity:set-watch', { everySec }), pt('people.saved'));
+            }}
+            options={WATCH_EVERY.map((n) => ({ value: String(n), label: pt('people.seconds', { n }) }))}
+          />
         </label>
       )}
     </>
@@ -637,8 +813,6 @@ function Person({ ipc, profile, status, roles, actions, effects, open, onToggle,
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [enrol, setEnrol] = useState(false);
   const [voice, setVoice] = useState(false);
-  const [pin, setPin] = useState('');
-  const [again, setAgain] = useState('');
   const faces = profile.faceSamples ?? 0;
   const voices = profile.voiceSamples ?? 0;
   const canScan = faceMeshAvailable();
@@ -649,16 +823,8 @@ function Person({ ipc, profile, status, roles, actions, effects, open, onToggle,
     void run(() => ipc.invoke('identity:consent-set', { profileId: id, modality, granted: false }), modality === 'memory' ? pt('people.consentWithdrawnMemory') : pt('people.consentWithdrawn'));
   };
 
-  const savePin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const problem = newPinProblem(pin, again, status.pinLength);
-    if (problem) return onProblem(problem);
-    const typed = pin;
-    setPin('');
-    setAgain('');
-    if (await run(() => ipc.invoke('identity:pin-set', { profileId: id, pin: typed }), pt('people.pinSaved'))) setPanel(null);
-  };
-
+  // The person proven at the screen is this one: changing their own PIN asks for the current one too.
+  const own = status.state.authenticated && status.state.profileId === id;
   // A face scan and a voice recording each need recognition switched on and that person's own consent.
   const bioOff = !status.biometrics;
   const scanNote = bioOff ? '' : !canScan ? pt('people.scanNoReader') : !granted(profile, 'face') ? pt('people.scanNeedsConsent') : '';
@@ -728,31 +894,32 @@ function Person({ ipc, profile, status, roles, actions, effects, open, onToggle,
               }}
             />
           )}
-          {panel === 'pin' && (
-            <form className="nx-set-form nx-pin-form" onSubmit={(e) => void savePin(e)}>
-              <h4 className="nx-micro nx-set-group-title">{pt('people.setPin')}</h4>
-              <PinField id={`${ids}-pin`} label={pt('people.newPin', { n: status.pinLength })} value={pin} onChange={setPin} length={status.pinLength} autoFocus />
-              <PinField id={`${ids}-again`} label={pt('people.pinAgain')} value={again} onChange={setAgain} length={status.pinLength} />
-              <div className="nx-row-buttons">
-                <button type="submit" className="nx-btn nx-btn-primary">
-                  {pt('people.savePin')}
-                </button>
-                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setPanel(null)}>
-                  {t('common.cancel')}
-                </button>
-              </div>
-            </form>
-          )}
+          {panel === 'pin' && <PinPanel ipc={ipc} profileId={id} own={own} pinLength={status.pinLength} run={run} onProblem={onProblem} onClose={() => setPanel(null)} />}
 
           <h4 className="nx-micro nx-set-group-title">{pt('people.consent')}</h4>
           {MODALITIES.map((m) => (
-            <Toggle key={m} label={pt(`people.consent.${m}` as PeopleKey)} checked={granted(profile, m)} onChange={(on) => setConsent(m, on)} />
+            <div key={m}>
+              <Toggle label={pt(`people.consent.${m}` as PeopleKey)} checked={granted(profile, m)} onChange={(on) => setConsent(m, on)} />
+              {/* They agreed to an older wording: they read the new one and are asked again. The
+                  main process then says granted: false (store.js), so this does not wait for it. */}
+              {profile.consentOutdated?.[m] === true && (
+                <div className="nx-row-buttons">
+                  <p className="nx-set-hint" data-kind="error">
+                    {pt('people.consentOutdated', { name })}
+                  </p>
+                  <button type="button" className="nx-btn nx-btn-small" onClick={() => setAsk(m)}>
+                    {pt('people.askAgain')}
+                  </button>
+                </div>
+              )}
+            </div>
           ))}
           <p className="nx-set-hint">{pt('people.consentHint')}</p>
 
           <PersonMemory ipc={ipc} profile={profile} status={status} run={run} says={says} onNeedProof={onNeedProof} />
 
           <h4 className="nx-micro nx-set-group-title">{pt('people.perms')}</h4>
+          <p className="nx-set-current">{pt(status.policyMode === 'enforce' ? 'people.permsStage.enforce' : 'people.permsStage.log')}</p>
           <p className="nx-set-hint">{pt('people.permsHint')}</p>
           {actions.map((action) => (
             <div className="nx-perm-row" key={action}>
@@ -767,8 +934,9 @@ function Person({ ipc, profile, status, roles, actions, effects, open, onToggle,
                 options={[{ value: '', label: pt('people.roleDefault') }, ...effects.map((e) => ({ value: e, label: effectText(e) }))]}
               />
               <p className="nx-set-hint" id={`${ids}-eff-${action}`}>
-                {pt('people.effective', { effect: effectText(profile.permissions?.[action]) })}
+                {pt('people.effective', { effect: effectLine(profile.permissions?.[action], profile.needsProof?.[action] === true) })}
               </p>
+              {actionHint(action) && <p className="nx-set-hint">{actionHint(action)}</p>}
             </div>
           ))}
         </div>
@@ -815,6 +983,47 @@ function Person({ ipc, profile, status, roles, actions, effects, open, onToggle,
   );
 }
 
+/**
+ * "Set PIN": the new PIN twice, checked here, then sent once; for one's own profile the current PIN
+ * as well. The boxes live only as long as the panel: Cancel or closing it drops what was typed.
+ */
+function PinPanel({ ipc, profileId, own, pinLength, run, onProblem, onClose }: { ipc: IpcClient; profileId: string; own: boolean; pinLength: number; run: Run; onProblem: (text: string) => void; onClose: () => void }) {
+  const ids = useId();
+  const [current, setCurrent] = useState('');
+  const [pin, setPin] = useState('');
+  const [again, setAgain] = useState('');
+
+  const savePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (own && current.length !== pinLength) return onProblem(pt('people.pinCurrentNeeded'));
+    const problem = newPinProblem(pin, again, pinLength);
+    if (problem) return onProblem(problem);
+    const typed = pin;
+    const was = current;
+    setPin('');
+    setAgain('');
+    setCurrent('');
+    if (await run(() => ipc.invoke('identity:pin-set', own ? { profileId, pin: typed, currentPin: was } : { profileId, pin: typed }), pt('people.pinSaved'))) onClose();
+  };
+
+  return (
+    <form className="nx-set-form nx-pin-form" onSubmit={(e) => void savePin(e)}>
+      <h4 className="nx-micro nx-set-group-title">{pt('people.setPin')}</h4>
+      {own && <PinField id={`${ids}-current`} label={pt('people.currentPin')} value={current} onChange={setCurrent} length={pinLength} autoFocus />}
+      <PinField id={`${ids}-pin`} label={pt('people.newPin', { n: pinLength })} value={pin} onChange={setPin} length={pinLength} autoFocus={!own} />
+      <PinField id={`${ids}-again`} label={pt('people.pinAgain')} value={again} onChange={setAgain} length={pinLength} />
+      <div className="nx-row-buttons">
+        <button type="submit" className="nx-btn nx-btn-primary">
+          {pt('people.savePin')}
+        </button>
+        <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** The consent wording, shown before any consent is recorded: what is stored, where, and how to take it back. */
 function ConsentDialog({ modality, name, personMemory, onAgree, onClose }: { modality: IdentityModality; name: string; /** "Each person has their own memory" is on. */ personMemory: boolean; onAgree: () => Promise<void>; onClose: () => void }) {
   const ids = useId();
@@ -842,5 +1051,63 @@ function ConsentDialog({ modality, name, personMemory, onAgree, onClose }: { mod
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * "Prove it is you" on its own, for another page whose request People's rules refused for want of
+ * a proof (Settings → AI keys: show or copy a saved key). Like the form on the People page it
+ * reads the status and the list from the main process, sends the PIN once, and decides nothing.
+ * `onClose(true)` after a proof, `onClose(false)` on Cancel.
+ */
+export function ProveHere({ ipc, onClose }: { ipc: IpcClient; onClose: (proved: boolean) => void }) {
+  const identity = useIdentity(ipc);
+  const save = useSaveState();
+  const ids = useId();
+  const [profiles, setProfiles] = useState<IdentityProfileRaw[] | null>(null);
+  const [osWaiting, setOsWaiting] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void ipc.invoke('identity:profiles').then((reply) => {
+      if (live) setProfiles(reply?.ok ? (reply.profiles ?? []) : []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
+
+  const status = identity.status;
+  if (!status || !status.enabled || profiles === null) return null;
+
+  const run: Run = async (call, done) => {
+    save.saving();
+    const reply = await call();
+    identity.apply(reply?.status);
+    if (!reply || reply.ok !== true) {
+      save.failed(replyText(reply));
+      void identity.refresh();
+      return null;
+    }
+    save.saved(done);
+    return reply;
+  };
+
+  const proveOs = async (): Promise<boolean> => {
+    if (osWaiting) return false;
+    setOsWaiting(true);
+    const reply = await ipc.invoke('identity:prove-os');
+    setOsWaiting(false);
+    identity.apply(reply?.status);
+    if (reply?.ok === true) return true;
+    save.failed(replyText(reply, 'os'));
+    return false;
+  };
+
+  return (
+    <div className="nx-prove-here">
+      <Prove ipc={ipc} ids={ids} status={status} profiles={profiles} run={run} onDone={() => onClose(true)} onCancel={() => onClose(false)} osAsking={false} osWaiting={osWaiting} proveOs={proveOs} />
+      <SaveStatus state={save.state} />
+    </div>
   );
 }

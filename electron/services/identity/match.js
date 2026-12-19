@@ -111,6 +111,20 @@ function identify(rawProbes, people, lines) {
 }
 
 /**
+ * Prints are comparable only when the same model made them: the same name AND the same version
+ * (a model's name with another version, or with no version, is another model). No name is no
+ * model: never comparable.
+ * @param {{name?: string, version?: string}|null} stored  as kept with the samples
+ * @param {{name?: string, version?: string}|null} given   as the reading names it
+ */
+function sameModel(stored, given) {
+  const name = (m) => String((m && m.name) ?? '').trim();
+  const version = (m) => String((m && m.version) ?? '').trim();
+  if (!name(stored) || !name(given)) return false;
+  return name(stored) === name(given) && version(stored) === version(given);
+}
+
+/**
  * Enrolment samples: right shape, enough of them, and all one person. Returns unit vectors
  * rounded for storage.
  */
@@ -123,4 +137,4 @@ function prepareTemplates(raw, { min = 3, max = 12, dim = 0, coherence = 0.3 } =
   return { ok: true, templates: templates.map((t) => t.map((v) => Math.round(v * 1e6) / 1e6)) };
 }
 
-module.exports = { DEFAULTS, identify, prepareTemplates, unit, cosine, scoreAgainst };
+module.exports = { DEFAULTS, identify, prepareTemplates, unit, cosine, scoreAgainst, sameModel };

@@ -158,7 +158,9 @@ test('roles: the hard floor cannot be loosened by an override', () => {
   assert.equal(roles.effectFor('owner', 'other_user_data', { other_user_data: 'allow' }), 'deny');
   assert.equal(roles.effectFor('owner', 'payments', { payments: 'allow' }), 'prove');
   assert.equal(roles.effectFor('family', 'credentials', { credentials: 'allow' }), 'prove');
-  assert.equal(roles.effectFor('family', 'delete_files', { delete_files: 'confirm' }), 'confirm');
+  // D6: a sensitive kind needs a proof whatever an override says; once proven the override applies.
+  assert.equal(roles.effectFor('family', 'delete_files', { delete_files: 'confirm' }), 'prove');
+  assert.equal(roles.provenEffect('family', 'delete_files', { delete_files: 'confirm' }), 'confirm');
   assert.equal(roles.effectFor('guest', 'everyday', { everyday: 'allow' }), 'deny', 'a guest has no overrides');
   assert.equal(roles.effectFor('nobody', 'talk'), 'allow');
   assert.equal(roles.effectFor('owner', 'made_up'), 'deny');
@@ -220,7 +222,7 @@ test('fusion: evidence goes stale', () => {
   assert.equal(f.snapshot('voice').microphone, false);
 });
 
-test('fusion: a proof ends on time, on another speaker, on an unknown speaker and on another face', () => {
+test('fusion: a proof ends on time (a session follows) and on another face, never on a voice', () => {
   const clock = { t: 0 };
   const f = createFusion({ now: () => clock.t });
   f.observeVoice({ verdict: 'recognized', profileId: 'A' });
@@ -229,19 +231,24 @@ test('fusion: a proof ends on time, on another speaker, on an unknown speaker an
   clock.t += f.times.proofMs + 1;
   f.observeVoice({ verdict: 'recognized', profileId: 'A' });
   assert.equal(f.snapshot('voice').state, 'recognized', 'timed out');
+  assert.equal(f.lastProofEnd(), 'time');
+  // D4: the person stays recognised from the proof that ran out, never proven.
+  assert.equal(f.snapshot('typed').basis, 'session');
+  assert.equal(f.snapshot('typed').authenticated, false);
 
+  // D1: another voice, or one nobody knows, does not end the proof: that speech is simply not the
+  // proven person's, and the person at the screen stays proven (D3: voices never end the typed use).
   f.prove('A', 'pin');
   f.observeVoice({ verdict: 'recognized', profileId: 'B' });
   assert.equal(f.snapshot('voice').authenticated, false);
-  assert.equal(f.lastProofEnd(), 'other_speaker');
-
-  f.observeVoice({ verdict: 'recognized', profileId: 'A' });
-  f.prove('A', 'pin');
+  assert.equal(f.snapshot('typed').authenticated, true);
   f.observeVoice({ verdict: 'unknown' });
   assert.equal(f.snapshot('voice').authenticated, false);
-  assert.equal(f.lastProofEnd(), 'unknown_speaker');
+  assert.equal(f.snapshot('typed').authenticated, true);
+  f.observeVoice({ verdict: 'recognized', profileId: 'A' });
+  assert.equal(f.snapshot('voice').state, 'authenticated');
+  assert.equal(f.lastProofEnd(), 'time', 'no voice ended it');
 
-  f.prove('A', 'pin');
   f.observeFace([{ verdict: 'recognized', profileId: 'B' }]);
   assert.equal(f.snapshot('typed').authenticated, false);
   assert.equal(f.lastProofEnd(), 'other_face');
@@ -253,6 +260,26 @@ test('fusion: a proof ends on time, on another speaker, on an unknown speaker an
   assert.equal(f.snapshot('voice').state, 'authenticated');
   f.reset('lock');
   assert.equal(f.snapshot('voice').state, 'unknown');
+});
+
+test('fusion: forgetting one kind of evidence keeps a PIN proof; forgetting the person ends it', () => {
+  const clock = { t: 0 };
+  const f = createFusion({ now: () => clock.t });
+  f.observeFace([{ verdict: 'recognized', profileId: 'A' }]);
+  f.observeVoice({ seq: 1, verdict: 'recognized', profileId: 'A' });
+  f.prove('A', 'pin');
+  // Consent for the face taken back: that evidence goes, the proof (a PIN) stays.
+  f.forget('A', { modality: 'face' });
+  assert.deepEqual(f.snapshot('typed').present, []);
+  assert.equal(f.snapshot('typed').authenticated, true);
+  assert.equal(f.judgeTurn(1, 1).profileId, 'A', 'the voice evidence is untouched');
+  f.forget('A', { modality: 'voice' });
+  assert.equal(f.judgeTurn(1, 1).profileId, null);
+  assert.equal(f.snapshot('typed').authenticated, true);
+  // The person removed or disabled: the proof ends with them.
+  f.forget('A');
+  assert.equal(f.snapshot('typed').authenticated, false);
+  assert.equal(f.lastProofEnd(), 'profile_removed');
 });
 
 // ── the service ──────────────────────────────────────────────────────────────
@@ -304,10 +331,11 @@ test('service: people are managed only by a proven Owner or Admin', () => {
   assert.equal(service.deleteProfile({ id: kid.id }).reason, 'prove_first');
   assert.equal(service.setPermission({ profileId: kid.id, action: 'delete_files', effect: 'confirm' }).reason, 'prove_first');
 
-  // The Kid proves themselves: still not a manager.
+  // The Kid proves themselves: still not a manager. D10: someone proven is told "not allowed",
+  // never "prove first"; People off is the Owner's alone (D8).
   assert.equal(service.authenticate({ profileId: kid.id, pin: PIN2 }).ok, true);
-  assert.equal(service.saveProfile({ name: 'By kid' }).reason, 'prove_first');
-  assert.equal(service.setEnabled({ enabled: false }).reason, 'prove_first');
+  assert.equal(service.saveProfile({ name: 'By kid' }).reason, 'not_allowed');
+  assert.equal(service.setEnabled({ enabled: false }).reason, 'owner_only');
 
   assert.equal(service.authenticate({ profileId: ctx.owner.id, pin: PIN }).ok, true);
   assert.equal(service.setPermission({ profileId: kid.id, action: 'delete_files', effect: 'confirm' }).profile.permissions.delete_files, 'confirm');
@@ -390,11 +418,14 @@ test('service: two people are told apart, a third is unknown, and the same face 
   assert.equal(view.authenticated, false);
   assert.equal(JSON.stringify(view).includes('score'), false);
 
+  // Looks are at least 2 s apart (service.js LOOK_MIN_GAP_MS).
+  ctx.clock.t += 2_000;
   view = service.observeFaces({ faces: [stranger(0.05, 3)] }).state;
   assert.equal(view.state, 'unknown');
   assert.equal(view.unknownFaces, 1);
   assert.equal(view.role, 'guest');
 
+  ctx.clock.t += 2_000;
   view = service.observeFaces({ faces: [a(0.05, 3), b(0.05, 3)] }).state;
   assert.equal(view.state, 'ambiguous');
   assert.deepEqual([...view.present].sort(), [ctx.owner.id, second.id].sort());
@@ -428,34 +459,41 @@ test('service: a voice names the speaker, and prints of another model are not ma
     assert.equal(service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model: { name: 'm1', version: '1' } }).ok, true);
   }
   service.endProof();
-  let heard = service.observeVoice({ probes: b(0.05, 1), model: { name: 'm1' } });
+  // D1: the stored samples' model name AND version; a print without the version matches nobody.
+  assert.equal(service.observeVoice({ probes: b(0.05, 1), model: { name: 'm1' } }).verdict, 'unknown');
+  assert.equal(service.observeVoice({ probes: b(0.05, 1), model: { name: 'm1', version: '2' } }).verdict, 'unknown');
+  let heard = service.observeVoice({ probes: b(0.05, 1), model: { name: 'm1', version: '1' } });
   assert.equal(heard.verdict, 'recognized');
   assert.equal(heard.profileId, second.id);
   assert.equal(service.decide('everyday').effect, 'allow');
   assert.equal(service.decide('delete_files').effect, 'deny', 'family role');
 
-  heard = service.observeVoice({ probes: person(9, 192)(0.05, 1), model: { name: 'm1' } });
+  heard = service.observeVoice({ probes: person(9, 192)(0.05, 1), model: { name: 'm1', version: '1' } });
   assert.equal(heard.verdict, 'unknown');
   assert.equal(service.decide('everyday').effect, 'deny');
 
   assert.equal(service.observeVoice({ probes: b(0.05, 1), model: { name: 'other-model' } }).verdict, 'unknown');
 });
 
-test('service: the proof ends when somebody else speaks', () => {
+test('service: somebody else speaking does not end the proof; their speech is judged as theirs (D1)', () => {
   const ctx = ready();
   const { service } = ctx;
   const a = person(1, 192); const b = person(2, 192);
+  const model = { name: 'm1', version: '1' };
   const second = addPerson(ctx, 'Second');
   for (const [profile, who] of [[ctx.owner, a], [second, b]]) {
     service.setConsent({ profileId: profile.id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION });
-    service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model: { name: 'm1', version: '1' } });
+    service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model });
   }
-  service.observeVoice({ probes: a(0.05, 1) });
+  service.observeVoice({ probes: a(0.05, 1), model });
   assert.equal(service.decide('payments').effect, 'allow');
-  service.observeVoice({ probes: b(0.05, 1) });
+  service.observeVoice({ probes: b(0.05, 1), model });
   assert.equal(service.decide('payments').effect, 'deny', 'the second person is family');
-  service.observeVoice({ probes: a(0.05, 1) });
-  assert.equal(service.decide('payments').effect, 'prove', 'the Owner must prove again');
+  assert.equal(service.decide('payments', { channel: 'typed' }).effect, 'allow', 'the person at the screen is still the proven Owner');
+  service.observeVoice({ probes: a(0.05, 1), model });
+  assert.equal(service.decide('payments').effect, 'allow', 'the Owner\'s proof is still live');
+  service.endProof();
+  assert.equal(service.decide('payments').effect, 'prove', 'after "end proof" the Owner proves again');
 });
 
 test('service: deleting a person removes rows and key, tells the hooks, and their face is unknown after', () => {
@@ -540,7 +578,7 @@ test('service: a voice is enrolled from several recordings that sound alike; not
   assert.equal(service.wantsSpeakerPrints(), false, 'nobody agreed to voice matching yet');
   assert.equal(service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model }).reason, 'consent_needed');
   assert.equal(service.setConsent({ profileId: id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION }).ok, true);
-  assert.equal(service.wantsSpeakerPrints(), true);
+  assert.equal(service.wantsSpeakerPrints(), false, 'consent alone: nobody has samples to match yet (voice-09)');
 
   assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples');
   assert.deepEqual(service.addVoiceSample({ profileId: id, probes: a(0.05, 1), model }), { ok: true, samples: 1, needed: 4 });
@@ -557,6 +595,7 @@ test('service: a voice is enrolled from several recordings that sound alike; not
   assert.equal(done.profile.voiceSamples, 4);
   assert.equal(JSON.stringify(done).includes('vectors'), false);
   assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples', 'the waiting prints are gone');
+  assert.equal(service.wantsSpeakerPrints(), true);
   assert.equal(service.observeVoice({ probes: a(0.05, 1), model }).verdict, 'recognized');
 });
 
@@ -576,7 +615,7 @@ test('service: a half-done voice enrolment is forgotten after ten minutes and on
   assert.equal(service.finishVoice({ profileId: id }).reason, 'no_samples');
 });
 
-test('service: an unknown voice heard while Jarvis talks does not unseat the speaker; a known one does', () => {
+test('service: an unknown voice heard while Jarvis talks names nobody and keeps nobody (D1); a known one names its speaker', () => {
   const ctx = ready();
   const { service } = ctx;
   const a = person(1, 192); const b = person(2, 192);
@@ -590,9 +629,12 @@ test('service: an unknown voice heard while Jarvis talks does not unseat the spe
   assert.equal(service.decide('payments').effect, 'allow', 'the Owner, proven');
 
   const echo = service.observeVoice({ probes: person(9, 192)(0.05, 1), model, overJarvis: true });
-  assert.equal(echo.ignored, true);
-  assert.equal(service.decide('payments').effect, 'allow', 'Jarvis talking changed nothing');
+  assert.equal(echo.verdict, 'unknown');
+  assert.equal(echo.profileId, null);
+  assert.equal(service.decide('payments').effect, 'deny', 'the earlier speaker is not kept: a guest\'s rules');
 
+  service.observeVoice({ probes: a(0.05, 1), model });
+  assert.equal(service.decide('payments').effect, 'allow', 'the Owner again, still proven');
   service.observeVoice({ probes: b(0.05, 1), model, overJarvis: true });
   assert.equal(service.decide('payments').effect, 'deny', 'the second person cut in: their rules now');
 });

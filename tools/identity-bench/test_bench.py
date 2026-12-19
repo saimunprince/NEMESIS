@@ -39,8 +39,8 @@ class FakeSpeaker:
         self.calls: list[dict] = []
         self.answer = answer
 
-    def embed(self, pcm: bytes, sample_rate: int = RATE, *, windows: bool = False, min_speech_secs: float = 1.2) -> dict:
-        self.calls.append({"bytes": len(pcm), "rate": sample_rate, "windows": windows, "min_speech_secs": min_speech_secs})
+    def embed(self, pcm: bytes, sample_rate: int = RATE, *, windows: bool = False, min_speech_secs: float = 1.2, check_end: bool = False) -> dict:
+        self.calls.append({"bytes": len(pcm), "rate": sample_rate, "windows": windows, "min_speech_secs": min_speech_secs, "check_end": check_end})
         if self.answer is not None:
             return self.answer
         count = 2 if windows and len(pcm) >= 2 * int(self.WINDOW_SECS * sample_rate) * 2 else 1
@@ -185,7 +185,7 @@ class TwoCalls(unittest.TestCase):
         pcm = bytes(RATE * 2 * 3)
         result = voice_embed.enrol_print(speaker, pcm, RATE)
         self.assertTrue(result["ok"])
-        self.assertEqual(speaker.calls, [{"bytes": len(pcm), "rate": RATE, "windows": False, "min_speech_secs": 2.0}])
+        self.assertEqual(speaker.calls, [{"bytes": len(pcm), "rate": RATE, "windows": False, "min_speech_secs": 2.0, "check_end": False}])
 
     def test_the_route_turns_away_a_rate_or_a_length_it_does_not_take(self) -> None:
         speaker = FakeSpeaker()
@@ -204,8 +204,8 @@ class TwoCalls(unittest.TestCase):
         voice_embed.live_prints(speaker, bytes(RATE * 2 * 40), RATE)
         voice_embed.live_prints(speaker, bytes(RATE * 2 * 5), RATE)
         self.assertEqual(speaker.calls, [
-            {"bytes": RATE * 2 * 30, "rate": RATE, "windows": True, "min_speech_secs": 1.2},
-            {"bytes": RATE * 2 * 5, "rate": RATE, "windows": True, "min_speech_secs": 1.2},
+            {"bytes": RATE * 2 * 30, "rate": RATE, "windows": True, "min_speech_secs": 1.2, "check_end": True},
+            {"bytes": RATE * 2 * 5, "rate": RATE, "windows": True, "min_speech_secs": 1.2, "check_end": True},
         ])
 
     def test_one_clip_becomes_one_entry(self) -> None:

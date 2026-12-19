@@ -9,7 +9,7 @@ import { setLanguage } from '../../i18n';
 import type { IdentityStatusRaw } from '../../types/ipc';
 import { PrivacyStrip } from '../command/PrivacyStrip';
 import { PeopleSection } from './PeopleSection';
-import { VOICE_MAX, VOICE_MIN } from './VoiceEnrolDialog';
+import { VOICE_MAX, VOICE_MIN, resetVoiceEnrolMemoryForTests } from './VoiceEnrolDialog';
 import { PEOPLE_BN } from './strings';
 import { FREE_AT, PHRASES_BN, PHRASES_EN, voicePlan } from './voicePhrases';
 
@@ -72,6 +72,7 @@ function fakeMic(options: { fail?: string; rate?: number } = {}) {
 afterEach(() => {
   setLanguage('en');
   resetMicUsesForTests();
+  resetVoiceEnrolMemoryForTests();
 });
 
 describe('the sentences read aloud for a voice', () => {
@@ -279,7 +280,7 @@ function setup(answers: Record<string, unknown> = {}, props: Partial<Parameters<
     return dialog;
   };
   const phrase = () => document.querySelector<HTMLElement>('.nx-voice-phrase');
-  return { ...ipc, view, mic, takes, user, say, open, begin, phrase };
+  return { ...ipc, view, mic, takes, user, say, open, begin, phrase, record };
 }
 
 const sent = (ipc: { invoke: { mock: { calls: unknown[][] } } }) => called(ipc, 'identity:voice-sample') as { profileId: string; pcm: string; sampleRate: number }[];
@@ -688,30 +689,75 @@ describe('a person’s voice recordings', () => {
   });
 
   const LIVE = 'A conversation with Jarvis is open. If its microphone is on, Jarvis hears what is read here too. It may answer over it, and a voice it does not recognise as the proven person ends the proof, so recording stops. Mute it first.';
+  const END_IT = 'End the voice conversation first: while it is on, a new voice would end your proof.';
 
-  it('while a conversation is open it warns that Jarvis may hear the reading too, and what that does to the proof', async () => {
+  it('while a conversation is open nothing is recorded: it says so before the first recording, and Start does nothing', async () => {
     const s = setup({}, { conversationLive: true });
     const dialog = await s.open();
-    expect(dialog.textContent).toContain(LIVE);
-    await s.user.click(within(dialog).getByRole('button', { name: 'Start' }));
-    expect(screen.getByRole('dialog').textContent).toContain(LIVE);
+    expect(within(dialog).getByRole('alert').textContent).toBe(END_IT);
+    const start = within(dialog).getByRole('button', { name: 'Start' }) as HTMLButtonElement;
+    expect(start.disabled).toBe(true);
+    await s.user.click(start);
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+    expect(s.mic.log.opened).toBe(0);
+    expect(s.invoke.mock.calls.filter((c) => String(c[0]).startsWith('identity:voice-'))).toEqual([]);
+  });
+
+  it('a conversation that opens while recording: the recording is thrown away and the next one is refused', async () => {
+    const s = setup();
+    await s.begin();
+    await s.user.click(screen.getByRole('button', { name: 'Record' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    act(() => s.mic.speak(3));
+    s.view.rerender(<PeopleSection ipc={createIpcClient(s.bridge)} record={s.record} conversationLive />);
+    await screen.findByText(END_IT);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(sent(s)).toEqual([]);
+    await waitFor(() => expect(micUses()).toEqual([]));
   });
 
   it('a proof that ended while a conversation is open: the refusal comes with that warning again', async () => {
-    const s = setup({ 'identity:voice-sample': { ok: false, reason: 'prove_first' } }, { conversationLive: true });
+    const s = setup({ 'identity:voice-sample': { ok: false, reason: 'prove_first' } });
     await s.begin();
-    await s.say(3);
+    await s.user.click(screen.getByRole('button', { name: 'Record' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    act(() => s.mic.speak(3));
+    await s.user.click(screen.getByRole('button', { name: 'Stop' }));
+    s.view.rerender(<PeopleSection ipc={createIpcClient(s.bridge)} record={s.record} conversationLive />);
     await screen.findByText('Prove it is you first: choose your name below and type your PIN.');
     expect(screen.getByRole('dialog').textContent).toContain(LIVE);
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
   });
 
   it('another refusal that ends the recording says nothing about the conversation', async () => {
-    const s = setup({ 'identity:voice-sample': { ok: false, reason: 'no_model' } }, { conversationLive: true });
+    const s = setup({ 'identity:voice-sample': { ok: false, reason: 'no_model' } });
     await s.begin();
     await s.say(3);
     await screen.findByText('The speaker model is not installed on this PC, or it could not be loaded, so Jarvis cannot make a voice print. The recording was not used.');
     expect(screen.getByRole('dialog').textContent).not.toContain('A conversation with Jarvis is open');
+  });
+
+  it('once the engine said "no speaker model", the next window says so before its first recording; a recording that works forgets it', async () => {
+    let model = false;
+    const s = setup({ 'identity:voice-sample': () => (model ? { ok: true, samples: 1, needed: VOICE_MIN } : { ok: false, reason: 'no_model' }) });
+    const first = await s.open();
+    expect(first.textContent).not.toContain('speaker model');
+    await s.user.click(within(first).getByRole('button', { name: 'Start' }));
+    await s.say(3);
+    await screen.findByText(/The recording was not used/);
+    await s.user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]);
+    await s.user.click(screen.getByRole('button', { name: 'Record voice' }));
+    const again = screen.getByRole('dialog', { name: 'Record a voice: Rahim' });
+    expect(within(again).getByRole('alert').textContent).toContain('A moment ago the voice engine said its speaker model is not installed');
+    // It may have been installed since: Start stays, and the first recording shows how it is now.
+    model = true;
+    await s.user.click(within(again).getByRole('button', { name: 'Start' }));
+    await s.say(3);
+    await screen.findByText('Recording added. Now the next one.');
+    await s.user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await s.user.click(screen.getByRole('button', { name: 'Record voice' }));
+    expect(screen.getByRole('dialog', { name: 'Record a voice: Rahim' }).textContent).not.toContain('speaker model');
   });
 
   it('reads in Bangla', async () => {

@@ -570,12 +570,13 @@ test('the enrolment rules the bench repeats are still the app\'s (service.js)', 
   has(service, 'const VOICE_SAMPLES_MAX = 10;', 'voice samples');
   has(service, '(raw) => match.prepareTemplates(raw, { min: 3, max: 12, coherence: this.lines.voice.candidate })', 'voice enrolment');
   has(service, '(raw) => match.prepareTemplates(raw, { min: faceCore.MIN_TEMPLATES, max: faceCore.MAX_TEMPLATES, dim: this.lines.face.dim, coherence: faceCore.TEMPLATE_COHERENCE_MIN })', 'face enrolment');
-  has(service, 'const probe = prepared.templates.slice(0, lines.maxProbes);', 'the already-enrolled check');
-  has(service, 'match.identify(probe, this._enrolled(modality, profile.id), { ...lines, minProbes: 1, coherence: 0 })', 'the already-enrolled check');
+  has(service, 'const step = Math.max(1, Number(lines.maxProbes) || 1);', 'the already-enrolled check');
+  has(service, 'for (let i = 0; i < prepared.templates.length; i += step) {', 'the already-enrolled check');
+  has(service, 'match.identify(prepared.templates.slice(i, i + step), others, { ...lines, minProbes: 1, coherence: 0 })', 'the already-enrolled check');
   has(service, "if (other.verdict === 'recognized' || other.verdict === 'ambiguous') return fail('already_enrolled');", 'the already-enrolled check');
   has(service, 'pending.vectors.length && match.cosine(pending.vectors[0], vector) < this.lines.voice.candidate', 'a voice sample that does not agree');
   has(service, 'sealed: this.vault.seal(profile.id, modality, vectorToBytes(vector))', 'how a template is stored');
-  has(service, 'match.identify(probes, people, this.lines.voice)', 'who is speaking');
+  has(service, "match.identify(e.probes, this._enrolled('voice', null, model), this.lines.voice)", 'who is speaking');
   has(service, 'match.identify(probes, people, this.lines.face)', 'who is present');
   assert.deepEqual(bench.ENROL_RULES.voice.options({ candidate: 0.45 }), { min: 3, max: 12, coherence: 0.45 });
   assert.deepEqual([bench.ENROL_RULES.voice.samplesMin, bench.ENROL_RULES.voice.samplesMax], [4, 10]);
@@ -588,8 +589,9 @@ test('the two calls voice_embed.py makes are still the app\'s (server.py, speake
   has(server, 'not 8000 <= rate <= 48000', 'the rates the enrolment route takes');
   has(server, 'asyncio.to_thread(speaker.embed, pcm, rate, min_speech_secs=2.0)', 'the enrolment call');
   const speaker = squeezed('jarvis-voice/jarvis_voice/speaker.py');
-  has(speaker, 'asyncio.to_thread(embed, pcm, rate, windows=True)', 'the live call');
-  has(speaker, 'if self._stretch_bytes < int(MAX_STRETCH_SECS * self._rate) * 2:', 'how much of a stretch the tap holds');
+  has(speaker, 'results = await asyncio.to_thread(print_stretches, sound, group[0].rate)', 'the live call');
+  has(speaker, 'embed(b"".join(stretches[index][0] for index in unit), sample_rate, windows=True, check_end=True)', 'the live call');
+  has(speaker, 'self._stretch.size < int(MAX_STRETCH_SECS * self._stretch.rate) * 2', 'how much of a stretch the tap holds');
   const lib = squeezed('tools/identity-bench/benchlib.py');
   has(lib, 'ENROL_MIN_SPEECH_SECS = 2.0', 'benchlib');
   has(lib, 'ENROL_MAX_B64 = 1_400_000', 'benchlib');
@@ -598,7 +600,7 @@ test('the two calls voice_embed.py makes are still the app\'s (server.py, speake
   const embed = squeezed('tools/identity-bench/voice_embed.py');
   has(embed, 'return speaker.embed(pcm, rate, min_speech_secs=bl.ENROL_MIN_SPEECH_SECS)', 'voice_embed');
   has(embed, 'held = pcm[: int(speaker.MAX_STRETCH_SECS * rate) * 2]', 'voice_embed');
-  has(embed, 'return speaker.embed(held, rate, windows=True)', 'voice_embed');
+  has(embed, 'return speaker.embed(held, rate, windows=True, check_end=True)', 'voice_embed');
 });
 
 test('the scorer compares no prints by itself and does not read the operating system', () => {

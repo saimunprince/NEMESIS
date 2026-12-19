@@ -125,6 +125,15 @@ describe('the answer', () => {
     expect(quickReply({ kind: 'lock' }, { ok: false, code: 'failed' })).toBe('That did not work: the screen could not be locked.');
     expect(quickReply({ kind: 'lock' }, { ok: false, code: 'unsupported' })).toBe('Jarvis cannot lock the screen on this system yet.');
   });
+  it('says plainly when People\'s rules refused it, never "could not be opened"', () => {
+    const gmail = { kind: 'site', id: 'gmail', name: 'Gmail' } as const;
+    const said = (code: string) => quickReply(gmail, { ok: false, code });
+    expect(said('prove_first')).toBe('Prove who you are first (Settings, People), then ask again.');
+    expect(said('not_allowed')).toBe('The People rules do not let this person do that.');
+    expect(said('speaker_unclear')).toBe('I could not tell who said that, so I did not do it.');
+    expect(said('confirm_needed')).toBe('That needs a yes on screen, so I did not do it from a quick command.');
+    expect(said('store_fault')).toBe('People\'s records cannot be read right now, so I did not do it.');
+  });
 });
 
 describe('the chat', () => {

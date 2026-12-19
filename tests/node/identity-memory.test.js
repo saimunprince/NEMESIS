@@ -190,7 +190,13 @@ function people(ctx, { consent = ['owner', 'rina'], on = true } = {}) {
 
 // Evidence, as the page's camera reading, the engine's speaker print and a PIN would give it.
 const UNKNOWN_FACE = { verdict: 'unknown', profileId: null };
-const hears = (ctx, profile, verdict = 'recognized') => ctx.service.fusion.observeVoice({ verdict: profile ? verdict : 'unknown', profileId: profile ? profile.id : null });
+/**
+ * A voice, handed to fusion directly. It stands for an enrolled person's speaker print: from the
+ * first one on, speech is judged by its prints (D1), as it is once someone has voice samples.
+ * Before any, speech is the active person's (D2, plan 3.2).
+ */
+const usePrints = (ctx) => { ctx.service._printsWanted = () => true; ctx.service.fusion.setPrintsInUse(true); };
+const hears = (ctx, profile, verdict = 'recognized') => { usePrints(ctx); return ctx.service.fusion.observeVoice({ verdict: profile ? verdict : 'unknown', profileId: profile ? profile.id : null }); };
 const sees = (ctx, ...faces) => ctx.service.fusion.observeFace(faces.map((face) => (face.role ? { verdict: 'recognized', profileId: face.id } : face)));
 const proves = (ctx, profile, pin) => { const done = ctx.service.authenticate({ profileId: profile.id, pin }); assert.equal(done.ok, true, done.reason); };
 /** What a locked screen does: nobody is seen, heard or proved any more. */
@@ -286,7 +292,7 @@ test('switch off: the chat feed makes the one call to the one store, exactly as 
   assert.deepEqual(broken.feed(chats()), { fed: 1, turns: 3 });
 });
 
-test('the switch: a proven Owner or Admin turns it; with People off it reads as off', (t) => {
+test('the switch: only a proven Owner turns it (D8); with People off it reads as off', (t) => {
   const ctx = world(t);
   const { service, scope } = ctx;
   assert.deepEqual(service.setPersonMemory({ on: true }), { ok: false, reason: 'disabled' });
@@ -301,11 +307,17 @@ test('the switch: a proven Owner or Admin turns it; with People off it reads as 
   assert.deepEqual(service.setPersonMemory({ on: true }), { ok: false, reason: 'prove_first' }, 'a face is not a proof');
   nobody(ctx);
   proves(ctx, ctx.rina, PIN2);
-  assert.deepEqual(service.setPersonMemory({ on: true }), { ok: false, reason: 'prove_first' }, 'not a family member\'s to switch');
+  // D8/D10: the Owner's alone, and someone proven is told so rather than asked to prove.
+  assert.deepEqual(service.setPersonMemory({ on: true }), { ok: false, reason: 'owner_only' }, 'not a family member\'s to switch');
   assert.equal(scope.active(), false);
 
   nobody(ctx);
   proves(ctx, ctx.admin, PIN3);
+  assert.deepEqual(service.setPersonMemory({ on: true }), { ok: false, reason: 'owner_only' }, 'a master switch: not an Admin\'s');
+  assert.equal(scope.active(), false);
+
+  nobody(ctx);
+  proves(ctx, ctx.ownerP, PIN);
   const on = service.setPersonMemory({ on: true });
   assert.equal(on.ok, true);
   assert.equal(on.status.personMemory, true);
@@ -329,7 +341,7 @@ test('the switch: a proven Owner or Admin turns it; with People off it reads as 
   assert.equal(scope.memory(), ctx.owner.memory);
   assert.deepEqual(
     ctx.audit.filter((entry) => /^person_memory_/.test(entry.what || '')).map((entry) => [entry.kind, entry.what, entry.by]),
-    [['identity_change', 'person_memory_on', ctx.admin.id], ['identity_change', 'person_memory_off', ctx.ownerP.id]],
+    [['identity_change', 'person_memory_on', ctx.ownerP.id], ['identity_change', 'person_memory_off', ctx.ownerP.id]],
   );
 });
 
@@ -531,7 +543,10 @@ test('no consent to a memory: nothing is kept or read for that person, the Owner
   assert.deepEqual(refs(hers), ['c1:m1']);
   assert.equal(memory.remember({ text: 'x', source: 'voice' }).ok, true);
 
-  // ... until she takes her yes back, which needs nobody's proof and stops both at once.
+  // ... until she takes her yes back, which stops both at once. She has a PIN, so taking it back
+  // needs her own proof (CORE-04: nobody else takes it back in her name).
+  assert.equal(ctx.service.setConsent({ profileId: rina.id, modality: 'memory', granted: false }).reason, 'prove_first');
+  proves(ctx, rina, PIN2);
   assert.equal(ctx.service.setConsent({ profileId: rina.id, modality: 'memory', granted: false }).ok, true);
   const asked = hers.calls.length;
   assert.equal(memory.remember({ text: 'y', source: 'voice' }).reason, 'no_consent');
@@ -667,7 +682,8 @@ test('a typed turn follows the person at the screen at that moment', (t) => {
   timers.advance(1000);
   messages.push(typed(ctx, 'k4', 'what is on my list'));
   messages.push(answer(ctx, 'k5', 'Your exam.'));
-  // Her proof runs out after five minutes; nobody is seen at the screen.
+  // Her proof runs out after five minutes; nobody is seen at the screen. D4: she stays
+  // recognised (never proven) from the proof that ran out: the session.
   timers.advance(5 * 60_000);
   messages.push(typed(ctx, 'k6', 'still me?'));
   // Then her face is the one at the screen.
@@ -675,14 +691,20 @@ test('a typed turn follows the person at the screen at that moment', (t) => {
   sees(ctx, rina);
   timers.advance(1000);
   messages.push(typed(ctx, 'k7', 'back again'));
-  // And 45 seconds after the last look of the camera, nobody again.
+  // And 45 seconds after the last look of the camera: still her session.
   timers.advance(46_000);
   messages.push(typed(ctx, 'k8', 'camera went off'));
+  // A stranger's face alone at the screen ends the session (D3; Rina has no face samples, so only
+  // one single recognised other person would; an unknown face does not).
+  timers.advance(1000);
+  sees(ctx, ctx.tom);
+  timers.advance(1000);
+  messages.push(typed(ctx, 'k9', 'typed while Tom is at the screen'));
 
-  assert.deepEqual(save(), { fed: 1, turns: 4 });
+  assert.deepEqual(save(), { fed: 1, turns: 6 });
   const hers = ctx.opened.memory[0];
   assert.deepEqual(refs(owner.memory), ['c1:k1']);
-  assert.deepEqual(refs(hers), ['c1:k4', 'c1:k5', 'c1:k7']);
+  assert.deepEqual(refs(hers), ['c1:k4', 'c1:k5', 'c1:k6', 'c1:k7', 'c1:k8']);
 });
 
 test('turns the timeline cannot place are stored nowhere', (t) => {
@@ -1287,9 +1309,10 @@ test('the speaker state: with the switch on, "private" says whether this person\
   const RINA = { known: true, name: 'Rina', language: 'bn', style: 'short answers', private: true };
 
   assert.deepEqual(service.speakerState(), { on: true, voice: OWNER, typed: OWNER });
-  // Rina speaks: her name (the short one), her language and style. Nobody is at the screen now.
+  // Rina speaks: her name (the short one), her language and style. A voice never ends the typed
+  // use of a proof (D3): the Owner is still at the screen, now with Rina's voice in the room.
   hears(ctx, rina);
-  assert.deepEqual(service.speakerState(), { on: true, voice: RINA, typed: CLOSED });
+  assert.deepEqual(service.speakerState(), { on: true, voice: RINA, typed: { ...OWNER, private: false } });
   // Known, but never agreed to a memory.
   nobody(ctx);
   hears(ctx, ctx.tom);
@@ -1313,9 +1336,11 @@ test('the speaker state: with the switch on, "private" says whether this person\
   assert.equal(JSON.stringify(service.speakerState()).includes(rina.id), false);
 
   // A profile disabled while it is the speaker is nobody at once: her voice is no evidence any
-  // more (the Owner's proof stands in again), and a print that still pointed at her would not count.
+  // more, and a print that still pointed at her would not count. Speaker prints are in use here
+  // (D1), so the proof does not stand in for a voice: nobody speaks until someone is heard.
   assert.equal(service.saveProfile({ id: rina.id, name: 'Rina Akter', nickname: 'Rina', role: 'family', enabled: false }).ok, true);
-  assert.equal(service.speakerState().voice.name, 'Owner One');
+  assert.deepEqual(service.speakerState().voice, CLOSED);
+  assert.equal(service.speakerState().typed.name, 'Owner One');
   service.endProof();
   assert.deepEqual(service.speakerState().voice, CLOSED);
   hears(ctx, rina);
@@ -1642,6 +1667,10 @@ test('the profile\'s choice: saved by a proven Owner or Admin, kept when not nam
   assert.deepEqual(service.saveProfile({ ...base, privateWithOthers: true }), { ok: false, reason: 'prove_first' });
   sees(ctx, rina);
   assert.deepEqual(service.saveProfile({ ...base, privateWithOthers: true }), { ok: false, reason: 'prove_first' });
+  // Someone not proven sees only the short rows (CORE-15).
+  assert.equal(view().reduced, true);
+  assert.equal(view().privateWithOthers, undefined);
+  proves(ctx, ctx.ownerP, PIN);
   assert.equal(view().privateWithOthers, false);
 });
 
@@ -1656,7 +1685,8 @@ test('fusion: looking ahead, the moments it changes by itself, who is in the pic
   f.observeFace([{ verdict: 'recognized', profileId: 'A' }, { verdict: 'candidate', profileId: 'B' }, { verdict: 'ambiguous', profileId: 'C' }, { verdict: 'nonsense', profileId: 'D' }]);
   f.observeVoice({ verdict: 'recognized', profileId: 'A' });
   assert.deepEqual(told, ['proof', 'face', 'voice']);
-  assert.deepEqual(f.deadlines(), [start + 30_001, start + 45_001, start + 300_000]);
+  // The voice and the face go stale, the proof runs out, and then its session ends (D4).
+  assert.deepEqual(f.deadlines(), [start + 30_001, start + 45_001, start + 300_000, start + 300_000 + f.times.sessionMs]);
   assert.deepEqual(f.faces(), [
     { verdict: 'recognized', profileId: 'A' },
     { verdict: 'candidate', profileId: 'B' },
@@ -1667,9 +1697,14 @@ test('fusion: looking ahead, the moments it changes by itself, who is in the pic
 
   // Looking ahead: what the state will be if nothing new is seen or heard. It changes nothing.
   assert.equal(f.snapshot('voice').basis, 'voice');
-  assert.equal(f.snapshot('voice', start + 30_001).basis, 'proof', 'the voice is stale then; the proof stands in');
+  // Speaker prints are in use (D1): a stale voice is nobody, the proof does not stand in for it.
+  assert.equal(f.snapshot('voice', start + 30_001).basis, 'none', 'the voice is stale then');
+  assert.equal(f.snapshot('voice', start + 30_001).state, 'unknown');
   assert.equal(f.snapshot('voice', start + 300_000).state, 'unknown');
-  assert.equal(f.snapshot('typed', start + 300_000).state, 'unknown');
+  // D4: at the screen the person stays recognised from the proof that ran out.
+  assert.equal(f.snapshot('typed', start + 300_000).state, 'recognized');
+  assert.equal(f.snapshot('typed', start + 300_000).basis, 'session');
+  assert.equal(f.snapshot('typed', start + 300_000 + f.times.sessionMs).state, 'unknown');
   assert.equal(f.snapshot('typed', start - 99_000).state, 'authenticated', 'a past time is read as now');
   assert.equal(f.snapshot('typed').state, 'authenticated', 'the proof was not ended by looking ahead');
 
@@ -1684,7 +1719,8 @@ test('fusion: looking ahead, the moments it changes by itself, who is in the pic
     { at: start + 20_000, verdict: 'unknown', profileId: null },
   ]);
   assert.deepEqual(f.heard(5000).map((h) => h.verdict), ['unknown']);
-  assert.equal(f.lastProofEnd(), 'unknown_speaker', 'a "may be B" is not A: the proof ended there');
+  assert.equal(f.lastProofEnd(), '', 'a voice never ends a proof (D1): "may be B" only names nobody');
+  assert.equal(f.snapshot('typed').state, 'authenticated');
 
   // A forgotten person stays "somebody spoke", without their id.
   f.forget('A');
@@ -1740,10 +1776,13 @@ test('the whole path: the engine\'s speaker print and the camera\'s face reading
   assert.equal(memory.remember({ text: 'x', source: 'voice' }).message, SPEAKING);
   assert.equal(service.observeVoice({ probes: voices.rina(0.05, 1), model }).verdict, 'recognized');
   assert.equal(memory.remember({ text: 'x', source: 'voice' }).message, NOT_PRIVATE);
-  // An unknown stretch heard while Jarvis itself was talking changes nothing.
+  // An unknown stretch heard while Jarvis itself was talking names nobody and does not keep Rina
+  // as the speaker (D1). It says nothing about who else is here: her next stretch is private again.
   ctx.timers.advance(181_000);
   assert.equal(service.observeVoice({ probes: voices.rina(0.05, 1), model }).verdict, 'recognized');
-  assert.equal(service.observeVoice({ probes: voices.stranger(0.05, 1), model, overJarvis: true }).ignored, true);
+  assert.equal(service.observeVoice({ probes: voices.stranger(0.05, 1), model, overJarvis: true }).verdict, 'unknown');
+  assert.equal(memory.remember({ text: 'x', source: 'voice' }).message, SPEAKING);
+  assert.equal(service.observeVoice({ probes: voices.rina(0.05, 1), model }).verdict, 'recognized');
   assert.equal(memory.remember({ text: 'still hers', source: 'voice' }).ok, true);
   // The Owner's voice: the app's existing memory.
   ctx.timers.advance(181_000);
@@ -1757,10 +1796,14 @@ test('the whole path: the engine\'s speaker print and the camera\'s face reading
   ctx.timers.advance(181_000);
   assert.equal(service.observeFaces({ faces: [faces.rina(0.05, 3)] }).state.state, 'recognized');
   assert.equal(memory.listMemories({}).items[0].text, 'person secret');
+  // Looks are at least 2 s apart (service.js LOOK_MIN_GAP_MS).
+  ctx.timers.advance(2_000);
   assert.equal(service.observeFaces({ faces: [faces.rina(0.05, 3), faces.stranger(0.05, 3)] }).state.state, 'ambiguous');
   assert.equal(memory.listMemories({}).message, AT_SCREEN);
+  ctx.timers.advance(2_000);
   assert.equal(service.observeFaces({ faces: [faces.stranger(0.05, 3)] }).state.state, 'unknown');
   assert.equal(memory.listMemories({}).message, AT_SCREEN);
+  ctx.timers.advance(2_000);
   assert.equal(service.observeFaces({ faces: [faces.owner(0.05, 3)] }).state.state, 'recognized');
   assert.equal(memory.listMemories({}).items[0].text, 'owner secret');
   // The camera switched off: old evidence is no evidence.

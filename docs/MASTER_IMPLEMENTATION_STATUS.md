@@ -9,21 +9,21 @@ IMPLEMENTED ≠ TESTED ≠ VERIFIED.
 
 This section is the source of truth for test counts and overall state. Other documents point here and do not repeat the numbers. When you re-run the suites, replace the table and the date; do not add a second table.
 
-Measured 14 December 2026 on Windows 11, at commit `8bb3eb7` (clean working tree). Each suite was run after the last change to the code it covers.
+Measured 19 December 2026 on Windows 11, in the worktree `people-fixes` (commit `edb84bb` plus the uncommitted People review fixes, T-041 in `IMPLEMENTATION_STATUS.md`), by the integration run of that work. The 14 December table (commit `8bb3eb7`) is in the last paragraph of this section.
 
 | Suite | Command | Result |
 |---|---|---|
-| Node unit tests | `node --test "tests/node/*.test.js"` (`pnpm test`) | 1125 tests: 1119 pass, 0 fail, 6 skipped |
-| Python voice engine | from `jarvis-voice/`: `python -m unittest discover -s tests -t .` (`pnpm test:py`) | 2102 tests: OK, 19 skipped; three runs in a row. Coverage 81% of lines (`node tools/dev-tools.js py-coverage voice`; `agent.py` 72%, the audio modules `ears.py`, `clip_ears.py`, `tts_gemini.py` and `pipeline.py` 24-55%) |
-| Computer sidecar | from `jarvis-computer/`: `python -m unittest discover -s tests` (`pnpm test:computer`) | 605 tests: OK, 1 skipped |
-| Interface | `pnpm ui:test --maxWorkers=2` | 1098 tests pass, 111 files; `npx tsc -p src/renderer/tsconfig.json` exit 0 |
-| IPC contract | `node tools/check-ipc.js` | allowlist 367, handled 367, owed 0, unreachable 0 |
+| Node unit tests | `node --test "tests/node/*.test.js"` (`pnpm test`) | 1675 tests: 1664 pass, 0 fail, 11 skipped |
+| Python voice engine | from `jarvis-voice/`: `python -m unittest discover -s tests -t .` (`pnpm test:py`; the run used `node tools/run-py-tests.js voice`) | 3069 tests: OK, 34 skipped (one run). Coverage, measured 14 Dec: 81% of lines (`node tools/dev-tools.js py-coverage voice`; `agent.py` 72%, the audio modules `ears.py`, `clip_ears.py`, `tts_gemini.py` and `pipeline.py` 24-55%) |
+| Computer sidecar | from `jarvis-computer/`: `python -m unittest discover -s tests` (`pnpm test:computer`) | 616 tests: OK, 1 skipped |
+| Interface | `pnpm ui:test --maxWorkers=2` | 1640 tests pass, 146 files; `npx tsc -p src/renderer/tsconfig.json` exit 0 |
+| IPC contract | `node tools/check-ipc.js` | allowlist 298, handled 298, owed 0, unreachable 0 |
 
 **The IPC row is out of date** (DOC01, 19 Dec 2026). `node tools/check-ipc.js` at `edb84bb` (head of `main`, 19 Dec): allowlist 296, handled 296, owed 0, unreachable 0. The other rows were not re-run for this note. How 367 became 266 and then 296, and where the function of every removed channel lives now, is in the section "IPC count: 367 to 266 to 296 (DOC01)" below. The remediation wave's uncommitted working tree adds channels of its own (305 when this note was written: `devices:*` for trusted devices, `local-only:get` / `local-only:set`); that number changes until the wave is merged and re-counted. **Open:** `docs/IPC_CHANNELS.md`, the per-channel register with the validation rating, still stops at the 249 channels of 14 Dec; the 47 added since `c82827e` have no row and no rating (a dated note says so there since 19 Dec).
 
 Checked in the running app on 14 Dec (test profile, development build, never the packaged app): every page and every Settings section opens with no broken text, overflow or page error; a typed question is answered (7.0 s with the engine up); a conversation reaches the memory store and a digest keeps a fact from it. Not checked by anyone yet: gesture control with a real hand and camera, voice in and out, Face Lock with a camera, the phone, a clean-machine install, Linux and macOS after these changes.
 
-The earlier table (8 Dec 2026, commit `fc48a45`: Node 683, engine 920, sidecar 118, interface 336, allowlist 295) is replaced by this one. The classic interface and its tests were removed on 14 Dec.
+The earlier tables are replaced by this one: 14 Dec 2026, commit `8bb3eb7`: Node 1125 (1119 pass, 6 skipped), engine 2102 (19 skipped), sidecar 605, interface 1098 (111 files), allowlist 367 (before the later 14 Dec removal of 118 channels); 8 Dec 2026, commit `fc48a45`: Node 683, engine 920, sidecar 118, interface 336, allowlist 295. The classic interface and its tests were removed on 14 Dec.
 
 Notes on this run:
 - The Python engine suite was run with `JARVIS_OLLAMA_URL` pointed at a closed local port so that no test calls a real Ollama machine on the network. Without it, one test may reach the owner's server.

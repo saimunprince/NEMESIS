@@ -172,11 +172,24 @@ function stateOf(el: HTMLElement, kind: ControlKind, label: string): { state: st
   return { state: '' };
 }
 
-/** The Settings section a control sits in ("safety"), or '' outside Settings and for the section list itself. */
+/**
+ * The Settings section a control sits in ("safety"), or '' outside Settings and for the section list
+ * itself. A dialog opened from a section is drawn outside Settings (components/Dialog.tsx puts it at
+ * the end of the app), so a control in a dialog while Settings is open counts as that section's: a
+ * window opened from an "ask first" section asks first too.
+ */
 function settingsSection(el: HTMLElement): string {
   const settings = el.closest('.nx-settings');
-  if (!settings || el.closest('.nx-settings-nav')) return '';
-  return settings.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section') ?? '';
+  if (settings) {
+    if (el.closest('.nx-settings-nav')) return '';
+    return settings.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section') ?? '';
+  }
+  if (!el.closest('.nx-dlg')) return '';
+  for (const tab of el.ownerDocument.querySelectorAll<HTMLElement>('.nx-settings .nx-settings-tab[aria-current="page"]')) {
+    const open = tab.closest<HTMLElement>('.nx-settings');
+    if (open && shown(open)) return tab.getAttribute('data-section') ?? '';
+  }
+  return '';
 }
 
 function guardOf(el: HTMLElement, kind: ControlKind, label: string, group: string): Guard {

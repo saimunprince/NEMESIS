@@ -1093,7 +1093,8 @@ function registerMainHandlers() {
   // (Settings echoing what it was shown) keeps the stored key.
   const keyProxy = require('./services/key-proxy');
   const keyArg = (k) => checks.keyText(k);
-  const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : saveKey(file, field, keyArg(k)));
+  // A real save or removal is a credential: People's rules are asked (identity/ipc-gate.js); an echoed placeholder is not.
+  const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : require('./services/identity/ipc-gate').guardCall({ getService: () => services.identity, action: 'credentials', name: field === 'geminiKey' ? 'save-gemini-token' : 'save-openrouter-token' }, () => saveKey(file, field, keyArg(k)), 'success'));
   handle('get-gemini-token', () => keyProxy.placeholderFor('gemini', keys.gemini()));
   handle('save-gemini-token', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k)));
   handle('get-openrouter-token', () => keyProxy.placeholderFor('openrouter', keys.openrouter()));
@@ -1205,11 +1206,20 @@ function registerMainHandlers() {
   });
   handle('system:metrics', () => systemMetrics.sample());
   // Quick commands (volume, media keys, a fixed list of sites and apps): no AI, see services/quick-actions.js.
-  handle('quick:run', (arg) => services.quickActions ? services.quickActions.run(arg && typeof arg === 'object' ? { action: String(arg.action || ''), id: String(arg.id || '').slice(0, 40), amount: String(arg.amount || '').slice(0, 8) } : null) : { ok: false, code: 'not_ready' });
+  // People on: the rules are asked first, as the person who said or typed it (voice-beta/identity-quick.js).
+  handle('quick:run', async (arg) => {
+    if (!services.quickActions) return { ok: false, code: 'not_ready' };
+    const input = arg && typeof arg === 'object' ? { action: String(arg.action || ''), id: String(arg.id || '').slice(0, 40), amount: String(arg.amount || '').slice(0, 8) } : null;
+    const may = services.quickGate ? await services.quickGate.check(input) : { ok: true };
+    return may.ok ? services.quickActions.run(input) : { ok: false, code: may.code };
+  });
   handle('security:recent', (n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
   handle('phone-link:info', async () => {
     const state = services.account.status();
     if (!state.signedIn) return { signedIn: false, urls: [], qr: '' };
+    // Starting the phone link is control from another device: People's rules are asked (identity/ipc-gate.js).
+    const may = require('./services/identity/ipc-gate').mayRun({ getService: () => services.identity, action: 'remote_control', name: 'phone-link:info' });
+    if (!may.ok) return require('./services/identity/ipc-gate').refusal(may.reason);
     await services.phone.start();
     const urls = [...(state.phoneUrl ? [state.phoneUrl] : []), ...services.phone.urls()];
     let qr = '';
@@ -1253,7 +1263,7 @@ function registerMainHandlers() {
 
   // commerce / growth (none)
   handle('payment-claim-status', () => services.billing.claimStatus());
-  handle('payment-claim-submit', (arg) => services.billing.submitClaim(arg || {}));
+  handle('payment-claim-submit', (arg) => require('./services/identity/ipc-gate').guardCall({ getService: () => services.identity, action: 'payments', name: 'payment-claim-submit' }, () => services.billing.submitClaim(arg || {}), 'success'));
   handle('app-config:get', () => services.appConfig.forPage());
   // The page's code reads a few of these values while it loads, before any invoke can answer.
   ipcMain.on('app-config:sync', (event) => {
@@ -1471,10 +1481,13 @@ function buildServices() {
     log: console,
   });
   ipcIndex.setIdentityService(services.identity);
+  // Before the first Owner is made, the Face Lock PIN is asked when Face Lock is set up (CORE-14).
+  services.identity.attachInstallProof({ isSetUp: () => services.faceLock.isEnabled(), check: (pin) => services.faceLock.verifyPin({ pin, purpose: 'manage' }) });
+  const identityGlue = require('./services/voice-beta/identity');
   const syncSpeakerPrints = () => {
     try { void services.voiceBeta?.setSpeakerPrints(services.identity.wantsSpeakerPrints()); } catch { /* the engine is optional */ }
     // The engine asks "may they" before a tool call only while People is on.
-    try { void services.voiceBeta?.setIdentityGate({ enabled: services.identity.isEnabled(), mode: services.identity.policyMode() }); } catch { /* the engine is optional */ }
+    try { void services.voiceBeta?.setIdentityGate(identityGlue.identityGateOf(services.identity)); } catch { /* the engine is optional */ }
     // Who the engine is talking to and whether their memory may be used now (memory-scope.js sends
     // it on through `onSpeakerState` when it changed). People off: `{ on: false }`, once.
     try { services.memoryScope?.refresh('change'); } catch { /* the engine is optional */ }
@@ -1577,9 +1590,24 @@ function buildServices() {
   try { services.voiceBeta.setToolAvailability(() => require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home })); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
   // People: the engine's speaker prints go to the identity service, which answers "who is speaking".
-  // A stretch too short to print is no evidence and changes nothing.
-  services.voiceBeta.onSpeaker = (message) => { if (message?.ok === true) services.identity?.observeVoice({ probes: message.probes, model: message.model, overJarvis: message.over_jarvis === true }); };
-  services.voiceBeta.onIdentityAsk = (ask) => services.identity.answerTool(ask);
+  // Every stretch goes (CORE-01): one too short or too quiet to print names nobody, and the service
+  // judges a spoken request by all the stretches behind it.
+  services.voiceBeta.onSpeaker = (message) => { services.identity?.observeVoice(identityGlue.voiceEvidence(message)); };
+  services.voiceBeta.onIdentityAsk = (ask) => (typeof services.identity.answerToolAsync === 'function' ? services.identity.answerToolAsync(ask) : services.identity.answerTool(ask));
+  // The stage a new engine starts in (JARVIS_IDENTITY_GATE): a store that cannot be opened answers "enforce" there.
+  services.voiceBeta.identityGateSource = () => identityGlue.identityGateOf(services.identity);
+  // Quick commands: the rules are asked in `quick:run`, with where the line came from (engine stdout "identity_quick").
+  services.quickGate = require('./services/voice-beta/identity-quick').createQuickGate({
+    getService: () => services.identity,
+    isTalking: () => Boolean(services.voiceBeta?.inConversation?.()),
+    log: console,
+  });
+  services.voiceBeta.onIdentityQuick = (context) => services.quickGate.note(context);
+  // A new engine run numbers its stretches from 1 again: nothing heard in the old run is used (D1).
+  services.voiceBeta.onEngineStart = () => {
+    try { services.identity?.voiceEngineStarted?.(); } catch (err) { console.warn('[Identity] new engine run:', err?.message || err); }
+    services.quickGate.reset();
+  };
   // People: who said what in meeting notes. The speakers of a meeting are linked and named in this process only.
   services.voiceBeta.meetingSpeakers = require('./services/identity/meeting-speakers').createMeetingSpeakers({ identity: () => services.identity });
   syncSpeakerPrints();

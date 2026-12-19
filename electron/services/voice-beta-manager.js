@@ -134,7 +134,7 @@ const { WorkPart } = require('./voice-beta/work');
 const { VisualPart } = require('./voice-beta/visual');
 const { WorldPart } = require('./voice-beta/world');
 const { MeetingPart } = require('./voice-beta/meeting');
-const { IdentityPart } = require('./voice-beta/identity');
+const { IdentityPart, quickContext } = require('./voice-beta/identity');
 const { BridgesPart } = require('./voice-beta/bridges');
 const { ProvidersPart } = require('./voice-beta/providers');
 const { RunsPart } = require('./voice-beta/runs');
@@ -509,7 +509,9 @@ class VoiceBetaManager {
   // ── Engine ────────────────────────────────────────────────────────────────
 
   getStatus() {
-    return { ok: true, state: this.state, error: this.error, running: Boolean(this.child) };
+    // `identityGate`: People's rules stage as last set, and whether the running engine confirmed it
+    // (`failing`: enforced and still unconfirmed after several tries; the engine keeps its start stage).
+    return { ok: true, state: this.state, error: this.error, running: Boolean(this.child), identityGate: this.identityGateStatus() };
   }
 
   /**
@@ -630,6 +632,12 @@ class VoiceBetaManager {
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
+      // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
+      // while they are on here; the stage is pushed again once it is ready (voice-07).
+      env.JARVIS_IDENTITY_GATE = this.identityStartStage();
+      // People: a new engine run numbers its stretches of speech from 1 again; main drops the old
+      // run's evidence before anything of this one is read (D1, voice-beta/identity.js).
+      this._identityEngineStarts();
 
       this._stderrTail = [];
       this.token = token;
@@ -692,7 +700,8 @@ class VoiceBetaManager {
           if (launch.shipped) this._scheduleLegacyCacheSweep(runtime);
           // People: a new engine starts with speaker prints off; the app's switch is sent again.
           if (this._speakerWanted) void this._pushSpeakerSwitch();
-          if (this._identityGate?.enabled) void this._pushIdentityGate();
+          // The rules stage is confirmed with this engine (retried until it is).
+          if (this._identityGate) void this._syncIdentityGate();
           // A new engine knows nobody: while People is on, who it is talking to is sent again.
           if (this._speakerState?.on) void this._pushSpeakerState();
           resolve();
@@ -702,6 +711,9 @@ class VoiceBetaManager {
           // People: "may the person Jarvis is dealing with do this?" (engine identity_gate.py).
           // The identity service answers; the engine waits a few seconds, then falls back by itself.
           if (this.child === child) void this._answerIdentity(message);
+        } else if (message.event === 'identity_quick') {
+          // People: where the next quick command's line came from (engine agent_service.py), for main's rules check.
+          if (this.child === child && typeof this.onIdentityQuick === 'function') { try { this.onIdentityQuick(quickContext(message)); } catch { /* never break the reader */ } }
         } else if (message.event === 'speaker') {
           // Who is speaking (engine speaker.py): prints of one stretch of speech, for the identity
           // service only. Never logged, never sent to a window.

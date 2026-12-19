@@ -8,6 +8,12 @@ export function quickReply(command: QuickCommand, result: { ok: true; name?: str
   if (!result.ok) {
     if (result.code === 'locked') return t('quick.locked');
     if (result.code === 'no_keyboard') return t('quick.noKeyboard');
+    // People's rules refused it (electron/services/voice-beta/identity-quick.js).
+    if (result.code === 'prove_first') return t('quick.proveFirst');
+    if (result.code === 'not_allowed') return t('quick.notAllowed');
+    if (result.code === 'speaker_unclear') return t('quick.speakerUnclear');
+    if (result.code === 'confirm_needed') return t('quick.confirmNeeded');
+    if (result.code === 'store_fault') return t('quick.storeFault');
     if (command.kind === 'lock') return result.code === 'unsupported' ? t('quick.lockUnsupported') : t('quick.failedLock');
     return command.kind === 'key' ? t('quick.failedKey') : t('quick.failed', { name: command.name });
   }
