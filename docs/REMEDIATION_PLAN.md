@@ -169,3 +169,25 @@ Streams work in separate worktrees. `main.js`, `preload.js`, `types/ipc.ts`, `ag
 3. The device protocol and approval table written down, then S03/S04 and S05.
 4. S06 provenance re-run.
 5. Then the P1 streams, in the order the owner chooses in section 4.
+
+## 8. Status per item (19 Dec 2026, after wave 2)
+
+Statuses as in the header. Implemented is not Verified. Details and test output: `IMPLEMENTATION_STATUS.md` (Summary and Runs) and the records named there.
+
+| Item | Status | Where |
+|---|---|---|
+| S02 saved means written | Implemented and tested; wave 2 brought the remaining callers (connectors, smart home, mail, calendar links, Chrome unpair, People vault writes) to the durable write with coded errors. Hand check in the app open | `SECURITY_AUDIT.md`, "Remediation S02 and S01" and "leftovers" |
+| S01 no secret through a weak store | Implemented and tested with fakes (owner decision applied: Linux without a keyring refuses secrets; session-only keys). Wave 2: Settings > AI keys names weak and session-only files; account card says when the session was not saved. Requires manual testing on the office Ubuntu PC | same |
+| S03, S04 trusted devices | Implemented and tested; not verified with a real phone | `DEVICE_PROTOCOL.md`, `SECURITY_AUDIT.md` |
+| S05 one approval rule table | Implemented, log-only, tested (wave 2, with T-047). Not read by the engine's own gates yet; `enforce` never run | `SECURITY_AUDIT.md`, "Remediation S05 and desktop T-047" |
+| S06 licensing | Done (documents); the release blockers stand (no release: owner decision) | `SOURCE_PROVENANCE.md` |
+| P1 cross-platform (XP-01 to XP-08) | Implemented, not verified on Linux or macOS | `CROSS_PLATFORM_TESTING.md` |
+| P1 intelligence (IN-01 to IN-03, L01) | Implemented and tested; live session checks open | `IMPLEMENTATION_STATUS.md` |
+| P1 voice | Pending (needs the owner's recordings; no model download over 300 MB) | |
+| P1 mobile | D01 implemented (pinned phone client; a `.gitattributes` rule added in wave 2 keeps it byte for byte on Windows checkouts). Android companion screens implemented, 63 unit tests pass, not run on a phone; typed chat, approvals to the phone and a phone stop need PC-side protocol work first | `ANDROID_PLAN.md` section 9 |
+| P1 performance | Measured on this PC (wave 2); the orb's glyph draw calls cut by about two thirds; voice delay not measured | `PERFORMANCE_BASELINE.md`, 19 December 2026 |
+| P2 structure | Pending | |
+| P2 interface (real events) | In progress: screen actions, window tools and screen-text reads now come from the engine's real events (wave 2); "thinking", "completed" and "a picture went to the brain" are still stand-ins | `DESKTOP_AGENT_PLAN.md`, wave 2 overlay section |
+| P2 tests and CI (T01) | Implemented and tested; not run on GitHub | `TESTING_STRATEGY.md` |
+| P2 dependencies and packaging | Implemented in part (hashed Python locks, SBOM, package check); clean install, upgrade and rollback not checked | `PRODUCTION_READINESS.md` |
+| P2 documents (DOC01, DOC02) | Done | `IMPLEMENTATION_STATUS.md` |

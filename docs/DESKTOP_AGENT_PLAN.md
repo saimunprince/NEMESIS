@@ -320,14 +320,187 @@ taken by another app; the emergency stop end to end.
    `CheckLimits` in settings.toml, the new tools named in the system prompt, and a refusal of new
    sidecar tasks while the stop holds.
 
-## Open findings in the action checks (19 Dec 2026)
+### Wave 2 status (integration, 19 Dec 2026): built, tested with fakes, not run on a real desktop
 
-An independent check found these in `action_checks.py` and `screen.py`. Its repair step was stopped by a usage limit before it ran, so none is fixed yet. Until they are fixed, the two checks that can refuse a correct action (`fresh` and `effect`) are off by default: `[screen] strict_checks = false` in config.py. The focus, password and re-find checks stay on.
+Worktree `NEMESIS-desktop`, branch `wave2` from `a97ed09`, nothing committed. Each area's own section
+below has the details; this table is the state of the five points above after the integration run.
 
-- **high**, `jarvis-voice/jarvis_voice/action_checks.py:498`: Jarvis's own windows are masked even when other windows cover them, so the checks go blind.
-- **high**, `jarvis-voice/jarvis_voice/screen.py:919`: A dialog or tooltip still fading in at the target is treated as moving content and masked, so the click goes through.
-- **high**, `jarvis-voice/jarvis_voice/screen.py:576`: From the 2nd action in a reply on, the basis is the screen after the hands' own action, so a click can land on a dialog the brain never saw.
-- **medium**, `jarvis-voice/jarvis_voice/screen.py:883`: Refusals for staleness have no limit, so screen content that updates slowly keeps refusing correct actions.
-- **medium**, `jarvis-voice/jarvis_voice/screen.py:985`: Small correct actions read as 'no visible change', and three in a row stop screen work.
-- **medium**, `jarvis-voice/jarvis_voice/screen.py:944`: Type or key with no look this turn skips both checks, yet the focus check is recorded as passed (ok=True).
-- **medium**, `jarvis-voice/jarvis_voice/screen.py:887`: The password refusal can be bypassed through the key tool.
+| Point | State | Flag |
+|---|---|---|
+| 1. Rule table (T-047) | Built in main (`electron/services/safety/`) with an engine reader (`rules_table.py`). Consulted beside People's ipc-gate, the engine's tool question, phone requests and, since the integration, the `check` events marked `risk: "high"` (log-only). `close_window`'s approval and `launch_app`'s taint question have **not** moved into the table; they stay in `windows_tools.py` | `rules_mode` `log` by default (`<userData>/safety-rules.json`) |
+| 2. Dry-run (T-024) | Built inside workflows: a plan with a medium or high step waits for the approval banner; a high step is asked again before it is handed out | `[agent] workflows`, default off |
+| 3. Overlay target boxes, check events in the step view | Built: target box, click ripple, refusal marker, step results in the HUD timeline and `ActionTrail.tsx` ("Not done" / "Partly done"). The floating window does not show the check events | none (display only) |
+| 4. Workflows with screen steps | Built: checkpoints, pause and resume, restart recovery, emergency stop; screen steps only in a turn the user began | `[agent] workflows`, default off |
+| 5. Rest | Target resolver built (`find_on_screen`, `click_text`, `[screen] live_vision`). Action-check findings fixed and `strict_checks` on by default. **Not built:** the spoken stop through `stop_all`, `CheckLimits` in settings.toml, the new tools in the system prompt's hands list (`config.SCREEN_TOOL_NAMES`), refusing new sidecar tasks while the stop holds | |
+
+Integration test run (all suites green): see `IMPLEMENTATION_STATUS.md`, Runs, 19 Dec 2026 `wave2`.
+Still only a real desktop can show any of it working; the list under wave 1 applies, plus: the
+resolver's scores on real apps, the overlay marks' positions at high DPI and on several monitors, and
+whether `strict_checks` refuses correct actions in daily use.
+
+## Open findings in the action checks (19 Dec 2026): all seven fixed
+
+An independent check found these seven in `action_checks.py` and `screen.py`. The section above said none was fixed. In fact the repairs were already in commit `aa08c9c` (the tests marked "Repair:"). On 19 Dec (wave 2) the reviewer's own repro scripts were run again against that code: six of the seven no longer reproduced. The seventh, the second half of finding 1 (never mask the square around the target), was missing and is now fixed. One more false refusal was found and fixed: a second scroll at the same place in one reply. With all seven fixed, **`[screen] strict_checks` is now on by default** (config.py), so the `fresh` and `effect` checks run. `strict_checks = false` in settings.toml turns only those two off. The focus, password and re-find checks stay on either way. All tests are in `jarvis-voice/tests/test_action_checks.py` (AC) and `jarvis-voice/tests/test_screen_checks.py` (SC). They use generated images and fakes only. None of this was run on a real desktop.
+
+- **high, fixed**: Jarvis's own windows were masked even when other windows covered them.
+  - The reader now lists every shown window from the top of the z-order down (EnumWindows) and masks only the visible parts (`visible_parts`, at both reads).
+  - New in wave 2: the square around a target is never masked as Jarvis, even if the reader gets the z-order wrong.
+  - Tests:
+    - AC `OwnPartsTests.test_a_window_above_jarvis_hides_that_part`, `test_the_square_around_a_target_is_never_masked_as_jarvis`
+    - SC `OwnWindowTests.test_a_dialog_of_another_app_over_the_jarvis_window_counts`, `test_jarvis_behind_the_app_is_not_masked`, `test_a_reader_that_misses_the_window_on_top_still_sees_a_dialog_at_the_target`
+    - SC `test_the_orb_moving_next_to_the_target_does_not_block` (the orb next to the target is moving content, so it does not refuse)
+- **high, fixed**: A dialog or tooltip still fading in at the target was masked as moving content.
+  - The probe takes three reads, and only cells that changed in both gaps count as moving.
+  - In the target's square, moving content is never left out on the probe alone. That square is watched every `poll_s` for up to `near_settle_s` (0.6 s, first value). If it goes still, it was something arriving, and it counts.
+  - Tests:
+    - SC `ArrivingContentTests.test_a_dialog_done_fading_in_during_the_probe_is_refused`, `test_a_slow_fade_at_the_target_is_watched_until_it_stands_still`, `test_a_slow_tooltip_at_the_target_is_watched_until_it_stands_still`, `test_a_video_under_the_target_still_lets_the_click_through`
+    - AC `MovingNearTargetTests`
+- **high, fixed**: From the 2nd action in a reply, the basis was the screen after the hands' own action.
+  - There are now two bases. The square around a click, drag or scroll target is compared with the picture the brain really got. The whole-screen share may use the screen after the hands' own action.
+  - The old `test_the_hands_own_effect_is_expected_by_the_next_action` is now SC `test_a_dialog_the_hands_opened_under_the_next_target_is_refused`, which expects a refusal.
+  - One exception, new in wave 2: a scroll right after the hands' own scroll, within `rescroll_px` (24 px, first value), uses the after-scroll screen. Since the second check, only while the same window is in front as at the brain's picture (SC `RescrollTests`).
+  - Tests:
+    - SC `test_the_hands_own_effect_elsewhere_is_expected_by_the_next_action`, `test_typing_after_the_hands_own_click_goes_through`
+    - SC `test_a_second_scroll_at_the_same_place_goes_through`, `test_a_click_after_the_hands_own_scroll_is_still_checked_against_the_look`, `test_a_scroll_elsewhere_after_a_scroll_is_still_checked_against_the_look`
+    - AC `SamePlaceTests`
+- **medium, fixed**: Refusals for staleness had no limit.
+  - Cells that changed at two refusals (between different looks) are learned as content that updates on its own. They are left out away from the target, never in the target's square. (Before the second check, one refusal was enough: see below.)
+  - `max_stale` refusals in a row (3, first value) stop the screen work with a clear message, as the sidecar's MAX_STALE_REPLANS did, until the user speaks.
+  - Tests: SC `NeverSettlesTests.test_a_slowly_updating_graph_is_learned_after_two_refusals`, `test_a_graph_next_to_the_target_is_never_excused`, `test_three_refusals_in_a_row_stop_the_screen_work`, `test_an_action_that_passes_starts_the_count_again`
+- **medium, fixed**: Small correct actions read as "no visible change".
+  - Around a click or drag point, a finer noise level (`effect_near_noise` 6) and one changed cell are enough.
+  - Typing needs one changed cell (`type_min_cells`).
+  - Tests: SC `SmallEffectTests.test_checkbox_ticks`, `test_radio_dots`, `test_three_letters_typed`, `test_a_click_that_changes_nothing_is_still_told`
+- **medium, fixed**: Type or key with no look this turn recorded focus ok=True.
+  - Focus and fresh are now recorded with ok `null` ("no look this turn to compare with").
+  - Typing or keys into a shell, terminal or Run box with no look this turn are refused with a fresh picture.
+  - Tests: SC `FocusTests.test_no_look_this_turn_means_nothing_to_compare`, `test_no_look_this_turn_and_a_shell_in_front_means_look_first`, `test_no_look_keys_into_a_shell_too`
+- **medium, fixed**: The password refusal could be bypassed through the key tool.
+  - `key_writes` sends key chords to the password check when they hold a character key, AltGr or a paste (ctrl+v, ctrl+shift+v, shift+Insert).
+  - Tab, Return, Escape, arrows, F-keys and ctrl/alt/win shortcuts stay allowed.
+  - Tests:
+    - SC `PasswordTests.test_keys_that_write_into_a_password_box_are_refused`, `test_moving_and_shortcut_keys_into_a_password_box_still_work`
+    - AC `KeyWritesTests`
+  - Since the second check, also a call that moves the focus itself (below).
+
+### Second check of the repairs (19 Dec 2026, wave 2)
+
+A second independent check found three more problems. All three were reproduced with its scripts first, then covered by tests that failed before the fix.
+
+- **medium, fixed**: The focus and password checks ran once, before a type or key call with several presses. A Tab, a Return, alt+Tab or win+r inside the call got past them: `type "alice\thunter2\n"` and `key "Tab h u n t e r 2 Return"` put `hunter2` in a password box, `key "alt+Tab h i"` typed into whatever window came forward, and `key "win+r c m d Return"` with no look ran cmd through the Run box.
+  - Such a call is now sent in parts (`action_checks.type_parts`, `key_parts`). Typed text splits where a Tab or a new line is followed by more text. Key presses split before each run of writing keys that follows a key that does not write (Tab, Return, alt+Tab, win+r, ctrl+a, an arrow). The repeats count as one sequence.
+  - Before each later part, after `refocus_s` (0.1 s, first value) for the app to move its focus, the focus check and the password read run again. The focus check compares with the window at the brain's last look, or, with no look this turn, with the window in front when the call began.
+  - A refusal there stops the rest. The brain gets "PARTLY DONE: ..." with what went and a fresh picture (never "Nothing was done"). Such a refusal does not count toward the `max_stale` stop, because the call's own keys moved the focus, not a screen that keeps changing. Its check records carry `part`.
+  - Not refused: lines typed into one editor (each part is checked and passes), text that ends in a Return (one part), a shortcut then letters in the same window, keys with no focus move before letters (one press, as before). The 8000-character type limit still applies to the whole text.
+  - Tests:
+    - SC `FocusInsideOneCallTests` (11 tests: the four bypasses above, a window switch with no look, a repeat that puts letters after a Tab, the type limit, and four that must still pass)
+    - AC `PartsTests`
+- **medium, fixed**: After one refusal, everything that changed in that area was left out for the rest of the turn. A panel that appeared once, then a "Delete all files?" dialog in the same place, let the second click through with no note.
+  - At a refusal, what changed is only a suspect. Cells are learned only when they change again at the next refusal.
+  - The learned area never grows past `restless_max_frac` (5 % of the screen, first value: about a 480x360 pixel panel at 1080p). Cells that would take it past that are not learned and keep counting.
+  - When learned cells hid a change at an action that passed, the brain is told ("N% of the screen kept changing on its own ... was not checked") and the fresh record carries `learned` (the hidden cells).
+  - Not done: refusing to learn a large solid block. A white dialog over a white page changes only scattered cells, so "solid" cannot be told from the fingerprint. The two-refusal rule and the cap cover the one-off case instead.
+  - Tests:
+    - SC `LearnedAreaTests.test_one_refusal_for_a_panel_does_not_hide_a_dialog_there_later`, `test_a_big_area_that_keeps_changing_is_never_learned`
+    - SC `NeverSettlesTests.test_a_slowly_updating_graph_is_learned_after_two_refusals` (now two refusals, and checks the note)
+    - AC `LearnedMaskTests`
+- **low, partly fixed**: The "scroll again at the same place" exception also let a scroll land on something the first scroll opened at the target.
+  - Fixed when the first scroll brought another window to the front (a dialog window): the exception now needs the same window in front as at the brain's picture, so the second scroll is checked against that picture and refused. Test: SC `RescrollTests.test_a_second_scroll_over_a_window_the_first_one_brought_forward_is_checked_against_the_look`.
+  - **Still open, stated as a limit**: a popup inside the same window (an in-page menu or overlay that the first scroll opened under the pointer) is not told apart from the page scrolling, so the second scroll goes through. On fingerprints, a scrolled page and a new popup both change the whole square around the target. A scroll over something the brain never saw can change a value (a select box, a number spinner, a zoom slider). Telling them apart needs a shift match of the page (not done: cell-sized fingerprints shift poorly at scroll steps that are not whole cells) or the control under the pointer from UI Automation.
+
+Fingerprint time, measured on generated images on the dev PC (Pillow 13, Python 3.11). This is the median of 60 runs and does not include the screen grab:
+
+| Screen size | Fingerprint |
+|---|---|
+| 1920x1080 | 0.9 to 1.5 ms |
+| 2560x1440 | 1.6 to 3.1 ms |
+| 3840x1128 (two screens) | 2.6 to 3.0 ms |
+| 3840x2160 | 11 to 26 ms (two runs on a busy machine) |
+
+At every size, one compare (with the own-window mask and a target) took 0.07 to 0.25 ms. The three-read moving mask took 0.6 to 1.2 ms. A check that refuses also waits for the probe (2 x 0.15 s) and, if the target's square keeps changing, up to 0.6 s more.
+
+Known limits, stated now:
+- Every threshold is a first value. None was checked on a real desktop: high DPI, several monitors, real fade times, real toasts. A toast bigger than about 2 % of the screen refuses one action, and the brain gets a fresh picture.
+- A fade-in slower than the probe (0.3 s) away from the target is treated as moving content. Only the target's square is watched until it goes still.
+- The Run box is recognised by its English title only.
+- Clicking on Jarvis's own visible window: its own changes there count only in the target's square, so the orb next to the target costs the probe and the watch (about 0.9 s), then the click passes.
+- A type or key call sent in parts waits `refocus_s` (0.1 s) per part and reads the focused control again (a UI Automation read, up to `focus_timeout_s`). Many short lines cost that many reads. Whether 0.1 s is enough for real apps to move their focus was not checked on a real desktop.
+- A dashboard graph bigger than `restless_max_frac` (5 %) is never learned, so it refuses up to three actions and then stops the screen work with the "screen kept changing" message.
+
+## Target resolver (T-045 second part, wave 2, 19 Dec 2026): built, tested with fakes, not run on a real desktop
+
+New `jarvis-voice/jarvis_voice/vision/resolve.py`; two brain tools added in `vision/tools.py` on the `computer` server, behind `[screen] live_vision` (default off), made by `vision.tools.resolver_sdk_tools(screen)` beside the two existing vision tools (agent.py).
+
+- `find_on_screen(query, window?, role?)`: UI Automation first (the window in front only), then local OCR text (`vision/ocr.py`) only when UI Automation found nothing scoring 0.75 or more. Candidates `{source: uia|ocr, name, role, rect, confidence, window}`, best first, at most 8. One thing reported twice in the same place (a list item and its button, a control and its OCR text) counts once. Two candidates less than 0.1 apart are reported as equally good: the brain is told to ask, never to guess. Nothing is clicked.
+- `click_text(query, window?, role?, action?)`: clicks only when exactly one candidate clearly fits and scores 0.75 or more (exact name, starts-with, or whole words; never a part-word, line-only or near match). It is found again right before the click (same source, same name, within `CheckLimits.refind_move_px` = 8 px, still the only good fit, still enabled, same window in front); a private window at the point refuses. The click goes through `ScreenTools.call`: `click_element` for a UI Automation control (its own reachability, disabled, private and re-find checks), the click by position for OCR text (needs a screenshot this turn; the position is checked to land back inside the words' box). So the action checks, the user-took-the-mouse stop, the emergency stop and the broken-step rule apply as for any click.
+- Never the cloud pointing model: under the `uitars` aim, OCR text is refused (use `left_click` with a target); UI Automation controls still work.
+- Taint: both tools are `taint.SCREEN_TEXT` (like `read_screen_text`), so screen typing and keys ask after them. Results start with an UNTRUSTED line.
+- Not in `identity_gate.TOOL_KINDS` (neither are `read_screen_text` and `wait_for_screen_change`): they are sorted as run_command, the most guarded default. Not yet named in the system prompt (`config.SCREEN_TOOL_NAMES`).
+- Every threshold (scores 1.0 / 0.85 / 0.8 / 0.6, near match from 0.8 similarity weighted 0.7, 0.75 to click, 0.1 tie gap, 8 px) is a first value.
+- Tests: `jarvis-voice/tests/test_vision_resolve.py` (fake UI Automation trees, fake OCR results: ambiguity, nothing found, weak fit, moved and gone before the click, private window, emergency stop, stop between find and click, grid aim, no screenshot, pointing-model aim).
+
+Only a real desktop can show: Windows OCR word boxes on real apps and scalings; whether 0.75 / 0.1 / 8 px refuse correct clicks or let wrong ones through; how long the two OCR reads of a click take; apps whose UI Automation names differ from the visible text.
+
+Repairs after an independent check (19 Dec 2026), each with a test in `test_vision_resolve.py`:
+- Broken-step rule: a `click_text` that does not click (ambiguous, weak, nothing found, moved, private, no screenshot, stopped, failed) now marks the step broken (`ScreenTools._broken_seq`), so a `type` or `key` later in the same message gets "Not executed". A `click_text` after a broken step does not run either.
+- Two UI Automation controls of the same kind and the same name, one inside the other (an expanded tree item and its child), are no longer merged into one: the result is "ambiguous" and nothing is clicked, as `click_element` does.
+- With a `role`, OCR is not read (text has no kind), and the result says so. Before, `role: button` could click plain text.
+- OCR text inside Jarvis's own windows (the hands' `own_rects`: the transcript, the Action Trail) is left out, with a note. Before, the user's own words echoed there could be clicked, or tie with the real button.
+- The vision tools' hands-stop check also reads the emergency stop's latch (`hands.stop_latched()`), so `click_text` (and a watch) stop on the latch alone.
+- When UI Automation finds a good fit, the result says that the rest of the screen was not read (another window may show the same name); the tool descriptions say it too. This is by design, not changed.
+- Not changed: UI Automation controls of Jarvis's own window when it is the window in front are listed, as `click_element` lists them.
+
+## Wave 2: workflows (Phase 5), 19 Dec 2026: built, tested with fakes, not run on a real desktop
+
+Off by default: `[agent] workflows = true` in settings.toml (`config.AgentLimits.workflows`). While it is off nothing changes; background tasks are unchanged either way. Nothing was run with a real model, a real approval banner or a real desktop.
+
+- **Not a second task system.** A workflow is a task in `tasks/store.py` (agent `workflow`); its steps are the task's `plan`, so the Task panel shows them; pause, resume and cancel are the existing task tools and panel buttons (`runner.pause` pauses a workflow between steps at once, and after the step in progress otherwise).
+- **The brain runs every step, the engine never does.** New `jarvis_voice/tasks/workflow.py` hands out one step at a time ("call this tool with these arguments") and takes the brain's report. Each step is the brain's own tool call, so the deny list, taint gate SA-02, upload approval SA-04, the approvals, People rules, local-only mode and the screen checks all still apply; a workflow only adds questions.
+- **Steps** (`jarvis_voice/tasks/plan.py`): `{say, kind, tool, args, risk?}`. Risk is the strictest of the step kind's first-value risk (section 5), a floor from the tool itself (`TOOL_STEP_KINDS`: a click, key or drag is medium and a typed text low whatever kind the brain named; a tool name that sends, deletes, pays or publishes is high; shell high; any other tool is medium unless People's kinds for it are all harmless), the rule table (`rules_table.decide_all` over `identity_gate.kinds(tool, args)`, workflow step) and what the brain said: neither its kind nor its risk can lower a step's risk. The table's effect is recorded per step and logged when it is prove or deny (log-only, like the table everywhere in the engine today). A step that starts a task, a workflow, a sub-agent or a schedule is refused.
+- **Dry-run** (owner decision, on by default for medium and high risk): the plan goes to the existing approval banner (`approval.APPROVALS`, the user's own click; 90 s, no answer = no) and nothing runs until it is approved; a no cancels the workflow. Every step is shown with its risk, its tool and its main target (path, app, recipient, ...); a plan longer than the banner's 400 characters is asked as pages ("part 1 of 3"), each needing its own yes. A high risk step is asked once more, with the step shown, right before it is handed out. `dry_run: true` asks for a low risk plan too. A steer note is never an approval.
+- **Checks and completion.** After a report the effect is checked with `verify_done.check` on the step's approved tool and arguments (a written file is read back from disk). Only "seen" steps are called checked; the finished workflow's result lists the checked steps and the ones that ran with only the tool's word, and tells the brain to confirm only the checked ones. A check that does not find the effect is a failed step.
+- **Failures.** A step safe to repeat (looking, reading, focusing, writing the same file) is tried once more; any other failure ends the workflow with the step, its words and the error. Safe to repeat needs both the brain's kind and the tool (`plan.RETRY_SAFE_TOOLS`), a step that is not high, and no People kind for accounts, money, devices or commands.
+- **Taint (SA-02) across turns.** A workflow planned in a turn that had read untrusted content keeps those sources (`workflow.taint`), always asks for its plan (with the taint label in the security log, and "Planned after reading ..." on the banner), and taints every later turn that gets one of its steps before the step is handed out (`workflow.mark_turn_taint` on the brain's turn taint), so the step's own tool call meets agent.py's taint gate as it would have in the planning turn. If the turn cannot be tainted, no step is handed out.
+- **Checkpoint and restart.** task.json is rewritten after every hand-out and report (`workflow.checkpoint`, each step's status, attempts, check and error). After an engine restart a running workflow is paused (`runner.recover`); a step in progress that is not safe to repeat becomes `needs_verify` and the brain is told to check whether it happened, never to repeat it.
+- **Screen only from a live request** (owner decision): a workflow with a screen step (`mcp__computer__*`, `mcp__chrome__*`, a screen kind, the tool's own screen kind, or People's `control_screen` kind, which covers the app's `operate_app` and `take_screenshot` and the engine's own browser; kinds that cannot be read count as the screen) starts and continues only in a turn the user began (spoken or typed: `workflow.turn_origin` reads the brain's turn record and People's line origin). A fired schedule, a background job's news, the app's own moment or an unknown origin is refused with a clear message (`guard.workflow_screen_ok`).
+- **Emergency stop.** `runner.stop_screen_work` (reached by `stop_all.py`) now also stops every open workflow, screen or not; the checkpoint stays and the result says what was checked, what was in progress and what never started. A report that arrives after the stop is still recorded.
+- **Interfaces.** Brain tools on the `tasks` server: `start_workflow {goal, steps[], dry_run?}`, `workflow_next {id}`, `workflow_report {id, step, ok, error?, output?}`. Task record: `workflow {version, origin, dry_run, approved, approved_at, checkpoint, taint}`, `screen`, and per plan step `kind, risk, tool, args, screen, retry_safe, attempts, check, seen, error, table`. Events: the existing `task` event only. No IPC channel was added.
+- **Tests.** `jarvis-voice/tests/test_workflow_engine.py` (47, fakes only: plan checks, low risk run, verified completion, dry-run wait and no, high step asked again (and held by a pause while asked), retry once, no retry, pause / resume / cancel, restart recovery, schedule refusal, emergency stop during a step and during the plan question, the flag and the tools) and `test_workflow_review_fixes.py` (20, one class per review finding below).
+- **Review repairs (19 Dec 2026).** An independent check found five problems; all five were reproduced and fixed with tests: (1) a workflow carried untrusted instructions past SA-02 into a later clean turn: fixed as in the taint bullet above, in the workflow layer; (2) `operate_app` / `take_screenshot` were not seen as the screen, so a schedule could start them: now found by People's kinds; (3) the brain's kind could lower risk and make a click, key press or send "safe to repeat": now the tool sets the floor and an explicit list decides repeats; (4) the plan banner was cut at 400 characters and showed no tools or targets: now pages with tool and target; (5) Resume on a workflow and a restart during the plan question left text that promised something that does not happen: Resume now says the assistant must continue it, and after a restart the question says no banner is showing until the assistant continues. Not changed: `taint.py` itself (another owner's file) does not list `start_workflow` / `workflow_next` (see known limits).
+
+Known limits and what is left:
+- The engine does not see whether the brain's tool call matched the handed-out step (no hook compares them yet; a log-only match in the pre-tool hook is the next step). Every call still passes the brain's gates.
+- Only file writes and edits can be checked after the fact; screen steps are reported as "not checked" until a verifier from the state after the step exists (Phase 3).
+- The window tools have no People kind (`identity_gate.TOOL_KINDS`), so the table ranks them run_command (high) and each such step is asked about every time. The three workflow tools also have no People kind yet (they fall to run_command, like `start_task`).
+- The banner pages show each step's tool and main target, not its full arguments; the full list with arguments is in the tool result. The Task panel shows steps and status only (not risk, tool or check): a renderer change.
+- `taint.py` does not gate `mcp__tasks__start_workflow` or treat `workflow_next` / `workflow_report` as a source; the workflow layer covers both (above). Adding them there too (owner of `taint.py`) would make the agent's own gate ask before the plan is even stored.
+- A resumed or queued workflow waits for the assistant to call `workflow_next`; nothing drives it on its own, and it counts as an open task until finished or cancelled.
+- All kinds, risks, retry rules and the 2 tries are first values.
+
+Only a real run can show: whether a model plans steps in this shape and follows the one-step hand-outs; the approval banner with a real plan; the "JPG files into Photos" example end to end.
+
+## Wave 2: overlay marks, action timeline and real-event core states (Phase 6 first part, remediation P2 interface), 19 Dec 2026: built, tested with fakes, not run on a real desktop
+
+What the overlay shows around one engine screen action, only from the engine's own events:
+
+- Engine (`screen.py`, two one-line emitters): a `screen` event with phase `target` (step, tool, `points` in desktop pixels; sent in `_guard` after the basic guard and before the action checks, only for inputs with a place) and phase `acted` (step, tool; sent right after the input ran). Tests: `jarvis-voice/tests/test_screen_marks.py`.
+- Main: `voice-beta/screen.js` hands `target`, `acted` and `check` on as `screen_mark` overlay events, cut to safe fields by `electron/services/overlay-marks.js` `cleanScreenMark` (a check's window title, program name and kind never leave it). A refused check (ok false, before the input) also goes to the page as `voice-beta:screen`.
+- `overlay-marks.js` (pure): target box from `target`; a click ripple from `acted` only for click tools with a box of the same step (a drag ripples at its end point; scroll and pointer moves have a box, no ripple); a refusal marker with the engine's reason from `check` ok false, only where that step had a box. `ok: null` (could not check) draws nothing; `effect` and `stuck` (after the input) are a timeline result, not a marker. Ripple and refusal ids keep counting across runs, so an old ripple never replays.
+- `computer-overlay.js` keeps the marks, sends `{"cmd":"marks"}` to the HUD process, clears them on a new step, stopping, the task's end and hide, and writes each step's result (`running`, `ran`, `refused`, `no_change`, with the reason) on its row of `state.history`, the HUD's details panel (the action timeline, last 8 rows).
+- `overlay_hud.py` class `Marks` draws them: a rounded box (no corner marks) centred on the point, a growing ring, a red ring with a short "NOT DONE" card; all click-through and excluded from capture like the rest of the HUD. Pure rules and first-value sizes and times in `jarvis-computer/overlay_marks.py`. While a run sends real marks, the comet's own ripple (a guess from a cursor jump, still used for the sidecar agent) is off. The capture indicator, the Esc hook and the emergency stop are unchanged.
+- Step view: `ActionTrail.tsx` marks a step a check refused as "Not done" with the reason (`voice-beta:screen`, bound to the newest screen step of the same tool, `features/command/screenRefusals.ts`). New strings `trail.refused` (en, bn).
+
+Core states (`src/renderer/state/coreState.ts`, the table at its top lists each state's event):
+
+- Fixed: the chat keeps a tool's short name, so the `mcp__computer__` test in `toolKind` never matched on the live path and a screen click showed as a plain tool, with the privacy strip's screen flag off. `liveKinds` now takes the engine's own `screen` flag of the same call (set from the full tool name in `jarvis-activity working`). `read_screen_text` and `wait_for_screen_change` are looks; the window tools that only move, open or close windows are plain tools. Tests: `coreState.events.test.ts` (each state from the actions the real events dispatch).
+- Still stand-ins, each needs an engine emitter that is not built: "thinking" is "a turn is open and nothing else runs" (no model request open / closed event); "completed" is "a tool of the turn came back ok" (step_done carries no `verify_done` status; the smallest emitter is that status on `tool_end` in `agent_stream.py` and its forwarding in `agent_service.py`); a screen action counts as a look because no event says whether the brain got a picture after it (a `look` event from `screen.py` `_look` would say it). Background work stays a subsystem and the Intelligence wing's task line, not a core state.
+
+Only a real desktop run can show: the box, ripple and refusal marker on the right pixel at high DPI and on several monitors, their timing, and that the HUD process keeps up while the engine acts.
+
+Repairs after the independent check (19 Dec 2026). All five findings were reproduced, then fixed:
+
+- A type or key call stopped part way (`screen.py` `_PartDone`: the first part was typed, then a check refused a later part) showed "Not done". `cleanScreenMark` now keeps the check's `part` (a whole number from 1). Such a refusal gives the result `partly` ("Partly done", warn tone on the HUD). It draws no "NOT DONE" marker, and the step view shows `trail.partly`. `voice-beta:screen` has an optional `part`.
+- The "never settled" `stuck` record that `screen.py` sends right after a refusal before the input turned "refused" into "No visible change". `effect` and `stuck` now give `no_change` only when that step's row already says `ran` (`resultOf(ev, prior)`, with `prior` from `resultFor`).
+- A step whose input never reported (hands error, the user took the mouse, a stop) stayed "Running". `settleRunning` now drops that result at the next step and at a normal end. It sets `stopped` ("Stopped") at `stopping` and at a stopped end. A late `acted` still sets `ran`.
+- A `target` that arrives after `stopping` is dropped: no box and no "running" row. Late `acted` and `check` events still write their row.
+- Tests now replay the engine's recorded event orders (part refusal, refusal then stuck) through `screen.js` and `computer-overlay.js`. The engine side of the same orders is pinned in `test_screen_marks.py` `RefusalSequenceTests`.

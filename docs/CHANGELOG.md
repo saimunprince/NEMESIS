@@ -2,6 +2,30 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (19 December 2026, wave 2, branch `wave2`)
+
+### Added
+- Workflows, off by default: Jarvis can plan a job of several steps, show the plan and wait for a yes when any step is of medium or high risk, then do and check one step at a time. It keeps its place across a restart, can be paused, resumed and stopped, and never does screen steps from a schedule.
+- Finding things on the screen by name, off by default (with local screen reading): Jarvis finds a button or text by its name or the words on it, first from the app's own controls, then from text it reads on this PC, and clicks only when exactly one thing fits; when two fit equally it asks.
+- What Jarvis is about to do on the screen is shown: a box round the target before it acts, a ripple when it clicked, and a "not done" mark with the reason when a check stopped it. The step list says "Not done" or "Partly done".
+- One table of what may run from where (this PC by voice or typing, the phone, a background job), written down beside today's answers only ("log" mode, the default).
+- Settings > AI keys says which saved items were written without a keyring and which keys last only until the app closes. The account card says when this run's sign-in could not be saved.
+- The Android companion app has its screens: setup, sign-in, linking, talking to the PC, tasks, approvals, sending a photo, device details and a stop button. Not tried on a phone yet.
+
+### Changed
+- The two screen checks that stop Jarvis when the screen changed since it last looked, or after three actions that changed nothing, are on by default now that their review findings are fixed. `[screen] strict_checks = false` turns only these two off.
+- Typing or key presses that move the focus part way (a Tab, a Return, Alt+Tab) are sent in parts, with the focus and password checks again before each later part; a stop there says what was already typed.
+- The orb's moving text is drawn in far fewer steps per frame (about a third), with the same look.
+- Connectors, smart home, mail and calendar settings say "saved" only once the file is on disk, and say why when it was not.
+
+### Fixed
+- The pinned phone-page library failed its own check on Windows checkouts that convert line endings; the vendored folder is now kept byte for byte.
+- Mail and smart-home pages showed two new storage errors in English in the Bangla interface.
+
+### Security
+- Phone requests, the engine's tool questions, the app's sensitive channels and a typing action with a command window in front are compared with the rule table and every disagreement is written to the security log. Nothing is refused differently unless the owner switches the table to "enforce" (phone requests only).
+- A workflow planned after reading outside content carries that mark to every later step, so its typing and key presses still ask first.
+
 ## Unreleased (19 December 2026, desktop agent, branch `desktop-agent`)
 
 ### Changed

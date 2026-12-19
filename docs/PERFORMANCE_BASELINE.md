@@ -234,3 +234,92 @@ Verdict: **the 350 MB goal is not met.** The app reads about 440-500 MB working 
 home screen, and it no longer rises to about 525-615 MB after the first sound. The GPU process (about
 170-215 MB working set) plus main (about 130 MB) already reach the goal; the only large lever left is
 the GPU process inside main, which left the owner's window blank grey and stays opt-in.
+
+## Interface measurements (plan P1 performance), 19 December 2026
+
+Tool: `node tools/perf/measure.js` (smoke harness, `jarvis-smoke` test profile, own UI, home screen, nothing pressed, no models loaded; started with `--disable-features=CalculateNativeWinOcclusion`, so a covered window keeps drawing). Every number below is from its JSON result; the raw files are not kept in the repository.
+
+| | |
+|---|---|
+| PC | AMD Ryzen 7 5700G (8 cores, 16 threads), 15 GB, AMD Radeon integrated graphics (driver 31.0.12002.92), display 1920x1080; Windows reports 60 Hz for the adapter, but the page's `requestAnimationFrame` ran at 75 a second in every run with the window in front |
+| OS | Windows 11 Pro 10.0.26300 |
+| App | worktree at `a97ed09` plus the uncommitted wave 2 changes of 19 Dec 2026 (several streams), Electron 45.6.0, run from the source tree; page bundle `index-CyY6W_o7.js` (built with `pnpm ui:build` just before). Earlier runs the same day: `index-CrwqoiND.js` (before the glyph change below) and `index-uwHGTDtk.js` (the A/B build) |
+| Window | 1280x820, orb canvas 880x820, device pixel ratio 1, quality "auto" = cinematic on this PC |
+
+What limits these numbers. The desktop was shared with the owner and seven other work streams: the whole PC's CPU (Windows `Processor(_Total)`) read 40 to 100 % during most windows, and the app's window was minimised, maximised to 1872x1080 or covered by someone else in several runs. Rows are kept only for the time spans in which the page reported `visible`, the focus state is given, and the window size was 1280x820. One to four runs per row: ranges, not averages. CPU is the Windows "% Processor Time" of the process, a share of ONE thread (100 % = one full thread). Memory is Electron's `app.getAppMetrics()`: working set / private, MB.
+
+### Start-up
+
+From process spawn to the home shown (app present, not booting, orb canvas in place; polled every 100 ms). "First" is the first launch after a new build and a few minutes of other work; it is not a cold start after a reboot (the OS file cache was not cleared, so a true cold start was not measured).
+
+| Run | Main log line | DOM ready | First contentful paint | Home ready | Memory at 6.5 s (total working set / private) |
+|---|---|---|---|---|---|
+| first after the build | 1,355 ms | 2,610 ms | 3,024 ms | 4,754 ms | 489 / 421 |
+| repeat launches, 4 runs | 225-500 ms | 736-1,302 ms | 1,095-1,866 ms | 1,722-2,875 ms (median of 4: 2,023 ms) | 419-436 / 381-409 |
+| earlier the same day, old bundle: first / 4 repeats | 295 / 202-923 ms | 1,070 / 673-2,273 ms | 1,446 / 982-2,848 ms | 2,088 / 1,612-4,867 ms | 446 / 443-500 |
+
+The 3 s warm goal is met in 7 of the 8 repeat launches; the slow one (4.9 s) coincides with a busy PC. Start-up inside the four longer runs of the current build read 3.9, 5.8, 8.3 and 11.6 s with the PC busy; those are not counted in the table.
+
+### Idle on the home screen, 20 to 60 s after launch
+
+Every range in this table is the lowest to the highest single sample of all the runs in the row (CPU from the Windows counters, about every 6 s; memory from Electron, every 5 s). The middle value of each run (median) is given after "runs' medians" where it helps.
+
+| Window | Runs | Renderer CPU | GPU process CPU | Main CPU | Main / renderer / GPU process memory, sample min-max | Total, sample min-max |
+|---|---|---|---|---|---|---|
+| in front, visible, cinematic (75 frames a second) | 2 (current build), 18 samples | 28-65 % | 41-74 % | 0-0.8 % | 128-141 / 132-150 / 113-168 working set; 88-101 / 72-87 / 175-219 private | 375-450 working set / 338-403 private (runs' medians 402 and 425 / 340 and 381) |
+| not in front but visible, cinematic (30 a second cap; 24 measured) | 1 (A/B build, glyph change in), 9 samples | 12-29 % | 12-32 % | 0-3 % | 114-141 / 124-154 / 97-197 working set; 85-99 / 77-90 / 154-222 private | 337-488 / 316-407 (median 393 / 323) |
+| minimised (Chromium stops drawing) | 2 (current build, 7-8 min each), 1 sample a minute | all processes together 0-0.1 % of the whole PC (Electron's figure; at most about 1.6 % of one thread) | | | 86-87 / 62-67 / 133-198 private | 284-348 private |
+
+In the minimised row the first sample after the window was minimised is left out: Electron's CPU figure for it still covers visible time (2.1 %, renderer 68 MB).
+
+Verdict against the goals: memory at rest (goal 350 MB) is not met while the window is in front: 375-450 MB working set (the two runs' medians 402 and 425 MB). CPU at rest (goal 2 %) is not met while the orb is visible, by the owner's choice (the two upper quality levels draw every display frame, `services/quality.ts`); it is met when the window is minimised.
+
+### The orb's quality levels
+
+Window in front and visible, 20 s per level, orb frames counted by WebGL draw calls per animation frame. "Frame time" is the main-thread time of the orb's frame callback divided by the frames it drew (wall time, so a busy PC reads higher). GPU memory: Windows `GPU Process Memory` counters of the GPU process.
+
+| Level | Build | Runs | Orb frames a second | Draw calls a frame | Frame time | Renderer / GPU process CPU | GPU process private | GPU dedicated memory |
+|---|---|---|---|---|---|---|---|---|
+| cinematic | before (sprite glyphs) | 2 | 56.5-73.9 | 1,353-1,358 | 9.6-13.5 ms | 75.8-90.7 % / 70.4-75.5 % | 191-213 MB | 95.7-103.4 MB |
+| cinematic | after | 4 | 59.9-74.9 | 455-463 | 3.5-7.9 ms | 29.5-59.8 % / 30.3-55.4 % | 159-203 MB | 72.5-103.6 MB |
+| balanced | before | 1 | 74.2 | 820 | 7.2 ms | 45.8 % / 41.9 % | 209 MB | 94.0 MB |
+| balanced | after | 3 | 60.1-75 | 403-406 | 2.9-7.8 ms | 31.7-67.9 % / 30.1-68.6 % | 155-201 MB | 90.1-99.5 MB |
+| lightweight | before | 1 | 15 | 435 | 4.8 ms | 18.6 % / 19.4 % | 199 MB | 81.0 MB |
+| lightweight | after | 3 | 4.9-15 | 298-301 | 3.6-19.8 ms | 17.8-20.1 % / 15.5-20.9 % | 107-181 MB | 42.9-82.4 MB |
+
+Lightweight is capped at 15 frames a second when calm (`BUDGETS.lightweight.calmFps`); the 4.9 reading is from a run with the PC at 100 %. The "before" cinematic rows from two more runs (14.5 and 10.6 ms a frame) are left out: in one the PC was at 100 % and the orb drew 6 frames a second, in the other the window was resized during the window.
+
+### GPU process memory
+
+- At idle, in front, 1280x820 (the two current-build runs of the idle table, sample min-max): 175-219 MB private, 113-168 MB working set (runs' medians 177 and 214 private, 133 and 151 working set); 94-113 MB dedicated GPU memory and 16-29 MB shared (Windows counters, 11 samples).
+- The orb's own share, measured by releasing its WebGL context on purpose (`WEBGL_lose_context`, the probe at the end of the run), two runs with the window at 1280x820 (old bundle): GPU process private 223 -> 177 MB and 194 -> 148 MB (about 46 MB), dedicated GPU memory 103.5 -> 60.8 MB and 113.4 -> 75.3 MB (about 38-43 MB). The other 150-180 MB private is Chromium's GPU process itself, the driver and the page's compositor layers; it was not broken down further. The same probe in today's runs on the current build is not usable: the window had been maximised by then.
+- Quality level: lightweight holds about 14-17 MB less dedicated GPU memory and 14-31 MB less GPU process private than cinematic in the same run (three runs); cinematic and balanced do not differ beyond the run-to-run spread.
+- Window size matters more than the level: with the window maximised to 1872x1080 (orb canvas 1472x1080) the GPU process read 286-302 MB private and 144-165 MB dedicated.
+- Minimised, the GPU process falls to 133-198 MB private within a few minutes and stays there.
+
+### Ten minutes idle (growth)
+
+One sample a minute, nothing pressed.
+
+| Run | Window | Total private, minute 0 -> 10 | GPU process private | Renderer private | Main private | JS heap used | DOM elements |
+|---|---|---|---|---|---|---|---|
+| old bundle, 10:51 UTC | in front and visible all 10 minutes (cinematic, 75 frames a second) | 413 -> 319 MB | 228 -> 161 | 84 -> 69 | 101 -> 89 | 24 -> 18 MB (16-18 from minute 1) | 529 throughout |
+| current build, 12:01 UTC | visible 2 min, then minimised by someone else | 395 -> 287 | 213 -> 133 | 82 -> 67 | 100 -> 87 | 23 -> 15 | 528 throughout |
+| current build, 12:14 UTC | visible 3 min, then minimised by someone else | 381 -> 348 | 205 -> 198 | 76 -> 63 | 100 -> 87 | 22 -> 15 | 528 throughout |
+
+No growth in any process: memory falls after the first minute and then stays flat, the JS heap stays at 15-18 MB and the DOM does not grow. A full 10 minutes with the window visible was measured only on the build before the glyph change; on the current build the window was visible for 2-3 minutes and minimised for the rest, twice.
+
+### Change made: the orb's glyphs in one draw call per group
+
+Found: at the cinematic level about 900 of the orb's about 1,370 WebGL draw calls a frame were its floating text glyphs, one `THREE.Sprite` each, and the frame's main-thread time follows the number of calls.
+
+Changed (`src/renderer/features/home/orbScene.ts`): the glyphs are drawn as one `InstancedMesh` per group, from one texture holding all 16 strings in rows, with a small change to three.js's basic vertex shader that turns each quad to the camera the way a sprite is turned (`GLYPH_SHADER_PATCH`, `patchGlyphShader`). Same strings, places, sizes, colour, blending and motion; screenshots of the two builds side by side show the same orb. If a later three.js no longer has the shader parts the change replaces, the glyphs are not drawn (and a warning is logged) rather than drawn wrong; `features/home/orbGlyphs.test.ts` fails in that case. `localStorage['jarvis-next:orb-sprite-glyphs'] = '1'` draws them as sprites again, for comparison (`measure.js --local jarvis-next:orb-sprite-glyphs=1`).
+
+Effect (table above): draw calls a frame 1,353-1,358 -> 455-463 at cinematic, 820 -> 403-406 at balanced, 435 -> 298-301 at lightweight (these counts do not depend on the PC's load). In the early window (6.5-14.5 s after the home is shown, default level, which is cinematic on this PC; not in the table) the counts are a little higher, 1,372 before (3 runs) -> 471-487 after (5 runs), because the orb draws more line strips in its first seconds; the glyph part (triangle draws, 981 before and 84 after) is the same in both windows. Main-thread frame time at cinematic 9.6-13.5 ms -> 3.5-7.9 ms. Renderer CPU at cinematic in the 20 s window 75.8-90.7 % -> 29.5-59.8 %; in the 20-60 s idle window the before and after runs overlap (before 65-95 %, after 46-68 %), because the PC's own load moved more than the change. Memory: no change beyond the spread. Nothing the user sees changed; the orb draws at the same rate.
+
+Not changed: the frame rate at rest. The owner's rule is that the orb is always moving while visible and the upper levels draw every display frame; at 75 frames a second the orb costs about 30-65 % of a thread in the renderer plus about the same in the GPU process on this PC.
+
+### Seen during the runs, not followed up here
+
+- In two runs the voice engine started in the test profile (`[VoiceBeta] engine starting`, then `engine ready`); no voice session, no WebRTC connection and no media request were logged, so no microphone was opened. This is not caused by the probe that releases the orb's WebGL context. The more likely cause is someone else using the shared test window: in both runs the window was restored or focused, maximised to 1872x1080 and its DOM grew (full-2: 529 -> 611-687 elements before the probe ran; idle10b: hidden at 1280x820 during the probe, then 1872x1080, focused, 672-719 elements), which means a panel was opened. Typing into the home box starts the engine process on the first key, without a microphone (`features/stage/Stage.tsx`, `onTyping` -> `voice-beta:start`), and a Ctrl+R in a focused window would explain the reload. The independent check reproduced it without any context loss: a `--plan quick` run (no GPU probe) had its hidden window restored, focused and maximised by someone else, the DOM went from 528 to 686 elements and 3 s later the engine started; there was no reload. In full-2 Chromium's video capture service also appeared after that (about 117 MB working set), as when a settings part that lists devices is opened. The `jarvis-smoke` profile and its log are shared by every worktree on this PC (another worktree's run started the engine in the same log during the check). `measure.js` flags such runs ("the voice engine or wake word started", and now also "the window got the focus back"), and their later samples are left out above. No action is needed on the voice start path.
+- Not measured: the first voice response time (needs a microphone session; not allowed in these runs), a true cold start after a reboot, Linux and macOS.
