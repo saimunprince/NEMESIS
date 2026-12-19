@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
+import { sfx } from '../../services/sfx';
+import { nameLetters, RETICLE_RINGS, ringScale } from './reticle';
 import { BOOT_FADE_MS, BOOT_LIMIT_MS, BOOT_MIN_MS, bootRows, bootSettled, type BootInput, type BootState } from './logic';
 
 const STATE: Record<BootState, MessageKey> = { pending: 'boot.pending', ready: 'boot.ready', standby: 'boot.standby', off: 'boot.off', unavailable: 'boot.unavailable' };
@@ -35,6 +37,8 @@ export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Prop
     if (ended.current) return;
     ended.current = true;
     setLeaving(true);
+    // Our own power-up sweep (synthesised, services/sfx.ts); silent when interface sounds are off.
+    sfx('boot');
     finish.current();
   });
 
@@ -74,10 +78,36 @@ export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Prop
   useEffect(() => progress.current?.(answered / rows.length), [answered, rows.length]);
   const value = (row: (typeof rows)[number]) => (row.id === 'pc' && row.detail ? t('boot.cores', { n: row.detail }) : row.id === 'model' && row.detail ? row.detail : t(STATE[row.state]));
   const failed = rows.filter((row) => row.state === 'unavailable');
+  const share = answered / rows.length;
+  const name = nameLetters(t('app.name'), share);
 
   return (
     <div className="nx-boot" role="status" aria-label={t('boot.title')} data-leaving={leaving ? 'true' : undefined} onClick={() => done.current()}>
+      {/*
+        The reticle round the gathering orb: its rings close in and its marks light as the real
+        checks answer (one arc per check, coloured by that check's answer). Decoration only.
+      */}
+      <svg className="nx-boot-reticle" viewBox="-100 -100 200 200" aria-hidden="true" data-whole={share >= 1 ? 'true' : undefined}>
+        {RETICLE_RINGS.map((ring, i) => (
+          <g key={ring.r} className="nx-boot-ring" style={{ transform: `scale(${ringScale(i, share)}) rotate(${ring.turn * (1 - share)}deg)`, opacity: 0.25 + 0.6 * share }}>
+            <circle r={ring.r} strokeDasharray={ring.dash} />
+          </g>
+        ))}
+        <g className="nx-boot-marks">
+          {rows.map((row, i) => {
+            const span = 360 / rows.length;
+            return <path key={row.id} data-state={row.state} d={arc(78, i * span - 90 + 4, (i + 1) * span - 90 - 4)} />;
+          })}
+        </g>
+      </svg>
       <div className="nx-boot-card">
+        <p className="nx-boot-name" aria-hidden="true">
+          {name.map((letter, i) => (
+            <span key={i} data-lit={letter.lit ? 'true' : undefined}>
+              {letter.char}
+            </span>
+          ))}
+        </p>
         <p className="nx-boot-title" aria-hidden="true">{t('boot.title')}</p>
         {/* One mark per check, lit by that check's own answer. */}
         <div className="nx-boot-dots" aria-hidden="true">
@@ -101,4 +131,10 @@ export function BootSequence({ ipc, onDone, onGone, onProgress, ...input }: Prop
       </div>
     </div>
   );
+}
+
+/** An SVG arc on a circle of radius `r` from `a0` to `a1` degrees (0 = right, clockwise). */
+function arc(r: number, a0: number, a1: number): string {
+  const p = (a: number) => [r * Math.cos((a * Math.PI) / 180), r * Math.sin((a * Math.PI) / 180)].map((n) => n.toFixed(2)).join(' ');
+  return `M ${p(a0)} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}`;
 }

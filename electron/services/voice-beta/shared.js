@@ -108,7 +108,8 @@ function cleanOllamaUrl(value) {
 // Agent (dimagh Claude ho to wo kaam bhi karta hai): renderer Jarvis ke apne
 // tools ka naqsha aur yaadash ka card bhejta hai. Yahan sirf haddein; har cheez
 // ki asli jaanch engine karta hai (jarvis_voice/config.py `_parse_agent`).
-const MAX_AGENT_TOOLS = 40;
+// In step with jarvis_voice/config.py MAX_TOOLS (the engine refuses more).
+const MAX_AGENT_TOOLS = 48;
 const MAX_AGENT_MEMORY_CHARS = 40000;
 // Awareness ka block (is lamhe ka haal + diary) — engine bhi isi hadd par kat-ta hai (config.py).
 const MAX_AWARENESS_CHARS = 8000;

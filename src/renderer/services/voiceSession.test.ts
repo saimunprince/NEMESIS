@@ -278,4 +278,30 @@ describe('voice on / off', () => {
     expect(await session.cue('Your meeting starts in five minutes.')).toBe(true);
     expect(actions.at(-1)).toEqual({ type: 'cue' });
   });
+
+  it('counts the voice loop for the diagnostics panel, fresh for each call', async () => {
+    const { ipc, rtc, session } = make();
+    await session.init();
+    vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    await session.startVoice();
+    let d = session.diagnostics();
+    expect(d).toMatchObject({ online: true, micOpen: true, heard: 0, botStarts: 0, errors: 0, since: 1 });
+
+    const cb = rtc.state.callbacks;
+    cb.onUserStartedSpeaking?.();
+    cb.onUserInput?.({ text: 'what time', final: false, input_type: 'transcription' } as never);
+    cb.onUserInput?.({ text: 'what time is it', final: true, input_type: 'transcription' } as never);
+    cb.onBotLlmStarted?.();
+    cb.onBotStartedSpeaking?.();
+    cb.onServerMessage?.({ type: 'jarvis-error', code: 'gemini_auth', part: 'ears', fatal: false, detail: 'bad key' });
+    ipc.emit('voice-beta:state', { state: 'ready', error: null });
+    d = session.diagnostics();
+    expect(d).toMatchObject({ engine: 'ready', speechStarts: 1, heard: 1, lastHeard: 'what time is it', lastHeardAt: 1, interimAt: 1, replies: 1, botStarts: 1, errors: 1 });
+    expect(d.lastError).toContain('The key was refused');
+
+    // A new call starts its own count.
+    session.stopVoice();
+    await session.startVoice();
+    expect(session.diagnostics()).toMatchObject({ heard: 0, botStarts: 0, errors: 0, lastError: '', engine: 'ready' });
+  });
 });

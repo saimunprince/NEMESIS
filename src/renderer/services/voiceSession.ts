@@ -90,6 +90,40 @@ export function shortToolName(name: unknown): string {
   return typeof name === 'string' ? name.replace(/^mcp__.+?__/, '') : '';
 }
 
+/**
+ * What the voice loop has done so far, for the live diagnostics panel (features/status/VoiceDiagnostics.tsx).
+ * Plain counters the callbacks already passing through here bump; reading them changes no timing.
+ * Idea from adewaskar/jarvis (MIT, (c) 2026 Aditya Dewaskar), src/ui/Diagnostics.tsx: both halves of
+ * a voice loop fail silently, so the panel says outright whether Jarvis hears you and makes sound.
+ */
+export interface VoiceDiagnostics {
+  engine: string;
+  online: boolean;
+  micOpen: boolean;
+  micLevel: number;
+  /** Last time the microphone carried sound above a whisper (ms epoch), 0 = never. */
+  micSoundAt: number;
+  speechStarts: number;
+  heard: number;
+  lastHeard: string;
+  lastHeardAt: number;
+  interimAt: number;
+  botTrack: boolean;
+  botStarts: number;
+  botLevel: number;
+  /** Last time the bot's audio carried sound (it reached the page's player), 0 = never. */
+  botSoundAt: number;
+  replies: number;
+  disconnects: number;
+  errors: number;
+  lastError: string;
+  lastErrorAt: number;
+  since: number;
+}
+
+const MIC_SOUND = 0.04;
+const BOT_SOUND = 0.03;
+
 export class VoiceSession {
   private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl' | 'tools' | 'chatId'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl' | 'chatId'>;
   private readonly tools: ToolRegistry;
@@ -115,6 +149,12 @@ export class VoiceSession {
   /** Live interpreter mode is on in the engine (services/interpreter.ts mirrors it for the page). */
   private interpreterOn = false;
   private unsubscribeLock: (() => void) | null = null;
+  private diag = VoiceSession.freshDiag('');
+
+  /** Counters for one call (kept: the engine state, which is not the call's). */
+  private static freshDiag(engine: string) {
+    return { engine, speechStarts: 0, heard: 0, lastHeard: '', lastHeardAt: 0, interimAt: 0, botTrack: false, botStarts: 0, replies: 0, disconnects: 0, errors: 0, lastError: '', lastErrorAt: 0, micSoundAt: 0, botSoundAt: 0, since: 0 };
+  }
 
   constructor(options: SessionOptions) {
     this.opts = {
@@ -139,6 +179,8 @@ export class VoiceSession {
     this.unsubscribe?.();
     this.unsubscribe = ipc.on('voice-beta:state', (payload) => {
       if (this.disposed) return;
+      this.diag.engine = String(payload.state || '');
+      if (payload.error) this.noteError(payload.error?.message || payload.error?.code || 'engine error');
       dispatch({ type: 'engine', state: payload.state, error: payload.error?.message || payload.error?.code || null });
       if ((payload.state === 'stopped' || payload.state === 'error') && this.online) this.dropCall();
     });
@@ -149,7 +191,10 @@ export class VoiceSession {
     });
     attachInterpreter(this);
     const status = await ipc.invoke('voice-beta:status');
-    if (status.ok) dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
+    if (status.ok) {
+      this.diag.engine = String(status.state || '');
+      dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
+    }
     await this.readListenMode();
   }
 
@@ -295,12 +340,15 @@ export class VoiceSession {
       }
       this.client!.enableMic(true);
       this.voiceOn = true;
+      // A new call: its own counters (the audio track of an earlier one stays known).
+      this.diag = { ...VoiceSession.freshDiag(this.diag.engine), botTrack: this.diag.botTrack, since: this.opts.now() };
       dispatch({ type: 'voice', state: 'on' });
     } catch (err) {
       mic?.release();
       dispatch({ type: 'voice', state: 'off' });
       if (generation !== this.generation || stopped()) return;
       const problem = describeMicError(err);
+      this.noteError(problem.detail ? `${problem.title} — ${problem.detail}` : problem.title);
       dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, at: this.opts.now() });
     } finally {
       this.voiceStarting = false;
@@ -380,7 +428,23 @@ export class VoiceSession {
       for (const v of this.botData) peak = Math.max(peak, Math.abs(v - 128));
       bot = peak / 128;
     }
-    return { mic: this.voiceOn ? this.mic?.level ?? 0 : 0, bot };
+    const mic = this.voiceOn ? this.mic?.level ?? 0 : 0;
+    const at = this.opts.now();
+    if (mic > MIC_SOUND) this.diag.micSoundAt = at;
+    if (bot > BOT_SOUND) this.diag.botSoundAt = at;
+    return { mic, bot };
+  }
+
+  /** A snapshot for the live diagnostics panel (polled while it is open). */
+  diagnostics(): VoiceDiagnostics {
+    const { mic, bot } = this.levels();
+    return { ...this.diag, online: this.online, micOpen: this.voiceOn && Boolean(this.mic), micLevel: mic, botLevel: bot };
+  }
+
+  private noteError(text: string): void {
+    this.diag.errors += 1;
+    this.diag.lastError = String(text).slice(0, 200);
+    this.diag.lastErrorAt = this.opts.now();
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
@@ -509,12 +573,14 @@ export class VoiceSession {
       onDisconnected: () => {
         // A call that never came up is reported by connect() itself, with the reason.
         if (!live() || !this.online) return;
+        this.diag.disconnects += 1;
         this.dropCall();
         dispatch({ type: 'disconnected' });
       },
       onBotLlmStarted: () => {
         if (!live()) return;
         this.replyId = id();
+        this.diag.replies += 1;
         dispatch({ type: 'reply-start', id: this.replyId, at: now() });
       },
       // The reply as the LLM streams it (RTVI 2.2 `llm-raw-text`; the engine turns it on in pipeline.py).
@@ -541,18 +607,34 @@ export class VoiceSession {
         if (!live()) return;
         const { text, final, input_type: kind } = (data ?? {}) as { text?: unknown; final?: unknown; input_type?: unknown };
         if (typeof text !== 'string' || kind !== 'transcription') return;
-        if (final === true) dispatch({ type: 'user-transcript', id: id(), text, at: now() });
-        else dispatch({ type: 'user-interim', text });
+        if (final === true) {
+          this.diag.heard += 1;
+          this.diag.lastHeard = text.slice(0, 120);
+          this.diag.lastHeardAt = now();
+          dispatch({ type: 'user-transcript', id: id(), text, at: now() });
+        } else {
+          this.diag.interimAt = now();
+          dispatch({ type: 'user-interim', text });
+        }
       },
-      onUserStartedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: true }),
+      onUserStartedSpeaking: () => {
+        if (!live()) return;
+        this.diag.speechStarts += 1;
+        dispatch({ type: 'user-speaking', on: true });
+      },
       onUserStoppedSpeaking: () => live() && dispatch({ type: 'user-speaking', on: false }),
-      onBotStartedSpeaking: () => live() && dispatch({ type: 'bot-speaking', on: true }),
+      onBotStartedSpeaking: () => {
+        if (!live()) return;
+        this.diag.botStarts += 1;
+        dispatch({ type: 'bot-speaking', on: true });
+      },
       onBotStoppedSpeaking: () => live() && dispatch({ type: 'bot-speaking', on: false }),
       onTrackStarted: (track, participant) => {
         if (!live() || track.kind !== 'audio' || participant?.local) return;
         const audio = this.opts.audioElement?.();
         if (!audio) return;
         const stream = new MediaStream([track]);
+        this.diag.botTrack = true;
         audio.srcObject = stream;
         followSpeaker(audio);
         audio.play().catch(() => {});
@@ -567,7 +649,9 @@ export class VoiceSession {
         // The engine's own `jarvis-error` carries the useful description; the generic RTVI error is
         // shown only when it ends the conversation.
         const data = (message as { data?: { message?: string; error?: string; fatal?: boolean } })?.data;
-        if (!live() || data?.fatal !== true) return;
+        if (!live()) return;
+        if (data?.message || data?.error) this.noteError(String(data?.message || data?.error));
+        if (data?.fatal !== true) return;
         dispatch({ type: 'error', id: id(), text: t('error.engine'), detail: data?.message || data?.error || undefined, fatal: true, at: now() });
         this.dropCall();
       },
@@ -620,6 +704,7 @@ export class VoiceSession {
         break;
       case 'jarvis-error': {
         const problem = describeEngineError(message);
+        this.noteError(problem.detail ? `${problem.title} — ${problem.detail}` : problem.title);
         dispatch({ type: 'error', id: this.opts.newId(), text: problem.title, detail: problem.detail, fatal: message.fatal === true, at: now });
         if (message.fatal) this.dropCall();
         break;

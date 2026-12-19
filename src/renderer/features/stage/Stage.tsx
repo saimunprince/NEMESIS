@@ -7,6 +7,7 @@ import type { Jarvis } from '../../hooks/useJarvis';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Waveform } from '../command/Waveform';
 import { OrbLayer } from '../home/OrbLayer';
+import { useMadePictures } from '../home/useMadePictures';
 import { Hud } from '../home/Hud';
 import { hudGauges } from '../home/gauges';
 import type { Orb } from '../home/orbScene';
@@ -158,6 +159,8 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const { you, say } = turnWords(state);
   const turns = useMemo(() => state.messages.filter((m) => m.role === 'user').length, [state.messages]);
   const { desk, jobs, ready } = useDesk(ipc);
+  // The pictures Jarvis made in this chat circle the orb (orbitShelf.ts).
+  const pictures = useMadePictures(ipc, state.messages);
   const shown = stageCore(core, jobs.length);
   const toolsLive = Math.max(sub.tools.length, jobs.length);
   const gauges = useMemo(
@@ -205,7 +208,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
 
   return (
     <section className="nx-home" aria-labelledby="nx-stage-state" data-core={shown} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined}>
-      <OrbLayer state={shown} levels={jarvis.levels} agents={toolsLive} memories={memories ?? 0} label={t(`core.${shown}` as MessageKey)} onOrb={setOrb} assemble={assemble} covered={covered} />
+      <OrbLayer state={shown} levels={jarvis.levels} agents={toolsLive} memories={memories ?? 0} label={t(`core.${shown}` as MessageKey)} onOrb={setOrb} assemble={assemble} covered={covered} pictures={pictures} />
       <div className="nx-fx nx-fx-tint" aria-hidden="true" />
       <div className="nx-fx nx-fx-vig" aria-hidden="true" />
       {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}

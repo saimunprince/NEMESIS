@@ -20,6 +20,8 @@ interface Props {
   /** The live orb, or null while it loads or when this PC cannot draw it. */
   /** How far the orb is put together, 0-1 (see Orb.setAssemble). 1 when left out. */
   assemble?: number;
+  /** Pictures circling the orb (data: URIs; orbitShelf.ts). None when left out. */
+  pictures?: readonly string[];
   onOrb?: (orb: Orb | null) => void;
 }
 
@@ -36,7 +38,11 @@ export const canWebGl = (): boolean => {
  * The orb behind the home screen. The 3D scene is loaded on its own (it is the heavy part of the
  * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
  */
-export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false }: Props) {
+const NO_PICTURES: readonly string[] = [];
+
+export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false, pictures = NO_PICTURES }: Props) {
+  const picturesRef = useRef(pictures);
+  picturesRef.current = pictures;
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   const assembleRef = useRef(assemble);
@@ -120,6 +126,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         made.setState(stateRef.current);
         made.setAgents(feed.current.agents);
         made.setMemories(feed.current.memories);
+        made.setOrbit(picturesRef.current);
         orb.current = made;
         builtAt.current = performance.now();
         onOrbRef.current?.(made);
@@ -151,6 +158,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   }, []);
 
   useEffect(() => applyRestRef.current(), [state, covered]);
+  useEffect(() => orb.current?.setOrbit(pictures), [pictures]);
 
   useEffect(() => {
     orb.current?.setState(state);

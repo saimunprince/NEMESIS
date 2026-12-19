@@ -386,7 +386,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
  },
  {
   "name": "open_info_panel",
-  "description": "Open a small separate window with text for the user to read: a list, steps, a recipe, a summary, a table. \\"content\\" is Markdown. Use it when detail is easier to read than to hear. The same panel_id updates the window that is already open.",
+  "description": "Open a small separate window with text for the user to read: a list, steps, a recipe, a summary, a table. \\"content\\" is Markdown. Use it when detail is easier to read than to hear. The same panel_id updates the window that is already open. Pictures and video: a line that is only ![caption](https://…) shows that picture (the app fetches it; use only image addresses a tool result gave you, never guess one), and a line that is only a YouTube or Vimeo link plays that video in the panel. When a search came back with pictures or a video, show them: a few pictures beside the headlines beat headlines alone. At most 8 pictures.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -1167,6 +1167,49 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "type": "string",
      "maxLength": 120,
      "description": "For \\"start\\": optional, in a few words (\\"meeting\\")."
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "change_look",
+  "description": "Change how Jarvis's own interface looks. action \\"accent\\": lay one colour over the whole interface (the orb, borders, labels), e.g. \\"red\\", \\"#ff2d2d\\", \\"teal\\". Do it when they ask (\\"make it red\\", \\"lal kore dao\\") or, rarely, when the colour means something: red because a check came back bad, deep blue late at night. It ends by itself after \`minutes\` (default 120); end it sooner with \\"reset\\" when the moment is over. action \\"theme\\": switch to one of the saved colour themes (default, hacker = green, cyberpunk = pink and cyan, danger = red); it stays until changed. action \\"reset\\": back to the theme without an accent. action \\"status\\": what is shown now. Do not redecorate for no reason, and do not announce a change at length: they can see the screen.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "accent",
+      "theme",
+      "reset",
+      "status"
+     ],
+     "description": "What to do."
+    },
+    "color": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "For \\"accent\\": a colour name, #rrggbb, rgb(…) or hsl(…)."
+    },
+    "theme": {
+     "type": "string",
+     "enum": [
+      "default",
+      "hacker",
+      "cyberpunk",
+      "danger"
+     ],
+     "description": "For \\"theme\\": which theme."
+    },
+    "minutes": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 1440,
+     "description": "For \\"accent\\": how long it stays (default 120)."
     }
    },
    "required": [

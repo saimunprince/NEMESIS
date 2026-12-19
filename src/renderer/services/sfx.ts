@@ -13,7 +13,7 @@
 const KEY = 'jarvis-next:sfx';
 export const SFX_EVENT = 'nx:sfx';
 
-export type SfxKind = 'listen' | 'done' | 'approval' | 'warn' | 'tool' | 'click' | 'toggle' | 'hover' | 'send' | 'alarm';
+export type SfxKind = 'listen' | 'done' | 'approval' | 'warn' | 'tool' | 'click' | 'toggle' | 'hover' | 'send' | 'alarm' | 'boot';
 
 /** Each note: frequency (Hz), start (s), length (s), then optionally the frequency it glides to and its level (0–1). */
 export type Note = readonly [freq: number, at: number, length: number, glideTo?: number, level?: number];
@@ -53,6 +53,12 @@ export const TONES: Record<SfxKind, readonly Note[]> = {
   send: [
     [620, 0, 0.07, 1180, 0.75],
     [1180, 0.06, 0.1, 1480, 0.5],
+  ],
+  // Start-up complete (features/boot): a rising power-up sweep in three layers, under half a second.
+  boot: [
+    [180, 0, 0.46, 540, 0.45],
+    [360, 0.1, 0.36, 1080, 0.32],
+    [1080, 0.3, 0.18, 1620, 0.18],
   ],
 };
 

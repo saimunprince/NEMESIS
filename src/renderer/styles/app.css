@@ -5288,6 +5288,51 @@ html[data-motion='reduced'] *::after {
   user-select: text;
 }
 
+/* Info panel pictures and video (markdown.tsx `media`): full width, rounded, in the accent's frame. */
+.nx-md-figure,
+.nx-md-video {
+  margin: 12px 0;
+}
+.nx-md-figure img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--nx-line);
+  background: var(--nx-bg-1);
+}
+.nx-md-figure figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--nx-dim);
+}
+.nx-md-figure-wait {
+  display: block;
+  padding: 18px 14px;
+  border: 1px dashed var(--nx-line-strong);
+  border-radius: 10px;
+  color: var(--nx-dim);
+  font-size: 13px;
+}
+.nx-md-figure[data-state='loading'] .nx-md-figure-wait {
+  animation: nx-md-wait 1.4s ease-in-out infinite;
+}
+@keyframes nx-md-wait {
+  50% { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-md-figure[data-state='loading'] .nx-md-figure-wait { animation: none; }
+}
+.nx-md-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: #000;
+}
+
 .nx-md h2,
 .nx-md h3,
 .nx-md h4,
@@ -6890,3 +6935,142 @@ html:lang(bn) * {
 .nx-chr-tools { display: grid; gap: 6px; margin-top: 8px; }
 .nx-chr-tool { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .nx-chr-tool input { accent-color: var(--accent, #39c6ff); width: 16px; height: 16px; }
+
+/* Live voice diagnostics (features/status/VoiceDiagnostics.tsx): a small panel, top right, over everything but the lock screen. */
+.nx-diag {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  z-index: 300;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 12px;
+  background: var(--nx-bg-2);
+  color: var(--nx-text);
+  font-size: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.nx-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nx-diag-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.nx-diag-verdict {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 6px;
+  font-weight: 600;
+}
+.nx-diag-verdict [data-ok='true'] { color: var(--nx-good); }
+.nx-diag-verdict [data-ok='false'] { color: var(--nx-bad); }
+.nx-diag h3 {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--nx-dim);
+}
+.nx-diag dl { margin: 0; }
+.nx-diag-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.nx-diag-row dt { color: var(--nx-dim); }
+.nx-diag-row dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.nx-diag-row dd[data-bad='true'] { color: var(--nx-bad); }
+.nx-diag-meter {
+  height: 4px;
+  margin-bottom: 6px;
+  border-radius: 2px;
+  background: var(--nx-line);
+  overflow: hidden;
+}
+.nx-diag-meter span {
+  display: block;
+  height: 100%;
+  background: var(--nx-accent);
+  transition: width 0.2s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-diag-meter span { transition: none; }
+}
+.nx-diag-foot {
+  margin: 10px 0 0;
+  color: var(--nx-dim);
+  font-size: 11px;
+}
+
+/* Start-up reticle and resolving name (features/boot/reticle.ts): they follow the real checks. */
+.nx-boot-reticle {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(62vh, 62vw);
+  height: min(62vh, 62vw);
+  translate: -50% -50%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--nx-accent);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nx-accent) 55%, transparent));
+  animation: nx-boot-in 0.9s ease both;
+}
+.nx-boot-ring {
+  transform-origin: 0 0;
+  transform-box: view-box;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.9s ease;
+}
+.nx-boot-ring circle { stroke-width: 0.6; }
+.nx-boot-marks path {
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke: color-mix(in srgb, var(--nx-accent) 25%, transparent);
+  transition: stroke 0.5s ease;
+}
+.nx-boot-marks path[data-state='pending'] { animation: nx-boot-wait 1.2s ease-in-out infinite; }
+.nx-boot-marks path[data-state='ready'] { stroke: var(--nx-accent); }
+.nx-boot-marks path[data-state='standby'],
+.nx-boot-marks path[data-state='off'] { stroke: color-mix(in srgb, var(--nx-accent) 55%, transparent); }
+.nx-boot-marks path[data-state='unavailable'] { stroke: var(--nx-warn); }
+.nx-boot-reticle[data-whole='true'] {
+  animation: nx-boot-lock 0.8s ease-out both;
+}
+@keyframes nx-boot-lock {
+  40% { filter: drop-shadow(0 0 16px var(--nx-accent)); }
+}
+.nx-boot-name {
+  margin: 0 0 10px;
+  font: 600 20px/1 var(--nx-mono);
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: color-mix(in srgb, var(--nx-accent) 22%, transparent);
+}
+.nx-boot-name span {
+  transition: color 0.35s ease, text-shadow 0.35s ease;
+}
+.nx-boot-name span[data-lit='true'] {
+  color: var(--nx-accent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--nx-accent) 70%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-boot-ring { transition: none; }
+  .nx-boot-reticle,
+  .nx-boot-reticle[data-whole='true'],
+  .nx-boot-marks path[data-state='pending'] { animation: none; }
+}
