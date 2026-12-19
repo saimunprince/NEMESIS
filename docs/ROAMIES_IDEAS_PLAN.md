@@ -1,7 +1,9 @@
 # Ideas from Roamies: plan
 
-Status: **plan only, written 19 Dec 2026. Nothing is built.** Work starts when the owner says go,
-one item at a time, each behind its own switch (off by default) until the owner has tried it.
+Status: written 19 Dec 2026. **The owner said go on 19 Dec 2026** ("sob kichu plan kore rakho, r jodi
+paro alada agents diye kaj suru kore deo"). Work runs in the worktree `NEMESIS-roamies` (branch
+`roamies`). Each item is behind its own switch, off by default, until the owner has tried it. R8 to R18
+were added after a second look at Roamies's README and release notes (its source still unread).
 
 ## 1. Source and licence
 
@@ -205,6 +207,70 @@ On several monitors it stays on the screen the mouse is on.
 - All three modes work on both monitors.
 - Switching mode needs no restart.
 
+### R8. Ask beside the mouse (S)
+
+A hotkey opens a small text box beside the mouse pointer. The user types a question and presses Enter.
+The answer appears beside the box, and the main window stays closed. Esc closes it. The box takes the
+keyboard only while it is open, then gives focus back to the app the user was in.
+
+### R9. Lite mode for small models (S)
+
+When the brain is a small local model, one switch, "Lite mode", keeps chat, reminders, memory and web
+search. It turns off screen reading, cards, app control, file changes and commands, because small models
+use these badly. Lite mode is suggested when the user picks a model under a size the user can change.
+It is never turned on silently.
+
+### R10. Local servers: "can see images" and custom model IDs (S)
+
+For an Ollama or OpenAI-compatible server, the user ticks whether its models can see images. Screen
+questions are sent only to a model marked as able to see; otherwise Jarvis says it cannot look. The user
+can also type a model ID that is not listed.
+
+### R11. Replacing a retired model (S)
+
+When a provider retires the chosen model (the provider answers "model not found"), Jarvis switches to the
+nearest model of the same provider and kind from its own list, tells the user once, and keeps the
+change in settings. It never switches to another provider, and never switches in local-only mode.
+
+### R12. Keep a reply on screen (S)
+
+A pin on a floating reply keeps it until the user closes it. A setting, "Keep replies up", makes every
+floating reply stay.
+
+### R13. Commands for desktops without global hotkeys (S)
+
+Some Linux desktops (Wayland) do not let apps take global hotkeys. Jarvis accepts commands from a second
+start of the app (`jarvis --talk`, `--ask`, `--area`, `--show`, `--stop`) through the single-instance
+lock. The user binds them in their desktop's own shortcut settings. Linux Settings shows how.
+
+### R14. Install a skill from a name or a link (M)
+
+Settings > Skills takes a skill name from a known list, or a GitHub link. Jarvis downloads it, shows
+what the skill can do, and asks before installing it. Skills from the web are untrusted: they run under
+the same rules as the user's own skills, and their text never authorises an action. A switch, "Learn
+skills", lets Jarvis offer to save a task it just did as a skill (off by default).
+
+### R15. Routine controls (S)
+
+Each routine shows its last run and its result, and has Pause and Run now buttons.
+
+### R16. Token use on Home (S)
+
+Home shows the tokens and the cost the current brain has used today and this month, from the usage
+log that exists already. It is hidden for local models and when Home is in its plain look.
+
+### R17. Reduced motion (S)
+
+An accessibility setting, off by default, that slows and softens animations for users who need it. It
+follows the operating system's reduced-motion choice if the user allows. The owner's rule stands: the
+orb still moves while it is visible, only more gently.
+
+### R18. Signed updates (M)
+
+Before an update is installed, its signature is checked against a key built into the app. An update
+that fails the check is refused and the user is told. There is no release yet (owner decision), so this
+is built and tested with test keys only.
+
 ## 4. Order of work
 
 | # | Item | Size | Why this place |
@@ -220,6 +286,22 @@ On several monitors it stays on the screen the mouse is on.
 Each item ships on its own branch with its tests, then the full checks: type check, interface suite,
 Node suite, engine suite and IPC check. It also gets a smoke run with pictures. It merges only on the
 owner's word.
+
+R8 to R18 run beside these, in small groups that do not touch the same files. R4 and R6 are built
+behind their switches but are only called done after the desktop agent's real-desktop check.
+
+### Defaults taken on 19 Dec 2026
+
+The owner said go without answering the six questions below, so the work uses the proposed defaults.
+The owner can change any of them later:
+
+1. R1: the main window stays capturable.
+2. R2: Ctrl+Shift+A on Windows and Linux X11, Ctrl+Option+A on macOS, if no other Jarvis hotkey uses it.
+3. R3: commitments are kept silently, shown in the list and nudged once when due. Jarvis does not ask
+   each time.
+4. R5: table and bar chart first.
+5. R6: a recording is deleted once its skill is approved.
+6. R7: the corner stays the default.
 
 ## 5. Decisions needed from the owner
 
