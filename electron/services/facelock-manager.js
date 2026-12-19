@@ -126,7 +126,7 @@ class FaceLockManager {
    * Naya chehra + PIN. Pehli dafa (taala band) seedha; pehle se chalu ho to
    * parcha lazmi — warna khuli app par koi bhi apna chehra daal deta.
    */
-  enroll({ templates, pin, ticket } = {}) {
+  async enroll({ templates, pin, ticket } = {}) {
     if (!this.isSupported()) return { ok: false, reason: 'unsupported' };
     if (this.state && !this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
     const prepared = core.prepareTemplates(templates);
@@ -143,7 +143,8 @@ class FaceLockManager {
       updatedAt: now,
       ...core.CLEAN_ATTEMPTS,
     };
-    if (!this._write(next)) return { ok: false, reason: 'save_failed' };
+    // Remediation S02: 'saved' only once the file is on disk; the state changes only after that.
+    if (!(await this._writeDurable(next))) return { ok: false, reason: 'save_failed' };
     this.state = core.sanitizeState(next);
     // Abhi abhi maalik ne khud lagaya hai — isi session mein khula rehta hai.
     this.locked = false;
@@ -151,12 +152,12 @@ class FaceLockManager {
     return { ok: true, status: this.status() };
   }
 
-  changePin({ pin, ticket } = {}) {
+  async changePin({ pin, ticket } = {}) {
     if (!this.state) return { ok: false, reason: 'not_enabled' };
     if (!this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
     if (!core.isValidPin(pin)) return { ok: false, reason: 'weak_pin' };
     const next = { ...this.state, pin: core.hashPin(pin), updatedAt: this.now() };
-    if (!this._write(next)) return { ok: false, reason: 'save_failed' };
+    if (!(await this._writeDurable(next))) return { ok: false, reason: 'save_failed' };
     this.state = core.sanitizeState(next);
     this._emit('changed', 'pin');
     return { ok: true, status: this.status() };
@@ -250,6 +251,18 @@ class FaceLockManager {
       return true;
     } catch (err) {
       console.error('[FaceLock] Could not save state:', err?.message || err);
+      return false;
+    }
+  }
+
+  /** Remediation S02: true only once the file is on disk (a store without the durable call: its sync write). */
+  async _writeDurable(next) {
+    try {
+      if (typeof this.store.writeObjectDurable === 'function') await this.store.writeObjectDurable(this.filePath, next);
+      else this.store.writeObject(this.filePath, next);
+      return true;
+    } catch (err) {
+      console.error('[FaceLock] Could not save state:', err?.code || err?.message || err);
       return false;
     }
   }

@@ -40,6 +40,8 @@ const MESSAGES = {
   email_address_invalid: 'That email address does not look right.',
   signup_disabled: 'New accounts are switched off right now.',
 };
+const SESSION_NOT_SAVED = 'Signed in for now, but the sign-in could not be saved on this PC: you will need to sign in again after Jarvis restarts.';
+const SESSION_NOT_SAVED_KEYRING = 'Signed in for now, but this PC has no protected key store (keyring), so the sign-in is not saved: you will need to sign in again after Jarvis restarts. Set up GNOME Keyring or KWallet to stay signed in.';
 
 function createCloudAccount({ configFile, sessionFile, keyStore, log = console }) {
   const config = readConfig(configFile);
@@ -80,7 +82,29 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     }
   }
 
-  function adopt(data) {
+  /**
+   * Remediation S02: a sign-in says whether its session was really written. The session stays
+   * live in memory either way; only "stay signed in after a restart" depends on the file.
+   */
+  async function saveSession() {
+    if (!session) { save(); return { saved: true }; }
+    try {
+      fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+      if (typeof keyStore.writeObjectDurable === 'function') await keyStore.writeObjectDurable(sessionFile, session);
+      else keyStore.writeObject(sessionFile, session);
+      return { saved: true };
+    } catch (err) {
+      log.warn('[Account] could not save the session:', err?.code || err?.message || err);
+      const keyring = err?.code === 'secure_storage_unprotected' || err?.code === 'secure_storage_unavailable';
+      return { saved: false, code: err?.code || 'write_failed', message: keyring ? SESSION_NOT_SAVED_KEYRING : SESSION_NOT_SAVED };
+    }
+  }
+  const signedIn = async () => {
+    const out = await saveSession();
+    return out.saved ? { ok: true, ...view() } : { ok: true, sessionSaved: false, code: out.code, message: out.message, ...view() };
+  };
+
+  function adopt(data, { persist = true } = {}) {
     if (!data?.access_token || !data?.refresh_token) return false;
     const claims = decodeJwt(data.access_token) || {};
     session = {
@@ -90,7 +114,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       userId: String(data.user?.id || claims.sub || ''),
       email: String(data.user?.email || claims.email || ''),
     };
-    save();
+    if (persist) save();
     return true;
   }
 
@@ -133,7 +157,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       if (problem) return { ok: false, message: problem };
       const res = await call('signup', { email, password });
       if (!res.ok) return res;
-      if (adopt(res.data)) return { ok: true, ...view() };
+      if (adopt(res.data, { persist: false })) return signedIn();
       return { ok: true, needsConfirmation: true, message: 'Almost there: open the confirmation link we emailed you, then sign in.', ...view() };
     },
 
@@ -143,8 +167,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       if (problem) return { ok: false, message: problem };
       const res = await call('token?grant_type=password', { email, password });
       if (!res.ok) return res;
-      if (!adopt(res.data)) return { ok: false, message: 'The account server sent an incomplete answer.' };
-      return { ok: true, ...view() };
+      if (!adopt(res.data, { persist: false })) return { ok: false, message: 'The account server sent an incomplete answer.' };
+      return signedIn();
     },
 
     /**
@@ -175,7 +199,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           if (!code) result = { ok: false, message: problem || 'Google did not send a sign-in code.' };
           else {
             const exchanged = await call('token?grant_type=pkce', { auth_code: code, code_verifier: verifier });
-            result = exchanged.ok && adopt(exchanged.data) ? { ok: true, ...view() } : { ok: false, message: exchanged.message || 'The sign-in could not be finished.' };
+            result = exchanged.ok && adopt(exchanged.data, { persist: false }) ? await signedIn() : { ok: false, message: exchanged.message || 'The sign-in could not be finished.' };
           }
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(page(result.ok ? 'ok' : 'fail', result.ok ? { email: view().email } : { message: result.message }));
