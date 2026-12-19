@@ -208,7 +208,7 @@ class SmallHelpers(unittest.TestCase):
         self.assertIsNone(pipeline.build_screen(SimpleNamespace(uses_screen=False)))
         from jarvis_voice import aim, hands, screen
 
-        limits = SimpleNamespace(aim_url="http://127.0.0.1:9/v1", aim_model="aim-model", aim_timeout_secs=5.0)
+        limits = SimpleNamespace(aim_url="http://127.0.0.1:9/v1", aim_model="aim-model", aim_timeout_secs=5.0, strict_checks=False)
         settings = SimpleNamespace(
             uses_screen=True, screen_aim="uitars", screen_limits=limits, screen_pointing="grid",
             keys=SimpleNamespace(openrouter="o-key"), agent_limits=SimpleNamespace(max_steps=12),
@@ -222,6 +222,9 @@ class SmallHelpers(unittest.TestCase):
             self.assertIsInstance(kwargs["aimer"], aim.Aimer)
             self.assertEqual(kwargs["aimer"]._model, "aim-model")
             self.assertEqual((kwargs["aim"], kwargs["max_steps"]), ("grid", 12))
+            # The fresh and effect checks are off unless [screen] strict_checks; the rest stay on.
+            checks = kwargs["checks"]
+            self.assertEqual((checks.fresh, checks.effect, checks.focus, checks.password, checks.refind), (False, False, True, True, True))
             settings.screen_aim = "claude"
             pipeline.build_screen(settings)
             self.assertIsNone(tools.call_args.kwargs["aimer"])
