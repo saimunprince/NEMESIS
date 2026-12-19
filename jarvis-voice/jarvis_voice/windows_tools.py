@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import ntpath
 import os
 import re
 import struct
@@ -435,9 +436,10 @@ def parse_lnk(data: bytes, folder: str = "") -> Shortcut | None:
             elif signature == 0xA0000006:  # DarwinDataBlock
                 advertised = True
             pos += size
-        target = os.path.expandvars(env_target) if env_target else local
+        # A shortcut holds Windows paths: Windows path rules (ntpath) on every OS, the same as os.path on Windows.
+        target = ntpath.expandvars(env_target) if env_target else local
         if not target and strings.get(0x8) and folder:
-            target = os.path.normpath(os.path.join(folder, strings[0x8]))
+            target = ntpath.normpath(ntpath.join(folder, strings[0x8]))
         return Shortcut(target=target, arguments=strings.get(0x20, ""), advertised=advertised)
     except (struct.error, IndexError, ValueError):
         return None
