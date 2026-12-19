@@ -2,13 +2,27 @@ import { useEffect, useRef } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { Jarvis } from '../../hooks/useJarvis';
 import type { CoreState } from '../../state/coreState';
-import { presenceSend, type PresenceSnapshot } from './protocol';
+import { presenceSend, type PresenceReply, type PresenceSnapshot } from './protocol';
 
 /** Audio levels go to the floating window this often while it is on screen. */
 const FRAME_MS = 50;
+/** A reply sent along is cut to this many characters (the main process cuts it again). */
+const REPLY_MAX = 1200;
+
+/**
+ * Roamies R12: the reply the floating window may show. Only when the newest message is a finished
+ * answer from the assistant; while it is still being written, or after the user's next line, none.
+ */
+export function lastReplyOf(messages: Jarvis['state']['messages'] | undefined): PresenceReply | undefined {
+  const last = messages?.[messages.length - 1];
+  if (!last || last.role !== 'assistant' || last.live) return undefined;
+  const text = last.text.trim();
+  return text ? { id: last.id, text: text.slice(0, REPLY_MAX) } : undefined;
+}
 
 export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line: string, approvals: number): PresenceSnapshot {
   const s = jarvis.state;
+  const reply = lastReplyOf(s.messages);
   return {
     phase: s.voice === 'on' ? 'live' : s.voice === 'starting' || s.connection === 'connecting' || s.connection === 'starting' ? 'connecting' : 'idle',
     working: s.turn !== 'idle',
@@ -18,6 +32,7 @@ export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line:
     listenMode: s.listenMode,
     holding: s.holding,
     line: line.slice(0, 160),
+    ...(reply ? { reply } : {}),
   };
 }
 
@@ -70,8 +85,9 @@ export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState,
   }, [ipc]);
 
   const s = jarvis.state;
+  const reply = lastReplyOf(s.messages);
   useEffect(() => {
     presenceSend('presence:snapshot', snapshotOf(jarvis, core, line, approvals));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.voice, s.connection, s.turn, s.listenMode, s.holding, core, line, approvals]);
+  }, [s.voice, s.connection, s.turn, s.listenMode, s.holding, core, line, approvals, reply?.id, reply?.text]);
 }

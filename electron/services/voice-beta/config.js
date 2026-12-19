@@ -39,7 +39,131 @@ const {
   isOpenRouterClaude,
 } = require('./shared');
 
+// ── Roamies ideas plan R9 / R10 / R11 / R16: model settings, all off (or "not set") by default ──
+// Lite mode is suggested below this many billion parameters. A first value, not a measurement:
+// the user can change it (Settings > AI brain).
+const LITE_SUGGEST_DEFAULT_B = 8;
+const LITE_SUGGEST_MIN_B = 1;
+const LITE_SUGGEST_MAX_B = 200;
+// "Can this server's models see images?" per local server kind. Only Ollama exists in Jarvis today.
+const LOCAL_SERVERS = ['ollama'];
+const VISION = ['unset', 'yes', 'no'];
+
+/** The kind of a model inside its provider (Claude's tier, Gemini's line); '' = not known. */
+function modelKind(provider, model) {
+  const name = String(model || '').toLowerCase();
+  if (provider === 'anthropic' || provider === 'openrouter') {
+    const tiers = ['haiku', 'sonnet', 'opus'].filter((tier) => new RegExp(`(^|[-/._])${tier}([-/._]|$)`).test(name));
+    return name.includes('claude') && tiers.length === 1 ? tiers[0] : '';
+  }
+  if (provider === 'gemini') {
+    for (const kind of ['flash-lite', 'flash', 'pro']) if (new RegExp(`-${kind}(-|$)`).test(name)) return kind;
+  }
+  return '';
+}
+
+/** The R9-R16 fields of the stored settings, cleaned (VoiceBetaManager._read). */
+function modelExtras(stored = {}) {
+  const suggest = Number(stored.liteSuggestB);
+  const vision = {};
+  for (const server of LOCAL_SERVERS) {
+    const value = stored.localVision && typeof stored.localVision === 'object' ? stored.localVision[server] : undefined;
+    vision[server] = VISION.includes(value) ? value : 'unset';
+  }
+  return {
+    lite: stored.lite === true,
+    liteSuggestB: Number.isFinite(suggest) && suggest >= LITE_SUGGEST_MIN_B && suggest <= LITE_SUGGEST_MAX_B ? Math.round(suggest * 10) / 10 : LITE_SUGGEST_DEFAULT_B,
+    localVision: vision,
+    replaceRetired: stored.replaceRetired === true,
+    tokensOnHome: stored.tokensOnHome === true,
+  };
+}
+
 class ConfigPart {
+  /** Roamies plan R9-R16 settings from the stored file (called by VoiceBetaManager._read). */
+  _modelExtras(stored) {
+    return modelExtras(stored);
+  }
+
+  /**
+   * Roamies plan R9 / R10: Lite mode and "can see images" for the engine (VoiceBetaManager._enginePayload).
+   * Nothing is added while both are off / not set, so the payload stays as it was.
+   */
+  _modelExtrasPayload(payload, config) {
+    if (!payload || typeof payload !== 'object' || !config) return payload;
+    const brain = payload.brain && typeof payload.brain === 'object' ? payload.brain : null;
+    if (config.lite === true && brain) {
+      brain.lite = true;
+      // No screen hands in Lite mode (the engine leaves the screen out on its own too).
+      payload.screen = { aim: 'off' };
+    }
+    const vision = brain && LOCAL_SERVERS.includes(brain.provider) ? config.localVision?.[brain.provider] : 'unset';
+    if (brain && (vision === 'yes' || vision === 'no')) brain.sees_images = vision === 'yes';
+    // A local spare on the fallback ladder too: the engine takes the pictures out when it switches to one marked "no".
+    for (const rung of Array.isArray(payload.fallback) ? payload.fallback : []) {
+      const seen = rung && LOCAL_SERVERS.includes(rung.provider) ? config.localVision?.[rung.provider] : 'unset';
+      if (seen === 'yes' || seen === 'no') rung.sees_images = seen === 'yes';
+    }
+    return payload;
+  }
+
+  /**
+   * Roamies plan R11: the engine says the provider answered "model not found" (event `model_missing`)
+   * and names the nearest model of the same provider and kind on Jarvis's own list. Saved only when
+   * the user's "Replace a retired model" switch is on, never in local-only mode, never another
+   * provider, never a local brain, and only while that model is still the saved one. Told once.
+   */
+  _onModelMissing(message = {}) {
+    const provider = clean(message.provider, 20).toLowerCase();
+    const from = clean(message.model, 120);
+    const to = clean(message.using, 120);
+    console.warn(`[VoiceBeta] ${provider} says model ${from} is not found (nearest on the list: ${to || 'none'})`);
+    const config = this._read();
+    if (config.replaceRetired !== true) return { ok: false, code: 'replace_off' };
+    if (require('../local-only').enabled()) return { ok: false, code: 'local_only' };
+    if (!PROVIDERS.includes(provider) || LOCAL_SERVERS.includes(provider)) return { ok: false, code: 'bad_provider' };
+    if (!from || config.models[provider] !== from) return { ok: false, code: 'not_the_saved_model' };
+    if (!to || to === from || !allowedModel(provider, to)) return { ok: false, code: 'bad_model' };
+    const kind = modelKind(provider, from);
+    if (!kind || modelKind(provider, to) !== kind) return { ok: false, code: 'other_kind' };
+    this._toldRetired = this._toldRetired || new Set();
+    const once = `${provider}:${from}`;
+    if (this._toldRetired.has(once)) return { ok: false, code: 'already_told' };
+    const saved = this.saveConfig({ models: { [provider]: to } });
+    if (!saved || saved.ok === false) return { ok: false, code: saved?.code || 'save_failed' };
+    this._toldRetired.add(once);
+    const notice = { provider, from, to };
+    console.warn(`[VoiceBeta] retired model replaced: ${provider} ${from} -> ${to} (saved)`);
+    try { this._sendToWindow('voice-beta:model-replaced', notice); } catch { /* no window */ }
+    try { if (typeof this.onModelReplaced === 'function') this.onModelReplaced(notice); } catch { /* the log line is enough */ }
+    return { ok: true, ...notice };
+  }
+
+  /**
+   * Roamies plan R16: today's and this month's tokens (and cost where the provider gave it) of the
+   * brain in use, from the engine's usage log (services/usage-log.js). Hidden (show: false) while the
+   * setting is off, for a local brain and in local-only mode. Never throws.
+   */
+  tokenUse() {
+    let config;
+    try { config = this._read(); } catch { return { ok: false, code: 'settings_unreadable' }; }
+    if (config.tokensOnHome !== true) return { ok: true, show: false, reason: 'off' };
+    if (require('../local-only').enabled()) return { ok: true, show: false, reason: 'local' };
+    const mode = this._mode(config);
+    const provider = mode === 'cloud' ? 'cloud' : this._provider(config);
+    if (!provider || LOCAL_SERVERS.includes(provider)) return { ok: true, show: false, reason: 'local' };
+    const documentsDir = this._documentsDir();
+    if (!documentsDir && !process.env.JARVIS_DATA_DIR) return { ok: false, code: 'no_documents' };
+    const totals = require('../usage-log').tokenTotals({ documentsDir, provider });
+    if (!totals.ok) return totals;
+    return { ok: true, show: true, provider, today: totals.today, month: totals.month };
+  }
+
+  _documentsDir() {
+    if (typeof this.documentsDir === 'string') return this.documentsDir;
+    try { return require('electron').app.getPath('documents'); } catch { return ''; }
+  }
+
   /** Can this provider be chosen as the brain (or a fallback rung)? */
   _selectable(provider) {
     return this._available.includes(provider) || EXTRA_PROVIDERS.includes(provider);
@@ -192,6 +316,12 @@ class ConfigPart {
       // Not secret (a LAN address); the key-like `set` mirrors the other providers.
       ollama: { url: config.ollamaUrl, set: Boolean(config.ollamaUrl) },
       fallback: [...config.fallback],
+      // Roamies plan R9 / R10 / R11 / R16 (all off / not set by default).
+      lite: config.lite === true,
+      liteSuggestB: config.liteSuggestB ?? LITE_SUGGEST_DEFAULT_B,
+      localVision: { ...(config.localVision || { ollama: 'unset' }) },
+      replaceRetired: config.replaceRetired === true,
+      tokensOnHome: config.tokensOnHome === true,
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -283,6 +413,26 @@ class ConfigPart {
     if (patch.characterId !== undefined) {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
+    }
+    // Roamies plan R9 / R10 / R11 / R16.
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome']) {
+      if (patch[name] === undefined) continue;
+      if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
+      config[name] = patch[name];
+    }
+    if (patch.liteSuggestB !== undefined) {
+      const size = Number(patch.liteSuggestB);
+      if (typeof patch.liteSuggestB !== 'number' || !Number.isFinite(size) || size < LITE_SUGGEST_MIN_B || size > LITE_SUGGEST_MAX_B) return { ok: false, code: 'bad_lite_suggest' };
+      config.liteSuggestB = Math.round(size * 10) / 10;
+    }
+    if (patch.localVision !== undefined) {
+      if (!patch.localVision || typeof patch.localVision !== 'object') return { ok: false, code: 'bad_local_vision' };
+      const vision = { ...(config.localVision || {}) };
+      for (const [server, value] of Object.entries(patch.localVision)) {
+        if (!LOCAL_SERVERS.includes(server) || !VISION.includes(value)) return { ok: false, code: 'bad_local_vision' };
+        vision[server] = value;
+      }
+      config.localVision = vision;
     }
     try {
       keyStore.writeObject(this.configPath, { version: 1, updatedAt: Date.now(), ...config });
@@ -413,4 +563,4 @@ class ConfigPart {
   }
 }
 
-module.exports = { ConfigPart };
+module.exports = { ConfigPart, modelExtras, modelKind, LITE_SUGGEST_DEFAULT_B };

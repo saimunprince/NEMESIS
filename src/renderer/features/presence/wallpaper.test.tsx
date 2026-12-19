@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { WallpaperPage } from './WallpaperPage';
-import { LEVEL_GAIN, STILL_GAP_MS, WALLPAPER_FPS, clockOf, frameGap, msToNextMinute, placeOf, sceneQuality, screensOf } from './wallpaper';
+import { GENTLE_FRAME_MS } from '../../services/motion';
+import { LEVEL_GAIN, WALLPAPER_FPS, clockOf, frameGap, msToNextMinute, placeOf, sceneQuality, screensOf } from './wallpaper';
 import { readRoute } from '../windows/route';
 import type { IpcClient } from '../../services/ipc';
 import type { OrbOptions } from '../home/orbScene';
@@ -186,12 +187,15 @@ describe('the living wallpaper', () => {
 });
 
 describe("the wallpaper's small decisions", () => {
-  it('never draws at the full display rate, slower at rest, slower still on battery, and stands still with reduced motion', () => {
+  it('never draws at the full display rate, slower at rest, slower still on battery, and keeps moving gently with reduced motion', () => {
     expect(frameGap('idle', false, false)).toBeCloseTo(1000 / WALLPAPER_FPS.calm);
     expect(frameGap('speaking', false, false)).toBeCloseTo(1000 / WALLPAPER_FPS.busy);
     expect(frameGap('idle', true, false)).toBeGreaterThan(frameGap('idle', false, false));
     expect(frameGap('speaking', true, false)).toBeGreaterThan(frameGap('speaking', false, false));
-    expect(frameGap('speaking', false, true)).toBe(STILL_GAP_MS);
+    // Reduced motion (R17): still drawn (the orb keeps moving), never faster than GENTLE_FRAME_MS.
+    expect(frameGap('speaking', false, true)).toBe(Math.max(GENTLE_FRAME_MS, 1000 / WALLPAPER_FPS.busy));
+    expect(frameGap('idle', true, true)).toBe(Math.max(GENTLE_FRAME_MS, 1000 / WALLPAPER_FPS.batteryCalm));
+    expect(frameGap('speaking', false, true)).toBeLessThan(1000);
     expect(frameGap('speaking', false, false)).toBeGreaterThan(16);
   });
 

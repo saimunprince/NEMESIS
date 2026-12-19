@@ -74,6 +74,8 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   // Task panel (preload.js): list and steer background tasks. Always open, like work-status.
   ipcMain.handle('voice-beta:tasks', withManager((mgr, args) => mgr.tasksCommand(args)));
   ipcMain.handle('voice-beta:usage', withManager((mgr, args) => mgr.usage(args)));
+  // Roamies plan R16: today's and this month's token use for Home, read from the usage log (no engine needed).
+  ipcMain.handle('voice-beta:token-use', withManager((mgr) => mgr.tokenUse()));
 
   // Visual Hub ka HTML page user ke apne dimagh par — wohi engine, bina tools ke drawer.
   // Shuru karna access maangta hai (engine aur chabi chalti hai); rokna hamesha khula.

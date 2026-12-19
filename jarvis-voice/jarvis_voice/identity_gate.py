@@ -188,6 +188,7 @@ _APP_KINDS: dict[str, str] = {
     "close_panel": EVERYDAY,
     "show_screen": EVERYDAY,  # one of the app's own screens
     "show_visual": EVERYDAY,
+    "show_card": EVERYDAY,  # plan R5: a card of data beside the orb; the app draws it, nothing runs
     "send_notification": EVERYDAY,  # a desktop notification to whoever is at this PC
     "today_headline_print_tool": EVERYDAY,
     "ask_user": EVERYDAY,

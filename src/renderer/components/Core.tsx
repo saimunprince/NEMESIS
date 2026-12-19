@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CoreState } from '../state/coreState';
-import { MOTION_EVENT, motionPreference } from '../services/motion';
+import { GENTLE_FRAME_MS, GENTLE_PACE, GENTLE_SWING, MOTION_EVENT, reducedMotion } from '../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality, type CoreBudget, type Quality } from '../services/quality';
 import { THEME_EVENT, shownTheme, themedRgb } from '../services/theme';
 
@@ -27,7 +27,8 @@ import { THEME_EVENT, shownTheme, themedRgb } from '../services/theme';
  *
  * Cost: `frameInterval` draws only as often as the state needs, the page being hidden stops the
  * loop, and the quality budget (services/quality.ts) bounds points, glow and links.
- * Reduced motion: one still frame per state, no animation loop.
+ * Reduced motion (plan R17): the sphere keeps turning and breathing, as the owner's rule wants,
+ * at GENTLE_PACE of its speed, with smaller swings and at most 1000 / GENTLE_FRAME_MS frames a second.
  */
 interface Props {
   state: CoreState;
@@ -109,6 +110,23 @@ export function frameInterval(state: CoreState, focused: boolean, budget: CoreBu
   return budget.activeFps > 0 ? 1000 / budget.activeFps : 0;
 }
 
+/**
+ * One drawn frame's time steps, in seconds. `follow` is the real time passed (at most 0.1 s): the
+ * glide towards a new state and the microphone and voice levels use it, so they show as fast with
+ * reduced motion as without. `motion` is what the turning, breathing and waves advance by: under
+ * reduced motion GENTLE_PACE of it.
+ */
+export function coreSteps(elapsedMs: number, gentle: boolean): { follow: number; motion: number } {
+  const follow = Math.min(0.1, Math.max(0, elapsedMs) / 1000);
+  return { follow, motion: follow * (gentle ? GENTLE_PACE : 1) };
+}
+
+/** frameInterval, held to at least GENTLE_FRAME_MS under reduced motion (the orb still moves). */
+export function coreFrameGap(state: CoreState, focused: boolean, budget: CoreBudget = BUDGETS.balanced, gentle = false): number {
+  const gap = frameInterval(state, focused, budget);
+  return gentle ? Math.max(GENTLE_FRAME_MS, gap) : gap;
+}
+
 interface Particle {
   /** Position in the unit ball (the shell sits near radius 1). */
   x: number;
@@ -168,6 +186,8 @@ export function Core({ state, levels, label }: Props) {
     let frame = 0;
     let angle = 0;
     let last = performance.now();
+    // The core's own clock: under reduced motion it runs at GENTLE_PACE, so everything slows together.
+    let clock = last / 1000;
     // Smoothed values, so changes of state glide instead of jumping.
     let spin = 0.5;
     let energy = 0.4;
@@ -181,8 +201,9 @@ export function Core({ state, levels, label }: Props) {
     // The colour theme turns the cyan and blue shades to its own; amber, green and red keep their meaning.
     let theme = shownTheme();
     const tint = (rgb: Rgb, s: CoreState): Rgb => themedRgb(rgb, s === 'vision' || s === 'approval' || s === 'completed' || s === 'error' ? s : 'idle', theme);
+    // The system's choice can change while the app runs; reducedMotion() also asks whether to follow it.
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const isReduced = () => Boolean(reduced?.matches) || motionPreference();
+    let gentle = reducedMotion();
 
     const resize = () => {
       const box = el.getBoundingClientRect();
@@ -193,16 +214,19 @@ export function Core({ state, levels, label }: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    const draw = (now: number, still: boolean) => {
-      const dt = still ? 0 : Math.min(0.1, (now - last) / 1000);
+    const draw = (now: number) => {
+      const swing = gentle ? GENTLE_SWING : 1;
+      // Reduced motion slows the movement (dt), never how soon a new state or level shows (step).
+      const { follow: step, motion: dt } = coreSteps(now - last, gentle);
       last = now;
+      clock += dt;
       const s = stateRef.current;
       if (s !== shown) {
         if (s === 'completed') pulseBorn = now;
         shown = s;
       }
       const target = modeOf(s);
-      const k = still ? 1 : Math.min(1, dt * 3);
+      const k = Math.min(1, step * 3);
       spin += (target.spin - spin) * k;
       energy += (target.energy - energy) * k;
       dim += (target.dim - dim) * k;
@@ -212,16 +236,16 @@ export function Core({ state, levels, label }: Props) {
       const targetHue = tint(target.hue, s);
       hue = hue.map((c, i) => c + (targetHue[i] - c) * k) as Rgb;
       const lv = levelsRef.current?.() ?? { mic: 0, bot: 0 };
-      mic += (Math.min(1, lv.mic * 2.2) - mic) * (still ? 1 : Math.min(1, dt * 12));
-      bot += (Math.min(1, lv.bot * 2.2) - bot) * (still ? 1 : Math.min(1, dt * 14));
+      mic += (Math.min(1, lv.mic * 2.2) - mic) * Math.min(1, step * 12);
+      bot += (Math.min(1, lv.bot * 2.2) - bot) * Math.min(1, step * 14);
       angle += dt * spin * 0.35;
-      const t = still ? 1.3 : now / 1000;
+      const t = clock;
       const speaking = s === 'speaking';
       const listening = s === 'listening' || s === 'transcribing';
       // The sphere moves with the real level only. No level, no movement.
       const voice = speaking ? bot : listening ? mic : 0;
       const breath = 0.5 + 0.5 * Math.sin(t * 1.4 * target.breathe);
-      const pulse = s === 'completed' && !still ? Math.max(0, 1 - (now - pulseBorn) / 1100) : 0;
+      const pulse = s === 'completed' ? Math.max(0, 1 - (now - pulseBorn) / 1100) : 0;
 
       const box = el.getBoundingClientRect();
       const cx = box.width / 2;
@@ -255,7 +279,7 @@ export function Core({ state, levels, label }: Props) {
       for (const p of particles) {
         n += 1;
         // Thinking and tools send a wave over the surface; the voice makes the shell swell.
-        const wave = p.shell ? stir * 0.035 * Math.sin(p.y * 7 - t * 3.2 + p.twinkle * 0.3) : 0;
+        const wave = p.shell ? stir * 0.035 * swing * Math.sin(p.y * 7 - t * 3.2 + p.twinkle * 0.3) : 0;
         const swell = 1 + wave + pulse * 0.08 + (p.shell ? voice * 0.11 * (0.55 + 0.45 * Math.sin(p.twinkle + t * 9)) - (listening ? mic * 0.04 : 0) : voice * 0.25) + breath * 0.012 * target.breathe;
         const x1 = p.x * cos + p.z * sin;
         const z1 = -p.x * sin + p.z * cos;
@@ -265,7 +289,7 @@ export function Core({ state, levels, label }: Props) {
         const scale = (0.86 + z2 * 0.14) * swell;
         const px = cx + x1 * R * scale;
         const py = cy + y2 * R * scale;
-        const tw = still ? 0.8 : 0.72 + 0.28 * Math.sin(t * 1.7 + p.twinkle);
+        const tw = 0.72 + 0.28 * swing * Math.sin(t * 1.7 + p.twinkle);
         let alpha = (p.shell ? 0.14 + depth * 0.7 : 0.3 + depth * 0.5) * tw * dim * (0.7 + energy * 0.45) + pulse * 0.25;
         let colour = p.shell ? shellColour : heartColour;
         if (scan > 0.02 && Math.abs(py - scanY) < R * 0.05) {
@@ -326,39 +350,25 @@ export function Core({ state, levels, label }: Props) {
     };
 
     resize();
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { resize(); if (isReduced()) draw(performance.now(), true); }) : null;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
     observer?.observe(el);
 
     const loop = (now: number) => {
       // Skipped frames cost nothing: the canvas is only redrawn when the interval has passed.
       // 2 ms of slack so a 60 Hz display gives a steady 30 instead of alternating 20 / 30.
-      if (now - last >= frameInterval(stateRef.current, document.hasFocus(), budget) - 2) draw(now, false);
+      if (now - last >= coreFrameGap(stateRef.current, document.hasFocus(), budget, gentle) - 2) draw(now);
       frame = requestAnimationFrame(loop);
     };
-    let stillTimer: ReturnType<typeof setInterval> | null = null;
     const halt = () => {
       cancelAnimationFrame(frame);
-      if (stillTimer) clearInterval(stillTimer);
-      stillTimer = null;
     };
     const start = () => {
       halt();
-      // A page nobody can see draws nothing at all.
+      gentle = reducedMotion();
+      // A page nobody can see draws nothing at all. Reduced motion never stops the loop (owner's rule).
       if (document.visibilityState === 'hidden') return;
-      if (isReduced()) {
-        // No animation: redraw a still frame when the state changes.
-        let painted = '';
-        const paint = () => {
-          if (painted === stateRef.current) return;
-          painted = stateRef.current;
-          draw(performance.now(), true);
-        };
-        paint();
-        stillTimer = setInterval(paint, 250);
-      } else {
-        last = performance.now();
-        frame = requestAnimationFrame(loop);
-      }
+      last = performance.now();
+      frame = requestAnimationFrame(loop);
     };
     const requality = () => {
       quality = currentQuality();

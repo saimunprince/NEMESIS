@@ -1,0 +1,2 @@
+# Vendored files are pinned by their exact bytes (tests/node/devices-phone-page.test.js D01): no line-ending change on checkout.
+phone/vendor/** -text

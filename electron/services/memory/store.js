@@ -1014,6 +1014,8 @@ class MemoryStore {
     const what = clip(redactSecrets(clean(input.what)).text, 300);
     if (!what) return { ok: false, reason: 'empty' };
     const hash = contentHash(what);
+    // A commitment the user forgot on the Memory page (commitments.js) is not made again by the digest.
+    if (input.createdBy === 'digest' && this.q('select 1 from tombstones where content_hash = ?').get(`i:${hash}`)) return { ok: false, reason: 'forgotten' };
     const dup = this.q(`select id from intentions where content_hash = ? and status = 'open' limit 1`).get(hash);
     if (dup) return { ok: true, id: Number(dup.id), duplicateOf: Number(dup.id) };
     const now = this.now();

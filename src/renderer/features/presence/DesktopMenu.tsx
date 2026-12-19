@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
-import type { PresenceState } from './protocol';
+import { Select } from '../../components/Select';
+import type { PresencePlacement, PresenceState } from './protocol';
+
+type Patch = { enabled?: boolean; wallpaper?: boolean; placement?: PresencePlacement; hideFromCapture?: boolean; showReplies?: boolean; keepReplies?: boolean };
+const PLACE_LABELS: Record<PresencePlacement, 'desk.placeTop' | 'desk.placeCorner' | 'desk.placeMouse'> = { top: 'desk.placeTop', corner: 'desk.placeCorner', mouse: 'desk.placeMouse' };
+const isPlacement = (v: string): v is PresencePlacement => v === 'top' || v === 'corner' || v === 'mouse';
 
 /**
  * Jarvis on the desktop, from the top bar: the small floating Jarvis while the window is
@@ -15,6 +20,7 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
   const [state, setState] = useState<PresenceState | 'none' | null>(null);
   const [busy, setBusy] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const uid = useId();
 
   const take = (r: unknown) => setState(r && typeof r === 'object' && 'prefs' in r ? (r as PresenceState) : 'none');
 
@@ -34,7 +40,7 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
     };
   }, [ipc, open]);
 
-  const set = async (patch: { enabled?: boolean; wallpaper?: boolean }) => {
+  const set = async (patch: Patch) => {
     setBusy(true);
     try {
       take(await ipc.invoke('presence:set-prefs', patch));
@@ -57,6 +63,11 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
 
   const ready = state !== null && state !== 'none' ? state : null;
   const wallOk = Boolean(ready?.supported.wallpaper);
+  // Roamies R7 / R1 / R12: shown only when the main process reports them (an older one does not).
+  const placements = ready?.supported.placements ?? [];
+  const captureOk = ready?.supported.captureExclusion === true;
+  const hasRoamies = Boolean(ready && typeof ready.prefs.placement === 'string');
+  const showReplies = ready?.prefs.showReplies === true;
 
   return (
     <div
@@ -103,6 +114,59 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
                   <span className="nx-switch-track" aria-hidden="true" />
                 </span>
               </label>
+              {hasRoamies && placements.length > 0 && (
+                <div className="nx-desk-row">
+                  <span>
+                    <strong id={`${uid}-place`}>{t('desk.place')}</strong>
+                    <small>{t('desk.placeHint')}</small>
+                  </span>
+                  <Select
+                    aria-labelledby={`${uid}-place`}
+                    value={ready.prefs.placement ?? 'top'}
+                    disabled={busy}
+                    options={placements.map((p) => ({ value: p, label: t(PLACE_LABELS[p]) }))}
+                    onChange={(v) => {
+                      if (isPlacement(v)) void set({ placement: v });
+                    }}
+                  />
+                </div>
+              )}
+              {hasRoamies && (
+                <label className="nx-desk-row" data-off={captureOk ? undefined : 'true'}>
+                  <span>
+                    <strong>{t('desk.hideCapture')}</strong>
+                    <small>{captureOk ? t('desk.hideCaptureHint') : t('desk.hideCaptureNo')}</small>
+                  </span>
+                  <span className="nx-switch">
+                    <input type="checkbox" checked={captureOk && ready.prefs.hideFromCapture === true} disabled={busy || !captureOk} onChange={(e) => void set({ hideFromCapture: e.target.checked })} />
+                    <span className="nx-switch-track" aria-hidden="true" />
+                  </span>
+                </label>
+              )}
+              {hasRoamies && (
+                <label className="nx-desk-row">
+                  <span>
+                    <strong>{t('desk.replies')}</strong>
+                    <small>{t('desk.repliesHint')}</small>
+                  </span>
+                  <span className="nx-switch">
+                    <input type="checkbox" checked={showReplies} disabled={busy} onChange={(e) => void set({ showReplies: e.target.checked })} />
+                    <span className="nx-switch-track" aria-hidden="true" />
+                  </span>
+                </label>
+              )}
+              {hasRoamies && (
+                <label className="nx-desk-row" data-off={showReplies ? undefined : 'true'}>
+                  <span>
+                    <strong>{t('desk.keepReplies')}</strong>
+                    <small>{t('desk.keepRepliesHint')}</small>
+                  </span>
+                  <span className="nx-switch">
+                    <input type="checkbox" checked={ready.prefs.keepReplies === true} disabled={busy || !showReplies} onChange={(e) => void set({ keepReplies: e.target.checked })} />
+                    <span className="nx-switch-track" aria-hidden="true" />
+                  </span>
+                </label>
+              )}
               <div className="nx-desk-foot">
                 <small>{t('desk.goHint')}</small>
                 <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={() => void go()}>

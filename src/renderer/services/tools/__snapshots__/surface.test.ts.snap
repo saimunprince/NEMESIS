@@ -234,6 +234,10 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "minimum": 1,
      "maximum": 16,
      "description": "Leave out for every screen. A screen number for that screen alone."
+    },
+    "area": {
+     "type": "string",
+     "description": "Only when their message names a screen area they selected: its id. Shows just that area."
     }
    }
   }
@@ -381,6 +385,46 @@ exports[`tool surface > matches the approved tool list 1`] = `
    },
    "required": [
     "brief"
+   ]
+  }
+ },
+ {
+  "name": "show_card",
+  "description": "Show a small card beside the floating Jarvis or the mouse, without opening the app: a table, a bar chart, a timeline, a flowchart or a short quiz. Use it when the answer is a comparison, numbers, dates, steps or a quiz the user asked for. Send DATA only, as JSON text in \\"data\\", never HTML or markup:\\n- table: {\\"columns\\":[\\"Phone\\",\\"Price\\"],\\"rows\\":[[\\"Pixel 10\\",699]]}  (1-6 columns, 1-20 rows, each row one cell per column; a cell is text or a number)\\n- bar: {\\"unit\\":\\"USD\\",\\"bars\\":[{\\"label\\":\\"Pixel 10\\",\\"value\\":699}]}  (1-12 bars; unit optional)\\n- timeline: {\\"events\\":[{\\"when\\":\\"Mar 2027\\",\\"label\\":\\"Launch\\",\\"detail\\":\\"optional\\"}]}  (1-12 events)\\n- flow: {\\"steps\\":[{\\"label\\":\\"Boil water\\",\\"detail\\":\\"optional\\"}]}  (2-10 steps, in order)\\n- quiz: {\\"questions\\":[{\\"question\\":\\"…\\",\\"choices\\":[\\"a\\",\\"b\\"],\\"answer\\":0,\\"explain\\":\\"optional\\"}]}  (1-5 questions, 2-4 choices; answer is the number of the right choice, from 0)\\nText is short: a column 40 characters, a cell 80, a label 40. Write it in the user's language. After it shows, say one short line about it; do not read the whole card aloud. If it fails, answer in words.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "table",
+      "bar",
+      "timeline",
+      "flow",
+      "quiz"
+     ],
+     "description": "Which card."
+    },
+    "title": {
+     "type": "string",
+     "description": "A short title.",
+     "maxLength": 80
+    },
+    "data": {
+     "type": "string",
+     "description": "The card data as JSON text, in the shape for its kind.",
+     "maxLength": 6000
+    },
+    "note": {
+     "type": "string",
+     "description": "Optional one line under the card, such as where the numbers came from.",
+     "maxLength": 160
+    }
+   },
+   "required": [
+    "kind",
+    "title",
+    "data"
    ]
   }
  },

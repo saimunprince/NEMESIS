@@ -155,5 +155,16 @@ export function stateLine(r: Routine, now = Date.now()): string {
   if (r.waiting === 'locked') return rx('routines.waitingLock');
   if (r.paused) return rx('routines.paused');
   if (r.done) return rx('routines.done');
-  return r.nextAt ? rx('routines.next', { when: whenText(r.nextAt, now) }) : rx('routines.noNext');
+  const next = r.nextAt ? rx('routines.next', { when: whenText(r.nextAt, now) }) : rx('routines.noNext');
+  // Plan R15: resting after failures in a row (routines.js circuit breaker): say so, not just "Next".
+  if (r.backoff && r.backoff.until > now) return `${rx('routines.resting', { failures: r.backoff.failures, until: whenText(r.backoff.until, now) })} · ${next}`;
+  return next;
+}
+
+/** Plan R15: "Last run 14:00 · Done · run now", or "Not run yet". */
+export function lastRunLine(r: Routine, now = Date.now()): string {
+  if (!r.lastRunAt) return rx('routines.never');
+  const parts = [rx('routines.last', { when: whenText(r.lastRunAt, now) }), statusLabel(r.lastStatus)];
+  if (r.lastTrigger) parts.push(triggerLabel(r.lastTrigger));
+  return parts.filter(Boolean).join(' · ');
 }

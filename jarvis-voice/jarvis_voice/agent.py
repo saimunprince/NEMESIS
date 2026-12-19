@@ -627,6 +627,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if local_only.active():
             # Local-only mode (L01): no research, browser, Chrome, pictures, phone or connectors.
             servers = local_only.local_servers(servers)
+        if config.lite or config.blind or config.rung in config.blind_rungs:
+            # Roamies plan R9 / R10 (lite.py, sight.py): trimmed again on every start (a lean fallback swaps the lists).
+            from jarvis_voice import lite as lite_mode
+
+            servers = lite_mode.finish_options(self, config, kwargs, servers)
         if servers:
             kwargs["mcp_servers"] = servers
         return ClaudeAgentOptions(**kwargs)
@@ -710,6 +715,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         kind = ""
         if failed:
             kind = "auth" if status in (401, 403) else brain_ladder.classify(None, status, "; ".join(str(e) for e in errors))
+            # Roamies plan R11: the provider says the model is gone — the app is told once (brain_ladder.note_missing).
+            brain_ladder.note_missing(label, status, "; ".join([*(str(e) for e in errors), str(getattr(message, "result", "") or "")]), work=not self._config.voice)
         duration = getattr(message, "duration_ms", None)
         brain_ladder.observe(label, not failed, kind=kind or "other", latency_ms=duration)
         used = getattr(message, "usage", None) or {}

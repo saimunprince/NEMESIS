@@ -14,6 +14,15 @@ const {
   cleanOllamaUrl,
 } = require('./shared');
 
+/** "4.0B" -> 4, "671M" -> 0.671, "8x7B" -> 56; anything else -> null (not known). */
+function parameterBillions(value) {
+  const match = /^\s*(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*([BbMm])\s*$/.exec(String(value ?? ''));
+  if (!match) return null;
+  const each = Number(match[2]) * (match[3].toLowerCase() === 'm' ? 0.001 : 1);
+  const total = each * (match[1] ? Number(match[1]) : 1);
+  return Number.isFinite(total) && total > 0 ? Math.round(total * 1000) / 1000 : null;
+}
+
 class ProvidersPart {
   /** Provider se models ki list — yehi chabi ki jaanch bhi hai. `key` na ho to mehfooz wali. */
   async checkProvider({ provider, key, url } = {}) {
@@ -83,13 +92,21 @@ class ProvidersPart {
       const data = await response.json().catch(() => null);
       if (!data || !Array.isArray(data.models)) return { ok: false, code: 'ollama_not_ollama', message: 'That address did not answer like an Ollama server.' };
       const models = [];
+      // Roamies plan R9: each model's size in billions of parameters, as the server reports it
+      // ("4.0B", "671M"), so Settings can suggest Lite mode for a small one. Missing = not known.
+      const sizes = {};
       for (const item of data.models) {
         const name = clean(item?.name ?? item?.model, 120);
         // Embedding-only models (nomic-embed-text, mxbai-embed-large, ...) cannot chat: not offered.
-        if (MODEL_ID.test(name) && !/embed/i.test(name) && !models.includes(name)) models.push(name);
+        if (MODEL_ID.test(name) && !/embed/i.test(name) && !models.includes(name)) {
+          models.push(name);
+          const size = parameterBillions(item?.details?.parameter_size);
+          if (size !== null) sizes[name] = size;
+        }
         if (models.length >= MAX_OLLAMA_MODELS) break;
       }
-      return { ok: true, url: useUrl, models };
+      // `sizes` only when the server reported one, so the answer is unchanged otherwise.
+      return { ok: true, url: useUrl, models, ...(Object.keys(sizes).length ? { sizes } : {}) };
     } catch (err) {
       const timedOut = err?.name === 'AbortError';
       return { ok: false, code: timedOut ? 'ollama_timeout' : 'ollama_unreachable', message: timedOut ? 'No answer within 3 seconds.' : 'Could not reach that address.' };
@@ -158,4 +175,4 @@ class ProvidersPart {
   }
 }
 
-module.exports = { ProvidersPart };
+module.exports = { ProvidersPart, parameterBillions };

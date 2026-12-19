@@ -313,6 +313,11 @@ class Brain:
     thinking: str = "low"  # low | medium | high
     # Only for provider "ollama": the server's base URL ("http://192.168.1.5:11434"). No key.
     url: str = ""
+    # Roamies plan R9, Lite mode (lite.py): only on an explicit `brain.lite: true` from the app.
+    lite: bool = False
+    # Roamies plan R10 (sight.py): the user marked this local server's models as able to see (True),
+    # text only (False), or said nothing (None, as before).
+    sees_images: bool | None = None
 
 
 @dataclass
@@ -963,13 +968,16 @@ def _parse_app_config(payload: Any) -> AppConfig:
     if mode == "cloud":
         cloud = _parse_cloud(payload.get("cloud"))
         # Dimagh ka model server ka faisla hai; yahan sirf wohi naam rakha jata hai.
-        brain = Brain(provider=CLOUD_PROVIDER, model=cloud.brain_model, thinking=thinking)
+        brain = Brain(provider=CLOUD_PROVIDER, model=cloud.brain_model, thinking=thinking, lite=raw_brain.get("lite") is True)
     else:
         cloud = Cloud()
         brain = Brain(
             provider=_text(raw_brain.get("provider"), 20).lower() or Brain.provider,
             model=_text(raw_brain.get("model"), MAX_MODEL_CHARS),
             thinking=thinking,
+            # Roamies plan R9 / R10 (lite.py, sight.py): only exact booleans count.
+            lite=raw_brain.get("lite") is True,
+            sees_images=raw_brain.get("sees_images") if isinstance(raw_brain.get("sees_images"), bool) else None,
         )
         if brain.provider not in PROVIDERS:
             raise ConfigError("bad_config", f"brain.provider '{brain.provider}' — must be one of {', '.join(PROVIDERS)}")
@@ -1058,6 +1066,8 @@ def _parse_fallback(raw: Any, main: Brain, keys: Keys) -> list[Brain]:
                 rung.url = ollama_url(item.get("url"))
             except ConfigError:
                 continue
+            # Roamies plan R10 (sight.py): "can see images" for a local spare too; only exact booleans count.
+            rung.sees_images = item.get("sees_images") if isinstance(item.get("sees_images"), bool) else None
         if not agent_capable(rung) or not brain_access(rung, keys) or (rung.provider, rung.model, rung.url) in seen:
             continue
         seen.add((rung.provider, rung.model, rung.url))

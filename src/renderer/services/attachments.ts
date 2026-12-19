@@ -7,6 +7,7 @@
  * brain is given only pictures from there; other files are named by their own path.
  */
 import type { IpcClient } from './ipc';
+import { withoutAreaNote } from '../features/area-select/note';
 
 export const MAX_ATTACHMENTS = 5;
 
@@ -43,6 +44,8 @@ export function withCameraAsk(text: string): string {
 export function splitAttachments(text: string): { text: string; names: string[] } {
   const cam = CAMERA_BLOCK.exec(text);
   if (cam) text = text.slice(0, cam.index).trimEnd();
+  // Plan R2: a question about a selected screen area carries a note for the brain (features/area-select/note.ts).
+  text = withoutAreaNote(text);
   const m = BLOCK.exec(text);
   if (!m) return { text, names: [] };
   const names = m[1]

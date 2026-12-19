@@ -21,6 +21,7 @@ import { ImageFlag } from '../images/ImageFlag';
 import { ConnectorFlag } from '../connectors/ConnectorFlag';
 import { ChromeFlag } from '../chrome/ChromeFlag';
 import { NotifReaderFlag } from '../notifreader/NotifReaderFlag';
+import { useAreaSelecting } from '../area-select/useAreaSelecting';
 
 /** Why this page itself has the camera on (services/camera.ts): one flag per reason. */
 const CAMERA_FLAG: Record<Exclude<CameraUse, 'look'>, FaceKey> = {
@@ -56,7 +57,9 @@ export function PrivacyStrip({ sub, place, onMute, clap = 'off', wake = false, c
   const micUses = [...new Set(useMicUses())];
   // A job of the classic work desk acts on this PC in the background: shown for as long as it runs.
   const { jobs } = useDesk();
-  const screenOn = sub.vision || jobs.some((j) => j.screen === true);
+  // Plan R2: the area selection window holds a picture of a screen while it is open.
+  const areaOpen = useAreaSelecting();
+  const screenOn = sub.vision || areaOpen || jobs.some((j) => j.screen === true);
   // A routine runs in the background (main process): shown for as long as it runs. It never uses the screen.
   const routine = useRoutineRunning(sharedIpc());
   return (

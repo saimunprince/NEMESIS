@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
+import { followSystemMotion, motionPreference, setFollowSystemMotion, setMotionPreference, systemReducedMotion } from '../../services/motion';
 import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
 import { ownColours, setOwnColours, setStyleChoice, styleChoice, type OrbStyleChoice } from '../../services/orbLook';
 import { t } from '../../i18n';
@@ -10,6 +10,9 @@ import { quickCommandsOn, setQuickCommandsOn } from '../../services/quickCommand
 import { Group, Section, Segmented, Toggle } from './ui';
 import { LanguageControl } from './LanguageControl';
 import { AssistantNameControl } from './AssistantNameControl';
+import { AskSettingsGroup } from '../area-select/AskSettingsGroup';
+import { AnswerCardsGroup } from '../cards/AnswerCardsGroup';
+import { cmt } from './cliMotionStrings';
 
 interface Props {
   ipc: IpcClient;
@@ -19,6 +22,7 @@ interface Props {
 /** The interface's language, calmer motion, drawing quality, sounds, and the first-time setup again. */
 export function InterfaceSection({ ipc, onRerunSetup }: Props) {
   const [reduce, setReduce] = useState(motionPreference);
+  const [follow, setFollow] = useState(followSystemMotion);
   const [boot, setBoot] = useState(bootEnabled);
   const [sounds, setSounds] = useState(sfxEnabled);
   const [quick, setQuick] = useState(quickCommandsOn);
@@ -46,16 +50,25 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })}>
         <AssistantNameControl ipc={ipc} />
       </Group>
-      <Group title={t('iface.motion')}>
+      {/* Plan R17: the user's own switch (off by default) and whether the system's choice counts. */}
+      <Group title={t('iface.motion')} hint={follow && system ? cmt('motion.systemOn') : undefined}>
         <Toggle
           label={t('iface.reduceMotion')}
-          checked={reduce || system}
-          disabled={system}
+          checked={reduce}
           onChange={(on) => {
             setReduce(on);
             setMotionPreference(on);
           }}
-          hint={system ? t('iface.motionSystem') : t('iface.motionHint')}
+          hint={cmt('motion.hint')}
+        />
+        <Toggle
+          label={cmt('motion.follow')}
+          checked={follow}
+          onChange={(on) => {
+            setFollow(on);
+            setFollowSystemMotion(on);
+          }}
+          hint={cmt('motion.followHint')}
         />
       </Group>
       <Group title={t('iface.orb')} hint={t('iface.orbHint')}>
@@ -126,6 +139,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           />
         </Group>
       )}
+      <AnswerCardsGroup ipc={ipc} />
       <Group title={t('iface.quick')}>
         <Toggle
           label={t('iface.quickOn')}
@@ -137,6 +151,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           hint={t('iface.quickHint')}
         />
       </Group>
+      <AskSettingsGroup ipc={ipc} />
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

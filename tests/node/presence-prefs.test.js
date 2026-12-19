@@ -101,7 +101,7 @@ test('stayOpen changes nothing else, and the other preferences do not change it'
   p.overlay = fakeWin();
   p.wantOverlay = true;
   const state = p._setPrefs({ stayOpen: true });
-  assert.deepEqual(state.prefs, { enabled: true, size: 'm', wallpaper: false, show: 'always', hideInCalls: true, stayOpen: true });
+  assert.deepEqual(state.prefs, { enabled: true, size: 'm', wallpaper: false, show: 'always', hideInCalls: true, stayOpen: true, placement: 'top', hideFromCapture: false, showReplies: false, keepReplies: false });
   // The floating window itself is left as it was: only its page reads this preference.
   assert.equal(p.wantOverlay, true);
   assert.equal(state.overlay, true);

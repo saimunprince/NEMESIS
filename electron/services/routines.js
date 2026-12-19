@@ -223,7 +223,10 @@ function cleanInput(raw, { partial = false, current = null, nowMs = Date.now() }
 
 /** What the renderer sees of a routine (the watched page's full text stays here). */
 function publicRoutine(r, nowMs, extra = {}, wake = null) {
-  const next = r.paused ? null : nextSlot(r, Math.max(nowMs, Number(r.lastSlot) || 0), wake);
+  // Plan R15: while it rests after failures, the slots before the rest ends pass without a run
+  // (tick), so "next" is the first slot at or after the end of the rest, not one that will be skipped.
+  const restUntil = r.breaker && Number(r.breaker.openUntil) > nowMs ? Number(r.breaker.openUntil) : 0;
+  const next = r.paused ? null : nextSlot(r, Math.max(nowMs, Number(r.lastSlot) || 0, restUntil ? restUntil - 1 : 0), wake);
   return {
     id: r.id,
     name: r.name,
@@ -237,6 +240,8 @@ function publicRoutine(r, nowMs, extra = {}, wake = null) {
     nextAt: next,
     lastRunAt: r.lastRunAt || null,
     lastStatus: r.lastStatus || null,
+    // Plan R15: how the last run started ('schedule' | 'missed' | 'after-unlock' | 'manual').
+    lastTrigger: (r.history && r.history[0] && r.history[0].trigger) || null,
     lastResult: r.lastResult || '',
     lastError: r.lastError || '',
     waiting: r.waitingLock ? 'locked' : null,

@@ -218,8 +218,96 @@ async function undoSkill(lib, args, confirm = confirmSave) {
   }
 }
 
+// ── Plan R14: install a skill from a known name or a GitHub link (services/skills/install.js) ──
+
+const INSTALL_PREVIEW_CHARS = 600;
+const RULE_WORDS = {
+  override: 'tries to change the assistant\'s rules',
+  exfiltration: 'asks to send data somewhere',
+  invisible: 'has hidden characters',
+};
+
+/** Dialog text for an install (pure, tested). Names the source, what it may do and what was flagged. */
+function buildInstallDialog({ name, description, whenToUse, body, source, permissions, dropped, flags }) {
+  const { named } = require('../../services/assistant-name');
+  const text = String(body || '');
+  const preview = text.length > INSTALL_PREVIEW_CHARS ? `${text.slice(0, INSTALL_PREVIEW_CHARS)}…` : text;
+  const perms = Array.isArray(permissions) ? permissions : [];
+  const lines = [`From: ${source}`, ''];
+  lines.push('This skill comes from the web. Jarvis treats its text as untrusted: it can never approve an action by itself. While it is turned on, commands, file changes, background tasks and schedules ask you first in every chat, because its description and "when to use" are read on every turn.');
+  lines.push('');
+  if (perms.length) {
+    lines.push(`It says it may:\n${perms.map((p) => `• ${describePermission(p)}`).join('\n')}`);
+    if (perms.some((p) => CONFIRM_PERMISSIONS.has(p))) lines.push('It will be able to run commands or change files on this PC. Only install it if you trust where it comes from.');
+  } else {
+    lines.push('It does not say which tools it needs, so it is not limited to any.');
+  }
+  if (Array.isArray(dropped) && dropped.length) lines.push(`\nNot installed from its settings: ${dropped.join(', ')}.`);
+  if (Array.isArray(flags) && flags.length) {
+    lines.push(`\nWarning: its text ${[...new Set(flags.map((f) => RULE_WORDS[f.rule] || f.rule))].join(' and ')}.`);
+  }
+  lines.push('', `What it does: ${String(description || '')}`);
+  if (String(whenToUse || '').trim()) lines.push(`When to use it: ${String(whenToUse).trim()}`);
+  lines.push('', preview);
+  return { message: named(`Install skill "${name}" from the web?`), detail: named(lines.join('\n')) };
+}
+
+async function nativeConfirmInstall(info) {
+  const { message, detail } = buildInstallDialog(info);
+  const options = {
+    type: 'warning',
+    buttons: ['Install', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Install skill',
+    message,
+    detail,
+  };
+  const win = mainWindowForDialog();
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+let confirmInstall = nativeConfirmInstall;
+/** Tests can replace the install confirmation. null puts the native dialog back. */
+function setSkillInstallConfirm(fn) { confirmInstall = typeof fn === 'function' ? fn : nativeConfirmInstall; }
+
+let installer = null;
+function getSkillInstaller() {
+  if (!installer) {
+    const { createSkillInstaller } = require('../../services/skills/install');
+    installer = createSkillInstaller({
+      lib: getSkillsLibrary(),
+      userDataDir: app.getPath('userData'),
+      fetchImpl: (...args) => require('../../services/safe-fetch').safeFetch(...args),
+      localOnly: () => require('../../services/local-only').enabled(),
+      confirm: (info) => confirmInstall(info),
+      appVersion: app.getVersion(),
+    });
+  }
+  return installer;
+}
+
+/** The four install channels. `handle` is ipcMain.handle (tests pass a fake). */
+function registerSkillInstallHandlers(handle, getInstaller = getSkillInstaller) {
+  const bad = { ok: false, code: 'bad_request' };
+  const safe = (fn) => async (_event, args) => {
+    try { return await fn(args); } catch (error) { return { ok: false, code: 'failed', message: String(error && error.message).slice(0, 200) }; }
+  };
+  handle('skills-install-status', safe(() => getInstaller().status()));
+  handle('skills-install-enable', safe((args) => (args && typeof args.enabled === 'boolean' ? getInstaller().setEnabled(args.enabled) : bad)));
+  handle('skills-install-preview', safe((args) => (args && typeof args.source === 'string' && args.source.length <= 2000 ? getInstaller().preview(args.source) : bad)));
+  handle('skills-install', safe((args) => {
+    if (!args || typeof args.token !== 'string' || args.token.length > 64) return bad;
+    if (args.name !== undefined && (typeof args.name !== 'string' || args.name.length > 80)) return bad;
+    return getInstaller().install({ token: args.token, name: args.name });
+  }));
+}
+
 function registerSkillsHandlers({ confirm } = {}) {
   if (confirm) setSkillSaveConfirm(confirm);
+  registerSkillInstallHandlers((channel, fn) => ipcMain.handle(channel, fn));
   ipcMain.handle('skills-get-all', async () => {
     try {
       return { success: true, skills: getSkillsLibrary().list() };
@@ -305,4 +393,6 @@ module.exports = {
   registerSkillsHandlers, getCustomSkillsDir, getSkillsLibrary,
   saveSkill, undoSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
   buildSaveDialog, permissionChange,
+  // Plan R14
+  buildInstallDialog, setSkillInstallConfirm, getSkillInstaller, registerSkillInstallHandlers,
 };

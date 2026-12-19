@@ -23,11 +23,36 @@ export interface HudInput {
   toolsReady: number;
   /** User messages in this conversation. */
   turns: number;
+  /** Roamies plan R16: today's and this month's token use of the brain in use; null / missing = not shown. */
+  tokens?: { today: TokenPeriodLike; month: TokenPeriodLike } | null;
+}
+
+/** One period of token use (types/ipc TokenPeriod). */
+export interface TokenPeriodLike {
+  calls: number;
+  tokens: number;
+  costUsd: number | null;
+  costKnownCalls: number;
+}
+
+/** 950 -> "950", 12_400 -> "12.4k", 3_200_000 -> "3.2M". */
+export function compactCount(n: number): string {
+  const v = Math.max(0, Math.round(n));
+  if (v < 1000) return String(v);
+  if (v < 1_000_000) return `${(v / 1000).toFixed(v < 100_000 ? 1 : 0).replace(/\.0$/, '')}k`;
+  return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
+/** "12.4k" or "12.4k · $0.04": the cost only when the provider gave it for every call counted. */
+export function tokenText(p: TokenPeriodLike): string {
+  const tokens = compactCount(p.tokens);
+  const cost = p.calls > 0 && p.costUsd != null && p.costKnownCalls === p.calls ? ` · $${p.costUsd < 0.01 && p.costUsd > 0 ? p.costUsd.toFixed(3) : p.costUsd.toFixed(2)}` : '';
+  return `${tokens}${cost}`;
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
-export function hudGauges(input: HudInput, label: (key: 'cpu' | 'memory' | 'storage' | 'power' | 'memories' | 'tools' | 'context' | 'app') => string, words: { live: (n: number) => string; ready: (n: number) => string; turns: (n: number) => string; free: (v: string) => string }): { left: HudGauge[]; right: HudGauge[] } {
+export function hudGauges(input: HudInput, label: (key: 'cpu' | 'memory' | 'storage' | 'power' | 'memories' | 'tools' | 'context' | 'app' | 'tokensToday' | 'tokensMonth') => string, words: { live: (n: number) => string; ready: (n: number) => string; turns: (n: number) => string; free: (v: string) => string }): { left: HudGauge[]; right: HudGauge[] } {
   const m = input.metrics;
   const cpu = m?.cpu.percent ?? null;
   const mem = m?.memory ?? null;
@@ -47,6 +72,13 @@ export function hudGauges(input: HudInput, label: (key: 'cpu' | 'memory' | 'stor
       { key: label('memories'), value: input.memories == null ? null : String(input.memories), fill: input.memories == null ? null : clamp(input.memories / 40) },
       { key: label('tools'), value: input.toolsLive ? words.live(input.toolsLive) : words.ready(input.toolsReady), fill: input.toolsLive ? clamp(input.toolsLive / 3) : 0 },
       { key: label('context'), value: words.turns(input.turns), fill: clamp(input.turns / 20) },
+      // Roamies plan R16: only when the setting is on and the brain is not local (main decides).
+      ...(input.tokens
+        ? [
+            { key: label('tokensToday'), value: tokenText(input.tokens.today), fill: null },
+            { key: label('tokensMonth'), value: tokenText(input.tokens.month), fill: null },
+          ]
+        : []),
     ],
   };
 }

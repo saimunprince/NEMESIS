@@ -49,6 +49,10 @@ CALENDAR = "calendar events from other people"
 DOCUMENTS = "text from the user's documents"
 # A user-added MCP connector (connectors.py): whatever its server returns is third-party text.
 CONNECTOR = "a connector's results"
+# A skill the user installed from the web (the app's Skills page, plan R14): its SKILL.md is someone
+# else's text. The app marks such a skill with this file in its folder (agent_gate.py `_skill_opened`).
+WEB_SKILL = "a skill installed from the web"
+WEB_SKILL_MARKER = ".source.json"
 
 # Claude Code's own tools.
 _BUILTIN = {"WebFetch": WEB_PAGE, "WebSearch": WEB_SEARCH}

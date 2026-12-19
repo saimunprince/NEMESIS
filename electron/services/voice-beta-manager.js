@@ -321,6 +321,8 @@ class VoiceBetaManager {
       // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
       ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
       fallback: cleanFallback(stored.fallback) || [],
+      // Roamies plan R9 / R10 / R11 / R16 (voice-beta/config.js modelExtras): off / not set by default.
+      ...this._modelExtras(stored),
     };
   }
 
@@ -334,7 +336,8 @@ class VoiceBetaManager {
     // Local-only mode (services/local-only.js, L01): the engine keeps the brain, speech, connectors and
     // web tools local and guards its own network. The field goes only while it is on (payload unchanged otherwise).
     if (require('./local-only').enabled()) payload.local_only = true;
-    return payload;
+    // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
+    return this._modelExtrasPayload(payload, config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -752,6 +755,9 @@ class VoiceBetaManager {
             console.warn(`[VoiceBeta] model ${clean(message.wanted, 120)} -> ${clean(message.using, 120)} (${clean(message.provider, 20)})`);
             this._sendToWindow('voice-beta:model-resolved', { provider: clean(message.provider, 20), wanted: clean(message.wanted, 120), using: clean(message.using, 120) });
           }
+        } else if (message.event === 'model_missing') {
+          // Roamies plan R11: the provider said "model not found" (engine brain_ladder.note_missing).
+          if (this.child === child) { try { this._onModelMissing(message); } catch (err) { console.warn('[VoiceBeta] retired model:', err?.message || err); } }
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {

@@ -31,6 +31,7 @@ _LABELS = {
     "play_media": "Finding the video",
     "media_control": "Controlling the music",
     "show_visual": "Drawing on the Visual Hub",
+    "show_card": "Showing a card",
     "show_screen": "Opening a screen",
     "operate_app": "Working the app",
     "remember_photo": "Saving a photo memory",

@@ -1,0 +1,184 @@
+/* Plans R2 / R8: the area selection window (`?mode=area`, AreaSelectPage) and the answer box
+   (`?mode=ask`, AskBubblePage). The selection window shows a still picture of its screen, dimmed,
+   with the dragged box left clear. The answer box's window is see-through; only the card is drawn.
+   Sizes are first values. */
+
+html:has(body[data-window='area']),
+body[data-window='area'] {
+  background: #000;
+  overflow: hidden;
+}
+
+html:has(body[data-window='ask']),
+body[data-window='ask'] {
+  background: transparent;
+  overflow: hidden;
+}
+
+.nx-area {
+  position: fixed;
+  inset: 0;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.nx-area-shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* The picture fills the window exactly: the box is read as a share of it (screen-shots.js areaToPixels). */
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.nx-area-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.nx-area-box {
+  position: absolute;
+  border: 2px solid var(--nx-accent, #00d9ff);
+  border-radius: 2px;
+  /* Dims everything outside the box. */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.nx-area-hint {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--nx-glass-strong, rgba(6, 11, 15, 0.97));
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  color: var(--nx-text, #e1f8ff);
+  font: 600 13px var(--nx-font, system-ui, sans-serif);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.nx-area-panel,
+.nx-askb {
+  border-radius: var(--nx-radius, 14px);
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  background: var(--nx-glass-strong, rgba(6, 11, 15, 0.97));
+  color: var(--nx-text, #e1f8ff);
+  font: 13px var(--nx-font, system-ui, sans-serif);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.nx-area-panel {
+  position: absolute;
+  width: 340px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: default;
+}
+
+.nx-area-row,
+.nx-askb-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.nx-area-input,
+.nx-askb-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.nx-area-input:focus,
+.nx-askb-input:focus {
+  border-color: var(--nx-accent, #00d9ff);
+}
+
+.nx-area-keys,
+.nx-askb-keys {
+  color: var(--nx-dim, #8ea3ad);
+  font-size: 11px;
+}
+
+.nx-area-note {
+  color: var(--nx-warn, #ffb347);
+  font-size: 12px;
+}
+
+.nx-askb {
+  /* Not tied to the bottom: its own height is what the window is asked to be. */
+  position: fixed;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  max-height: calc(100vh - 12px);
+  box-sizing: border-box;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.nx-askb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--nx-label, #35d6ee);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nx-askb-x {
+  border: 0;
+  background: transparent;
+  color: var(--nx-dim, #8ea3ad);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.nx-askb-x:hover {
+  color: var(--nx-text, #e1f8ff);
+}
+
+.nx-askb-q {
+  color: var(--nx-dim, #8ea3ad);
+  overflow-wrap: anywhere;
+}
+
+.nx-askb-a {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.nx-askb-status {
+  color: var(--nx-dim, #8ea3ad);
+}
+
+.nx-askb-status[data-kind='error'] {
+  color: var(--nx-warn, #ffb347);
+}

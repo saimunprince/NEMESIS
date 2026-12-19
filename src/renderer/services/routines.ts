@@ -55,9 +55,13 @@ export interface Routine {
   nextAt: number | null;
   lastRunAt: number | null;
   lastStatus: RunStatus | null;
+  /** Plan R15: how the last run started (older main processes leave it out). */
+  lastTrigger?: RunEntry['trigger'] | null;
   lastResult: string;
   lastError: string;
   waiting: 'locked' | null;
+  /** Resting after failures in a row: until when, and how many failed. */
+  backoff?: { until: number; failures: number } | null;
   running?: boolean;
   history: RunEntry[];
 }

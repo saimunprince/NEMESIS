@@ -285,6 +285,7 @@ class ToolGateMixin:
         return _identity_sentence(identity_gate, effect, reason, action)
 
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
+        self._listed_web_skill()
         closed = self._memory_closed_call(name, args)  # People: memory is closed for this person (refused here, at the call)
         if closed:
             return False, closed
@@ -413,6 +414,33 @@ class ToolGateMixin:
         if perms:
             self._active_skills[skill] = perms
             logger.info(f"Agent: skill {skill} is active, limited to: {', '.join(perms)}")
+        # Plan R14: a skill installed from the web is untrusted text, like a web page. Opening it taints
+        # the turn, so its words can never approve a command, file change, task or schedule by themselves.
+        if taint.WEB_SKILL not in self._taint and self._is_web_skill(skill):
+            self._taint.append(taint.WEB_SKILL)
+            logger.info(f"Agent: turn tainted — {taint.WEB_SKILL} ({skill})")
+
+    def _is_web_skill(self, skill: str) -> bool:
+        """Plan R14: the app marked this skill as installed from the web (a marker file in its folder)."""
+        plugin = str(getattr(self._config, "skills_plugin", "") or "")
+        return bool(
+            skill and plugin and len(skill) <= 64 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill)
+            and os.path.lexists(os.path.join(plugin, "skills", skill, taint.WEB_SKILL_MARKER))
+        )
+
+    def _listed_web_skill(self) -> None:
+        """Plan R14: an enabled web skill's description and when_to_use sit in the brain's skill list on
+        every turn, so the model can act on them without opening the skill. While one is listed, every
+        tool call of the turn is judged as after outside content (asks before commands, file changes,
+        tasks and schedules). Turning the skill off in the app takes it off the list."""
+        if taint.WEB_SKILL in self._taint:
+            return
+        for raw in list(getattr(self._config, "skills", None) or [])[:200]:
+            skill = skill_perms.skill_name(raw)
+            if self._is_web_skill(skill):
+                self._taint.append(taint.WEB_SKILL)
+                logger.info(f"Agent: turn tainted — {taint.WEB_SKILL} is in the skill list ({skill})")
+                return
 
     async def _pre_tool_use(self, input_data: Any, tool_use_id: str | None, _context: Any) -> dict[str, Any]:
         allowed, message = await self._decide(

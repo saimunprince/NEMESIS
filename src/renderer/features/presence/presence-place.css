@@ -1,0 +1,111 @@
+/* The floating window's places and its replies (Roamies ideas R7 and R12, PresenceOverlay.tsx).
+   With the default place ('top', the notch) and no replies none of these rules applies, so the
+   notch looks as before. The 12px side room matches PAD in electron/services/presence-placement.js,
+   which works out where the card is from the same numbers. */
+
+/* R7: the card at the left or right of its window ("beside the mouse", the corner). */
+.nx-pres[data-align='start'] {
+  align-items: flex-start;
+  padding-left: 12px;
+}
+
+.nx-pres[data-align='end'] {
+  align-items: flex-end;
+  padding-right: 12px;
+}
+
+/* The card at the bottom of its window: its menu and replies open above it. */
+.nx-pres[data-anchor='bottom'] {
+  flex-direction: column-reverse;
+  transform: translateY(14px);
+}
+
+.nx-pres[data-anchor='bottom'][data-shown='true'] {
+  transform: none;
+}
+
+/* Away from the top edge the notch becomes a free-standing capsule, rounded all round. */
+.nx-pres[data-place='corner'] .nx-pres-card,
+.nx-pres[data-place='mouse'] .nx-pres-card {
+  border-top: 1px solid rgba(var(--acc-rgb), 0.22);
+  border-radius: 18px;
+}
+
+.nx-pres[data-place='corner'][data-open='true'] .nx-pres-card,
+.nx-pres[data-place='mouse'][data-open='true'] .nx-pres-card {
+  border-radius: 26px;
+}
+
+/* The place choice in the menu has three buttons. */
+.nx-pres-seg[data-n='3'] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* R12: replies under the orb. */
+.nx-pres-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 340px;
+}
+
+.nx-pres[data-anchor='bottom'] .nx-pres-replies {
+  flex-direction: column-reverse;
+}
+
+.nx-pres-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 8px 10px 14px;
+  border: 1px solid rgba(var(--nx-accent-rgb), 0.2);
+  border-radius: 14px;
+  background: rgba(3, 9, 13, 0.96);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  animation: nx-pres-menu 0.16s ease-out;
+}
+
+.nx-pres-reply[data-pinned='true'] {
+  border-color: rgba(var(--nx-accent-rgb), 0.45);
+}
+
+.nx-pres-reply-text {
+  flex: 1;
+  max-height: 88px;
+  margin: 0;
+  overflow-y: auto;
+  font: 400 13px/1.45 var(--nx-font);
+  color: var(--nx-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.nx-pres-reply-tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nx-pres-reply-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nx-dim);
+  cursor: pointer;
+}
+
+.nx-pres-reply-btn:hover {
+  border-color: rgba(var(--nx-accent-rgb), 0.3);
+  color: var(--nx-text);
+}
+
+.nx-pres-reply-btn[aria-pressed='true'] {
+  background: rgba(var(--nx-accent-rgb), 0.16);
+  color: #8ceaff;
+}

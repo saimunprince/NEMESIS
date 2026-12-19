@@ -17,7 +17,20 @@ export interface PresenceSnapshot {
   holding: boolean;
   /** One line of what is happening, as the home shows it. */
   line: string;
+  /**
+   * Roamies R12: the last finished reply. The main process passes it on to the floating window
+   * only while "Show replies" is on, and never to the wallpaper.
+   */
+  reply?: PresenceReply;
 }
+
+export interface PresenceReply {
+  id: string;
+  text: string;
+}
+
+/** Roamies R7: where the floating window stands. 'top' is the notch, as before. */
+export type PresencePlacement = 'top' | 'corner' | 'mouse';
 
 export interface PresenceFrame {
   ai: number;
@@ -28,10 +41,34 @@ export interface PresenceFrame {
 
 export interface PresenceState {
   /** stayOpen: "Stay open while talking": the card stays open for the whole voice conversation instead of tucking away. */
-  prefs: { enabled: boolean; size: string; wallpaper: boolean; show: string; hideInCalls: boolean; stayOpen: boolean };
-  supported: { overlay: boolean; wallpaper: boolean };
+  prefs: {
+    enabled: boolean;
+    size: string;
+    wallpaper: boolean;
+    show: string;
+    hideInCalls: boolean;
+    stayOpen: boolean;
+    /** R7 (missing before R7: read as 'top'). */
+    placement?: PresencePlacement;
+    /** R1 "Keep out of screen pictures": the floating window and the look sign. */
+    hideFromCapture?: boolean;
+    /** R12 "Show replies": a finished reply shows under the floating orb for a while. */
+    showReplies?: boolean;
+    /** R12 "Keep replies up": every reply shown stays until it is closed. */
+    keepReplies?: boolean;
+  };
+  supported: {
+    overlay: boolean;
+    wallpaper: boolean;
+    /** The places this system offers ('mouse' needs click-through with pointer moves: Windows, macOS). */
+    placements?: PresencePlacement[];
+    /** This system leaves a protected window out of screen pictures (Windows 10 2004 and later, macOS). */
+    captureExclusion?: boolean;
+  };
   overlay: boolean;
   wallpaper: { status: string; error: string | null };
+  /** R7: where the card sits inside the floating window. */
+  place?: { mode: PresencePlacement; anchor: 'top' | 'bottom'; align: 'center' | 'start' | 'end' };
 }
 
 export type PresenceCommand =

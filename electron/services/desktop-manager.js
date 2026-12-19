@@ -72,6 +72,9 @@ function registerDesktopHandlers() {
         // with words that say which; the "Jarvis is looking" sign on the pictured screens.
         const opts = args && typeof args === 'object' ? args : {};
         if (lockedNow()) return { success: false, code: 'LOCKED', error: screenShots.LOCKED };
+        // Plan R2: the screen area the user selected and asked about (area-select.js), by the id the question named.
+        // Any `area` at all, even a malformed one, never falls back to a picture of every screen.
+        if (opts.area !== undefined && opts.area !== null) return require('./area-select').takeArea(opts.area);
         if (!isLinux) {
             try {
                 return await screenShots.captureScreens({

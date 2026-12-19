@@ -186,11 +186,13 @@ process.on('unhandledRejection', (err) => console.error('[UNHANDLED REJECTION]',
 
 // ─── single instance ──────────────────────────────────────────────────────────
 
-if (!app.requestSingleInstanceLock()) {
+// Each refused request reaches the running app; the same launch id lets it act once (R13).
+const SINGLE_INSTANCE_DATA = { launch: require('crypto').randomBytes(8).toString('hex') };
+if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
   // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
   const until = Date.now() + 1500;
   while (Date.now() < until) { /* brief wait, before anything else has started */ }
-  if (!app.requestSingleInstanceLock()) {
+  if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
     console.log('[Instance] Another instance owns the lock; asking it to come forward.');
     app.exit(0);
   }
@@ -1236,6 +1238,7 @@ function registerMainHandlers() {
       try { services.routines?.onUnlock(); } catch { /* */ }
       try { services.contextReminders?.unlocked(); } catch { /* */ }
       try { services.proactive?.onUnlock(); } catch { /* */ }
+      try { services.commitments?.onUnlock(); } catch { /* */ }
     }
     if (result?.ok && !result.needsConfirmation) setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* window gone */ } }, 900);
     return result;
@@ -1250,7 +1253,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); const signedOutNow = await services.account.signOut(); try { services.answerCards?.closeAll(); } catch { /* */ } try { services.ask?.areaSelect?.handleLock(); services.ask?.bubble?.handleLock(); } catch { /* */ } return afterAccountChange(signedOutNow); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -1587,8 +1590,13 @@ function buildServices() {
   services.voiceBeta.setMemoryScope(services.memoryScope);
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
   // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
-  try { services.voiceBeta.setToolAvailability(() => require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home })); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
+  // Plan R5: show_card only while answer cards are on.
+  try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
+  // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
+  services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
+    try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }
+  };
   // People: the engine's speaker prints go to the identity service, which answers "who is speaking".
   // Every stretch goes (CORE-01): one too short or too quiet to print names nobody, and the service
   // judges a spoken request by all the stretches behind it.
@@ -1614,6 +1622,19 @@ function buildServices() {
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
   services.presence.registerIpc();
+  // Plan R5: answer cards beside the floating orb (while it is on screen) or the mouse; off by default.
+  try {
+    const { AnswerCards } = require('./services/answer-cards');
+    services.answerCards = new AnswerCards({
+      userDataDir,
+      loadPage,
+      isLocked: heldOrLocked,
+      orbBounds: () => { const p = services.presence; const w = p?.overlay; return p?.overlayOnScreen && w && !w.isDestroyed() ? w.getBounds() : null; },
+      isMainSender: (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event?.sender === mainWindow.webContents),
+    });
+    services.answerCards.registerIpc();
+    services.answerCards.watchLock({ faceLock: services.faceLock, powerMonitor });
+  } catch (err) { console.warn('[AnswerCards] could not start:', err?.message || err); }
   // The floating window's Stop is also the emergency stop (only from that window; presence forwards it to the page too).
   ipcMain.on('presence:command', (event, command) => {
     const floating = services.presence?.overlay;
@@ -1623,6 +1644,15 @@ function buildServices() {
   services.gesture.registerIpc();
   services.ptt = new PushToTalk({ userDataDir, isLocked });
   services.ptt.registerIpc();
+  // Plans R2 and R8 (docs/ROAMIES_IDEAS_PLAN.md): ask about an area of the screen (Ctrl+Shift+A, the orb's
+  // button) and ask beside the mouse (Ctrl+Shift+Space). Both off by default; each hotkey is held only while on.
+  try {
+    services.ask = require('./services/area-select').createAskFeatures({
+      userDataDir, loadPage, isLocked: heldOrLocked, ipcMain, faceLock: services.faceLock, title: named(APP_NAME), log: console,
+      getMainWindow: () => mainWindow,
+      otherShortcuts: () => ['Control+Alt+Escape', 'CommandOrControl+Alt+G', services.ptt?._state?.().shortcut],
+    });
+  } catch (err) { console.warn('[Ask] could not start:', err?.message || err); }
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
 
   // Reminders the voice brain set: shown here when they come due and no voice conversation is live.
@@ -1649,7 +1679,7 @@ function buildServices() {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
-      if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
+      if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } try { services.commitments?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
@@ -1670,6 +1700,28 @@ function buildServices() {
   } catch (err) {
     console.warn('[Proactive] could not start:', err?.message || err);
   }
+  // Plan R3 (Roamies ideas): commitments on the Memory page and a nudge when one is due. Off by default.
+  try {
+    services.commitments = require('./main/ipc/commitments-handlers').registerCommitments({
+      userDataDir,
+      getPageMemory: () => (services.memoryScope ? services.memoryScope.memory() : services.memory),
+      getOwnerMemory: () => services.memory,
+      // Only the memory of the person at the screen, with nobody else there; no words while People keeps one memory each.
+      getNudgeSource: () => {
+        const scope = services.memoryScope;
+        if (scope && scope.active()) {
+          const work = scope.workMemory();
+          return work && work.ok ? { memory: work.store, shared: true } : null;
+        }
+        return services.memory ? { memory: services.memory, shared: false } : null;
+      },
+      notify: (alert) => (services.notifyCenter ? services.notifyCenter.notify(alert) : { ok: false, error: 'no_notify' }),
+      isLocked: heldOrLocked,
+      isQuiet: () => Boolean(services.notifyCenter?.isQuiet?.()),
+      isSuppressed: (kind) => Boolean(services.proactive?.nudges?.isSuppressed?.(kind)),
+      log: console,
+    });
+  } catch (err) { console.warn('[Commitments] could not start:', err?.message || err); }
 
   // Routines (A1/A2): scheduled jobs on the brief's brain and page watches.
   try {
@@ -1964,6 +2016,8 @@ async function shutdownServices() {
     ['emergencyStop', () => services.emergencyStop?.shutdown()],
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],
+    ['answerCards', () => services.answerCards?.shutdown()],
+    ['commitments', () => services.commitments?.stop()],
     ['gesture', () => services.gesture?.shutdown()],
     ['routines', () => services.routines?.stop()],
     ['contextReminders', () => services.contextReminders?.stop()],
@@ -2015,10 +2069,35 @@ function createLinuxTray() {
   }
 }
 
-app.on('second-instance', (_e, argv) => {
+// Plan R13: `jarvis --talk | --ask | --area | --show | --stop` from a second start (desktops that
+// give apps no global hotkeys). Each does what its button or hotkey does; the switch is off by
+// default (then a second start only shows the window), --stop always works.
+const mainPageSend = (channel, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  try { mainWindow.webContents.send(channel, payload); return true; } catch { return false; }
+};
+services.cliCommands = require('./services/cli-commands').createCliCommands({
+  userDataDir: USER_DATA,
+  showMain: () => revealMain(),
+  // Settings writes the commands with this path; in development there is no single program to name.
+  program: app.isPackaged ? process.execPath : null,
+  actions: {
+    show: () => revealMain(),
+    // The floating window's microphone: the page starts or ends the conversation, never behind the lock.
+    talk: () => { if (!mainPageSend('presence:command', { type: 'toggle' })) revealMain(); },
+    // The emergency stop, as the floating window's Stop: every target, and the page's own work.
+    stop: () => { mainPageSend('presence:command', { type: 'stop-work' }); return services.emergencyStop?.stopAll('app'); },
+    // R8 / R2's own hotkey paths: each keeps its own switch and the lock check.
+    ask: () => services.ask?.bubble?.openAtPointer?.(),
+    area: () => services.ask?.areaSelect?.open?.('command'),
+  },
+});
+services.cliCommands.registerIpc(ipcMain);
+
+app.on('second-instance', (_e, argv, _cwd, additionalData) => {
   // A reminder task found Jarvis already running: the in-app watcher handles it (no double).
   if (reminderIdFromArgv(argv)) { services.reminderWatch?.tick?.()?.catch?.(() => {}); return; }
-  revealMain();
+  services.cliCommands.handle(argv, additionalData);
 });
 
 /** Service status, side-effect free: printed by the smoke run and put in the diagnostics export. */
