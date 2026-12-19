@@ -1,0 +1,5 @@
+{"file": "s01/laptop-quiet/qc02.wav", "kind": "utterance", "item": "qc02", "speaker": "s01", "mic": "laptop", "condition": "quiet", "distance": "arm", "recorded": "2026-12-20", "synthetic": false}
+{"file": "s01/laptop-fan/mx05.wav", "kind": "utterance", "item": "mx05", "speaker": "s01", "mic": "laptop", "condition": "fan", "synthetic": false}
+{"file": "s01/bt-earbuds-street/own01.wav", "kind": "utterance", "text": "আমার meeting টা কখন?", "lang": "mixed", "command": "brain", "speaker": "s01", "mic": "bt-earbuds", "condition": "street", "synthetic": false}
+{"file": "s01/laptop-quiet/wk02.wav", "kind": "wake", "item": "wk02", "speaker": "s01", "mic": "laptop", "condition": "quiet", "synthetic": false}
+{"file": "s01/laptop-tv/background-20261220-201500.wav", "kind": "background", "speaker": "s01", "mic": "laptop", "condition": "tv", "synthetic": false}

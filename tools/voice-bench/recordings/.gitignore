@@ -1,0 +1,5 @@
+# The owner's recordings, their manifest and their scores stay on this PC: never committed.
+# Voice recordings are personal data. Only this file and the example manifest are tracked.
+*
+!.gitignore
+!manifest.example.jsonl

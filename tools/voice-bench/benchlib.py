@@ -107,7 +107,30 @@ def validate_dataset(data: dict) -> list[str]:
             problems.append(f"{where}: lang en must not contain Bengali script")
         if item["lang"] == "mixed" and not (has_bn and has_latin):
             problems.append(f"{where}: lang mixed needs both Bengali script and English words")
+        if "command" in item and not valid_command_label(item["command"]):
+            problems.append(f"{where}: command must be 'brain' or a quick-command label like quick:key/volume_up")
+        keywords = item.get("keywords")
+        if keywords is not None and (not isinstance(keywords, list) or not all(isinstance(k, str) and k.strip() for k in keywords)):
+            problems.append(f"{where}: keywords must be a list of non-empty strings")
     return problems
+
+
+# The route a line should take: "brain" (the model answers it) or one of the app's quick commands
+# (src/renderer/services/quickCommands.ts, read through intent.mjs). Items without a label are
+# "brain". The ids after key/ are the app's own; site/ and app/ take the app's table ids; a kind
+# with no id (time, date, lock, and any the matcher learns later) is quick:<kind>.
+_COMMAND_LABEL = re.compile(
+    r"^(?:brain|quick:(?:key/(?:volume_up|volume_down|mute|play_pause|next|previous)|site/[a-z_]+|app/[a-z_]+|[a-z_]+))$"
+)
+
+
+def valid_command_label(label) -> bool:
+    return isinstance(label, str) and bool(_COMMAND_LABEL.match(label))
+
+
+def command_label(item: dict) -> str:
+    """The expected route of a dataset item (brain unless labelled)."""
+    return item.get("command") or "brain"
 
 
 def expected_lang_ok(item_lang: str, detected: str) -> bool:
@@ -121,11 +144,20 @@ def expected_lang_ok(item_lang: str, detected: str) -> bool:
 # ── Text normalisation and metrics ───────────────────────────────────────────
 
 _BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+# Zero-width joiner / non-joiner: they change how a conjunct is drawn, not the word. Left in,
+# they are format characters and would split one word into two.
+_ZERO_WIDTH = re.compile("[\u200c\u200d]")
+# Khanda ta written the old way (ta + hasant + ZWNJ/ZWJ) -> the one letter ৎ.
+_KHANDA_TA_OLD = re.compile("\u09a4\u09cd[\u200c\u200d]")
 
 
 def normalize(text: str) -> str:
-    """Lowercase, Bangla digits -> ASCII, punctuation (incl. the daari) -> space."""
-    text = unicodedata.normalize("NFC", text).translate(_BN_DIGITS).lower()
+    """Lowercase, Bangla digits -> ASCII, punctuation (incl. the daari) -> space.
+
+    Bengali: NFC (which also gives one spelling of য়, ড়, ঢ়), the old khanda-ta spelling -> ৎ,
+    zero-width joiners dropped."""
+    text = _KHANDA_TA_OLD.sub("\u09ce", unicodedata.normalize("NFC", text))
+    text = _ZERO_WIDTH.sub("", text).translate(_BN_DIGITS).lower()
     # Keep letters, digits and Bengali combining marks; everything else separates words.
     out = []
     for char in text:

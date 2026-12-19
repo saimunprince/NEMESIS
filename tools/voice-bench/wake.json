@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "about": "Lines for the wake-word benchmark. wake: true = the line starts with or holds the wake phrase (a hit is expected); false = it must not wake (near misses and ordinary speech in English, Bangla and Banglish). The owner reads them (record.py --kind wake); the synthetic set (bench.py synth) is read by the offline voices like the speech set: Bengali script by the Bangla voice, the rest by the English voice. It checks the harness, not the wake word. Long stretches of ordinary audio for false wakes per hour are recorded as kind background, with no text.",
+  "items": [
+    {"id": "wk01", "lang": "en", "wake": true, "text": "Hey Jarvis."},
+    {"id": "wk02", "lang": "en", "wake": true, "text": "OK Jarvis, what time is it?"},
+    {"id": "wk03", "lang": "en", "wake": true, "text": "Jarvis, volume up."},
+    {"id": "wk04", "lang": "en", "wake": true, "text": "Hey Jarvis, open YouTube."},
+    {"id": "wk05", "lang": "en", "wake": true, "text": "Jarvis."},
+    {"id": "wk06", "lang": "mixed", "wake": true, "text": "Jarvis, আজকে weather কেমন?"},
+    {"id": "wk07", "lang": "mixed", "wake": true, "text": "Hey Jarvis, volume একটু কমাও।"},
+    {"id": "wk08", "lang": "bn", "wake": true, "text": "জার্ভিস, এখন কয়টা বাজে?"},
+
+    {"id": "wn01", "lang": "en", "wake": false, "text": "Travis is coming over tonight."},
+    {"id": "wn02", "lang": "en", "wake": false, "text": "The harvest was good this year."},
+    {"id": "wn03", "lang": "en", "wake": false, "text": "Marvin put the jars on the shelf."},
+    {"id": "wn04", "lang": "en", "wake": false, "text": "That noise is really jarring."},
+    {"id": "wn05", "lang": "en", "wake": false, "text": "The service was nervous and slow."},
+    {"id": "wn06", "lang": "en", "wake": false, "text": "Can you pass me the water, please?"},
+    {"id": "wn07", "lang": "bn", "wake": false, "text": "আমি এখন একটু ব্যস্ত আছি।"},
+    {"id": "wn08", "lang": "mixed", "wake": false, "text": "আজকে office এ অনেক কাজ ছিল।"},
+    {"id": "wn09", "lang": "bn", "wake": false, "text": "জার্সিটা আলমারিতে রেখে দাও।"},
+    {"id": "wn10", "lang": "en", "wake": false, "text": "Jars of honey and jam."}
+  ]
+}

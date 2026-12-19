@@ -1,0 +1,3 @@
+# Reports scored on the owner's own voice (run.py --set mine, older path) hold transcripts of
+# that voice: personal data, never committed. bench.py writes them to recordings/results/ instead.
+mine-*
