@@ -160,21 +160,21 @@ void main() {
   float lift = clamp(wave * 1.6 + 0.2, 0.0, 1.0);
   // Thinking (hmm…): a soft band of light sweeps slowly up and down the cloud.
   float hmm = uThink * exp(-pow((dir.y - sin(uTime * 1.3) * 0.85) * 4.5, 2.0));
-  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85 + crest * 0.8, 0.0, 1.0));
+  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85 + crest * 0.4, 0.0, 1.0));
   // The voice light: the side of the cloud that faces a slowly wandering point catches a bright,
   // near-white light that flares on each syllable and lets go at once; the rest stays calm.
   float spot = smoothstep(-0.1, 1.0, dot(dir, uVoiceDir));
   spot = spot * spot * uVoiceFocus;
-  colour = mix(colour, mix(uAccent, vec3(1.0), 0.55), clamp(spot * 0.75, 0.0, 1.0));
+  colour = mix(colour, mix(uAccent, vec3(1.0), 0.3), clamp(spot * 0.45, 0.0, 1.0));
   vColor = colour;
 
   // The far side is dimmer, so the cloud reads as a sphere and not a disc.
   float centreZ = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   float near = clamp((mv.z - centreZ) / uRadius * 0.5 + 0.5, 0.0, 1.0);
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
-  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6 + crest * 1.5 + spot * 2.6) * (1.0 + 0.2 * idle * uBreath);
+  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6 + crest * 0.45 + spot * 0.7) * (1.0 + 0.2 * idle * uBreath);
 
-  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + crest * 0.45 + spot * 0.35 + uLevel * 0.12);
+  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + crest * 0.12 + spot * 0.08 + uLevel * 0.06);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -609,12 +609,12 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     inner.scale.setScalar(RADIUS * 2.3 * swell);
     // A soft light inside, in the cloud's own colour, never a solid ball.
     inner.material.color.copy(cur.equator).lerp(cur.accent, 0.35);
-    inner.material.opacity = (0.16 + 0.04 * Math.sin(breath) + energy * 0.07) * cur.glow * whole;
+    inner.material.opacity = (0.15 + 0.04 * Math.sin(breath) + energy * 0.03) * cur.glow * whole;
     halo.material.color.copy(cur.equator);
-    halo.material.opacity = (0.11 + energy * 0.05) * cur.glow * whole;
+    halo.material.opacity = (0.1 + energy * 0.03) * cur.glow * whole;
     corona.scale.setScalar(((RADIUS * 2.06) / RING_AT) * (1 + 0.02 * Math.sin(breath) + energy * 0.03));
     corona.material.color.copy(cur.equator).lerp(cur.accent, 0.5);
-    corona.material.opacity = (0.11 + 0.025 * Math.sin(breath) + energy * 0.08 + listen * 0.04) * cur.glow * whole;
+    corona.material.opacity = (0.11 + 0.025 * Math.sin(breath) + energy * 0.04 + listen * 0.03) * cur.glow * whole;
 
     // A voice ring leaves on each stressed word while she speaks (more often the louder she is),
     // and one draws in now and then while she hears you.
@@ -626,7 +626,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       if (free) {
         free.t = 0;
         free.out = talking;
-        free.peak = 0.12 + energy * 0.28;
+        free.peak = 0.07 + energy * 0.14;
         ringClock = 0;
       }
     }
@@ -634,7 +634,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       if (ring.t < 1) ring.t = Math.min(1, ring.t + dt / 1.5);
       const e = 1 - Math.pow(1 - ring.t, 3);
       const reach = ring.out ? e : 1 - e;
-      ring.sprite.scale.setScalar(((RADIUS * 2.06) / RING_AT) * (1 + 0.42 * reach));
+      ring.sprite.scale.setScalar(((RADIUS * 2.06) / RING_AT) * (1 + 0.32 * reach));
       ring.sprite.material.color.copy(cur.accent);
       ring.sprite.material.opacity = ring.peak * (ring.out ? 1 - ring.t : Math.sin(Math.PI * ring.t)) * cur.glow * whole;
       ring.sprite.visible = ring.t < 1;
@@ -661,7 +661,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     memUniforms.uColour.value.copy(cur.accent);
     shelf?.step(dt, still, whole);
 
-    if (bloom) bloom.strength = (compact ? 0.62 : 0.88) + energy * 0.1 + 0.04 * Math.sin(breath);
+    if (bloom) bloom.strength = (compact ? 0.6 : 0.82) + energy * 0.05 + 0.03 * Math.sin(breath);
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
