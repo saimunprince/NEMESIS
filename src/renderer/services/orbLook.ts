@@ -9,8 +9,8 @@
  * An accent colour (Jarvis's change_look, or Settings > Look) recolours the aura too.
  */
 import { CORE_STATES, type CoreState } from '../state/coreState';
-import { ACTIVE_KEY, activeCharacter, type CharacterEntry, type Store } from './persona';
-import { shownAccent } from './theme';
+import { ACTIVE_KEY, CHARACTER_EVENT, activeCharacter, type CharacterEntry, type Store } from './persona';
+import { applyTheme, savedAccent, setLookAccentSource } from './theme';
 
 export type OrbStyle = 'holo' | 'aura';
 /** The person's choice: follow the character, or always one orb. */
@@ -19,8 +19,10 @@ export type OrbStyleChoice = 'character' | OrbStyle;
 export const ORB_STYLE_KEY = 'jarvis-next:orb-style';
 /** Sent on this window when the choice changes; other windows hear the storage event. */
 export const ORB_LOOK_EVENT = 'jarvis:orb-look';
+/** "own" when the aura wears the character's own colours; anything else (the default): Jarvis's. */
+export const ORB_COLOURS_KEY = 'jarvis-next:orb-colours';
 /** The storage keys whose change can change the look (for the other windows' storage event). */
-export const ORB_LOOK_KEYS: readonly string[] = [ORB_STYLE_KEY, ACTIVE_KEY];
+export const ORB_LOOK_KEYS: readonly string[] = [ORB_STYLE_KEY, ORB_COLOURS_KEY, ACTIVE_KEY];
 
 /** The aura's three colours (0xRRGGBB): the body at the equator, the poles, and where light gathers. */
 export interface AuraColours {
@@ -55,6 +57,9 @@ export interface OrbLook {
   style: OrbStyle;
   /** The aura's colours; for the holo orb they are not used. */
   colours: AuraColours;
+  /** The aura in those colours (and the interface with it); false, the default: in Jarvis's
+   * colours, which change with what he is doing as the holo orb's do. */
+  own: boolean;
 }
 
 function pick(storage?: Store | null): Store | null {
@@ -87,24 +92,76 @@ export function setStyleChoice(choice: OrbStyleChoice, storage?: Store | null): 
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(ORB_LOOK_EVENT));
 }
 
-/** The look for a character under a choice. */
-export function lookFor(entry: Pick<CharacterEntry, 'id' | 'gender'>, choice: OrbStyleChoice = 'character'): OrbLook {
-  const colours = AURAS[entry.id] ?? FEMALE_DEFAULT;
-  if (choice !== 'character') return { style: choice, colours };
-  return { style: entry.gender === 'female' ? 'aura' : 'holo', colours };
+/** Whether the aura wears the character's own colours (off by default: Jarvis's colours). */
+export function ownColours(storage?: Store | null): boolean {
+  try {
+    return pick(storage)?.getItem(ORB_COLOURS_KEY) === 'own';
+  } catch {
+    return false;
+  }
 }
 
-/** The look now: the active character's, under the person's choice. */
+export function setOwnColours(on: boolean, storage?: Store | null): void {
+  const store = pick(storage);
+  try {
+    if (on) store?.setItem(ORB_COLOURS_KEY, 'own');
+    else store?.removeItem(ORB_COLOURS_KEY);
+  } catch {
+    /* not kept; this window still changes */
+  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ORB_LOOK_EVENT));
+}
+
+/** The look for a character under a choice. */
+export function lookFor(entry: Pick<CharacterEntry, 'id' | 'gender'>, choice: OrbStyleChoice = 'character', own = false): OrbLook {
+  const colours = AURAS[entry.id] ?? FEMALE_DEFAULT;
+  if (choice !== 'character') return { style: choice, colours, own };
+  return { style: entry.gender === 'female' ? 'aura' : 'holo', colours, own };
+}
+
+/** The look now: the active character's, under the person's choices. */
 export function currentLook(storage?: Store | null): OrbLook {
   const store = pick(storage);
-  return lookFor(activeCharacter(store), styleChoice(store));
+  return lookFor(activeCharacter(store), styleChoice(store), ownColours(store));
 }
 
 /** A short text that changes exactly when what is drawn changes (to rebuild an orb on it). */
 export function lookKey(look: OrbLook): string {
   if (look.style === 'holo') return 'holo';
+  if (!look.own) return 'aura:jarvis';
   const { equator, pole, accent } = look.colours;
   return `aura:${equator}:${pole}:${accent}`;
+}
+
+/** Glow of each state for the aura in Jarvis's colours: as auraPalettes gives them. */
+const JARVIS_GLOW: Partial<Record<CoreState, number>> = {
+  offline: 0.62,
+  starting: 0.85,
+  listening: 1.1,
+  transcribing: 1.12,
+  speaking: 1.2,
+  thinking: 1.05,
+  tool: 1.05,
+  vision: 1.05,
+  memory: 1.05,
+  completed: 1.1,
+  approval: 0.95,
+  error: 0.9,
+};
+
+/**
+ * The aura in Jarvis's colours: each state takes the holo orb's own (bright line at the equator,
+ * mid line at the poles, nucleus where light gathers), so she changes colour with what she is
+ * doing exactly as he does, and a theme or an accent recolours her as it recolours him.
+ * `holo` = the holo orb's palettes as shown (themedPalettes(PALETTES)).
+ */
+export function jarvisAuraPalettes(holo: Readonly<Record<CoreState, readonly number[]>>): AuraPalettes {
+  const out = {} as AuraPalettes;
+  for (const state of CORE_STATES) {
+    const p = holo[state];
+    out[state] = { equator: p[0], pole: p[1], accent: p[4], glow: JARVIS_GLOW[state] ?? 1 };
+  }
+  return out;
 }
 
 const channels = (hex: number): [number, number, number] => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
@@ -131,7 +188,7 @@ function fromAccent([r, g, b]: readonly [number, number, number]): AuraColours {
  * thinking leans towards violet; the states that mean something everywhere keep their meaning
  * (green for done, amber for a question waiting, red for a fault), turned warm enough to sit with her.
  */
-export function auraPalettes(base: AuraColours, accent: readonly [number, number, number] | null = shownAccent()): AuraPalettes {
+export function auraPalettes(base: AuraColours, accent: readonly [number, number, number] | null = savedAccent()?.rgb ?? null): AuraPalettes {
   const c = accent ? fromAccent(accent) : base;
   const toward = (target: number, t: number, glow = 1): AuraState => ({
     equator: mixHex(c.equator, target, t),
@@ -189,4 +246,25 @@ export function auraPalettes(base: AuraColours, accent: readonly [number, number
     }
   }
   return out;
+}
+
+/** The interface colour for a look: her aura's main colour when she wears her own, else none (Jarvis's cyan). */
+export function lookAccent(look: OrbLook = currentLook()): [number, number, number] | null {
+  if (look.style !== 'aura' || !look.own) return null;
+  const c = look.colours.equator;
+  return [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+}
+
+// The interface follows the character: theme.ts asks this module for her colour, and every
+// change of character or orb choice (here, or in another window) lays it on again.
+setLookAccentSource(() => lookAccent());
+if (typeof window !== 'undefined') {
+  // The window may have laid its theme on before this module loaded: lay it on again with her colour.
+  applyTheme();
+  const again = () => applyTheme();
+  window.addEventListener(CHARACTER_EVENT, again);
+  window.addEventListener(ORB_LOOK_EVENT, again);
+  window.addEventListener('storage', (e) => {
+    if (e.key === null || ORB_LOOK_KEYS.includes(e.key)) again();
+  });
 }

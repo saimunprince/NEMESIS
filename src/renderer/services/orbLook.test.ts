@@ -1,7 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CORE_STATES } from '../state/coreState';
-import { ACTIVE_KEY } from './persona';
-import { AURAS, ORB_LOOK_EVENT, ORB_STYLE_KEY, auraPalettes, currentLook, lookFor, lookKey, mixHex, setStyleChoice, styleChoice } from './orbLook';
+import { ACTIVE_KEY, CHARACTER_EVENT } from './persona';
+import { applyTheme, setAccent, setTheme } from './theme';
+import {
+  AURAS,
+  ORB_COLOURS_KEY,
+  ORB_LOOK_EVENT,
+  ORB_STYLE_KEY,
+  auraPalettes,
+  currentLook,
+  lookAccent,
+  lookFor,
+  lookKey,
+  mixHex,
+  ownColours,
+  setOwnColours,
+  setStyleChoice,
+  styleChoice,
+} from './orbLook';
 
 const store = () => {
   const data = new Map<string, string>();
@@ -25,7 +41,7 @@ describe('which orb a character gets', () => {
   it('each female character gets the aura in her own colours', () => {
     const seen = new Set<string>();
     for (const id of Object.keys(AURAS)) {
-      const look = lookFor({ id, gender: 'female' });
+      const look = lookFor({ id, gender: 'female' }, 'character', true);
       expect(look.style).toBe('aura');
       expect(look.colours).toEqual(AURAS[id]);
       seen.add(lookKey(look));
@@ -48,7 +64,9 @@ describe('which orb a character gets', () => {
     const s = store();
     expect(currentLook(s).style).toBe('holo');
     s.setItem(ACTIVE_KEY, 'female_listener');
-    expect(currentLook(s)).toEqual({ style: 'aura', colours: AURAS.female_listener });
+    expect(currentLook(s)).toEqual({ style: 'aura', colours: AURAS.female_listener, own: false });
+    s.setItem(ORB_COLOURS_KEY, 'own');
+    expect(currentLook(s)).toEqual({ style: 'aura', colours: AURAS.female_listener, own: true });
   });
 });
 
@@ -110,5 +128,72 @@ describe("the aura's colours for each state", () => {
     expect(mixHex(0x000000, 0xffffff, 0.5)).toBe(0x808080);
     expect(mixHex(0xff0000, 0x0000ff, 0)).toBe(0xff0000);
     expect(mixHex(0xff0000, 0x0000ff, 2)).toBe(0x0000ff);
+  });
+});
+
+describe("by default she wears Jarvis's colours", () => {
+  afterEach(() => {
+    localStorage.clear();
+    applyTheme();
+  });
+
+  it('the interface stays cyan and her look is the shared Jarvis aura', () => {
+    localStorage.setItem(ACTIVE_KEY, 'female_soulmate');
+    window.dispatchEvent(new CustomEvent(CHARACTER_EVENT));
+    const look = currentLook();
+    expect(look).toMatchObject({ style: 'aura', own: false });
+    expect(lookKey(look)).toBe('aura:jarvis');
+    expect(lookAccent(look)).toBeNull();
+    expect(document.documentElement.dataset.accent).toBeUndefined();
+  });
+
+  it('turning her own colours on and off changes the look and is kept', () => {
+    setOwnColours(true);
+    expect(ownColours()).toBe(true);
+    expect(localStorage.getItem(ORB_COLOURS_KEY)).toBe('own');
+    setOwnColours(false);
+    expect(ownColours()).toBe(false);
+    expect(localStorage.getItem(ORB_COLOURS_KEY)).toBeNull();
+  });
+});
+
+describe('the interface takes her colour when she wears her own', () => {
+  afterEach(() => {
+    localStorage.clear();
+    applyTheme();
+  });
+  beforeEach(() => setOwnColours(true));
+
+  const pick = (id: string) => {
+    localStorage.setItem(ACTIVE_KEY, id);
+    window.dispatchEvent(new CustomEvent(CHARACTER_EVENT));
+  };
+  const rgbOf = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255].join(',');
+
+  it('a female character colours the default theme with her aura; Jarvis keeps the cyan', () => {
+    pick('female_assistant');
+    expect(lookAccent()).toEqual([(AURAS.female_assistant.equator >> 16) & 255, (AURAS.female_assistant.equator >> 8) & 255, AURAS.female_assistant.equator & 255]);
+    expect(document.documentElement.dataset.accent).toBe(rgbOf(AURAS.female_assistant.equator));
+    pick('male_jarvis');
+    expect(lookAccent()).toBeNull();
+    expect(document.documentElement.dataset.accent).toBeUndefined();
+  });
+
+  it('choosing the holo orb for her keeps the cyan', () => {
+    pick('female_soulmate');
+    setStyleChoice('holo');
+    expect(document.documentElement.dataset.accent).toBeUndefined();
+  });
+
+  it('a theme the user picked, or a colour Jarvis set, comes first', () => {
+    pick('female_soulmate');
+    setTheme('hacker');
+    expect(document.documentElement.dataset.accent).toBeUndefined();
+    setTheme('default');
+    expect(document.documentElement.dataset.accent).toBe(rgbOf(AURAS.female_soulmate.equator));
+    setAccent('#22cc88');
+    expect(document.documentElement.dataset.accent).not.toBe(rgbOf(AURAS.female_soulmate.equator));
+    // Her orb keeps her own colours under her interface colour; only Jarvis's accent recolours it.
+    expect(auraPalettes(AURAS.female_soulmate).idle.equator).not.toBe(AURAS.female_soulmate.equator);
   });
 });

@@ -45,13 +45,26 @@ export function currentTheme(): ThemeId {
 }
 
 /** Put a theme (the saved one when left out) on this page, with the accent Jarvis set, if any. */
+// ── the character's own colour ───────────────────────────────────────────────
+//
+// services/orbLook.ts names the colour of the character's orb (her aura's), or none for the holo
+// orb. With the default theme and no accent Jarvis set, the interface takes it, so the rings,
+// labels and buttons round her orb are hers and not the holo cyan. A theme the user picked, or an
+// accent Jarvis set, comes first. Nothing is saved: it follows the character.
+let lookAccent: (() => Rgb | null) | null = null;
+
+/** orbLook.ts hands over how to read the character's colour (null: none). */
+export function setLookAccentSource(source: (() => Rgb | null) | null): void {
+  lookAccent = source;
+}
+
 export function applyTheme(id: ThemeId = currentTheme()): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const before = `${root.dataset.theme ?? 'default'}|${root.dataset.accent ?? ''}`;
   if (id === 'default') delete root.dataset.theme;
   else root.dataset.theme = id;
-  showAccent(root, savedAccent()?.rgb ?? null);
+  showAccent(root, savedAccent()?.rgb ?? (id === 'default' ? (lookAccent?.() ?? null) : null));
   if (before !== `${id}|${root.dataset.accent ?? ''}`) window.dispatchEvent(new Event(THEME_EVENT));
 }
 
@@ -183,7 +196,7 @@ export function shownLook(): string {
   return `${shownTheme()}|${document.documentElement.dataset.accent ?? ''}`;
 }
 
-const ACCENT_VARS = ['--nx-accent', '--nx-accent-rgb', '--nx-accent-soft', '--nx-accent-ink', '--nx-label', '--nx-electric', '--nx-work', '--nx-work-rgb', '--nx-bad', '--nx-bad-rgb', '--nx-err-rgb', '--nx-bad-line'];
+const ACCENT_VARS = ['--nx-accent', '--nx-accent-rgb', '--nx-ice', '--nx-ice-rgb', '--nx-accent-soft', '--nx-accent-ink', '--nx-label', '--nx-electric', '--nx-work', '--nx-work-rgb', '--nx-bad', '--nx-bad-rgb', '--nx-err-rgb', '--nx-bad-line'];
 const hex = ([r, g, b]: Rgb) => `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 /** Red and pink accents: an error must still look unlike the resting colour (as the danger theme does). */
 const isReddish = (hue: number) => hue >= 330 || hue <= 20;
@@ -204,12 +217,16 @@ function showAccent(root: HTMLElement, rgb: Rgb | null): void {
   const work = fromHsl([(h + 22) % 360, s, Math.min(0.72, l + 0.04)]);
   const label = fromHsl([h, s, Math.min(0.78, l + 0.08)]);
   const ink = fromHsl([h, Math.min(1, s), 0.09]);
+  // The light tint (listening, hover): the accent's hue, much lighter.
+  const ice = fromHsl([h, Math.min(1, s), Math.min(0.86, l + 0.24)]);
   root.dataset.accent = rgb.join(',');
   root.style.setProperty('--nx-accent', hex(rgb));
   root.style.setProperty('--nx-accent-rgb', rgb.join(', '));
   root.style.setProperty('--nx-accent-soft', `rgba(${rgb.join(', ')}, 0.1)`);
   root.style.setProperty('--nx-accent-ink', hex(ink));
   root.style.setProperty('--nx-label', hex(label));
+  root.style.setProperty('--nx-ice', hex(ice));
+  root.style.setProperty('--nx-ice-rgb', ice.join(', '));
   root.style.setProperty('--nx-electric', hex(work));
   root.style.setProperty('--nx-work', hex(work));
   root.style.setProperty('--nx-work-rgb', work.join(', '));

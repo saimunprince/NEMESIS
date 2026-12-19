@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
 import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
-import { setStyleChoice, styleChoice, type OrbStyleChoice } from '../../services/orbLook';
+import { ownColours, setOwnColours, setStyleChoice, styleChoice, type OrbStyleChoice } from '../../services/orbLook';
 import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
@@ -35,6 +35,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
   }, [ipc]);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
   const [orbStyle, setOrbStyle] = useState<OrbStyleChoice>(() => styleChoice());
+  const [own, setOwn] = useState(() => ownColours());
   const system = systemReducedMotion();
 
   return (
@@ -70,6 +71,16 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
             { value: 'holo', label: t('iface.orbHolo'), hint: t('iface.orbHoloHint') },
             { value: 'aura', label: t('iface.orbAura'), hint: t('iface.orbAuraHint') },
           ]}
+        />
+        <Toggle
+          label={t('iface.orbOwn')}
+          checked={own}
+          disabled={orbStyle === 'holo'}
+          onChange={(on) => {
+            setOwn(on);
+            setOwnColours(on);
+          }}
+          hint={t('iface.orbOwnHint')}
         />
       </Group>
       <Group title={t('iface.quality')} hint={t('iface.qualityHint')}>

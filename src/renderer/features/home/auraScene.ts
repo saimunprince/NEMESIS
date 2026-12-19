@@ -24,8 +24,11 @@ export interface AuraOptions extends Omit<OrbOptions, 'palettes'> {
   palettes: AuraPalettes;
 }
 
-/** Points in the cloud for each quality, and for the small orb's 148 px box. */
-export const AURA_POINTS = { cinematic: 16000, balanced: 9000, lightweight: 4000, compact: 2600 } as const;
+/** Points in the cloud for each quality, and for the small orb's 148 px box. Few enough that each
+ * one reads as a bead of light on a lattice, not as grain. */
+export const AURA_POINTS = { cinematic: 4200, balanced: 3200, lightweight: 2000, compact: 1300 } as const;
+/** Faint far stars round the cloud for each quality (none in the small box). */
+export const AURA_DUST = { cinematic: 700, balanced: 450, lightweight: 200 } as const;
 
 /** The cloud's radius: inside the holo orb's shell, so the glow reaches about where its lines were. */
 const RADIUS = 1.78;
@@ -34,7 +37,8 @@ const PULSES = 3;
 
 /** A point's size in scene units for a cloud of `count` points: fewer points, larger, so the surface stays whole. */
 export function auraPointSize(count: number, compact = false): number {
-  const base = 0.034 * Math.sqrt(AURA_POINTS.balanced / Math.max(1, count));
+  // About three quarters of the size that would close the surface: the lattice shows between the beads.
+  const base = 0.027 * Math.sqrt(9000 / Math.max(1, count));
   return compact ? base * 1.25 : base;
 }
 
@@ -149,7 +153,7 @@ void main() {
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
   vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 1.5 + ear * 0.6) * fade;
 
-  float size = uSize * (0.6 + 0.8 * aSeed.y) * (1.0 + silk * 0.5 + band * 1.2 + spark * 0.8 + uLevel * 0.35);
+  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 1.2 + spark * 0.8 + uLevel * 0.35);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -158,12 +162,12 @@ const POINT_FRAGMENT = /* glsl */ `
 varying vec3 vColor;
 varying float vAlpha;
 void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float d = dot(c, c) * 4.0;
+  // A bead: a bright, clearly edged centre in a thin soft rim.
+  float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  float core = exp(-d * 14.0);
-  float halo = exp(-d * 3.0) * 0.28;
-  gl_FragColor = vec4(vColor * (core * 1.25 + halo), (core + halo) * vAlpha);
+  float core = smoothstep(0.62, 0.18, d);
+  float halo = (1.0 - d) * (1.0 - d) * 0.35;
+  gl_FragColor = vec4(vColor * (core * 1.35 + halo), (core + halo) * vAlpha);
 }
 `;
 
@@ -312,6 +316,28 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: start.equator, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
   halo.scale.setScalar(RADIUS * 4.4);
   scene.add(halo);
+
+  // ── far stars: a faint depth behind and round the cloud (not in the small orb) ──
+  let dust: THREE.Points | null = null;
+  if (!compact) {
+    const n = AURA_DUST[options.quality];
+    const spots = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1];
+      const len = Math.hypot(x, y, z) || 1;
+      const r = 5 + rnd() * 9;
+      spots[i * 3] = (x / len) * r;
+      spots[i * 3 + 1] = (y / len) * r * 0.7;
+      spots[i * 3 + 2] = (z / len) * r;
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute('position', new THREE.BufferAttribute(spots, 3));
+    dust = new THREE.Points(
+      dustGeometry,
+      new THREE.PointsMaterial({ size: 0.05, map: glow, color: start.accent, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    scene.add(dust);
+  }
 
   // ── satellites: one per tool call in flight (not in the small orb) ──
   const agentGroup = new THREE.Group();
@@ -495,6 +521,12 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       a.sprite.visible = a.on > 0.01;
     }
     agentGroup.visible = whole > 0.5;
+    if (dust) {
+      if (!still) dust.rotation.y += dt * 0.012;
+      const dm = dust.material as THREE.PointsMaterial;
+      dm.color.copy(cur.accent);
+      dm.opacity = 0.55 * whole;
+    }
     memUniforms.uShown.value += (memTarget - memUniforms.uShown.value) * Math.min(1, dt * 2);
     memUniforms.uTime.value = clock;
     memUniforms.uWhole.value = whole;
