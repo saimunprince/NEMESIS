@@ -574,7 +574,8 @@ textarea {
    ring on every display frame, which alone cost about a tenth of a CPU core while the app sat idle
    (measured on Linux, 13 Dec 2026). While the brain works the core draws every frame anyway. */
 .nx-hud-spin {
-  animation: nx-spin 60s steps(900) infinite;
+  /* Turns continuously (owner, 19 Dec 2026: every animation super smooth). */
+  animation: nx-spin 60s linear infinite;
 }
 
 .nx-home[data-core='thinking'] .nx-hud-spin,
