@@ -63,7 +63,9 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   const builtAt = useRef(0);
   // The look follows the character (services/orbLook.ts): a new look is a new orb.
   const lookKey = useOrbLookKey();
-  const shownLook = useRef(lookKey);
+  // The look alone, without the theme's accent: only a new character (or orb choice) gathers anew.
+  const look = lookKey.split('|')[0];
+  const shownLook = useRef(look);
 
   // Rest: a calm orb nobody is looking at does not draw (see orbShouldRest). Asked again on every
   // change that could wake it: focus, the state, a page covering the home, and the end of the build grace.
@@ -106,9 +108,10 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         if (gone) return;
         orb.current?.dispose();
         const quality = currentQuality();
-        // A new character's orb gathers from scattered points, as the first one of the page does.
-        const newLook = shownLook.current !== lookKey;
-        shownLook.current = lookKey;
+        // A new character's orb gathers from scattered points, as the first one of the page does;
+        // a new theme, quality or motion setting rebuilds it whole.
+        const newLook = shownLook.current !== look;
+        shownLook.current = look;
         // The orb for the character in use, in the theme now shown.
         const made = makeOrb(el, {
           // A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
@@ -124,7 +127,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
           // Under a page that hides it the orb draws once a second, enough to be current when the page closes.
           minInterval: () => (coveredRef.current ? 1000 : frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality])),
           reducedMotion,
-          // Only the first orb of the page gathers from scattered points; a rebuilt one is whole.
+          // The first orb of the page and a new look gather from scattered points; any other rebuild is whole.
           assemble: !reducedMotion() && ((first.current && assembleRef.current < 1) || newLook) ? 0 : 1,
         });
         first.current = false;
