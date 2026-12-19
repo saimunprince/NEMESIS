@@ -31,7 +31,7 @@
 }
 
 :root .nx-visual ::-webkit-scrollbar-thumb,
-:root[data-theme] .nx-page ::-webkit-scrollbar-thumb,
+:root:is([data-theme], [data-accent]) .nx-page ::-webkit-scrollbar-thumb,
 :root .nx-page ::-webkit-scrollbar-thumb,
 :root .nx-settings ::-webkit-scrollbar-thumb {
   background: rgba(var(--nx-line-rgb), 0.2);

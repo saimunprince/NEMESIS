@@ -123,8 +123,7 @@
 
 /* Bangla. The letter spacing is already off (app.css), so the indent that balanced it now pushes
    the centred words to the right; and the smallest labels are too small to read in Bengali letters. */
-html:lang(bn) .nx-home .nx-stage-state,
-html:lang(bn) .nx-boot .nx-boot-title {
+html:lang(bn) .nx-home .nx-stage-state {
   text-indent: 0;
 }
 
@@ -312,12 +311,6 @@ html:lang(bn) .nx-hud .nx-hud-key {
 
 :root[data-theme='cyberpunk'] .nx-topbar .nx-brand-mark {
   filter: hue-rotate(105deg) saturate(1.3) drop-shadow(0 0 6px rgba(var(--nx-accent-rgb), 0.5));
-}
-
-/* Start-up: a check that answered "standby" or "off" is a half-lit dot; at 30% it looked unlit,
-   so the row read "5 of 7" while the line under it said "7 of 7 answered". */
-.nx-boot .nx-boot-dots i:is([data-state='standby'], [data-state='off']) {
-  background: color-mix(in srgb, var(--nx-accent) 55%, transparent);
 }
 
 /* The scrollbar of a rounded pop-up or dialog stops short of its rounded corners. */

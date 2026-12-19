@@ -77,7 +77,9 @@ export interface CoreBudget {
 }
 
 export const BUDGETS: Record<Quality, CoreBudget> = {
-  cinematic: { particles: 1800, glow: 10, links: 90, calmFps: 30, activeFps: 0 },
-  balanced: { particles: 1100, glow: 6, links: 48, calmFps: 30, activeFps: 0 },
+  // Owner (19 Dec 2026): the orb moves super smoothly, at rest too: the two upper levels draw every
+  // display frame whatever the state; only the lightweight level saves frames.
+  cinematic: { particles: 1800, glow: 10, links: 90, calmFps: 0, activeFps: 0 },
+  balanced: { particles: 1100, glow: 6, links: 48, calmFps: 0, activeFps: 0 },
   lightweight: { particles: 480, glow: 0, links: 16, calmFps: 15, activeFps: 30 },
 };

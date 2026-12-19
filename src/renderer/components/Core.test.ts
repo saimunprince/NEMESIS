@@ -11,8 +11,9 @@ describe('core frame rate', () => {
     for (const s of active) expect(frameInterval(s, true, BUDGETS.balanced)).toBe(0);
   });
 
-  it('slows down when nothing is happening', () => {
-    for (const s of calm) expect(frameInterval(s, true, BUDGETS.balanced)).toBeCloseTo(1000 / BUDGETS.balanced.calmFps);
+  it('keeps drawing every frame at rest on the upper levels, so the orb moves smoothly', () => {
+    for (const s of calm) expect(frameInterval(s, true, BUDGETS.balanced)).toBe(0);
+    for (const s of calm) expect(frameInterval(s, true, BUDGETS.cinematic)).toBe(0);
   });
 
   it('slows down further when the window is not in front, and never stops an active state', () => {

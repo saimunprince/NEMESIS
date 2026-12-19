@@ -6,7 +6,8 @@ import type { CoreState } from '../../state/coreState';
 import { Core } from '../../components/Core';
 import { reducedMotion } from '../../services/motion';
 import { currentQuality } from '../../services/quality';
-import { THEME_EVENT, shownLook, themedPalettes } from '../../services/theme';
+import { THEME_EVENT, shownLook } from '../../services/theme';
+import { useOrbLookKey } from '../../hooks/useOrbLook';
 import { canWebGl } from '../home/OrbLayer';
 import type { Orb } from '../home/orbScene';
 import { presenceSend, type PresenceSnapshot, type WallpaperEvents } from './protocol';
@@ -99,6 +100,8 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
   const quality = sceneQuality(battery, currentQuality());
   // ...and when the colour theme or Jarvis's accent changes (theme and accent as one value).
   const [theme, setThemeShown] = useState(shownLook);
+  // The orb follows the character too (services/orbLook.ts): a new look is a new orb, here and on the side screens.
+  const lookKey = useOrbLookKey();
   useEffect(() => {
     const sync = () => setThemeShown(shownLook());
     sync();
@@ -118,10 +121,9 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
     let sizes: ResizeObserver | null = null;
     void (async () => {
       try {
-        const { createOrb, PALETTES } = await import('../home/orbScene');
+        const { makeOrb } = await import('../home/orbFactory');
         if (gone) return;
-        made = createOrb(el, {
-          palettes: themedPalettes(PALETTES),
+        made = makeOrb(el, {
           quality,
           maxDpr: sceneDpr(live.current.battery),
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
@@ -163,7 +165,7 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
       if (orb.current === made) orb.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quality, theme]);
+  }, [quality, theme, lookKey]);
 
   useEffect(() => {
     orb.current?.setState(core);
@@ -205,7 +207,7 @@ export function WallpaperPage({ ipc }: { ipc: IpcClient }) {
     <div className="nx-wall" data-ready={ready ? 'true' : undefined} data-active={active ? 'true' : 'false'} data-core={core} data-battery={battery ? 'true' : undefined} style={glow}>
       {screens.others.map((d, i) => (
         <div key={i} className="nx-wall-side" style={placeOf(d)} aria-hidden="true">
-          <SideWorld core={core} active={active} battery={battery} theme={theme} levels={readLevels} />
+          <SideWorld core={core} active={active} battery={battery} theme={`${theme}|${lookKey}`} levels={readLevels} />
           <div className="nx-wall-info">
             <time className="nx-wall-clock" dateTime={clock.iso}>
               {clock.time}
@@ -267,10 +269,9 @@ function SideWorld({ core, active, battery, theme, levels }: { core: CoreState; 
     let made: Orb | null = null;
     void (async () => {
       try {
-        const { createOrb, PALETTES } = await import('../home/orbScene');
+        const { makeOrb } = await import('../home/orbFactory');
         if (gone) return;
-        made = createOrb(el, {
-          palettes: themedPalettes(PALETTES),
+        made = makeOrb(el, {
           quality: 'lightweight',
           maxDpr: 1,
           level: () => {

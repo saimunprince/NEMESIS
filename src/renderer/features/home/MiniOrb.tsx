@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { CoreState } from '../../state/coreState';
 import { Core } from '../../components/Core';
 import { reducedMotion } from '../../services/motion';
-import { THEME_EVENT, shownLook, themedPalettes } from '../../services/theme';
+import { THEME_EVENT, shownLook } from '../../services/theme';
+import { useOrbLookKey } from '../../hooks/useOrbLook';
 // The 3D scene (and three.js with it) is loaded when the orb is first shown, as the home's is:
 // a static import here would pull it into the page's main bundle.
 import type { Orb } from './orbScene';
@@ -52,6 +53,7 @@ export function MiniOrb({ state, levels, label }: { state: CoreState; levels: ()
   const [flat, setFlat] = useState(false);
   // The orb is built again when the colour theme or Jarvis's accent changes, as the home's is.
   const [look, setLook] = useState(shownLook);
+  const lookKey = useOrbLookKey();
 
   useEffect(() => {
     const sync = () => setLook(shownLook());
@@ -65,11 +67,10 @@ export function MiniOrb({ state, levels, label }: { state: CoreState; levels: ()
     if (!el || flat) return undefined;
     let watcher: IntersectionObserver | null = null;
     let gone = false;
-    const build = ({ createOrb, PALETTES }: typeof import('./orbScene')) => {
+    const build = ({ makeOrb }: typeof import('./orbFactory')) => {
       if (gone) return;
       try {
-        orb.current = createOrb(el, {
-          palettes: themedPalettes(PALETTES),
+        orb.current = makeOrb(el, {
           quality: 'lightweight',
           compact: true,
           frame: MINI_FRAME,
@@ -99,7 +100,7 @@ export function MiniOrb({ state, levels, label }: { state: CoreState; levels: ()
         setFlat(true);
       }
     };
-    import('./orbScene').then(build, () => {
+    import('./orbFactory').then(build, () => {
       if (!gone) setFlat(true);
     });
     return () => {
@@ -109,7 +110,7 @@ export function MiniOrb({ state, levels, label }: { state: CoreState; levels: ()
       orb.current?.dispose();
       orb.current = null;
     };
-  }, [flat, look]);
+  }, [flat, look, lookKey]);
 
   useEffect(() => {
     const o = orb.current;

@@ -80,8 +80,8 @@ export function modeOf(s: CoreState): Mode {
 
 /** States that change slowly: they do not need every display frame. */
 const CALM: readonly CoreState[] = ['idle', 'offline', 'error', 'approval'];
-export const UNFOCUSED_CALM_FPS = 12;
-export const UNFOCUSED_ACTIVE_FPS = 30;
+export const UNFOCUSED_CALM_FPS = 30;
+export const UNFOCUSED_ACTIVE_FPS = 60;
 
 /** Time after the orb is built during which it never rests (it may still be putting itself together). */
 export const REST_AFTER_BUILD_MS = 4000;
@@ -105,7 +105,7 @@ export function frameInterval(state: CoreState, focused: boolean, budget: CoreBu
   const calm = CALM.includes(state);
   const cap = (fps: number, limit: number) => (limit > 0 ? Math.min(fps, limit) : fps);
   if (!focused) return 1000 / (calm ? cap(UNFOCUSED_CALM_FPS, budget.calmFps) : cap(UNFOCUSED_ACTIVE_FPS, budget.activeFps));
-  if (calm) return 1000 / budget.calmFps;
+  if (calm) return budget.calmFps > 0 ? 1000 / budget.calmFps : 0;
   return budget.activeFps > 0 ? 1000 / budget.activeFps : 0;
 }
 

@@ -38,7 +38,6 @@ import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
 import { useCoreState } from '../hooks/useCoreState';
-import { BootSequence } from '../features/boot/BootSequence';
 import { bootEnabled } from '../features/boot/logic';
 import { reducedMotion } from '../services/motion';
 import { onUiCommand, parseUiCommand, sendUiCommand, type UiCommand } from '../services/uiCommands';
@@ -46,7 +45,6 @@ import { parseQuickCommand, quickAction, quickCommandsOn } from '../services/qui
 import { quickReply } from '../services/quickReply';
 import { stopInterpreterIfAsked } from '../services/interpreter';
 import { interpText } from '../features/assist/strings';
-import { providerName } from '../hooks/useDashboard';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
@@ -86,6 +84,8 @@ const pageStorage = (): Storage | null => {
 };
 
 /** The drawer's last state ('closed' or a tab) is kept for the next start. */
+/** How long the home stays hidden on opening before it fades in (the orb has drawn its first frames by then). */
+const OPEN_DELAY_MS = 350;
 const DRAWER_KEY = 'jarvis-next:drawer';
 const DRAWER_TABS = ['chat', 'system', 'work'] as const;
 type DrawerTab = (typeof DRAWER_TABS)[number];
@@ -180,17 +180,9 @@ function Shell({ account }: { account: GateAccount }) {
   const { core, sub, wakeWord, wakeHeard } = useCoreState(jarvis.state, approvals, ipc, wake);
   const place = processingPlace(dashboard.brain.status === 'ready' ? dashboard.brain.value.provider : undefined);
 
-  // The start-up checks: once per page load, never over the first-time setup or with reduced motion.
+  // Opening: once per page load the home starts hidden and fades in, the orb zooming gently into
+  // place (styles/app.css); never over the first-time setup or with reduced motion.
   const [booting, setBooting] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
-  // How far the orb is put together: it gathers with the share of start-up checks that answered.
-  const [assemble, setAssemble] = useState(() => (booting ? 0 : 1));
-  // The sequence stays on the page for its closing fade after the home has begun to come up.
-  const [bootShown, setBootShown] = useState(booting);
-  const endBoot = useCallback(() => {
-    setBooting(false);
-    setAssemble(1);
-  }, []);
-  const bootProgress = useCallback((fraction: number) => setAssemble((now) => (now >= 1 ? 1 : Math.max(now, fraction * 0.7))), []);
 
   const openSettings = (section: SectionId = 'keys') => {
     setPage(null);
@@ -398,25 +390,21 @@ function Shell({ account }: { account: GateAccount }) {
   const earlier = Array.isArray(past) ? past.filter((c) => !sessionIds.has(c.id)) : past;
 
   const locked = lock.status === null || lock.status.locked;
+  // The fade starts once the home can be seen (after the lock screen, if any), with the power-up sound.
+  useEffect(() => {
+    if (!booting || locked) return;
+    const start = setTimeout(() => {
+      setBooting(false);
+      sfx('boot');
+    }, OPEN_DELAY_MS);
+    return () => clearTimeout(start);
+  }, [booting, locked]);
 
   return (
     <>
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
-      {bootShown && !locked && (
-        <BootSequence
-          ipc={ipc}
-          onDone={endBoot}
-          onGone={() => setBootShown(false)}
-          onProgress={bootProgress}
-          brain={{ status: dashboard.brain.status, name: dashboard.brain.status === 'ready' ? `${providerName(dashboard.brain.value.provider)} · ${dashboard.brain.value.model.replace(/:latest$/, '')}` : undefined }}
-          todos={dashboard.todos.status}
-          tasks={dashboard.tasks.status}
-          wakeWord={wakeWord}
-          engine={jarvis.state.engine}
-        />
-      )}
       <a className="nx-skip" href="#nx-input">
         {t('app.skip')}
       </a>
@@ -465,7 +453,6 @@ function Shell({ account }: { account: GateAccount }) {
           onCommand={typedCommand}
           onDetails={() => setDrawer('chat')}
           drawerOpen={drawer !== null}
-          assemble={assemble}
           covered={settingsOpen || page !== null || pastOpen !== null}
         />
         {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}

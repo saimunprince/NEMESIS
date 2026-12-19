@@ -123,19 +123,19 @@
 /* ── the state colour of the home screen and the floating Jarvis ───────── */
 
 /* Resting states take the accent; done, waiting, memory and error keep the colours app.css gives. */
-:root[data-theme] .nx-home:not([data-core='completed'], [data-core='approval'], [data-core='error'], [data-core='memory']),
-:root[data-theme] .nx-pres:not([data-core='completed'], [data-core='approval'], [data-core='error']) {
+:root:is([data-theme], [data-accent]) .nx-home:not([data-core='completed'], [data-core='approval'], [data-core='error'], [data-core='memory']),
+:root:is([data-theme], [data-accent]) .nx-pres:not([data-core='completed'], [data-core='approval'], [data-core='error']) {
   --acc: var(--nx-accent);
   --acc-rgb: var(--nx-accent-rgb);
 }
 
-:root[data-theme] .nx-home:is([data-core='transcribing'], [data-core='listening'], [data-core='starting']) {
+:root:is([data-theme], [data-accent]) .nx-home:is([data-core='transcribing'], [data-core='listening'], [data-core='starting']) {
   --acc: var(--nx-ice);
   --acc-rgb: var(--nx-ice-rgb);
 }
 
-:root[data-theme] .nx-home:is([data-core='thinking'], [data-core='tool'], [data-core='vision']),
-:root[data-theme] .nx-pres:is([data-core='thinking'], [data-core='tool']) {
+:root:is([data-theme], [data-accent]) .nx-home:is([data-core='thinking'], [data-core='tool'], [data-core='vision']),
+:root:is([data-theme], [data-accent]) .nx-pres:is([data-core='thinking'], [data-core='tool']) {
   --acc: var(--nx-work);
   --acc-rgb: var(--nx-work-rgb);
 }
@@ -146,7 +146,7 @@
 }
 
 /* The living wallpaper (styles/wallpaper.css): its resting accent is --nx-accent already. */
-:root[data-theme] .nx-wall:is([data-core='thinking'], [data-core='tool'], [data-core='memory'], [data-core='vision']) {
+:root:is([data-theme], [data-accent]) .nx-wall:is([data-core='thinking'], [data-core='tool'], [data-core='memory'], [data-core='vision']) {
   --wp-acc: var(--nx-work);
 }
 
@@ -156,45 +156,45 @@
 
 /* ── single colours app.css writes out in cyan ─────────────────────────── */
 
-:root[data-theme] .nx-brand-name {
+:root:is([data-theme], [data-accent]) .nx-brand-name {
   color: var(--nx-text);
 }
 
-:root[data-theme] .nx-btn-primary:hover:not(:disabled) {
+:root:is([data-theme], [data-accent]) .nx-btn-primary:hover:not(:disabled) {
   background: var(--nx-ice);
   border-color: var(--nx-ice);
 }
 
-:root[data-theme] .nx-pres-seg button[aria-pressed='true'],
-:root[data-theme] .nx-launch-box li[aria-selected='true'] {
+:root:is([data-theme], [data-accent]) .nx-pres-seg button[aria-pressed='true'],
+:root:is([data-theme], [data-accent]) .nx-launch-box li[aria-selected='true'] {
   color: var(--nx-ice);
 }
 
-:root[data-theme] .nx-pres-switch::after {
+:root:is([data-theme], [data-accent]) .nx-pres-switch::after {
   background: var(--nx-text);
 }
 
-:root[data-theme] .nx-gauge-bar {
+:root:is([data-theme], [data-accent]) .nx-gauge-bar {
   background: rgba(var(--nx-line-rgb), 0.2);
 }
 
-:root[data-theme] .nx-mem-map-link {
+:root:is([data-theme], [data-accent]) .nx-mem-map-link {
   stroke: rgba(var(--nx-line-rgb), 0.2);
 }
 
-:root[data-theme] .nx-msg-user .nx-msg-text {
+:root:is([data-theme], [data-accent]) .nx-msg-user .nx-msg-text {
   background: linear-gradient(180deg, rgba(var(--nx-accent-rgb), 0.2), rgba(var(--nx-accent-rgb), 0.13));
 }
 
-:root[data-theme] .nx-meter span {
+:root:is([data-theme], [data-accent]) .nx-meter span {
   background: linear-gradient(90deg, color-mix(in srgb, var(--nx-accent) 62%, #000), var(--nx-accent));
 }
 
-:root[data-theme] .nx-page ::-webkit-scrollbar-thumb {
+:root:is([data-theme], [data-accent]) .nx-page ::-webkit-scrollbar-thumb {
   background: rgba(var(--nx-line-rgb), 0.18);
 }
 
-:root[data-theme] .nx-char-avatar:not([data-gender='female']) {
+:root:is([data-theme], [data-accent]) .nx-char-avatar:not([data-gender='female']) {
   background: radial-gradient(circle at 35% 30%, rgba(var(--nx-accent-rgb), 0.35), rgba(var(--nx-panel-rgb), 0.6));
   color: var(--nx-ice);
 }

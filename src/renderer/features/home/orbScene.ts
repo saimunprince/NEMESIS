@@ -142,6 +142,8 @@ export function orbExtent(distance: number, radius: number = SHELL): number {
   return Math.tan(Math.asin(radius / d)) / Math.tan((FOV * Math.PI) / 360);
 }
 export const ORB_SHELLS = { shell: SHELL, arcs: ARCS } as const;
+/** The camera every orb is seen from: its field of view (degrees) and height. The aura (auraScene.ts) frames itself the same way. */
+export const ORB_CAMERA = { fov: FOV, y: CAMERA_Y } as const;
 
 /** Five colour tiers per state: bright line, mid line, dim line, faint line, nucleus. */
 export const PALETTES: Record<CoreState, readonly [number, number, number, number, number]> = {
@@ -718,7 +720,8 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     // The nucleus follows the real audio level and falls back on its own.
     // It rises smoothly and is capped, so a loud room swells the nucleus without washing the orb out.
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
-    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 10) : Math.max(heard, energy - follow * 0.8);
+    // Rises quickly and settles softly, both on an easing curve: no step, no snap.
+    energy += (heard - energy) * Math.min(1, follow * (heard > energy ? 6 : 2.5));
     for (let i = 0; i < 5; i++) {
       cur[i].lerp(tgt[i], k);
       for (const m of tiers[i]) m.color.copy(cur[i]);
