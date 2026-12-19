@@ -6,7 +6,9 @@
  *   idle        a slow breath, and waves drifting over the surface
  *   listening   the side that faces you sinks in a little, as if she leans in to hear
  *   speaking    soft rings roll over the surface with her voice; it stays round and calm
- *   thinking    the waves wind into bands and turn faster
+ *   thinking    the waves wind into bands and turn faster, and a band of light sweeps up and down (hmm…)
+ *   at rest     she hums: a slow breath that swells the cloud and its light
+ *   put together the cloud gathers in from round itself and settles with a small zoom
  *   a pulse     a band of light runs from pole to pole (a finished turn; her voice)
  * Written for this app: the noise is a plain hashed value noise, the points a soft core and halo.
  */
@@ -106,7 +108,9 @@ void main() {
   vec3 dir = normalize(wind(aDir, uThink * 0.55));
   float wave = vnoise(dir * 1.7 + vec3(0.0, uFlow * 0.32, uFlow * 0.21)) * 0.65
              + vnoise(dir * 3.6 - vec3(uFlow * 0.45)) * 0.35 - 0.5;
-  float r = uRadius * (1.0 + 0.025 * uBreath + uLevel * 0.05) + wave * (0.1 + uLevel * 0.06 + uThink * 0.05);
+  // At rest she hums: a slow, visible breath, gone while she listens, thinks or speaks.
+  float idle = (1.0 - uThink) * (1.0 - uListen) * (1.0 - clamp(uLevel * 3.0, 0.0, 1.0));
+  float r = uRadius * (1.0 + (0.02 + 0.025 * idle) * uBreath + uLevel * 0.05) + wave * (0.1 + uLevel * 0.06 + uThink * 0.05);
   // Her voice: soft rings that roll from pole to pole, never lumps; the sphere stays round.
   r += sin(dir.y * 5.0 - uTime * 2.6) * uLevel * 0.03;
 
@@ -141,16 +145,18 @@ void main() {
 
   vec3 colour = mix(uEquator, uPole, smoothstep(0.15, 0.95, abs(dir.y)));
   float lift = clamp(wave * 1.6 + 0.2, 0.0, 1.0);
-  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5, 0.0, 1.0));
+  // Thinking (hmm…): a soft band of light sweeps slowly up and down the cloud.
+  float hmm = uThink * exp(-pow((dir.y - sin(uTime * 1.3) * 0.85) * 4.5, 2.0));
+  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85, 0.0, 1.0));
   vColor = colour;
 
   // The far side is dimmer, so the cloud reads as a sphere and not a disc.
   float centreZ = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   float near = clamp((mv.z - centreZ) / uRadius * 0.5 + 0.5, 0.0, 1.0);
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
-  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6);
+  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6) * (1.0 + 0.2 * idle * uBreath);
 
-  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + uLevel * 0.12);
+  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + uLevel * 0.12);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -401,6 +407,8 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   let asmTarget = asm;
   let asmVel = 0;
   let asmShown = -1;
+  // The small zoom as the cloud comes whole: 0-1 while it plays, 1 when done.
+  let pop = 1;
   let rafId = 0;
   let disposed = false;
   let running = true;
@@ -483,10 +491,16 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       }
     }
     if (asm !== asmShown) {
-      if (asmShown >= 0 && asmShown < 0.94 && asm >= 0.94) pulse();
+      if (asmShown >= 0 && asmShown < 0.94 && asm >= 0.94) {
+        pulse();
+        pop = 0;
+      }
       asmShown = asm;
     }
     const whole = smooth(0.55, 1, asm);
+    // Zoom: it grows into place as it gathers, swells a touch past its size when whole, and settles.
+    if (pop < 1) pop = Math.min(1, pop + follow * 1.3);
+    root.scale.setScalar((0.86 + 0.14 * smooth(0, 1, asm)) * (1 + (still ? 0 : 0.06 * Math.sin(Math.PI * pop))));
 
     // Where the camera is, in the cloud's own turn: the side she leans in from.
     inverse.copy(root.quaternion).invert();
