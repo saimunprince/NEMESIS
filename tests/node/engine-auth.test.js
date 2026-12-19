@@ -93,7 +93,12 @@ test('filters cover loopback HTTP and the WebSocket handshake', () => {
 });
 
 test('voice-beta:start hands the page the placeholder, not the token', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '../../electron/services/voice-beta-manager.js'), 'utf8');
+  const fs = require('fs');
+  const path = require('path');
+  const services = path.join(__dirname, '../../electron/services');
+  // The manager and its parts (voice-beta/): no part may hand out the token either.
+  const parts = fs.readdirSync(path.join(services, 'voice-beta')).map((f) => path.join(services, 'voice-beta', f));
+  const src = [path.join(services, 'voice-beta-manager.js'), ...parts].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   assert.ok(src.includes('token: engineAuth.pageToken(this.token)'));
   // Only engineAuth() (main's header step) returns the real token; no reply with a url does.
   const leaks = src.split(/\r?\n/).filter((line) => /token:\s*this\.token/.test(line) && !/return \{ port: this\.port, token: this\.token \}/.test(line));
