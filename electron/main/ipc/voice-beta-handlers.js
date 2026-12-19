@@ -37,7 +37,13 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
 
   ipcMain.handle('voice-beta:get-config', withManager((mgr) => mgr.getConfig()));
   ipcMain.handle('voice-beta:status', withManager((mgr) => mgr.getStatus()));
-  ipcMain.handle('voice-beta:save-config', withManager((mgr, args) => mgr.saveConfig(args), { needsAccess: true }));
+  // Remediation S02: the settings (with the provider keys) are written encrypted in the background;
+  // "saved" is answered only once that write reached the disk.
+  ipcMain.handle('voice-beta:save-config', withManager(async (mgr, args) => {
+    const out = mgr.saveConfig(args);
+    if (out && out.ok !== false && mgr.configPath && await require('../../services/key-store').flush(mgr.configPath) === false) return { ok: false, code: 'save_failed' };
+    return out;
+  }, { needsAccess: true }));
   ipcMain.handle('voice-beta:check-provider', withManager((mgr, args) => mgr.checkProvider(args), { needsAccess: true }));
   // "AI brain" card (preload.js): the model list of an Ollama server, GET /api/tags from main (no engine).
   ipcMain.handle('voice-beta:ollama-models', withManager((mgr, args) => mgr.ollamaModels(args), { needsAccess: true }));

@@ -2,7 +2,9 @@
 
 > Reference paths use the placeholder `vendor` for the reference product's name. The unredacted copy is kept outside this repository, with the reference tree.
 
-Audit date: 3 December 2026. Commit audited: `e64eab8` (branch `main`, 56 commits). Scope: every tracked file (`git ls-files`, 604 files, 125.6 MB), compared against the extracted reference application ("the reference", version 3.1.25) held outside this repository.
+**Current figures: section 0, the re-run of 19 December 2026 on commit `edb84bb`** (head of `main`, 373 commits, 1,645 tracked files, 115.8 MB), with its per-file table in Appendix A. Sections 1 to 7 and Appendix B are the first audit, kept as the record of that date and as the input of the re-run; their figures are no longer current.
+
+First audit: 3 December 2026. Commit audited: `e64eab8` (branch `main`, 56 commits). Scope: every tracked file (`git ls-files`, 604 files, 125.6 MB), compared against the extracted reference application ("the reference", version 3.1.25) held outside this repository.
 
 Sizes use 1 MB = 1,048,576 bytes.
 
@@ -10,11 +12,164 @@ Sizes use 1 MB = 1,048,576 bytes.
 
 This is a technical record of where each file came from. It is not legal advice. It is written for the project owner and for a lawyer who reviews the project before any release.
 
-**Headline.** 387 of the 604 tracked files (64 %, 45.0 MB) are the reference vendor's work or are derived from it: 55 are byte-identical copies, 323 are modified or content-derived, and 9 are the vendor's compiled user interface or de-obfuscated copies of it. 185 files (2.0 MB) were written for this project. 23 files (75.9 MB) are third-party libraries, models and fonts that reached this repository through the reference's package. 9 files could not be determined. The same reference material is also in the pushed git history. The repository on GitHub is reported by the owner to be public (not checked by this audit).
+**Headline at edb84bb (19 Dec 2026).** 363 of the 1,645 tracked files (22 %, 25.2 MB) are still the reference vendor's work or derived from it: 19 byte-identical copies and 344 modified or content-derived files (206 of them narration recordings). No vendor build output is left. 23 files (72.9 MB) are third-party fonts and models, 22 of them the copies that came in the reference's package. 1,249 files (14.8 MB) are original by the tests of section 7. 10 files (2.9 MB: the logo set and the phone manifest) are UNKNOWN, as on 3 Dec. All the reference material removed since 3 Dec is still in the pushed history. Details in section 0.
+
+**Headline at e64eab8 (3 Dec 2026, history).** 387 of the 604 tracked files (64 %, 45.0 MB) were the reference vendor's work or derived from it: 55 byte-identical copies, 323 modified or content-derived, and 9 the vendor's compiled user interface or de-obfuscated copies of it. 185 files (2.0 MB) were written for this project. 23 files (75.9 MB) were third-party libraries, models and fonts that reached this repository through the reference's package. 9 files could not be determined. The same reference material is also in the pushed git history. The repository on GitHub is reported by the owner to be public (not checked by this audit).
 
 **A separate matter.** `docs/EXTERNAL_REPOSITORY_AUDIT.md` covers four GitHub repositories that were read for ideas only; it records that no code was copied from them. That document does not address the reference application, and nothing in it reduces the findings here. This document covers only the reference application.
 
-## 1. Summary
+## 0. Re-run, 19 December 2026, commit edb84bb (current figures)
+
+Remediation item S06 (`REMEDIATION_PLAN.md`). Files were read from the commit (`git ls-tree -r -l edb84bb` and `git cat-file --batch`), not from the working tree, so the uncommitted edits of the remediation wave in progress on this date are not covered.
+
+### 0.1 How it was done, and how far it can be trusted
+
+**The reference tree is not on this PC.** Searched to a depth of six folders under `C:\ai-agent`, `C:\Users\<user>`, `C:\prince`, `C:\tmp`, `C:\Tools`, `C:\www` and `D:\` for the folder names of the extracted tree (`renderer-deob`, `vendor-voice`, `vendor-computer`, `main-jsc`, `readable`): none found. So the comparison of section 7 could not be repeated against the reference itself. It was recomputed from the repository's own history instead:
+
+| Input | What stands in for the reference |
+|---|---|
+| Hash tests (tests 1-2 of section 7) | the SHA-256 prefixes in Appendix B: every file the first audit found byte-identical to the reference (REFERENCE_UNCHANGED), the vendor build output (GENERATED), the third-party files and the UNKNOWN images. A file at `edb84bb` with one of those hashes, raw or after CRLF to LF, keeps that class |
+| Token test (test 4) | a corpus of the 148 text files Appendix B classes REFERENCE_UNCHANGED, REFERENCE_MODIFIED or GENERATED, read as they were in the port commit `6e16a03` (the version closest to the reference; `e64eab8` where the path did not exist there). Product names neutralised, 8-token runs, 2,338,727 distinct runs. The minified renderer bundle and its de-obfuscated copy count as one work, so a run found in both is credited to that one work |
+| Rules | as in section 7: REFERENCE_MODIFIED if, against the corpus file of the same name, 15 % or more of the file's runs are found or 50 % or more of the corpus file's runs are retained; or if 15 % or more of the file's runs are in any one corpus file. Flagged, not reclassified: 8.5-15 % against one file, or 15 % or more spread over several files with no single file at 15 %. CSS at 15 % or more is the judgement call of 3 Dec (common idioms) |
+| Narration | by path and blob: a recording under `dist/onboarding/voice/` or `dist/tour/voice/` with the same git blob as at `e64eab8` keeps the content-level class of section 2, item F |
+
+**Calibration.** The same script run on `e64eab8` gives the first audit's classes for 603 of its 604 files (REFERENCE_UNCHANGED 55, GENERATED 9, THIRD_PARTY 23, UNKNOWN 9, REFERENCE_MODIFIED 324 against 323, ORIGINAL 184 against 185). The one difference is `tools/lang-rules.js` (18 % here, 17 % on 3 Dec), which the first audit kept ORIGINAL by an explicit judgement call (section 2, item I). The method therefore reproduces the first audit closely on the files that existed then.
+
+**Limits of the stand-in** (in addition to those of section 7):
+- The corpus is the repository's own copy of reference material, not the reference. Where the port commit already held project edits, "% found" counts them as reference (an over-count). Reference code that was never ported, or that came into the repository only after `6e16a03`, cannot be found (an under-count). A new file that copies reference code which no ported file contains would not be seen.
+- Binary files are compared by exact bytes only (as in section 7).
+- The script is `tools/provenance/stand-in.js` (added after the independent check of 19 Dec: until then it lived only in a session scratchpad). Run it with `node --max-old-space-size=8192 tools/provenance/stand-in.js <commit> <outdir>`; it reads git objects only and writes `prov-<commit>.tsv` (one row per file) to `<outdir>`, which belongs outside the repository. It reads only the 3 Dec table (Appendix B; before 19 Dec its heading was "Appendix") and skips Appendix A, whose rows have the same format, so a re-run never feeds its own result back in; its summary must show `appendixRows: 218`. Check of 19 Dec on this PC (Windows 11, one run each): on `edb84bb` with the document from `HEAD` and with the edited working-tree document (`--appendix-file`), and on `e64eab8`, the output files are byte-identical to the runs behind this section. It needs the commits `6e16a03` and `e64eab8`: a history rewrite (release blocker 2) ends the method, so run it and keep its output before any rewrite. The raw output of this run is not in the repository.
+
+### 0.2 Totals at edb84bb
+
+| Class | Files | Bytes | Share of files | Share of bytes |
+|---|---:|---:|---:|---:|
+| REFERENCE_UNCHANGED | 19 | 12,687,363 | 1.2 % | 10.5 % |
+| REFERENCE_MODIFIED | 344 | 13,731,699 | 20.9 % | 11.3 % |
+| GENERATED | 0 | 0 | 0 % | 0 % |
+| THIRD_PARTY | 23 | 76,394,122 | 1.4 % | 62.9 % |
+| ORIGINAL | 1,249 | 15,482,714 | 75.9 % | 12.8 % |
+| UNKNOWN | 10 | 3,079,977 | 0.6 % | 2.5 % |
+| **Total** | 1,645 | 121,375,875 | 100 % | 100 % |
+
+REFERENCE_MODIFIED is 206 narration recordings, 115 text files with the same name as a reference-derived file of 3 Dec (27 of them byte-for-byte unchanged since `e64eab8`), and 23 new files whose content comes from a reference-derived file (0.4). ORIGINAL includes 4 CSS files at 15-17 % against the reference stylesheet and 47 other flagged files (Appendix A). THIRD_PARTY includes `phone/orbitron-700.woff2`, which is byte-identical to `@fontsource/orbitron` (`files/orbitron-latin-700-normal.woff2`, checked 19 Dec 2026) and did not come from the reference.
+
+### 0.3 By directory (files)
+
+| Directory | Files | REFERENCE_UNCHANGED | REFERENCE_MODIFIED | THIRD_PARTY | ORIGINAL | UNKNOWN |
+|---|---:|---:|---:|---:|---:|---:|
+| (root files) | 8 | – | 2 (`package.json`, `wake_word_bg.py`) | – | 6 | – |
+| .github/ | 1 | – | – | – | 1 | – |
+| build/ | 3 | – | – | – | – | 3 |
+| dist/ (top level) | 4 | – | – | – | – | 4 |
+| dist/facelock/ | 10 | – | – | 10 | – | – |
+| dist/mediapipe/ | 3 | – | – | 3 | – | – |
+| dist/onboarding/ | 164 | 6 | 149 | 9 | – | – |
+| dist/tour/ | 57 | – | 57 | – | – | – |
+| docs/ | 42 | – | – | – | 42 | – |
+| electron/ (top level) | 3 | – | 1 (`preload.js`) | – | 2 | – |
+| electron/main/ | 32 | – | 13 | – | 19 | – |
+| electron/platform/ | 13 | – | – | – | 13 | – |
+| electron/services/ | 176 | 7 | 62 | – | 107 | – |
+| examples/ | 4 | – | – | – | 4 | – |
+| extensions/ | 7 | – | – | – | 7 | – |
+| jarvis-computer/ (top level) | 16 | – | 5 | – | 11 | – |
+| jarvis-computer/bench/, tests/ | 27 | – | – | – | 27 | – |
+| jarvis-voice/ (top level) | 8 | – | 6 | – | 2 | – |
+| jarvis-voice/agents/ | 6 | – | – | – | 6 | – |
+| jarvis-voice/characters/ | 2 | – | 2 | – | – | – |
+| jarvis-voice/jarvis_voice/ | 92 | – | 36 | – | 56 | – |
+| jarvis-voice/tests/ | 150 | – | 2 | – | 148 | – |
+| phone/ | 8 | – | – | 1 | 4 | 3 |
+| reports/, research_notes/ | 19 | – | – | – | 19 | – |
+| src/renderer/ | 563 | – | 2 | – | 561 | – |
+| supabase/ | 6 | – | – | – | 6 | – |
+| tests/ | 171 | – | 1 | – | 170 | – |
+| tools/ | 43 | – | 5 | – | 38 | – |
+| videos/ | 7 | 6 | 1 | – | – | – |
+| **Total** | 1,645 | 19 | 344 | 23 | 1,249 | 10 |
+
+### 0.4 What changed since 3 December
+
+The 387 reference-derived and vendor-build files of `e64eab8`:
+
+| At e64eab8 | Files | Now |
+|---|---:|---|
+| GENERATED | 9 | all 9 deleted (14 Dec: `dist/assets/` 7, `dist-src/` 2) |
+| REFERENCE_UNCHANGED | 55 | 28 deleted (`dist/audio` 16, `dist/avatar` 3, `dist/earth` 2, `dist/audio-processor-worklet.js`, `electron/main/ipc/onboarding-handlers.js`, and five `electron/services/` files deleted on 8 Dec). 8 edited and still derived: `chat-store.js`, `facelock-manager.js`, `gesture-motor.js`, `memory/timefmt.js`, `platform-utils.js`, `push-to-talk-gesture.js`, `visual-memory/photos.js`, `jarvis-computer/esc_guard.py`. 19 still byte-identical |
+| REFERENCE_MODIFIED | 323 | 10 deleted (`dist/index.html`, `electron/main/ipc/computer-handlers.js`, `tutorial-handlers.js`, `whatsapp-handlers.js`, `electron/services/character-report.js`, `macos-updater.js`, `staged-updater.js`, `shell-runner.js`, `telemetry.js`, `memory/llm-relay.js`). 313 still derived; **none of the remaining files fell below the threshold** |
+
+New since `e64eab8`: 1,099 files, of which 23 are derived by content:
+
+| New files | Source of their content | Share of the new file found in that source |
+|---|---|---|
+| `electron/services/voice-beta/config.js`, `files.js`, `providers.js`, `runs.js`, `screen.js`, `shared.js`, `visual.js`, `work.js`, `world.js` (9) | the split of `electron/services/voice-beta-manager.js` | 49-77 % |
+| `jarvis-voice/jarvis_voice/agent_compact.py`, `agent_config.py`, `agent_gate.py`, `agent_labels.py`, `agent_runs.py`, `agent_sdk.py`, `agent_stream.py`, `agent_voice.py`, `agent_words.py` (9) | the split of `jarvis-voice/jarvis_voice/agent.py` | 24-79 % |
+| `jarvis-voice/tests/fixtures/prompt_surface_nt.txt`, `prompt_surface_posix.txt` | golden copies of the engine prompts, which contain `jarvis-voice/prompt.md` | 21 %, 26 % (55-57 % over all reference-derived files) |
+| `src/renderer/services/characterPresets.ts` | the reference renderer bundle (the vendor's nine persona presets, PROV-02) | 65 % (65.1 % on 9 Dec) |
+| `src/renderer/index.html` | the reference page `dist/index.html` | 26 % of a 338-byte Vite page; very likely boilerplate (the 9 Dec judgement), classed by the rule |
+| `tests/node/preload-high-risk.test.js` | `electron/preload.js` | 15 % of a 1,024-byte test: it lists channel names; classed by the rule |
+
+**Splitting a file does not change its provenance.** Splitting `agent.py` and `voice-beta-manager.js` spread reference code into 18 new file names. Any work to replace reference code must follow the content (this table and Appendix A), not the file list of 3 Dec. Recorded as PROV-08 below.
+
+### 0.5 The components of section 2, at edb84bb
+
+| Item of section 2 | At edb84bb |
+|---|---|
+| A. Renderer user interface | The vendor's compiled interface is gone (deleted 14 Dec). The interface is `src/renderer` (563 files). Two of them are derived: `characterPresets.ts` (65 % in the reference bundle) and the boilerplate `index.html`. `features/explore/script.ts` plays the `dist/tour/voice` narration. 34 CSS files are flagged (4 at 15-17 % against the reference stylesheet; 30 where 15 % or more is spread over several files): common CSS idioms are likely, not resolved |
+| B. Electron main process | `electron/services/`: 7 unchanged and 62 modified out of 176 (3 Dec: 71 of 99), the 62 including the 9 `voice-beta/` files above. `electron/main/`: 13 of 32. `electron/preload.js` (11 KB, the allowlist only since 14 Dec): 53 % of it is found in the port-commit preload, and 47 % of that file is still in it |
+| C. Python engine | `jarvis-voice/jarvis_voice/`: 36 of 92 modules (27 with a reference name, 9 from the `agent.py` split). `server.py`, `settings.toml`, `requirements.txt` still derived. `agent_app_tools.py` is flagged (13 % against `agent.py`) |
+| D. Prompts and personas | `prompt.md`, `agent_prompt.md`, `work_prompt.md`, both character files, and the two prompt fixtures |
+| E. Computer sidecar and wake word | `jarvis-computer/`: 5 of 43 files (`esc_guard.py`, `jarvis_overlay.py`, `overlay_hud.py`, `runner.py`, `requirements.txt`). `wake_word_bg.py`: 12 % of it found in the port-commit version, 59 % of that version retained (derived by the retained rule) |
+| F. Narration | the 206 recordings and the 5 JSON files are unchanged since 3 Dec. Only the tour set (57) is loaded by code; nothing in `src/renderer`, `electron/` or `phone/` loads `dist/onboarding/voice` (149) at edb84bb (read in the code, not run). Both sets still ship (`electron-builder.yml`: `files: dist/**`) |
+| G. Media copied unchanged | still: 6 videos, 5 onboarding pictures, the onboarding music. No code at edb84bb loads them by name (the static server keeps a generic `/videos/` route); they still ship (`dist/**`, `extraResources: videos`). Removed 14 Dec: the 16 interface sounds, 3 avatars, 2 earth textures, the audio worklet |
+| H. Package manifest | `package.json`: 33 % of it found in the port-commit version, 69 % of that retained |
+| I. Original files that embed reference text | `tools/lang-rules.js` and `tools/patch-bundle.js` were deleted on 14 Dec |
+| J. `electron/main.js` | still classed ORIGINAL; still not compared with the strings recovered from the reference's bytecode (that needs the reference tree) |
+
+### 0.6 Third-party files at edb84bb
+
+23 files. 22 are the same bytes as on 3 Dec and came in the reference's package: `dist/facelock/` (10: face landmarker, SFace, ONNX Runtime Web, 6 fonts), `dist/mediapipe/` (3; the WASM pair verified against `@mediapipe/tasks-vision` 0.10.35 on 9 Dec) and `dist/onboarding/fonts/` (9). `dist/vendor/mermaid.min.js` was deleted on 14 Dec. New: `phone/orbitron-700.woff2` (above). Their licences and the missing notice texts are in `LICENSING_AND_ATTRIBUTION.md`.
+
+### 0.7 Git history at edb84bb
+
+The conclusions of section 5 stand. Checked on 19 Dec 2026 from this PC's copies of the remote branches (`git branch -r`; `origin/main` there is `edb84bb` of 19 Dec; `git ls-remote` was not run, so a branch pushed from elsewhere and never fetched here would be missing): `origin/main`, `aura-orb`, `bangla-english-and-fixes`, `electron-45`, `linux-cosmic-apps`, `linux-fixes` and `linux-production` all contain the port commit `6e16a03` (`git merge-base --is-ancestor`). So every file deleted since 3 Dec (0.4), and the 208 original reference narration recordings of `6e16a03`, can still be downloaded from the pushed history. `local-history`, the tag `ui-before-polish` and the `worktree-agent-*` branches exist on this PC and not among its remote branches. Whether the GitHub repository is public was not checked: there is no GitHub command-line tool on this PC, and the 3 Dec note (the owner reported it public) is the latest record. Decision 5 of the remediation plan, taken for the owner on 19 Dec 2026 as the plan's default: the project stays private and nothing is released or published. If the repository is public today, blocker 1 applies now regardless of that decision.
+
+### 0.8 Release blockers from provenance, at edb84bb
+
+Rebranding, renaming, splitting into new files, translating and re-recording resolve none of these.
+
+1. **Reference material at HEAD and in pushed history** (PROV-01): 363 files, listed in Appendix A. In history on every pushed branch, plus the files removed since.
+2. **Main-process code**: 69 of 176 `electron/services/` files, 13 of 32 `electron/main/` files, `electron/preload.js`.
+3. **Engine code**: 36 of 92 `jarvis_voice` modules, `server.py`, `settings.toml`, `requirements.txt`; 5 `jarvis-computer` files; `wake_word_bg.py`.
+4. **Prompts and personas**: the three prompts, two character files, the two prompt fixtures; in the interface, the nine persona presets (`characterPresets.ts`, PROV-02).
+5. **Media copied unchanged**: 6 videos, 5 onboarding pictures, 1 music track. None is loaded by code at edb84bb, yet all ship (PROV-09).
+6. **Narration**: 206 recordings and 5 JSON files derived from the reference's narration by translation; 149 of them are loaded by nothing and ship anyway (PROV-09).
+7. **`package.json`** is derived from the reference's manifest.
+8. **The logo set and the orb design** have no recorded author (PROV-06); `phone/manifest.json` is unresolved.
+9. **No project licence** (`package.json`: `UNLICENSED`); any licence could cover only the ORIGINAL files.
+
+The full release-blocker list, with the third-party licence items (espeak-ng inside sherpa-onnx, pyautogui's GPL dependencies, model data terms LIC-05, LIC-10, LIC-16 to LIC-22, missing licence texts in the installer and the rest), is in `LICENSING_AND_ATTRIBUTION.md`, section "Update, 19 Dec 2026: release blockers at edb84bb (remediation S06)".
+
+### 0.9 Findings, status at edb84bb
+
+| ID | Status on 19 Dec 2026 |
+|---|---|
+| PROV-01 | **Open**, narrower: no vendor build output, sounds, avatars or textures left; 363 files remain (0.2) |
+| PROV-02 | **Open**: `characterPresets.ts` 65 %; the tour still plays reference-derived narration |
+| PROV-03 | Open, unchanged |
+| PROV-04 | Blocked, unchanged |
+| PROV-05 | Needs owner confirmation, unchanged |
+| PROV-06 | Needs owner confirmation, unchanged (10 UNKNOWN files, the same bytes as on 3 Dec) |
+| PROV-07 | Open for the videos; the interface sounds and earth textures were removed on 14 Dec |
+| PROV-08 | New, see below |
+| PROV-09 | New, see below |
+
+**PROV-08** · the 18 files of the `agent.py` and `voice-beta-manager.js` splits (0.4) · n/a · **High** · Splitting reference-derived files carried their content into new file names; the 3 Dec file list no longer names all the reference code. · A replacement plan that works from the 3 Dec list would leave reference code in the product. · Work from Appendix A (or a re-run of this section) when replacing; re-run this comparison after each split or move (`tools/provenance/stand-in.js`, 0.1). · A re-run finds 0 new files derived by content that are missing from the replacement plan. · Open.
+
+**PROV-09** · `dist/onboarding/voice/` (149), `dist/onboarding/memory/` (5), `dist/onboarding/music/` (1), `videos/*.mp4` (6); `electron-builder.yml` `files: dist/**` and `extraResources: videos` · n/a · **Medium** · The classic interface that played them was removed on 14 Dec, but the files and the packaging lines were kept. · Every installer still carries 161 reference-derived media files that no code at edb84bb loads (read in the code, not run). · Owner decision: delete them, or leave them out of the installer, after a search of the running app for any remaining use. A small packaging change, not made here (documents only). · The installer listing (LIC-15) has none of these folders, and the app shows no missing media. · Open.
+
+## 1. Summary (3 Dec 2026, commit e64eab8)
 
 ### 1.1 Classes
 
@@ -102,7 +257,7 @@ Of the 323 REFERENCE_MODIFIED files:
 
 "% changed" is the share of the current file's token sequences that are not found in the reference counterpart (section 7). A high figure means much new material was added around the reference code. It does not mean the reference code was removed: for example `electron/preload.js` is 90 % new, yet 98 % of the reference's preload file is still inside it.
 
-## 2. Components that are the reference vendor's work, or derived from it
+## 2. Components that are the reference vendor's work, or derived from it (3 Dec 2026)
 
 **Every item in this section needs replacement with independently written work, or written permission from the reference vendor, before any commercial release and before any open-source release.** This also applies to the current public visibility of the repository.
 
@@ -140,7 +295,7 @@ The vendor may itself hold some of these under licence from someone else (sound 
 **J. Not classed as derived, but for the lawyer to note.**
 `electron/main.js` was written new (the reference shipped it only as bytecode); it shows 1 % overlap with any reference file. It implements the IPC contract that the reference's renderer bundle expects. Whether implementing that interface raises an issue is a legal question this audit does not answer.
 
-## 3. What is original
+## 3. What is original (3 Dec 2026)
 
 185 files, 2.0 MB. No counterpart in the reference tree by name, hash or token overlap (overlap with any single reference file is 1–7 % for these, which is the background level of common code idioms).
 
@@ -170,7 +325,7 @@ Three ORIGINAL files carry a flag for overlap above background that this audit c
 
 Original files that are useful only together with reference material (for example the patch tools, and tests of modified reference modules) remain original, but they do not make the reference material releasable.
 
-## 4. Third-party assets
+## 4. Third-party assets (3 Dec 2026)
 
 23 files, 75.9 MB. All 23 are byte-identical to the copies inside the reference's package, which is how they arrived here. Their own licences are permissive, so they can be kept if they are obtained again from the upstream source and the licence notices are shipped. No licence or notice file for any of them is tracked at the audited commit.
 
@@ -204,7 +359,7 @@ Also third-party, but locked inside the vendor's build chunks and therefore clas
 
 Not covered: the licences of npm and pip dependencies (`pnpm-lock.yaml`, the `requirements.txt` files). Those packages are not tracked files.
 
-## 5. Git history
+## 5. Git history (3 Dec 2026)
 
 - **`main` (pushed to `origin/main`).** The first commit, `6e16a03` "Jarvis 1.0.0" (1 Dec 2026), adds 424 files and already contains the ported reference material. History reachable from `origin/main` holds 303 distinct files that are byte-identical to reference files (109.6 MB; this count includes the third-party files the reference ships and the 6 videos).
 - **Replacing a file in a later commit does not remove it from history.** 224 of those 303 are no longer in the tree at `HEAD` but remain downloadable from the pushed history: 208 are the reference's original narration recordings (149 onboarding, 59 tour), added in `6e16a03` and replaced in `25043c8`; 16 are source files that were unchanged copies in early commits and were edited later.
@@ -213,7 +368,7 @@ Not covered: the licences of npm and pip dependencies (`pnpm-lock.yaml`, the `re
 - **Also local only:** tag `ui-before-polish` and ten `worktree-agent-*` branches; each contains the same reference material as `main`.
 - **Consequence.** Deleting or replacing files at `HEAD` does not clean a public repository. A release-clean repository needs either a new repository started from clean files, or a history rewrite followed by a force-push; and even then copies, forks and caches made while the repository was public are outside the owner's control.
 
-## 6. Release blockers and unknowns
+## 6. Release blockers and unknowns (3 Dec 2026; current list in 0.8)
 
 ### Blockers
 
@@ -250,6 +405,8 @@ Rebranding (section 2) resolves none of items 1–10.
 
 ## 7. Method and limits
 
+This is the method of the first audit, against the reference tree itself. The re-run of 19 Dec 2026 used the same tests against a stand-in built from the repository's history, because the reference tree was not on the PC; see 0.1.
+
 **Inputs.** Repository files were read from the commit (`git cat-file`), not from the working directory, so uncommitted edits are not covered. Reference files were read from these parts of the extracted reference tree: `asar/dist`, `asar/electron`, `asar/package.json`, `app/resources/vendor-voice`, `app/resources/vendor-computer`, `app/resources/wake_word_bg.py`, `app/resources/videos`, `app/resources/public`, `readable/renderer`, `readable/renderer-deob`, `prompts` (443 files, 122.0 MB). In addition, every binary file with no match was searched for by size and SHA-256 across the entire extracted tree (30,860 files); that search found the 6 videos under `installer/resources/videos`.
 
 **Tests, in order.**
@@ -276,7 +433,7 @@ Files written for this project score 1–7 % on test 4 against their closest ref
 - The audit scripts and their raw output were kept outside the repository and are not part of it.
 - No reference source code, prompt text or vendor text is reproduced in this document.
 
-## Appendix: per-file table
+## Appendix B: per-file table at e64eab8 (3 Dec 2026)
 
 All files that are not ORIGINAL, plus ORIGINAL files that carry a flag. The 206 narration recordings are shown as two grouped rows. Unflagged ORIGINAL files are counted per directory in section 3. Reference paths are relative to the extracted reference tree.
 
@@ -637,3 +794,253 @@ Release blocker 2 of section 6 ("the user interface is the vendor's compiled app
 Still in `dist/` and still to be judged as before: `dist/onboarding/` (voice lines re-recorded under the reference's file names; `memory` 5 and `music` 1 files byte-identical to the reference), `dist/tour/voice/`, `dist/facelock/` (ONNX Runtime Web and face models), `dist/mediapipe/`, the logo and icon files. Reference-derived code outside `dist/` (section 2 and the per-file table) is untouched by this change.
 
 The per-file table and the counts above were not regenerated; they describe commit `acd6f94`. The deleted files remain in the Git history.
+
+## Appendix A: per-file table at edb84bb (19 Dec 2026)
+
+Every file that is not ORIGINAL, plus the ORIGINAL files that carry a flag (section 0). The 206 narration recordings are two grouped rows. "Closest reference-derived file" is a repository path: the file of the same name in the port commit `6e16a03` (else `e64eab8`) when one exists, else the single corpus file holding most of this file's token runs. "% found" is the share of this file's 8-token runs found in that file; "% retained" (same-name files only) is the share of that file's runs still in this one. For the third-party files and the UNKNOWN images, upstream and licence are as in section 4 and in `LICENSING_AND_ATTRIBUTION.md`.
+
+| Path | Class | Size (bytes) | sha256 (first 12) | Closest reference-derived file | % found | % retained | Basis / note |
+|---|---|---:|---|---|---:|---:|---|
+| `build/icon.ico` | UNKNOWN | 143045 | `801fa53f60be` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (build/icon.ico); source of the artwork not recorded (PROV-06) |
+| `build/icon.png` | UNKNOWN | 94441 | `cd49f77e124e` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (build/icon.png); source of the artwork not recorded (PROV-06) |
+| `build/logo-source.webp` | UNKNOWN | 1233890 | `380ec7f62969` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (build/logo-source.webp); source of the artwork not recorded (PROV-06) |
+| `dist/facelock/face_landmarker.task` | THIRD_PARTY | 3758596 | `64184e229b26` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/barlow-condensed-latin-300-normal.woff2` | THIRD_PARTY | 21080 | `8e0eaa0d5d89` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/barlow-condensed-latin-400-normal.woff2` | THIRD_PARTY | 21164 | `7fff1bb22e57` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/barlow-condensed-latin-500-normal.woff2` | THIRD_PARTY | 21424 | `460f141ec8f6` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/barlow-condensed-latin-600-normal.woff2` | THIRD_PARTY | 22308 | `215a93c696f4` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/jetbrains-mono-latin-400-normal.woff2` | THIRD_PARTY | 21168 | `14425ba9c695` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/fonts/jetbrains-mono-latin-500-normal.woff2` | THIRD_PARTY | 21832 | `cb182feeed4d` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/ort-wasm-simd-threaded.wasm` | THIRD_PARTY | 14239897 | `3398c10d07d2` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/ort.wasm.bundle.min.js` | THIRD_PARTY | 73054 | `11e64bd8ffe1` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/facelock/sface.onnx` | THIRD_PARTY | 38696353 | `0ba9fbfa01b5` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/icon.ico` | UNKNOWN | 143045 | `801fa53f60be` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (build/icon.ico); source of the artwork not recorded (PROV-06) |
+| `dist/icon.png` | UNKNOWN | 94441 | `cd49f77e124e` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (build/icon.png); source of the artwork not recorded (PROV-06) |
+| `dist/logo.png` | UNKNOWN | 287829 | `7e133dafa6de` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (dist/logo.png); source of the artwork not recorded (PROV-06) |
+| `dist/logo_withoutbackground.png` | UNKNOWN | 397610 | `e6aa1b3a6ec6` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (dist/logo_withoutbackground.png); source of the artwork not recorded (PROV-06) |
+| `dist/mediapipe/hand_landmarker.task` | THIRD_PARTY | 7819105 | `1c454b1f487e` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/mediapipe/wasm/vision_wasm_internal.js` | THIRD_PARTY | 322044 | `e7fd9858e8e8` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/mediapipe/wasm/vision_wasm_internal.wasm` | THIRD_PARTY | 11153617 | `6a5c64584c2a` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-condensed-latin-300-normal.woff2` | THIRD_PARTY | 21080 | `8e0eaa0d5d89` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-condensed-latin-400-normal.woff2` | THIRD_PARTY | 21164 | `7fff1bb22e57` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-condensed-latin-500-normal.woff2` | THIRD_PARTY | 21424 | `460f141ec8f6` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-condensed-latin-600-normal.woff2` | THIRD_PARTY | 22308 | `215a93c696f4` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-latin-400-normal.woff2` | THIRD_PARTY | 22196 | `b0a8ad37ac45` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-latin-500-normal.woff2` | THIRD_PARTY | 22008 | `cd759df8ef9e` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/barlow-latin-600-normal.woff2` | THIRD_PARTY | 22772 | `4b52ddd4836b` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/jetbrains-mono-latin-400-normal.woff2` | THIRD_PARTY | 21168 | `14425ba9c695` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/fonts/jetbrains-mono-latin-500-normal.woff2` | THIRD_PARTY | 21832 | `cb182feeed4d` |  |  |  | byte-identical to the reference package's copy; upstream and licence as in section 4 (3 Dec) |
+| `dist/onboarding/memory/love.webp` | REFERENCE_UNCHANGED | 28574 | `47ee5cb8d5ca` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `dist/onboarding/memory/mithai.webp` | REFERENCE_UNCHANGED | 31800 | `7c08ff679e30` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `dist/onboarding/memory/pet.webp` | REFERENCE_UNCHANGED | 109508 | `0d970e335a79` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `dist/onboarding/memory/rooftop.webp` | REFERENCE_UNCHANGED | 71514 | `5dd39a7a734c` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `dist/onboarding/memory/trip.webp` | REFERENCE_UNCHANGED | 61818 | `03ec38676b0f` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `dist/onboarding/music/onboarding-score.mp3` | REFERENCE_UNCHANGED | 3799102 | `737220a872ed` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/main/bootstrap/jarvis-bootstrap.js` | REFERENCE_MODIFIED | 2137 | `2803d155e403` | `electron/main/bootstrap/jarvis-bootstrap.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/main/ipc/awareness-handlers.js` | REFERENCE_MODIFIED | 2559 | `3f1c50eaa8b8` | `electron/main/ipc/awareness-handlers.js` | 35 | 78 | unchanged since e64eab8 |
+| `electron/main/ipc/diagnostics-handlers.js` | ORIGINAL | 2292 | `8aa8b1e08e4b` | `electron/main/ipc/memory-handlers.js` | 4 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 4 % in any one |
+| `electron/main/ipc/facelock-handlers.js` | REFERENCE_MODIFIED | 4034 | `d14478824b3d` | `electron/main/ipc/facelock-handlers.js` | 41 | 83 | unchanged since e64eab8 |
+| `electron/main/ipc/file-memory-handlers.js` | REFERENCE_MODIFIED | 2611 | `bf454d37a14a` | `electron/main/ipc/file-memory-handlers.js` | 79 | 49 | edited since e64eab8 |
+| `electron/main/ipc/index.js` | REFERENCE_MODIFIED | 4743 | `36cc208230d6` | `electron/main/ipc/index.js` | 70 | 71 | edited since e64eab8 |
+| `electron/main/ipc/memory-handlers.js` | REFERENCE_MODIFIED | 6253 | `769bea897dd4` | `electron/main/ipc/memory-handlers.js` | 50 | 58 | edited since e64eab8 |
+| `electron/main/ipc/platform-handlers.js` | ORIGINAL | 706 | `2edbbc1aa309` | `electron/services/voice-beta-manager.js` | 4 |  | FLAG: 25 % of token runs occur somewhere in reference-derived files, at most 4 % in any one |
+| `electron/main/ipc/skills-handlers.js` | REFERENCE_MODIFIED | 14042 | `1fdaf3d95eaf` | `electron/main/ipc/skills-handlers.js` | 33 | 91 | edited since e64eab8 |
+| `electron/main/ipc/system-handlers.js` | REFERENCE_MODIFIED | 10010 | `e609831418f8` | `electron/main/ipc/system-handlers.js` | 43 | 17 | edited since e64eab8 |
+| `electron/main/ipc/visual-memory-handlers.js` | REFERENCE_MODIFIED | 6313 | `a3b88ac20a2c` | `electron/main/ipc/visual-memory-handlers.js` | 76 | 83 | edited since e64eab8 |
+| `electron/main/ipc/voice-beta-handlers.js` | REFERENCE_MODIFIED | 5980 | `173334021786` | `electron/main/ipc/voice-beta-handlers.js` | 71 | 88 | edited since e64eab8 |
+| `electron/main/ipc/weather-handlers.js` | REFERENCE_MODIFIED | 1769 | `e6fc57a0e17b` | `electron/main/ipc/weather-handlers.js` | 52 | 73 | unchanged since e64eab8 |
+| `electron/main/ipc/world-feed-handlers.js` | REFERENCE_MODIFIED | 4899 | `26ccfbe8ca57` | `electron/main/ipc/world-feed-handlers.js` | 87 | 94 | unchanged since e64eab8 |
+| `electron/main/shared/paths.js` | REFERENCE_MODIFIED | 884 | `d430905ad452` | `electron/main/shared/paths.js` | 91 | 44 | edited since e64eab8 |
+| `electron/preload.js` | REFERENCE_MODIFIED | 11059 | `dc0d6489bafa` | `electron/preload.js` | 53 | 47 | edited since e64eab8 |
+| `electron/services/awareness-focus-watch.js` | REFERENCE_MODIFIED | 7182 | `ec2a025ce3d1` | `electron/services/awareness-focus-watch.js` | 96 | 99 | edited since e64eab8 |
+| `electron/services/awareness-manager.js` | REFERENCE_MODIFIED | 30070 | `b522ee80b4f9` | `electron/services/awareness-manager.js` | 80 | 97 | edited since e64eab8 |
+| `electron/services/awareness-timeline.js` | REFERENCE_MODIFIED | 13123 | `00bce2e69973` | `electron/services/awareness-timeline.js` | 100 | 100 | edited since e64eab8 |
+| `electron/services/chat-store.js` | REFERENCE_MODIFIED | 7857 | `3824b54ead97` | `electron/services/chat-store.js` | 96 | 98 | edited since e64eab8 |
+| `electron/services/clipboard-actions.js` | ORIGINAL | 14935 | `b1b229d89af7` | `electron/services/web-search.js` | 5 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 5 % in any one |
+| `electron/services/computer-manager.js` | REFERENCE_MODIFIED | 50037 | `5a5e6b05228a` | `electron/services/computer-manager.js` | 92 | 96 | edited since e64eab8 |
+| `electron/services/computer-overlay.js` | REFERENCE_MODIFIED | 16376 | `78f3f0de89be` | `electron/services/computer-overlay.js` | 64 | 94 | edited since e64eab8 |
+| `electron/services/computer-runtime.js` | REFERENCE_MODIFIED | 8728 | `8558fc69d5f4` | `electron/services/computer-runtime.js` | 90 | 92 | edited since e64eab8 |
+| `electron/services/desktop-manager.js` | REFERENCE_MODIFIED | 12096 | `f5e78cfa8a4b` | `electron/services/desktop-manager.js` | 39 | 25 | edited since e64eab8 |
+| `electron/services/desktop-presence-native.js` | REFERENCE_MODIFIED | 36622 | `33e5df0139c3` | `electron/services/desktop-presence-native.js` | 94 | 99 | edited since e64eab8 |
+| `electron/services/desktop-presence.js` | REFERENCE_MODIFIED | 45331 | `9cce100001b0` | `electron/services/desktop-presence.js` | 85 | 95 | edited since e64eab8 |
+| `electron/services/doc-extract.js` | ORIGINAL | 5639 | `a0771a418f73` | `electron/main/ipc/system-handlers.js` | 3 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 3 % in any one |
+| `electron/services/facelock-core.js` | REFERENCE_UNCHANGED | 9717 | `53d11e7512a5` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/facelock-manager.js` | REFERENCE_MODIFIED | 10338 | `8cd5b1ac9b2d` | `electron/services/facelock-manager.js` | 89 | 97 | edited since e64eab8 |
+| `electron/services/file-content-search.js` | REFERENCE_MODIFIED | 2256 | `7636032684fc` | `electron/services/file-content-search.js` | 33 | 19 | edited since e64eab8 |
+| `electron/services/file-memory/migrate.js` | REFERENCE_MODIFIED | 24059 | `1c8c55de82eb` | `electron/services/file-memory/migrate.js` | 98 | 98 | edited since e64eab8 |
+| `electron/services/file-memory/official.js` | REFERENCE_UNCHANGED | 22398 | `db18e42d9860` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/file-memory/rules.js` | REFERENCE_UNCHANGED | 2137 | `ab48784ff363` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/file-memory/service.js` | REFERENCE_MODIFIED | 12290 | `e5defc828615` | `electron/services/file-memory/service.js` | 95 | 98 | edited since e64eab8 |
+| `electron/services/file-memory/store.js` | REFERENCE_MODIFIED | 40442 | `09622686a67f` | `electron/services/file-memory/store.js` | 98 | 99 | edited since e64eab8 |
+| `electron/services/frame-guard.js` | REFERENCE_MODIFIED | 2863 | `5052faa9db45` | `electron/services/frame-guard.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/gesture-control.js` | REFERENCE_MODIFIED | 16185 | `132764eee7fd` | `electron/services/gesture-control.js` | 89 | 97 | edited since e64eab8 |
+| `electron/services/gesture-motor.js` | REFERENCE_MODIFIED | 9417 | `86ce364d27df` | `electron/services/gesture-motor.js` | 96 | 99 | edited since e64eab8 |
+| `electron/services/identity/match.js` | ORIGINAL | 5517 | `666ab4726855` | `electron/services/facelock-core.js` | 14 |  | FLAG: 31 % of token runs occur somewhere in reference-derived files, at most 14 % in any one |
+| `electron/services/key-store.js` | REFERENCE_MODIFIED | 14005 | `a47d385870c0` | `electron/services/key-store.js` | 15 | 58 | edited since e64eab8 |
+| `electron/services/launch-at-login.js` | REFERENCE_MODIFIED | 12983 | `17ec30c8d643` | `electron/services/launch-at-login.js` | 80 | 97 | edited since e64eab8 |
+| `electron/services/lessons-store.js` | ORIGINAL | 3532 | `6e97aec6226e` | `electron/services/staged-updater.js` | 1 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 1 % in any one |
+| `electron/services/login-result-page.js` | REFERENCE_MODIFIED | 8700 | `70e8e0481e71` | `electron/services/login-result-page.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/look-sign.js` | ORIGINAL | 7653 | `f16ec910256d` | `dist/assets/index-CnqAhXdy.css` | 4 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 4 % in any one |
+| `electron/services/machine-id.js` | REFERENCE_MODIFIED | 5087 | `c0bb3eb201d1` | `electron/services/machine-id.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/mail-calendar/http.js` | ORIGINAL | 4201 | `cfcf644b9c05` | `electron/services/world-feed.js` | 6 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 6 % in any one |
+| `electron/services/mail-calendar/text.js` | ORIGINAL | 4370 | `477d6f50c205` | `electron/services/world-feed.js` | 4 |  | FLAG: 22 % of token runs occur somewhere in reference-derived files, at most 4 % in any one |
+| `electron/services/media-browser.js` | REFERENCE_MODIFIED | 17067 | `b2f57d28be60` | `electron/services/media-browser.js` | 77 | 97 | edited since e64eab8 |
+| `electron/services/media-finder.js` | REFERENCE_MODIFIED | 30044 | `bef3ced8029a` | `electron/services/media-finder.js` | 100 | 100 | edited since e64eab8 |
+| `electron/services/memory/config.js` | REFERENCE_MODIFIED | 15350 | `f79b1abbf12d` | `electron/services/memory/config.js` | 80 | 99 | edited since e64eab8 |
+| `electron/services/memory/consolidate.js` | REFERENCE_UNCHANGED | 3787 | `414c427a751a` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/memory/context.js` | REFERENCE_MODIFIED | 16444 | `956c5cbf7763` | `electron/services/memory/context.js` | 89 | 97 | edited since e64eab8 |
+| `electron/services/memory/db.js` | REFERENCE_MODIFIED | 12756 | `1b536a8a978c` | `electron/services/memory/db.js` | 87 | 94 | edited since e64eab8 |
+| `electron/services/memory/digest.js` | REFERENCE_MODIFIED | 28990 | `48ce0ef4c778` | `electron/services/memory/digest.js` | 84 | 99 | edited since e64eab8 |
+| `electron/services/memory/jobs.js` | REFERENCE_UNCHANGED | 6495 | `8122d5aaf350` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/memory/lexicon.js` | REFERENCE_MODIFIED | 9777 | `97133d652be2` | `electron/services/memory/lexicon.js` | 26 | 22 | unchanged since e64eab8 |
+| `electron/services/memory/llm-direct.js` | ORIGINAL | 10264 | `d816a5741aa1` | `electron/services/web-search.js` | 8 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 8 % in any one |
+| `electron/services/memory/normalize.js` | REFERENCE_MODIFIED | 32579 | `04b39c844aba` | `electron/services/memory/normalize.js` | 85 | 86 | unchanged since e64eab8 |
+| `electron/services/memory/recall-agent.js` | REFERENCE_MODIFIED | 25559 | `cb5eaadf1ebd` | `electron/services/memory/recall-agent.js` | 98 | 99 | edited since e64eab8 |
+| `electron/services/memory/review.js` | ORIGINAL | 13162 | `26672f3ceab4` | `electron/services/memory/digest.js` | 5 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 5 % in any one |
+| `electron/services/memory/schema.js` | REFERENCE_MODIFIED | 18049 | `bf8b5481cd72` | `electron/services/memory/schema.js` | 70 | 94 | edited since e64eab8 |
+| `electron/services/memory/search.js` | REFERENCE_MODIFIED | 31207 | `9e29c7f4ae8f` | `electron/services/memory/search.js` | 77 | 97 | edited since e64eab8 |
+| `electron/services/memory/secrets.js` | REFERENCE_MODIFIED | 46558 | `e4487d94a9bd` | `electron/services/memory/secrets.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/memory/service.js` | REFERENCE_MODIFIED | 64782 | `b95b907bae02` | `electron/services/memory/service.js` | 52 | 94 | edited since e64eab8 |
+| `electron/services/memory/store.js` | REFERENCE_MODIFIED | 69477 | `813dcb8c0eec` | `electron/services/memory/store.js` | 58 | 95 | edited since e64eab8 |
+| `electron/services/memory/timefmt.js` | REFERENCE_MODIFIED | 9266 | `80d1228ee1da` | `electron/services/memory/timefmt.js` | 74 | 100 | edited since e64eab8 |
+| `electron/services/page-watch.js` | ORIGINAL | 9662 | `ea85140a4130` | `electron/services/world-feed.js` | 5 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 5 % in any one |
+| `electron/services/platform-utils.js` | REFERENCE_MODIFIED | 7689 | `1c21fb3cc709` | `electron/services/platform-utils.js` | 100 | 68 | edited since e64eab8 |
+| `electron/services/push-to-talk-gesture.js` | REFERENCE_MODIFIED | 4115 | `519b3e11fdbd` | `electron/services/push-to-talk-gesture.js` | 91 | 100 | edited since e64eab8 |
+| `electron/services/push-to-talk-keys.js` | REFERENCE_MODIFIED | 8078 | `03c88787dc6b` | `electron/services/push-to-talk-keys.js` | 79 | 100 | edited since e64eab8 |
+| `electron/services/push-to-talk.js` | REFERENCE_MODIFIED | 22511 | `d6742dcc11ef` | `electron/services/push-to-talk.js` | 88 | 97 | edited since e64eab8 |
+| `electron/services/python-runtime.js` | REFERENCE_MODIFIED | 11880 | `6a864612756e` | `electron/services/python-runtime.js` | 64 | 95 | edited since e64eab8 |
+| `electron/services/skills/library.js` | REFERENCE_MODIFIED | 45905 | `82a0913ecac8` | `electron/services/skills/library.js` | 53 | 97 | edited since e64eab8 |
+| `electron/services/static-server.js` | REFERENCE_MODIFIED | 7397 | `515bad41201e` | `electron/services/static-server.js` | 77 | 82 | edited since e64eab8 |
+| `electron/services/user-blocked.js` | ORIGINAL | 2509 | `162afb350877` | `electron/services/memory/db.js` | 1 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 1 % in any one |
+| `electron/services/visual-memory/faces.js` | REFERENCE_MODIFIED | 14401 | `5cf893b38580` | `electron/services/visual-memory/faces.js` | 100 | 100 | edited since e64eab8 |
+| `electron/services/visual-memory/photo-codec.js` | REFERENCE_UNCHANGED | 8839 | `e9aea163cfee` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/visual-memory/photos.js` | REFERENCE_MODIFIED | 18832 | `4984c2dfdda7` | `electron/services/visual-memory/photos.js` | 100 | 100 | edited since e64eab8 |
+| `electron/services/visual-memory/service.js` | REFERENCE_MODIFIED | 11652 | `8e5a74934d1e` | `electron/services/visual-memory/service.js` | 98 | 99 | edited since e64eab8 |
+| `electron/services/visual-page-capture.js` | REFERENCE_UNCHANGED | 9363 | `6546d7ca3647` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `electron/services/voice-beta-manager.js` | REFERENCE_MODIFIED | 49851 | `0b2929ff5a49` | `electron/services/voice-beta-manager.js` | 60 | 30 | edited since e64eab8 |
+| `electron/services/voice-beta/config.js` | REFERENCE_MODIFIED | 18588 | `03eb871d6900` | `electron/services/voice-beta-manager.js` | 53 |  | content-derived: 53 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/files.js` | REFERENCE_MODIFIED | 4132 | `b8c1dfa3f627` | `electron/services/voice-beta-manager.js` | 74 |  | content-derived: 74 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/providers.js` | REFERENCE_MODIFIED | 7355 | `dc5966787142` | `electron/services/voice-beta-manager.js` | 49 |  | content-derived: 49 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/runs.js` | REFERENCE_MODIFIED | 3424 | `e0cbd24ad461` | `electron/services/voice-beta-manager.js` | 55 |  | content-derived: 55 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/screen.js` | REFERENCE_MODIFIED | 3829 | `893eae9d63ca` | `electron/services/voice-beta-manager.js` | 74 |  | content-derived: 74 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/shared.js` | REFERENCE_MODIFIED | 23325 | `af3fead33c18` | `electron/services/voice-beta-manager.js` | 53 |  | content-derived: 53 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/visual.js` | REFERENCE_MODIFIED | 8667 | `c0bc765e8c20` | `electron/services/voice-beta-manager.js` | 77 |  | content-derived: 77 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/work.js` | REFERENCE_MODIFIED | 15445 | `d71b1b3dc93c` | `electron/services/voice-beta-manager.js` | 63 |  | content-derived: 63 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-beta/world.js` | REFERENCE_MODIFIED | 19080 | `c537252eba35` | `electron/services/voice-beta-manager.js` | 72 |  | content-derived: 72 % of its token runs are in `electron/services/voice-beta-manager.js` (no same-name counterpart) |
+| `electron/services/voice-reminders.js` | REFERENCE_MODIFIED | 2724 | `6a5c6b239d0d` | `electron/services/voice-reminders.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/voice-runtime.js` | REFERENCE_MODIFIED | 6503 | `3b439a351af4` | `electron/services/voice-runtime.js` | 94 | 93 | edited since e64eab8 |
+| `electron/services/weather.js` | REFERENCE_MODIFIED | 7175 | `dd2e38531171` | `electron/services/weather.js` | 100 | 100 | unchanged since e64eab8 |
+| `electron/services/web-search.js` | REFERENCE_MODIFIED | 18219 | `c78766c244e5` | `electron/services/web-search.js` | 99 | 99 | edited since e64eab8 |
+| `electron/services/world-feed.js` | REFERENCE_MODIFIED | 37256 | `5f9b3d6667ce` | `electron/services/world-feed.js` | 100 | 100 | unchanged since e64eab8 |
+| `extensions/jarvis-chrome/popup.css` | ORIGINAL | 982 | `3f4e83c753d2` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 11 % in any one |
+| `jarvis-computer/esc_guard.py` | REFERENCE_MODIFIED | 9738 | `4fac0150a9fa` | `jarvis-computer/esc_guard.py` | 99 | 99 | edited since e64eab8 |
+| `jarvis-computer/jarvis_overlay.py` | REFERENCE_MODIFIED | 15101 | `66ec7b805023` | `jarvis-computer/jarvis_overlay.py` | 97 | 98 | edited since e64eab8 |
+| `jarvis-computer/overlay_hud.py` | REFERENCE_MODIFIED | 73514 | `3dd76a106609` | `jarvis-computer/overlay_hud.py` | 78 | 97 | edited since e64eab8 |
+| `jarvis-computer/requirements.txt` | REFERENCE_MODIFIED | 1049 | `f20f305774b6` | `jarvis-computer/requirements.txt` | 100 | 100 | unchanged since e64eab8 |
+| `jarvis-computer/runner.py` | REFERENCE_MODIFIED | 72378 | `038c02f10aef` | `jarvis-computer/runner.py` | 66 | 93 | edited since e64eab8 |
+| `jarvis-voice/agent_prompt.md` | REFERENCE_MODIFIED | 3706 | `02a1a9457e70` | `jarvis-voice/agent_prompt.md` | 65 | 96 | edited since e64eab8 |
+| `jarvis-voice/characters/female_soulmate.toml` | REFERENCE_MODIFIED | 3749 | `b1e440efab21` | `jarvis-voice/characters/female_soulmate.toml` | 72 | 82 | unchanged since e64eab8 |
+| `jarvis-voice/characters/male_jarvis.toml` | REFERENCE_MODIFIED | 1377 | `dc0f16ffe5aa` | `jarvis-voice/characters/male_jarvis.toml` | 45 | 61 | unchanged since e64eab8 |
+| `jarvis-voice/jarvis_voice/__init__.py` | REFERENCE_MODIFIED | 189 | `b7711f008bf7` | `jarvis-voice/jarvis_voice/__init__.py` | 100 | 100 | unchanged since e64eab8 |
+| `jarvis-voice/jarvis_voice/agent.py` | REFERENCE_MODIFIED | 98726 | `b6484cf4f2a2` | `jarvis-voice/jarvis_voice/agent.py` | 38 | 31 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/agent_app_tools.py` | ORIGINAL | 14956 | `0e85263e29b4` | `jarvis-voice/jarvis_voice/agent.py` | 13 |  | FLAG: 20 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `jarvis-voice/jarvis_voice/agent_compact.py` | REFERENCE_MODIFIED | 11573 | `85f91b24f7b9` | `jarvis-voice/jarvis_voice/agent.py` | 71 |  | content-derived: 71 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_config.py` | REFERENCE_MODIFIED | 16875 | `d4ad8a769d26` | `jarvis-voice/jarvis_voice/agent.py` | 52 |  | content-derived: 52 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_gate.py` | REFERENCE_MODIFIED | 21050 | `e2862eabb028` | `jarvis-voice/jarvis_voice/agent.py` | 24 |  | content-derived: 24 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_labels.py` | REFERENCE_MODIFIED | 12262 | `015f0df51a58` | `jarvis-voice/jarvis_voice/agent.py` | 58 |  | content-derived: 58 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_runs.py` | REFERENCE_MODIFIED | 4072 | `2752c2962207` | `jarvis-voice/jarvis_voice/agent.py` | 59 |  | content-derived: 59 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_sdk.py` | REFERENCE_MODIFIED | 1676 | `38dd0a1b5ebb` | `jarvis-voice/jarvis_voice/agent.py` | 79 |  | content-derived: 79 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_service.py` | REFERENCE_MODIFIED | 32080 | `1bb67b8793ea` | `jarvis-voice/jarvis_voice/agent_service.py` | 82 | 92 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/agent_stream.py` | REFERENCE_MODIFIED | 23299 | `e77bf4355b53` | `jarvis-voice/jarvis_voice/agent.py` | 75 |  | content-derived: 75 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_voice.py` | REFERENCE_MODIFIED | 8967 | `0a09f4ddfd04` | `jarvis-voice/jarvis_voice/agent.py` | 45 |  | content-derived: 45 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/agent_words.py` | REFERENCE_MODIFIED | 13105 | `a9602770bb07` | `jarvis-voice/jarvis_voice/agent.py` | 49 |  | content-derived: 49 % of its token runs are in `jarvis-voice/jarvis_voice/agent.py` (no same-name counterpart) |
+| `jarvis-voice/jarvis_voice/aim.py` | REFERENCE_MODIFIED | 7386 | `6359738c5e62` | `jarvis-voice/jarvis_voice/aim.py` | 99 | 99 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/app_memory.py` | ORIGINAL | 10181 | `086d991a716b` | `jarvis-voice/jarvis_voice/screen.py` | 2 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 2 % in any one |
+| `jarvis-voice/jarvis_voice/bridge.py` | REFERENCE_MODIFIED | 3799 | `9725de62abb6` | `jarvis-voice/jarvis_voice/bridge.py` | 96 | 96 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/clip_ears.py` | REFERENCE_MODIFIED | 21016 | `0e00177db96f` | `jarvis-voice/jarvis_voice/clip_ears.py` | 95 | 97 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/cloud.py` | REFERENCE_MODIFIED | 6316 | `9e2fb6fe5c5a` | `jarvis-voice/jarvis_voice/cloud.py` | 98 | 98 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/config.py` | REFERENCE_MODIFIED | 95567 | `25c452cb48df` | `jarvis-voice/jarvis_voice/config.py` | 69 | 92 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/ears.py` | REFERENCE_MODIFIED | 48984 | `26d407f1c6ff` | `jarvis-voice/jarvis_voice/ears.py` | 88 | 92 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/errors.py` | REFERENCE_MODIFIED | 8383 | `5e630ac979f6` | `jarvis-voice/jarvis_voice/errors.py` | 90 | 99 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/floor.py` | REFERENCE_MODIFIED | 24254 | `60142932a5d7` | `jarvis-voice/jarvis_voice/floor.py` | 99 | 100 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/gemini_relay.py` | REFERENCE_MODIFIED | 62265 | `cc6be7845b1d` | `jarvis-voice/jarvis_voice/gemini_relay.py` | 67 | 94 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/hands.py` | REFERENCE_MODIFIED | 26095 | `5ad1fea26d26` | `jarvis-voice/jarvis_voice/hands.py` | 72 | 86 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/host.py` | REFERENCE_MODIFIED | 1565 | `58433168a2fe` | `jarvis-voice/jarvis_voice/host.py` | 49 | 93 | unchanged since e64eab8 |
+| `jarvis-voice/jarvis_voice/life.py` | REFERENCE_MODIFIED | 17659 | `ef5b7ee01c34` | `jarvis-voice/jarvis_voice/life.py` | 92 | 96 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/loudness_guard.py` | REFERENCE_MODIFIED | 6206 | `c573e5f7f1b1` | `jarvis-voice/jarvis_voice/loudness_guard.py` | 100 | 100 | unchanged since e64eab8 |
+| `jarvis-voice/jarvis_voice/pipeline.py` | REFERENCE_MODIFIED | 54512 | `dd0a56da80c9` | `jarvis-voice/jarvis_voice/pipeline.py` | 70 | 92 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/providers.py` | REFERENCE_MODIFIED | 11639 | `ddccc989a7bb` | `jarvis-voice/jarvis_voice/providers.py` | 72 | 94 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/safety.py` | REFERENCE_MODIFIED | 97138 | `df82978f9742` | `jarvis-voice/jarvis_voice/safety.py` | 17 | 81 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/schedules.py` | REFERENCE_MODIFIED | 5635 | `71cde0c21fda` | `jarvis-voice/jarvis_voice/schedules.py` | 100 | 100 | unchanged since e64eab8 |
+| `jarvis-voice/jarvis_voice/screen.py` | REFERENCE_MODIFIED | 44352 | `fb2a91378abc` | `jarvis-voice/jarvis_voice/screen.py` | 56 | 92 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/soul.py` | REFERENCE_MODIFIED | 25306 | `9356e0b0b932` | `jarvis-voice/jarvis_voice/soul.py` | 92 | 96 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/tts_gemini.py` | REFERENCE_MODIFIED | 45387 | `8b54a2d83415` | `jarvis-voice/jarvis_voice/tts_gemini.py` | 86 | 96 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/turns.py` | REFERENCE_MODIFIED | 18422 | `7baa417cd1fd` | `jarvis-voice/jarvis_voice/turns.py` | 77 | 85 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/visual.py` | REFERENCE_MODIFIED | 19625 | `b7ca0535cf13` | `jarvis-voice/jarvis_voice/visual.py` | 89 | 93 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/work.py` | REFERENCE_MODIFIED | 29707 | `99d941dbda10` | `jarvis-voice/jarvis_voice/work.py` | 82 | 94 | edited since e64eab8 |
+| `jarvis-voice/jarvis_voice/world.py` | REFERENCE_MODIFIED | 21754 | `948a833d1233` | `jarvis-voice/jarvis_voice/world.py` | 90 | 95 | edited since e64eab8 |
+| `jarvis-voice/prompt.md` | REFERENCE_MODIFIED | 5439 | `0fc3d7ac5a4b` | `jarvis-voice/prompt.md` | 75 | 94 | edited since e64eab8 |
+| `jarvis-voice/requirements.txt` | REFERENCE_MODIFIED | 4689 | `e340d635e892` | `jarvis-voice/requirements.txt` | 68 | 86 | edited since e64eab8 |
+| `jarvis-voice/server.py` | REFERENCE_MODIFIED | 38008 | `9e5ad8517cd1` | `jarvis-voice/server.py` | 58 | 91 | edited since e64eab8 |
+| `jarvis-voice/settings.toml` | REFERENCE_MODIFIED | 10144 | `b133cf4154b6` | `jarvis-voice/settings.toml` | 85 | 97 | edited since e64eab8 |
+| `jarvis-voice/tests/fixtures/prompt_surface_nt.txt` | REFERENCE_MODIFIED | 14490 | `f43fdf4995aa` | `jarvis-voice/prompt.md` | 21 |  | content-derived: 21 % of its token runs are in `jarvis-voice/prompt.md` (no same-name counterpart) |
+| `jarvis-voice/tests/fixtures/prompt_surface_posix.txt` | REFERENCE_MODIFIED | 12046 | `2c6a7fd70471` | `jarvis-voice/prompt.md` | 26 |  | content-derived: 26 % of its token runs are in `jarvis-voice/prompt.md` (no same-name counterpart) |
+| `jarvis-voice/work_prompt.md` | REFERENCE_MODIFIED | 2590 | `eeb02c45ea74` | `jarvis-voice/work_prompt.md` | 80 | 98 | edited since e64eab8 |
+| `package.json` | REFERENCE_MODIFIED | 3242 | `a88ca6426d91` | `package.json` | 33 | 69 | edited since e64eab8 |
+| `phone/emblem.png` | UNKNOWN | 397610 | `e6aa1b3a6ec6` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (dist/logo_withoutbackground.png); source of the artwork not recorded (PROV-06) |
+| `phone/logo.png` | UNKNOWN | 287829 | `7e133dafa6de` |  |  |  | image; same bytes as a logo file of the 3 Dec audit (dist/logo.png); source of the artwork not recorded (PROV-06) |
+| `phone/manifest.json` | UNKNOWN | 237 | `363461ce48e7` |  |  |  | unchanged since 3 Dec; 35 % token overlap with the reference PWA manifest, unresolved |
+| `phone/orbitron-700.woff2` | THIRD_PARTY | 6528 | `ee6acc5ad534` |  |  |  | Orbitron 700 latin (SIL OFL 1.1): byte-identical to `node_modules/@fontsource/orbitron/files/orbitron-latin-700-normal.woff2` (checked 19 Dec 2026) |
+| `phone/style.css` | ORIGINAL | 21709 | `f4d0b17d76e0` | `dist/assets/index-CnqAhXdy.css` | 12 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 12 % in any one |
+| `src/renderer/index.html` | REFERENCE_MODIFIED | 338 | `2487bb8ef214` | `dist/index.html` | 26 |  | content-derived: 26 % of its token runs are in `dist/index.html` (no same-name counterpart) |
+| `src/renderer/services/characterPresets.ts` | REFERENCE_MODIFIED | 16913 | `05e6ca25a68e` | `dist-src/index-jctDx1f9.deob.js` | 65 |  | content-derived: 65 % of its token runs are in `dist-src/index-jctDx1f9.deob.js` (no same-name counterpart) |
+| `src/renderer/state/displayText.ts` | ORIGINAL | 1635 | `e63b93464094` | `electron/services/shell-runner.js` | 3 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 3 % in any one |
+| `src/renderer/styles/assist.css` | ORIGINAL | 4872 | `42f65c584533` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 19 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/awareness.css` | ORIGINAL | 7169 | `921947bcff7a` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 21 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/billing.css` | ORIGINAL | 3189 | `8b3d649f797f` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 19 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/camera-look.css` | ORIGINAL | 2407 | `cd980f74167a` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/character.css` | ORIGINAL | 6088 | `20112d0dd24b` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/chrome-control.css` | ORIGINAL | 1479 | `88c124cbb1cb` | `dist/assets/index-CnqAhXdy.css` | 15 |  | FLAG: 25 % of token runs occur somewhere in reference-derived files, at most 15 % in any one |
+| `src/renderer/styles/connectors.css` | ORIGINAL | 3636 | `3bcda797a016` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 21 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/dialog.css` | ORIGINAL | 2859 | `434a7670d22b` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 21 % of token runs occur somewhere in reference-derived files, at most 11 % in any one |
+| `src/renderer/styles/docs.css` | ORIGINAL | 1504 | `4b9117bfe843` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/explore.css` | ORIGINAL | 4244 | `be42ee677bbe` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 20 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/face.css` | ORIGINAL | 4734 | `620bb66878d7` | `dist/assets/index-CnqAhXdy.css` | 15 |  | FLAG: CSS, 15 % of token runs in the reference stylesheet; common CSS idioms likely, unresolved (judgement call as on 3 Dec) |
+| `src/renderer/styles/feedback.css` | ORIGINAL | 4506 | `fb7881bda853` | `dist/assets/index-CnqAhXdy.css` | 12 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 12 % in any one |
+| `src/renderer/styles/gesture-hud.css` | ORIGINAL | 1396 | `b6fa960a8bdf` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 11 % in any one |
+| `src/renderer/styles/ics.css` | ORIGINAL | 1500 | `78054bbc9d3f` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/images.css` | ORIGINAL | 1700 | `a8530b02c982` | `dist/assets/index-CnqAhXdy.css` | 15 |  | FLAG: 19 % of token runs occur somewhere in reference-derived files, at most 15 % in any one |
+| `src/renderer/styles/lane.css` | ORIGINAL | 3558 | `5503b011a5df` | `dist/assets/index-CnqAhXdy.css` | 9 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 9 % in any one |
+| `src/renderer/styles/mail-calendar.css` | ORIGINAL | 2052 | `f5531045ba95` | `dist/assets/index-CnqAhXdy.css` | 9 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 9 % in any one |
+| `src/renderer/styles/mail-extras.css` | ORIGINAL | 1913 | `ffe09e6cb5c5` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 20 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/meeting.css` | ORIGINAL | 3957 | `267911767118` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/mydocs.css` | ORIGINAL | 1870 | `9ff417223e93` | `dist/assets/index-CnqAhXdy.css` | 17 |  | FLAG: CSS, 17 % of token runs in the reference stylesheet; common CSS idioms likely, unresolved (judgement call as on 3 Dec) |
+| `src/renderer/styles/notifreader.css` | ORIGINAL | 1498 | `670bdb1f8e5b` | `dist/assets/index-CnqAhXdy.css` | 8 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 8 % in any one |
+| `src/renderer/styles/people.css` | ORIGINAL | 1192 | `244d8be83dbb` | `dist/assets/index-CnqAhXdy.css` | 16 |  | FLAG: CSS, 16 % of token runs in the reference stylesheet; common CSS idioms likely, unresolved (judgement call as on 3 Dec) |
+| `src/renderer/styles/proactive.css` | ORIGINAL | 2336 | `d521f0edd434` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 17 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/profile.css` | ORIGINAL | 6121 | `2d53a7ad817f` | `dist/assets/index-CnqAhXdy.css` | 8 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 8 % in any one |
+| `src/renderer/styles/routines.css` | ORIGINAL | 3914 | `fd3f8eafaeda` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 11 % against one reference-derived file |
+| `src/renderer/styles/saved-key.css` | ORIGINAL | 412 | `ac473fddbe95` | `dist/assets/index-CnqAhXdy.css` | 12 |  | FLAG: 29 % of token runs occur somewhere in reference-derived files, at most 12 % in any one |
+| `src/renderer/styles/select.css` | ORIGINAL | 4417 | `769b1f15df5e` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 16 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `src/renderer/styles/settings-extra.css` | ORIGINAL | 3310 | `a870f4a5eca7` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 11 % in any one |
+| `src/renderer/styles/smarthome.css` | ORIGINAL | 2181 | `65167ef8e915` | `dist/assets/index-CnqAhXdy.css` | 11 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 11 % in any one |
+| `src/renderer/styles/viewswitch.css` | ORIGINAL | 1374 | `62156a4fe473` | `dist/assets/index-CnqAhXdy.css` | 16 |  | FLAG: CSS, 16 % of token runs in the reference stylesheet; common CSS idioms likely, unresolved (judgement call as on 3 Dec) |
+| `src/renderer/styles/visual-tools.css` | ORIGINAL | 7847 | `fc1f16f42229` | `dist/assets/index-CnqAhXdy.css` | 13 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 13 % in any one |
+| `src/renderer/styles/websafety.css` | ORIGINAL | 950 | `bb93b7558b95` | `dist/assets/index-CnqAhXdy.css` | 10 |  | FLAG: 18 % of token runs occur somewhere in reference-derived files, at most 10 % in any one |
+| `tests/node/preload-high-risk.test.js` | REFERENCE_MODIFIED | 1024 | `8d5cfb73cc8c` | `electron/preload.js` | 15 |  | content-derived: 15 % of its token runs are in `electron/preload.js` (no same-name counterpart) |
+| `tests/node/static-server-pages.test.js` | ORIGINAL | 2583 | `03c21fd581fe` | `electron/services/macos-updater.js` | 2 |  | FLAG: 15 % of token runs occur somewhere in reference-derived files, at most 2 % in any one |
+| `tools/voice-checked.json` | REFERENCE_MODIFIED | 46926 | `2c837562e61b` | `tools/voice-checked.json` | 100 | 100 | unchanged since e64eab8 |
+| `tools/voice-lines.en.json` | REFERENCE_MODIFIED | 25746 | `80e6a633edd2` | `tools/voice-lines.en.json` | 100 | 100 | unchanged since e64eab8 |
+| `tools/voice-lines.src.json` | REFERENCE_MODIFIED | 25799 | `bb15763bc993` | `tools/voice-lines.src.json` | 100 | 100 | unchanged since e64eab8 |
+| `tools/voice-meta.json` | REFERENCE_MODIFIED | 25278 | `0842139e4d26` | `tools/voice-meta.json` | 100 | 100 | unchanged since e64eab8 |
+| `tools/voice-recorded.json` | REFERENCE_MODIFIED | 12565 | `0332c9b1bc68` | `tools/voice-recorded.json` | 100 | 100 | unchanged since e64eab8 |
+| `videos/README.md` | REFERENCE_MODIFIED | 3019 | `8e1f38fd0eb8` | `videos/README.md` | 100 | 100 | unchanged since e64eab8 |
+| `videos/light-female-1.mp4` | REFERENCE_UNCHANGED | 1432310 | `7a752b5f7aff` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `videos/light-female-1r.mp4` | REFERENCE_UNCHANGED | 1437592 | `0e7ca8e7306b` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `videos/light-female-bob-1.mp4` | REFERENCE_UNCHANGED | 1378064 | `63a067cf415d` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `videos/light-female-bob-1r.mp4` | REFERENCE_UNCHANGED | 1437639 | `18f9ce932b5d` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `videos/light-female-silk-1.mp4` | REFERENCE_UNCHANGED | 1424875 | `279d9d0b2719` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `videos/light-female-silk-1r.mp4` | REFERENCE_UNCHANGED | 1411831 | `ea7825ba1025` |  |  |  | byte-identical to a reference file (hash in Appendix B) |
+| `wake_word_bg.py` | REFERENCE_MODIFIED | 27339 | `d08e5097f689` | `wake_word_bg.py` | 12 | 59 | edited since e64eab8 |
+| `dist/onboarding/voice/*.mp3` (149 files) | REFERENCE_MODIFIED | 7746048 | (per file, not listed) |  |  |  | content-level (3 Dec, section 2 F); every file unchanged since e64eab8; no code at edb84bb loads them |
+| `dist/tour/voice/*.mp3` (57 files) | REFERENCE_MODIFIED | 3313320 | (per file, not listed) |  |  |  | content-level (3 Dec, section 2 F); every file unchanged since e64eab8; played by `src/renderer/features/explore/script.ts` |

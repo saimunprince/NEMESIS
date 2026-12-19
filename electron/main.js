@@ -121,6 +121,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const USER_DATA = app.getPath('userData');
+// Local-only mode (L01, services/local-only.js): its switch and network guards, before any service starts.
+require('./services/local-only').install({ userDataDir: USER_DATA, electronNet: net, ipcMain });
 const LOG_DIR = path.join(USER_DATA, 'logs');
 // Lower memory (plan P-memory, measured 15 Dec 2026 on the dev PC): running Chromium's network
 // service inside the main process saves one helper process. The GPU service stays a separate
@@ -325,9 +327,14 @@ const keys = {
   openrouter: () => readKeyValue(paths.getOpenRouterKeyPath(), ['apiKey', 'key', 'openRouterKey'], 'OPENROUTER_API_KEY'),
 };
 async function saveKey(file, field, value) {
-  keyStore.writeKeys(file, { [field]: String(value ?? '') });
-  // The encrypted write runs in the background: a failed one is reported, never a silent revert.
-  if (await keyStore.flush(file) === false) return { success: false, error: 'write_failed' };
+  // Remediation S02 / S01: success only once the encrypted file is on disk; a refusal or failure
+  // comes back coded (secure_storage_unprotected, encrypt_failed, ...) and the earlier key stays.
+  // With no keyring the key is kept for this run only (sessionOnly), never written to disk.
+  try {
+    await keyStore.writeKeysDurable(file, { [field]: String(value ?? '') }, { sessionOnlyWhenUnprotected: true });
+  } catch (err) {
+    return { success: false, code: err?.code || 'write_failed', error: err?.message || 'The key was not saved.', ...(err?.sessionOnly ? { sessionOnly: true } : {}) };
+  }
   securityLog?.record('key_saved', { field, cleared: !String(value ?? '').trim() }); // never the value
   return OK;
 }
@@ -732,6 +739,9 @@ function setupSession() {
       return callback({ cancel: true });
     }
     if ((SMOKE || IS_DEV) && (details.resourceType === 'mainFrame' || details.url.startsWith(serverUrl || 'http://127.0.0.1'))) console.log('[Main][net]', details.method, details.resourceType, details.url.slice(0, 120));
+    // Local-only mode (L01): the page and net.fetch reach only this PC and the local network.
+    const localOnly = require('./services/local-only');
+    if (localOnly.refuses(details.url)) { localOnly.noteRefused(details.resourceType || 'request', host); return callback({ cancel: true }); }
     callback({});
   });
   if (SMOKE || IS_DEV) {
@@ -1114,6 +1124,37 @@ function registerMainHandlers() {
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
   handle('phone:revoke', checked((id) => services.phonePush?.revoke(checks.phoneId(id)) ?? { ok: false, code: 'signed_out' }, () => ({ ok: false, code: 'bad_request' })));
+  // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): a phone is enrolled from this PC with a
+  // code the user compares; every remote request is checked here before the page acts on it.
+  // Arguments are checked inside services/devices (shape, sizes, ids).
+  const notReady = { ok: false, code: 'not_ready' };
+  handle('devices:list', () => services.devices?.list() ?? notReady);
+  handle('devices:enrol-begin', (args) => services.devices?.enrolBegin(args) ?? notReady);
+  handle('devices:enrol-confirm', (id) => services.devices?.enrolConfirm(id) ?? notReady);
+  handle('devices:enrol-reject', (id) => services.devices?.enrolReject(id) ?? notReady);
+  handle('devices:revoke', (id) => services.devices?.revoke(id) ?? notReady);
+  handle('devices:set-permissions', (args) => services.devices?.setPermissions(args) ?? notReady);
+  handle('devices:verify', async (args) => {
+    if (!services.devices) return notReady;
+    const result = await services.devices.verify(args);
+    if (!result.ok) {
+      if (result.code !== 'wrong_target' && result.code !== 'bad_request') securityLog?.record('device_refused', { code: result.code, kind: result.kind || '' });
+      return result;
+    }
+    const about = { deviceId: result.deviceId, kind: result.kind };
+    // approve: answered here, once, only for a question the engine is still waiting on (its own
+    // time limit applies, approval-requests.js), never while locked. computer: reserved in v1.
+    if (result.kind === 'approve') {
+      if (services.faceLock?.isLocked?.()) return { ok: false, code: 'locked', ...about };
+      const id = typeof result.body.approvalId === 'string' && /^[0-9a-f]{32}$/.test(result.body.approvalId) ? result.body.approvalId : '';
+      if (!id || typeof result.body.approved !== 'boolean') return { ok: false, code: 'bad_request', ...about };
+      const answer = services.voiceBeta?.answerApproval ? await services.voiceBeta.answerApproval({ id, approved: result.body.approved }).catch(() => ({ ok: false, code: 'engine_unreachable' })) : { ok: false, code: 'not_ready' };
+      securityLog?.record('device_approve', { ok: Boolean(answer?.ok), approved: result.body.approved });
+      return { ok: true, ...about, approvalId: id, answer: { ok: Boolean(answer?.ok), code: answer?.code || '' } };
+    }
+    if (result.kind === 'computer') return { ok: false, code: 'not_supported', ...about };
+    return result;
+  });
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   // Self-check (services/doctor.js): fixed check ids, plain facts only; nothing is repaired or changed.
   doctor = require('./services/doctor').createDoctor({
@@ -1197,7 +1238,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); return afterAccountChange(await services.account.signOut()); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -1290,7 +1331,31 @@ function buildServices() {
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
   services.phonePush = createPhonePush({ account: services.account, log: console });
   // Running / needs-input background tasks shown on the phone (Supabase broadcast, batched).
-  services.phoneTasks = require('./services/phone-push').createPhoneTaskFeed({ send: (list) => services.phonePush.broadcastTasks(list) });
+  // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the encrypted list of enrolled phones,
+  // enrolment and the request gate. Its events go to the page (useRemoteLink.ts tells the phone).
+  let enrolNoticeAt = 0;
+  services.devices = require('./services/devices').createDeviceTrust({
+    file: path.join(userDataDir, 'trusted-devices.json'),
+    keyStore,
+    isSignedIn: () => Boolean(services.account?.status?.().signedIn),
+    accountId: () => String(services.account?.status?.().userId || ''),
+    isLocked,
+    log: console,
+    onEvent: (name, payload) => {
+      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(name, payload); } catch { /* window gone */ }
+      if (name === 'devices:enrolled' || name === 'devices:revoked') securityLog?.record(name === 'devices:enrolled' ? 'device_enrolled' : 'device_revoked', {});
+      // A phone waits for the user to compare the code: say so outside the app too (at most every 30 s).
+      if (name === 'devices:enrol-asked' && Date.now() - enrolNoticeAt > 30000) {
+        enrolNoticeAt = Date.now();
+        try {
+          const { Notification } = require('electron');
+          if (!Notification.isSupported || Notification.isSupported()) new Notification({ title: named('A phone wants to link to Jarvis'), body: named(`${String(payload?.name || 'A phone').slice(0, 60)} asks to link to this PC. Open Settings, Jarvis Remote, and compare the code before you confirm.`) }).show();
+        } catch { /* no notification: Settings still shows it */ }
+      }
+    },
+  });
+  // The task list goes out only while a device allowed to see progress has a live session.
+  services.phoneTasks = require('./services/phone-push').createPhoneTaskFeed({ send: (list) => (list.length && !services.devices?.anyLive('progress') ? Promise.resolve({ ok: false, code: 'no_device' }) : services.phonePush.broadcastTasks(list)) });
   // The phone page needs the account's push key to turn notifications on: make it early.
   setTimeout(() => { services.phonePush.prepare().catch(() => {}); }, 8000);
   services.apiBridge = createApiBridge({ bridgeToken: BRIDGE_TOKEN, billing: services.billing, account: services.account, appConfig: services.appConfig, appVersion: app.getVersion(), log: console });
@@ -1531,7 +1596,7 @@ function buildServices() {
   try {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
@@ -1863,6 +1928,7 @@ async function shutdownServices() {
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
     ['chromeControl', () => services.chromeControl?.shutdown()],
     ['connectors', () => services.connectors?.shutdown()],
+    ['devices', () => services.devices?.flush()],
     ['keys', () => keyStore.flush()],
   ];
   for (const [name, fn] of steps) {
@@ -1941,6 +2007,8 @@ function diagnosticSources() {
     probes: {
       ...statusProbes(),
       platform: () => require('./platform/live').liveCapabilities(),
+      // Backend probes (portals, GI, accessibility bus, audio, keyring, input, shortcuts, capture; macOS permissions), read-only.
+      'platform-backends': () => require('./platform/live').liveBackends(),
       // Times, kinds and fixed reason words only (services/crash-records.js), and the self-check's codes.
       crashes: () => ({ safeMode, recent: crashRecords?.recent() ?? null, list: crashRecords?.list() ?? [] }),
       'self-check': () => doctor?.run() ?? null,

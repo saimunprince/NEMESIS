@@ -62,6 +62,11 @@ describe('engine client', () => {
     expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ id: 'abc', ok: false, text: 'no' });
     await engine.turn('start');
     expect(fetchImpl.mock.calls[2][0]).toBe('http://127.0.0.1:9/beta/turn');
+    // Verified completion: a request only handed on carries checked:false; otherwise nothing is added.
+    await engine.toolResult('def', true, 'Handed it to their browser.', undefined, false);
+    expect(JSON.parse(fetchImpl.mock.calls[3][1].body)).toEqual({ id: 'def', ok: true, text: 'Handed it to their browser.', checked: false });
+    await engine.toolResult('ghi', true, 'Saved.', undefined, true);
+    expect(JSON.parse(fetchImpl.mock.calls[4][1].body)).toEqual({ id: 'ghi', ok: true, text: 'Saved.' });
   });
 
   it('returns null when the engine cannot be reached', async () => {

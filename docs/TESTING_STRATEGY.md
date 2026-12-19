@@ -23,7 +23,7 @@ Test counts are kept in one place only: `docs/MASTER_IMPLEMENTATION_STATUS.md`, 
 
 Python tests run with `JARVIS_DATA_DIR` pointed at a temp folder (`jarvis-voice/tests/__init__.py`), so they never write into the user's `Documents/Jarvis Data`. Linux-only Python tests are skipped on Windows (most of the skipped count).
 
-All of it in one go: `pnpm test:all` (plus `pnpm ui:test`). CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build, Python tests on Windows, a Linux job (Node, IPC, Python), and a gitleaks secret scan on every pull request and push to main.
+All of it in one go: `pnpm test:all` (Node, IPC contract, interface typecheck, interface tests, engine, sidecar; the interface part was added on 19 Dec 2026, finding T01). CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build and the SBOM freshness check on Windows, Python tests on Windows, Ubuntu (Node, IPC, Python; computer tests under xvfb and blocking), an Arch Linux container, macOS (Apple Silicon), an unpacked Linux package build with the development-tools check, an Electron smoke run under xvfb, and a gitleaks secret scan on every pull request and push to main. See "Remediation wave, 19 Dec 2026" below.
 
 ## Rules
 
@@ -158,3 +158,77 @@ The per-file "Before" figures are the ones the test-writing run read before it s
 Engine line coverage is 81% (70% on 13 Dec), measured with `node tools/dev-tools.js py-coverage voice`. 477 behavioural tests were added for `server.py`, `agent_service.py`, `turns.py`, `work.py`, `floor.py`, `soul.py`, `world.py`, `visual.py`, `life.py`, `providers.py`, `aim.py` and `interpreter.py`; each of those is now 93-100%. They found two faults, both fixed: names in scripts that write vowels as marks were refused, and a background run stopped in the instant it started never ended.
 
 Still under the 80% target: `agent.py` 72% (620 lines), and the modules that need a microphone, a speaker or the Windows UI tree: `ears.py` 24%, `clip_ears.py` 28%, `hands.py` 39%, `uia.py` 51%, `tts_gemini.py` 51%, `pipeline.py` 55%.
+
+## Remediation wave, 19 Dec 2026
+
+Remediation plan P2 "tests and CI" (`docs/REMEDIATION_PLAN.md`). Worked in the worktree `NEMESIS-remediation` (branch `remediation`, from `edb84bb`) while six other streams edited other files in the same tree, so every number below is for the tree as it was at that minute, not for a commit. Machine: Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16 (uv 0.12.19). Lock files, SBOM, scans and the package check are recorded in `docs/PRODUCTION_READINESS.md`, section of the same name.
+
+### T01: `test:all` runs the interface tests
+
+| Field | Record |
+|---|---|
+| ID, priority | T01, P2 (plan section 7 step 2) |
+| Root cause | `package.json` `test:all` ran Node, IPC and Python only; CI ran `ui:test` separately, so a local "all green" could hide a broken interface |
+| Files | `package.json` (scripts only), `tests/node/ci-config.test.js` |
+| Change | `test:all` = Node tests, IPC contract, interface typecheck (`node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json`), interface tests (`vitest run --config src/renderer/vite.config.mts`), engine, sidecar. Coverage stays out (`ui:coverage`, `py:coverage`) |
+| Tests | `tests/node/ci-config.test.js` "T01: test:all runs every suite ..." (fails if any of the six parts is dropped) |
+| Real output | the two added parts, run alone with the same commands: typecheck exit 0 (1.6 s); `vitest run --maxWorkers=2`: 149 files, 1625 tests passed, 218 s. `pnpm test:all` itself was not run end to end here: its first step (Node suite) fails today on two tests of other streams' unfinished work (below), and `&&` stops there |
+| Status | Implemented and tested (pin test passes). Verified when `pnpm test:all` exits 0 on a tree with no work in progress |
+
+### Mocked, integration and real-device tests
+
+No files were renamed (each suite belongs to the team that wrote it). The split is by name and by skip gate, and this table is the rule for new tests. `tests/node/ci-config.test.js` checks that every Python file in the two test folders is either discovered as a test, a helper (`_name.py`, `__init__.py`) or listed here as real-device.
+
+| Kind | How it is named or gated | Where | Runs in CI | Needs |
+|---|---|---|---|---|
+| Mocked (unit) | `tests/node/*.test.js`, `src/renderer/**/*.test.ts(x)`, `jarvis-voice/tests/test_*.py`, `jarvis-computer/tests/test_*.py` | every suite | yes, every job | nothing: fakes for Electron, the OS, the network, the model and audio |
+| Integration (local, gated) | inside the same files; `skipUnless(...)` with the reason, e.g. offline models installed (`real_models()`, `TTS_READY`, `SPOTTER_READY`, Whisper installed), the Claude CLI binary present (`_cli_available()`), Windows UI Automation (`skipUnless(WINDOWS ...)`, 30+ tests), a Linux session | same suites | only where the gate is met: the models are not in git, so CI skips them (the skipped counts) | installed local models, the real CLI, the real OS facility |
+| Integration (live service) | environment-gated: `JARVIS_OLLAMA_URL` (2 engine tests) | `jarvis-voice/tests/test_ollama_provider.py` | no | a reachable Ollama server |
+| Real device | not matched by any test runner: `jarvis-computer/tests/smoke_uia_notepad.py`, `jarvis-computer/bench/run.py`, `tools/voice-bench/`, `tools/identity-bench/`, `tools/perf/`, the smoke harness (`AXE_SMOKE=1`, by hand) | as named | no (the CI smoke run below starts the app with no device, key or account) | the PC left alone, a microphone, a camera, a phone, a desktop session, the owner |
+
+### CI after this wave (`.github/workflows/ci.yml`)
+
+Status of every job: **Implemented, not run.** Nothing was pushed in this wave (git is read-only for this stream) and `gh` is not installed here, so no job has run on GitHub. The workflow parses (js-yaml) and its shape is pinned by `tests/node/ci-config.test.js`.
+
+| Job | Runner | What it runs | Blocking |
+|---|---|---|---|
+| node | windows-latest | syntax, Node tests, IPC, typecheck, UI tests, UI build, `node tools/sbom.js --check`, `pnpm audit --prod` | all but the audit (reported) |
+| python | windows-latest | runtime setup, engine tests, sidecar tests | yes |
+| linux | ubuntu-latest | Node tests, IPC, runtime setup, engine tests, sidecar tests under `xvfb-run` | yes; the sidecar step is no longer `continue-on-error` (plan: a failing Linux computer test fails the job) |
+| arch | ubuntu-latest, container `archlinux:latest` | Arch's own nodejs, pnpm and uv; Node tests, IPC, typecheck, UI tests and build, voice and computer runtimes, engine tests, sidecar tests under `xvfb-run`; everything after the system packages as an ordinary user (`runuser -u builder`) so permission tests are not run as root | yes |
+| macos | macos-latest (Apple Silicon) | Node tests, IPC, typecheck, UI tests and build, voice runtime, engine tests; computer runtime and sidecar tests | yes, except the two sidecar steps (`continue-on-error` until the first green run: M01 is Implemented, not verified) |
+| package | ubuntu-latest | full install (Electron, native check), runtimes, UI build, `prepare-dist`, `build-linux.js --linux dir`, `tools/check-package.js release/linux-unpacked` | yes; nothing is published |
+| smoke | ubuntu-latest | UI build, `xvfb-run -a node tools/ci-smoke.js`: starts the development build once in the profile `jarvis-ci-smoke` with `AXE_SMOKE=1`, onboarding and sign-in skipped, quits after 20 s (first value); fails on a start error, a crashed or failed page, no closing screenshot, or a hang past 120 s (first value). Screenshot kept as an artifact | yes |
+| secrets | ubuntu-latest | gitleaks | yes |
+
+Limits: the Arch job needs `archlinux:latest` and Arch's package names as of today (`xorg-server-xvfb` must still carry `xvfb-run`); the smoke job lifts the runner's AppArmor block on user namespaces (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`) so Chromium's sandbox can start, the app's own sandbox is unchanged; `tools/ci-smoke.js` refuses to run without `CI=true` (it would start the real app on a person's PC, which may reach the microphone).
+
+### Coverage, 19 Dec 2026
+
+| Area | Command | Tests | Line | Branch | Time |
+|---|---|---|---|---|---|
+| Engine (`jarvis-voice`) | `node tools/dev-tools.js py-coverage voice` (coverage.py 7.18.0, branch, runtime's own interpreter) | 3021 run, OK, 34 skipped | 92.8% (23,267 statements, 1,669 missed) | 87.8% (7,882 branches) | 405 s |
+| Sidecar (`jarvis-computer`) | `node tools/dev-tools.js py-coverage computer` | 616 run, OK, 1 skipped | 93.2% (4,258 / 290 missed) | 88.9% (1,206) | 37 s |
+| Node (`electron/`, `tools/` files loaded by `tests/node`) | `node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-exclude='**/node_modules/**' "tests/node/*.test.js"` | 1731: 1718 pass, 2 fail, 11 skipped | 84.22% (232 files) | 79.24% | 55 s |
+| Interface | not re-measured in this wave (`pnpm ui:coverage`) | | | | |
+
+Combined engine figure as coverage.py prints it: 92% (81% on 14 Dec). The two Node failures at the time of the run were other streams' work in progress, not in files of this stream: `assistant-name-coverage.test.js` (a new phone-link notification that does not go through `named()`) and `platform-guard.test.js` (`tools/perf/measure.js` reads the OS directly). A third guard hit from this stream's own `tools/py-lock.js` and `tools/sbom.js` was fixed by reading the OS through `electron/platform`.
+
+**Gaps that matter: audio handling and security failure paths** (lines not run by any test, from the reports above):
+
+| Area | File | Line / branch | Not covered |
+|---|---|---|---|
+| Security | `jarvis-voice/jarvis_voice/safe_fetch.py` | 87% / 84% | DNS failure (107-108), a malformed URL (122-123), a host with no address (146) or a strange address (150-151), the pinned-IP HTTPS connection itself (171-177), a transport error (207), gzip bodies (228) |
+| Security | `jarvis-voice/jarvis_voice/approval.py` | 87% / 70% | the host emit path (37-40) and settling an approval from another thread (107-112) |
+| Security | `jarvis-voice/jarvis_voice/local_only.py` (new, stream 3) | 84% / 77% | the socket audit hook that refuses outgoing connections and lookups (216-234) and the `sendto` wrapper (255-256): the network guard itself is not exercised end to end |
+| Security | `electron/services/facelock-manager.js` | 76.9% / 42.6% | face verify, disable and failed-save branches (110-116, 161-195, 233-256) |
+| Security | `electron/services/key-store.js` | 96.8% / 86.3% | the `write_failed` error when the disk write fails (500-509) and the copy fallback after a refused rename (456-459) |
+| Security | `electron/services/devices/registry.js` (new, stream 1) | 93.2% / 80.4% | 21-27, 55-70, 141-176 |
+| Audio | `electron/services/push-to-talk.js` | 52.1% / functions 8.7% | the whole key-hook start, stop and release path (199-510): only a real keyboard hook runs it |
+| Audio | `electron/services/voice-runtime.js` | 56.5% / 40.0% | the engine launcher's failure paths (97-152): a runtime that is missing, broken or exits at start |
+| Audio | `jarvis-voice/jarvis_voice/offline_voice.py` | 90% / 81% | Whisper small missing, falling back to base (106-107); an error in one segment mid-session (324-327) |
+| Audio | `jarvis-voice/jarvis_voice/ears.py` | 95% / 92% | errors while closing a line (562-563) and the recovery replay (644-645) |
+| Audio | `jarvis-voice/jarvis_voice/tts_gemini.py` | 91% / 85% | sentence aggregation branches (205-218) |
+| Desktop | `jarvis-computer/wayland_input.py`, `linux_windows.py` | 84%, 86% | Wayland and X11 error paths; need a Linux run |
+
+What only hardware shows: a real microphone, speaker and Bluetooth device switch, the keyboard hook of push-to-talk, Face Lock with a camera. These stay Requires manual testing whatever the line figures say.

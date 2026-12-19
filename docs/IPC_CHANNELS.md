@@ -24,12 +24,14 @@ Things the allowlist does **not** do:
 
 | | Count |
 |---|---|
-| Allowlisted channels (`check-ipc.js`, 14 Dec 2026) | 249 |
+| Allowlisted channels (`check-ipc.js`, 14 Dec 2026) | 249 (296 at `edb84bb`, 19 Dec 2026: see the note below) |
 | `invoke` handler registrations (`ipcMain.handle`) | 284 |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
 | Validation: yes | 247 |
 | Validation: partial | 48 (incl. `memory:entities` / `memory:entity`, not yet in the table below) |
 | Validation: no | 0 |
+
+**Note, 19 Dec 2026 (remediation DOC01): this register is behind the code.** `node tools/check-ipc.js` at `edb84bb` (head of `main`): allowlist 296, handled 296, owed 0, unreachable 0. The 47 channels added since `c82827e` have no row below and have not been rated for validation or sensitivity: `assistant-name:get`, `assistant-name:set`, `doctor:run`, `heard:summary`, 27 `identity:*` channels (People / identity, owned by another team in the remediation wave), `memory:conversations`, `memory:review-approve`, `memory:review-dismiss`, `memory:review-drafts`, `memory:set-digest-cap`, `memory:set-review`, `notify:learned-quiet`, `quick:run`, `reminders:forget`, `reminders:kept`, `safe-mode:leave`, `safe-mode:status`, `skills-undo`, `tool-stats:summary`, `user-blocked:get`, `user-blocked:set`. The remediation wave's uncommitted working tree adds 9 more (`devices:*` for trusted devices, `local-only:get` / `local-only:set`; 305 / 305 on 19 Dec). The totals in this table, the "one shared set of 249 names" in step 1 above and the validation counts are those of 14 Dec. How the count moved from 367 to 266 to 296 is in `MASTER_IMPLEMENTATION_STATUS.md`, section "IPC count: 367 to 266 to 296 (DOC01, 19 Dec 2026)". Rating the new channels needs a reading of each handler; it is listed there as open.
 
 Column meanings:
 

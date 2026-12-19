@@ -1,6 +1,6 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is optional: an account on the owner's own backend links the phone remote and syncs notes and to-dos (see `docs/PARITY.md`).
+A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (owner's decision, 9 Dec 2026; `electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (see `docs/PARITY.md`). A build without an account server offers "Continue on this PC only".
 
 ## Run
 
@@ -35,20 +35,25 @@ What differs from Windows:
 | Media keys | `playerctl` |
 | Start at sign-in | `~/.config/autostart/jarvis.desktop` (installed build; a dev run only remembers the switch) |
 | Mouse and keyboard control | X11 only: on a Wayland session clicks and typing reach XWayland windows, not native Wayland ones |
-| Not available | Face Lock, the push-to-talk global shortcut, the wallpaper mode, the on-screen HUD during computer control, reminders while Jarvis is closed, the brain's own screen hands in the New lane, the installer (`pnpm dist` builds the Windows one only) |
+| Not available | Face Lock, the push-to-talk global shortcut, the wallpaper mode, the on-screen HUD during computer control, reminders while Jarvis is closed, the brain's own screen hands in the New lane |
 
 ## Build the installer
 
 ```
-pnpm dist               # release/Jarvis-Setup-<version>.exe
+pnpm dist               # Windows: release/Jarvis-Setup-<version>.exe
+pnpm dist:linux         # Linux, built on Linux: tar.gz and deb
+pnpm dist:arch          # Arch Linux package (pacman target); not yet built on Arch
+pnpm dist:mac           # macOS dmg and zip, built on a Mac of the same CPU; not yet run on a Mac
 ```
+
+What each package was checked on is in `docs/CROSS_PLATFORM_TESTING.md` and `docs/PLATFORM_COMPATIBILITY_MATRIX.md`.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
-| `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store |
+| `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store, licence and manual payment (`billing.js`) |
 | `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py`, `x11_auth.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call |
 | `src/renderer/` | the interface, with its own source (React + Vite), built to `dist/next/` |
@@ -65,5 +70,6 @@ What each suite covers is in `docs/TESTING_STRATEGY.md`. The results of the last
 ## Product rules
 
 - The product is named Jarvis.
-- No billing, subscription, plans or payment anywhere.
+- Billing is a one-time lifetime licence, paid by hand with one of the payment methods the owner lists in the backend (for example bKash, Nagad, Rocket, Upay or a bank transfer), through the owner's own backend: the user sends the money, uploads the receipt in the app, and the owner approves it in the dashboard (`electron/services/billing.js`, `src/renderer/features/billing`, `supabase/billing.sql`). There is no subscription and no card payment. The app stays free for everyone unless the owner turns on `licence_required` in the backend; a licence covers a set number of PCs (3 unless the owner sets another number), and signing out frees the PC's place.
+- The project is private and not released; what would block a release is listed in `docs/LICENSING_AND_ATTRIBUTION.md`, section "Update, 19 Dec 2026: release blockers at edb84bb (remediation S06)".
 - No third-party vendor, team or personal information anywhere.

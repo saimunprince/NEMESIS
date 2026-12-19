@@ -19,14 +19,19 @@ The gate evidence below was recorded on 2 December 2026 unless a row says otherw
 | No secrets in logs | TESTED | one redactor for app logs and the security log; engine token and provider keys scrubbed from tool shells (checked against the real CLI) |
 | Phone features | NOT_VERIFIED | device list/revoke and the phone task card need a signed-in phone; migration applied and page redeployed; not yet tried on a phone |
 | Hardware (mic, camera, Face Lock, gestures) | NOT_VERIFIED by these changes | not touched beyond permission checks; needs device testing |
+| Licences and provenance (added 19 Dec 2026, remediation S06) | BLOCKED | 17 open release blockers at `edb84bb`, listed in `docs/LICENSING_AND_ATTRIBUTION.md`, section "Update, 19 Dec 2026: release blockers at edb84bb (remediation S06)": among them 363 files still derived from the reference repositories (`docs/SOURCE_PROVENANCE.md`, section 0), GPL espeak-ng inside sherpa-onnx, GPL `mouseinfo` / `pymsgbox` under pyautogui, model data terms (LIC-16 to LIC-22), and no licence texts or notices in the installer (`electron-builder.yml` and `tools/prepare-dist.js` have no step for them). The owner decided on 19 Dec that the project stays private with no release, so this gate only matters if that changes |
+
+Since 14 Dec 2026 `pnpm dist` is `ui:build`, `prepare-dist`, `electron-builder`; the `patch-bundle` step of the 9 Dec build below went with the classic interface.
 
 ## Before a public release
+
+The project is private and no release is planned (owner's decision, 19 Dec 2026). This list is what would have to happen first if that changes.
 
 1. Rebuild the installer from the current code (the one on disk is from 3 Dec 2026), smoke-test the packaged app, then a clean-machine install test.
 2. A code-signing certificate.
 3. A voice session on a real microphone on Electron 45 (key store already on the async `safeStorage` API).
 4. Test device revoke and the task card on a phone (SQL applied and page redeployed on 2 Dec 2026).
-5. Licensing and the release blockers listed under Milestone A in `docs/MASTER_IMPLEMENTATION_STATUS.md`. (The earlier item "rebuild so the runtime includes pypdf" is done: `release/win-unpacked/resources/voice-runtime` contains pypdf.)
+5. Licensing and the release blockers: the current list (19 Dec 2026, commit `edb84bb`) is in `docs/LICENSING_AND_ATTRIBUTION.md`, section "Update, 19 Dec 2026: release blockers at edb84bb (remediation S06)"; the older list under Milestone A in `docs/MASTER_IMPLEMENTATION_STATUS.md` is out of date. It includes deciding what to do with the 161 reference media files that ship but no code loads (PROV-09 in `docs/SOURCE_PROVENANCE.md`). (The earlier item "rebuild so the runtime includes pypdf" is done: `release/win-unpacked/resources/voice-runtime` contains pypdf.)
 
 ## Consolidation audit, 9 Dec 2026, commit acd6f94
 
@@ -83,7 +88,7 @@ Python: **Blocked.** pip-audit is not installed in any venv, and the uv cache do
 | BL-01 | `package.json` dependency `exceljs` ^4.4.0; used in `electron/main/ipc/system-handlers.js` 537-544 (`workbook.xlsx.load(buffer)`) | Medium (advisory: high) | exceljs 4.4.0 pins unzipper 0.10.14 | the app reads `.xlsx` files the user picks with exceljs; the Zip Slip bug is in extracting to disk, and this path loads into memory, so exploitability is Not verified | pnpm `overrides` for unzipper >=0.12.4 (and uuid >=11.1.1), or a newer exceljs; needs owner approval (dependency change) | `pnpm audit --prod` shows 0 high; `.xlsx` reader test still passes | Verified fixed 10 Dec 2026: pnpm override `exceljs>unzipper` 0.12.4 (no exceljs release fixes it); `pnpm audit --prod` 0 high; `pnpm why unzipper` shows 0.12.4 under exceljs; new `tests/node/exceljs-xlsx.test.js` passes. See "Dependency upgrade, 10 Dec 2026" |
 | BL-02 | `package.json` devDependencies `@electron/rebuild` ^3.7.1, `electron-builder` ^26.18.0 | Medium | old node-tar 6.2.1 / 7.5.24 inside build tools | build machine only: a hostile tarball during rebuild/packaging; end users not affected | upgrade the build tools or override tar >=8.0.2; needs owner approval | `pnpm audit` shows no critical/high in tar | Open |
 | BL-03 | same as BL-01 (glob, uuid moderates in prod) | Low | transitive via exceljs | no known reachable path | same fix as BL-01 | `pnpm audit --prod` shows 0 | Open (10 Dec 2026): still 2 moderate; no exceljs release removes them and overriding uuid 8 to 11 / glob 7 to 14 would be a major-version change under exceljs. See "Dependency upgrade, 10 Dec 2026". Checked again 14 Dec 2026, still 2 moderate and left as they are: exceljs calls only `uuid.v4()` (one file; the advisory is about v3/v5/v6 with a caller-supplied buffer), and `archiver` (which brings glob) is loaded only by the streaming workbook writer, while the app only reads a workbook from memory (`workbook.xlsx.load`) |
-| BL-04 | `jarvis-computer/requirements.txt` 7-22; `tools/setup-runtimes.js` 100-106 | Medium | the computer runtime uses `>=` ranges, and the setup script keeps its own copy of the list instead of reading the file | two builds on different days get different packages (this run got e.g. regex 2026.12.8, truststore 0.10.5, typing-inspection 0.4.5 vs 0.10.4/0.4.4 in the voice venv); a bad upstream release can break screen control in a new installer | pin exact versions (like `jarvis-voice/requirements.txt`) and have the script install from the file | two clean setups produce identical `pip freeze` | Open |
+| BL-04 | `jarvis-computer/requirements.txt` 7-22; `tools/setup-runtimes.js` 100-106 | Medium | the computer runtime uses `>=` ranges, and the setup script keeps its own copy of the list instead of reading the file | two builds on different days get different packages (this run got e.g. regex 2026.12.8, truststore 0.10.5, typing-inspection 0.4.5 vs 0.10.4/0.4.4 in the voice venv); a bad upstream release can break screen control in a new installer | pin exact versions (like `jarvis-voice/requirements.txt`) and have the script install from the file | two clean setups produce identical `pip freeze` | Open. 19 Dec 2026: a hashed lock of what ships exists (`jarvis-computer/requirements.lock.txt`, DEP-L1 in "Remediation wave, 19 Dec 2026"); closed when `tools/setup-runtimes.js` installs from it |
 | BL-05 | `src/renderer/vite.config.mts`; `package.json` devDependencies | Medium | `@vitest/coverage-v8` is not installed (only listed as an optional peer in `pnpm-lock.yaml` 3053-3074) | 315 renderer files (48,696 lines) have no coverage measurement | add `@vitest/coverage-v8` 5.1.2 as a dev dependency: **needs owner approval** | `pnpm ui:test --coverage` reports numbers | Verified fixed 10 Dec 2026: `@vitest/coverage-v8` 5.1.2 (exact, dev only); `pnpm ui:coverage` reports 81.75% lines / 72.71% branches over 315 files. See `docs/TESTING_STRATEGY.md`, "Coverage tools, 10 Dec 2026" |
 | BL-06 | Python venvs | Low | coverage.py and pip-audit are not in any venv | Python coverage only via stdlib `trace` (no branch data); Python deps are not vulnerability-scanned | add coverage.py and pip-audit as dev-only tools outside the shipped venvs: **needs owner approval** | coverage report with branches; pip-audit run on both requirement files | Verified fixed 10 Dec 2026: coverage 7.18.0 and pip-audit 2.10.1 pinned in `jarvis-voice/requirements-dev.txt` and `jarvis-computer/requirements-dev.txt`, installed only in `.venv-dev/`; branch coverage and pip-audit both ran. pip-audit findings are new open items DEP-P1 to DEP-P4 |
 | BL-07 | `electron/main.js` (1808 lines), `electron/preload.js` (2304), `electron/services/world-feed.js`, `file-memory/*`, `visual-memory/*`, `push-to-talk*.js`, `facelock-*.js` | Medium | 32 of 167 tracked `electron/**/*.js` files (11,383 lines) are never loaded by any Node test | the app's entry point, the preload bridge, file memory and Face Lock have no unit coverage; regressions there show only in smoke runs | add tests that load these modules with stubs, starting with preload channel exposure and file-memory store/migrate | each file appears in the Node coverage report | Open |
@@ -196,3 +201,80 @@ Nothing outside the approved four was upgraded.
 | `node tools/check-ipc.js` | allowlist 369, handled 382, owed 0, unreachable 13 (no file under `electron/` or the preload was changed here, so this is the state of 07cc44b) | owed 0 |
 | `pnpm ui:build` | exit 0 | OK |
 | `pnpm dist` | exit 0 | |
+
+## Remediation wave, 19 Dec 2026
+
+Remediation plan P2 "dependencies and packaging" and the CI part of "tests and CI" (`docs/REMEDIATION_PLAN.md`; owner's decisions of 19 Dec: the project stays private, nothing is released or published). Worktree `NEMESIS-remediation` (branch `remediation`, from `edb84bb`), other streams editing other files at the same time. Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16, uv 0.12.19. Test runs and coverage: `docs/TESTING_STRATEGY.md`, section of the same name. Raw command output: the session scratchpad `rem/` folder (not kept in git).
+
+### Scans (19 Dec 2026, 13:3x local time)
+
+| Scan | Command | Real output | Was (10 Dec) |
+|---|---|---|---|
+| npm, shipped | `pnpm audit --prod` | `No known vulnerabilities found`, exit 0 | 2 moderate (DEP-J1 uuid, DEP-J2 glob under exceljs; exceljs removed 15 Dec) |
+| npm, everything | `pnpm audit` | `27 vulnerabilities found`, `Severity: 6 moderate \| 21 high`, exit 1; 577 dependencies scanned | 54 (1 critical, 42 high, 11 moderate) |
+| Python, voice list | `.venv-dev` `pip-audit` 2.10.1 `-r jarvis-voice/requirements.txt --no-deps --disable-pip` | 107 packages, `No known vulnerabilities found` | none (after DEP-P1 to P4) |
+| Python, shipped venvs | `pip-audit --path <venv>/Lib/site-packages` | voice-runtime 110 packages, computer-runtime 49, wake-runtime 7: each `No known vulnerabilities found` | none |
+
+The 27 npm findings, grouped by advisory (`pnpm audit --json`), are all in build tools that do not ship (BL-02, still Open, needs owner approval to upgrade):
+
+| Package | Version | Path | Advisories | Fixed in |
+|---|---|---|---|---|
+| tar | 7.5.24 | @electron/rebuild > node-gyp > tar | 21 high, 1 moderate | >=8.0.0 / >=8.0.2 |
+| minimatch | 9.0.9, 10.2.6 | electron-builder > app-builder-lib | 2 moderate | >=11.0.1 / >=11.0.8 |
+| glob | 7.2.3 | electron-builder > app-builder-lib > @electron/asar | 1 moderate | >=14.0.6 |
+
+The critical tar advisory of 10 Dec is gone (tar 6.2.1 is no longer in the tree). pip-audit warned that a different `VIRTUAL_ENV` (the main checkout's `.venv-dev`) was set in the shell; the runs were repeated with it unset and JSON output, same result, so the package counts above are from the JSON reports.
+
+### DEP-L1: hashed lock files for the Python runtimes
+
+| Field | Record |
+|---|---|
+| ID, priority | DEP-L1 (plan P2: one dependency source per runtime with a reproducible lock), relates to BL-04 |
+| Root cause | `jarvis-voice/requirements.txt` was exact but had no hashes; `jarvis-computer/requirements.txt` uses ranges, so two builds on different days could ship different packages (BL-04) |
+| Files | `tools/py-lock.js` (new), `jarvis-voice/requirements.lock.txt`, `jarvis-computer/requirements.lock.txt` (generated), `package.json` script `py:lock` |
+| How the locks are made | `node tools/py-lock.js`, with the installed uv 0.12.19: `uv pip compile --generate-hashes --universal --python-version 3.11 --no-header --no-annotate`. Voice: the requirements file with `--no-deps` (it is already the complete list the setup installs with `--no-deps`), so the lock has exactly its 107 names and versions plus the sha256 of every file PyPI has for each. Computer: two resolutions joined, (a) `requirements.txt` with its dependencies, held by a constraint file made from `uv pip freeze` of `computer-runtime/venv` (45 packages, pip/setuptools/wheel left out) so the lock records what ships today, and (b) `requirements-nodeps.txt` (gui-agents 0.3.2) with `--no-deps`; 52 entries, Linux-only (python3-xlib) and macOS-only (pyobjc-core, Quartz, Cocoa, rubicon-objc) lines keep their markers. Install from a lock: `uv pip install --no-deps --require-hashes -r <lock>` |
+| Tests | `tests/node/ci-config.test.js`: every entry pinned with a sha256; the voice lock equals `requirements.txt` name for name and version for version; the computer lock covers every requirement and the `--no-deps` packages at their exact version; no dev tool in a lock |
+| Real output | Each lock installed into a new scratch venv with `--require-hashes --no-deps`: computer "Installed 46 packages", voice "Installed 107 packages". `uv pip freeze` of each scratch venv is identical to the shipped venv's freeze minus pip, setuptools and wheel (`diff` empty, both runtimes). The setup's import checks pass in both scratch venvs ("voice venv ok", "computer venv ok") |
+| Limits | `tools/setup-runtimes.js` (cross-platform stream) does not install from the locks yet: it installs `requirements.txt` (ranges for the computer runtime), so a clean build can still pick newer versions than the lock. Switching it to `--require-hashes -r requirements.lock.txt` is that stream's change. The Linux and macOS lines were resolved, not installed: they are proven only by the CI Arch, Ubuntu and macOS jobs once they run. The wake runtime has no requirements file and so no lock (two packages named in the setup script). A changed `requirements.txt` needs `pnpm py:lock`, then `pnpm sbom` |
+| Status | Implemented and tested |
+
+### DEP-S1: software bill of materials (CycloneDX 1.6)
+
+| Field | Record |
+|---|---|
+| Files | `tools/sbom.js` (new), `docs/sbom/node.cdx.json`, `python-voice.cdx.json`, `python-computer.cdx.json`, `python-wake.cdx.json` (generated), scripts `sbom`, `sbom:check` |
+| Generator and its licence | written in this repository; nothing was downloaded. The CycloneDX npm generator reads `npm ls`, which does not understand a pnpm tree, and `cdxgen` is a large download, so the plan's "npx with an exact version" route was not needed. Uses js-yaml (already a dependency) and each runtime's own Python (`-I`, `importlib.metadata`) |
+| Sources | Node: `pnpm-lock.yaml`. scope `required` = shipped: the closure of `dependencies` (packed into app.asar, 196) plus the closure of the devDependencies the interface imports, which Vite bundles into `dist/next` (react, react-dom, three, @mediapipe/tasks-vision, @pipecat-ai/client-js, @pipecat-ai/small-webrtc-transport, @fontsource/orbitron; 31 more, an upper bound because Vite drops unused code); `excluded` = build and test tools (349). Property `jarvis:shipped` says which. sha512 from the lock's integrity. Licence from each installed `package.json`. Python: the lock files, licence and dependency edges from the installed venvs; wake runtime from its venv |
+| Counts | node 576 components (227 required, 349 excluded; 54 without a licence, all non-Windows optional binaries that are not installed here, 9 of them in the shipped set: `@napi-rs/canvas-*`); python-voice 107 (all with a licence); python-computer 52 (6 macOS/Linux-only entries without a licence because they are not installed here); python-wake 4 |
+| Reproducible | no timestamp; the serial number is derived from the content; each file records the sha256 of its source lock (line endings normalised). `node tools/sbom.js --check` (CI node job) fails when a lock changed and the SBOM was not rewritten |
+| Validation | all four files validated against the official CycloneDX 1.6 JSON schema (`bom-1.6.schema.json`, `spdx.schema.json`, `jsf-0.82.schema.json` from the CycloneDX/specification repository, tag 1.6, fetched as data into the scratchpad) with ajv 8.20.0 from this tree: `valid` x4; a copy with an invalid `scope` was rejected (check of the check). The schema is not in the repository, so CI checks structure (`tests/node/ci-config.test.js`), not the full schema |
+| Licences seen (shipped) | the known risks reappear and are already in `docs/LICENSING_AND_ATTRIBUTION.md`: `mouseinfo` (GPLv3+) and `pymsgbox` (classifier GPLv3+) in the computer runtime (R7), `num2words` and `soxr` LGPL (R8), `web-push`, `certifi`, `tqdm` MPL-2.0 (R14), `jszip` MIT OR GPL-3.0-or-later. Licence strings are kept as the package wrote them unless every part is a known SPDX id ("BSD", "PSF", "Apache 2.0" stay names) |
+| Status | Implemented and tested. Regenerated after every lock change in this wave |
+
+### DEP-P1: package build check, development tools out of installers
+
+| Field | Record |
+|---|---|
+| Files | `tools/check-package.js` (new, script `package:check`), CI job `package`, `tests/node/ci-config.test.js` |
+| What it fails on | in `app.asar`: a top-level `node_modules/<name>` that is only a devDependency, or `tests/`, `tools/`, `coverage/`, `.venv-dev/`, `src/`; in `resources/jarvis-voice` and `jarvis-computer`: `requirements-dev.txt`, `.coverage*`, `htmlcov/`; in the three shipped venvs: a coverage or pip-audit package. It reports, without failing, the engine test files that ship (see PKG-01) |
+| Tests | synthetic unpacked builds (a real asar header written by the test): a clean one passes; one with vitest, @vitest/coverage-v8, `tests/`, `requirements-dev.txt`, `.coverage` and `pip_audit` in a venv reports all six; engine tests are a note, not a failure |
+| Real output | **Not run on a real build.** The only local build folder (`C:\ai-agent\NEMESIS\release\win-unpacked`, another checkout, read only) holds a leftover `voice-runtime` and no `app.asar` ("no app.asar under ...", exit 1). A fresh `electron-builder --dir` was not made: the disk had 13 GB free (95% used) with other streams working on it, and an unpacked build is 1.6 to 2.3 GB. The CI `package` job is the first real run |
+| Status | Implemented and tested on fixtures; Verified only after the CI job passes on a real build |
+
+**PKG-01 (finding, for the packaging stream):** `electron-builder.yml` copies `jarvis-voice` and `jarvis-computer` whole apart from `__pycache__`, `requirements-dev.txt`, `.coverage*` and `htmlcov`, so the engine and sidecar test folders (`jarvis-voice/tests` 152 files and `jarvis-computer/tests` 23 files today, bytecode caches not counted) go into the installer. They are not tools and run nothing by themselves, but they are development files. Fix: add `!tests/**` to both filters (owned by the cross-platform/packaging stream), then turn the note in `check-package.js` into a failure. Severity Low.
+
+### Release gates added by this wave
+
+The project stays private (owner, 19 Dec 2026): the gates below are what a release would need, not a plan to release.
+
+| Gate | Status | Evidence |
+|---|---|---|
+| CI green on GitHub, all eight jobs | NOT_VERIFIED | workflow written and pinned by tests; never run (no push in this wave) |
+| Arch and macOS build and unit tests | NOT_VERIFIED | CI jobs `arch`, `macos`; macOS sidecar steps non-blocking until a first green run (M01) |
+| Electron smoke run in CI | NOT_VERIFIED | CI job `smoke` (`tools/ci-smoke.js`) |
+| Package contains no development tools | TESTED on fixtures | `tools/check-package.js`; real build in CI job `package` |
+| Python runtimes reproducible from a hashed lock | TESTED | DEP-L1 above; the setup script still installs from ranges (needs the cross-platform stream) |
+| SBOM for what ships | TESTED | DEP-S1 above |
+| No known vulnerability in shipped dependencies | TESTED (19 Dec scans) | npm production 0, Python 0; build tools 27 findings (BL-02, owner approval needed to upgrade) |
+| Licences cleared for distribution | BLOCKED | `docs/LICENSING_AND_ATTRIBUTION.md` (S06, R1 to R14, LIC items); owner's decision 19 Dec: stay private |
+| Code signing, clean-machine install | BLOCKED / NOT_VERIFIED | unchanged (rows at the top of this file) |

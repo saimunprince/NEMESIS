@@ -27,9 +27,20 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-037 | P1 | Own UI home rebuilt to the owner's design: 3D orb, readings round it, one bar, drawer | Implemented (tests pass; launched and seen offline at one window size; voice, thinking and tool states not seen live) |
 | T-038 | P1 | Home fixes from the owner's screenshots; start-up as the orb gathering from points | Implemented (seen offline at two window sizes; glow with a live microphone needs the owner's check) |
 | T-039 | P2 | The floating window in the new interface | Implemented (resting notch seen on the desktop; pointer, menu and commands need a manual check) |
-| T-040 | P1 | Everything the classic interface had, in the new interface (owner, 8 Dec 2026) | In progress. Round 1 implemented: thinking level, stay quiet, wake word, microphone and speaker choice, reminders list, profile, Jarvis Remote, version and diagnostics (seen in the app; device switching during a call, the speaker tone and a signed-in Jarvis Remote not checked) |
+| T-040 | P1 | Everything the classic interface had, in the new interface (owner, 8 Dec 2026) | Ended 14 Dec 2026 with the removal of the classic interface (rounds 1 to 12 below). What the classic channels did and where it lives now, with five small functions not carried over: `MASTER_IMPLEMENTATION_STATUS.md`, "IPC count" (DOC01, 19 Dec). Round 1 implemented: thinking level, stay quiet, wake word, microphone and speaker choice, reminders list, profile, Jarvis Remote, version and diagnostics (seen in the app; device switching during a call, the speaker tone and a signed-in Jarvis Remote not checked) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
+| S02 (remediation) | P0 | Key saves answer "saved" only once the file is on disk; coded errors; earlier key kept. Every caller that tells the user "saved" waits for the disk (Settings keys, Face Lock, account session, voice settings, Chrome pairing, smart home, mail, calendar links, connectors), except the People vault (another stream). The sync `writeKeys` / `writeObject` still answer "accepted" in async mode | Implemented and tested (45 key-store tests pass, repaired after an independent check on 19 Dec); hand check in the app open. Record: `SECURITY_AUDIT.md`, "Remediation S02 and S01" |
+| S01 (remediation) | P0 | No secret written through a weak Linux store (`basic_text`, unknown, empty, or a fixed-password `v10` blob under a named keyring); session-only keys; weak files re-encrypted; a save that adds or changes no key (clearing a key, a setting that is not secret) still works on a file already written that way | Implemented and tested with fakes; Requires manual testing on the office Ubuntu PC. Record: `SECURITY_AUDIT.md`, "Remediation S02 and S01" |
+| S03, S04 (remediation) | P0 | Trusted devices: enrolment with a 6-digit code confirmed on the PC, signed requests checked first (device, signature, counter, 60 s, 12 h session, permission), per-device permissions (new: talk and progress), Revoke ends the call, Stop notifications apart, old phones must link again | Implemented and tested (53 Node and 26 new renderer tests pass); not verified on a real phone (owner). Protocol: `DEVICE_PROTOCOL.md`. Record: `SECURITY_AUDIT.md`, "Remediation S03, S04 and D01" |
+| D01 (remediation) | P1 | Phone page's Supabase client pinned (2.120.1) and kept with the page instead of esm.sh | Implemented and tested; `tools/pack-phone.js` packs `phone/vendor/` (fixed after the independent check, test added); hosted page not redeployed yet. Record: `SECURITY_AUDIT.md`, `LICENSING_AND_ATTRIBUTION.md` |
+| L01 (remediation) | P1 | Local-only mode: one switch, off by default (Settings > Safety). On: brain only the user's Ollama on this PC or LAN, speech only the installed offline models, embeddings only a local server, web tools and connectors refused with a sentence, the engine's sockets and main's own requests refused for non-local hosts (sign-in, sync, update checks blocked, said in Settings); a missing local part is named, never a cloud fallback | Implemented and tested (engine 27 new tests, Node 8, renderer 4; no-outside-call tests patch sockets / fetch); not run in the app. Record: `SECURITY_AUDIT.md`, "Remediation L01" |
+| XP-01 to XP-08 (remediation) | P1 | Cross-platform: backend probes (portals, GI, accessibility bus, audio, keyring, input, shortcuts, capture), `pnpm diag:linux` with an Arch section, one package source per Python runtime with macOS lists, Arch pacman target and PKGBUILD, macOS dmg/zip targets with signing from environment variables, macOS permission checks, platform-layer step 4 in part | Implemented, not verified on Linux or macOS (39 new Node tests with fakes pass; wheel resolution checked with uv dry runs). After an independent check, 6 findings repaired on 19 Dec 2026 (dist:mac one CPU per Mac, one Arch package, macOS 14 minimum, a portal timeout no longer reads as "install the portal", wording, a real redaction test): 6 more tests. Record: `CROSS_PLATFORM_TESTING.md` sections 10 and 10.7 |
+| IN-01 to IN-03 (remediation) | P1 | Intelligence: commands without a model gain "lock the screen" (the existing quick-command path, no second matcher); verified completion (a claim of done work needs the effect seen or the tool's own receipt; accepted-only work is said as asked); `route()` with privacy (local-only) and availability (ladder rests) | Implemented and tested (engine, Node and renderer tests pass); Requires manual testing in a live session and the lock on a real desktop. Record: "IN-01 to IN-03" below |
+| S06 (remediation) | P1 | Provenance comparison re-run on `edb84bb` (the reference trees are not on this PC, so a stand-in built from the 3 Dec audit's own file table and the reference-derived files in git history; calibrated on `e64eab8`: 603 of 604 files classed as the 3 Dec audit did) and every release blocker listed | Done (documents). 363 of 1,645 files still reference-derived (19 identical, 344 modified, 206 of them narration); 23 new derived files, 18 of them from the `agent.py` and `voice-beta-manager.js` splits (PROV-08); 161 unused reference media files still ship (PROV-09); 17 release blockers. Not checked: against the real reference trees, the repository's GitHub visibility, a built installer. The comparison script is now in the repository, `tools/provenance/stand-in.js` (after the independent check: it had lived only in a session scratchpad and, once this wave's Appendix A is committed, would have read that table back in as reference input; it now reads only Appendix B); re-run on 19 Dec, its outputs for `edb84bb` (document from `HEAD` and from the edited working tree) and `e64eab8` are byte-identical to the runs behind the figures. Record: `SOURCE_PROVENANCE.md` section 0, `LICENSING_AND_ATTRIBUTION.md` section "Update, 19 Dec 2026: release blockers at edb84bb (remediation S06)" |
+| DOC01 (remediation) | P1 | IPC count 367 to 266 to 296 explained; every channel removed since 9 Dec traced to where its function lives now | Done (documents; counted per commit with the `check-ipc.js` patterns; "now" read in the code, not run). 13 high-risk handlers (SA-01), 2 memory relays, 118 classic-page channels; 5 small functions not carried over, listed for the owner. `node tools/check-ipc.js`: 296 / 296 at `edb84bb`, 305 / 305 on this wave's working tree. Fixed after the independent check (19 Dec): the `computer:*` row wrongly said main starts the sidecar; in fact nothing calls `ComputerManager.runTask()` at `edb84bb`, so the Agent S3 sidecar never runs a task (on Linux no computer-control path is reachable by code reading; the desktop-agent wave works there); `ARCHITECTURE_MAP.md` corrected for the channels removed in `c82827e`; `IPC_CHANNELS.md` given a dated note (it stops at 249; the 47 channels added since have no row or validation rating: open). Record: `MASTER_IMPLEMENTATION_STATUS.md`, "IPC count" |
+| DOC02 (remediation) | P1 | README billing line agrees with the source; stale classic-interface statements corrected in README, `ARCHITECTURE.md`, `PRODUCTION_READINESS.md`, `MASTER_IMPLEMENTATION_STATUS.md` | Done (documents). README now describes the lifetime licence with manual payment through the methods the owner lists (`billing.js`, `supabase/billing.sql`); billing and feedback no longer listed as shelved; licence gate added to the release gates. Fixed after the independent check (19 Dec): README said sign-in is optional (it is required when the build has an account server, `signin-gate.js`) and that Linux has no installer (`pnpm dist:linux` exists; `dist:arch` and `dist:mac` added in this wave, not run on Arch or a Mac); pointers to the release-blocker list now name its exact heading instead of "last section" |
+| T01, P2 tests / CI / dependencies (remediation) | P2 | `test:all` also runs the interface typecheck and tests (T01). CI: Arch container and macOS jobs (build and unit tests), Linux computer tests blocking, an unpacked Linux package build with `tools/check-package.js`, an Electron smoke run under xvfb (`tools/ci-smoke.js`), SBOM freshness check. Hashed Python locks (`tools/py-lock.js`), CycloneDX 1.6 SBOMs for Node and the three Python runtimes (`tools/sbom.js`, `docs/sbom/`), fresh npm and pip-audit scans, coverage with audio and security gaps named | Implemented and tested (`tests/node/ci-config.test.js` 21/21; locks installed with `--require-hashes` match the shipped venvs; SBOMs valid against the CycloneDX 1.6 schema). Not run on GitHub; package check not run on a real build. Record: `PRODUCTION_READINESS.md` and `TESTING_STRATEGY.md`, "Remediation wave, 19 Dec 2026" |
 
 ## Next
 
@@ -348,6 +359,135 @@ Not verified: changing the microphone or speaker during a live conversation; the
 Design pass (owner, 8 Dec 2026, from a To-dos screenshot): empty places on Notes, Skills, Memory and To-dos now show a mark and one line (components/Blank.tsx); To-dos and Status sit in one centred column; the add form is larger and has Today / Tomorrow buttons (features/todos/quick.test.tsx, 2 tests; own UI then 309 pass, 37 files). Seen in the app at 1872 x 1080.
 Security impact: no new channel; every call was already in the allowlist. The device ids stay in the page's local storage.
 Known limitations: the wake word's extra name cannot be edited here (the main process has no channel to read it back).
+```
+
+### IN-01 to IN-03 (remediation plan, P1 intelligence, 19 Dec 2026)
+
+```text
+Task ID: IN-01 (commands without a model), IN-02 (verified completion), IN-03 (task-aware routing)
+Priority: P1
+Current status: Implemented and tested. Not verified live (no model session, no real lock).
+
+IN-01 — simple commands without a model
+Root cause: the plan asked for a fixed table matched before any model call. That path already
+existed (plan S1 / D13): src/renderer/services/quickCommands.ts matches a whole line (English,
+Banglish, Bangla; exact patterns only), electron/services/quick-actions.js does it from fixed
+lists, and the engine offers every short spoken line to it first (agent_service.py `_quick`,
+tools/quick.ts). Volume, media keys, a known site or app, time and date were covered; locking the
+screen was not. No second (Python) matcher was written: it would duplicate this one.
+Change: "lock the screen / my pc / computer / laptop", "screen lock koro", "laptop ta lock kore
+dao", "স্ক্রিন লক করো", "কম্পিউটার লক করে দাও" → action `lock`. Windows runs
+rundll32.exe user32.dll,LockWorkStation; Linux runs loginctl lock-session, then xdg-screensaver
+lock; macOS answers `unsupported` (said plainly). The helper must exit cleanly (its own receipt);
+the reply says "Locking the screen." (asked), not "locked". "lock" alone, "lock jarvis", "unlock
+the screen", "how do I lock the screen" go to Jarvis as before. Nothing runs while Jarvis is locked.
+A site is now answered "Opening YouTube in your browser." (handed to the browser, not seen loaded);
+an app still "Opened Notepad." (the OS started the process).
+Files: src/renderer/services/quickCommands.ts, quickReply.ts, quickCommands.test.ts,
+electron/services/quick-actions.js, tests/node/quick-actions.test.js, src/renderer/types/ipc.ts
+(one action added to `quick:run`), src/renderer/i18n/en.ts and bn.ts (4 keys each).
+
+IN-02 — verified completion
+Root cause: honesty.py held back a claim of done work ("I've saved it", "opened", "sent") until a
+matching tool ran, but any matching tool that came back without an error made the claim true:
+a Write the CLI reported as done, a command moved to the background (only started), an app tool
+that only handed a link to the browser.
+Change: jarvis_voice/verify_done.py checks the call when its result comes back. Write: the file
+is there and holds what was written (line endings, BOM, UTF-16, curly quotes and spacing are no
+difference; files over 2 MB by existence and size). Edit / MultiEdit: the new text is in the file
+(a replace_all removal: the old text is gone). NotebookEdit: the file exists. A shell command moved
+to the background (for the kinds its text could be doing), a command that launches a program, file
+or link ("opened" only), and an app tool whose result has `checked: false`, are "asked". Everything else
+keeps the tool's own receipt (as before). Seen or receipt → the claim is said; missing → the claim
+stays held and the existing honest line is said ("I couldn't save that just now"); asked → the
+claim is replaced at turn end by honesty.asked_line ("I've asked for it to open, but I can't
+confirm yet that it did"), in the claim's script (English, Banglish, Bangla). The brain also gets
+a short engine note through the PostToolUse hook: what was seen (files outside the memory folder),
+that it was only asked, or that it was not found. The PostToolUse hook is now always registered
+(before: only with undo on).
+Files: jarvis_voice/verify_done.py (new), honesty.py (asked state and lines), agent_voice.py
+(`_check_call`, `_claims_checked`, asked line at turn end), agent_stream.py (one call), agent_gate.py
+(call kept per tool id, background move noted, `_done_context`, `checked: false` from app tools),
+agent.py (two dicts, the hook always on, one import). Tests: tests/test_verify_done.py (20 new),
+test_honesty.py (the save test now writes the file it claims), test_cov_agent_gate.py and
+test_cov2_agent_tools.py (the hook now answers with what it saw instead of {}).
+
+IN-03 — task-aware routing
+Root cause: brain_ladder.route() ordered the user's brains by kind of work and provider health
+only; no privacy, and the ladder's own rests were ignored.
+Change: route(kind, settings, health, *, local_only=None, now=None). Local-only (the argument, else
+Settings.local_only from local_only.py): only local brains (`is_local` = local_only.brain_problem
+says nothing: the user's Ollama on this PC or its LAN), in the user's order; none when there is
+none — never a cloud brain as a last resort, and Jarvis Cloud gives none. Availability: a rung resting after a quota
+or reach failure is skipped like an open circuit (read without changing state). The user's choice
+and fallback order are kept; everything else as before.
+Files: jarvis_voice/brain_ladder.py (`is_local`, `route`). Tests: tests/test_route.py (5 new).
+
+Tests run (this PC, Windows 11, 19 Dec 2026):
+  engine  test_verify_done 20 OK · test_route 18 OK · test_honesty 21 OK · test_cov*agent* 334
+          (4 undo-hook expectations updated, then OK) · lean, tasks, undo, quick commands, speak
+          first, hardening, SA fixes, promises: all OK. Whole engine (node tools/run-py-tests.js
+          voice) before the 4 updates: 2973 run, 6 failures = those 4 + test_diarize real-model
+          timeout + test_offline_voice round trip; the round trip passes alone (load), the diarize
+          real-model test also fails alone (timeout; diarize.py not touched here).
+  node    tests/node/quick-actions.test.js 8 pass
+  ui      quickCommands, tools/quick, i18n: 77 pass · pnpm ui:test 1622 of 1623 (a Notes and a
+          People test timed out at 5 s under load; both pass alone, 47 of 47) · tsc clean
+  ipc     node tools/check-ipc.js: allowlist 305 · handled 305 · owed 0 · unreachable 0
+Hand checks needed: "lock the screen" typed and spoken on Windows, Ubuntu (GNOME) and KDE; a
+live model turn that writes a file (the note and the said line), a background command claimed as
+done (said as asked), local-only routing with the owner's LAN Ollama.
+Repair after the independent check (19 Dec 2026, same day; 7 findings, 6 in this area, all reproduced):
+  1 (high) `checked: false` never reached the engine: the renderer posted {id, ok, text, image}
+    only and bridge.ToolBridge.resolve rebuilt {ok, text, image}. Fixed end to end: ToolResult
+    gains `checked?: boolean` (src/renderer/services/tools/types.ts), engine.toolResult sends
+    `checked: false` (nothing added otherwise), voiceSession.runTool passes result.checked, and
+    resolve keeps an explicit false only. play_media now sets it (media:play hands the link to
+    shell.openExternal and cannot see the page) and its text says "Handed X to their browser to
+    open." Tests: the engine test now goes through a real ToolBridge; a resolve test (only an
+    explicit false is kept); ipc.test.ts (the field sent only when false); registry.test.ts
+    (play_media result).
+  2 (medium) a background command in the same turn turned a failed check ("I couldn't save
+    that") into "I've started saving that". Fixed: ClaimGuard.tool_missing records kinds a check
+    did not find; a held claim with any missing kind is never said as asked.
+  3 (medium) Start-Process / start <url> / xdg-open / Invoke-Item / explorer / gio open / open /
+    cmd /c start were said as "opened" on the exit code. Fixed: such a command is ASKED for the
+    "opened" kind only (no window check exists yet); its other kinds keep the receipt
+    (Check.also_true). "npm start" and other commands are unchanged.
+  4 (low) an unrelated background command (npm run build) made any claim "asked". Fixed: a
+    background command is asked only for the kinds its own text could be doing
+    (verify_done.shell_kinds: a launcher → opened; Send-MailMessage, sendmail, curl POST → sent;
+    schtasks, crontab → reminder; a redirect or file cmdlet → memory/to-do/reminder; Remove-Item,
+    rm → forgot). Any other claim gets the honest line. Loose first values.
+  5 (low) a Git Bash path (/c/Users/...) was read as C:\c\Users\... and reported missing. Fixed:
+    the path in the tool's own answer (`filePath`) is preferred; on Windows /x/... maps to X:/...;
+    a path with no drive (or relative) keeps the tool's word (receipt), never "missing".
+  6 (low) the asked mark counted anywhere in any tool's output. Fixed: only on Jarvis's app tools
+    (mcp__jarvis__) and only as the engine's closing note at the very end of the result.
+  7 (outside this area) tools/perf/measure.js fails tests/node/platform-guard.test.js: not a file
+    of this area; left for the perf / baseline owner (noted here so it is seen before merge).
+  Files: verify_done.py, honesty.py, agent_voice.py, bridge.py, tests/test_verify_done.py (31
+  tests now), src/renderer/services/tools/types.ts, tools/media.ts, engine.ts, voiceSession.ts
+  (one argument), ipc.test.ts, tools/registry.test.ts.
+  Tests after the repair (this PC, Windows 11, 19 Dec 2026): test_verify_done 31 OK ·
+  test_honesty 21 OK · test_route 18 OK · test_cov*agent* 334 OK · undo 65 OK (2 skipped) · lean
+  164 OK (3 skipped) · promises, guards_agent, quick_commands, speak_first, bridge: OK · whole
+  engine (node tools/run-py-tests.js voice): Ran 3034 tests, OK (skipped=34) · vitest ipc.test,
+  tools/*: 9 files, 68 pass · pnpm ui:test 1623 of 1624 (signin.test.tsx "first-run setup comes
+  next" failed in the full run; passes alone, 19 of 19) · tsc clean · check-ipc: owed 0 ·
+  unreachable 0.
+Limits: a foreground command's success is still taken on its word (exit status), except that a
+command that launches something is "asked" for "opened"; a window opened by a command is not
+looked for (window tools are another team's work, this wave); play_media is the only app tool
+that sets `checked: false` so far (other hand-on tools can set it the same way); a background
+command's kinds are judged from its text (heuristic); an asked line replaces the whole held
+message, as the honest line already does. Background tasks
+(tasks/runner.py) fall back to the main brain's route when route() returns nothing; today
+local_only.apply already refuses a config whose main brain is not local, so that fallback stays
+local, but runner.py does not check it itself (not changed here). Speed: one more hook call per tool (in-process); the file check reads at most 2 MB once;
+not measured.
+Security: no gate changed; nothing more is allowed. The check reads only the file the tool just
+wrote, on this PC; the note names the file and its size, never its content.
 ```
 
 ## Runs

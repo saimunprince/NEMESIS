@@ -2,19 +2,20 @@
 
 The short view: how a request travels, where each stage lives in the code today, and where the code differs from the target layout. The full map (processes, ports, data stores, external services, packaging) is `ARCHITECTURE_MAP.md`; trust boundaries are in `SYSTEM_BOUNDARIES.md`; data paths in `DATA_FLOW.md`.
 
-State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`).
+State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`). Checked against the code at `edb84bb` (head of `main`, 19 December 2026) for the remediation wave (item DOC01): the IPC count, the engine split, connectors and billing below; the rest of the page was not re-read line by line.
 
 ## Processes
 
 | Process | Code | Talks to |
 |---|---|---|
 | Electron main | `electron/main.js`, `electron/main/`, `electron/services/` | everything below |
-| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it) |
+| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it: 296 channels, all handled, at `edb84bb`; how it went from 367 to 266 to 296 is in `MASTER_IMPLEMENTATION_STATUS.md`, "IPC count") |
 | Voice engine | `jarvis-voice/` (Python, FastAPI on 127.0.0.1, random port, per-launch token held by main) | model providers, main (stdout events) |
 | Agent brain | Claude Code CLI started by the Claude Agent SDK inside the engine | the chosen provider |
-| Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout) | main |
+| Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout). At `edb84bb` main creates it but nothing calls `ComputerManager.runTask()` since `computer:run` was removed (`c82827e`), so it never runs a task (19 Dec 2026, `MASTER_IMPLEMENTATION_STATUS.md` "IPC count") | main |
 | Wake word | `wake_word_bg.py` (Python, JSON lines on stdout) | main |
 | Phone page | `phone/` (hosted PWA) | Supabase, WebRTC to the PC |
+| Account and licence | `electron/services/billing.js`, `app-config.js`, cloud account (all in main); `src/renderer/features/billing` | the owner's Supabase (`supabase/billing.sql`): lifetime licence bought by manual payment, approved by the owner; the app is free unless the owner sets `licence_required` |
 
 Every child process ends when the app does: the engine and the wake word listener watch the app's process id, the sidecar exits when its stdin closes, and `shutdownServices()` stops them in order on a normal quit.
 
@@ -24,7 +25,7 @@ Every child process ends when the app does: the engine and the wake word listene
 |---|---|
 | Input: voice, text, screen, image | Voice: `pipeline.py`, `ears.py`, `turns.py` (engine); the page sends the microphone to the engine over loopback WebRTC. Text: typed chat goes over the same connection's data channel; a typed job on the work desk goes through main (`voice-beta:work-task`). Screen and images: `screen.py`, Visual Hub. Gemini Live inside the page was removed on 14 Dec 2026 |
 | Intent detection | none as a separate stage: the brain decides. Gap F-2 in `REPOSITORY_AUDIT.md` |
-| Orchestrator | `agent.py` (`AgentBrain`), `work.py` (the work desk, also called the classic lane), `tasks/runner.py` (background) |
+| Orchestrator | `agent.py` (`AgentBrain`), `work.py` (the work desk; its run mode is still named "Classic" in the engine code, `voice=False`: the brain's text is not spoken. This is not the removed classic interface), `tasks/runner.py` (background). Since 19 Dec 2026 (`e4e4b82`) `agent.py` holds `AgentBrain` and its parts are in `agent_*.py` (`agent_sdk`, `agent_stream`, `agent_voice`, `agent_typed`, `agent_runs`, `agent_gate`, `agent_config`, …) |
 | Context and memory | `electron/services/memory/` (SQLite, FTS5, embeddings, recall agent), `file-memory/`, `app_memory.py`, `lean.py` (small-context trimming) |
 | Model router | `brain_ladder.py` (fallback ladder, `route()` by kind of work), `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py` |
 | Planning and tool choice | the brain with the engine's in-process MCP servers (`jarvis`, `computer`, `life`, `phone`, `self`, `undo`, `research`, `browser`, `tasks`) |
@@ -42,11 +43,11 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 | `electron/main`, `electron/ipc` | `electron/main.js`, `electron/main/ipc/` | keep; split `main.js` by concern into `electron/main/` over time |
 | `electron/preload` | `electron/preload.js` (the allowlist only) | done 14 Dec 2026: the drawn classic UI is gone |
 | `electron/security` | policy modules inside `electron/services/` | group into one folder when next touched |
-| `src/renderer`, `src/shared` | `src/renderer`; no shared contract package | add shared IPC types (A-4) |
-| `engines/brain`, `engines/voice` | `jarvis-voice/jarvis_voice` (one package for both) | split `agent.py` first; folders later |
+| `src/renderer`, `src/shared` | `src/renderer`; the page's side of the IPC contract is typed in `src/renderer/types/ipc.ts`; no shared package with main | a contract package shared with main (A-4) |
+| `engines/brain`, `engines/voice` | `jarvis-voice/jarvis_voice` (one package for both) | `agent.py` split done 19 Dec 2026 (`e4e4b82`); folders later |
 | `engines/vision`, `engines/computer` | `jarvis-computer/`, `screen.py`, `visual.py` | one screen-control stack (A-3) |
 | `packages/providers`, `memory`, `agents`, `automation`, `skills`, `security` | modules listed in the table above | no move planned |
-| `integrations/` | none | when MCP support lands (F-5) |
+| `integrations/` | user-added MCP connectors since 9 Dec 2026: `electron/services/mcp/connectors.js`, `electron/main/ipc/connectors-handlers.js`, `jarvis_voice/connectors.py`, Settings › Connectors | no move planned |
 | `benchmarks/` | `jarvis-computer/bench`, `tools/voice-bench`, `tests/node/memory-bench.test.js` | no move planned |
 
 ## Rules that hold today

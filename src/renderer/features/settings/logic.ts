@@ -303,10 +303,28 @@ const ERRORS: Record<string, string> = {
   get blocked() {
     return tx('ptt.err.blocked');
   },
+  // The key store refusing or failing a save (electron/services/key-store.js, remediation S01 / S02).
+  get secure_storage_unprotected() {
+    return t('settings.err.secure_storage_unprotected');
+  },
+  get secure_storage_unavailable() {
+    return t('settings.err.secure_storage_unavailable');
+  },
+  get key_file_unreadable() {
+    return t('settings.err.key_file_unreadable');
+  },
+  get encrypt_failed() {
+    return t('settings.err.key_write_failed');
+  },
+  get write_failed() {
+    return t('settings.err.key_write_failed');
+  },
 };
 
 export function errorText(result: unknown): string {
-  const r = (result && typeof result === 'object' ? result : {}) as { code?: string; message?: string; error?: string };
+  const r = (result && typeof result === 'object' ? result : {}) as { code?: string; message?: string; error?: string; sessionOnly?: boolean };
+  // No keyring: the key was not written, but it works until Jarvis closes (key-store.js sessionOnly).
+  if (r.code === 'secure_storage_unprotected' && r.sessionOnly === true) return t('settings.err.key_session_only');
   if (r.code && ERRORS[r.code]) return ERRORS[r.code];
   const text = r.message || r.error;
   return text ? String(text).slice(0, 200) : t('settings.wrong');

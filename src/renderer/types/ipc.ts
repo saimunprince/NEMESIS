@@ -550,6 +550,52 @@ export interface PhoneDevice {
   lastSeenAt?: number | string;
 }
 
+// ── Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md; electron/services/devices) ──
+export type DevicePermission = 'talk' | 'progress' | 'send_photo' | 'approve' | 'settings' | 'computer';
+
+/** One enrolled phone (devices:list). */
+export interface TrustedDevice {
+  deviceId: string;
+  name: string;
+  platform: string;
+  permissions: DevicePermission[];
+  createdAt: number;
+  lastSeen: number;
+  revoked: boolean;
+  /** It has a live session now. */
+  live: boolean;
+}
+
+/** A phone waiting for the user to compare its code on this PC. */
+export interface PendingEnrolment {
+  deviceId: string;
+  name: string;
+  platform: string;
+  code: string;
+  expiresAt: number;
+  /** It is already enrolled: confirming replaces its key. */
+  replaces: boolean;
+}
+
+export interface DeviceList {
+  ok: true;
+  devices: TrustedDevice[];
+  pending: PendingEnrolment | null;
+  /** This PC has protected storage for secrets (enrolment is refused without it). */
+  protected: boolean;
+  /** The saved list could be read. */
+  readable: boolean;
+  permissions: DevicePermission[];
+}
+
+export type DeviceFailure = { ok: false; code: string; deviceId?: string; kind?: string; counter?: number; revokedForNow?: boolean };
+
+/** devices:verify: the request passed the gate (or was answered there: approve). */
+export type DeviceVerified =
+  | { ok: true; deviceId: string; kind: 'session'; body: Record<string, unknown>; permissions: DevicePermission[]; session: { id: string; expiresAt: number } }
+  | { ok: true; deviceId: string; kind: 'approve'; approvalId: string; answer: { ok: boolean; code: string } }
+  | { ok: true; deviceId: string; kind: 'offer' | 'ice' | 'hangup' | 'chat' | 'character'; body: Record<string, unknown>; permissions: DevicePermission[] };
+
 export type SecurityEntry = { kind?: string; ts?: number | string; [key: string]: unknown };
 
 // ── Info panel window (electron/main.js open-info-panel / get-info-panel-data) ──
@@ -873,7 +919,7 @@ export interface InvokeMap {
   'send-notification': [{ title: string; body: string }, Loose];
   'media:play': [Record<string, unknown>, Loose];
   'media:control': [Record<string, unknown>, Loose];
-  'quick:run': [{ action: 'key' | 'open_site' | 'open_app'; id: string; amount?: string }, { ok: true } | { ok: false; code: string }];
+  'quick:run': [{ action: 'key' | 'open_site' | 'open_app' | 'lock'; id: string; amount?: string },{ ok: true } | { ok: false; code: string }];
 
   // Settings (features/settings)
   'voice-beta:save-config': [ConfigPatch, ConfigResult];
@@ -1138,10 +1184,20 @@ export interface InvokeMap {
   'platform:capabilities': [undefined, PlatformCapabilities | Failure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
   'phone:revoke': [string, { ok: boolean; code?: string }];
+  'devices:list': [undefined, DeviceList | Failure];
+  'devices:enrol-begin': [{ request: unknown; target: string }, { ok: true; reply: { deviceId: string; target: string; nonce: string }; code: string } | DeviceFailure | Failure];
+  'devices:enrol-confirm': [string, { ok: true; device: TrustedDevice } | DeviceFailure | Failure];
+  'devices:enrol-reject': [string, { ok: true } | DeviceFailure | Failure];
+  'devices:revoke': [string, { ok: true } | DeviceFailure | Failure];
+  'devices:set-permissions': [{ deviceId: string; permissions: DevicePermission[] }, { ok: true; device: TrustedDevice } | DeviceFailure | Failure];
+  'devices:verify': [{ envelope: unknown; target: string }, DeviceVerified | DeviceFailure | Failure];
   'security:recent': [number, { ok: true; entries: SecurityEntry[] } | Failure];
   'security:verify': [undefined, { ok: true; intact: boolean; entries: number; chained: number; legacy: number; brokenAt?: number; ts?: string; reason?: 'edited' | 'missing_or_reordered' | 'unreadable' | 'unchained' | 'cut_at_end' } | Failure];
   'web-safety:get': [undefined, { ok: true; settings: { askBeforeImportant: boolean; redactPageText: boolean } } | Failure];
   'web-safety:set': [{ askBeforeImportant?: boolean; redactPageText?: boolean }, { ok: true; settings: { askBeforeImportant: boolean; redactPageText: boolean } } | Failure];
+  // Local-only mode (electron/services/local-only.js, L01): off by default.
+  'local-only:get': [undefined, { ok: true; on: boolean } | Failure];
+  'local-only:set': [{ on: boolean }, { ok: true; on: boolean } | Failure];
 
   // Extra windows (features/windows)
   'get-info-panel-data': [string, InfoPanelData | null];
@@ -1203,6 +1259,18 @@ export interface EventMap {
   'clipboard-actions:offer': { text?: string };
   /** The info panel's content changed (main.js open-info-panel). */
   'info-panel-updated': InfoPanelData;
+  /** Trusted devices (electron/services/devices/index.js): the list or the waiting enrolment changed. */
+  'devices:changed': Record<string, never>;
+  /** Confirmed on this PC: tell the phone. */
+  'devices:enrolled': { deviceId: string; target: string; permissions: DevicePermission[] };
+  /** Refused on this PC, expired, or failed: tell the phone. */
+  'devices:enrol-refused': { deviceId: string; target: string; code: string };
+  /** Revoked: end its call, tell the phone. */
+  'devices:revoked': { deviceId: string };
+  /** Its permissions changed: end its call when `talk` went. */
+  'devices:permissions': { deviceId: string; permissions: DevicePermission[] };
+  /** A phone waits for the user to compare the code. */
+  'devices:enrol-asked': { deviceId: string; name: string; platform: string };
 }
 
 export type EventChannel = keyof EventMap;

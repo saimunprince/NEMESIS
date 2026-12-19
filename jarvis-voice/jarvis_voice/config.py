@@ -529,6 +529,8 @@ class AppConfig:
     image_model: str = ""
     # User-added MCP connectors (connectors.py): switched on and tested in the app. Empty = none (as before).
     connectors: list[Any] = field(default_factory=list)
+    # Local-only mode (local_only.py, L01): only on an explicit `local_only: true` from the app.
+    local_only: bool = False
 
 
 @dataclass
@@ -580,6 +582,8 @@ class Settings:
     image_model: str = ""
     # User-added MCP connectors (AppConfig.connectors).
     connectors: list[Any] = field(default_factory=list)
+    # Local-only mode (AppConfig.local_only, local_only.py).
+    local_only: bool = False
 
     @property
     def push_to_talk(self) -> bool:
@@ -667,6 +671,7 @@ class Settings:
             "life": self.life is not None,
             "skills": len(self.skills.names) if self.skills.on else 0,
             "speech": self.speech,
+            "local_only": self.local_only,
         }
 
 
@@ -896,7 +901,25 @@ def _blocked_commands(raw: Any) -> list[str]:
     return out
 
 
-def parse_app_config(payload: Any) -> AppConfig:
+def parse_app_config(payload: Any, need_brain: bool = True) -> AppConfig:
+    """App ka bheja hua config jaancho, then Local-only mode (local_only.py, L01) on an explicit
+    `local_only: true`: the engine's network guard follows the switch, and the config is made local
+    (or refused with a ConfigError that names what is not local). The app sends the field with every
+    config while its switch is on. `need_brain=False`: a config whose brain is never called (meeting.py)."""
+    from jarvis_voice import local_only
+
+    on = isinstance(payload, dict) and payload.get("local_only") is True
+    # The guard is process-wide. Only the conversation config (need_brain=True) may turn it off: a
+    # side config such as a meeting piece must never switch the guard off for the whole engine.
+    if need_brain or on:
+        local_only.set_active(on)
+    if on:
+        local_only.refuse_cloud(payload)
+    app = _parse_app_config(payload)
+    return local_only.apply(app, need_brain=need_brain) if on else app
+
+
+def _parse_app_config(payload: Any) -> AppConfig:
     """App ka bheja hua config jaancho. Jo ghalat ho us par saaf wajah."""
     if not isinstance(payload, dict):
         raise ConfigError("bad_config", "config: an object is required")
@@ -1055,6 +1078,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     _with_languages(settings, app.extra_languages)
     settings.image_model = app.image_model
     settings.connectors = list(app.connectors)
+    settings.local_only = app.local_only
     return _with_life(settings)
 
 
@@ -1112,7 +1136,18 @@ def _with_life(settings: Settings) -> Settings:
 def set_app_config(payload: Any) -> Settings:
     """App ka config yaad rakho (sirf yaad-dasht mein). Agli session isi par chalti hai."""
     global _app_config
-    parsed = parse_app_config(payload)
+    try:
+        parsed = parse_app_config(payload)
+        if parsed.local_only and offline_speech_problem():
+            # Local-only mode: a conversation listens and speaks offline or not at all (no cloud speech).
+            from jarvis_voice import local_only
+
+            raise ConfigError(local_only.CODE_MISSING, local_only.speech_problem(offline_speech_problem()))
+    except ConfigError as error:
+        if error.code.startswith("local_only"):
+            # The earlier (maybe cloud) config must not carry the next conversation instead.
+            _app_config = None
+        raise
     file_settings = _file_settings()  # file ki ghalti bhi yahin pakri jaye
     _app_config = parsed
     return _with_app_config(file_settings, parsed)
@@ -1712,6 +1747,7 @@ def work_settings(payload: Any) -> Settings:
     settings.skills = parsed.skills
     raw_agent = payload.get("agent") if isinstance(payload.get("agent"), dict) else {}
     settings.agent = Agent(user_name=_text(raw_agent.get("user_name"), MAX_NAME_CHARS))
+    settings.local_only = parsed.local_only
     return settings
 
 
