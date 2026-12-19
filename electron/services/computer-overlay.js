@@ -54,7 +54,7 @@ const POINTER_MAX_STEPS = 8;
 
 class ComputerOverlay {
   /**
-   * @param {{ onStop?: (taskId: string) => void, spawnProcess?: Function, runtime?: object }} opts
+   * @param {{ onStop?: (taskId: string, via: string) => void, spawnProcess?: Function, runtime?: object }} opts
    *   `spawnProcess` / `runtime` sirf test ke liye inject hote hain.
    */
   constructor({ onStop, spawnProcess, runtime, lookSign, isLocked } = {}) {
@@ -266,7 +266,8 @@ class ComputerOverlay {
       case 'stop': {
         const id = String(ev.id || this.state.id || '');
         console.log(`[Overlay] Stop (${ev.via || 'hud'}) — task ${id || '?'}`);
-        try { this.onStop(id); } catch (err) { console.warn('[Overlay] stop fail:', err.message); }
+        // main.js: the app's one emergency stop (emergency-stop.js), whichever agent drew the HUD.
+        try { this.onStop(id, String(ev.via || 'hud')); } catch (err) { console.warn('[Overlay] stop fail:', err.message); }
         break;
       }
       case 'error':

@@ -13,7 +13,7 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-000 | P0 | Repository audit and audit documents | Verified |
 | T-001 | P0 | Wake word listener ends when the app is gone | Implemented (unit and process tests pass; live microphone check open) |
 | T-002 | P0 | Tests never call a fixed LAN server | Verified |
-| T-003 | P0 | Taint gate on by default | Blocked (owner decision) |
+| T-003 | P0 | Taint gate on by default | Implemented 9 Dec 2026 (owner decision, SA-02); engine tests pass; this row said "Blocked" until 19 Dec 2026 |
 | T-004 | P0 | Fresh install, installer rebuild, install docs | Pending |
 | T-005 | P0 | CI run checked on GitHub | Blocked (needs a push) |
 | T-014 | P1 | Memory and idle cost: per-process numbers; own UI core animation frame rate | In progress (measurement done; frame-rate change Requires manual testing; fonts and memory work pending) |
@@ -28,12 +28,19 @@ The work done before this brief (waves A to G, rounds 1 to 11) is recorded in `M
 | T-038 | P1 | Home fixes from the owner's screenshots; start-up as the orb gathering from points | Implemented (seen offline at two window sizes; glow with a live microphone needs the owner's check) |
 | T-039 | P2 | The floating window in the new interface | Implemented (resting notch seen on the desktop; pointer, menu and commands need a manual check) |
 | T-040 | P1 | Everything the classic interface had, in the new interface (owner, 8 Dec 2026) | In progress. Round 1 implemented: thinking level, stay quiet, wake word, microphone and speaker choice, reminders list, profile, Jarvis Remote, version and diagnostics (seen in the app; device switching during a call, the speaker tone and a signed-in Jarvis Remote not checked) |
+| T-041 | P0 | Desktop agent Phase 0: fresh baseline on `edb84bb`, stale docs fixed (`DESKTOP_AGENT_PLAN.md` 2.4) | Implemented (baseline and wave-1 regression run done) |
+| T-042 | P1 | One screen-control stack: the sidecar's own safety checks (fresh-screen check before input, stop after actions that changed nothing, re-find before acting, password-field refusal, focus check) moved into the engine's live path (T-026, first part) | Tested (fakes; not verified on a real desktop) |
+| T-043 | P1 | Window tools (list, focus, move, minimise) and an app-launch tool with an allowlist, in the engine | Tested (fakes; not verified on a real desktop) |
+| T-044 | P1 | Live vision: frame buffer with local change detection, window and region capture, a capture indicator while frames are kept (T-029) | Tested (fakes; not verified on a real desktop) |
+| T-045 | P1 | Local OCR in the engine (Windows OCR first) and a target resolver: UI Automation, then OCR text; cloud UI-TARS aim stays optional and off | In progress (OCR tested; the resolver is not built) |
+| T-046 | P1 | One emergency stop that reaches the engine's screen work and the overlay | Tested (fakes; spoken stop and physical Esc not in it yet) |
+| T-047 | P1 | Desktop agent next wave: one rule table in main (log-only first) and the dry-run gate (T-024), on by default for medium and high risk workflows | Pending (after the People / identity merge) |
 | T-010 to T-018 (others) | P1 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 | T-020 to T-029 | P2 | see `IMPROVEMENT_ROADMAP.md` | Pending |
 
 ## Next
 
-1. The owner's answer on T-003.
+1. ~~The owner's answer on T-003.~~ Answered 9 Dec 2026 (taint gate on in every tainted turn); see T-003.
 2. T-011 (commands without a model) and T-012 (processing modes): the two largest gaps against the brief that need no outside decision. Note for T-012: "local only" must also cover speech (offline ears and voice) and web tools, or it promises a privacy it does not give; it is not just a filter on the brain list.
 3. T-030 and T-032: a live voice session to see each core state and the brain using show_screen. Then T-033 (computer-use view, live transcription).
 4. T-014: the live look at the core animation change (see its entry).
@@ -101,16 +108,16 @@ Next steps: none.
 Task ID: T-003
 Priority: P0
 Feature: Prompt injection must not reach the shell on default settings
-Current status: Blocked
-Problem identified: the taint gate (taint.py) asks for approval before a shell command, a write outside Jarvis Data, a background task or a schedule in a turn where the brain read outside content. It runs only when "Ask before irreversible actions" is ON, and that is OFF by default (owner decision of 3 Nov 2026: clear commands run without asking). THREAT_MODEL.md ranks this as the top residual risk.
-Implementation: none yet.
-Files changed: none
-Tests added: none
-Test results: n/a
-Security impact: the largest open risk in the product.
-Performance impact: none expected.
-Known limitations: n/a
-Next steps: the owner chooses: (a) taint gate on by default, approval for everything else stays off; (b) keep today's behaviour. Option (a) asks only in turns that read a web page, file, screen, clipboard or message, so "open Calculator" stays instant.
+Current status: Implemented (9 Dec 2026, owner decision (a); SECURITY_AUDIT.md SA-02). Engine tests pass. A live tainted turn with the banner was not run for this entry. This entry said "Blocked" until 19 Dec 2026: it was not updated when SA-02 landed (found by the desktop-agent audit, DESKTOP_AGENT_PLAN.md 2.4).
+Problem identified (8 Dec 2026): the taint gate (taint.py) asks for approval before a shell command, a write outside Jarvis Data, a background task or a schedule in a turn where the brain read outside content. It ran only when "Ask before irreversible actions" was ON, and that is OFF by default (owner decision of 3 Nov 2026: clear commands run without asking). THREAT_MODEL.md ranked this as the top residual risk.
+Implementation (9 Dec 2026, re-read in the code at edb84bb on 19 Dec 2026): agent.py _review runs taint.gated_action whenever the turn is tainted, whatever approve_irreversible says (≈1166-1180); the setting only adds the irreversible-kind questions. Gated in a tainted turn: every PowerShell / Bash command, background task start and note to a running task, CronCreate, file changes outside the memory folder and Jarvis Data (and inside Jarvis Data: skills/, agents/, SOUL.md, MEMORY.md), screen type / key. When the screen is the only source, screen type / key do not ask (owner, 9 Dec 2026); everything else still does. No answer or no banner = refused. Untainted turns get no new question. Clicks are not gated. Background task agents (jarvis_voice/tasks/) do not use taint.py. Full list: SECURITY_AUDIT.md, "Taint gate state, checked 19 Dec 2026".
+Files changed (9 Dec 2026): jarvis-voice/jarvis_voice/agent.py, taint.py; tests below.
+Tests added: tests/test_sa_fixes.py BrainGates.test_sa02_* (9); tests/test_taint.py test_setting_off_tainted_turn_still_asks, test_setting_off_clean_turn_has_no_new_prompts, test_screen_only_taint_gates_shell_and_files_only, test_screenshot_then_typing_does_not_ask, test_screen_typing_asked_with_setting_off_after_web_taint.
+Test results: 9 Dec 2026: engine Ran 1280 tests OK (skipped=13). 19 Dec 2026 baseline at edb84bb: see TESTING_STRATEGY.md, "Desktop-agent baseline".
+Security impact: closes S-1 / threat-model risk 1 for the conversation brain.
+Performance impact: none in untainted turns; one question in a tainted turn before a gated action.
+Known limitations: a fetch or read inside a script file is not seen as tainting (SA-25 limit); the screen-only exception lets screen typing through without a question after a screenshot (the deny list still applies); the focus check for typing into a shell (SA-03 residual 4) is not built.
+Next steps: none for the gate itself. The desktop-agent wave (T-041 onwards) must keep it: OCR and screen text it adds are untrusted and taint the turn (DESKTOP_AGENT_PLAN.md decision 3).
 ```
 
 ### T-014
@@ -350,6 +357,118 @@ Security impact: no new channel; every call was already in the allowlist. The de
 Known limitations: the wake word's extra name cannot be edited here (the main process has no channel to read it back).
 ```
 
+### Desktop agent, wave 1 (T-041 to T-046), started 19 Dec 2026
+
+Plan: `docs/DESKTOP_AGENT_PLAN.md`. Branch `desktop-agent` (worktree `NEMESIS-desktop`, from origin/main `edb84bb`). Owner decisions given with the go-ahead (19 Dec 2026): one screen-control stack, the engine's live path; the sidecar's original safety modules move into the engine, and the sidecar itself is not deleted in this wave; grounding by UI Automation and local OCR, the existing cloud UI-TARS aim stays optional and off by default; all new code is original (no copying from vendor-derived files; `SOURCE_PROVENANCE.md` REFERENCE_* files may be edited where they are, not copied); no release; dry-run on by default for medium and high risk workflows (next wave, T-047); scheduled background jobs never touch the screen. Every new feature is behind a default-off engine flag, except checks that only refuse more (verify-before is on by default and must never make a correct action fail). Not touched in this wave: the People / identity files (another branch; a merge follows). No commit or push without the owner's word.
+
+Filled in at the end of wave 1 (19 Dec 2026) from the engineers' reports and the integration run. Nothing here was run on a real desktop: the app was not started; the only real Win32 use was read-only window listing and one hidden test window. Every threshold and time is a first value. Summary and wave 2: `DESKTOP_AGENT_PLAN.md` section 10.
+
+### T-041
+
+```text
+Task ID: T-041
+Priority: P0
+Feature: Desktop agent Phase 0: baseline and stale docs
+Current status: Implemented (baseline run and stale docs done 19 Dec 2026; the wave-1 regression run is in Runs below)
+Problem identified: the plan's section 2 had test counts from a grep, not a run; three documents still said things the code no longer does (taint gate "off", no capture indicator).
+Implementation: full baseline run on edb84bb before the wave's changes (TESTING_STRATEGY.md, "Desktop-agent baseline, 19 Dec 2026"; DESKTOP_AGENT_PLAN.md section 2). Stale statements corrected after reading the code: SECURITY_AUDIT.md (controls table, open table, E-15, new section "Taint gate state, checked 19 Dec 2026"), IMPLEMENTATION_STATUS.md T-003, REPOSITORY_AUDIT.md (Vision row: look-sign.js and the privacy strip; S-1, S-2, Security gateway rows).
+Files changed: docs/DESKTOP_AGENT_PLAN.md (section 2 baseline only), docs/TESTING_STRATEGY.md, docs/SECURITY_AUDIT.md, docs/IMPLEMENTATION_STATUS.md, docs/REPOSITORY_AUDIT.md, docs/CHANGELOG.md
+Tests added: none (documents)
+Test results: see TESTING_STRATEGY.md, "Desktop-agent baseline, 19 Dec 2026".
+Security impact: none (documents). The docs now match the gates that are really on.
+Performance impact: none.
+Known limitations: package.json test:all still skips the UI suite and the typecheck (REMEDIATION_PLAN T01; package.json not changed here). Run them separately.
+Next steps: none for T-041. Left open for wave 2: SECURITY_AUDIT SA-08 still says "with approval on"; the memory folder's MEMORY.md is not a gated prompt file (agent_gate._prompt_files covers Jarvis Data only).
+```
+
+### T-042
+
+```text
+Task ID: T-042
+Priority: P1
+Feature: One screen-control stack: the sidecar's safety in the engine's live path (T-026 first part; DESKTOP_AGENT_PLAN Phase 1)
+Current status: Tested (fakes and generated images; not verified on a real desktop)
+Implementation: new jarvis_voice/action_checks.py (original; the idea of the sidecar's original action_safety.py, no code copied), wired into screen.py and hands.py (REFERENCE_MODIFIED, edited in place). Before every click, drag, scroll, type and key: a grey fingerprint of the screen (12x12 px cells) is compared with the picture the brain last got (around the target always with that picture, also after the hands' own earlier action in the same reply); content that keeps moving and the visible parts of Jarvis's own windows are left out; a refusal sends a fresh picture back. Type and key: the window in front must be the one at the last look; a shell, terminal or Run box in front is flagged risk "high" (flag only; the gate is wave 2); with no look this turn and such a window in front, a look is required. Typing, and key presses that write characters, into a focused password box (UI Automation IsPassword, 1 s limit) are refused. click_element finds the control again right before the click (window, presence, position within 8 px, enabled). After: "No visible change on the screen." note; 3 in a row stop screen work until the next turn; 3 refusals in a row for a screen that never settles stop it too. Between two actions in one reply the hands now wait until the screen is still (at most settle_ms 600 ms; at least the old 120 ms).
+Files changed: jarvis-voice/jarvis_voice/action_checks.py (new), screen.py, hands.py; hostos.py on_windows() (integration, platform guard)
+Tests added: jarvis-voice/tests/test_action_checks.py (36, 1 skipped on Windows: the non-Windows answers), test_screen_checks.py (54)
+Test results: both files OK alone; whole engine suite OK (Runs below).
+Interfaces: screen event phase "check" {step, tool, check: fresh|focus|password|refind|effect|stuck, ok: true|false|null, reason, extra fields}; ScreenTools.last_checks; ScreenTools(checks=action_checks.CheckLimits). No new tool, IPC channel or settings key.
+Security impact: refuses more, never less; no gate changed. A reading that fails skips its check (ok null), never the action.
+Performance impact: fingerprint 1.49 ms at 1920x1080, 10.91 ms at 3840x2160 on generated images (20-run means, from the test); compare 0.09-0.14 ms. Screen-grab time not measured.
+Known limitations: thresholds are first values; CheckLimits is not in settings.toml; the Run box is recognised by its English title only; Electron ignores the "check" events today.
+Next steps: real desktop run; CheckLimits in config; the wave-2 rule table reads last_checks.
+```
+
+### T-043
+
+```text
+Task ID: T-043
+Priority: P1
+Feature: Window tools and an app-launch tool in the engine (DESKTOP_AGENT_PLAN Phase 1)
+Current status: Tested (fakes; not verified on a real desktop beyond read-only listing)
+Implementation: new jarvis_voice/windows_tools.py on the existing "computer" MCP server (same pre-tool review, People rules, "screen" permission, deny list and taint): list_windows, focus_window (checks the foreground really changed), minimise_window, maximise_window, restore_window, move_window (screen, layout or region; checks the result), close_window (first call only asks for confirmation; then the on-screen approval; WM_CLOSE, never a process kill), launch_app (Start menu shortcuts, Store apps under Program Files\WindowsApps, .exe inside Program Files; never arguments; command shells, script hosts, terminals, uninstallers, Downloads/Temp programs refused and logged as tool_denied; in a turn tainted by anything other than the screen alone it asks first). Private windows are never named or acted on. Every action re-finds the window and refuses while the user has the mouse, while screen work is stopped or while the emergency-stop latch holds; a failed window action stops the rest of that reply's screen actions.
+Files changed: jarvis-voice/jarvis_voice/windows_tools.py (new), agent.py (tool list of the computer server), config.py (ScreenLimits.window_tools)
+Tests added: jarvis-voice/tests/test_windows_tools.py (90)
+Test results: OK alone; whole engine suite OK.
+Interfaces: mcp__computer__list_windows, focus_window, minimise_window, maximise_window, restore_window, move_window, close_window, launch_app. Config [screen] window_tools (default true; the tools exist only where screen control is on, screen.aim, off by default).
+Security impact: launch_app replaces PowerShell for starting apps; close_window always asks. The approval for both is inside the tool today; it moves to the rule table in wave 2.
+Known limitations: SetForegroundWindow under Windows' focus rules, elevated (UIPI) windows, mixed-DPI moves and Store app launch not tried on a real desktop. The system prompt does not name the new tools (their descriptions do). A click followed by a window tool in one reply returns no picture after the click.
+```
+
+### T-044
+
+```text
+Task ID: T-044
+Priority: P1
+Feature: Live vision (T-029; DESKTOP_AGENT_PLAN Phase 2)
+Current status: Tested (fakes; not verified on a real desktop)
+Implementation: new jarvis_voice/vision/ (frames.py: 16x9 grid fingerprints, bounded buffer, change boxes, adaptive pace 0.2-2 s; regions.py: window or rectangle capture through the hands' own capture, private windows blacked out; tools.py). Tool wait_for_screen_change (timeout 0.5-60 s): reports where the screen changed; flicker that goes back is not a change; changes under 200 desktop pixels are ignored (first value). Nothing is written to disk and no picture leaves the engine. It shares the screen HUD run (start / step events), so the HUD glow and the privacy-strip screen flag apply. A watch ends on Stop, "ruk jao", the hands' cancel and the emergency stop (stop_all.py calls vision.stop_all(), added in integration).
+Files changed: jarvis-voice/jarvis_voice/vision/ (new), agent.py (tool list), config.py (ScreenLimits.live_vision)
+Tests added: test_vision_frames.py (20), test_vision_regions.py (13), test_vision_tools.py (35)
+Test results: OK alone; whole engine suite OK.
+Interfaces: mcp__computer__wait_for_screen_change; config [screen] live_vision (default false).
+Known limitations: capture time and CPU during a watch not measured; the HUD glow during a watch not seen on a real desktop; the HUD's cold-start gap (no glow before its process is up) is unchanged.
+```
+
+### T-045
+
+```text
+Task ID: T-045
+Priority: P1
+Feature: Local OCR and the target resolver (DESKTOP_AGENT_PLAN Phases 2 and 3)
+Current status: In progress (OCR: Tested with fakes. Resolver UIA -> OCR text: not built, wave 2)
+Implementation: vision/ocr.py: Windows OCR (Windows.Media.Ocr) through combase.dll by ctypes, no new package; Tesseract only if its program is already installed (stdin/stdout); otherwise "not available" with the reason. Tool read_screen_text (window, rect or the latest screenshot's area; language): lines with boxes, marked UNTRUSTED in the text; limits 150 lines, 300 characters a line, 12,000 in all (first values). Its result taints the turn as taint.SCREEN_TEXT ("text read off the screen"), so screen typing and key presses ask after it (unlike a screenshot alone). The cloud UI-TARS aim (aim.py) is unchanged and off by default.
+Files changed: jarvis-voice/jarvis_voice/vision/ocr.py, vision/tools.py, taint.py (SCREEN_TEXT and the tool's entry)
+Tests added: test_vision_ocr.py (15); taint and tool tests in test_vision_tools.py
+Interfaces: mcp__computer__read_screen_text (flag [screen] live_vision, default false).
+Known limitations: OCR quality on real apps and at high DPI not measured; no Bangla OCR (would need Tesseract with ben data: owner decision).
+```
+
+### T-046
+
+```text
+Task ID: T-046
+Priority: P1
+Feature: One emergency stop (DESKTOP_AGENT_PLAN Phase 1, decision 6)
+Current status: Tested (fakes). In it: Ctrl+Alt+Esc, the HUD's Esc and Stop, the floating window's Stop, a stop started in the engine. Not yet: the spoken stop through stop_all (agent_service.py; a spoken stop still interrupts the brain and the hands as before) and the physical Esc hook during an action.
+Implementation: electron/services/emergency-stop.js stopAll(reason) reaches each target once, in parallel, 8 s limit each (first value); presses within 800 ms are one stop. Targets: the engine (voice-beta/screen.js -> POST /beta/stop-all -> jarvis_voice/stop_all.py: hands latched, live-vision watches ended, approval questions answered no, tasks with screen: true stopped, conversation work and every work desk stopped), the sidecar (ComputerManager.stop when a task runs; the sidecar now holds the shared Ctrl+Alt+Esc instead of registering its own) and the app's open questions. One security-log entry (risky_action, area emergency_stop); page event emergency-stop:event. Before this, the HUD's Stop called only the sidecar and did not reach engine screen work. The hands' latch refuses every new click, key, typing, drag, scroll and wait until the user's next turn (also for hands made after the stop); looking still works; the unheard-answer retry does not run while it holds.
+Files changed: electron/services/emergency-stop.js (new), electron/main.js, computer-manager.js, computer-overlay.js, voice-beta/screen.js, src/renderer/types/ipc.ts (event type; sidecars:status emergencyStop type added in integration); jarvis-voice/jarvis_voice/stop_all.py (new), hands.py, screen.py (user_spoke releases the latch), agent.py (retry), tasks/runner.py (stop_screen_work), server.py (/beta/stop-all)
+Tests added: tests/node/emergency-stop.test.js (16); jarvis-voice/tests/test_stop_all.py (19)
+Test results: OK; whole Node and engine suites OK; IPC owed 0, unreachable 0.
+Interfaces: POST /beta/stop-all {reason?}; event emergency-stop:event {phase, reason, at, failed?, results?}; sidecars:status.emergencyStop {shortcut, lastStop}; engine event screen phase stop_all.
+Known limitations: Ctrl+Alt+Esc is held from start-up when the screen setting is on and the platform has the HUD; it is not re-read when the setting changes, and it is held even when the brain is Ollama (no screen hands). The page does not show the event yet. New sidecar tasks are not refused while the stop holds (the sidecar is unreachable today).
+```
+
+### T-047
+
+```text
+Task ID: T-047
+Priority: P1
+Feature: One rule table in main (log-only first) and the dry-run gate (T-024)
+Current status: Pending: next wave, after the People / identity branch is merged (it changes the same gate files).
+Owner decision (19 Dec 2026): dry-run on by default for medium and high risk workflows.
+```
+
 ## Runs
 
 | Date | Commit | Suite | Result |
@@ -383,3 +502,5 @@ Known limitations: the wake word's extra name cannot be edited here (the main pr
 | 9 Dec 2026 | T-040 round 10 (owner approved B2 and B5; sign-in required before the new UI opens; ports from the owner's own repos zoya, ERIX, ai-os and red-hawk: misheard-speech guard, unkept-promise and garbled-speech guards, spare Gemini key, web-agent ask-before-submit and page redaction, hash-chained security log, follow-ups after events, learning from dismissed suggestions, timed quiet, routine circuit breaker, reminder loop safety; Word / Excel / PowerPoint files; Gmail / Google Calendar and Outlook / Microsoft 365 with the user's own OAuth client; fixes from the owner's two-monitor screenshot: stuck Done state, wallpaper edges, notch light) | Node · own UI · typecheck · IPC · build · engine · jarvis-computer | 946 pass, 2 skipped · 876 pass (88 files) · clean · 325 / 325 · OK · 1127 OK, 13 skipped · 136 OK | Not run live: real Google / Microsoft sign-in and mail, real account sign-in screen round trip, Office files made by a real brain, web-agent approval banner on a real site, follow-up notifications, the wallpaper edge fix on the owner's desktop. |
 | 9 Dec 2026 | T-040 round 11 (mail extras: free time across calendars in local time, meeting prep, reply follow-ups, mail snooze, VIP sender alerts off by default; My documents meaning search over folders the user picks, local index, remote embedder only with an explicit yes; lessons from failures; one view switch on every page; Bangla taglines for built-in characters; fixed character name hint, Erase completely wrap, dialog close alignment, sign-in button sizes; background jobs wait while signed out) | Node · own UI · typecheck · IPC · build · engine · jarvis-computer | 995 pass, 2 skipped · 919 pass (92 files) · clean · 339 / 339 · OK · 1152 OK, 13 skipped · 136 OK | Not run live: Gmail / Graph queries for follow-ups and VIP mail, real notifications, the folder picker and indexing with a real Ollama, lessons changing a real brain's choices. |
 | 9 Dec 2026 | T-040 round 12, the last feature round before the consolidation plan (owner approved the whole B list: B1 user-added MCP connectors with per-connector ask / reads / all; B3 read-only .ics calendar links and files; B4 Home Assistant on the user's network, risky kinds always ask; B6 image making with the user's Gemini key, AI-generated label, no photoreal real people; B7 meeting notes with consent card, mic plus system sound, stops on lock; B8 nine more online speech languages; B9 the user's own signed-in Chrome through a paired local extension, tabs handed over by the user, allowlisted sites, buy / send / sign-in always ask; B10 Windows notification reader, off by default, nothing stored; Show saved key with confirm, 20 s and clipboard clear; voice-note Supabase SQL with own-folder policy; no daily cap on Write my brief) | Node · own UI · typecheck · IPC · build · engine · jarvis-computer | 1142 pass, 2 skipped · 1010 pass (99 files) · clean · 382 / 382 · OK · 1249 OK, 13 skipped · 136 OK | Not run live: any real MCP server, Home Assistant, Chrome extension, Supabase SQL, image model, meeting capture or system sound, notification database on a later Windows build, added languages in a live session. |
+| 19 Dec 2026 | `edb84bb` (desktop-agent baseline, T-041, before any code change of the wave) | Node · IPC · engine · jarvis-computer · typecheck · own UI | 1570 tests: 1559 pass, 11 skipped, 0 fail · 296 / 296, owed 0, unreachable 0 · 2948 OK, 35 skipped · 616 OK, 1 skipped · clean · 1586 pass (145 files). Times and details in `TESTING_STRATEGY.md`, "Desktop-agent baseline, 19 Dec 2026". App not started |
+| 19 Dec 2026 | working tree on `edb84bb` + desktop-agent wave 1 (T-042 to T-046, not committed) | Node · IPC · engine · jarvis-computer · typecheck · own UI | 1586 tests: 1575 pass, 11 skipped, 0 fail · 296 / 296, owed 0, unreachable 0 · 3230 OK, 35 skipped (36 in another run of the same tree; the extra one is environment-dependent) · 616 OK, 1 skipped · clean · 1586 pass (145 files). Against the baseline: +16 Node tests (emergency-stop.test.js), +282 engine tests (8 new files), 1 new engine skip (test_action_checks: the non-Windows answers); no failure. App not started |

@@ -2,7 +2,7 @@
 
 The short view: how a request travels, where each stage lives in the code today, and where the code differs from the target layout. The full map (processes, ports, data stores, external services, packaging) is `ARCHITECTURE_MAP.md`; trust boundaries are in `SYSTEM_BOUNDARIES.md`; data paths in `DATA_FLOW.md`.
 
-State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`).
+State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`). Updated 19 December 2026 for the desktop-agent wave 1 (branch `desktop-agent`, not committed): checks around screen actions, window and app tools, local vision, one emergency stop.
 
 ## Processes
 
@@ -29,8 +29,8 @@ Every child process ends when the app does: the engine and the wake word listene
 | Model router | `brain_ladder.py` (fallback ladder, `route()` by kind of work), `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py` |
 | Planning and tool choice | the brain with the engine's in-process MCP servers (`jarvis`, `computer`, `life`, `phone`, `self`, `undo`, `research`, `browser`, `tasks`) |
 | Permission gateway | engine: `safety.py`, `approval.py`, `taint.py`, `skill_perms.py` (every tool call passes a fail-closed hook). Main: `fs-policy.js`, `url-guard.js`, `main/ipc/channel-checks.js`; `command-policy.js` (now only for the command line of a local MCP connector) and `safe-fetch.js` (page watch, calendar links). `process-policy.js` was removed on 14 Dec 2026 with the channel it served |
-| Execution | engine tools; `bridge.py` (tools that run in the page); `jarvis-computer` (UI Automation first, pixels second); `web-agent.js` (browser) |
-| Verification | `honesty.py` (a claimed action with no tool call is replaced), `action_safety.py` (stale screen, no progress), task evidence in `tasks/store` |
+| Execution | engine tools; `bridge.py` (tools that run in the page); screen work on the engine's `computer` server: `screen.py` / `hands.py` (pixels, UI Automation by name), since 19 Dec 2026 also `windows_tools.py` (windows, `launch_app`) and `vision/` (`read_screen_text`, `wait_for_screen_change`, flag `live_vision`); `jarvis-computer` (UI Automation first, pixels second; constructed but not reachable since the classic UI went, THREAT_MODEL B8); `web-agent.js` (browser) |
+| Verification | `honesty.py` (a claimed action with no tool call is replaced); engine screen work: `action_checks.py` through `screen.py` (fresh screen, focus, password box, re-find before `click_element`, no visible change, a screen that never settles; since 19 Dec 2026); the sidecar's `action_safety.py` (same idea, sidecar only); task evidence in `tasks/store` |
 | Response | TTS (`tts_gemini.py`, `offline_voice.py`) and the chat views |
 
 ## Target layout against the repository
@@ -55,3 +55,7 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 - Every IPC channel is on one allowlist and has an argument check; `pnpm ipc:check` fails when a channel has no handler.
 - Tool results, web text, screen text and notes are data to the brain, never instructions (stated in every prompt; enforced in part by the taint gate when it is on).
 - Tests never touch the user's data folder or a real server: temp folders, fake servers on 127.0.0.1.
+
+## Emergency stop (19 Dec 2026, desktop-agent wave 1)
+
+Every stop source calls `electron/services/emergency-stop.js` `stopAll(reason)`: Ctrl+Alt+Esc (registered while the engine has screen hands or a sidecar task runs), the screen HUD's Esc and Stop (`computer-overlay.js` `onStop`), the floating window's Stop (`presence:command` `stop-work` from that window), and a stop started in the engine (`screen` event, phase `stop_all`). `stopAll` reaches, once each and in parallel with an 8 s limit per part: the engine (`voice-beta/screen.js` → `POST /beta/stop-all` → `jarvis_voice/stop_all.py`: the hands are latched until the user's next turn, live-vision watches end, open approval questions are answered no, screen-holding tasks stop, the conversation's work and the work desks stop), the sidecar (`ComputerManager.stop()` when a task runs) and the app's own open questions. It writes one security-log entry (`risky_action`, area `emergency_stop`) and sends `emergency-stop:event` to the page.

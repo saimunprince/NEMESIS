@@ -644,6 +644,29 @@ class TaskRunner:
     def stop(self, task_id: str, wrap_up: bool = False) -> str:
         return self._end(task_id, "stopped", "stopped", wrap_up)
 
+    def stop_screen_work(self) -> list[str]:
+        """The emergency stop (stop_all.py): every open task that holds the screen stops now.
+
+        A task holds the screen when its record says `screen: true`. No task does today (guard.py
+        gives a task agent no screen tools and nothing sets the field); this is the path a later
+        screen workflow will use. Stopped, not paused: a paused screen job would resume onto a
+        screen that has changed. Returns the ids stopped.
+        """
+        stopped: list[str] = []
+        for task in self.store.all():
+            task_id = str(task.get("id") or "")
+            if task.get("status") not in OPEN_STATUSES or task.get("screen") is not True:
+                continue
+            try:
+                self.store.update(task_id, status="stopped", stop_reason="emergency_stop", pause_requested=False)
+            except TransitionError:  # finished in the meantime
+                continue
+            if task_id in self._running:
+                asyncio.get_running_loop().create_task(self._hard_stop(task_id), name=f"jarvis-task-stop-{task_id}")
+            logger.info(f"Tasks: {task_id} stopped by the emergency stop")
+            stopped.append(task_id)
+        return stopped
+
     def cancel(self, task_id: str) -> str:
         return self._end(task_id, "cancelled", "cancelled")
 
@@ -1085,3 +1108,8 @@ def get_runner() -> TaskRunner:
 async def close_all() -> None:
     if _runner is not None:
         await _runner.close_all()
+
+
+def stop_screen_work() -> list[str]:
+    """The emergency stop: tasks holding the screen stop. No runner yet = nothing runs (none is made here)."""
+    return _runner.stop_screen_work() if _runner is not None else []

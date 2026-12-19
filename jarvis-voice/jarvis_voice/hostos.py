@@ -20,6 +20,15 @@ IS_LINUX = sys.platform.startswith("linux")
 COMMANDS_ARE_SANDBOXED = IS_LINUX
 
 
+def on_windows() -> bool:
+    """Win32 calls (ctypes.windll, UI Automation, Windows OCR) can be used here.
+
+    Modules written after the platform layer was planned ask this instead of reading the OS name
+    themselves (docs/PLATFORM_ARCHITECTURE.md 8.2, tests/node/platform-guard.test.js).
+    """
+    return IS_WINDOWS
+
+
 def detach_prefix() -> list[str]:
     """What goes in front of a command so the app it starts outlives Jarvis.
 

@@ -572,6 +572,22 @@ async def interrupt():
     return {"ok": True, "stopped": await pipeline.interrupt_work()}
 
 
+@app.post("/beta/stop-all")
+async def stop_all_route(request: Request):
+    """The app's emergency stop (electron/services/emergency-stop.js, jarvis_voice/stop_all.py).
+
+    A body it cannot read still stops everything: a stop is never refused for its form.
+    """
+    from jarvis_voice import stop_all
+
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    reason = body.get("reason") if isinstance(body, dict) else ""
+    return {"ok": True, **await stop_all.stop_all(reason)}
+
+
 @app.post("/beta/interpreter")
 async def interpreter_mode(request: Request):
     """Live interpreter (Bangla <-> English) on / off for the running conversation (interpreter.py)."""

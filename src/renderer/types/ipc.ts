@@ -460,6 +460,12 @@ export interface SidecarStatus {
   lastError?: string;
 }
 
+/** Ctrl+Alt+Esc, the app's one emergency stop (electron/services/emergency-stop.js `status()`). */
+export interface EmergencyStopStatus {
+  shortcut: { accelerator: string; wanted: boolean; registered: boolean; conflict: boolean; message: string; holders: string[] };
+  lastStop: { at: number; reason: string; failed: string[] } | null;
+}
+
 export interface RecentNotification {
   title?: string;
   body?: string;
@@ -1130,7 +1136,7 @@ export interface InvokeMap {
   'gesture:set-prefs': [Partial<GestureState['prefs']>, GestureState | Failure];
   'get-app-version': [undefined, string | Failure];
   'diagnostics:export': [undefined, { ok: true; path: string; bytes: number } | { ok: false; code?: string; message?: string }];
-  'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[] } | Failure];
+  'sidecars:status': [undefined, { ok: true; sidecars: SidecarStatus[]; emergencyStop?: EmergencyStopStatus | null } | Failure];
   'doctor:run': [undefined, { ok: true; at: number; checks: DoctorCheck[] } | Failure];
   'safe-mode:status': [undefined, { ok: true; on: boolean; crashes: number } | Failure];
   'safe-mode:leave': [undefined, { ok: true } | Failure];
@@ -1176,6 +1182,8 @@ export interface EventMap {
   'notify:urgent': { title: string };
   'gesture:to-hud': GestureHudMessage;
   'presence:visible': { visible?: boolean };
+  /** The one emergency stop (electron/services/emergency-stop.js): 'stopping' at once, 'stopped' when every part answered. */
+  'emergency-stop:event': { phase: 'stopping' | 'stopped'; reason: 'shortcut' | 'overlay' | 'floating' | 'voice' | 'app'; at: number; failed?: string[]; results?: Record<string, { ok?: boolean; skipped?: boolean; absent?: boolean; error?: string } & Record<string, unknown>> };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
   'voice-beta:state': { state: EngineState; error: EngineError | null };

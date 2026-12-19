@@ -72,11 +72,16 @@ _APP = {
     "snooze_mail": MESSAGES,
     "mail_reminders": MESSAGES,
 }
+# Text read off the screen by OCR (vision/tools.py `read_screen_text`): words anyone could have put
+# on the screen (a page, a message, a document), handed to the brain as text. Treated like page text,
+# not like a screenshot: after it, screen typing and key presses ask too (gated_action).
+SCREEN_TEXT = "text read off the screen"
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {
     "mcp__research__deep_research": RESEARCH,
     "mcp__research__past_research": RESEARCH,
     "mcp__tasks__task_status": TASK_RESULTS,
+    "mcp__computer__read_screen_text": SCREEN_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).

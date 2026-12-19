@@ -289,6 +289,18 @@ class ScreenLimits:
     aim_url: str = "https://openrouter.ai/api/v1"
     aim_model: str = "bytedance/ui-tars-1.5-7b"
     aim_timeout_secs: float = 20.0
+    # Local live vision (jarvis_voice/vision/, plan Phase 2): the tools read_screen_text (OCR on this
+    # PC) and wait_for_screen_change. Off by default; only where screen control itself is on.
+    live_vision: bool = False
+    # Window and app tools (windows_tools.py, plan Phase 1): list / focus / move / minimise / close windows
+    # and launch_app. On by default: they do nothing unless the brain calls them, and they exist only
+    # where screen control itself is on (screen.aim, off by default).
+    window_tools: bool = True
+    # The two action checks that can refuse a correct action (action_checks.py: `fresh` refuses when the
+    # screen changed since the last look, `effect` stops after 3 actions with no visible change). Off by
+    # default until their open review findings are fixed (slow-updating screens, small correct changes);
+    # the focus, password and re-find checks stay on.
+    strict_checks: bool = False
 
 
 # ── app ka config ────────────────────────────────────────────────────────────

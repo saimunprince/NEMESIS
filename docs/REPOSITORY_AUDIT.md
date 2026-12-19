@@ -57,8 +57,8 @@ Labels: **Full** = implemented and tested · **Partial** · **Unreliable** = imp
 | Skills | Full | Markdown skills with version, permissions, platforms; permissions enforced in the engine; developer kit and guide |
 | MCP | Missing for outside servers | only the engine's own in-process MCP servers; no way to connect a user's MCP server |
 | Integrations (GitHub, Gmail, Calendar, …) | Missing | none |
-| Vision | Partial | screenshots to a model, Visual Hub, OCR on Linux via tesseract. No change detection or region capture; a search for a screen-capture indicator in `electron/` and the engine found none (the computer HUD shows during screen control only) |
-| Security gateway | Partial, **Risk** | three policies kept in step by hand (`safety.py`, `command-policy.js`, `fs-policy.js`). Approval and the taint gate are OFF by default by an owner decision (finding S-1) |
+| Vision | Partial | screenshots to a model, Visual Hub, OCR on Linux via tesseract. No change detection or region capture. Capture indicator (corrected 19 Dec 2026; on 8 Dec a search found none, and one was added since): `electron/services/look-sign.js` puts an edge glow and the label "Jarvis is looking at this screen" on exactly the screen(s) in a one-off picture (the screenshot tool and Awareness, through `desktop-manager.js` / `screen-shots.js`), for 2.6 s after the picture, and stays away while computer control's own capture-excluded glow (`overlay_hud.py`, driven by `computer-overlay.js`) is up; the privacy strip (`src/renderer/features/command/PrivacyStrip.tsx`) shows a screen flag while a screen-reading tool or a `mcp__computer__*` tool runs, or a work-desk job uses the screen. There is no continuous capture, so no indicator for one yet (DESKTOP_AGENT_PLAN Phase 2) |
+| Security gateway | Partial, **Risk** | three policies kept in step by hand (`safety.py`, `command-policy.js`, `fs-policy.js`). "Ask before irreversible actions" is OFF by default by an owner decision; the taint gate has been ON in every tainted turn since 9 Dec 2026 (S-1 closed by SA-02; this cell said otherwise until 19 Dec 2026) |
 | Windows | Full | primary platform |
 | Linux | Partial | runs from source on one tested PC (Ubuntu 26.04, Wayland); no installer; several features absent (README) |
 | Phone remote | Partial, not live-checked | hosted page, WebRTC, push, device list and revoke; no pairing confirmed on the PC |
@@ -74,8 +74,8 @@ P0 = fix before anything else · P1 = next · P2 = planned · P3 = later.
 
 | ID | Pri | Finding | State |
 |---|---|---|---|
-| S-1 | P0 (owner decision) | With default settings a hostile web page, file or screen text that the brain reads can reach the shell; only the deny list stands in between. The taint gate that stops this exists but runs only when "Ask before irreversible actions" is ON (`THREAT_MODEL.md` risk 1). Turning it on for tainted turns only would keep plain commands instant | waiting for the owner |
-| S-2 | P1 | Typed text and key presses from the brain's own screen tools skip `safety.py` (risk 2) | open |
+| S-1 | P0 (owner decision) | With default settings a hostile web page, file or screen text that the brain reads can reach the shell; only the deny list stands in between. The taint gate that stops this exists but runs only when "Ask before irreversible actions" is ON (`THREAT_MODEL.md` risk 1). Turning it on for tainted turns only would keep plain commands instant | closed 9 Dec 2026 (owner decision; `SECURITY_AUDIT.md` SA-02): the gate runs in every tainted turn |
+| S-2 | P1 | Typed text and key presses from the brain's own screen tools skip `safety.py` (risk 2) | minimum fixed 9 Dec 2026 (SA-03: typed text gets the deny list); focus check and clipboard paste open |
 | S-3 | P2 | `pnpm audit`: `unzipper` ≤ 0.12.3 (high, zip slip in extract), `uuid`, `glob` (moderate), all through `exceljs` 4.4.0. Checked: the app only calls `workbook.xlsx.load(buffer)`, which uses JSZip; `unzipper` is loaded only by the streaming reader and only its `Parse`, never `Extract`. Not reachable today. Fix: a pnpm override to `unzipper` ≥ 0.12.4 and a test read of a real `.xlsx` | open |
 | S-4 | P2 | Engine files outside the asar are not verified at start; installer unsigned (risk 8) | open; signing blocked (no certificate) |
 | S-5 | P2 | Face-recognition templates and the phone TLS key are stored unencrypted (risk 7) | open |

@@ -401,3 +401,10 @@ Counts added on 16 Dec: High 1, Medium 1, Low 3, Info 2.
 **Needs legal review** (adds to section 7): whether the unnamed training data of the speaker model, and the research-only and separately licensed training data of the meeting model, limit commercial use of the trained models (LIC-16, LIC-18).
 
 **What this changes:** nothing in what an installer carries while the two filter entries stay. THIRD_PARTY_NOTICES.md section 8 has two new rows, both marked as not in the installer. LIC-16 and LIC-18 are the open points behind the owner's decision 6.
+
+## Update, 19 Dec 2026: desktop-agent wave 1 (branch `desktop-agent`, not committed)
+
+No new dependency and nothing new in the installer. The new engine code uses only what is already recorded: Pillow, pywin32 (PSF-2.0; `windows_tools.py` falls back to its `IShellLink` when its own shortcut reader cannot read a file) and the Python standard library (`ctypes` for Win32 calls).
+
+- **OCR:** Windows OCR (`Windows.Media.Ocr`) is reached through the operating system (`combase.dll` by `ctypes`); no third-party OCR code or model is shipped. Tesseract is used only if a `tesseract` program is already installed on the PC; none is bundled. A Tesseract fallback or Bangla OCR data shipped with the app would need its own entry here first (Tesseract and its tessdata are Apache-2.0) and the owner's go-ahead.
+- **Vendor-derived files:** nothing was copied from REFERENCE_* files (`SOURCE_PROVENANCE.md`, update of 19 Dec 2026). The release blockers of section 3 are unchanged: `screen.py`, `hands.py` and the other vendor-derived screen files were edited in place and still block a release.

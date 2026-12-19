@@ -577,7 +577,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if config.app_tools and self._call_app is not None:
             servers[MCP_SERVER] = create_sdk_mcp_server(name=MCP_SERVER, version="1.0.0", tools=[self._bridge_tool(spec) for spec in config.app_tools])
         if self._screen is not None:
-            servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=self._screen.sdk_tools())
+            # Local live vision (jarvis_voice/vision/): read_screen_text and wait_for_screen_change, only with [screen] live_vision.
+            # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
+            from jarvis_voice import vision, windows_tools
+
+            servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
+                *self._screen.sdk_tools(), *vision.sdk_tools(self._screen),
+                *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
+            ])
         if config.life is not None and config.life.needs_name:
             # Naam abhi nahi: pehli baat mein wo khud chunegi aur yahan se mehfooz karegi.
             servers[LIFE_SERVER] = create_sdk_mcp_server(name=LIFE_SERVER, version="1.0.0", tools=[self._name_tool()])
@@ -870,6 +877,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         line = str(line or "").strip()
         client = self._client
         if not line or client is None or self._closed or self._working:
+            return False
+        from jarvis_voice.hands import stop_latched
+
+        if stop_latched():
+            # After the emergency stop only the user's own next turn goes on (stop_all.py): this
+            # retry would send the stopped job's line again and end the stop without them.
+            logger.info("Agent: no retry of the unheard answer while the emergency stop holds")
             return False
         self._unheard = False  # note khud batata hai ke jawab nahi pohncha
         self._nothing_heard.heard(line)  # the same line: a content-free one still acts on nothing
@@ -1168,7 +1182,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 # Taint gate (E-06; SA-02, owner 9 Dec 2026: whatever the setting says): after untrusted
                 # content this turn, every shell command, file change outside Jarvis's own folders,
                 # task start / note, schedule and screen typing / key press needs approval, saying why.
-                # Screen alone (owner, 9 Dec 2026): only shell and file changes ask (taint.gated_action).
+                # Screen alone (owner, 9 Dec 2026): screen typing / key presses do not ask; shell, file changes,
+                # task start / note and schedules still do (taint.gated_action). Text read off the screen by OCR
+                # (taint.SCREEN_TEXT) is not "screen alone". close_window / launch_app ask inside windows_tools.py.
                 action = taint.gated_action(name, args, self._safe_dirs(), self._taint, self._prompt_files())
                 if action:
                     tainted = taint.audit_label(self._taint)

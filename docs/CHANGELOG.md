@@ -2,6 +2,23 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (19 December 2026, desktop agent, branch `desktop-agent`)
+
+### Changed
+- Documents brought in line with the code (no code changed): the security audit, the repository audit and the status tracker said the outside-content question (taint gate) was off by default; it has been on in every turn that read outside content since 9 December. The repository audit said there was no sign while Jarvis looks at the screen; there is one (an edge glow and label on the screen being pictured, and a screen flag in the privacy strip).
+- A fresh test baseline was recorded before the desktop-agent work starts (all six suites, no failures; `docs/TESTING_STRATEGY.md`).
+- Between two screen actions in one reply, Jarvis now waits until the screen is still (at most 0.6 s) instead of a fixed 0.12 s pause.
+
+### Added
+- Checks around every action Jarvis takes on the screen (on by default; they only refuse more): it does not click or type when the screen changed since it last looked, when a different window came to the front, or into a password box; it finds a named control again right before clicking it; it says when an action changed nothing, and stops after three such actions in a row or after three tries on a screen that never settles.
+- Window and app tools for screen control: list, bring to front, minimise, maximise, restore, move and close windows (closing asks first), and start an app from the Start menu or Program Files (command shells and script hosts refused). Only where screen control is switched on.
+- Local screen reading, off by default: reading the text on the screen on this PC (Windows' own text recognition; what it reads counts as outside content) and waiting for the screen to change. No picture leaves the PC for these.
+- One emergency stop: Ctrl+Alt+Esc, the screen overlay's Esc and Stop, and the floating window's Stop now stop Jarvis's screen work, its open questions and its background work together, and screen actions stay refused until the user speaks again. Before, the overlay's Stop did not reach the engine's screen work.
+
+### Security
+- Text read off the screen marks the turn like web text: typing and key presses after it ask first.
+- Key presses that write characters into a password box are refused like typing.
+
 ## Unreleased (14 December 2026)
 
 ### Added

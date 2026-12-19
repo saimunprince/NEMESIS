@@ -23,7 +23,7 @@ Summary of the security state on 8 December 2026. The findings themselves, with 
 | Secure key storage | OS key store through `safeStorage`, fail-closed, no plain-text fallback |
 | Command validation | `safety.py` (engine) and `command-policy.js` (main): one normaliser, hard-deny list, secret-file rules |
 | Path traversal protection | `fs-policy.js`, `path-guard.js` |
-| Prompt injection defences | untrusted-content wrapping and prompt rules always; taint gate only when approval is ON (S-1) |
+| Prompt injection defences | untrusted-content wrapping and prompt rules always; taint gate ON in every turn that read untrusted content, whatever "Ask before irreversible actions" says (SA-02, fixed 9 Dec 2026; corrected here 19 Dec 2026, see "Taint gate state, checked 19 Dec 2026" below) |
 | Capability permissions | skills declare permissions and the engine enforces them; background agents have fixed tool lists |
 | Redaction, audit log | one redactor for logs; `security.log` records refusals, approvals, sign-ins, key saves |
 | Emergency stop | Esc hook and Stop during screen control, checked between every input |
@@ -38,8 +38,8 @@ Summary of the security state on 8 December 2026. The findings themselves, with 
 
 | ID | Pri | Risk | Next step |
 |---|---|---|---|
-| S-1 | P0 | Content the brain reads can steer it to the shell while approval and the taint gate are off | **Owner decision needed:** turn the taint gate on by default (asks only in turns that read outside content; plain commands stay instant) |
-| S-2 | P1 | Typing and key presses from the brain's screen tools skip the command policy | review typed text when the focused window is a shell or Run box; include screen tools in the taint gate |
+| S-1 | P0 | ~~Content the brain reads can steer it to the shell while approval and the taint gate are off~~ | **Closed 9 Dec 2026** (owner decision; SA-02): the taint gate runs in every tainted turn. This row was stale until 19 Dec 2026 |
+| S-2 | P1 | Typing and key presses from the brain's screen tools skip the command policy | **Minimum fixed 9 Dec 2026** (SA-03: typed text gets the deny list; screen `type` / `key` are in the taint gate unless the screen is the turn's only source). Still open: the focus check (shell or Run box in front) and the clipboard paste |
 | — | P1 | Persistent injection through memory notes, `SOUL.md`, scheduled prompts (risk 3) | protect those files in tainted turns; show scheduled prompt text |
 | — | P1 | Data leaving through allowed commands and web tools (risk 4) | outbound rule for tainted turns |
 | — | P2 | A script in the app page has every channel (risk 5) | split the preload per window; nonce-based CSP |
@@ -163,7 +163,7 @@ Engine review (`SECURITY_REVIEW_ENGINE.md`):
 | E-07 | Minimum fixed (9 Dec 2026): typed text gets the deny list; focus check and clipboard paste **Open** | SA-03 |
 | E-12 | Fixed | `tasks/guard.py:75-114`: DNS resolved, `safe_fetch.is_public` |
 | E-13 | Partly fixed (unchanged) | default-deny when approval is on not built |
-| E-15 | Partly fixed | `~\.claude` writes denied (probe); `CronCreate` gated only in tainted turns with approval on |
+| E-15 | Partly fixed | `~\.claude` writes denied (probe); `CronCreate` gated in every tainted turn since SA-02 (9 Dec 2026; this cell said "with approval on" until 19 Dec 2026) |
 | E-19 | Partly fixed | offline keyword spotter when installed; online fallback unchanged |
 | E-21 | Fixed (soul and world) | `world.py:94-106` |
 | E-22 | Open (Info) | `server.py:326-331`, no Host check (SA-15) |
@@ -405,3 +405,16 @@ Found by the same review. Unless marked "probed", these were reported by the rev
 ### Counts (this section)
 
 Fixed 9 (SA-17 … SA-21, SA-23, SA-24, SA-25, SA-27) · Mostly fixed 1 (SA-22: script files and run-time paths stay with the outside-content question) · Not reproduced 1 (SA-26).
+
+## Taint gate state, checked 19 Dec 2026 (commit edb84bb)
+
+Why: the desktop-agent audit (`DESKTOP_AGENT_PLAN.md` 2.4) found the "Controls in place" and "Open, in order" tables above still saying the taint gate runs only with approval on. That was true on 8 Dec and stopped being true with SA-02 on 9 Dec. The tables are corrected above; this is what the code does today, read from `edb84bb` (no code changed).
+
+- **On by default, whatever the setting.** `agent.py` `_review` (allow branch, ≈1166-1180): when `self._taint` is non-empty, `taint.gated_action(...)` runs; "Ask before irreversible actions" (`approve_irreversible`, default `False` in `config.py`) only adds the irreversible-kind questions. A turn that read nothing untrusted gets no extra question. The PreToolUse hook always waits the approval timeout + 30 s (`agent.py` ≈502-509) and fails closed (`on_failure="block"`). No answer, a "no", or no app to show the banner = refused with `taint.REFUSED`. The deny list (`safety.py`) runs first and an approval never relaxes it. The per-turn state is cleared at turn end (`agent.py` ≈1386).
+- **What taints a turn** (`taint.source`): `WebFetch`, `WebSearch`; a shell command that fetches from the web (not localhost) or reads a file under Downloads, a browser or mail cache or a chat app's folder (SA-25); `Read` / `Grep` / `NotebookRead` of a file in those folders; the app tools `web_search`, `clipboard_read`, `take_screenshot`, `look_at_camera`, `agent_task_status`, `search_mail`, `read_mail`, `read_calendar`, `search_my_documents`, `what_did_i_miss`, `meeting_prep`, `snooze_mail`, `mail_reminders` and any app tool that reads messages; `mcp__research__deep_research` / `past_research`, `mcp__tasks__task_status`; every tool of the `computer` (screen), `browser` and `chrome` servers; every user-added connector (`ext_*`, `extl_*`); messaging servers and tools.
+- **What is gated in a tainted turn** (`taint.gated_action`): every `PowerShell` / `Bash` command; `mcp__tasks__start_task` and `mcp__tasks__steer_task`; `CronCreate`; `Write` / `Edit` / `MultiEdit` / `NotebookEdit` unless the target is inside the memory folder or Jarvis Data and not one of the prompt files there (`skills/`, `agents/`, `SOUL.md`, `MEMORY.md`, `agent_gate.py` `_prompt_files`); a file change with no path asks; screen `mcp__computer__type` and `mcp__computer__key`.
+- **Exception (owner, 9 Dec 2026):** when the screen is the turn's only source, screen `type` / `key` do not ask; shell, file changes, task start / note and schedules still do. Typed text still gets the SA-03 deny list.
+- **Not gated by it:** clicks, scrolls, drags and the other screen tools (screen control could not read the screen otherwise); the controlled browser has its own always-ask rule for buy / pay / sign up / send (`browser.confirm_needed`), and the user's Chrome is asked about in the app itself (`chrome-control.js`, per the comment at `agent.py` ≈604); user-added connectors have their own permission, which is told whether the turn is tainted (`agent_gate.py` `_connector_gate`).
+- **Scope:** this gate lives in the conversation brain (`agent.py` / `agent_gate.py`). Background task agents (`jarvis_voice/tasks/`) do not use `taint.py` (no match in that folder); they rely on their fixed tool lists and `tasks/guard.py`, and cannot touch the screen.
+- **Tests that hold it:** `tests/test_sa_fixes.py` `BrainGates.test_sa02_*` (9 tests, including `test_sa02_screen_taint_then_type_or_key_gives_no_banner` and `test_sa02_other_sources_still_gate_typing_after_the_screen`); `tests/test_taint.py` `test_setting_off_tainted_turn_still_asks`, `test_screen_only_taint_gates_shell_and_files_only`, `test_screenshot_then_typing_does_not_ask`, `test_screen_typing_asked_with_setting_off_after_web_taint`. All present at `edb84bb` and part of the 19 Dec engine run (`TESTING_STRATEGY.md`, "Desktop-agent baseline").
+- **Small code-comment note (not fixed here, docs-only pass):** the comment at `agent.py` ≈1171 says that with the screen alone "only shell and file changes ask"; the code also asks for task start / note and schedules (as SA-02 above says).
