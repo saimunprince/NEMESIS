@@ -6,6 +6,7 @@
 const {
   clean,
 } = require('./shared');
+const { supports } = require('../../platform/supports');
 
 class ScreenPart {
   // ── Screen ka kaam (engine ke haath: mouse / keyboard) ────────────────────
@@ -35,7 +36,70 @@ class ScreenPart {
       });
     } else if (phase === 'end') {
       this._endScreen(['done', 'stopped', 'interrupted'].includes(message.status) ? message.status : 'done', Number(message.steps) || undefined);
+    } else if (phase === 'stop_all') {
+      // The engine stopped everything by itself (engine stop_all.py, e.g. a spoken stop): the app's
+      // own parts follow (main.js wires this to the emergency stop, its engine part skipped).
+      this._endScreen('stopped');
+      if (typeof this.onEmergencyStop === 'function') {
+        try { this.onEmergencyStop(clean(message.reason, 40) || 'voice'); } catch (err) { console.warn('[VoiceBeta] emergency stop:', err?.message || err); }
+      }
     }
+  }
+
+  // ── The emergency stop (electron/services/emergency-stop.js) ─────────────
+
+  /**
+   * Does the engine get screen hands? The app's screen setting is `_aim()` (config.js), and the hands
+   * work only where the screen HUD does (both Windows only today: engine hands.py, platform layer
+   * 'computer.hud'). main.js holds Ctrl+Alt+Esc while this is true.
+   */
+  screenHandsOn() {
+    return supports('computer.hud') && this._aim() !== 'off';
+  }
+
+  /**
+   * Emergency stop, the engine's part: its screen work, work desks, open approval questions and
+   * screen-holding tasks stop (engine POST /beta/stop-all), and it refuses new screen input until
+   * the user's next turn. The HUD shows "stopping" at once. No engine = nothing of it to stop.
+   */
+  async emergencyStop(reason) {
+    this._overlayEvent({ event: 'pointer_clear' });
+    if (this._screen) this._overlayEvent({ event: 'stopping', id: this._screen.id });
+    if (!this.child || this.state !== 'ready') {
+      this._endScreen('stopped');
+      return { ok: true, engine: false };
+    }
+    try {
+      const res = await this._request('POST', '/beta/stop-all', { reason: clean(reason, 40) || 'app' });
+      if (res.status !== 200) return { ok: false, error: `engine answered ${res.status}` };
+      const d = res.data || {};
+      return {
+        ok: true, engine: true, latched: d.latched === true, hands: d.hands === true, live: d.live === true,
+        desks: Number(d.desks) || 0, approvals: Number(d.approvals) || 0, tasks: Array.isArray(d.tasks) ? d.tasks.length : 0,
+      };
+    } catch (err) {
+      return { ok: false, error: clean(err?.code || 'engine_unreachable', 40) };
+    } finally {
+      this._endScreen('stopped');
+    }
+  }
+
+  /**
+   * Emergency stop: every approval question on the banner is answered no. The app's own questions
+   * (askUser) settle here; the engine's are declined by the engine itself (/beta/stop-all), so here
+   * their banner only closes.
+   */
+  declineOpenAsks() {
+    const local = [...(this._localAsks?.values() || [])];
+    for (const settle of local) {
+      try { settle(false); } catch { /* one broken question never keeps the others open */ }
+    }
+    const engineAsks = this._approvals?.size?.() || 0;
+    if (engineAsks) {
+      this._approvals.clear();
+      this._sendApprovalClosed(null);
+    }
+    return { ok: true, declined: local.length + engineAsks };
   }
 
   /**

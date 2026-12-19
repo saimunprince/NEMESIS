@@ -44,10 +44,10 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from jarvis_voice import desktop
+from jarvis_voice import action_checks, desktop
 from jarvis_voice.desktop import Screen
 
 IS_WINDOWS = os.name == "nt"
@@ -121,6 +121,9 @@ class Shot:
     mime: str = "image/jpeg"
     region: tuple[int, int, int, int] = (0, 0, 0, 0)
     hidden: int = 0
+    # A tiny grey copy of the full-size picture (action_checks.Fingerprint), for
+    # the checks before and after an action. Stays in memory; never sent.
+    fp: Any = field(default=None, compare=False, repr=False)
 
     def b64(self) -> str:
         return base64.b64encode(self.data).decode("ascii")
@@ -304,7 +307,9 @@ class Hands:
         self._cancel.set()
 
     def resume(self) -> None:
-        self._cancel.clear()
+        # After the emergency stop (latch_stop below) the stop holds until the user's next turn.
+        if not _stop_latched:
+            self._cancel.clear()
 
     def forget_cursor(self) -> None:
         """Naya kaam: pichhli jagah ka hisaab nahi (user beech mein mouse chala chuka hoga)."""
@@ -315,7 +320,7 @@ class Hands:
         end = time.monotonic() + max(0.0, seconds)
         while True:
             left = end - time.monotonic()
-            if self._cancel.wait(max(0.0, min(left, 0.1))):
+            if _stop_latched or self._cancel.wait(max(0.0, min(left, 0.1))):
                 raise HandsStopped("Stopped.")
             if self.thrown_to_corner():
                 raise UserTookMouse("The pointer was thrown into a screen corner.")
@@ -323,7 +328,8 @@ class Hands:
                 return
 
     def _check(self) -> None:
-        if self._cancel.is_set():
+        # The emergency stop's latch holds for every pair of hands, also one made after the stop.
+        if self._cancel.is_set() or _stop_latched:
             raise HandsStopped("Stopped.")
 
     # ── Screens ─────────────────────────────────────────────────────────────
@@ -367,10 +373,18 @@ class Hands:
         return box
 
     @staticmethod
-    def _encode(image: Any, quality: int, region: tuple[int, int, int, int], hidden: int) -> Shot:
+    def _encode(image: Any, quality: int, region: tuple[int, int, int, int], hidden: int, fp: Any = None) -> Shot:
         buffer = io.BytesIO()
         image.convert("RGB").save(buffer, format="JPEG", quality=quality)
-        return Shot(data=buffer.getvalue(), width=image.width, height=image.height, region=region, hidden=hidden)
+        return Shot(data=buffer.getvalue(), width=image.width, height=image.height, region=region, hidden=hidden, fp=fp)
+
+    @staticmethod
+    def _fingerprint_of(image: Any, area: tuple[int, int, int, int]) -> Any:
+        """The checks' fingerprint of a full-size grab; None if it cannot be made (the picture still goes out)."""
+        try:
+            return action_checks.fingerprint(image, area)
+        except Exception:  # noqa: BLE001 — a check must never cost the brain its picture
+            return None
 
     def capture(self, max_dim: int, quality: int = 85, multiple: int = 1, region: tuple[int, int, int, int] | None = None) -> Shot:
         """Desktop ka ek hissa (na diya ho to saari screens ek saath, jaise wo rakhi hain), lamba rukh `max_dim` tak."""
@@ -378,10 +392,34 @@ class Hands:
 
         area = self._region(region)
         image, hidden = self._grab(area)
+        fp = self._fingerprint_of(image, area)
         size = fit_size(image.width, image.height, max_dim, multiple)
         if size != image.size:
             image = image.resize(size, Image.LANCZOS)
-        return self._encode(image, quality, area, hidden)
+        return self._encode(image, quality, area, hidden, fp)
+
+    # ── Checks around an action (action_checks.py): read-only ───────────────
+
+    def fingerprint(self, region: tuple[int, int, int, int] | None = None) -> Any:
+        """A fresh fingerprint of a desktop region (every screen when None), private windows black as in a screenshot."""
+        area = self._region(region)
+        image, _hidden = self._grab(area)
+        return action_checks.fingerprint(image, area)
+
+    @staticmethod
+    def foreground() -> Any:
+        """The window in front (action_checks.WindowInfo), or None."""
+        return action_checks.foreground_window()
+
+    @staticmethod
+    def own_rects() -> list[tuple[int, int, int, int]]:
+        """The parts of Jarvis's own windows that can be seen (not under another app's window): their changes are not the screen changing."""
+        return action_checks.own_window_rects()
+
+    @staticmethod
+    def focused_password() -> bool | None:
+        """Is the focused control a password box? None = unknown. Runs its own time-boxed thread: call it off the hands' thread."""
+        return action_checks.focused_is_password()
 
     def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
         """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""
@@ -577,6 +615,30 @@ def set_mouse_taken(taken: bool) -> None:
 
 def mouse_taken() -> bool:
     return _taken_elsewhere
+
+
+# The emergency stop's latch (stop_all.py, from the app's stop-all): while it is set, every pair of
+# hands stays stopped, because `Hands.resume()` no longer clears the stop, so each new click, key,
+# typing, drag, scroll or wait ends as "Stopped." before any input is sent. Looking (screenshot, zoom)
+# still works. It is released on the user's next turn (screen.py `ScreenTools.user_spoke`), or when
+# the engine restarts. The reset rule is a first value: one user turn.
+_stop_latched = False
+
+
+def latch_stop() -> None:
+    global _stop_latched
+    _stop_latched = True
+
+
+def release_stop() -> bool:
+    """End the latch. True when it was set."""
+    global _stop_latched
+    was, _stop_latched = _stop_latched, False
+    return was
+
+
+def stop_latched() -> bool:
+    return _stop_latched
 
 
 _shared: Hands | None = None

@@ -414,6 +414,7 @@ def build_screen(settings: Settings) -> Any:
     """Dimagh ke screen wale haath (screen.py), ya None agar user ne band rakhe hon."""
     if not settings.uses_screen:
         return None
+    from jarvis_voice import action_checks
     from jarvis_voice.aim import Aimer
     from jarvis_voice.hands import shared_hands
     from jarvis_voice.screen import ScreenTools
@@ -431,6 +432,7 @@ def build_screen(settings: Settings) -> Any:
         limits=limits,
         aimer=aimer,
         max_steps=settings.agent_limits.max_steps,
+        checks=action_checks.CheckLimits(fresh=limits.strict_checks, effect=limits.strict_checks),
     )
 
 

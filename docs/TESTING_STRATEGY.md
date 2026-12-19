@@ -24,6 +24,7 @@ Test counts are kept in one place only: `docs/MASTER_IMPLEMENTATION_STATUS.md`, 
 Python tests run with `JARVIS_DATA_DIR` pointed at a temp folder (`jarvis-voice/tests/__init__.py`), so they never write into the user's `Documents/Jarvis Data`. Linux-only Python tests are skipped on Windows (most of the skipped count).
 
 All of it in one go: `pnpm test:all` (Node, IPC contract, interface typecheck, interface tests, engine, sidecar; the interface part was added on 19 Dec 2026, finding T01). CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build and the SBOM freshness check on Windows, Python tests on Windows, Ubuntu (Node, IPC, Python; computer tests under xvfb and blocking), an Arch Linux container, macOS (Apple Silicon), an unpacked Linux package build with the development-tools check, an Electron smoke run under xvfb, and a gitleaks secret scan on every pull request and push to main. See "Remediation wave, 19 Dec 2026" below.
+All of it in one go: `pnpm test:all` plus `pnpm ui:test` and the typecheck. `test:all` runs Node, IPC, the engine and the sidecar only; it skips the UI suite and the typecheck (checked in `package.json` on 19 Dec 2026; REMEDIATION_PLAN T01 owns the fix), so a green `test:all` alone says nothing about the UI. CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build, Python tests on Windows, a Linux job (Node, IPC, Python), and a gitleaks secret scan on every pull request and push to main.
 
 ## Rules
 
@@ -232,3 +233,40 @@ Combined engine figure as coverage.py prints it: 92% (81% on 14 Dec). The two No
 | Desktop | `jarvis-computer/wayland_input.py`, `linux_windows.py` | 84%, 86% | Wayland and X11 error paths; need a Linux run |
 
 What only hardware shows: a real microphone, speaker and Bluetooth device switch, the keyboard hook of push-to-talk, Face Lock with a camera. These stay Requires manual testing whatever the line figures say.
+## Desktop-agent baseline, 19 Dec 2026
+
+The baseline the desktop-agent wave (`DESKTOP_AGENT_PLAN.md`, T-041 to T-046) is compared against. Commit `edb84bb37c7288426874ace1dd88529bc88bed55` (origin/main, "Merge pull request #5 … aura-orb"), worktree `NEMESIS-desktop`, branch `desktop-agent`. Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16 (both runtimes). The six suites ran alone, one after the other, from 13:25:50 to 13:33:35 (+06:00), each started with `git rev-parse HEAD` = `edb84bb…` and `git status --short` saved before and after it. Coverage was not measured in this run.
+
+| Suite | Command | Result | Time (suite's own / wall) |
+|---|---|---|---|
+| Node | `node --test "tests/node/*.test.js"` | 1570 tests, 11 suites: 1559 pass, 0 fail, 0 cancelled, 11 skipped | 35.5 s / 35.7 s |
+| IPC contract | `node tools/check-ipc.js` | allowlist 296 · handled 296 · owed 0 · unreachable 0 | — / 0.4 s |
+| Voice engine | `node tools/run-py-tests.js voice` | Ran 2948 tests, OK (skipped=35) | 272.5 s / 316.9 s |
+| Computer sidecar | `node tools/run-py-tests.js computer` | Ran 616 tests, OK (skipped=1) | 34.7 s / 37.0 s |
+| Typecheck | `npx tsc -p src/renderer/tsconfig.json` | exit 0, no output | — / 3.5 s |
+| UI | `pnpm ui:test` (default workers) | Test Files 145 passed (145); Tests 1586 passed (1586) | 67.1 s / 68.7 s |
+
+No test failed. Node skips (11, all by platform): 4 "POSIX folders", 4 marked `# SKIP` (push-to-talk helper and the Python runtime stand-in), 2 "needs a POSIX shell" (check-native), 1 "chmod 000 does not lock a file on Windows". The 35 engine skips and the 1 sidecar skip were not itemised in this run (the suite prints `s` only); the engine count was 13 to 23 before (section "Consolidation audit") and the suite has more than doubled since, so the reasons need a verbose run before a skip can be called new.
+
+What was in the tree during the run:
+- Before the first suite: only the untracked plan `docs/DESKTOP_AGENT_PLAN.md`.
+- During the engine suite: this pass's own edits to `docs/IMPLEMENTATION_STATUS.md`, `REPOSITORY_AUDIT.md`, `SECURITY_AUDIT.md` (documents only).
+- After the engine suite, during the sidecar suite: another engineer's new untracked folder `jarvis-voice/jarvis_voice/vision/` appeared. The engine suite had already finished, and the sidecar, typecheck and UI suites do not load it, so no suite ran another engineer's code.
+- Side effect of `pnpm ui:test`: Vitest rewrote `src/renderer/services/tools/__snapshots__/surface.test.ts.snap` with LF line endings in this CRLF checkout (`core.autocrlf=true`). `git status` then lists it as modified, but its content is identical to `HEAD` (`git diff` empty; same checksum with `\r` removed). Nothing in it changed; it was left as is.
+
+The regression run at the end of the wave compares against these numbers: a lower pass count, any failure, or a new skip needs an explanation.
+
+### Wave 1 regression run, 19 Dec 2026
+
+Same worktree and machine, the working tree with all of wave 1 (T-042 to T-046, not committed), after the integration fixes. Each suite alone, one after the other.
+
+| Suite | Result | Against the baseline |
+|---|---|---|
+| Node | 1586 tests: 1575 pass, 0 fail, 11 skipped | +16 (`tests/node/emergency-stop.test.js`); same 11 skips |
+| IPC contract | allowlist 296 · handled 296 · owed 0 · unreachable 0 | same (the new main-to-page event `emergency-stop:event` is not a request channel) |
+| Voice engine | Ran 3230 tests, OK (skipped=35); 214.4 s. A second (verbose) run: 3230, OK, 35 skipped, 177.1 s; one earlier run of the same tree counted 36 | +282 tests in 8 new files; 1 new skip (`test_action_checks`: "only checks the non-Windows answers") |
+| Computer sidecar | Ran 616 tests, OK (skipped=1); 23.2 s | same (no sidecar file changed) |
+| Typecheck | exit 0 | same |
+| UI | 145 files, 1586 tests passed | same |
+
+The verbose run itemised the engine skips; every one is by platform or environment: POSIX paths and folders (13), Linux launcher (3), Windows renames instead of linking (4), symbolic links need a privilege this account lacks (4), the non-Windows fallbacks of `floor`, `desktop`, `action_checks` and `hostos` (4), the live Ollama tests without `JARVIS_OLLAMA_URL` (2), no benchmark audio or trimmed test wavs (2), symlinks not allowed (1), Linux and macOS system folders (1), POSIX path forms (1). The baseline's skips were not itemised, so only the `test_action_checks` skip is known to be new. `pnpm ui:test` again rewrote `surface.test.ts.snap` with LF line endings; it was converted back to CRLF (content unchanged).

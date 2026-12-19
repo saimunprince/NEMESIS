@@ -1190,6 +1190,8 @@ function registerMainHandlers() {
   handle('sidecars:status', () => ({
     ok: true,
     sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
+    // Ctrl+Alt+Esc: held, registered, or taken by another app (services/emergency-stop.js).
+    emergencyStop: services.emergencyStop?.status?.() || null,
   }));
   // Command centre telemetry: measured in this process, nothing estimated (services/system-metrics.js).
   const systemMetrics = require('./services/system-metrics').createSystemMetrics({
@@ -1379,7 +1381,20 @@ function buildServices() {
   // gets the user's saved OpenRouter key from the key store here (never via the renderer).
   // Every user may use their own keys in this build (same rule as voiceBeta `isAllowed`).
   services.computer.setByokProvider({ allowed: () => true, getKey: () => keys.openrouter() || null });
-  services.overlay = new ComputerOverlay({ onStop: () => { try { services.computer.stop(); } catch { /* ignore */ } }, isLocked });
+  // The one emergency stop (services/emergency-stop.js): Ctrl+Alt+Esc, the HUD's Esc, the floating window's
+  // Stop and a stop from inside the engine all reach the engine's screen work, the sidecar and open approval
+  // questions, write one security-log entry and tell the page ('emergency-stop:event').
+  services.emergencyStop = require('./services/emergency-stop').createEmergencyStop({
+    targets: {
+      engine: (reason) => services.voiceBeta?.emergencyStop?.(reason) ?? { ok: true, engine: false },
+      sidecar: () => (services.computer?.current ? services.computer.stop() : { ok: true, running: false }),
+      asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
+    },
+    notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emergency-stop:event', payload); },
+    globalShortcut: require('electron').globalShortcut,
+  });
+  services.computer.setEmergencyStop(services.emergencyStop);
+  services.overlay = new ComputerOverlay({ onStop: () => { void services.emergencyStop.stopAll('overlay'); }, isLocked });
   services.computer.setOverlay(services.overlay);
 
   // Smoke runs do not start Awareness (its thoughts are real model calls) unless AXE_SMOKE_AWARENESS=1.
@@ -1550,6 +1565,10 @@ function buildServices() {
     services.memory?.setEmbeddings?.({ getBaseUrl: () => { try { return services.voiceBeta?.getConfig?.()?.ollama?.url || ''; } catch { return ''; } } });
   } catch (err) { console.warn('[Main] memory embeddings:', err?.message || err); }
   services.voiceBeta.setOverlay(services.overlay);
+  // Emergency stop: one that began in the engine (its stop_all.py) is followed by the app's parts; Ctrl+Alt+Esc
+  // is held while the engine has screen hands (Windows, screen setting on). Taken by another app: status says so.
+  services.voiceBeta.onEmergencyStop = () => { void services.emergencyStop.stopAll('voice', { skip: ['engine'] }); };
+  try { services.emergencyStop.setHeld('engine-screen', services.voiceBeta.screenHandsOn()); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); }
   services.voiceBeta.setFileMemory(services.fileMemory);
   // People, each person's own memory: the work desk's memory tools and notes folder follow the person at the screen.
   services.voiceBeta.setMemoryScope(services.memoryScope);
@@ -1567,6 +1586,11 @@ function buildServices() {
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
   services.presence.registerIpc();
+  // The floating window's Stop is also the emergency stop (only from that window; presence forwards it to the page too).
+  ipcMain.on('presence:command', (event, command) => {
+    const floating = services.presence?.overlay;
+    if (command?.type === 'stop-work' && floating && !floating.isDestroyed() && event.sender === floating.webContents) void services.emergencyStop.stopAll('floating');
+  });
   services.gesture = new GestureControl({ userDataDir, loadPage, isLocked, onSummon: revealMain });
   services.gesture.registerIpc();
   services.ptt = new PushToTalk({ userDataDir, isLocked });
@@ -1909,6 +1933,7 @@ async function shutdownServices() {
     ['webAgent', () => services.webAgent?.shutdown()],
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
     ['computer', () => services.computer?.shutdown()],
+    ['emergencyStop', () => services.emergencyStop?.shutdown()],
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],
     ['gesture', () => services.gesture?.shutdown()],

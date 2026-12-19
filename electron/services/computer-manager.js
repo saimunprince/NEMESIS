@@ -1010,8 +1010,19 @@ class ComputerManager {
     if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; }
   }
 
+  /**
+   * The app's one emergency stop (emergency-stop.js). Set: Ctrl+Alt+Esc is that stop's, which
+   * also stops this sidecar; a task only holds the shortcut while it runs. Not set: as before.
+   */
+  setEmergencyStop(emergency) { this._emergency = emergency && typeof emergency.hold === 'function' ? emergency : null; }
+
   _registerShortcut() {
     if (this._shortcutOn) return;
+    if (this._emergency) {
+      try { this._emergency.hold('sidecar'); } catch (err) { console.warn('[Computer] Shortcut was not held:', err?.message || err); }
+      this._shortcutOn = true;
+      return;
+    }
     try {
       this._shortcutOn = globalShortcut.register(EMERGENCY_SHORTCUT, () => {
         console.log('[Computer] Emergency stop (shortcut).');
@@ -1026,6 +1037,11 @@ class ComputerManager {
 
   _unregisterShortcut() {
     if (!this._shortcutOn) return;
+    if (this._emergency) {
+      try { this._emergency.release('sidecar'); } catch { /* */ }
+      this._shortcutOn = false;
+      return;
+    }
     try { globalShortcut.unregister(EMERGENCY_SHORTCUT); } catch { /* */ }
     this._shortcutOn = false;
   }

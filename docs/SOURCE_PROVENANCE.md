@@ -1044,3 +1044,15 @@ Every file that is not ORIGINAL, plus the ORIGINAL files that carry a flag (sect
 | `wake_word_bg.py` | REFERENCE_MODIFIED | 27339 | `d08e5097f689` | `wake_word_bg.py` | 12 | 59 | edited since e64eab8 |
 | `dist/onboarding/voice/*.mp3` (149 files) | REFERENCE_MODIFIED | 7746048 | (per file, not listed) |  |  |  | content-level (3 Dec, section 2 F); every file unchanged since e64eab8; no code at edb84bb loads them |
 | `dist/tour/voice/*.mp3` (57 files) | REFERENCE_MODIFIED | 3313320 | (per file, not listed) |  |  |  | content-level (3 Dec, section 2 F); every file unchanged since e64eab8; played by `src/renderer/features/explore/script.ts` |
+## Update, 19 Dec 2026: desktop-agent wave 1 (branch `desktop-agent`, not committed)
+
+Nothing was moved or copied from the sidecar (`jarvis-computer/`) or from any REFERENCE_* file. The owner's rule for this wave: a REFERENCE_* file may be edited where it already lives, never copied into a new module.
+
+New files, all **ORIGINAL** (written in this wave; not compared with the reference tree by the section 7 method, which was not re-run):
+- `jarvis-voice/jarvis_voice/action_checks.py`: the checks around screen actions. It takes the idea (a screen fingerprint compared before an action, a stop after actions with no effect) from the sidecar's own `jarvis-computer/action_safety.py`, which is ORIGINAL in this audit (section 3); no code was copied from it.
+- `jarvis-voice/jarvis_voice/windows_tools.py` (including an original reader of the documented [MS-SHLLINK] shortcut format), `jarvis-voice/jarvis_voice/stop_all.py`, `jarvis-voice/jarvis_voice/vision/` (`__init__.py`, `frames.py`, `regions.py`, `ocr.py`, `tools.py`), `electron/services/emergency-stop.js`.
+- Tests: `jarvis-voice/tests/test_action_checks.py`, `test_screen_checks.py`, `test_windows_tools.py`, `test_stop_all.py`, `test_vision_frames.py`, `test_vision_ocr.py`, `test_vision_regions.py`, `test_vision_tools.py`; `tests/node/emergency-stop.test.js`.
+
+REFERENCE_MODIFIED files edited in place (they stay REFERENCE_MODIFIED): `jarvis-voice/jarvis_voice/screen.py`, `hands.py`, `agent.py`, `electron/services/computer-manager.js`, `computer-overlay.js`. The vision engineer measured the 8-token overlap of `vision/tools.py` with `screen.py` at 7.8 % after a rewrite (13.9 % before); what remains is the shape of the SDK tool handlers and the shared error wording the brain reads.
+
+The per-file table and the counts above were not regenerated.
