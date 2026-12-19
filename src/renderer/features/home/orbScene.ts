@@ -142,6 +142,8 @@ export function orbExtent(distance: number, radius: number = SHELL): number {
   return Math.tan(Math.asin(radius / d)) / Math.tan((FOV * Math.PI) / 360);
 }
 export const ORB_SHELLS = { shell: SHELL, arcs: ARCS } as const;
+/** The camera every orb is seen from: its field of view (degrees) and height. The aura (auraScene.ts) frames itself the same way. */
+export const ORB_CAMERA = { fov: FOV, y: CAMERA_Y } as const;
 
 /** Five colour tiers per state: bright line, mid line, dim line, faint line, nucleus. */
 export const PALETTES: Record<CoreState, readonly [number, number, number, number, number]> = {

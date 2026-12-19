@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { motionPreference, setMotionPreference, systemReducedMotion } from '../../services/motion';
 import { currentQuality, qualityChoice, setQualityChoice, type QualityChoice } from '../../services/quality';
+import { setStyleChoice, styleChoice, type OrbStyleChoice } from '../../services/orbLook';
 import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
@@ -33,6 +34,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
     };
   }, [ipc]);
   const [quality, setQuality] = useState<QualityChoice>(qualityChoice);
+  const [orbStyle, setOrbStyle] = useState<OrbStyleChoice>(() => styleChoice());
   const system = systemReducedMotion();
 
   return (
@@ -53,6 +55,21 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
             setMotionPreference(on);
           }}
           hint={system ? t('iface.motionSystem') : t('iface.motionHint')}
+        />
+      </Group>
+      <Group title={t('iface.orb')} hint={t('iface.orbHint')}>
+        <Segmented
+          label={t('iface.orbLabel')}
+          value={orbStyle}
+          onChange={(v) => {
+            setOrbStyle(v);
+            setStyleChoice(v);
+          }}
+          choices={[
+            { value: 'character', label: t('iface.orbCharacter'), hint: t('iface.orbCharacterHint') },
+            { value: 'holo', label: t('iface.orbHolo'), hint: t('iface.orbHoloHint') },
+            { value: 'aura', label: t('iface.orbAura'), hint: t('iface.orbAuraHint') },
+          ]}
         />
       </Group>
       <Group title={t('iface.quality')} hint={t('iface.qualityHint')}>

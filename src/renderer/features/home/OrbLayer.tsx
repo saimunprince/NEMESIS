@@ -3,7 +3,8 @@ import { Core, REST_AFTER_BUILD_MS, frameInterval, orbShouldRest } from '../../c
 import type { CoreState } from '../../state/coreState';
 import { MOTION_EVENT, reducedMotion } from '../../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality } from '../../services/quality';
-import { THEME_EVENT, themedPalettes } from '../../services/theme';
+import { THEME_EVENT } from '../../services/theme';
+import { useOrbLookKey } from '../../hooks/useOrbLook';
 import type { Orb } from './orbScene';
 
 interface Props {
@@ -60,6 +61,9 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   const onOrbRef = useRef(onOrb);
   onOrbRef.current = onOrb;
   const builtAt = useRef(0);
+  // The look follows the character (services/orbLook.ts): a new look is a new orb.
+  const lookKey = useOrbLookKey();
+  const shownLook = useRef(lookKey);
 
   // Rest: a calm orb nobody is looking at does not draw (see orbShouldRest). Asked again on every
   // change that could wake it: focus, the state, a page covering the home, and the end of the build grace.
@@ -98,13 +102,15 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     const build = async () => {
       clearTimeout(restTimer);
       try {
-        const { createOrb, PALETTES } = await import('./orbScene');
+        const { makeOrb } = await import('./orbFactory');
         if (gone) return;
         orb.current?.dispose();
         const quality = currentQuality();
-        // The orb's colours in the theme now shown (the default theme gives the scene's own).
-        const made = createOrb(el, {
-          palettes: themedPalettes(PALETTES),
+        // A new character's orb gathers from scattered points, as the first one of the page does.
+        const newLook = shownLook.current !== lookKey;
+        shownLook.current = lookKey;
+        // The orb for the character in use, in the theme now shown.
+        const made = makeOrb(el, {
           // A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
           frame: { lift: 0.115, distance: 8.75 },
           quality,
@@ -119,7 +125,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
           minInterval: () => (coveredRef.current ? 1000 : frameInterval(stateRef.current, document.hasFocus(), BUDGETS[quality])),
           reducedMotion,
           // Only the first orb of the page gathers from scattered points; a rebuilt one is whole.
-          assemble: first.current && !reducedMotion() && assembleRef.current < 1 ? 0 : 1,
+          assemble: !reducedMotion() && ((first.current && assembleRef.current < 1) || newLook) ? 0 : 1,
         });
         first.current = false;
         made.setAssemble(assembleRef.current);
@@ -155,7 +161,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       orb.current = null;
       onOrbRef.current?.(null);
     };
-  }, []);
+  }, [lookKey]);
 
   useEffect(() => applyRestRef.current(), [state, covered]);
   useEffect(() => orb.current?.setOrbit(pictures), [pictures]);
