@@ -8,11 +8,13 @@ import { CHARACTER_EVENT, activate, activeCharacter, findCharacter, listCharacte
 import { RemoteChannel, type ChannelStatus } from '../../services/remote/realtime';
 import { assistantName } from '../../i18n/name';
 import { RemoteLink, type PeerLike, type Phase } from '../../services/remote/remoteLink';
+import { routeMessage, wireDeviceEvents } from '../../services/remote/deviceGate';
 
 /**
  * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
  * the phone page can find this PC, call it and talk to Jarvis (services/remote). Signed out, or on
- * the local store, nothing is opened.
+ * the local store, nothing is opened. Only an enrolled phone is listened to: every message passes
+ * the trusted-device gate first (services/remote/deviceGate.ts, docs/DEVICE_PROTOCOL.md).
  */
 
 const DEVICE_KEY = 'jarvis-next:device-id';
@@ -149,7 +151,16 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
         },
         onStatus: (next) => !gone && setStatus(next),
         onBroadcast: (event, payload) => {
-          void link.current?.handle(event, payload).then(() => !gone && setInCall(Boolean(link.current?.inCall)));
+          const current = link.current;
+          if (!current) return;
+          void routeMessage(event, payload, {
+            self: id.current,
+            ipc,
+            send: (name, body) => made.send(name, body),
+            handle: (name, body, device) => current.handle(name, body, device),
+          })
+            .catch(() => undefined)
+            .then(() => !gone && setInCall(Boolean(link.current?.inCall)));
         },
       });
       channel.current = made;
@@ -200,8 +211,18 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
 
     void check();
     timer = setInterval(() => void check(), ACCOUNT_CHECK_MS);
+    // Enrolled, refused, revoked or permissions changed on this PC: the phone is told, and a
+    // revoked device's call ends at once.
+    const offDevices = wireDeviceEvents(ipc, {
+      self: () => id.current,
+      send: (name, body) => channel.current?.send(name, body) ?? false,
+      revoked: (deviceId) => link.current?.revoked(deviceId),
+      permissionsChanged: (deviceId, permissions) => link.current?.permissionsChanged(deviceId, permissions),
+      changed: () => !gone && setInCall(Boolean(link.current?.inCall)),
+    });
     return () => {
       gone = true;
+      offDevices();
       if (timer) clearInterval(timer);
       close();
     };

@@ -1,0 +1,47 @@
+/* Settings > Jarvis Remote > Linked devices (DevicesGroup.tsx). */
+.nx-device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.nx-device {
+  padding: 10px 12px;
+  border: 1px solid rgba(160, 220, 255, 0.16);
+  border-radius: 10px;
+}
+.nx-device-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.nx-device-perms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 2px 12px;
+}
+.nx-device-pending {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(255, 196, 120, 0.5);
+  border-radius: 10px;
+}
+.nx-device-pending p {
+  margin: 6px 0;
+}
+.nx-device-code-row {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.nx-device-code {
+  font-size: 1.6em;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+.nx-device-confirm p {
+  margin: 6px 0;
+}

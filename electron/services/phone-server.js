@@ -19,7 +19,8 @@ const https = require('https');
 const PORTS = [47899, 47909, 47919, 47929];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2' };
 // sw.js: the notification worker ("Hear from Jarvis"); without it the page's push setup fails here.
-const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', 'orbitron-700.woff2']);
+// vendor/: the account service's client, pinned and kept with the page (remediation D01).
+const FILES = new Set(['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', 'orbitron-700.woff2', 'vendor/supabase-js-2.120.1.umd.js']);
 
 /** This PC's addresses on the local network (IPv4, not loopback). `interfaces` is for tests. */
 function lanAddresses(interfaces = os.networkInterfaces()) {

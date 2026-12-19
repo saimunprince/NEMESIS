@@ -14,9 +14,18 @@ const cloud = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'cloud.json
 // Private extras (TURN link with its key) live in phone.local.json, kept out of git.
 const extras = fs.existsSync(path.join(ROOT, 'phone.local.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'phone.local.json'), 'utf8')) : {};
 const files = {};
-for (const name of ['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', 'orbitron-700.woff2', '_worker.js']) {
+// vendor/: the account service's client, pinned and kept with the page (remediation D01).
+const PAGE_FILES = ['index.html', 'app.js', 'style.css', 'manifest.json', 'logo.png', 'emblem.png', 'sw.js', 'orbitron-700.woff2', '_worker.js', 'vendor/supabase-js-2.120.1.umd.js', 'vendor/supabase-js-2.120.1.LICENSE.txt'];
+for (const name of PAGE_FILES) {
   const file = path.join(ROOT, 'phone', name);
   if (fs.existsSync(file)) files[name] = fs.readFileSync(file);
+}
+// Every local file the page loads must be in the pack, or the hosted page breaks.
+const html = String(files['index.html'] || '');
+const missing = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="\.\/([^"]+)"/g)].map((m) => m[1]).filter((name) => !files[name]);
+if (!files['index.html'] || missing.length) {
+  console.error('pack-phone: the page needs files that are not packed:', missing.join(', ') || 'index.html');
+  process.exit(1);
 }
 files['config.json'] = Buffer.from(JSON.stringify({ supabaseUrl: cloud.supabaseUrl, publishableKey: cloud.publishableKey, turnUrl: extras.turnUrl || undefined }, null, 2));
 files['_headers'] = Buffer.from('/*\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: microphone=(self), camera=(self)\n');

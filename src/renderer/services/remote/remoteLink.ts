@@ -18,10 +18,14 @@
  *        earbud-hangup  { callId, from: 'desktop', reason }
  *   photo data channel "jarvis-photo": { t: 'photo', id, size } · bytes… · { t: 'end', id } → { t: 'ack', id, ok, reason }
  *
- * Who may call: only someone signed in to the same account (the channel is private to it). A call
- * is refused while Jarvis is locked. Everything that arrives is checked for shape and size before
- * it is used. This file has no page code in it: the peer connection, the voice session and the
- * channel are handed in, so it runs in tests as it runs in the app.
+ * Who may call (S03 / S04, docs/DEVICE_PROTOCOL.md): only a phone enrolled on this PC. Every
+ * message from the phone arrives as a signed request that the main process checks first
+ * (devices:verify); `handle` is given the checked device and its permissions. A message without
+ * one (a phone page from before 19 Dec 2026) starts nothing: an offer from it is answered with a
+ * hang-up whose reason is `not_enrolled`. A call is refused while Jarvis is locked. Everything
+ * that arrives is checked for shape and size before it is used. This file has no page code in it:
+ * the peer connection, the voice session and the channel are handed in, so it runs in tests as it
+ * runs in the app.
  */
 
 export const EVENT = {
@@ -42,7 +46,16 @@ const MAX_SDP = 200_000;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'working' | 'idle';
-export type EndReason = 'locked' | 'network' | 'timeout' | 'replaced' | 'ended' | 'no_beta' | 'hangup';
+export type EndReason = 'locked' | 'network' | 'timeout' | 'replaced' | 'ended' | 'no_beta' | 'hangup' | 'revoked' | 'not_permitted' | 'not_enrolled';
+
+/** The phone a message came from, as the main process checked it (devices:verify). */
+export interface DeviceInfo {
+  id: string;
+  permissions: readonly string[];
+}
+
+/** What an old phone page (no device key) is told when it tries to call. */
+export const NOT_ENROLLED_MESSAGE = 'This phone must be linked to your PC again. Reload this page and tap "Link this phone", then confirm the code on your PC.';
 
 export interface PeerLike {
   ontrack: ((event: { track: MediaStreamTrack; streams: readonly MediaStream[] }) => void) | null;
@@ -139,6 +152,9 @@ export function cleanIceServers(raw: unknown): RTCIceServer[] {
 
 interface Call {
   id: string;
+  /** The enrolled phone this call belongs to, and what it may do. */
+  device: string;
+  permissions: readonly string[];
   peer: PeerLike;
   /** Candidates that arrived before the offer was set. */
   early: unknown[];
@@ -167,30 +183,57 @@ export class RemoteLink {
     return this.call?.id ?? null;
   }
 
-  /** One message from the channel. Anything not understood is ignored. */
-  async handle(event: string, payload: unknown): Promise<void> {
+  /**
+   * One message from the channel. `device`: the enrolled phone it came from, after the main
+   * process checked its signature, counter, time, session and permission. Without it the message
+   * is not acted on. Anything not understood is ignored.
+   */
+  async handle(event: string, payload: unknown, device?: DeviceInfo): Promise<void> {
     if (!payload || typeof payload !== 'object') return;
     const p = payload as Record<string, unknown>;
-    if (event === EVENT.offer) return this.onOffer(p);
-    if (event === EVENT.ice) return this.onIce(p);
+    if (!device) {
+      // A phone page from before trusted devices: it is told to link again, and nothing starts.
+      const callId = text(p.callId, 80);
+      if (event === EVENT.offer && ID.test(callId) && p.target === this.deps.deviceId) {
+        this.deps.send(EVENT.hangup, { callId, from: 'desktop', reason: 'not_enrolled', message: NOT_ENROLLED_MESSAGE });
+      }
+      return;
+    }
+    const may = (permission: string) => device.permissions.includes(permission);
+    if (event === EVENT.offer) return may('talk') ? this.onOffer(p, device) : undefined;
+    // Candidates and hang-ups only from the phone the call belongs to.
+    if (event === EVENT.ice) return this.call && this.call.device === device.id ? this.onIce(p) : undefined;
     if (event === EVENT.hangup) {
-      if (this.call && p.callId === this.call.id && p.from === 'phone') this.end('hangup', false);
+      if (this.call && this.call.device === device.id && p.callId === this.call.id && p.from === 'phone') this.end('hangup', false);
       return;
     }
     if (p.target !== this.deps.deviceId) return;
     if (event === EVENT.settings) {
       const id = text(p.characterId, 80);
       // Not in the middle of a call: the voice would change under the speaker.
-      if (id && ID.test(id) && !this.call) this.deps.setCharacter(id);
+      if (may('settings') && id && ID.test(id) && !this.call) this.deps.setCharacter(id);
       return;
     }
-    if (event === EVENT.session && !this.call) {
+    if (event === EVENT.session && !this.call && may('talk')) {
       if (p.action === 'new') this.deps.newChat();
       else if (p.action === 'open' && ID.test(text(p.sessionId, 80))) this.deps.openChat(String(p.sessionId));
     }
   }
 
-  private async onOffer(p: Record<string, unknown>): Promise<void> {
+  /** The device was revoked on this PC: its call ends now. */
+  revoked(deviceId: string): void {
+    if (this.call?.device === deviceId) this.end('revoked', true);
+  }
+
+  /** The device's permissions changed on this PC: without `talk` its call ends. */
+  permissionsChanged(deviceId: string, permissions: readonly string[]): void {
+    const call = this.call;
+    if (!call || call.device !== deviceId) return;
+    call.permissions = [...permissions];
+    if (!permissions.includes('talk')) this.end('not_permitted', true);
+  }
+
+  private async onOffer(p: Record<string, unknown>, device: DeviceInfo): Promise<void> {
     const callId = text(p.callId, 80);
     const sdp = text(p.sdp, MAX_SDP);
     if (!ID.test(callId) || !sdp || p.target !== this.deps.deviceId) return;
@@ -202,7 +245,7 @@ export class RemoteLink {
     if (this.call) this.end('replaced', true);
 
     const peer = this.deps.createPeer({ iceServers: cleanIceServers(p.iceServers), bundlePolicy: 'max-bundle' });
-    const call: Call = { id: callId, peer, early: [], ready: false, outgoing: [], flush: null, voiceStarted: false, lastState: '' };
+    const call: Call = { id: callId, device: device.id, permissions: [...device.permissions], peer, early: [], ready: false, outgoing: [], flush: null, voiceStarted: false, lastState: '' };
     this.call = call;
     const live = () => this.call === call;
 
@@ -235,7 +278,7 @@ export class RemoteLink {
     peer.ondatachannel = (event) => {
       if (!live() || event.channel.label !== PHOTO_CHANNEL) return;
       event.channel.binaryType = 'arraybuffer';
-      event.channel.onmessage = (message) => void this.onPhoto(event.channel, message.data);
+      event.channel.onmessage = (message) => void this.onPhoto(event.channel, message.data, call);
     };
 
     try {
@@ -335,7 +378,7 @@ export class RemoteLink {
     this.photo = null;
   }
 
-  private async onPhoto(channel: DataChannelLike, data: unknown): Promise<void> {
+  private async onPhoto(channel: DataChannelLike, data: unknown, call: Call): Promise<void> {
     const ack = (id: string, ok: boolean, reason?: string) => {
       try {
         channel.send(JSON.stringify(ok ? { t: 'ack', id, ok: true } : { t: 'ack', id, ok: false, reason }));
@@ -353,6 +396,8 @@ export class RemoteLink {
       const id = text(note?.id, 80);
       if (!ID.test(id)) return;
       if (note.t === 'photo') {
+        // Only a phone allowed to send photos (permission `send_photo`), on its own live call.
+        if (this.call !== call || !call.permissions.includes('send_photo')) return ack(id, false, 'not_permitted');
         const size = Number(note.size);
         if (this.photo || this.photoBusy) return ack(id, false, 'busy');
         if (!Number.isInteger(size) || size <= 0 || size > PHOTO_MAX_BYTES) return ack(id, false, 'too_large');

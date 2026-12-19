@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HEARTBEAT_MS, RemoteChannel, socketUrl, type SocketLike } from './realtime';
-import { EVENT, PHOTO_CHANNEL, PHOTO_MAX_BYTES, RemoteLink, VOICE_BITRATE, cleanIceServers, tuneVoice, type DataChannelLike, type LinkDeps, type PeerLike } from './remoteLink';
+import { EVENT, NOT_ENROLLED_MESSAGE, PHOTO_CHANNEL, PHOTO_MAX_BYTES, RemoteLink, VOICE_BITRATE, cleanIceServers, tuneVoice, type DataChannelLike, type DeviceInfo, type LinkDeps, type PeerLike } from './remoteLink';
 
 // ── a made-up socket and clock ────────────────────────────────────────────────────────────────
 
@@ -210,6 +210,9 @@ function fakePeer() {
   return { peer, line, sender };
 }
 
+/** An enrolled phone, as the main process hands it over after devices:verify. */
+const PHONE: DeviceInfo = { id: 'phone-1', permissions: ['talk', 'progress', 'send_photo', 'settings'] };
+
 function rig(over: Partial<LinkDeps> = {}) {
   const sent: [string, Record<string, unknown>][] = [];
   const peers: ReturnType<typeof fakePeer>[] = [];
@@ -247,7 +250,7 @@ function rig(over: Partial<LinkDeps> = {}) {
   };
   const link = new RemoteLink(deps);
   const of = (event: string) => sent.filter(([e]) => e === event).map(([, p]) => p);
-  const offer = (extra: Record<string, unknown> = {}) => link.handle(EVENT.offer, { callId: 'call-1', sdp: 'offer-sdp', target: 'pc-1', iceServers: [], ...extra });
+  const offer = (extra: Record<string, unknown> = {}) => link.handle(EVENT.offer, { callId: 'call-1', sdp: 'offer-sdp', target: 'pc-1', iceServers: [], ...extra }, PHONE);
   return { link, sent, of, peers, calls, time, offer };
 }
 const micTrack = { kind: 'audio' } as MediaStreamTrack;
@@ -296,7 +299,7 @@ describe('a call from the phone', () => {
     await r.offer({ callId: '../../x' });
     await r.offer({ sdp: '' });
     await r.offer({ sdp: 'x'.repeat(200_001) });
-    await r.link.handle(EVENT.offer, null);
+    await r.link.handle(EVENT.offer, null, PHONE);
     expect(r.peers).toHaveLength(0);
     expect(r.sent).toEqual([]);
   });
@@ -341,11 +344,11 @@ describe('a call from the phone', () => {
   it("takes the phone's network candidates (also ones that came before the offer was set) and sends its own in batches", async () => {
     const r = rig();
     const offering = r.offer();
-    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'phone', candidates: [{ candidate: 'early', sdpMid: '0', sdpMLineIndex: 0 }] });
+    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'phone', candidates: [{ candidate: 'early', sdpMid: '0', sdpMLineIndex: 0 }] }, PHONE);
     await offering;
-    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'phone', candidates: [{ candidate: 'late', sdpMid: '0', sdpMLineIndex: 0 }, { nope: 1 }, null] });
-    await r.link.handle(EVENT.ice, { callId: 'other', from: 'phone', candidates: [{ candidate: 'wrong call' }] });
-    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'desktop', candidates: [{ candidate: 'own echo' }] });
+    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'phone', candidates: [{ candidate: 'late', sdpMid: '0', sdpMLineIndex: 0 }, { nope: 1 }, null] }, PHONE);
+    await r.link.handle(EVENT.ice, { callId: 'other', from: 'phone', candidates: [{ candidate: 'wrong call' }] }, PHONE);
+    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'desktop', candidates: [{ candidate: 'own echo' }] }, PHONE);
     expect(r.peers[0].peer.added.map((c) => (c as { candidate: string }).candidate)).toEqual(['early', 'late']);
 
     const { peer } = r.peers[0];
@@ -372,9 +375,9 @@ describe('a call from the phone', () => {
     r.peers[0].peer.ontrack?.({ track: micTrack, streams: [] });
     await Promise.resolve();
     await Promise.resolve();
-    await r.link.handle(EVENT.hangup, { callId: 'other', from: 'phone' });
+    await r.link.handle(EVENT.hangup, { callId: 'other', from: 'phone' }, PHONE);
     expect(r.link.inCall).toBe(true);
-    await r.link.handle(EVENT.hangup, { callId: 'call-1', from: 'phone' });
+    await r.link.handle(EVENT.hangup, { callId: 'call-1', from: 'phone' }, PHONE);
     expect(r.link.inCall).toBe(false);
     expect(r.calls.stopVoice).toBe(1);
     expect(r.peers[0].peer.closed).toBe(true);
@@ -406,19 +409,19 @@ describe('a call from the phone', () => {
 describe('the character and the conversation from the phone', () => {
   it('are changed for this PC only, and not in the middle of a call', async () => {
     const r = rig();
-    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'female_soulmate' });
-    await r.link.handle(EVENT.settings, { target: 'pc-2', characterId: 'male_jarvis' });
-    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: '<script>' });
-    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' });
-    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'open', sessionId: 'chat-7' });
-    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'open', sessionId: '../x' });
-    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'delete', sessionId: 'chat-7' });
+    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'female_soulmate' }, PHONE);
+    await r.link.handle(EVENT.settings, { target: 'pc-2', characterId: 'male_jarvis' }, PHONE);
+    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: '<script>' }, PHONE);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' }, PHONE);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'open', sessionId: 'chat-7' }, PHONE);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'open', sessionId: '../x' }, PHONE);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'delete', sessionId: 'chat-7' }, PHONE);
     expect(r.calls.character).toEqual(['female_soulmate']);
     expect(r.calls.newChat).toBe(1);
     expect(r.calls.open).toEqual(['chat-7']);
     await r.offer();
-    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'male_jarvis' });
-    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' });
+    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'male_jarvis' }, PHONE);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' }, PHONE);
     expect(r.calls.character).toEqual(['female_soulmate']);
     expect(r.calls.newChat).toBe(1);
   });
@@ -481,5 +484,79 @@ describe('a photo from the phone', () => {
     const other: DataChannelLike = { label: 'something-else', binaryType: 'blob', onmessage: null, send: () => undefined };
     r.peers[0].peer.ondatachannel?.({ channel: other });
     expect(other.onmessage).toBeNull();
+  });
+});
+
+describe('trusted devices (S03 / S04): only an enrolled phone, within its permissions', () => {
+  const NO_TALK: DeviceInfo = { id: 'phone-2', permissions: ['progress'] };
+  const OTHER: DeviceInfo = { id: 'phone-3', permissions: ['talk', 'progress'] };
+
+  it('an unsigned offer (a phone page from before) starts nothing and is told to link again', async () => {
+    const r = rig();
+    await r.link.handle(EVENT.offer, { callId: 'call-1', sdp: 'offer-sdp', target: 'pc-1', iceServers: [] });
+    expect(r.peers).toHaveLength(0);
+    expect(r.of(EVENT.hangup)).toEqual([{ callId: 'call-1', from: 'desktop', reason: 'not_enrolled', message: NOT_ENROLLED_MESSAGE }]);
+    // Unsigned settings and conversation changes do nothing either.
+    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'female_soulmate' });
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' });
+    expect(r.calls.character).toEqual([]);
+    expect(r.calls.newChat).toBe(0);
+    // An unsigned offer for another PC is not answered at all.
+    await r.link.handle(EVENT.offer, { callId: 'call-9', sdp: 'offer-sdp', target: 'pc-2' });
+    expect(r.of(EVENT.hangup)).toHaveLength(1);
+  });
+
+  it('a device without talk cannot call or switch the conversation; without settings it cannot change the character', async () => {
+    const r = rig();
+    await r.link.handle(EVENT.offer, { callId: 'call-1', sdp: 'offer-sdp', target: 'pc-1' }, NO_TALK);
+    await r.link.handle(EVENT.session, { target: 'pc-1', action: 'new' }, NO_TALK);
+    await r.link.handle(EVENT.settings, { target: 'pc-1', characterId: 'female_soulmate' }, OTHER);
+    expect(r.peers).toHaveLength(0);
+    expect(r.calls.newChat).toBe(0);
+    expect(r.calls.character).toEqual([]);
+  });
+
+  it("another device's candidates and hang-up do not touch the call", async () => {
+    const r = rig();
+    await r.offer();
+    await r.link.handle(EVENT.ice, { callId: 'call-1', from: 'phone', candidates: [{ candidate: 'x', sdpMid: '0', sdpMLineIndex: 0 }] }, OTHER);
+    await r.link.handle(EVENT.hangup, { callId: 'call-1', from: 'phone' }, OTHER);
+    expect(r.peers[0].peer.added).toEqual([]);
+    expect(r.link.inCall).toBe(true);
+  });
+
+  it('revoked mid-call: the call ends at once and the phone is told why', async () => {
+    const r = rig();
+    await r.offer();
+    r.link.revoked('phone-9');
+    expect(r.link.inCall).toBe(true);
+    r.link.revoked(PHONE.id);
+    expect(r.link.inCall).toBe(false);
+    expect(r.peers[0].peer.closed).toBe(true);
+    expect(r.of(EVENT.hangup)).toEqual([{ callId: 'call-1', from: 'desktop', reason: 'revoked' }]);
+  });
+
+  it('talk taken away mid-call ends the call; other changes keep it', async () => {
+    const r = rig();
+    await r.offer();
+    r.link.permissionsChanged(PHONE.id, ['talk', 'progress']);
+    expect(r.link.inCall).toBe(true);
+    r.link.permissionsChanged(PHONE.id, ['progress']);
+    expect(r.link.inCall).toBe(false);
+    expect(r.of(EVENT.hangup)).toEqual([{ callId: 'call-1', from: 'desktop', reason: 'not_permitted' }]);
+  });
+
+  it('a photo needs send_photo: refused for a device without it, and when it is taken away', async () => {
+    const r = rig();
+    await r.link.handle(EVENT.offer, { callId: 'call-1', sdp: 'offer-sdp', target: 'pc-1' }, OTHER);
+    const acks: { id: string; ok: boolean; reason?: string }[] = [];
+    const channel: DataChannelLike = { label: PHOTO_CHANNEL, binaryType: 'blob', onmessage: null, send: (data) => void acks.push(JSON.parse(data)) };
+    r.peers[0].peer.ondatachannel?.({ channel });
+    channel.onmessage?.({ data: JSON.stringify({ t: 'photo', id: 'p1', size: 3 }) });
+    channel.onmessage?.({ data: new Uint8Array([1, 2, 3]) });
+    channel.onmessage?.({ data: JSON.stringify({ t: 'end', id: 'p1' }) });
+    await Promise.resolve();
+    expect(acks).toEqual([{ t: 'ack', id: 'p1', ok: false, reason: 'not_permitted' }]);
+    expect(r.calls.photos).toEqual([]);
   });
 });

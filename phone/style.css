@@ -226,3 +226,10 @@ body.in-call #call-name { opacity: .72; font-size: 17px; font-weight: 500; lette
 @media (prefers-reduced-motion: reduce) { .phase::before, .dock .round { animation: none !important; } }
 #orb .pulse { border-color: rgba(125, 211, 252, .28); }
 #orb::before { display: none; }
+
+/* Link this phone (trusted devices) */
+.link-card { flex: none; width: 100%; margin: 0 0 12px; padding: 13px 16px; border-radius: 16px; text-align: left; border-color: rgba(125, 211, 252, .35); }
+.link-card b { display: block; font-weight: 600; color: #7dd3fc; }
+.link-card small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--dim); }
+.link-code { display: block; margin: 10px 0 2px; font-size: 30px; letter-spacing: .14em; font-variant-numeric: tabular-nums; color: #e0f2fe; text-align: center; }
+.link-row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }

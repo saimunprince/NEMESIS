@@ -5,14 +5,31 @@
 // the phone (presence key "phone"), offers a WebRTC call, and the PC answers. Audio then flows
 // directly between the two: the phone's microphone becomes Jarvis's ears on the PC and Jarvis's
 // voice comes back. A data channel carries photos. The words in EVENT below are the PC's protocol.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// Since 19 Dec 2026 only a phone linked to the PC is listened to, and every message to the PC is
+// signed (see "this phone's link to the PC" below, and docs/DEVICE_PROTOCOL.md).
+//
+// The account service's client is the pinned copy next to this page (vendor/, loaded by
+// index.html), not a library fetched from another site (remediation D01).
+const { createClient } = window.supabase || {};
 
 const EVENT = { offer: 'earbud-offer', answer: 'earbud-answer', ice: 'earbud-ice', hangup: 'earbud-hangup', state: 'earbud-state', settings: 'settings-set', session: 'session-set', jobs: 'agent-tasks' };
 const PHOTO_CHANNEL = 'jarvis-photo';
 const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const PHOTO_CHUNK = 16 * 1024;
 const PHASES = { connecting: 'Connecting…', ringing: 'Connecting…', listening: 'Listening', thinking: 'Thinking…', speaking: 'Speaking', working: 'Working on it…', idle: 'Connected' };
-const ENDED = { locked: 'Your PC is locked with Face Lock.', network: 'The connection dropped.', timeout: 'Your PC did not answer in time.', replaced: 'The call moved to another phone.', ended: 'Call ended.', no_beta: 'Jarvis Voice could not start on your PC.', hangup: 'Call ended.' };
+const ENDED = {
+  locked: 'Your PC is locked with Face Lock.', network: 'The connection dropped.', timeout: 'Your PC did not answer in time.', replaced: 'The call moved to another phone.', ended: 'Call ended.', no_beta: 'Jarvis Voice could not start on your PC.', hangup: 'Call ended.',
+  revoked: 'This phone was removed on your PC. Link it again to call.',
+  not_linked: 'This phone is not linked to this PC. Tap "Link this phone".',
+  not_enrolled: 'This phone must be linked to your PC again. Tap "Link this phone".',
+  not_permitted: 'This phone may not call this PC. Turn on "Talk and call" for it on your PC: Settings, Jarvis Remote.',
+  stale: "This phone's clock is more than a minute off from your PC's. Set both to automatic time and try again.",
+  no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
+};
+// Trusted devices (docs/DEVICE_PROTOCOL.md): the phone's side of linking and signed requests.
+const DEVICE = { enrol: 'device-enrol', request: 'device-request', enrolReply: 'device-enrol-reply', enrolled: 'device-enrolled', enrolRefused: 'device-enrol-refused', session: 'device-session', refused: 'device-refused', revoked: 'device-revoked', permissions: 'device-permissions' };
+// The messages that are signed, and their kind.
+const KIND_OF = { [EVENT.offer]: 'offer', [EVENT.ice]: 'ice', [EVENT.hangup]: 'hangup', [EVENT.settings]: 'character', [EVENT.session]: 'chat' };
 
 const $ = (id) => document.getElementById(id);
 const say = (el, text, good = false) => { el.textContent = named(text || ''); el.classList.toggle('good', Boolean(good)); };
@@ -79,6 +96,7 @@ async function boot() {
     config = await (await fetch('./config.json', { cache: 'no-store' })).json();
   } catch { /* handled below */ }
   if (!config?.supabaseUrl || !config?.publishableKey) return say($('signin-note'), 'This page is not set up yet.');
+  if (typeof createClient !== 'function') return say($('signin-note'), 'Part of this page did not load. Reload it.');
   supabase = createClient(config.supabaseUrl, config.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } });
   await finishGoogle();
   supabase.auth.onAuthStateChange((event, session) => {
@@ -119,7 +137,7 @@ async function expire(reason) {
     await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
   } finally {
     store.drop(SIGNED_IN_AT);
-    desktops = []; user = null; jobs = { list: [], at: 0 };
+    desktops = []; user = null; jobs = { list: [], at: 0 }; sessions.clear(); finishEnrolling('');
     leaving = false;
   }
   $('signed-out-why').textContent = reason === 'expired'
@@ -133,6 +151,8 @@ async function expire(reason) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !user) return;
   if (tooOld()) expire('expired'); else checkSignIn();
+  // Back from the PC after confirming the code: a session answers whether the link went through.
+  if (enrolling?.code) ensureSession(enrolling.pc).catch(() => {});
 });
 
 // ── Google sign-in ───────────────────────────────────────────────────────────────────────────
@@ -199,7 +219,7 @@ $('signout').addEventListener('click', async () => {
     await supabase.auth.signOut();
   } finally {
     store.drop(SIGNED_IN_AT);
-    desktops = []; user = null; jobs = { list: [], at: 0 };
+    desktops = []; user = null; jobs = { list: [], at: 0 }; sessions.clear(); finishEnrolling('');
     leaving = false;
   }
   drawJobs();
@@ -214,6 +234,7 @@ async function enter(session) {
   drawPush('Checking…', null);
   setupPush().catch(() => drawPush('Notifications could not start in this browser.', null));
   await supabase.realtime.setAuth(session.access_token);
+  loadIdentity().catch(() => {}); // replies from the PC are matched to this phone's id
   channel = supabase.channel(`remote-${user.id}`, { config: { private: true, broadcast: { self: false }, presence: { key: 'phone' } } });
   channel
     .on('presence', { event: 'sync' }, readPresence)
@@ -224,6 +245,13 @@ async function enter(session) {
     .on('broadcast', { event: EVENT.state }, ({ payload }) => onState(payload))
     .on('broadcast', { event: EVENT.hangup }, ({ payload }) => onHangup(payload))
     .on('broadcast', { event: EVENT.jobs }, ({ payload }) => onJobs(payload))
+    .on('broadcast', { event: DEVICE.enrolReply }, ({ payload }) => onEnrolReply(payload))
+    .on('broadcast', { event: DEVICE.enrolled }, ({ payload }) => onEnrolled(payload))
+    .on('broadcast', { event: DEVICE.enrolRefused }, ({ payload }) => onEnrolRefused(payload))
+    .on('broadcast', { event: DEVICE.session }, ({ payload }) => onSession(payload))
+    .on('broadcast', { event: DEVICE.refused }, ({ payload }) => onRefused(payload))
+    .on('broadcast', { event: DEVICE.revoked }, ({ payload }) => onRevoked(payload))
+    .on('broadcast', { event: DEVICE.permissions }, ({ payload }) => onPermissions(payload))
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         await channel.track({ role: 'phone', online_at: new Date().toISOString(), label: navigator.userAgentData?.platform || 'Phone' });
@@ -233,7 +261,8 @@ async function enter(session) {
     });
 }
 
-const send = (event, payload) => channel?.send({ type: 'broadcast', event, payload });
+// Call, candidates, hang-up, character and conversation go signed (see below); anything else as is.
+const send = (event, payload) => (KIND_OF[event] ? sendSigned(KIND_OF[event], payload) : channel?.send({ type: 'broadcast', event, payload }));
 
 function readPresence() {
   const state = channel.presenceState();
@@ -286,6 +315,263 @@ setInterval(drawJobs, 30000);
 
 const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
 
+// ── this phone's link to the PC (trusted devices: docs/DEVICE_PROTOCOL.md) ─────────────────────────
+// The phone makes a key pair once (WebCrypto, the private half cannot be read out) and keeps it in
+// IndexedDB. It is linked to each PC once: the PC user compares a 6-digit code and confirms it on
+// the PC. After that every message to the PC is signed, numbered and timed, inside a session the
+// PC started for this phone. Messages from the PC to the phone are not signed in v1.
+const COUNTER_KEY = 'jarvis-device-counter';
+const LINKED_KEY = 'jarvis-device-linked';
+const SESSION_WAIT_MS = 8000;      // first value: how long the PC has to answer a session request
+const SESSION_EARLY_MS = 60000;    // a session is renewed this long before it ends
+const ENROL_WAIT_MS = 15000;       // first value: how long the PC has to answer "link this phone"
+const ENROL_CODE_MS = 5 * 60000;   // the PC forgets a waiting link after 5 minutes
+let identity = null;               // { deviceId, privateKey, publicKey (SPKI, base64) }
+let linked = readLinked();         // { [pcId]: { at, permissions } }
+const sessions = new Map();        // pcId -> { id, expiresAt, permissions }
+const waiters = new Map();         // pcId -> resolve({ ok, code })
+const lastRefusal = new Map();     // pcId -> the PC's last refusal code
+let enrolling = null;              // { pc, nonce, code, timer }
+let outbox = Promise.resolve();    // signed messages go out one at a time, in counter order
+
+function readLinked() {
+  try { const v = JSON.parse(store.get(LINKED_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function saveLinked() { store.set(LINKED_KEY, JSON.stringify(linked)); }
+const isLinked = (pc) => Boolean(pc && linked[pc]);
+const allowed = (pc, permission) => Boolean(pc && (sessions.get(pc)?.permissions || linked[pc]?.permissions || []).includes(permission));
+
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64std = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const fromB64 = (text) => { const t = String(text).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(t + '='.repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0)); };
+const randomId = () => b64url(crypto.getRandomValues(new Uint8Array(16)));
+
+/** The exact text that is signed: keys sorted, no spaces, integers only (as the PC writes it). */
+function canonicalJson(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') { if (!Number.isSafeInteger(value)) throw new Error('not_integer'); return JSON.stringify(value); }
+  if (Array.isArray(value)) return '[' + value.map((v) => (v === undefined ? 'null' : canonicalJson(v))).join(',') + ']';
+  if (typeof value === 'object') return '{' + Object.keys(value).filter((k) => value[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}';
+  throw new Error('not_json');
+}
+
+function keyStore(run) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('jarvis-device', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('keys', 'readwrite');
+      const req = run(tx.objectStore('keys'));
+      tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+/** This phone's key: made once, the private half never leaves the browser. */
+async function loadIdentity() {
+  if (identity) return identity;
+  let saved = null;
+  try { saved = await keyStore((s) => s.get('self')); } catch { /* private mode: a key for this visit only */ }
+  if (saved && saved.privateKey && saved.deviceId && saved.publicKey) return (identity = saved);
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const made = { deviceId: randomId(), privateKey: pair.privateKey, publicKey: b64std(await crypto.subtle.exportKey('spki', pair.publicKey)) };
+  try { await keyStore((s) => s.put(made, 'self')); } catch { /* kept for this visit only */ }
+  // A new key: whatever this browser had linked belonged to the old one.
+  linked = {};
+  saveLinked();
+  return (identity = made);
+}
+
+/** Always higher than the last one, even after this browser's storage was cleared. */
+function nextCounter() {
+  const next = Math.max((Number(store.get(COUNTER_KEY)) || 0) + 1, Date.now());
+  store.set(COUNTER_KEY, String(next));
+  return next;
+}
+
+async function signedRequest(kind, body, sessionId) {
+  const me = await loadIdentity();
+  const env = { v: 1, deviceId: me.deviceId, sessionId, counter: nextCounter(), ts: Date.now(), kind, body };
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.privateKey, new TextEncoder().encode(canonicalJson(env)));
+  return { ...env, sig: b64url(sig) };
+}
+
+const rawSend = (event, payload) => channel?.send({ type: 'broadcast', event, payload });
+
+/** A live session with this PC, asked for when there is none (or it ends within a minute). */
+async function ensureSession(pc) {
+  const live = sessions.get(pc);
+  if (live && live.expiresAt - SESSION_EARLY_MS > Date.now()) return live;
+  sessions.delete(pc);
+  let timer = 0;
+  const answer = new Promise((resolve) => {
+    const done = (result) => { clearTimeout(timer); resolve(result); };
+    waiters.set(pc, done);
+    timer = setTimeout(() => { if (waiters.get(pc) === done) { waiters.delete(pc); resolve({ ok: false, code: 'no_answer' }); } }, SESSION_WAIT_MS);
+  });
+  await rawSend(DEVICE.request, await signedRequest('session', { target: pc }, randomId()));
+  const got = await answer;
+  if (!got.ok) lastRefusal.set(pc, got.code);
+  return got.ok ? sessions.get(pc) || null : null;
+}
+
+const REFUSED_REASON = { unknown_device: 'not_linked', bad_signature: 'not_linked', revoked: 'revoked', not_permitted: 'not_permitted', stale: 'stale', no_answer: 'no_answer' };
+
+/** A call, a candidate, a hang-up, a character or conversation change: signed, in order. */
+function sendSigned(kind, payload) {
+  const job = outbox.then(async () => {
+    const pc = (payload && payload.target) || call?.target || target;
+    if (!pc || !channel) return false;
+    const session = await ensureSession(pc);
+    if (!session) {
+      if (kind === 'offer' && call && call.target === pc) endCall(REFUSED_REASON[lastRefusal.get(pc)] || 'no_answer', false);
+      return false;
+    }
+    await rawSend(DEVICE.request, await signedRequest(kind, { ...payload, target: pc }, session.id));
+    return true;
+  }).catch(() => false);
+  outbox = job.then(() => undefined);
+  return job;
+}
+
+const mine = (p) => Boolean(identity && p && p.deviceId === identity.deviceId);
+
+function onSession(p) {
+  if (!mine(p) || typeof p.target !== 'string') return;
+  const permissions = Array.isArray(p.permissions) ? p.permissions.filter((x) => typeof x === 'string') : [];
+  sessions.set(p.target, { id: String(p.sessionId || ''), expiresAt: Number(p.expiresAt) || Date.now(), permissions });
+  // A session means this PC knows the phone: linked, even if the "linked" message was missed.
+  linked[p.target] = { at: linked[p.target]?.at || Date.now(), permissions };
+  saveLinked();
+  if (enrolling && enrolling.pc === p.target) finishEnrolling('This phone is linked. Tap to call.', true);
+  const waiter = waiters.get(p.target);
+  if (waiter) { waiters.delete(p.target); waiter({ ok: true }); }
+  drawHome();
+}
+
+function onRefused(p) {
+  if (!mine(p)) return;
+  const pc = p.target;
+  const waiter = waiters.get(pc);
+  if (waiter && p.kind === 'session') { waiters.delete(pc); waiter({ ok: false, code: p.code }); }
+  if (p.code === 'unknown_device' || p.code === 'bad_signature' || p.code === 'revoked') {
+    forgetLink(pc, p.code === 'revoked' ? 'revoked' : 'not_linked');
+    return;
+  }
+  if (p.code === 'no_session' || p.code === 'session_expired') sessions.delete(pc);
+  if (p.kind === 'offer' && call && call.target === pc) return endCall(REFUSED_REASON[p.code] || 'network', false);
+  if (p.code === 'not_permitted') say($('home-note'), 'This phone is not allowed to do that. Change it on your PC: Settings, Jarvis Remote.');
+  else if (p.code === 'stale') say($('home-note'), ENDED.stale);
+}
+
+function forgetLink(pc, reason) {
+  delete linked[pc];
+  saveLinked();
+  sessions.delete(pc);
+  if (call && call.target === pc) endCall(reason, false);
+  else if (pc === target) say($('home-note'), ENDED[reason] || ENDED.not_linked);
+  drawHome();
+}
+
+function onRevoked(p) { if (mine(p)) forgetLink(p.target, 'revoked'); }
+
+function onPermissions(p) {
+  if (!mine(p) || !isLinked(p.target)) return;
+  const permissions = Array.isArray(p.permissions) ? p.permissions.filter((x) => typeof x === 'string') : [];
+  linked[p.target].permissions = permissions;
+  saveLinked();
+  const s = sessions.get(p.target);
+  if (s) s.permissions = permissions;
+  drawHome();
+}
+
+// ── linking: the phone asks, the PC user compares the code and confirms on the PC ────────────────
+function phoneName() {
+  const ua = navigator.userAgent || '';
+  const kind = /iPad/.test(ua) ? 'iPad' : /iPhone|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet') : (navigator.userAgentData?.platform || 'Phone');
+  const browser = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /EdgA?\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return (browser ? kind + ' · ' + browser : kind).slice(0, 60);
+}
+
+async function startLink() {
+  const pc = target;
+  if (!pc || !channel || enrolling) return;
+  say($('home-note'), '');
+  let me;
+  try { me = await loadIdentity(); } catch { return say($('home-note'), 'This browser cannot keep a key for this phone. Try another browser.'); }
+  const nonce = randomId();
+  enrolling = { pc, nonce, code: '', timer: setTimeout(() => finishEnrolling('Your PC did not answer. Is Jarvis open there, signed in and unlocked?'), ENROL_WAIT_MS) };
+  drawLink();
+  await rawSend(DEVICE.enrol, { type: 'enrol', v: 1, deviceId: me.deviceId, name: phoneName(), platform: 'web', publicKey: me.publicKey, nonce, target: pc });
+}
+
+async function onEnrolReply(p) {
+  if (!mine(p) || !enrolling || p.target !== enrolling.pc || typeof p.nonce !== 'string') return;
+  const parts = [fromB64(identity.publicKey), fromB64(enrolling.nonce), fromB64(p.nonce)];
+  const joined = new Uint8Array(parts.reduce((n, a) => n + a.length, 0));
+  let at = 0;
+  for (const part of parts) { joined.set(part, at); at += part.length; }
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', joined));
+  if (!enrolling) return;
+  enrolling.code = String((d[0] * 16777216 + d[1] * 65536 + d[2] * 256 + d[3]) % 1000000).padStart(6, '0');
+  clearTimeout(enrolling.timer);
+  enrolling.timer = setTimeout(() => finishEnrolling('The code was not confirmed in time. Try again.'), ENROL_CODE_MS);
+  drawLink();
+}
+
+function onEnrolled(p) {
+  if (!mine(p) || typeof p.target !== 'string') return;
+  const permissions = Array.isArray(p.permissions) ? p.permissions.filter((x) => typeof x === 'string') : [];
+  linked[p.target] = { at: Date.now(), permissions };
+  saveLinked();
+  finishEnrolling('This phone is linked. Tap to call.', true);
+  drawHome();
+}
+
+const ENROL_REFUSED = {
+  rejected: 'Your PC refused to link this phone.',
+  locked: 'Unlock Jarvis on your PC, then try again.',
+  signed_out: 'Sign in to Jarvis on your PC with this account, then try again.',
+  secure_storage_unprotected: 'Your PC has no protected place for secrets (on Linux: set up a keyring), so it cannot link phones.',
+  expired: 'The code was not confirmed in time. Try again.',
+};
+
+function onEnrolRefused(p) {
+  if (!mine(p) || !enrolling || p.target !== enrolling.pc) return;
+  finishEnrolling(ENROL_REFUSED[p.code] || 'Linking did not work. Try again.');
+}
+
+function finishEnrolling(note, good = false) {
+  if (enrolling) clearTimeout(enrolling.timer);
+  enrolling = null;
+  drawLink();
+  if (note) say($('home-note'), note, good);
+}
+
+function drawLink() {
+  const card = $('link-card');
+  const pc = currentPc();
+  const waiting = Boolean(enrolling && pc && enrolling.pc === pc.deviceId);
+  card.hidden = !(user && pc && (waiting || !isLinked(pc.deviceId)));
+  if (card.hidden) return;
+  $('link-title').textContent = named(waiting ? 'Confirm the code on your PC' : 'Link this phone to your PC');
+  $('link-text').textContent = named(waiting
+    ? (enrolling.code ? 'Your PC shows a code under Settings, Jarvis Remote. Press "Codes match" there only if it is this one.' : 'Asking your PC…')
+    : 'Only a linked phone can call Jarvis. A phone linked before 19 Dec 2026 must be linked again. Your PC must be unlocked and signed in.');
+  $('link-code').hidden = !(waiting && enrolling.code);
+  $('link-code').textContent = waiting && enrolling.code ? enrolling.code.slice(0, 3) + ' ' + enrolling.code.slice(3) : '';
+  $('link-start').hidden = waiting;
+  $('link-cancel').hidden = !waiting;
+}
+
+$('link-start').addEventListener('click', () => { startLink().catch(() => finishEnrolling('Linking did not work. Try again.')); });
+$('link-cancel').addEventListener('click', () => finishEnrolling(''));
+
 function drawHome() {
   const pc = currentPc();
   $('pc-dot').classList.toggle('on', Boolean(pc));
@@ -294,19 +580,22 @@ function drawHome() {
   const pick = $('pc-pick');
   pick.hidden = desktops.length < 2;
   pick.replaceChildren(...desktops.map((d) => new Option(d.label || d.deviceId, d.deviceId, false, d.deviceId === target)));
-  $('orb').disabled = !pc && !call;
+  // Only a phone linked to this PC can call it.
+  $('orb').disabled = (!pc || !isLinked(target)) && !call;
+  $('photo').hidden = !allowed(call?.target || target, 'send_photo');
+  drawLink();
 
   if (pc) useAppName(pc.app);
   const soul = pc?.soul;
   $('call-name').textContent = soul?.active?.name || appName;
   const character = $('character');
   const list = soul?.characters || [];
-  character.disabled = !list.length || Boolean(call);
+  character.disabled = !list.length || Boolean(call) || !allowed(target, 'settings');
   character.replaceChildren(...list.map((c) => new Option(c.name, c.id, false, c.id === soul?.active?.id)));
 
   const sessions = pc?.sessions;
   const session = $('session');
-  session.disabled = !pc || Boolean(call);
+  session.disabled = !pc || Boolean(call) || !allowed(target, 'talk');
   session.replaceChildren(new Option('New conversation', '__new'), ...(sessions?.list || []).map((s) => new Option(s.title || 'Conversation', s.id, false, s.id === sessions.activeId)));
 }
 
@@ -466,7 +755,7 @@ async function startCall() {
     return;
   }
   const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
-  call = { id: crypto.randomUUID(), pc, stream, photo: null, outgoing: [], flush: 0 };
+  call = { id: crypto.randomUUID(), target, pc, stream, photo: null, outgoing: [], flush: 0 };
   stream.getTracks().forEach((track) => pc.addTrack(track, stream));
   call.photo = pc.createDataChannel(PHOTO_CHANNEL);
   call.photo.binaryType = 'arraybuffer';
@@ -540,7 +829,7 @@ function endCall(reason, tellPc, message) {
   const ended = call;
   call = null;
   clearTimeout(ended.flush);
-  if (tellPc) send(EVENT.hangup, { callId: ended.id, from: 'phone' });
+  if (tellPc) send(EVENT.hangup, { callId: ended.id, from: 'phone', target: ended.target });
   try { ended.photo?.close(); } catch { /* closed */ }
   try { ended.pc.close(); } catch { /* closed */ }
   ended.stream.getTracks().forEach((track) => track.stop());

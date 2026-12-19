@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { PhoneLinkInfo } from '../../types/ipc';
 import { tx } from './logic';
 import { Group, LoadError, Loading, Section } from './ui';
+import { DevicesGroup } from './DevicesGroup';
 import '../../styles/settings-extra.css';
 
 const isInfo = (v: unknown): v is PhoneLinkInfo => Boolean(v && typeof v === 'object' && typeof (v as PhoneLinkInfo).signedIn === 'boolean' && Array.isArray((v as PhoneLinkInfo).urls));
@@ -73,6 +74,8 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
           {url && <p className="nx-set-hint">{info.hosted ? t('phone.anywhere') : t('phone.sameWifi')}</p>}
         </Group>
       )}
+      {/* S03 / S04: the phones linked to this PC, their permissions and Revoke; notifications apart. */}
+      <DevicesGroup ipc={ipc} />
       <Group title={tx('phone.how.title')}>
         <ol className="nx-phone-how">
           <li>
@@ -101,7 +104,6 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
           <li>{t('phone.can4')}</li>
           <li>{t('phone.can5')}</li>
         </ul>
-        <p className="nx-set-hint">{t('phone.devicesHint')}</p>
       </Group>
     </Section>
   );

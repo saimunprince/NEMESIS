@@ -58,6 +58,17 @@
       <p id="pc-hint" class="hint">Open Jarvis on your PC and sign in to the same account.</p>
       <select id="pc-pick" class="glass" hidden aria-label="Which PC"></select>
 
+      <!-- Link this phone to the PC (trusted devices, docs/DEVICE_PROTOCOL.md): once per PC -->
+      <section id="link-card" class="glass link-card" role="region" aria-labelledby="link-title" hidden>
+        <b id="link-title">Link this phone to your PC</b>
+        <small id="link-text">Only a linked phone can call Jarvis. Phones linked before 19 Dec 2026 must be linked again.</small>
+        <strong id="link-code" class="link-code" hidden></strong>
+        <div class="link-row">
+          <button id="link-start" class="primary slim" type="button">Link this phone</button>
+          <button id="link-cancel" class="quiet" type="button" hidden>Cancel</button>
+        </div>
+      </section>
+
       <div id="stage">
         <button id="orb" class="emblem" aria-label="Call Jarvis" disabled>
           <span class="pulse p1"></span><span class="pulse p2"></span>
@@ -129,6 +140,8 @@
       </nav>
     </section>
   </main>
+  <!-- The account service's client, pinned and kept with this page (not loaded from another site). -->
+  <script src="./vendor/supabase-js-2.120.1.umd.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
