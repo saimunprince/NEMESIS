@@ -396,6 +396,7 @@ class Floor:
         self._cue_line = False          # aakhri line ek moqe ka jawab thi (pukaar), user ke jumle ka nahi
         self._initiative = False        # Jarvis ki apni pehal (Awareness): us par Floor ki pukaar nahi
         # User.
+        self._typed = False             # their last whole line was typed: they are at the screen, no spoken call
         self._user_speaking = False
         self._user_at: float | None = None
         self._cut_pending = False       # user Jarvis ke bolte hue bola (faisla baqi: kis se?)
@@ -449,10 +450,14 @@ class Floor:
     def pending(self) -> bool:
         return self._pending is not None
 
-    def heard(self, signals: Signals | None = None) -> str:
-        """User ka mukammal jumla aaya: dimagh ke liye moment ka note. Ab faisle ka intezar."""
+    def heard(self, signals: Signals | None = None, *, typed: bool = False) -> str:
+        """User ka mukammal jumla aaya: dimagh ke liye moment ka note. Ab faisle ka intezar.
+
+        `typed`: the line came from the keyboard. Until their next line, a question Jarvis asks gets no
+        "Sir?" call into the silence: they read the screen, and a reply 8 s later is not a missed one."""
         now = self._clock()
         self._pending = "user"
+        self._typed = typed
         self._cue_line = False
         self._initiative = False
         parts = [time.strftime("%I:%M %p", time.localtime(self._wall())).lstrip("0")]
@@ -533,7 +538,7 @@ class Floor:
             self._resume = False
             self._pending = "cue"
             return RESUME.format(silence=_ago(silence), line=_clip(self._resume_line, LINE_LIMIT))
-        if self._asked and self._nudges < self.limits.max_nudges:
+        if self._asked and not self._typed and self._nudges < self.limits.max_nudges:
             wait = self.limits.nudge_after_secs if self._nudges == 0 else self.limits.nudge_again_secs
             if silence >= wait:
                 self._nudges += 1

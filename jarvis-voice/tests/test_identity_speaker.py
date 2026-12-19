@@ -1111,8 +1111,8 @@ class TurnTests(SpeakerState, BrainCase):
     async def test_their_line_carries_who_they_are_after_their_own_words(self) -> None:
         brain = await self.started()
         identity_speaker.set_state(sent(voice=MITU, typed={"known": True, "name": "Karim"}))
-        await brain.say("  What time is it?  ")
-        self.assertEqual(self.client.queries, [f"What time is it?\n\n{MITU_LINE}"])
+        await brain.say("  How far is the moon?  ")
+        self.assertEqual(self.client.queries, [f"How far is the moon?\n\n{MITU_LINE}"])
         await brain.say("and tomorrow?", note=agent.CUT_IN, mid_job=True)
         self.assertEqual(self.client.queries[1], f"and tomorrow?\n\n{agent.CUT_IN}\n\n{MITU_LINE}")  # last, after the engine's other notes
 
@@ -1126,21 +1126,21 @@ class TurnTests(SpeakerState, BrainCase):
     async def test_nothing_is_added_for_an_unknown_person(self) -> None:
         brain = await self.started()
         identity_speaker.set_state(sent(voice={"known": False, "name": "Mitu", "language": "bn"}))
-        await brain.say("What time is it?")
-        self.assertEqual(self.client.queries, ["What time is it?"])
+        await brain.say("How far is the moon?")
+        self.assertEqual(self.client.queries, ["How far is the moon?"])
 
     async def test_with_people_off_every_turn_goes_in_exactly_as_before(self) -> None:
         brain = await self.started(floor=True)
         for label in self.absent_in_every_way():
             with self.subTest(state=label):
                 self.client.queries.clear()
-                await brain.say("What time is it?")
+                await brain.say("How far is the moon?")
                 await self.feed(reply("Four."), result())
-                self.assertTrue(await brain.retry("What time is it?"))
+                self.assertTrue(await brain.retry("How far is the moon?"))
                 await self.feed(reply("Four."), result())
                 self.assertTrue(await brain.cue(self.CUE))
                 await self.feed(reply("Still there?"), result())
-                self.assertEqual(self.client.queries, ["What time is it?", agent.UNHEARD_RETRY, self.CUE])
+                self.assertEqual(self.client.queries, ["How far is the moon?", agent.UNHEARD_RETRY, self.CUE])
         self.assertIsNone(getattr(brain, "_speaker_told", None))  # nothing was ever noted about anyone
 
     async def test_the_closed_note_rides_with_every_line_while_memory_is_closed(self) -> None:
@@ -1164,12 +1164,12 @@ class TurnTests(SpeakerState, BrainCase):
         brain = await self.started(floor=True)
         identity_speaker.set_state(sent(voice={**MITU, **CLOSED}))
         note = f"{MITU_LINE}\n{identity_speaker.CLOSED_NOTE}"
-        await brain.say("What time is it?")
+        await brain.say("How far is the moon?")
         await self.feed(reply("Four."), result())
-        self.assertTrue(await brain.retry("What time is it?"))
+        self.assertTrue(await brain.retry("How far is the moon?"))
         await self.feed(reply("Four."), result())
         self.assertTrue(await brain.cue(self.CUE))
-        self.assertEqual(self.client.queries, [f"What time is it?\n\n{note}", f"{agent.UNHEARD_RETRY}\n\n{note}", f"{self.CUE}\n\n{note}"])
+        self.assertEqual(self.client.queries, [f"How far is the moon?\n\n{note}", f"{agent.UNHEARD_RETRY}\n\n{note}", f"{self.CUE}\n\n{note}"])
 
     async def test_a_memory_call_in_a_closed_turn_is_refused_at_the_hook_and_the_turn_goes_on(self) -> None:
         memory = os.path.join(self.tmp, "appdata", "Jarvis", "Memory", "acct-1")

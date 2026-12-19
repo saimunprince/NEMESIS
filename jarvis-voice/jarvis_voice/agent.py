@@ -75,7 +75,7 @@ from loguru import logger
 
 from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, documents, echo_guard, honesty, lean, pseudo_calls, research, safety, schedules, skill_perms, taint, undo, usage
 from jarvis_voice import hostos, logcid
-from jarvis_voice import promises, unheard
+from jarvis_voice import clock_note, promises, script_guard, unheard
 from jarvis_voice import lessons
 from jarvis_voice import images
 from jarvis_voice import connectors
@@ -282,6 +282,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     # Inert class defaults (a brain built without __init__ in tests); __init__ sets the real ones.
     _nothing_heard = unheard.UnheardGuard(enabled=False)
+    _scripts = script_guard.ScriptGuard(enabled=False)
     _promise_nudge = False
     _tool_tried = False
 
@@ -382,6 +383,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             window_secs=getattr(guards, "unheard_window_secs", unheard.WINDOW_SECS),
         )
         self._promise_nudge = bool(getattr(guards, "promise_nudge", True))
+        # A reply slipping into a script nobody here speaks: those letters are left out (script_guard.py).
+        self._scripts = script_guard.ScriptGuard(
+            getattr(guards, "languages", ("bn-BD", "en-US")), enabled=bool(getattr(guards, "script_filter", True)),
+        )
         # Lessons from failed tool steps (lessons.py): each one rides along at most once per session.
         self._lessons_shown: set[str] = set()
         self._tool_tried = False  # a tool call reached the gate this user turn (even if refused)
@@ -923,6 +928,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         """User ki taraf se ek turn dimagh ko (`say` / `retry`). `line` = user ke apne lafz.
 
         `client` None = no brain process could be started (`_lost`): the turn fails plainly."""
+        # A line that asks the time or the date carries the PC's clock (clock_note.py): nothing to run or misread.
+        # Only on their own words: a retry or a cue is not a new question (the first note is still in the notebook).
+        clock = clock_note.note(line) if query == line else ""
+        if clock:
+            query = f"{query}\n\n{clock}"
         who = self._speaker_note(mid_job)  # People: who this turn is with, and whether memory is closed
         if who:
             query = f"{query}\n\n{who}"

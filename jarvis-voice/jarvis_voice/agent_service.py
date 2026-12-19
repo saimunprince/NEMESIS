@@ -545,7 +545,7 @@ class ClaudeAgentLLMService(LLMService):
         """Is jumle ka "moment" note (floor.py). Khali = baat-cheet ka ehsaas band, ya raasta khulne ka ishara."""
         if self._floor is None or is_opening_cue(text):
             return ""
-        return self._floor.heard(await self._signals())
+        return self._floor.heard(await self._signals(), typed=self._is_typed(text))
 
     async def _signals(self) -> Signals | None:
         """Saamne wali window + mic wali apps: chand millisecond, magar registry aur Windows API — event loop ko na roke."""

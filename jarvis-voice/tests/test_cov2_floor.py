@@ -134,6 +134,19 @@ class NudgeTests(FloorCase):
         self.clock.tick(0.5)
         self.assertEqual(self.due(), floor.NUDGE_FIRST.format(silence="8 s", line="Shall I open it?", between=""))
 
+    def test_after_a_typed_line_a_question_gets_no_spoken_call(self) -> None:
+        # They typed: the question is on their screen, and a reply 8 s later is not a missed one.
+        self.floor.heard(typed=True)
+        self.floor.decided("speak", "")
+        self.say("Anything else, Sir?")
+        self.clock.tick(600)
+        self.assertIsNone(self.due())
+        # Their next line is spoken: the call into the silence is back.
+        self.user_line()
+        self.say("Shall I open it?")
+        self.clock.tick(self.floor.limits.nudge_after_secs)
+        self.assertEqual(self.due(), floor.NUDGE_FIRST.format(silence="8 s", line="Shall I open it?", between=""))
+
     def test_a_statement_is_never_followed_up(self) -> None:
         self.say("I opened it.")
         self.clock.tick(600)

@@ -22,6 +22,8 @@ class VoiceMixin:
 
     async def _speak(self, text: str) -> None:
         text = self._tags.feed(text)
+        # Letters in a script nobody here speaks are not said or shown (script_guard.py).
+        text = self._scripts.feed(text, getattr(self, "_turn_line", ""))
         if self._typed_on():
             text = self._typed.feed(text)
             if self._typed.facts:
