@@ -1649,6 +1649,8 @@ function buildServices() {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
+      // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
+      if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }
@@ -1756,6 +1758,33 @@ function buildServices() {
     });
     if (!safeMode) services.docIndex.start();
   } catch (err) { console.warn('[DocIndex] could not start:', err?.message || err); }
+  // Your own notes folder (plan R19): Settings → Memory; off until the user chooses a folder and
+  // switches it on. Searched through the same document index code, in its own index folder. With
+  // People on, the folder is the Owner's only. The engine gets it as `notes` in its config.
+  try {
+    const { look } = require('./services/identity/memory-scope');
+    services.notesFolder = require('./main/ipc/notes-handlers').registerNotes({
+      userDataDir,
+      isLocked: heldOrLocked,
+      peopleOn: () => Boolean(services.identity?.isEnabled?.()),
+      isOwner: (channel) => {
+        const seen = look(services.identity, channel === 'voice' ? 'voice' : 'typed');
+        return Boolean(seen.known && seen.profile && seen.profile.role === 'owner');
+      },
+      getEmbedder: () => {
+        let url = ''; let model = '';
+        try { url = services.voiceBeta?.getConfig?.()?.ollama?.url || ''; } catch { /* not ready */ }
+        try { model = services.memory?.embeddingStatus?.()?.model || ''; } catch { /* not ready */ }
+        return { url, model };
+      },
+      getWindow: () => mainWindow,
+      // Off, Remove or a new folder reach a running conversation at once (engine POST /notes/config).
+      onChanged: () => { try { void services.voiceBeta?.pushNotes?.(); } catch { /* the engine is optional */ } },
+      log: console,
+    });
+    services.voiceBeta?.setNotes?.(services.notesFolder);
+    if (!safeMode) services.notesFolder.start();
+  } catch (err) { console.warn('[Notes] could not start:', err?.message || err); }
   // Lessons from failures (P13): Settings → AI brain lists / switches / clears what the engine learned.
   try {
     services.lessons = require('./main/ipc/lessons-handlers').registerLessons({ userDataDir, isLocked: heldOrLocked, log: console });
@@ -1969,6 +1998,7 @@ async function shutdownServices() {
     ['contextReminders', () => services.contextReminders?.stop()],
     ['mailCalendar', () => services.mailCalendar?.stop()],
     ['docIndex', () => services.docIndex?.stop()],
+    ['notesFolder', () => services.notesFolder?.stop()],
     ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],

@@ -119,6 +119,100 @@ class BridgesPart {
     }
   }
 
+  // ── The user's own notes folder (plan R19, services/notes-folder.js) ──
+
+  /** `{ enabled, folder, readOnly, writeFolder }` while the notes folder is on and usable; null otherwise. */
+  _notesPayload() {
+    if (!this.notesFolder) return null;
+    try {
+      const notes = this.notesFolder.forEngine();
+      return notes && notes.enabled === true && typeof notes.folder === 'string' && notes.folder ? notes : null;
+    } catch (err) {
+      console.warn('[VoiceBeta] notes folder not ready:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
+   * Local-only mode: note text may go only to a local brain. True while the mode is off, or while the
+   * brain is the user's own Ollama on this PC or the local network (the same rule the mode applies).
+   */
+  _notesBrainLocal() {
+    const localOnly = require('../local-only');
+    if (!localOnly.enabled()) return true;
+    try {
+      const config = this._read();
+      return this._mode(config) === 'custom' && this._provider(config) === 'ollama' && Boolean(config.ollamaUrl) && !localOnly.refuses(config.ollamaUrl);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Push the notes setting to a running engine (POST /notes/config): turning the feature off, removing
+   * or changing the folder, and the lock reach a conversation that is already open, not only the next
+   * one. `notes: null` switches the engine's notes tools and guards off at once. `owner` (People on):
+   * `{ voice, typed }`, whether the Owner is the one on each channel; null while People is off. Never throws.
+   */
+  async pushNotes() {
+    if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
+    try {
+      let owner = null;
+      try { owner = this.notesFolder?.ownerState?.() ?? null; } catch { owner = { voice: false, typed: false }; }
+      const res = await this._request('POST', '/notes/config', { notes: this._notesPayload(), owner });
+      return res?.status === 200 && res.data?.ok ? { ok: true } : { ok: false, code: String(res?.data?.code || 'notes_config_failed').slice(0, 40) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
+  /**
+   * Engine event `{"event":"notes","id","action","args"}`, answered with POST /notes/result:
+   *
+   *   search  {query, limit?, channel?}  search the notes folder through the document index code
+   *           (notes-folder.js search). Each passage names its note (`note`) and says whether it was
+   *           clipped from the web (`web`), for the engine's taint marks.
+   *   write   {path, channel?}  may the engine's notes_write write this file now? notes-folder.js
+   *           canWrite: on, unlocked, the Owner's turn (People on), inside the write folder and never
+   *           in a read-only folder. The engine writes only after `{ ok: true }`.
+   *
+   * `channel` is the turn's: 'typed' is checked against the person at the screen, anything else
+   * against the voice. Only the Owner's turns (People on), never while locked, and in Local-only
+   * mode only for a local brain. Never throws; the query and the path are never logged.
+   */
+  async _onNotes(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    const action = String(message.action || '');
+    let result;
+    if (!this.notesFolder) {
+      result = { ok: false, code: 'unavailable', message: 'The notes folder is not available in this app.' };
+    } else if (action !== 'search' && action !== 'write') {
+      result = { ok: false, code: 'bad_action', message: 'Unknown notes action.' };
+    } else if (!this._notesBrainLocal()) {
+      result = { ok: false, code: 'local_only', message: 'Local-only mode is on and the brain is not local, so the notes were not read.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        const channel = args.channel === 'typed' ? 'typed' : 'voice';
+        if (action === 'write') {
+          const target = typeof args.path === 'string' ? args.path.slice(0, 1024) : '';
+          const allowed = typeof this.notesFolder.canWrite === 'function' ? this.notesFolder.canWrite(target, { channel }) : { ok: false, code: 'unavailable' };
+          result = allowed && allowed.ok === true ? { ok: true } : { ok: false, code: String(allowed?.code || 'refused').slice(0, 40) };
+        } else {
+          const query = typeof args.query === 'string' ? args.query.slice(0, 500) : '';
+          const limit = Number.isFinite(Number(args.limit)) ? Number(args.limit) : undefined;
+          result = await this.notesFolder.search(query, limit, { channel });
+        }
+      } catch (err) {
+        result = { ok: false, code: 'notes_failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/notes/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
   /**
    * Engine event `{"event":"connector","id","connector","tool","args"}` (jarvis_voice/connectors.py, B1):
    * run the call in the connectors service (it checks the lock, that the connector is on and the tool

@@ -536,7 +536,7 @@ class EveryShippedTool(unittest.TestCase):
     KNOWN_SERVERS = {
         "lean.LEAN_SERVER", "MCP_SERVER", "SCREEN_SERVER", "LIFE_SERVER", "PHONE_SERVER", "SELF_SERVER", "UNDO_SERVER",
         "DOCS_SERVER", "IMAGES_SERVER", "RESEARCH_SERVER", "BROWSER_SERVER", "CHROME_SERVER", "APP_MEMORY_SERVER",
-        "TASKS_SERVER",
+        "TASKS_SERVER", "NOTES_SERVER",
     }
 
     def test_the_engine_builds_no_server_this_test_does_not_read(self) -> None:
@@ -546,7 +546,7 @@ class EveryShippedTool(unittest.TestCase):
         self.assertEqual(servers - self.KNOWN_SERVERS, set(), "a new MCP server: give its tools a kind in identity_gate.TOOL_KINDS and list them here")
 
     def test_every_engine_tool_has_a_kind(self) -> None:
-        from jarvis_voice import agent_config, app_memory, browser, capabilities, chrome, config, documents, hostos, images, lean, schedules, screen
+        from jarvis_voice import agent_config, app_memory, browser, capabilities, chrome, config, documents, hostos, images, lean, notes, schedules, screen
         from jarvis_voice.agent_app_tools import AppToolsMixin
         from jarvis_voice.tasks import tools as task_tools
 
@@ -558,6 +558,7 @@ class EveryShippedTool(unittest.TestCase):
         names |= {documents.PREFIX + name for name in documents.TOOL_NAMES}
         names |= {images.PREFIX + name for name in images.TOOL_NAMES}
         names |= {app_memory.PREFIX + name for name in app_memory.TOOL_NAMES}
+        names |= {notes.PREFIX + item.name for item in notes.sdk_tools()}
         names |= {lean.LEAN_PREFIX + name for name in (lean.OPEN_TOOL, lean.REMEMBER_TOOL, lean.RECALL_TOOL, lean.FORGET_TOOL)}
         stub = SimpleNamespace(
             _undo=object(), _call_app=None,

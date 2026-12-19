@@ -33,6 +33,8 @@ SCHEDULE_TOOL = "CronCreate"
 # act on whatever window has focus. Clicks are not gated (they are how the screen is read).
 SCREEN_TYPE_TOOL = "mcp__computer__type"
 SCREEN_KEY_TOOL = "mcp__computer__key"
+# Plan R19: a note written into the user's notes folder (notes.py): a file change outside Jarvis's own folders.
+NOTES_WRITE_TOOL = "mcp__notes__notes_write"
 # Tools that put file contents into the conversation.
 FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
 
@@ -261,6 +263,9 @@ def gated_action(
         when = _clip(args.get("cron"), 40)
         repeat = ", repeating" if args.get("recurring") is True else ""
         return f"schedule ({when}{repeat}): {_clip(args.get('prompt'), SUMMARY_LIMIT)}"
+    if name == NOTES_WRITE_TOOL:
+        verb = "add to the note" if str(args.get("mode") or "").lower() == "append" else "write the note"
+        return f"{verb} {_clip(args.get('path') or '(no name given)', SUMMARY_LIMIT)} in their notes folder"
     if name in WRITE_TOOLS:
         target = _norm(args.get("file_path") or args.get("notebook_path") or args.get("path") or "")
         if (

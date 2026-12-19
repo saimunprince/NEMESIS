@@ -25,11 +25,12 @@ import { mx } from '../mail/strings';
 import { ConnectorsSection } from '../connectors/ConnectorsSection';
 import { cx } from '../connectors/strings';
 import { HomeSection } from '../smarthome/HomeSection';
+import { NotesFolderSection } from '../notesfolder/NotesFolderSection';
 import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
 import '../../styles/polish-design-settings.css';
 
-export type SectionId = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
 
@@ -37,6 +38,7 @@ export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | '
 export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: IconName; label: () => string; note: () => string }[] = [
   { id: 'keys', group: 'ai', icon: 'key', label: () => t('settings.nav.keys'), note: () => t('settings.nav.keysNote') },
   { id: 'brain', group: 'ai', icon: 'chip', label: () => t('settings.nav.brain'), note: () => t('settings.nav.brainNote') },
+  { id: 'memory', group: 'ai', icon: 'memory', label: () => t('settings.nav.memory'), note: () => t('settings.nav.memoryNote') },
   { id: 'voice', group: 'voice', icon: 'mic', label: () => t('settings.nav.voice'), note: () => t('settings.nav.voiceNote') },
   { id: 'gesture', group: 'voice', icon: 'hand', label: () => t('settings.nav.gesture'), note: () => t('settings.nav.gestureNote') },
   { id: 'safety', group: 'trust', icon: 'shield', label: () => t('settings.nav.safety'), note: () => t('settings.nav.safetyNote') },
@@ -184,6 +186,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
         <div className="nx-settings-content" ref={content}>
           {current === 'keys' && <KeysSection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'brain' && <BrainSection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
+          {current === 'memory' && <NotesFolderSection ipc={ipc} />}
           {current === 'voice' && (
             <VoiceSection ipc={ipc} voice={voice} conversationLive={conversationLive} speakReplies={speakReplies} onSpeakReplies={onSpeakReplies} onListenMode={onListenMode} />
           )}

@@ -223,7 +223,10 @@ class IdentityPart {
   setSpeakerState(state) {
     const one = (p) => ({ known: p?.known === true, name: clean(p?.name, 60), language: clean(p?.language, 16), style: clean(p?.style, 200), private: p?.private === true });
     this._speakerState = state && state.on === true ? { on: true, voice: one(state.voice), typed: one(state.typed) } : { on: false };
-    return this._pushSpeakerState();
+    const pushed = this._pushSpeakerState();
+    // Plan R19: whether the Owner is the one on each channel goes with it (notes are the Owner's only).
+    if (typeof this.pushNotes === 'function' && this.notesFolder) void this.pushNotes();
+    return pushed;
   }
 
   async _pushSpeakerState() {
