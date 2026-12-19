@@ -82,6 +82,9 @@ _MCP_TOOLS = {
     "mcp__research__past_research": RESEARCH,
     "mcp__tasks__task_status": TASK_RESULTS,
     "mcp__computer__read_screen_text": SCREEN_TEXT,
+    # The target resolver (vision/resolve.py): its results hold OCR text and control names off the screen.
+    "mcp__computer__find_on_screen": SCREEN_TEXT,
+    "mcp__computer__click_text": SCREEN_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).

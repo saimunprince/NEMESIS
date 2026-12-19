@@ -5,6 +5,7 @@ import type { KeyName } from '../../types/ipc';
 import { checkKey, errorText, formatHint, KEY_SLOTS, keyCalls, maskHint, savedNote, tx, type KeySlot } from './logic';
 import { forgetProviderCheck, issueBadge, issueFor, issueHelp, useDraftCheck, useSavedCheck, type CheckState } from './providerCheck';
 import { SAVED_KEY_CHANNELS, SavedKey, useSavedKey } from './savedKey';
+import { KeyStoreNotice } from './KeyStoreNotice';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import '../../styles/settings-extra.css';
@@ -176,6 +177,7 @@ export function KeysSection(props: Props) {
     <Section id="nx-set-keys" title={t('settings.keys.title')} intro={t('settings.keys.intro')}>
       {!voice.config && !voice.error && <Loading what={t('load.keys')} />}
       {voice.error && !voice.config && <LoadError text={voice.error} onRetry={() => void voice.reload()} />}
+      <KeyStoreNotice ipc={props.ipc} version={voice.config} />
       {voice.config && (
         <div className="nx-key-list">
           {KEY_SLOTS.map((slot) => (

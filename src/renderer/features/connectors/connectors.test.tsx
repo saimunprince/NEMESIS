@@ -213,3 +213,22 @@ describe('ConnectorFlag', () => {
     expect(await screen.findByText(cx('conn.flag', { name: 'Notes' }))).toBeTruthy();
   });
 });
+
+describe('leftover tokens (a remove whose token delete did not reach the disk)', () => {
+  it('the section says so while main reports leftovers, and not otherwise', async () => {
+    const { ipc } = client({ 'connectors:list': list([], { leftoverTokens: 1 }) });
+    render(<ConnectorsSection ipc={ipc} />);
+    expect(await screen.findByText(cx('conn.leftover', { n: 1 }))).toBeTruthy();
+  });
+
+  it('no leftovers (or an older main without the field): no notice', async () => {
+    const { ipc } = client({ 'connectors:list': list([connector()]) });
+    render(<ConnectorsSection ipc={ipc} />);
+    await screen.findByRole('listitem', { name: 'Notes' });
+    expect(screen.queryByText(cx('conn.leftover', { n: 1 }))).toBeNull();
+  });
+
+  it('secret_not_removed is worded here (English and Bangla), not main’s English message', () => {
+    expect(connError({ code: 'secret_not_removed', message: 'English from main' })).toBe(CONN_EN['conn.err.secret_not_removed']);
+  });
+});

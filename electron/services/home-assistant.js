@@ -25,6 +25,7 @@
  */
 const path = require('path');
 const { recordRisk } = require('./security-log');
+const { saveObject } = require('./durable-save');
 
 const FILE = 'home-assistant.json';
 const TIMEOUT_MS = 10000;
@@ -154,7 +155,9 @@ const MESSAGES = {
   declined: 'The user did not approve it on screen (or did not answer in time), so it was not done.',
   allow_invalid: 'That allowlist is not valid.',
   secure_storage_unavailable: 'Secure storage is not available on this PC, so nothing was saved.',
+  secure_storage_unprotected: 'This PC has no protected key store (no keyring answers), so the access token was not saved. Set up a keyring (GNOME Keyring or KWallet), restart Jarvis and save again.',
   key_file_unreadable: 'The saved Home Assistant file could not be read, so it was left as it is.',
+  write_failed: 'The Home Assistant settings could not be written to disk, so nothing was saved. The earlier settings stay.',
   failed: 'It did not work.',
 };
 
@@ -417,13 +420,17 @@ function createHomeAssistant({
   }
   const allowOf = (rec) => cleanAllow(rec.allow || {}, defaultAllow()) || defaultAllow();
 
-  function store(rec) {
-    try {
-      keyStore.writeObject(file, { url: String(rec.url || ''), token: String(rec.token || ''), allow: rec.allow || defaultAllow(), updatedAt: now() });
-      return null;
-    } catch (err) {
-      return err?.code === 'secure_storage_unavailable' || err?.code === 'key_file_unreadable' ? err.code : 'failed';
-    }
+  /**
+   * Remediation S02: resolves once the file is on disk: null, or the code of what went wrong
+   * (secure_storage_unavailable, secure_storage_unprotected, key_file_unreadable, write_failed).
+   * On failure the earlier file stays as it was. A file there that cannot be read is not written
+   * over (key_file_unreadable, a copy at .bak) unless `replace`: the user's whole new value (a new
+   * address with its token, Forget), which keeps nothing from the old file.
+   */
+  async function store(rec, { replace = false } = {}) {
+    const out = await saveObject(keyStore, file, { url: String(rec.url || ''), token: String(rec.token || ''), allow: rec.allow || defaultAllow(), updatedAt: now() }, { ifUnreadable: replace ? 'replace' : 'refuse' });
+    if (out.replacedUnreadable) warn(`${FILE} could not be read; it was replaced (a copy is at ${FILE}.bak)`);
+    return out.ok ? null : out.code;
   }
 
   function connection() {
@@ -489,7 +496,7 @@ function createHomeAssistant({
   }
 
   /** Save the address (and the token, when given). A new address needs the token again. */
-  function setConnection({ url, token } = {}) {
+  async function setConnection({ url, token } = {}) {
     if (locked()) return fail('locked');
     const checked = checkUrl(url);
     if (!checked.ok) return fail('url_invalid');
@@ -499,7 +506,8 @@ function createHomeAssistant({
     const old = checkUrl(rec.url);
     const sameOrigin = old.ok && old.origin === checked.origin;
     if (!newToken && !(rec.token && sameOrigin)) return fail('token_needed');
-    const err = store({ url: checked.base, token: newToken || rec.token, allow: allowOf(rec) });
+    // A new token is the user's whole new value; keeping the old token needs the old file read.
+    const err = await store({ url: checked.base, token: newToken || rec.token, allow: allowOf(rec) }, { replace: Boolean(newToken) });
     if (err) return fail(err);
     generation += 1;
     areaCache = null;
@@ -508,23 +516,23 @@ function createHomeAssistant({
   }
 
   /** Forget the address, the token and the allowlist. */
-  function forget() {
+  async function forget() {
     if (locked()) return fail('locked');
     generation += 1;
     areaCache = null;
     // Overwritten with an empty record (not deleted): the key store may still be writing the old one.
-    const err = store({});
+    const err = await store({}, { replace: true });
     if (err) { warn(`could not clear ${FILE} (${err})`); return fail(err); }
     safeEmit({ type: 'changed' });
     return status();
   }
 
-  function setAllow(raw = {}) {
+  async function setAllow(raw = {}) {
     if (locked()) return fail('locked');
     const rec = load();
     const next = cleanAllow(raw, allowOf(rec));
     if (!next) return fail('allow_invalid');
-    const err = store({ ...rec, allow: next });
+    const err = await store({ ...rec, allow: next });
     if (err) return fail(err);
     safeEmit({ type: 'changed' });
     return status();

@@ -1143,6 +1143,9 @@ function registerMainHandlers() {
       return result;
     }
     const about = { deviceId: result.deviceId, kind: result.kind };
+    // S05 rule table (services/safety): written down beside today's answer; in 'enforce' a request it refuses more strictly is refused.
+    const ruled = require('./services/safety').checkDeviceRequest({ kind: result.kind, body: result.body, today: result.kind === 'computer' ? 'deny' : 'allow' });
+    if (!ruled.ok) { securityLog?.record('device_refused', { code: ruled.code, kind: result.kind || '' }); return { ok: false, code: ruled.code, ...about }; }
     // approve: answered here, once, only for a question the engine is still waiting on (its own
     // time limit applies, approval-requests.js), never while locked. computer: reserved in v1.
     if (result.kind === 'approve') {
@@ -1342,6 +1345,10 @@ function buildServices() {
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
   services.phonePush = createPhonePush({ account: services.account, log: console });
+  // S05 / T-047: one rule table (services/safety), consulted beside People's ipc-gate, the engine's tool question and
+  // phone requests. Mode in <userData>/safety-rules.json: rules_mode 'log' (default) writes disagreements to the
+  // security log; 'enforce' only refuses more (phone requests). Never a key or a message in it.
+  try { require('./services/safety').configure({ file: path.join(userDataDir, 'safety-rules.json'), record: (kind, fields) => securityLog?.record(kind, fields) }); } catch (err) { console.warn('[Safety] rule table:', err?.message || err); }
   // Running / needs-input background tasks shown on the phone (Supabase broadcast, batched).
   // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the encrypted list of enrolled phones,
   // enrolment and the request gate. Its events go to the page (useRemoteLink.ts tells the phone).
@@ -1594,6 +1601,8 @@ function buildServices() {
   // judges a spoken request by all the stretches behind it.
   services.voiceBeta.onSpeaker = (message) => { services.identity?.observeVoice(identityGlue.voiceEvidence(message)); };
   services.voiceBeta.onIdentityAsk = (ask) => (typeof services.identity.answerToolAsync === 'function' ? services.identity.answerToolAsync(ask) : services.identity.answerTool(ask));
+  // S05: the rule table is written down beside People's answer (services/safety, log-only here); the answer goes back untouched.
+  { const peopleAnswer = services.voiceBeta.onIdentityAsk; services.voiceBeta.onIdentityAsk = (ask) => require('./services/safety').observeEngineAsk(ask, peopleAnswer(ask)); }
   // The stage a new engine starts in (JARVIS_IDENTITY_GATE): a store that cannot be opened answers "enforce" there.
   services.voiceBeta.identityGateSource = () => identityGlue.identityGateOf(services.identity);
   // Quick commands: the rules are asked in `quick:run`, with where the line came from (engine stdout "identity_quick").
@@ -1775,6 +1784,8 @@ function buildServices() {
   try {
     services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, log: console });
   } catch (err) { console.warn('[KeyReveal] could not start:', err?.message || err); }
+  // Settings > AI keys: files saved without a keyring and session-only keys, names only (remediation S01).
+  try { require('./main/ipc/key-store-status-handlers').registerKeyStoreStatus({ keyStore }); } catch (err) { console.warn('[KeyStore] status channel could not start:', err?.message || err); }
   // Meeting notes (B7): offered when a call app holds the mic, never starts by itself; stops on lock / sign-out hold.
   try {
     services.meetingNotes = require('./main/ipc/meeting-handlers').registerMeetingNotes({

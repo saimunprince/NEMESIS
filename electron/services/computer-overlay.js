@@ -37,6 +37,11 @@
 //  sirf banata hai aur Next / Done batata hai. Ring hat-ti hai: Done, aakhri
 //  step ke baad Next, agent ka naya kaam (task_queued), Jarvis lock hona, ya
 //  POINTER_MAX_MS tak koi Next na dabe.
+//
+//  Marks around one engine screen action (overlay-marks.js), only from the engine's own events
+//  (voice-beta/screen.js `screen_mark`): a target box before the input, a ripple once it ran,
+//  a refusal marker with the check's reason. Each step's result goes on its row of `history`
+//  (the HUD's details panel = the action timeline). Sent as `{"cmd":"marks"}`.
 // ═══════════════════════════════════════════════════════════════
 
 const path = require('path');
@@ -44,6 +49,7 @@ const readline = require('readline');
 const { pythonSpawnEnv } = require('./python-runtime');
 const { getLookSign } = require('./look-sign');
 const { supports } = require('../platform/supports');
+const { emptyMarks, reduceMarks, marksForHud, resultOf, resultFor, withResult, settleRunning } = require('./overlay-marks');
 
 const LINGER_MS = 6000;           // natija itni der dikhao, phir chhupao
 const LEAVE_MS = 450;             // is se itna pehle exit animation shuru
@@ -68,6 +74,7 @@ class ComputerOverlay {
     this.child = null;
     this.ready = false;
     this.state = { phase: 'idle' };
+    this.marks = emptyMarks();       // target box / ripple / refusal of the engine's current action (overlay-marks.js)
     this.layout = null;             // Python se aaya: { pill:[x,y,w,h], stop:[x,y,w,h], panel:[x,y,w,h]|null }
     this._linger = null;
     this._leave = null;
@@ -97,6 +104,8 @@ class ComputerOverlay {
           maxSteps: ev.max_steps, step: 0, startedAt: Date.now(), history: [],
         };
         this._ensureProcess();
+        // A new run: no marks yet (ids go on counting, so an old ripple never replays).
+        this._setMarks(emptyMarks(this.marks.seq + 1));
         break;
       case 'task_starting':
         // Sidecar ki dhadkan: "zinda hoon, agent load kar raha hoon". Pehle
@@ -116,22 +125,43 @@ class ComputerOverlay {
           ...s, phase: s.phase === 'stopping' ? 'stopping' : 'running',
           step: ev.step, maxSteps: ev.max_steps ?? s.maxSteps, thought: ev.thought || s.thought, action: ev.action,
           // HUD ke "details" panel ke liye har step ki ek line — aakhri HISTORY_MAX.
-          history: (s.history || []).concat([{
+          // An earlier step still "running" never said it ran (HandsError, the user took the mouse):
+          // it loses the result rather than keep saying "Running".
+          history: settleRunning(s.history || []).concat([{
             step: ev.step, thought: ev.thought || '', action: ev.action || '',
             at: Math.max(0, Date.now() - (s.startedAt || Date.now())),
           }]).slice(-HISTORY_MAX),
         };
+        this._setMarks(reduceMarks(this.marks, { event: 'step', step: ev.step }));
         break;
+      case 'screen_mark': {
+        // The engine's own events for one action (target / acted / check): marks + that step's result.
+        if (s.phase === 'idle' || s.phase === 'done' || (ev.id && s.id && ev.id !== s.id)) return;
+        // After a stop no input is "about to run": a target already on its way is dropped (no box,
+        // no "running" row). Acted / check still land, so the timeline says what really happened.
+        if (s.phase === 'stopping' && ev.phase === 'target') return;
+        this._setMarks(reduceMarks(this.marks, ev, Date.now()));
+        const history = withResult(s.history, ev.step, resultOf(ev, resultFor(s.history, ev.step)));
+        if (history === s.history) return;
+        this.state = { ...s, history };
+        break;
+      }
       case 'stopping':
         if (s.phase === 'idle' || s.phase === 'done') return;
-        this.state = { ...s, phase: 'stopping' };
+        // A step still running is stopped (a late `acted` puts "ran" back: it did run).
+        this.state = { ...s, phase: 'stopping', history: settleRunning(s.history, { result: 'stopped', reason: '' }) };
+        // Stopping: no input is about to run any more.
+        this._setMarks(reduceMarks(this.marks, { event: 'clear' }));
         break;
       case 'task_done':
         if (s.phase === 'idle' || (ev.id && s.id && ev.id !== s.id)) return;
         this.state = {
           ...s, phase: 'done', status: ev.status, summary: ev.summary,
           steps: ev.steps ?? s.step, finishedAt: Date.now(),
+          // Nothing more comes for a step still running: "stopped" when the run was stopped, else no result.
+          history: settleRunning(s.history, s.phase === 'stopping' || ev.status === 'stopped' ? { result: 'stopped', reason: '' } : null),
         };
+        this._setMarks(reduceMarks(this.marks, { event: 'clear' }));
         this._scheduleHide();
         break;
       case 'process_exit':
@@ -146,6 +176,20 @@ class ComputerOverlay {
   }
 
   getState() { return { ...this.state }; }
+
+  /** What the HUD is told to draw around the current action (overlay-marks.js marksForHud). */
+  getMarks() { return marksForHud(this.marks); }
+
+  _setMarks(next) {
+    if (next === this.marks) return;
+    this.marks = next;
+    this._pushMarks();
+  }
+
+  _pushMarks() {
+    if (!this.child || !this.ready) return;
+    this._send({ cmd: 'marks', marks: marksForHud(this.marks) });
+  }
 
   // ── "Show me how" ───────────────────────────────────────────────────────
 
@@ -255,6 +299,7 @@ class ComputerOverlay {
       case 'ready':
         this.ready = true;
         this._push();
+        this._pushMarks();
         if (this.pointer) this._pushPointer();
         break;
       case 'pointer':
@@ -305,6 +350,7 @@ class ComputerOverlay {
   _hideNow() {
     this._clearTimers();
     this.state = { phase: 'idle' };
+    this.marks = reduceMarks(this.marks, { event: 'clear' });
     this._send({ cmd: 'hide' });
     this._syncSign();
     this._armIdle();
@@ -364,6 +410,7 @@ class ComputerOverlay {
     if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
     this.pointer = null;
     this.state = { phase: 'idle' };
+    this.marks = emptyMarks();
     if (this.child) {
       const child = this.child;
       this.child = null;

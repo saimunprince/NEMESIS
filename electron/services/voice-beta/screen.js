@@ -34,6 +34,14 @@ class ScreenPart {
         event: 'step', id: this._screen.id, step: Number(message.step) || 0, max_steps: this._screen.maxSteps,
         thought: clean(message.label, 120), action: '',
       });
+    } else if ((phase === 'target' || phase === 'acted' || phase === 'check') && this._screen) {
+      // One action's target box, ripple and refusal (computer-overlay.js, overlay-marks.js); a refusal
+      // also goes to the page's step view (voice-beta:screen). Cut to safe fields there first.
+      const mark = require('../overlay-marks').cleanScreenMark(phase, message);
+      // S05 / T-047: a check with risk 'high' (a shell in front of typing) is written down beside the rule table, log-only.
+      if (phase === 'check') require('../safety').observeScreenCheck(message);
+      this._overlayEvent({ event: 'screen_mark', id: this._screen.id, ...mark });
+      if (mark.phase === 'check' && mark.ok === false) this._sendToWindow?.('voice-beta:screen', { ...mark, at: Date.now() });
     } else if (phase === 'end') {
       this._endScreen(['done', 'stopped', 'interrupted'].includes(message.status) ? message.status : 'done', Number(message.steps) || undefined);
     } else if (phase === 'stop_all') {

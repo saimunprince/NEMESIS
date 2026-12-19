@@ -46,6 +46,8 @@ export interface ConnectorList {
   connectors: Connector[];
   max: number;
   secureStorage: boolean;
+  /** Saved tokens whose connector was removed but whose delete did not reach the disk yet. */
+  leftoverTokens?: number;
 }
 
 export interface LocalDraft {

@@ -276,7 +276,7 @@ test('Chrome pairing: no code is shown when the secret could not be written', as
   }
 });
 
-test('Home Assistant, mail and connectors IPC: a failed background write answers "failed", not saved', async (t) => {
+test('Home Assistant and mail IPC: a failed write answers write_failed, not saved', async (t) => {
   const { handlers, invoke } = require('./_ipc-electron-stub');
   const { registerHome } = require('../../electron/main/ipc/home-handlers');
   const { registerMailCalendar } = require('../../electron/main/ipc/mail-calendar-handlers');
@@ -286,13 +286,13 @@ test('Home Assistant, mail and connectors IPC: a failed background write answers
   registerHome({ userDataDir: dir, keyStore: store, isLocked: () => false, askUser: async () => false, getWindow: () => win, fetchImpl: async () => new Response('[]', { status: 200 }), log: quiet });
   const home = await invoke('home:set-connection', { url: 'http://192.168.1.20:8123', token: 'abc.def' });
   assert.equal(home.ok, false);
-  assert.equal(home.code, 'failed');
+  assert.equal(home.code, 'write_failed'); // the service's own coded answer (durable-save.js)
   assert.equal(fs.existsSync(path.join(dir, 'home-assistant.json')), false);
 
   registerMailCalendar({ userDataDir: dir, keyStore: store, openBrowser: async () => {}, isLocked: () => false, getWindow: () => win, startWatch: false, log: quiet });
   const mail = await invoke('mail-calendar:set-client', { provider: 'microsoft', clientId: '0123abcd-1234-5678-9abc-def012345678' });
   assert.equal(mail.ok, false);
-  assert.equal(mail.code, 'failed');
+  assert.equal(mail.code, 'write_failed');
 
   // Once the store works again the same calls answer as before.
   fake.encrypt = async (text) => rev(Buffer.from(text, 'utf8'));

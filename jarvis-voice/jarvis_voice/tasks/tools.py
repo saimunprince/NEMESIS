@@ -32,6 +32,10 @@ LABELS = {
     "steer_task": "Updating a background task",
     "pause_task": "Pausing a background task",
     "resume_task": "Resuming a background task",
+    # Workflows (workflow.py), only with [agent] workflows.
+    "start_workflow": "Starting a workflow",
+    "workflow_next": "Continuing a workflow",
+    "workflow_report": "Checking a workflow step",
 }
 
 
@@ -107,9 +111,15 @@ def handlers(runner: TaskRunner) -> dict[str, Any]:
     return {name: no_delegation(handler) for name, handler in calls.items()}
 
 
-def brain_tools(route: Route | None, runner: TaskRunner | None = None) -> list[Any]:
-    """SDK tools for the main brain. Hands the brain's route to the runner (queued tasks can start)."""
+def brain_tools(route: Route | None, runner: TaskRunner | None = None, brain: Any = None) -> list[Any]:
+    """SDK tools for the main brain. Hands the brain's route to the runner (queued tasks can start).
+
+    With `[agent] workflows` on, also the workflow tools (workflow.py); `brain` tells them whether
+    its turn is a live request (workflow.turn_origin) and carries its turn taint (SA-02) into and out of
+    a workflow (workflow.taint_hooks). No brain = not live (screen steps refused)."""
     from claude_agent_sdk import tool
+
+    from jarvis_voice.tasks import workflow
 
     runner = runner or get_runner()
     if route is not None:
@@ -117,7 +127,9 @@ def brain_tools(route: Route | None, runner: TaskRunner | None = None) -> list[A
     agents = runner.agents()
     menu = "; ".join(f"{name}: {agent.description}" for name, agent in sorted(agents.items())) or "general"
     calls = handlers(runner)
-    return [
+    flows = workflow.sdk_tools(workflow.manager_for(runner), lambda: workflow.turn_origin(brain),
+                               **workflow.taint_hooks(brain)) if workflow.enabled(getattr(runner, "settings", None)) else []
+    return flows + [
         tool(
             "start_task",
             "Start a long job in the background (research, comparing options, reading many pages, reviewing a code "

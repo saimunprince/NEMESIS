@@ -47,6 +47,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
   const config = readConfig(configFile);
   let session = null;
   let refreshing = null;
+  /** S02: the key store's code when this run's sign-in could not be written ('' when it was). */
+  let sessionNotSaved = '';
 
   try {
     const saved = keyStore.readObject(sessionFile);
@@ -87,16 +89,18 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
    * live in memory either way; only "stay signed in after a restart" depends on the file.
    */
   async function saveSession() {
-    if (!session) { save(); return { saved: true }; }
+    if (!session) { save(); sessionNotSaved = ''; return { saved: true }; }
     try {
       fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
       if (typeof keyStore.writeObjectDurable === 'function') await keyStore.writeObjectDurable(sessionFile, session);
       else keyStore.writeObject(sessionFile, session);
+      sessionNotSaved = '';
       return { saved: true };
     } catch (err) {
       log.warn('[Account] could not save the session:', err?.code || err?.message || err);
       const keyring = err?.code === 'secure_storage_unprotected' || err?.code === 'secure_storage_unavailable';
-      return { saved: false, code: err?.code || 'write_failed', message: keyring ? SESSION_NOT_SAVED_KEYRING : SESSION_NOT_SAVED };
+      sessionNotSaved = err?.code || 'write_failed';
+      return { saved: false, code: sessionNotSaved, message: keyring ? SESSION_NOT_SAVED_KEYRING : SESSION_NOT_SAVED };
     }
   }
   const signedIn = async () => {
@@ -129,12 +133,15 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     return { email: session.email, name, avatarUrl: /^https:\/\//i.test(picture) && picture.length <= 2048 ? picture : null };
   }
 
+  // `sessionSaved: false` (+ `sessionCode`, the key store's code) while signed in with a session
+  // this run could not write: the account card says so even after the page loads again.
   const view = () => ({
     configured: Boolean(config),
     signedIn: Boolean(session),
     email: session?.email || '',
     userId: session?.userId || '',
     phoneUrl: config?.phoneUrl || '',
+    ...(session && sessionNotSaved ? { sessionSaved: false, sessionCode: sessionNotSaved } : null),
   });
 
   const clean = (value) => String(value ?? '').trim();
@@ -225,6 +232,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     async signOut() {
       const token = session?.accessToken;
       session = null;
+      sessionNotSaved = '';
       save();
       if (config && token) await call('logout?scope=local', {}, token);
       return { ok: true, ...view() };

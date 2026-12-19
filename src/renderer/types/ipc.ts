@@ -209,10 +209,27 @@ export interface StartupState {
   error?: string;
 }
 
+/** keys:store-status: the key store's own state; file names only, never a value. */
+export interface KeyStoreStatus {
+  ok: true;
+  available: boolean;
+  /** false on Linux with no keyring (Chromium's fixed-password store): secrets are refused. */
+  protected: boolean;
+  backend: string;
+  /** Files holding a secret that were written without a keyring (they still open). */
+  weakFiles: string[];
+  /** Files whose keys are kept in memory only, until the app closes. */
+  sessionOnlyFiles: string[];
+}
+
 export interface AccountState {
   configured: boolean;
   signedIn: boolean;
   email: string;
+  /** false while signed in with a session this run could not write to disk (remediation S02). */
+  sessionSaved?: boolean;
+  /** The key store's code for it (secure_storage_unprotected, secure_storage_unavailable, write_failed, ...). */
+  sessionCode?: string;
 }
 
 export interface PttFullState extends PttState {
@@ -979,6 +996,8 @@ export interface InvokeMap {
   'docindex:search': [{ query: string; limit?: number }, import('../services/docIndex').DocSearchResult | Failure];
   'keys:show-saved': [{ slot: KeyName; confirmed: true }, { ok: true; key: string } | Failure];
   'keys:copy-saved': [{ slot: KeyName; confirmed: true }, { ok: true; clearsInMs: number } | Failure];
+  // What the key store can promise, names only (electron/main/ipc/key-store-status-handlers.js, remediation S01).
+  'keys:store-status': [undefined, KeyStoreStatus | Failure];
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
@@ -1297,6 +1316,8 @@ export interface EventMap {
   'voice-beta:approve': ApprovalAsk;
   /** A question was answered elsewhere, timed out or the engine went away (id null = all). */
   'voice-beta:approve-closed': { id?: string | null };
+  /** A check refused one of the engine's screen actions (voice-beta/screen.js, overlay-marks.js cleanScreenMark). `part` >= 1: before a later part of a type / key call, so the earlier part(s) were sent. */
+  'voice-beta:screen': { phase: 'check'; step: number; tool: string; check: 'fresh' | 'focus' | 'password' | 'refind' | 'effect' | 'stuck' | 'other'; ok: false; reason: string; at: number; part?: number };
   /** New copied text, offered while clipboard quick actions are on (main.js clipboard watcher). */
   'clipboard-actions:offer': { text?: string };
   /** The info panel's content changed (main.js open-info-panel). */

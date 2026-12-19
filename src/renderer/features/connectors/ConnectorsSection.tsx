@@ -75,6 +75,11 @@ export function ConnectorsSection({ ipc }: { ipc: IpcClient }) {
         )
       ) : (
         <>
+          {(data.leftoverTokens ?? 0) > 0 && (
+            <p className="nx-set-hint" data-kind="error" role="status">
+              {cx('conn.leftover', { n: data.leftoverTokens ?? 0 })}
+            </p>
+          )}
           <Group title={cx('conn.title')}>
             {data.connectors.length === 0 ? (
               <p className="nx-set-hint">{cx('conn.none')}</p>

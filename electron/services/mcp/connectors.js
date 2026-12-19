@@ -23,6 +23,7 @@ const crypto = require('crypto');
 const { MCPClient } = require('./client');
 const { StdioTransport, resolveCommand, launchPlan } = require('./stdio');
 const { HttpTransport } = require('./http');
+const { saveObject, unreadableThere } = require('../durable-save');
 
 const FILE = 'connectors.json';
 const SECRETS_FILE = 'connectors-secrets.json';
@@ -157,11 +158,24 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
 
   // ── storage ──
   function readAll() {
+    const read = readList();
+    return read.ok ? read.list : [];
+  }
+  /** The list, and whether it read cleanly (`ok: false` = the file is there but broken). */
+  function readList() {
+    let text;
     try {
-      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Array.isArray(raw?.connectors) ? raw.connectors.filter((c) => c && typeof c.id === 'string') : [];
+      if (!fs.existsSync(file)) return { ok: true, list: [] };
+      text = fs.readFileSync(file, 'utf8');
     } catch {
-      return [];
+      return { ok: false, list: [] };
+    }
+    try {
+      const raw = JSON.parse(text);
+      if (!raw || typeof raw !== 'object' || (raw.connectors !== undefined && !Array.isArray(raw.connectors))) return { ok: false, list: [] };
+      return { ok: true, list: Array.isArray(raw.connectors) ? raw.connectors.filter((c) => c && typeof c.id === 'string') : [] };
+    } catch {
+      return { ok: false, list: [] };
     }
   }
   function writeAll(list) {
@@ -173,10 +187,56 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
   function readSecrets() {
     try { return keyStore?.readObject?.(secretsFile)?.secrets || {}; } catch { return {}; }
   }
-  function writeSecrets(all) {
-    keyStore.writeObject(secretsFile, { secrets: all });
+  // Ids of adds still on their way: their token is written before the connector joins the list,
+  // so the leftover sweep below must not take it for a leftover.
+  const adding = new Set();
+  /**
+   * Tokens whose connector is no longer in the list (a remove whose token delete did not reach the
+   * disk). Only when both files read cleanly: a broken list never makes every token a leftover.
+   */
+  function leftoverIds(secrets = readSecrets()) {
+    const listed = readList();
+    if (!listed.ok || unreadableThere(keyStore, secretsFile)) return [];
+    const ids = new Set(listed.list.map((c) => c.id));
+    return Object.keys(secrets).filter((id) => !ids.has(id) && !adding.has(id));
+  }
+  /**
+   * Remediation S02: changes the secrets file and resolves once it is on disk:
+   * { ok } | { ok:false, code, message }. Changes run one after the other, each reading what the
+   * one before left, so two quick adds never lose one another's token. Every change also drops
+   * leftover tokens (see leftoverIds), so a token a remove could not delete goes with the next
+   * write that works. A secrets file that cannot be read is not written over (key_file_unreadable).
+   */
+  let secretsQueue = Promise.resolve();
+  function changeSecrets(change) {
+    const run = secretsQueue.then(() => {
+      const next = change(readSecrets());
+      for (const id of leftoverIds(next)) delete next[id];
+      return saveObject(keyStore, secretsFile, { secrets: next });
+    });
+    secretsQueue = run.then(() => {}, () => {});
+    return run;
   }
   const secretsOf = (id) => readSecrets()[id] || {};
+
+  /**
+   * Deletes leftover tokens now (Settings → Connectors opening calls it through list()). Resolves
+   * { ok, removed } | { ok:false, code }; one sweep at a time. The page is told when it worked.
+   */
+  let sweeping = null;
+  function sweep() {
+    if (sweeping) return sweeping;
+    if (leftoverIds().length === 0) return Promise.resolve({ ok: true, removed: 0 });
+    const before = leftoverIds().length;
+    sweeping = changeSecrets((all) => ({ ...all })).then((saved) => {
+      sweeping = null;
+      if (!saved.ok) { log.warn?.('[connectors] leftover token not deleted:', saved.code); return { ok: false, code: saved.code }; }
+      const removed = before - leftoverIds().length;
+      if (removed > 0) send({ type: 'changed' });
+      return { ok: true, removed };
+    });
+    return sweeping;
+  }
 
   function publicView(c) {
     return {
@@ -361,13 +421,36 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
   }
 
   // ── public ──
+  /**
+   * `leftoverTokens`: how many saved tokens belong to no connector (a remove that could not delete
+   * its token). When there are any, a sweep starts; the page is told ('changed') once it worked.
+   */
   function list() {
     if (locked()) return LOCKED;
-    return { ok: true, connectors: readAll().map(publicView), max: MAX_CONNECTORS, secureStorage: secureStorage() };
+    const leftoverTokens = leftoverIds().length;
+    if (leftoverTokens > 0) void sweep();
+    return { ok: true, connectors: readAll().map(publicView), max: MAX_CONNECTORS, secureStorage: secureStorage(), leftoverTokens };
   }
 
   function secureStorage() {
     try { return keyStore?.encryptionAvailable ? Boolean(keyStore.encryptionAvailable()) : false; } catch { return false; }
+  }
+
+  /** Why the list cannot take a connector with this name now (null = it can). */
+  function listProblem(name) {
+    const all = readAll();
+    if (all.length >= MAX_CONNECTORS) return fail('too_many', `Up to ${MAX_CONNECTORS} connectors.`);
+    if (all.some((x) => x.name.toLowerCase() === name.toLowerCase())) return fail('bad_name', 'There is already a connector with this name.');
+    return null;
+  }
+
+  // Adds run one at a time, from the list checks to the list write: an add waits for its token to
+  // reach the disk, and two adds side by side must not both pass the name and count checks.
+  let addQueue = Promise.resolve();
+  function oneAdd(fn) {
+    const run = addQueue.then(fn);
+    addQueue = run.then(() => {}, () => {});
+    return run;
   }
 
   async function add(draft, { confirmLine } = {}) {
@@ -375,48 +458,75 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
     const c = cleanDraft(draft);
     if (!c.ok) return c;
     const d = c.draft;
-    const all = readAll();
-    if (all.length >= MAX_CONNECTORS) return fail('too_many', `Up to ${MAX_CONNECTORS} connectors.`);
-    if (all.some((x) => x.name.toLowerCase() === d.name.toLowerCase())) return fail('bad_name', 'There is already a connector with this name.');
+    const early = listProblem(d.name);
+    if (early) return early;
     if (d.kind === 'local') {
       const problem = commandProblem(d.command, d.args);
       if (problem) return fail('refused', problem);
       // The user confirmed exactly this command line (preview → confirm); anything else is not added.
       if (confirmLine !== commandLine(d.command, d.args)) return fail('not_confirmed', 'Confirm the exact command line first.');
     }
-    const id = crypto.randomBytes(3).toString('hex');
-    const secret = {};
-    if (d.kind === 'local' && d.env.some((e) => e.secret && e.value)) secret.env = Object.fromEntries(d.env.filter((e) => e.secret).map((e) => [e.name, e.value]));
-    if (d.kind === 'remote' && d.token) secret.token = d.token;
-    if (Object.keys(secret).length > 0) {
-      try {
-        writeSecrets({ ...readSecrets(), [id]: secret });
-      } catch (err) {
-        return fail(err?.code === 'secure_storage_unavailable' ? 'no_secure_storage' : 'secret_failed', err?.code === 'secure_storage_unavailable'
-          ? 'Secure storage is not available on this PC, so the token / secret values were not saved and the connector was not added.'
-          : 'The token could not be saved, so the connector was not added.');
-      }
-    }
-    const entry = {
-      id,
-      name: d.name,
-      kind: d.kind,
-      ...(d.kind === 'local'
-        ? { command: d.command, args: d.args, env: d.env.map((e) => (e.secret ? { name: e.name, secret: true } : { name: e.name, value: e.value })) }
-        : { url: d.url, tokenHeader: d.tokenHeader, hasToken: Boolean(d.token) }),
-      policy: d.policy,
-      enabled: true,
-      tools: [],
-      status: { state: 'untested' },
-      addedAt: Date.now(),
-    };
-    writeAll([...all, entry]);
+    const placed = await oneAdd(() => place(d));
+    if (!placed.ok) return placed;
+    const { id, entry } = placed;
     risk({ what: 'added', connector: id, kind: d.kind });
     log.info?.(`[connectors] added ${id} (${d.kind})`);
     send({ type: 'changed' });
     const tested = await test(id);
     const now = readAll().find((x) => x.id === id);
     return { ok: true, connector: now ? publicView(now) : publicView(entry), test: tested };
+  }
+
+  /**
+   * The checked part of add (one at a time, see oneAdd): the list checks, the token write and the
+   * list write. Everything is checked again after the token write (a lock, a rename in set());
+   * when that refuses, the token just written is deleted again (or swept later as a leftover).
+   */
+  async function place(d) {
+    if (locked()) return LOCKED;
+    const first = listProblem(d.name);
+    if (first) return first;
+    const id = crypto.randomBytes(3).toString('hex');
+    const secret = {};
+    if (d.kind === 'local' && d.env.some((e) => e.secret && e.value)) secret.env = Object.fromEntries(d.env.filter((e) => e.secret).map((e) => [e.name, e.value]));
+    if (d.kind === 'remote' && d.token) secret.token = d.token;
+    adding.add(id);
+    try {
+      if (Object.keys(secret).length > 0) {
+        // Remediation S02: the connector is added only once its token is on disk.
+        const saved = await changeSecrets((all) => ({ ...all, [id]: secret }));
+        if (!saved.ok) {
+          if (saved.code === 'secure_storage_unavailable') return fail('no_secure_storage', 'Secure storage is not available on this PC, so the token / secret values were not saved and the connector was not added.');
+          if (saved.code === 'secure_storage_unprotected') return fail(saved.code, 'This PC has no protected key store (no keyring answers), so the token was not saved and the connector was not added. Set up a keyring (GNOME Keyring or KWallet), restart Jarvis and add it again.');
+          if (saved.code === 'key_file_unreadable') return fail(saved.code, `${saved.message} The connector was not added.`);
+          return fail(saved.code, 'The token could not be written to disk, so the connector was not added.');
+        }
+        const late = locked() ? LOCKED : listProblem(d.name);
+        if (late) {
+          const undone = await changeSecrets((all) => { const next = { ...all }; delete next[id]; return next; });
+          if (!undone.ok) log.warn?.('[connectors] token of a refused add not deleted yet:', undone.code);
+          return late;
+        }
+      }
+      const entry = {
+        id,
+        name: d.name,
+        kind: d.kind,
+        ...(d.kind === 'local'
+          ? { command: d.command, args: d.args, env: d.env.map((e) => (e.secret ? { name: e.name, secret: true } : { name: e.name, value: e.value })) }
+          : { url: d.url, tokenHeader: d.tokenHeader, hasToken: Boolean(d.token) }),
+        policy: d.policy,
+        enabled: true,
+        tools: [],
+        status: { state: 'untested' },
+        addedAt: Date.now(),
+      };
+      // Read again: the list may have changed (a remove, a rename) while the token was written.
+      writeAll([...readAll().filter((x) => x.id !== id), entry]);
+      return { ok: true, id, entry };
+    } finally {
+      adding.delete(id);
+    }
   }
 
   function set(id, patch = {}) {
@@ -440,19 +550,30 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
     return { ok: true, connector: publicView(next) };
   }
 
-  function remove(id) {
+  /**
+   * The connector stops and leaves the list at once (removing is never held up by the key store).
+   * Its token is then deleted from the secrets file; when that write does not reach the disk the
+   * answer says so (`secret_not_removed`, with the store's reason) instead of "removed". The token
+   * is then a leftover: the next secrets write that works deletes it, and while it is there
+   * list() says so (`leftoverTokens`) and tries again (sweep).
+   */
+  async function remove(id) {
     if (locked()) return LOCKED;
     const all = readAll();
     if (!all.some((c) => c.id === id)) return fail('not_found', 'That connector no longer exists.');
     drop(id);
     writeAll(all.filter((c) => c.id !== id));
-    const secrets = readSecrets();
-    if (secrets[id]) {
-      delete secrets[id];
-      try { writeSecrets(secrets); } catch (err) { log.warn?.('[connectors] secret not removed:', err?.code || 'failed'); }
+    let secretKept = null;
+    if (readSecrets()[id]) {
+      const saved = await changeSecrets((all) => { const next = { ...all }; delete next[id]; return next; });
+      if (!saved.ok) {
+        log.warn?.('[connectors] secret not removed:', saved.code);
+        secretKept = saved.code;
+      }
     }
     risk({ what: 'removed', connector: id });
     send({ type: 'changed' });
+    if (secretKept) return fail('secret_not_removed', 'The connector was removed, but its saved token could not be deleted from disk yet. Jarvis deletes it at the next change of connector tokens that works, or when Settings → Connectors is opened again; until then this page says a token is left.', { removed: true, storeCode: secretKept });
     return { ok: true };
   }
 
@@ -542,7 +663,7 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
     for (const id of [...live.keys()]) drop(id);
   }
 
-  return { list, preview, add, set, remove, test, forEngine, call, busyNow, shutdown, _live: live };
+  return { list, preview, add, set, remove, test, forEngine, call, busyNow, shutdown, sweep, _live: live };
 }
 
 function safeHost(url) {

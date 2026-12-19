@@ -29,6 +29,7 @@ const { PROVIDERS } = require('./providers');
 const { line, block, addressList } = require('./text');
 const { recordRisk } = require('../security-log');
 const { createIcsSources } = require('./ics-sources');
+const { saveObject, STORE_CODES } = require('../durable-save');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_RANGE_MS = 62 * DAY_MS;
@@ -79,7 +80,9 @@ const MESSAGES = {
   title_missing: 'The event needs a title.',
   time_invalid: 'The event times are not valid (the end after the start, at most 14 days long).',
   secure_storage_unavailable: 'Secure storage is not available on this PC, so nothing was saved.',
+  secure_storage_unprotected: 'This PC has no protected key store (no keyring answers), so the sign-in was not saved. Set up a keyring (GNOME Keyring or KWallet), restart Jarvis and try again.',
   key_file_unreadable: 'The saved sign-in file could not be read, so it was left as it is.',
+  write_failed: 'It could not be written to disk, so nothing was saved. The earlier settings stay.',
   failed: 'It did not work.',
 };
 
@@ -161,14 +164,23 @@ function createMailCalendar({
     } catch { return {}; }
   }
 
-  function store(pid, rec) {
-    keyStore.writeObject(fileOf(pid), {
+  /**
+   * Remediation S02: resolves once the file is on disk: null, or the code of what went wrong
+   * (secure_storage_unavailable, secure_storage_unprotected, key_file_unreadable, write_failed).
+   * On failure the earlier file stays as it was. Never throws. A file there that cannot be read is
+   * not written over (key_file_unreadable, a copy at .bak) unless `replace`: the mail client set by
+   * the user, which needs a new sign-in anyway, so nothing of the old file is kept.
+   */
+  async function store(pid, rec, { replace = false } = {}) {
+    const out = await saveObject(keyStore, fileOf(pid), {
       clientId: String(rec.clientId || ''),
       clientSecret: String(rec.clientSecret || ''),
       refreshToken: String(rec.refreshToken || ''),
       address: String(rec.address || ''),
       connectedAt: Number(rec.connectedAt) || 0,
-    });
+    }, { ifUnreadable: replace ? 'replace' : 'refuse' });
+    if (out.replacedUnreadable) warn(`${pid}: the saved sign-in file could not be read; it was replaced (a copy is at mail-${pid}.json.bak)`);
+    return out.ok ? null : out.code;
   }
 
   const safeEmit = (event) => { try { emit(event); } catch { /* no window */ } };
@@ -239,7 +251,8 @@ function createMailCalendar({
       const kind = String(res.data?.error || '');
       if (res.status && ['invalid_grant', 'invalid_client', 'unauthorized_client', 'interaction_required'].includes(kind)) {
         // The provider ended this sign-in: forget it here too, and say so in Settings.
-        try { store(pid, { ...load(pid), refreshToken: '', address: '' }); } catch { /* kept */ }
+        const notCleared = await store(pid, { ...load(pid), refreshToken: '', address: '' });
+        if (notCleared) warn(`${pid}: the ended sign-in was not cleared from disk (${notCleared})`);
         access.delete(pid);
         errors.set(pid, MESSAGES.expired);
         warn(`${pid}: the sign-in ended (${kind})`);
@@ -254,7 +267,8 @@ function createMailCalendar({
     access.set(pid, { token, expiresAt: now() + (Number(res.data.expires_in) || 3600) * 1000 });
     const next = String(res.data.refresh_token || '');
     if (next && next !== rec.refreshToken) {
-      try { store(pid, { ...load(pid), refreshToken: next }); } catch (err) { warn(`${pid}: the renewed sign-in was not saved (${err?.code || 'error'})`); }
+      const notSaved = await store(pid, { ...load(pid), refreshToken: next });
+      if (notSaved) warn(`${pid}: the renewed sign-in was not saved (${notSaved})`);
     }
     return token;
   }
@@ -284,7 +298,7 @@ function createMailCalendar({
 
   // ── settings: the client, sign-in, sign-out ──
 
-  function setClient(pid, { clientId, clientSecret } = {}) {
+  async function setClient(pid, { clientId, clientSecret } = {}) {
     const p = providers[pid];
     if (!p) return fail('unknown_provider');
     if (locked()) return fail('locked');
@@ -305,7 +319,10 @@ function createMailCalendar({
       access.delete(pid);
       generation[pid] += 1;
     }
-    try { store(pid, next); } catch (err) { return fail(err?.code === 'key_file_unreadable' ? 'key_file_unreadable' : 'secure_storage_unavailable'); }
+    // The user's client setting is written even over a file that cannot be read (a copy is kept as
+    // .bak): what that file held cannot be used anyway, and a new sign-in follows.
+    const notSaved = await store(pid, next, { replace: true });
+    if (notSaved) return fail(notSaved);
     if (rec.refreshToken && !next.refreshToken) signedOut(pid);
     errors.delete(pid);
     changed();
@@ -343,11 +360,10 @@ function createMailCalendar({
       let address = '';
       try { address = await p.profile(caller(pid)); } catch { address = ''; }
       if (generation[pid] !== gen) return { ok: false, code: 'cancelled', message: 'The sign-in was cancelled.' };
-      try {
-        store(pid, { ...load(pid), refreshToken, address, connectedAt: now() });
-      } catch (err) {
+      const notSaved = await store(pid, { ...load(pid), refreshToken, address, connectedAt: now() });
+      if (notSaved) {
         access.delete(pid);
-        return { ok: false, code: 'secure_storage_unavailable', message: MESSAGES[err?.code] || MESSAGES.secure_storage_unavailable };
+        return { ok: false, code: notSaved, message: MESSAGES[notSaved] || MESSAGES.write_failed };
       }
       return { ok: true, email: address };
     };
@@ -371,7 +387,9 @@ function createMailCalendar({
     if (!result?.ok) {
       if (result?.code !== 'cancelled') errors.set(pid, line(result?.message || MESSAGES.failed, 300));
       changed();
-      return { ...fail(result?.code === 'cancelled' ? 'cancelled' : 'sign_in_failed'), message: result?.message || MESSAGES.failed };
+      // A sign-in that worked but could not be saved keeps the key store's code (S02), so the page can say why.
+      const kept = result?.code === 'cancelled' || STORE_CODES.includes(result?.code) ? result.code : 'sign_in_failed';
+      return { ...fail(kept), message: result?.message || MESSAGES.failed };
     }
     log.log?.(`[Mail] ${pid} connected`);
     changed();
@@ -390,7 +408,8 @@ function createMailCalendar({
     const rec = load(pid);
     const token = String(rec.refreshToken || '');
     if (token) {
-      try { store(pid, { ...rec, refreshToken: '', address: '', connectedAt: 0 }); } catch (err) { return fail(err?.code === 'key_file_unreadable' ? 'key_file_unreadable' : 'secure_storage_unavailable'); }
+      const notCleared = await store(pid, { ...rec, refreshToken: '', address: '', connectedAt: 0 });
+      if (notCleared) return fail(notCleared);
     }
     let revoked = null;
     if (token && p.revokes && p.revokeUrl) {

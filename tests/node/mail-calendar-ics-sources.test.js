@@ -205,7 +205,7 @@ test('locked: nothing is listed, added, removed or read; a lock during the read 
   locked = true;
   assert.equal(ics.list().code, 'locked');
   assert.equal((await ics.events(window)).code, 'locked');
-  assert.equal(ics.remove({ id: added.added }).code, 'locked');
+  assert.equal((await ics.remove({ id: added.added })).code, 'locked');
   assert.equal((await ics.addUrl({ url: `${SECRET}?2` })).code, 'locked');
 });
 
@@ -213,11 +213,11 @@ test('remove forgets the link and what was read', async () => {
   const keyStore = memoryKeyStore();
   const ics = createIcsSources({ userDataDir: tmp(), keyStore, fetchImpl: fakeFetch({ success: true, status: 200, data: ICS() }).fetchImpl, log: { log() {}, warn() {} } });
   const { added } = await ics.addUrl({ url: SECRET });
-  const res = ics.remove({ id: added });
+  const res = await ics.remove({ id: added });
   assert.equal(res.ok, true);
   assert.deepEqual(res.sources, []);
   assert.ok(!JSON.stringify([...keyStore.files.values()]).includes('private-'));
-  assert.equal(ics.remove({ id: added }).code, 'not_found');
+  assert.equal((await ics.remove({ id: added })).code, 'not_found');
 });
 
 test('the real safe fetch refuses a link to this PC or the local network before any request', async () => {

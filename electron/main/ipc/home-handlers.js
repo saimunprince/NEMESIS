@@ -57,7 +57,8 @@ function registerHome({ userDataDir, keyStore, isLocked, askUser, getWindow, ipc
   // Remediation S02: the service writes in the background; the answer waits until the file is on
   // disk and says so when it is not (the earlier file stays as it was).
   const homeFile = userDataDir ? require('path').join(String(userDataDir), 'home-assistant.json') : '';
-  const durable = async (out) => {
+  const durable = async (outOrPromise) => {
+    const out = await outOrPromise; // the service's saves are async (they wait for the disk)
     if (!out || out.ok === false || !homeFile || typeof keyStore?.flush !== 'function') return out;
     if (await keyStore.flush(homeFile) === false) return { ok: false, code: 'failed', message: 'It did not work: the settings could not be written to disk, so nothing was saved.' };
     return out;

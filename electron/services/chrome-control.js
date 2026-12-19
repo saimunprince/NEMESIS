@@ -571,11 +571,18 @@ function createChromeControl({
 
   async function unpair() {
     if (locked()) return refuse('locked', 'Jarvis is locked.');
-    try { await settings.setSecret(''); } catch { /* still stop below */ }
+    // S02: the old pairing code must be gone from disk too, or it would work again after a restart.
+    // The connection stops either way; when the code could not be cleared, the answer says so.
+    let notCleared = '';
+    try { await settings.setSecret(''); } catch (err) { notCleared = err?.code || 'write_failed'; }
     settings.patch({ origin: '' });
     await stopServer();
-    risk({ what: 'unpaired', site: '', outcome: 'ok' });
+    risk({ what: 'unpaired', site: '', outcome: notCleared ? 'not_saved' : 'ok' });
     changed();
+    if (notCleared) {
+      log.warn?.(`[Chrome] the pairing code was not cleared from disk (${notCleared})`);
+      return refuse('not_saved', 'Chrome control stopped, but the old pairing code could not be cleared from disk. Try again.');
+    }
     return status();
   }
 

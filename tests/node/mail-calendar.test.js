@@ -82,7 +82,8 @@ function connected(opts = {}, which = ['google']) {
   const s = service({ ...opts, keyStore: ks });
   // Write the stored records the way the service does (through setClient + a stored refresh token).
   for (const pid of which) {
-    s.svc.setClient(pid, pid === 'google' ? { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET } : { clientId: MS_ID });
+    // The memory store writes at once (no writeObjectDurable), so the record is there without awaiting.
+    void s.svc.setClient(pid, pid === 'google' ? { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET } : { clientId: MS_ID });
     const file = [...ks.files.keys()].find((f) => f.endsWith(`mail-${pid}.json`));
     ks.files.set(file, { ...ks.files.get(file), refreshToken: `refresh-${pid}`, address: pid === 'google' ? 'me@gmail.com' : 'me@outlook.com' });
   }
@@ -112,11 +113,11 @@ test('nothing is connected or read until the user connects', async () => {
   assert.equal(net.calls.length, 0);
 });
 
-test('the client: checked, stored in the key store, the secret never returned', () => {
+test('the client: checked, stored in the key store, the secret never returned', async () => {
   const { svc, keyStore } = service();
-  assert.equal(svc.setClient('google', { clientId: 'not-a-client' }).code, 'client_id_invalid');
-  assert.equal(svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: 'x y' }).code, 'secret_invalid');
-  const st = svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
+  assert.equal((await svc.setClient('google', { clientId: 'not-a-client' })).code, 'client_id_invalid');
+  assert.equal((await svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: 'x y' })).code, 'secret_invalid');
+  const st = await svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
   assert.equal(st.ok, true);
   const g = st.providers.find((p) => p.id === 'google');
   assert.equal(g.clientId, GOOGLE_ID);
@@ -124,17 +125,17 @@ test('the client: checked, stored in the key store, the secret never returned', 
   assert.ok(!JSON.stringify(st).includes(GOOGLE_SECRET));
   const stored = [...keyStore.files.entries()].find(([f]) => f.endsWith('mail-google.json'))[1];
   assert.equal(stored.clientSecret, GOOGLE_SECRET);
-  assert.equal(svc.setClient('microsoft', { clientId: 'abc' }).code, 'client_id_invalid');
-  assert.equal(svc.setClient('microsoft', { clientId: MS_ID }).ok, true);
-  assert.equal(svc.setClient('yahoo', { clientId: 'x' }).code, 'unknown_provider');
+  assert.equal((await svc.setClient('microsoft', { clientId: 'abc' })).code, 'client_id_invalid');
+  assert.equal((await svc.setClient('microsoft', { clientId: MS_ID })).ok, true);
+  assert.equal((await svc.setClient('yahoo', { clientId: 'x' })).code, 'unknown_provider');
 });
 
-test('nothing is saved as plain text when secure storage is missing', () => {
+test('nothing is saved as plain text when secure storage is missing', async () => {
   const keyStore = require('../../electron/services/key-store');
   keyStore._setSafeStorageForTest({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('no'); }, decryptString: () => { throw new Error('no'); } });
   try {
     const { svc } = service({ keyStore });
-    const res = svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
+    const res = await svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
     assert.equal(res.ok, false);
     assert.equal(res.code, 'secure_storage_unavailable');
     assert.equal(svc.status().secure, false);
@@ -159,7 +160,7 @@ test('Google sign-in: PKCE + state on 127.0.0.1, wrong state refused, tokens kep
       },
     },
   });
-  svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
+  await svc.setClient('google', { clientId: GOOGLE_ID, clientSecret: GOOGLE_SECRET });
   const done = svc.connect('google');
   const url = new URL(await opened);
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
@@ -209,7 +210,7 @@ test('Microsoft sign-in asks for exactly the Graph scopes the tools use, with no
       'GET https://graph.microsoft.com/v1.0/me': () => json({ mail: null, userPrincipalName: 'me@outlook.com' }),
     },
   });
-  svc.setClient('microsoft', { clientId: MS_ID });
+  await svc.setClient('microsoft', { clientId: MS_ID });
   const done = svc.connect('microsoft');
   const url = new URL(await opened);
   assert.equal(url.searchParams.get('scope'), 'offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite');
@@ -226,7 +227,7 @@ test('sign-in: refused at the browser, cancelled with Disconnect, or left too lo
   let authorize = null;
   let opened = new Promise((resolve) => { authorize = resolve; });
   let s = service({ openBrowser: async (url) => authorize(url) });
-  s.svc.setClient('microsoft', { clientId: MS_ID });
+  await s.svc.setClient('microsoft', { clientId: MS_ID });
   let done = s.svc.connect('microsoft');
   const url = new URL(await opened);
   await httpGet(`${url.searchParams.get('redirect_uri')}?error=access_denied&state=${url.searchParams.get('state')}`);
@@ -247,7 +248,7 @@ test('sign-in: refused at the browser, cancelled with Disconnect, or left too lo
 
   // Too long.
   s = service({ openBrowser: async () => {}, signInWaitMs: 50 });
-  s.svc.setClient('microsoft', { clientId: MS_ID });
+  await s.svc.setClient('microsoft', { clientId: MS_ID });
   res = await s.svc.connect('microsoft');
   assert.equal(res.ok, false);
   assert.match(res.message, /too long/);

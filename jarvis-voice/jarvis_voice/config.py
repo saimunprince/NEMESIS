@@ -251,6 +251,9 @@ class AgentLimits:
     tool_timeout_secs: float = 90.0
     # SDK ke apne tools jo dimagh ko milte hain.
     tools: list[str] = field(default_factory=lambda: [hostos.SHELL_TOOL, "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"])
+    # Workflows (tasks/workflow.py, desktop plan Phase 5): the brain's start_workflow / workflow_next /
+    # workflow_report tools. Off by default; background tasks are unchanged either way.
+    workflows: bool = False
 
 
 @dataclass
@@ -297,10 +300,11 @@ class ScreenLimits:
     # where screen control itself is on (screen.aim, off by default).
     window_tools: bool = True
     # The two action checks that can refuse a correct action (action_checks.py: `fresh` refuses when the
-    # screen changed since the last look, `effect` stops after 3 actions with no visible change). Off by
-    # default until their open review findings are fixed (slow-updating screens, small correct changes);
-    # the focus, password and re-find checks stay on.
-    strict_checks: bool = False
+    # screen changed since the last look, `effect` stops after 3 actions with no visible change). On by
+    # default since the seven review findings were fixed (docs/DESKTOP_AGENT_PLAN.md, "Open findings in the
+    # action checks"); their thresholds are first values, not yet checked on a real desktop. `false` turns
+    # only these two off; the focus, password and re-find checks stay on either way.
+    strict_checks: bool = True
 
 
 # ── app ka config ────────────────────────────────────────────────────────────

@@ -358,6 +358,22 @@ class OwnPartsTests(unittest.TestCase):
         self.assertEqual(ac.intersect_rects([(0, 0, 10, 10)], [(5, 5, 20, 20), (30, 30, 40, 40)]), [(5, 5, 10, 10)])
         self.assertEqual(ac.intersect_rects([(0, 0, 10, 10)], []), [])
 
+    def test_the_square_around_a_target_is_never_masked_as_jarvis(self) -> None:
+        # Finding 1, second half: even when the window reader is wrong (it says a Jarvis window shows where another
+        # app's dialog now is), what is under the target still counts. Away from the target the mask still holds.
+        base = desktop_image()
+        after = base.copy()
+        draw = ImageDraw.Draw(after)
+        draw.rectangle((925, 505, 1000, 575), fill=(255, 255, 160), outline=(0, 0, 0))    # a small box at the target
+        draw.rectangle((400, 200, 700, 400), fill=(10, 200, 10))                         # Jarvis's own change, far away
+        result = ac.compare(fp(base), fp(after), ignore=[self.JARVIS], targets=[(960, 540)])
+        self.assertGreaterEqual(result.near, ac.CheckLimits().near_cells)
+        self.assertIn("place you aimed at", ac.stale_reason(result, ac.CheckLimits()))
+        self.assertLess(result.changed, 30)            # only the target's square counts, not the far change
+        self.assertGreater(result.ignored, 200)
+        # With no target the whole Jarvis rect is still left out (the whole-screen share and the effect check).
+        self.assertEqual(ac.compare(fp(base), fp(after), ignore=[self.JARVIS]).changed, 0)
+
 
 class KeyWritesTests(unittest.TestCase):
     """Repair: key presses that put text in a box get the password check too."""
@@ -377,6 +393,66 @@ class KeyWritesTests(unittest.TestCase):
                      "BackSpace", "Delete", "F5", "ctrl+s", "alt+Tab", "Insert", "Page_Down"):
             with self.subTest(keys=keys):
                 self.assertFalse(ac.key_writes(parse_keys(keys)))
+
+
+class PartsTests(unittest.TestCase):
+    """Repair (second check): a type or key call that moves the focus part way through is sent in parts."""
+
+    def test_type_parts(self) -> None:
+        self.assertEqual(ac.type_parts("alice\thunter2\n"), ["alice\t", "hunter2\n"])
+        self.assertEqual(ac.type_parts("a\r\nb\rc"), ["a\n", "b\n", "c"])
+        self.assertEqual(ac.type_parts("one\n\n\ttwo"), ["one\n\n\t", "two"])
+        self.assertEqual(ac.type_parts("\thunter2"), ["\t", "hunter2"])       # a Tab first moves the focus too
+        for whole in ("hello", "weather today\n", "x\t\n", "", "a\r\n"):
+            with self.subTest(text=whole):
+                self.assertEqual(ac.type_parts(whole), [whole])    # given back as it came, not even normalised
+
+    def test_key_parts(self) -> None:
+        from jarvis_voice.hands import parse_keys
+
+        cases = {
+            "Tab h i": ["Tab", "h i"],
+            "alt+Tab h i": ["alt+Tab", "h i"],
+            "win+r c m d Return": ["win+r", "c m d Return"],
+            "ctrl+a h Tab i": ["ctrl+a", "h Tab", "i"],
+            "h i Return": ["h i Return"],
+            "Tab Tab Return": ["Tab Tab Return"],
+            "h i": ["h i"],
+            "ctrl+v": ["ctrl+v"],
+        }
+        for keys, parts in cases.items():
+            with self.subTest(keys=keys):
+                self.assertEqual(ac.key_parts(parse_keys(keys)), [parse_keys(p) for p in parts])
+        self.assertEqual(ac.key_parts([]), [])
+
+
+class LearnedMaskTests(unittest.TestCase):
+    def test_both_share_and_hidden(self) -> None:
+        a = Image.new("L", (10, 10), 0)
+        b = Image.new("L", (10, 10), 0)
+        ImageDraw.Draw(a).rectangle((0, 0, 4, 9), fill=255)
+        ImageDraw.Draw(b).rectangle((3, 0, 9, 9), fill=255)
+        self.assertAlmostEqual(ac.share(ac.both(a, b)), 0.2)
+        self.assertIsNone(ac.both(a, None))
+        self.assertIsNone(ac.both(a, Image.new("L", (5, 5))))
+        self.assertEqual(ac.share(None), 0.0)
+        before = desktop_image()
+        after = before.copy()
+        ImageDraw.Draw(after).rectangle((100, 100, 400, 300), fill=(255, 0, 0))
+        area = ac.grown_changes(fp(before), fp(after))
+        self.assertGreater(ac.hidden_by(fp(before), fp(after), area), 0)
+        self.assertEqual(ac.hidden_by(fp(before), fp(before), area), 0)
+        # Never in a target's square: a target inside the area leaves its square counted.
+        self.assertLess(ac.hidden_by(fp(before), fp(after), area, targets=[(250, 200)]),
+                        ac.hidden_by(fp(before), fp(after), area))
+
+
+class SamePlaceTests(unittest.TestCase):
+    def test_same_place(self) -> None:
+        self.assertTrue(ac.same_place([(960, 540)], [(980, 520)], 24))
+        self.assertFalse(ac.same_place([(960, 540)], [(990, 540)], 24))
+        self.assertFalse(ac.same_place([], [], 24))                         # a scroll with no place is not "the same place"
+        self.assertFalse(ac.same_place([(960, 540)], [(960, 540), (10, 10)], 24))
 
 
 class RecordTests(unittest.TestCase):

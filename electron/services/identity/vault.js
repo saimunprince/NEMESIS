@@ -55,9 +55,11 @@ const toKey = (b64) => {
 /**
  * @param {object} o
  * @param {string} o.filePath                      the key file
- * @param {{readObject: Function, writeObject: Function, flush?: Function, exists?: Function}} o.store
- *   key-store.js, or a fake. `flush(filePath)` (key-store.js) says whether the newest background
- *   write of that file reached the disk; `exists(filePath)` lets a fake say whether its file is there.
+ * @param {{readObject: Function, writeObject: Function, writeObjectDurable?: Function, flush?: Function, exists?: Function}} o.store
+ *   key-store.js, or a fake. `writeObjectDurable(filePath, data)` (key-store.js, S02) resolves once
+ *   the file is on disk and rejects coded otherwise: each write's own outcome. Without it,
+ *   `flush(filePath)` says whether the newest background write of that file reached the disk.
+ *   `exists(filePath)` lets a fake say whether its file is there.
  * @param {() => boolean} o.isProtected            true only when the secret store really protects
  * @param {() => number} [o.now]                   a forward-only clock in ms (tests); the process's own by default
  */
@@ -74,6 +76,8 @@ function createVault({ filePath, store, isProtected, now = steadyMs }) {
   let lastFailAt = null;
   /** The newest write's outcome, when the store writes in the background: Promise<boolean>. */
   let lastWrite = null;
+  /** The key store's code for the newest write that failed ('' once a write reached the disk). */
+  let lastWriteError = '';
 
   const clone = (map) => new Map([...map].map(([id, list]) => [id, [...list]]));
   const clock = () => { try { const v = Number(now()); return Number.isFinite(v) ? v : 0; } catch { return 0; } };
@@ -143,13 +147,27 @@ function createVault({ filePath, store, isProtected, now = steadyMs }) {
       out[id] = list[0].toString('base64');
       if (list.length > 1) previous[id] = list.slice(1).map((k) => k.toString('base64'));
     }
-    store.writeObject(filePath, { version: FORMAT, keys: out, previous, updatedAt: Date.now() });
+    const record = { version: FORMAT, keys: out, previous, updatedAt: Date.now() };
+    // Remediation S02: with the key store's durable write, this write's own outcome (on disk or a
+    // coded error) decides; it is queued after the earlier writes of the file, so the order holds.
+    // The refusals the old call threw at once (no protected store) come back here as false.
+    const durable = typeof store.writeObjectDurable === 'function';
+    let outcome = null;
+    if (durable) {
+      outcome = Promise.resolve().then(() => store.writeObjectDurable(filePath, record)).then(() => true, (err) => {
+        lastWriteError = err?.code || 'write_failed';
+        return false;
+      });
+    } else {
+      store.writeObject(filePath, record);
+    }
     keys = next;
     status = 'ok';
-    if (typeof store.flush !== 'function') { confirmed = clone(next); lastWrite = null; return; }
+    if (!durable && typeof store.flush !== 'function') { confirmed = clone(next); lastWrite = null; return; }
     const mine = next;
-    lastWrite = Promise.resolve().then(() => store.flush(filePath)).then((v) => v !== false, () => false)
+    lastWrite = (outcome || Promise.resolve().then(() => store.flush(filePath)).then((v) => v !== false, () => false))
       .then((ok) => {
+        if (ok) lastWriteError = '';
         if (ok) confirmed = clone(mine);
         else if (keys === mine && confirmed) keys = clone(confirmed);
         return ok;
@@ -278,8 +296,10 @@ function createVault({ filePath, store, isProtected, now = steadyMs }) {
 
   /** The newest write reached the disk: true, false, or a promise of one (a background write). */
   const written = () => lastWrite || Promise.resolve(true);
+  /** Why the newest failed write failed (the key store's code), '' when none failed. */
+  const writeError = () => lastWriteError;
 
-  return { supported, seal, open, dropKey, hasKey, beginRotation, finishRotation, destroy, state, written };
+  return { supported, seal, open, dropKey, hasKey, beginRotation, finishRotation, destroy, state, written, writeError };
 }
 
 /** A unit-length vector as bytes (float32, little endian), and back. */

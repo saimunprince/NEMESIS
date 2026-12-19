@@ -53,6 +53,7 @@ from jarvis_voice.config import ScreenLimits
 from jarvis_voice.hands import (
     MAX_KEY_REPEAT,
     MAX_SCROLL,
+    MAX_TYPE_CHARS,
     MAX_WAIT_SECS,
     Hands,
     HandsError,
@@ -136,6 +137,10 @@ class _LookAgain(HandsError):
     """A check before the action (action_checks.py) found the screen or the window in front changed: a fresh picture goes back."""
 
 
+class _PartDone(_LookAgain):
+    """A type or key call sent in parts: a check before a later part refused it, after the first part(s) went."""
+
+
 NOT_LOOKED = (
     "NOT DONE: you have not looked at the screen since they last spoke, and it may have changed. "
     "This is the screen right now — take the position from this picture and send the action again."
@@ -162,6 +167,17 @@ UNSETTLED = (
     "Tell them in one short line what keeps changing on the screen, and carry on only when they ask."
 )
 PASSWORD_BOX = "The box with the keyboard focus is a password box, so nothing was typed. They type passwords themselves, never you; tell them."
+# A type or key call sent in parts (action_checks.type_parts / key_parts) that a check stopped after its first part.
+PART_SENT = {"type": "The text before that was typed; the rest was not", "key": "The keys before that were pressed; the rest were not"}
+PART_LOOK_AGAIN = ". This is the screen right now: look at it, and send the rest again only if it is still right."
+PASSWORD_PART = (
+    "The keyboard focus moved to a password box part way through. {sent}. "
+    "They type passwords themselves, never you; tell them. The screen now:"
+)
+LEARNED_NOTE = (
+    " Note: {pct}% of the screen kept changing on its own between your looks and was not checked before this action;"
+    " if something new may have appeared there, look again."
+)
 SHELL_NOTE = (
     " Caution: the window receiving this is a {kind} ({exe}): what is typed there can run as a command."
 )
@@ -398,11 +414,16 @@ class ScreenTools:
         self._basis_own: list[tuple[int, int, int, int]] = []  # Jarvis's own windows then (their changes do not count)
         self._seen: action_checks.Fingerprint | None = None    # the screen the brain really last saw (a picture it got)
         self._seen_own: list[tuple[int, int, int, int]] = []
+        # The hands' own last action since that picture (name, target points), or None: a scroll right after their
+        # own scroll at the same place is expected to find the page moved under the pointer.
+        self._own_last: tuple[str, tuple[tuple[int, int], ...]] | None = None
         self._focus: action_checks.WindowInfo | None = None   # the window in front at that moment
+        self._seen_focus: action_checks.WindowInfo | None = None  # the window in front at the brain's last picture
         self._pre: action_checks.Fingerprint | None = None     # the screen right before the action now running
         self._pre_own: list[tuple[int, int, int, int]] = []    # Jarvis's own windows then
         self._pre_points: tuple[tuple[int, int], ...] = ()     # where the action now running aims
-        self._restless: Any = None    # cells that changed at the last "changed since your last look" refusal
+        self._restless: Any = None    # (region, mask): cells learned as updating on their own (changed at two refusals in a row)
+        self._suspect: Any = None     # (region, mask): cells that changed at the last such refusal (learned only if they change again)
         self._stale = 0               # such refusals in a row this turn
         self._progress = action_checks.ProgressCounter(self._checks.max_no_change)
         self._stuck = 0               # >0: screen work stopped until they speak (no progress, or a screen that never settles)
@@ -468,11 +489,14 @@ class ScreenTools:
         self._basis_own = []
         self._seen = None
         self._seen_own = []
+        self._own_last = None
         self._focus = None
+        self._seen_focus = None
         self._pre = None
         self._pre_own = []
         self._pre_points = ()
         self._restless = None
+        self._suspect = None
         self._reset_progress()
 
     def _reset_progress(self) -> None:
@@ -586,6 +610,7 @@ class ScreenTools:
                 return await self._list_controls(args, epoch)
             done = await self._act(name, args, epoch)
             self._acted()
+            self._notify("acted", step=self._step, tool=name)   # the input ran: the overlay's ripple and timeline result
             if not self._is_last(tool_id):
                 if name == "wait" or not self._checking():
                     await asyncio.sleep(self._limits.between_ms / 1000)
@@ -593,6 +618,7 @@ class ScreenTools:
                 # The hands' own action changed the screen: wait until it is still, and that is what the next action expects.
                 after = await self._settle_after(epoch)
                 await self._remember(after)
+                self._own_last = (name, self._pre_points)
                 stop = self._effect(name, args, after)
                 if stop:
                     self._broken_seq = seq
@@ -625,6 +651,13 @@ class ScreenTools:
         except _LookAgain as error:
             # A check before the action: the screen or the window in front changed since the brain looked.
             self._broken_seq = seq
+            if isinstance(error, _PartDone):
+                # The first part went (its own Tab or shortcut moved the focus): not a screen that never settles.
+                logger.info(f"Screen: {name} stopped part way by a check; a fresh picture was sent back")
+                try:
+                    return self._fail(f"PARTLY DONE: {error}", await self._look(epoch))
+                except HandsError:
+                    return self._fail(STOPPED)
             self._stale += 1
             logger.info(f"Screen: {name} refused by a check before acting ({self._stale} in a row); a fresh picture was sent back")
             told = f"NOT DONE: {error}.{LOOK_AGAIN}"
@@ -809,14 +842,29 @@ class ScreenTools:
             text = str(args.get("text") or "")
             if not text:
                 raise HandsError("There is no text to type.")
+            # A Tab or a new line before more text may move the focus (to a password box, another window):
+            # the text after it is checked again before it is typed (action_checks.type_parts).
+            parts = action_checks.type_parts(text) if self._checks.focus or self._checks.password else [text]
+            if len(parts) > 1 and len(text) > MAX_TYPE_CHARS:
+                raise HandsError(f"That is {len(text)} characters; type at most {MAX_TYPE_CHARS} at a time, or write a file instead.")
             await self._guard(epoch, action=name)
-            await hands.run(hands.type_text, text)
+            await self._in_parts(name, parts, epoch, lambda part: hands.run(hands.type_text, part))
             return "Typed."
 
         if name == "key":
             chords = parse_keys(str(args.get("text") or ""))
-            await self._guard(epoch, action=name, writes=action_checks.key_writes(chords))
-            await hands.run(hands.press, chords, int(args.get("repeat") or 1))
+            repeat = int(args.get("repeat") or 1)
+            # Writing keys after a key that may move the focus (Tab, alt+Tab, win+r, a shortcut) are checked
+            # again before they are pressed (action_checks.key_parts); the repeats count as one sequence.
+            parts = [chords]
+            if self._checks.focus or self._checks.password:
+                split = action_checks.key_parts(chords * max(1, min(repeat, MAX_KEY_REPEAT)))
+                parts = split if len(split) > 1 else parts
+            await self._guard(epoch, action=name, writes=action_checks.key_writes(parts[0]))
+            if len(parts) == 1:
+                await hands.run(hands.press, chords, repeat)
+            else:
+                await self._in_parts(name, parts, epoch, lambda part: hands.run(hands.press, part, 1))
             return "Pressed."
 
         raise HandsError(f"{name} is not a screen tool.")
@@ -828,6 +876,9 @@ class ScreenTools:
         With `action` (every input tool but mouse_move), the checks of action_checks.py run last, right before the input.
         `writes`: key presses that put text in the focused box (the password check runs for them as for typing)."""
         await self._guard_basic(epoch, *points)
+        if points:
+            # The overlay's target box (computer-overlay.js): where the input about to run aims, before its checks.
+            self._notify("target", step=self._step, tool=action or "mouse_move", points=[[int(x), int(y)] for x, y in points])
         if action is not None:
             await self._verify_before(action, points, epoch, writes=writes)
             self._stale = 0   # the checks passed: the "never settles" count starts again
@@ -903,7 +954,49 @@ class ScreenTools:
         self._basis_own = list((await self._read("own_rects")) or []) if fp is not None else []
         if look:
             self._seen, self._seen_own = fp, list(self._basis_own)
+            self._own_last = None
         self._focus = await self._read("foreground") if self._checks.focus else None
+        if look:
+            self._seen_focus = self._focus
+
+    def _window_moved(self) -> bool:
+        """Is another window in front now than at the brain's last picture? False when either is not known."""
+        seen, now = self._seen_focus, self._focus
+        return bool(seen is not None and now is not None and seen.hwnd and now.hwnd != seen.hwnd)
+
+    async def _in_parts(self, action: str, parts: list[Any], epoch: int, send: Callable[[Any], Any]) -> None:
+        """Send a type or key call part by part (action_checks.type_parts / key_parts). Before each later part,
+        once the focus had a moment to move: the window in front and the password box are checked again, as
+        before the first. A refusal there stops the rest, and the brain is told what went (_PartDone)."""
+        c = self._checks
+        start = await self._read("foreground") if c.focus and len(parts) > 1 else None
+        for index, part in enumerate(parts):
+            if index:
+                await asyncio.sleep(c.refocus_s)
+                self._check(epoch)
+                await self._check_part(action, index, start, epoch)
+            await send(part)
+
+    async def _check_part(self, action: str, index: int, start: action_checks.WindowInfo | None, epoch: int) -> None:
+        c = self._checks
+        sent = PART_SENT["type" if action == "type" else "key"]
+        try:
+            if c.focus:
+                await self._check_focus(action, epoch, start=start, part=index)
+        except _NotLooked:
+            self._acted()
+            raise _PartDone(f"No look this turn, and a window that runs commands is in front now. {sent}{PART_LOOK_AGAIN}") from None
+        except _LookAgain as error:
+            self._acted()
+            raise _PartDone(f"{error}. {sent}{PART_LOOK_AGAIN}") from None
+        if c.password:
+            password = await self._read("focused_password", own_thread=True)
+            self._check(epoch)
+            if password is True:
+                self._record("password", False, action, "the focused box is a password box", part=index)
+                self._acted()
+                raise _PartDone(PASSWORD_PART.format(sent=sent))
+            self._record("password", None if password is None else True, action, part=index)
 
     @staticmethod
     def _window_words(info: action_checks.WindowInfo | None) -> str:
@@ -947,6 +1040,11 @@ class ScreenTools:
         # Around the target the reference is the picture the brain really got, even after the hands' own
         # action earlier in this reply (a click there may have opened a dialog the brain never saw).
         seen = self._seen if points and self._seen is not basis and action_checks.comparable(self._seen, fresh) else None
+        if seen is not None and action == "scroll" and self._own_last is not None and self._own_last[0] == "scroll" \
+                and action_checks.same_place(self._own_last[1], points, c.rescroll_px) and not self._window_moved():
+            # "Scroll down, scroll down": the brain asked for more of the same; its own scroll moved the page there.
+            # Not when another window came to the front since the picture (the first scroll opened a dialog there).
+            seen = None
         restless = None
         if self._restless is not None and self._restless[0] == fresh.region and self._restless[1].size == fresh.size:
             restless = self._restless[1]
@@ -993,21 +1091,40 @@ class ScreenTools:
                         latest = still
                         whole, near, reason = judge(still, moving)
             self._pre = latest
+        # Changed cells the learned area left out of this pass: the brain is told (they were not checked).
+        hidden = 0
+        if reason is None and restless is not None:
+            hidden = action_checks.hidden_by(basis, latest, restless, noise=c.noise, targets=points, radius=c.near_radius)
         self._record(
             "fresh", reason is None, action, reason or "",
             changed=round(whole.fraction, 4), near=near, ignored=whole.ignored, probed=probed, moving_near=moving_near,
-            ms=round((time.monotonic() - started) * 1000),
+            learned=hidden, ms=round((time.monotonic() - started) * 1000),
         )
-        # What changed at a refusal is remembered for this turn: if the same cells change again before a later try,
-        # they are content that updates on its own (a graph, a ticker) and are left out away from the target (never in
-        # the target's square). When an action passes, changes touching that area widen it (a graph's bars reach cells
-        # they had not reached yet); changes elsewhere are not learned.
+        if hidden:
+            self._notes.append(LEARNED_NOTE.format(pct=round(hidden * 100 / max(1, whole.total), 1)))
+        # What changed at a refusal is remembered for this turn as a suspect. Only cells that change again at a later
+        # refusal are learned as content that updates on its own (a graph, a ticker) and are left out away from the
+        # target (never in the target's square): one change alone (a panel or a dialog that appeared) is never
+        # learned. When an action passes, changes touching the learned area widen it (a graph's bars reach cells they
+        # had not reached yet); changes elsewhere are not learned. The learned area stays under restless_max_frac.
         changes = action_checks.grown_changes(basis, latest, c.noise)
         if reason:
-            self._restless = (fresh.region, action_checks.merge_masks(restless, changes))
+            suspect = self._suspect[1] if self._suspect is not None and self._suspect[0] == fresh.region else None
+            self._learn(fresh.region, restless, action_checks.both(changes, suspect))
+            self._suspect = (fresh.region, changes) if changes is not None else None
             raise _LookAgain(reason[:1].upper() + reason[1:])
         if restless is not None and changes is not None:
-            self._restless = (fresh.region, action_checks.merge_masks(restless, action_checks.touching(changes, restless)))
+            self._learn(fresh.region, restless, action_checks.touching(changes, restless))
+
+    def _learn(self, region: tuple[int, int, int, int], restless: Any, new: Any) -> None:
+        """Add `new` cells to the learned area, unless that takes it past restless_max_frac of the screen."""
+        if new is None or not action_checks.share(new):
+            return
+        merged = action_checks.merge_masks(restless, new)
+        if action_checks.share(merged) <= self._checks.restless_max_frac:
+            self._restless = (region, merged)
+        else:
+            logger.debug(f"Screen check: a changing area of {action_checks.share(merged) * 100:.1f}% of the screen was not learned")
 
     async def _near_still(self, last: action_checks.Fingerprint, points: tuple[tuple[int, int], ...],
                           region: tuple[int, int, int, int] | None, epoch: int) -> action_checks.Fingerprint | None:
@@ -1030,19 +1147,27 @@ class ScreenTools:
                 return last
         return None
 
-    async def _check_focus(self, action: str, epoch: int) -> None:
+    async def _check_focus(self, action: str, epoch: int, *, start: action_checks.WindowInfo | None = None,
+                           part: int | None = None) -> None:
+        """`part`: before a later part of a call sent in parts (_in_parts); `start` is the window in front when
+        that call began (compared with when there was no look this turn)."""
         now = await self._read("foreground")
         self._check(epoch)
+        extra = {} if part is None else {"part": part}
         if now is None:
-            self._record("focus", None, action, "the window in front could not be read")
+            self._record("focus", None, action, "the window in front could not be read", **extra)
             return
         kind = action_checks.shell_kind(now)
-        fields = {"window_kind": kind, "exe": now.exe_name, "risk": "high" if kind else ""}
+        fields = {"window_kind": kind, "exe": now.exe_name, "risk": "high" if kind else "", **extra}
         expected = self._focus
         if kind and self._view is None:
             # No look this turn, and what is typed would go to a window that runs commands: look first.
             self._record("focus", False, action, "no look this turn, and a window that runs commands is in front", **fields)
             raise _NotLooked()
+        if expected is None and start is not None and start.hwnd and now.hwnd != start.hwnd:
+            # No look to compare with, but this call's own keys brought another window to the front (alt+Tab).
+            self._record("focus", False, action, "a different window came to the front during this call", **fields)
+            raise _LookAgain(f"A different window came to the front during this call ({self._window_words(now)})")
         if expected is None:
             why = "no look this turn to compare with" if self._view is None else "the window in front at the last look is not known"
             self._record("focus", None, action, why, **fields)
@@ -1055,7 +1180,9 @@ class ScreenTools:
             self._record("focus", True, action, "", **fields)
         if kind:
             words = {"shell": "command shell", "terminal": "terminal window", "run": "Run box"}.get(kind, kind)
-            self._notes.append(SHELL_NOTE.format(kind=words, exe=now.exe_name or "unknown program"))
+            note = SHELL_NOTE.format(kind=words, exe=now.exe_name or "unknown program")
+            if note not in self._notes:   # once per call, also when it is sent in parts
+                self._notes.append(note)
 
     async def _settle_after(self, epoch: int) -> action_checks.Fingerprint | None:
         """After the hands' own action in the middle of a step: the screen once it is still (two reads agree),

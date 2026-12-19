@@ -584,10 +584,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if self._screen is not None:
             # Local live vision (jarvis_voice/vision/): read_screen_text and wait_for_screen_change, only with [screen] live_vision.
             # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
+            # The target resolver (vision/resolve.py): find_on_screen and click_text, same flag.
             from jarvis_voice import vision, windows_tools
+            from jarvis_voice.vision import tools as vision_tools
 
             servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
-                *self._screen.sdk_tools(), *vision.sdk_tools(self._screen),
+                *self._screen.sdk_tools(), *vision.sdk_tools(self._screen), *vision_tools.resolver_sdk_tools(self._screen),
                 *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
             ])
         if config.life is not None and config.life.needs_name:
@@ -621,7 +623,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # Also hands this brain's route (model + credentials, memory only) to the task runner.
             from jarvis_voice.tasks import tools as task_tools
 
-            servers[TASKS_SERVER] = create_sdk_mcp_server(name=TASKS_SERVER, version="1.0.0", tools=task_tools.brain_tools(task_tools.route_of(config)))
+            servers[TASKS_SERVER] = create_sdk_mcp_server(name=TASKS_SERVER, version="1.0.0", tools=task_tools.brain_tools(task_tools.route_of(config), brain=self))
         from jarvis_voice import local_only
 
         if local_only.active():

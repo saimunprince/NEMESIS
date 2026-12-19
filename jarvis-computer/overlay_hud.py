@@ -37,6 +37,7 @@ Protocol — NDJSON, ek line ek paigham:
                                  "step":3,"maxSteps":50,"thought":"...","startedAt":1712345678901}}
         {"cmd":"hide"}    {"cmd":"expand","value":true}    {"cmd":"snapshot","path":"..."}  (debug)    {"cmd":"shutdown"}
         {"cmd":"pointer","pointer":{"steps":[{"x":10,"y":20,"label":"Click File"}],"index":0}|null}
+        {"cmd":"marks","marks":{"target":{...}|null,"ripple":{...}|null,"refused":{...}|null}}  (overlay_marks.py)
     stdout (yahan -> Electron)
         {"event":"ready"}   {"event":"layout","pill":[x,y,w,h],"panel":[x,y,w,h]|null}
         {"event":"stop","id":"t1","via":"esc"}    # user ne asli keyboard par Esc dabaya
@@ -48,6 +49,11 @@ Protocol — NDJSON, ek line ek paigham:
               lete hain. Mouse kabhi nahi hilta, kuch click nahi hota. Ye bhi
               screenshot mein nahi aata (WDA_EXCLUDEFROMCAPTURE). "hide" se nahi
               chhupta: sirf Electron ka `pointer: null` ya user ka Done.
+  5. Marks  — the engine's own screen action (overlay_marks.py): a box round the
+              place an input is about to go, a ring once a click ran there, and a
+              red ring with the reason when a check refused it. Only from Electron's
+              "marks" (built from the engine's events); click-through, excluded
+              from capture, gone on "hide".
 
 Akela chala kar dekhne ke liye:
     python overlay_hud.py --demo
@@ -96,6 +102,7 @@ logging.basicConfig(level=os.environ.get("JARVIS_OVERLAY_LOG", "INFO"), stream=s
 log = logging.getLogger("overlay")
 
 import desktop_layout  # noqa: E402  (har screen ka naqsha; ye process DPI aware hai, upar)
+import overlay_marks  # noqa: E402  (the marks' pure rules: no Win32 there)
 
 # Esc = stop. Na mile to HUD waisa hi chalta hai — sirf ishara purana rehta hai.
 try:
@@ -930,8 +937,13 @@ class Hud:
                     th = ellipsize(r.get("thought") or "—", f_row, tmax)
                     d.text((text_x, ry), th, font=f_row, fill=white + (235 if last else 170,))
                     act = " ".join((r.get("action") or "").split())
+                    res = None if act else overlay_marks.result_line(r)
                     if act:
                         d.text((text_x, ry + int(19 * S)), ellipsize(act, f_sub, tmax - tw_ - int(10 * S)), font=f_sub, fill=(accent + (200,)) if last else (255, 255, 255, 105))
+                    elif res is not None:
+                        # The step's result as the engine reported it (target / acted / check): never guessed.
+                        rtext, rtone = res
+                        d.text((text_x, ry + int(19 * S)), ellipsize(rtext, f_sub, tmax - tw_ - int(10 * S)), font=f_sub, fill=hexrgb(ACCENT[rtone]) + (220 if last else 160,))
             self.layout["panel_local"] = (px, ptop, W, panel_h)
 
         # hint (alag layer)
@@ -1301,6 +1313,214 @@ class Pointer:
         return img, buttons
 
 
+# ---------------------------------------------------------------- Marks (one engine action)
+class Marks:
+    """Target box, click ripple and refusal marker of the engine's current screen action.
+
+    Every window is click-through and excluded from capture (LayeredWindow). Rules and times are
+    in overlay_marks.py; this class only makes, moves and fades the windows."""
+
+    RING = 13            # ripple's first radius (design units)
+    RING_GROW = 3.0      # ...and how many times it grows
+    REFUSED_CARD_W = 280
+
+    def __init__(self) -> None:
+        self.active = False   # this run sends the engine's own marks
+        self.target: Optional[Dict[str, Any]] = None
+        self.boxes: List["LayeredWindow"] = []
+        self.ripple_win: Optional["LayeredWindow"] = None
+        self.ripple_frames: List[Image.Image] = []
+        self.ripple_t0 = -1.0
+        self.ripple_id: Optional[int] = None
+        self.refused_wins: List["LayeredWindow"] = []
+        self.refused_t0 = -1.0
+        self.refused_id: Optional[int] = None
+        self.box_t0 = 0.0
+
+    @staticmethod
+    def _screen(screens: List["desktop_layout.Screen"], x: int, y: int):
+        return desktop_layout.screen_at(screens, x, y) if screens else None
+
+    # ── state ─────────────────────────────────────────────────────────────
+    def set(self, raw: Any, screens: List["desktop_layout.Screen"], now: float) -> None:
+        m = overlay_marks.clean_marks(raw)
+        self.active = m["active"]
+        target = m["target"]
+        if not overlay_marks.same_points(target, self.target):
+            self._close_boxes()
+            self.target = target
+            self.box_t0 = now
+            for x, y in overlay_marks.points_of(target):
+                here = self._screen(screens, x, y)
+                if here is None:
+                    continue   # that place is on no screen now: nothing to point at
+                left, top, side = overlay_marks.box_window(x, y, here.scale or 1.0)
+                win = LayeredWindow(side, side, left, top, click_through=True)
+                win.set_array(premul(self._render_box(side, here.scale or 1.0)))
+                win.show()
+                win.flush(alpha=255)
+                self.boxes.append(win)
+        ripple = m["ripple"]
+        if ripple is not None and ripple["id"] != self.ripple_id:
+            self.ripple_id = ripple["id"]
+            here = self._screen(screens, ripple["x"], ripple["y"])
+            self._close_ripple()
+            if here is not None:
+                S = here.scale or 1.0
+                self.ripple_frames = self._render_ripple(S)
+                side = self.ripple_frames[0].width
+                self.ripple_win = LayeredWindow(side, side, ripple["x"] - side // 2, ripple["y"] - side // 2, click_through=True)
+                self.ripple_t0 = now
+        refused = m["refused"]
+        if refused is not None and refused["id"] != self.refused_id:
+            self.refused_id = refused["id"]
+            self._close_refused()
+            here = self._screen(screens, refused["x"], refused["y"])
+            if here is not None:
+                self._open_refused(refused, here, now)
+
+    def _open_refused(self, refused: Dict[str, Any], here, now: float) -> None:
+        S = here.scale or 1.0
+        x, y = refused["x"], refused["y"]
+        ring = self._render_refused_ring(S)
+        side = ring.width
+        mark = LayeredWindow(side, side, x - side // 2, y - side // 2, click_through=True)
+        mark.set_array(premul(ring))
+        card = self._render_refused_card(refused["reason"], S)
+        cx, cy = overlay_marks.place_beside(x, y, (here.left, here.top, here.width, here.height), card.width, card.height, int(30 * S), int(10 * S))
+        label = LayeredWindow(card.width, card.height, cx, cy, click_through=True)
+        label.set_array(premul(card))
+        self.refused_wins = [mark, label]
+        self.refused_t0 = now
+        for win in self.refused_wins:
+            win.show()
+            win.flush(alpha=0)
+
+    def _close_boxes(self) -> None:
+        for win in self.boxes:
+            win.destroy()
+        self.boxes = []
+        self.target = None
+
+    def _close_ripple(self) -> None:
+        if self.ripple_win is not None:
+            self.ripple_win.destroy()
+        self.ripple_win = None
+        self.ripple_t0 = -1.0
+
+    def _close_refused(self) -> None:
+        for win in self.refused_wins:
+            win.destroy()
+        self.refused_wins = []
+        self.refused_t0 = -1.0
+
+    def hide(self) -> None:
+        """Everything goes ("hide", or the task ended). Ids are kept: an old ripple never replays."""
+        self.active = False
+        self._close_boxes()
+        self._close_ripple()
+        self._close_refused()
+
+    destroy = hide
+
+    # ── har frame ─────────────────────────────────────────────────────────
+    def frame(self, now: float) -> None:
+        if self.boxes:
+            wave = 0.5 + 0.5 * math.sin((now - self.box_t0) * 2 * math.pi / 1.2)
+            for win in self.boxes:
+                win.flush(alpha=int(170 + 85 * wave))
+        if self.ripple_win is not None:
+            k = overlay_marks.ripple_frame(self.ripple_t0, now, len(self.ripple_frames))
+            if k is None:
+                self._close_ripple()
+            else:
+                self.ripple_win.set_array(premul(self.ripple_frames[k]))
+                self.ripple_win.show()
+                self.ripple_win.flush(alpha=255)
+        if self.refused_wins:
+            a = overlay_marks.refused_alpha(self.refused_t0, now)
+            if a is None:
+                self._close_refused()
+            else:
+                for win in self.refused_wins:
+                    win.flush(alpha=int(255 * a))
+
+    # ── drawing (no corner marks: whole rounded shapes only) ──────────────
+    @staticmethod
+    def _render_box(side: int, S: float) -> Image.Image:
+        ss = 3
+        big = Image.new("RGBA", (side * ss, side * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        c = side * ss / 2
+        half = overlay_marks.BOX * S * ss / 2
+        accent = hexrgb(ACCENT["live"])
+        glow = 5 * S * ss
+        d.rounded_rectangle([(c - half - glow, c - half - glow), (c + half + glow, c + half + glow)], radius=12 * S * ss,
+                            outline=accent + (80,), width=int(8 * S * ss))
+        d.rounded_rectangle([(c - half, c - half), (c + half, c + half)], radius=9 * S * ss, outline=(255, 255, 255, 255), width=int(3 * S * ss))
+        inner = 2.6 * S * ss
+        d.rounded_rectangle([(c - half + inner, c - half + inner), (c + half - inner, c + half - inner)], radius=7 * S * ss,
+                            outline=accent + (255,), width=int(2.2 * S * ss))
+        dot = 3.5 * S * ss
+        d.ellipse([(c - dot, c - dot), (c + dot, c + dot)], fill=accent + (255,), outline=(255, 255, 255, 255))
+        return big.resize((side, side), Image.LANCZOS)
+
+    def _render_ripple(self, S: float) -> List[Image.Image]:
+        side = int(2 * (self.RING * self.RING_GROW + 10) * S)
+        c = side / 2
+        accent = hexrgb(ACCENT["live"])
+        frames = []
+        for i in range(overlay_marks.RIPPLE_FRAMES):
+            t = i / max(1, overlay_marks.RIPPLE_FRAMES - 1)
+            rad = self.RING * S * (1 + (self.RING_GROW - 1) * ease_out(t))
+            a = int(255 * (1 - t) ** 1.2)
+            im = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(im)
+            dr.ellipse([(c - rad, c - rad), (c + rad, c + rad)], outline=accent + (a,), width=max(1, int(4 * S)))
+            dr.ellipse([(c - rad, c - rad), (c + rad, c + rad)], outline=(255, 255, 255, a), width=max(1, int(1.6 * S)))
+            frames.append(im)
+        return frames
+
+    @staticmethod
+    def _render_refused_ring(S: float) -> Image.Image:
+        ss = 3
+        side = int(64 * S)
+        big = Image.new("RGBA", (side * ss, side * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        c = side * ss / 2
+        bad = hexrgb(ACCENT["bad"])
+        r = 22 * S * ss
+        d.ellipse([(c - r, c - r), (c + r, c + r)], outline=(255, 255, 255, 255), width=int(3.2 * S * ss))
+        inner = 3 * S * ss
+        d.ellipse([(c - r + inner, c - r + inner), (c + r - inner, c + r - inner)], outline=bad + (255,), width=int(2.6 * S * ss))
+        k = r * 0.5
+        d.line([(c - k, c + k), (c + k, c - k)], fill=bad + (255,), width=int(3 * S * ss))
+        return big.resize((side, side), Image.LANCZOS)
+
+    def _render_refused_card(self, reason: str, S: float) -> Image.Image:
+        W = int(self.REFUSED_CARD_W * S)
+        pad = int(12 * S)
+        f_kick, f_text = font("sb", 10 * S), font("reg", 12.5 * S)
+        kicker, body = overlay_marks.refusal_lines(reason)
+        lines = wrap_lines(body, f_text, W - 2 * pad, 3)
+        line_h = int(18 * S)
+        H = pad + int(18 * S) + line_h * len(lines) + pad
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (W, H), (24, 12, 16, 240)), (0, 0), rr_mask(W, H, 12 * S))
+        bad = hexrgb(ACCENT["bad"])
+        border = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(border).rounded_rectangle([(0, 0), (W - 1, H - 1)], radius=12 * S, outline=255, width=max(1, int(1.2 * S)))
+        img.paste(Image.new("RGBA", (W, H), bad + (200,)), (0, 0), border)
+        d = ImageDraw.Draw(img)
+        y = pad
+        spaced_text(d, (pad, y), kicker, f_kick, bad + (255,), 1.2 * S)
+        y += int(18 * S)
+        for line in lines:
+            d.text((pad, y), line, font=f_text, fill=(244, 236, 238, 255))
+            y += line_h
+        return img
+
+
 # ---------------------------------------------------------------- app
 class OverlayApp:
     def __init__(self) -> None:
@@ -1310,6 +1530,7 @@ class OverlayApp:
         self.comet: Optional[Comet] = None
         self.hud: Optional[Hud] = None
         self.pointer = Pointer(self.emit)
+        self.marks = Marks()
         self._screens: List["desktop_layout.Screen"] = []
         self._layout: Tuple = ()
         self._build(desktop_layout.read_screens(), time.perf_counter())
@@ -1339,6 +1560,11 @@ class OverlayApp:
         if self.pointer.data is not None:
             # Screens badlin: ring aur card nayi jagah par (ya ghaib, agar wo jagah ab kisi screen par nahi).
             self.pointer.set(self.pointer.data, self._screens, now)
+        if getattr(self, "marks", None) is not None and self.marks.target is not None:
+            # The screens changed: the box is drawn again where its point is now (or not, if on no screen).
+            target = self.marks.target
+            self.marks._close_boxes()
+            self.marks.set({"active": self.marks.active, "target": target}, self._screens, now)
         state = getattr(self, "state", None)
         if old_hud is not None and state:
             # Chalte kaam ke beech naqsha badla: wohi halat nayi jagah par.
@@ -1428,6 +1654,9 @@ class OverlayApp:
                 aura.alpha = aura.alpha_target = 0.0
                 aura.win.hide()
             self.comet.win.hide()
+            self.marks.hide()
+        elif cmd == "marks":
+            self.marks.set(msg.get("marks"), self._screens, now)
         elif cmd == "pointer":
             self.pointer.set(msg.get("pointer"), self._screens, now)
         elif cmd == "expand":
@@ -1499,7 +1728,9 @@ class OverlayApp:
                     self.hud.set_pointer(pt.x, pt.y, now)
                     if n % 2 == 0:
                         self.hud.frame(now)
-                    self.comet.frame(now, (pt.x, pt.y), live, ph == "running")
+                    # The comet's own ripple guesses a click from a cursor jump (the sidecar agent sends
+                    # no click event). While the engine sends real marks, only their ripple is drawn.
+                    self.comet.frame(now, (pt.x, pt.y), live, ph == "running" and not self.marks.active)
                 else:
                     self.comet.frame(now, (0, 0), False, False)
                     self.hud.frame(now)
@@ -1507,6 +1738,7 @@ class OverlayApp:
                         aura.win.hide()
                 if n % 2 == 0:
                     self.pointer.frame(now)
+                self.marks.frame(now)
             except Exception:  # noqa: BLE001
                 log.error("frame: %s", traceback.format_exc())
             n += 1
@@ -1516,6 +1748,7 @@ class OverlayApp:
         if self.esc is not None:
             self.esc.disarm()
         self.pointer.destroy()
+        self.marks.destroy()
         for w in [self.hud.win, self.comet.win] + [a.win for a in self.auras]:
             w.destroy()
 

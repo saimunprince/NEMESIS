@@ -59,7 +59,7 @@ const RULES = {
     if (desc.os !== 'linux') return entry(PENDING, 'No secret store for this system.');
     if (!secrets.available) return entry(DEPENDENCY, 'No encryption is available for saved keys.', KEYRING_FIX);
     // Remediation S01: such a store never gets a secret; keys typed in Settings last until Jarvis closes.
-    if (!secrets.protected) return entry(PARTIAL, `No keyring answers (${secrets.backend || 'unknown'} store): keys are kept only until Jarvis closes and are never written with Chromium's built-in fixed password. Files saved that way earlier still open and are encrypted again after a keyring is set up and the keys are saved again.`, KEYRING_FIX);
+    if (!secrets.protected) return entry(PARTIAL, `No keyring answers (${secrets.backend || 'unknown'} store): secrets are refused and never written with Chromium's built-in fixed password. AI keys saved in Settings are kept only until Jarvis closes; other sign-ins and tokens are not saved. Files saved that way earlier still open, are listed under Settings > AI keys, and are encrypted again after a keyring is set up and the keys are saved again.`, KEYRING_FIX);
     return entry(IMPLEMENTED, `Saved keys are protected by the ${secrets.backend} keyring.`);
   },
 

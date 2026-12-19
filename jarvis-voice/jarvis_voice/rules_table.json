@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "about": "One risk-based permission table (S05 / T-047). Written by tools/gen-rules-table.js from electron/services/safety/rules.js: do not edit by hand.",
+  "kinds": [
+    "talk",
+    "everyday",
+    "own_memory",
+    "files_confidential",
+    "other_user_data",
+    "delete_files",
+    "system_settings",
+    "install_software",
+    "privileged_command",
+    "change_permissions",
+    "manage_people",
+    "credentials",
+    "remote_control",
+    "payments",
+    "run_command",
+    "change_files",
+    "control_screen",
+    "personal_accounts"
+  ],
+  "origins": [
+    "local_voice",
+    "local_typed",
+    "remote_phone",
+    "background",
+    "screen_only"
+  ],
+  "taints": [
+    "none",
+    "screen",
+    "untrusted"
+  ],
+  "risks": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "effects": [
+    "allow",
+    "confirm",
+    "prove",
+    "deny"
+  ],
+  "strictness": {
+    "allow": 0,
+    "confirm": 1,
+    "prove": 2,
+    "deny": 3
+  },
+  "rows": {
+    "talk": {
+      "risk": "low",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "allow",
+        "background": "allow",
+        "screen_only": "allow"
+      }
+    },
+    "everyday": {
+      "risk": "low",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "allow",
+        "background": "allow",
+        "screen_only": "allow"
+      }
+    },
+    "own_memory": {
+      "risk": "low",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "allow",
+        "screen_only": "allow"
+      }
+    },
+    "files_confidential": {
+      "risk": "medium",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "prove",
+        "screen_only": "confirm"
+      }
+    },
+    "other_user_data": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "deny",
+        "local_typed": "deny",
+        "remote_phone": "deny",
+        "background": "deny",
+        "screen_only": "deny"
+      }
+    },
+    "delete_files": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "prove",
+        "screen_only": "confirm"
+      }
+    },
+    "system_settings": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "prove",
+        "screen_only": "confirm"
+      }
+    },
+    "install_software": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "prove",
+        "screen_only": "confirm"
+      }
+    },
+    "privileged_command": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "deny",
+        "background": "deny",
+        "screen_only": "prove"
+      }
+    },
+    "change_permissions": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "prove",
+        "local_typed": "prove",
+        "remote_phone": "deny",
+        "background": "deny",
+        "screen_only": "deny"
+      }
+    },
+    "manage_people": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "prove",
+        "local_typed": "prove",
+        "remote_phone": "deny",
+        "background": "deny",
+        "screen_only": "deny"
+      }
+    },
+    "credentials": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "deny",
+        "background": "deny",
+        "screen_only": "prove"
+      }
+    },
+    "remote_control": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "prove",
+        "screen_only": "confirm"
+      }
+    },
+    "payments": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
+        "remote_phone": "prove",
+        "background": "deny",
+        "screen_only": "confirm"
+      }
+    },
+    "run_command": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "confirm",
+        "screen_only": "confirm"
+      }
+    },
+    "change_files": {
+      "risk": "medium",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "confirm",
+        "screen_only": "confirm"
+      }
+    },
+    "control_screen": {
+      "risk": "low",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "deny",
+        "screen_only": "allow"
+      }
+    },
+    "personal_accounts": {
+      "risk": "medium",
+      "effects": {
+        "local_voice": "allow",
+        "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "confirm",
+        "screen_only": "confirm"
+      }
+    }
+  },
+  "taint_rules": {
+    "screen": {
+      "at_least": "confirm",
+      "unless": [
+        "talk",
+        "everyday",
+        "own_memory",
+        "control_screen"
+      ]
+    },
+    "untrusted": {
+      "at_least": "confirm",
+      "unless": [
+        "talk",
+        "everyday",
+        "own_memory"
+      ]
+    }
+  },
+  "workflow": {
+    "dry_run_risks": [
+      "medium",
+      "high"
+    ],
+    "ask_every_time_risk": "high",
+    "ask_every_time_at_least": "confirm"
+  },
+  "step_high_at_least": "confirm",
+  "unknown": {
+    "kind": "deny",
+    "origin": "strictest_of_all_origins",
+    "taint": "untrusted",
+    "risk": "high"
+  }
+}

@@ -823,6 +823,8 @@ export const bn: Record<keyof typeof en, string> = {
   'trail.running': "এখন",
   'trail.done': "হয়েছে",
   'trail.failed': "ব্যর্থ",
+  'trail.refused': "করা হয়নি",
+  'trail.partly': "আংশিক হয়েছে",
   'trail.ms': "{n}",
   'stage.hearing': "Jarvis যা শুনছে",
   'memory.view': "ভিউ",

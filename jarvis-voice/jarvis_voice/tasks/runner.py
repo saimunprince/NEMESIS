@@ -489,6 +489,9 @@ class TaskRunner:
         except Exception:  # noqa: BLE001 — the app being gone never breaks a task
             pass
         # Plan D10: news of the task is said in a live voice conversation, at a break.
+        # Not for a workflow (workflow.py): the brain runs it and hears each change in its own tool results.
+        if task.get("workflow"):
+            return
         try:
             from jarvis_voice import task_voice
 
@@ -503,6 +506,23 @@ class TaskRunner:
         moved = self.store.requeue_interrupted()
         if moved:
             logger.info(f"Tasks: {len(moved)} interrupted task(s) re-queued: {', '.join(moved)}")
+        for task_id in moved:
+            # A workflow (workflow.py) never goes on by itself after a restart: it waits paused for the user.
+            task = self.store.load(task_id)
+            if task is not None and task.get("workflow") and task.get("status") == "queued":
+                self.store.update(task_id, status="paused", resume_reason="restart")
+        for task in self.store.all():
+            # A workflow whose plan was waiting for its yes: the banner went with the old engine. Say so
+            # (workflow_next asks again); never leave "approve on screen" with nothing on screen.
+            workflow = task.get("workflow")
+            if (isinstance(workflow, dict) and workflow.get("approved") is not True
+                    and task.get("status") in ("needs_input", "queued", "paused")):
+                try:
+                    self.store.update(task["id"], question=(
+                        "The plan was waiting for approval when the app restarted, so no question is showing. Ask the "
+                        "assistant to continue the workflow and the plan is asked again on screen."))
+                except Exception as error:  # noqa: BLE001 — a note never blocks the engine start
+                    logger.debug(f"Tasks: workflow note skipped — {error}")
         return moved
 
     def set_route(self, route: Route) -> None:
@@ -647,18 +667,23 @@ class TaskRunner:
     def stop_screen_work(self) -> list[str]:
         """The emergency stop (stop_all.py): every open task that holds the screen stops now.
 
-        A task holds the screen when its record says `screen: true`. No task does today (guard.py
-        gives a task agent no screen tools and nothing sets the field); this is the path a later
-        screen workflow will use. Stopped, not paused: a paused screen job would resume onto a
-        screen that has changed. Returns the ids stopped.
+        A task holds the screen when its record says `screen: true` (guard.py gives a task agent no
+        screen tools; a workflow with screen steps sets it, workflow.py). Every open workflow stops
+        too, screen or not, and keeps its checkpoint (its steps), said in its result. Stopped, not
+        paused: a paused screen job would resume onto a screen that has changed. Returns the ids stopped.
         """
         stopped: list[str] = []
         for task in self.store.all():
             task_id = str(task.get("id") or "")
-            if task.get("status") not in OPEN_STATUSES or task.get("screen") is not True:
+            if task.get("status") not in OPEN_STATUSES or (task.get("screen") is not True and not task.get("workflow")):
                 continue
+            fields: dict[str, Any] = {"status": "stopped", "stop_reason": "emergency_stop", "pause_requested": False}
+            if task.get("workflow"):
+                from jarvis_voice.tasks.workflow import stopped_text
+
+                fields["result"] = stopped_text(task, "the emergency stop")
             try:
-                self.store.update(task_id, status="stopped", stop_reason="emergency_stop", pause_requested=False)
+                self.store.update(task_id, **fields)
             except TransitionError:  # finished in the meantime
                 continue
             if task_id in self._running:
@@ -677,6 +702,12 @@ class TaskRunner:
         status = task["status"]
         if status == "paused":
             return f"Task {task_id} is already paused."
+        if status == "running" and task.get("workflow") and not any(
+            step.get("status") == "started" for step in task.get("plan") or [] if isinstance(step, dict)
+        ):
+            # A workflow between steps (workflow.py): nothing is running, so it pauses now.
+            self.store.update(task_id, status="paused", pause_requested=False, resume_reason="paused")
+            return f"Workflow {task_id} paused; no new step starts until it is resumed."
         if status == "running":
             self.store.update(task_id, pause_requested=True)
             return f"Task {task_id} will pause after its current round."
@@ -702,6 +733,10 @@ class TaskRunner:
         self.store.update(task_id, status=status, pause_requested=False, resume_reason="paused")
         self._not_before.pop(task_id, None)
         self.kick()
+        if task.get("workflow"):
+            # A workflow (workflow.py) is driven by the brain, one step at a time: nothing here moves it on.
+            return (f"Workflow {task_id} resumed. It goes on only when the assistant continues it (workflow_next with id "
+                    f"{task_id}); ask the assistant to continue.")
         return f"Task {task_id} resumed." if status == "queued" else f"Task {task_id} is waiting for your answer: {task['question']}"
 
     def set_priority(self, task_id: str, priority: Any) -> str:
@@ -782,7 +817,8 @@ class TaskRunner:
             return
         now = self.clock()
         wait: list[float] = []
-        queued = [task for task in tasks if task["status"] == "queued" and task["id"] not in self._running]
+        # A workflow (workflow.py) is run by the brain, step by step, never by a task session here.
+        queued = [task for task in tasks if task["status"] == "queued" and task["id"] not in self._running and not task.get("workflow")]
         queued.sort(key=lambda task: (-PRIORITIES.get(priority_of(task.get("priority")), 1), task.get("created", 0)))
         for task in queued:
             if len(self._running) >= self.max_concurrent:

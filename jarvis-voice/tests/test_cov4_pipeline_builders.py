@@ -222,9 +222,17 @@ class SmallHelpers(unittest.TestCase):
             self.assertIsInstance(kwargs["aimer"], aim.Aimer)
             self.assertEqual(kwargs["aimer"]._model, "aim-model")
             self.assertEqual((kwargs["aim"], kwargs["max_steps"]), ("grid", 12))
-            # The fresh and effect checks are off unless [screen] strict_checks; the rest stay on.
+            # [screen] strict_checks = false turns only the fresh and effect checks off; the rest stay on.
             checks = kwargs["checks"]
             self.assertEqual((checks.fresh, checks.effect, checks.focus, checks.password, checks.refind), (False, False, True, True, True))
+            # The default (since the seven action-check findings were fixed) is on: all five checks run.
+            from jarvis_voice.config import ScreenLimits
+
+            self.assertIs(ScreenLimits().strict_checks, True)
+            limits.strict_checks = ScreenLimits().strict_checks
+            pipeline.build_screen(settings)
+            checks = tools.call_args.kwargs["checks"]
+            self.assertEqual((checks.fresh, checks.effect, checks.focus, checks.password, checks.refind), (True, True, True, True, True))
             settings.screen_aim = "claude"
             pipeline.build_screen(settings)
             self.assertIsNone(tools.call_args.kwargs["aimer"])

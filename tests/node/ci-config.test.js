@@ -137,9 +137,121 @@ test('the voice lock holds exactly the names and versions of jarvis-voice/requir
   assert.deepStrictEqual([...lock.entries()].sort(), [...req.entries()].sort());
 });
 
+// The computer lock is checked against the ranges of requirements.txt, not by name only (wave 2):
+// a range moved past the locked version (or a platform marker changed) makes this fail until
+// `node tools/py-lock.js computer` is run again. PEP 440 subset: release numbers, the operators
+// == != >= <= > < ~= and a trailing .* on == / !=; a pre-release suffix sorts before its release.
+
+/** [release numbers, pre-release?] of a version such as 2.15.0, 13.1 or 2026.11.30. */
+function parseVersion(v) {
+  const m = String(v).trim().match(/^v?(\d+(?:\.\d+)*)(.*)$/i);
+  if (!m) return null;
+  return { rel: m[1].split('.').map(Number), pre: /^(a|b|c|rc|alpha|beta|pre|preview|dev)/i.test(m[2].replace(/^[-_.]/, '')) };
+}
+function compareVersions(a, b) {
+  const x = parseVersion(a);
+  const y = parseVersion(b);
+  const n = Math.max(x.rel.length, y.rel.length);
+  for (let i = 0; i < n; i += 1) {
+    const d = (x.rel[i] || 0) - (y.rel[i] || 0);
+    if (d) return Math.sign(d);
+  }
+  if (x.pre !== y.pre) return x.pre ? -1 : 1;
+  return 0;
+}
+/** Does `version` meet one specifier (`op`, `want`)? */
+function meets(version, op, want) {
+  if ((op === '==' || op === '!=') && want.endsWith('.*')) {
+    const prefix = parseVersion(want.slice(0, -2)).rel;
+    const same = prefix.every((p, i) => (parseVersion(version).rel[i] || 0) === p);
+    return op === '==' ? same : !same;
+  }
+  const c = compareVersions(version, want);
+  switch (op) {
+    case '==': case '===': return c === 0;
+    case '!=': return c !== 0;
+    case '>=': return c >= 0;
+    case '<=': return c <= 0;
+    case '>': return c > 0;
+    case '<': return c < 0;
+    case '~=': {
+      const rel = parseVersion(want).rel;
+      const upTo = rel.slice(0, Math.max(1, rel.length - 1));
+      return c >= 0 && upTo.every((p, i) => (parseVersion(version).rel[i] || 0) === p);
+    }
+    default: throw new Error(`unknown specifier ${op}`);
+  }
+}
+const normName = (n) => n.toLowerCase().replace(/[-_.]+/g, '-');
+/** The one system a marker limits a line to ('win32' | 'darwin' | 'linux'), or '' for every system. */
+function markerSystem(marker) {
+  const m = String(marker || '').match(/(platform_system|sys_platform)\s*==\s*['"]([^'"]+)['"]/);
+  if (!m) return '';
+  return { windows: 'win32', darwin: 'darwin', linux: 'linux' }[m[2].toLowerCase()] || m[2].toLowerCase();
+}
+/** name → { specs: [[op, version]], system } of a requirements file with ranges. */
+function requirementRanges(text) {
+  const out = new Map();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([^;]*)(?:;(.*))?$/);
+    if (!m) continue;
+    const specs = m[2].split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+      const sm = x.match(/^(===|==|!=|>=|<=|~=|>|<)\s*(\S+)$/);
+      assert.ok(sm, `cannot read the specifier "${x}" of ${m[1]}`);
+      return [sm[1], sm[2]];
+    });
+    out.set(normName(m[1]), { specs, system: markerSystem(m[3]) });
+  }
+  return out;
+}
+/** name → { version, system } of a compiled lock (first line of each block). */
+function lockEntries(text) {
+  const out = new Map();
+  for (const raw of text.split(/\r?\n/)) {
+    const m = raw.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(?:;([^\\]*))?/);
+    if (m) out.set(normName(m[1]), { version: m[2], system: markerSystem(m[3]) });
+  }
+  return out;
+}
+/** Problems of a lock against requirement ranges: missing, out of range, or for another system. */
+function rangeProblems(reqText, lockText) {
+  const lock = lockEntries(lockText);
+  const problems = [];
+  for (const [name, req] of requirementRanges(reqText)) {
+    const entry = lock.get(name);
+    if (!entry) { problems.push(`${name}: not in the lock`); continue; }
+    for (const [op, want] of req.specs) if (!meets(entry.version, op, want)) problems.push(`${name}: locked ${entry.version} does not meet ${op}${want}`);
+    if (req.system !== entry.system) problems.push(`${name}: requirement is for "${req.system || 'every system'}", the lock for "${entry.system || 'every system'}"`);
+  }
+  return problems;
+}
+
+test('version ranges: the comparison the lock check relies on', () => {
+  assert.strictEqual(meets('2.15.0', '>=', '0.40'), true);
+  assert.strictEqual(meets('0.39.9', '>=', '0.40'), false);
+  assert.strictEqual(meets('3.0', '<', '3'), false);
+  assert.strictEqual(meets('2.54.0', '<', '3'), true);
+  assert.strictEqual(meets('1.26', '>=', '1.26'), true);
+  assert.strictEqual(meets('0.6.9', '>=', '0.6.8'), true);
+  assert.strictEqual(meets('3.0rc1', '<', '3'), true, 'a pre-release sorts before its release');
+  assert.strictEqual(meets('2.2.4', '~=', '2.2'), true);
+  assert.strictEqual(meets('3.0', '~=', '2.2'), false);
+  assert.strictEqual(meets('1.4.2', '==', '1.4.*'), true);
+  assert.strictEqual(meets('1.5', '!=', '1.4.*'), true);
+  // A stale lock is caught: a range raised past the lock, a marker changed, a name added.
+  const lock = "openai==2.54.0 \\\n    --hash=sha256:aa\npywin32==312 ; sys_platform == 'win32' \\\n    --hash=sha256:bb\n";
+  assert.deepStrictEqual(rangeProblems('openai>=1.50,<3\npywin32>=306; platform_system == "Windows"\n', lock), []);
+  assert.match(rangeProblems('openai>=3\n', lock).join('\n'), /locked 2\.54\.0 does not meet >=3/);
+  assert.match(rangeProblems('pywin32>=306\n', lock).join('\n'), /for "every system", the lock for "win32"/);
+  assert.match(rangeProblems('tiktoken>=0.7\n', lock).join('\n'), /tiktoken: not in the lock/);
+});
+
 test('the computer lock covers every requirement, and the --no-deps packages at their exact version', () => {
   const lock = pins('jarvis-computer/requirements.lock.txt');
   for (const n of names('jarvis-computer/requirements.txt')) assert.ok(lock.has(n), `lock lacks ${n}`);
+  // Each locked version is inside its requirement's range, for the same system (not names only).
+  assert.deepStrictEqual(rangeProblems(read('jarvis-computer/requirements.txt'), read('jarvis-computer/requirements.lock.txt')), []);
   const nodeps = fs.existsSync(path.join(ROOT, 'jarvis-computer/requirements-nodeps.txt'))
     ? pins('jarvis-computer/requirements-nodeps.txt')
     : new Map([...pins('jarvis-computer/requirements.txt')].filter(([n]) => n === 'gui-agents'));
@@ -276,6 +388,26 @@ test('check-package: a clean build passes; dev dependencies, dev files and dev t
     const r = check(tests, pkg);
     assert.deepStrictEqual(r.problems, [], 'engine tests are reported, not failed');
     assert.ok(r.notes.some((n) => /jarvis-voice\/tests: 1 test files/.test(n)));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('check-package: build and test tools that come in through other packages are flagged at any depth', () => {
+  // Wave 2 check of the tests-and-CI leftover: names come from the node SBOM (scope "excluded" and
+  // never "required") plus KNOWN_DEV_TOOLS, so a dev-only package nested under a shipped one fails.
+  const { check, devOnlyNames } = require('../../tools/check-package.js');
+  const names = devOnlyNames();
+  for (const n of ['rolldown', '@vitest/spy', 'typescript', 'electron-builder']) assert.ok(names.has(n), `${n} is known as dev-only`);
+  for (const n of ['ws', 'js-yaml']) assert.ok(!names.has(n), `${n} ships, so it is never flagged`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pkgcheck-nested-'));
+  try {
+    const nested = path.join(tmp, 'nested');
+    fakeBuild(nested, { asar: ['node_modules/ws/node_modules/rolldown/package.json', 'node_modules/js-yaml/node_modules/@vitest/spy/package.json', 'node_modules/ws/node_modules/js-yaml/package.json'] });
+    const p = check(nested, pkg).problems.join('\n');
+    assert.match(p, /node_modules\/ws\/node_modules\/rolldown\/package\.json is a build or test tool/);
+    assert.match(p, /node_modules\/js-yaml\/node_modules\/@vitest\/spy\/package\.json is a build or test tool/);
+    assert.doesNotMatch(p, /js-yaml\/package\.json is a build/, 'a shipped package nested elsewhere is fine');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

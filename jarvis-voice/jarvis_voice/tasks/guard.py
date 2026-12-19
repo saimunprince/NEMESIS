@@ -33,6 +33,20 @@ TASK_TOOLS = tuple(f"{TASK_PREFIX}{name}" for name in CORE_TASK_TOOLS) + (f"{TAS
 # The main brain's task tools (tools.py SERVER "tasks"): never reachable from inside a task.
 BRAIN_TASK_PREFIX = "mcp__tasks__"
 NO_DELEGATION = "A background task cannot start, stop or steer tasks (no recursive delegation)."
+# Workflows (workflow.py): the screen is held only by a workflow the user asked for in a live turn
+# (owner decision 19 Dec 2026: scheduled background jobs never touch the screen). Task agents above
+# still get no screen tool at all.
+LIVE_ORIGINS = ("spoken", "typed")
+SCREEN_NOT_LIVE = (
+    "a workflow that uses the screen runs only when the user asks for it themselves in this conversation, never from "
+    "a schedule, a background job or the app's own moment. Tell them it needs their go-ahead now, or plan it without "
+    "screen steps."
+)
+
+
+def workflow_screen_ok(origin: Any) -> tuple[bool, str]:
+    """(allowed, reason) for a workflow with screen steps, by where the brain's turn came from."""
+    return (True, "") if str(origin or "") in LIVE_ORIGINS else (False, SCREEN_NOT_LIVE)
 # File names a workspace read never returns (keys, passwords, tokens).
 SECRET_NAMES = (".env", "id_rsa", "id_dsa", "id_ed25519", "id_ecdsa", "credentials", "credentials.json", ".npmrc", ".pypirc",
                 ".netrc", ".git-credentials", "secrets.json", "keys.json", "auth.json")

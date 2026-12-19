@@ -1,11 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Jarvis" android:allowBackup="false">
-        <activity android:name=".MainActivity" android:exported="true">
+
+    <!-- The account server and the account channel. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asked at the moment the user taps Call or the dictation button; never in the background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Call audio: communication mode and the loudspeaker while a call is on. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- The microphone is used only in the foreground: no foreground service, no accessibility
+         service, no control of other apps. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <queries>
+        <!-- SpeechRecognizer.isRecognitionAvailable() needs to see the phone's speech service. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Companion">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Loads the Play services code scanner when the app is installed, not at the first scan. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
     </application>
 </manifest>

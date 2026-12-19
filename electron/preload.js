@@ -129,6 +129,7 @@ const INVOKE_CHANNELS = new Set([
     'identity:voice-sample',
     'keys:copy-saved',
     'keys:show-saved',
+    'keys:store-status',
     'lessons:clear',
     'lessons:list',
     'lessons:set',

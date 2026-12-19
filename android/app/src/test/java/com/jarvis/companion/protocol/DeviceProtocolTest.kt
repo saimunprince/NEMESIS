@@ -236,5 +236,20 @@ class DeviceProtocolTest {
         val out = File("build/interop")
         out.mkdirs()
         File(out, "android-envelope.json").writeText(Json.canonical(mapOf("publicKey" to DeviceProtocol.b64(key.publicKeySpki), "envelope" to env)))
+        // The enrolment message this app sends, and a request of the proposed kind "say" (a v1 PC refuses it).
+        val enrol = DeviceProtocol.enrolMessage(DeviceProtocol.randomId(), "Pixel 9 · Android app", DeviceProtocol.b64(key.publicKeySpki), DeviceProtocol.randomId(), "pc-12345678")
+        File(out, "android-enrol.json").writeText(Json.canonical(enrol))
+        val say = DeviceProtocol.signedEnvelope(key, DeviceProtocol.randomId(), DeviceProtocol.randomId(), 1766140000124L, 1766140000124L, "say", mapOf("target" to "pc-12345678", "id" to DeviceProtocol.randomId(), "text" to "hello"), proposed = true)
+        File(out, "android-say.json").writeText(Json.canonical(say))
+    }
+
+    @Test
+    fun proposedKinds_onlyWhenAskedFor() {
+        val key = freshKey()
+        try {
+            DeviceProtocol.signedEnvelope(key, DeviceProtocol.randomId(), DeviceProtocol.randomId(), 1, 1, "say", mapOf("target" to "pc-12345678"))
+            fail("a proposed kind must not be signed by default")
+        } catch (_: IllegalArgumentException) {
+        }
     }
 }

@@ -852,6 +852,8 @@ export const en = {
   'trail.running': "Now",
   'trail.done': "Done",
   'trail.failed': "Failed",
+  'trail.refused': "Not done",
+  'trail.partly': "Partly done",
   'trail.ms': "{n}",
   'stage.hearing': "What Jarvis is hearing",
   'memory.view': "View",

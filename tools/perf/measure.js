@@ -7,7 +7,7 @@
  *
  *   node tools/perf/measure.js [--plan startup|quick|full|idle|gpu|hud] [--idle-min 20] [--label name]
  *                              [--out dir] [--arg --some-chromium-switch] [--env NAME=value]
- *                              [--no-qualities] [--no-gpu-probe] [--no-counters] [--shot name]
+ *                              [--local key=value] [--no-qualities] [--no-gpu-probe] [--no-counters] [--shot name]
  *
  * Plans: startup (8 s), quick (about 85 s), full (idle, the three qualities, the GPU probe; about
  * 4 min), idle (only --idle-min), gpu (the GPU probe alone), hud (the home's CSS loops on and off at
@@ -23,8 +23,12 @@
  *              the Windows counter on a 16-thread PC: x16 gives the same figure), so the summary
  *              also gives the Windows "% Processor Time" per process, a share of ONE thread.
  *   qualities  each of cinematic, balanced, lightweight in turn: orb frames a second (WebGL draw
- *              calls counted per animation frame, per canvas) over 20 s, and CPU/memory in that time.
+ *              calls counted per animation frame, per canvas) over 20 s, draw calls per drawn frame,
+ *              main-thread time of the frame callbacks, and CPU/memory in that time.
  *              The user's saved quality choice is put back afterwards.
+ *   early      (every plan but startup) orb frames a second from 6.5 to 14.5 s, with the window's
+ *              focus at both ends: a new window usually has the focus then, the only time the
+ *              in-front pace is seen (the script never takes the focus from the user).
  *   long idle  --idle-min N: one sample a minute for N minutes (memory growth, JS heap, DOM size).
  *   gpu probe  the page's CSS animations listed and paused for 15 s; main-thread time per frame and
  *              timer callback; canvases and videos on the page; then the orb's WebGL context is
@@ -38,7 +42,9 @@
  * Rules kept: the test profile only (AXE_PROFILE=jarvis-smoke), never the packaged app, no camera
  * or microphone (nothing here starts voice; the summary reports whether the voice engine started),
  * no key or config file is read or printed. --arg passes a Chromium switch, --env a variable, so a
- * flag can be compared against the default run.
+ * flag can be compared against the default run. --local sets a page setting in local storage at 3 s
+ * (the orb is rebuilt to read it) and puts the old value back 1.5 s before the run ends; for
+ * example --local jarvis-next:orb-sprite-glyphs=1 draws the orb's glyphs the old way.
  */
 
 const fs = require('fs');
@@ -74,17 +80,23 @@ const JS_SNAP = (tag) => `(() => {
     bundle: ((document.querySelector('script[type="module"][src]') || {}).src || '').split('/').pop() };
 })()`;
 
-// Counts animation frames in which each WebGL canvas issued at least one draw call.
+// Counts animation frames in which each WebGL canvas issued at least one draw call, and the draw
+// calls themselves (a frame's cost in three.js grows with them: one per line, sprite or pass).
 const JS_FPS_START = `(() => {
   const w = window;
   if (w.__pf) return { k: 'fps-start', already: true };
-  const st = { t0: performance.now(), ticks: 0, per: new Map(), drew: new Set(), originals: [] };
+  const st = { t0: performance.now(), ticks: 0, per: new Map(), calls: new Map(), modes: {}, drew: new Set(), originals: [], focus0: document.hasFocus() };
   const protos = [w.WebGL2RenderingContext && w.WebGL2RenderingContext.prototype, w.WebGLRenderingContext && w.WebGLRenderingContext.prototype].filter(Boolean);
   for (const p of protos) for (const m of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
     const f = p[m];
     if (typeof f !== 'function') continue;
     st.originals.push([p, m, f]);
-    p[m] = function (...a) { st.drew.add(this.canvas); return f.apply(this, a); };
+    p[m] = function (...a) {
+      st.drew.add(this.canvas); st.calls.set(this.canvas, (st.calls.get(this.canvas) || 0) + 1);
+      // By primitive: lines are the orb's rings and arcs, triangles its sprites, meshes and glow passes, points its dust.
+      st.modes[a[0]] = (st.modes[a[0]] || 0) + 1;
+      return f.apply(this, a);
+    };
   }
   const loop = () => {
     if (w.__pf !== st) return;
@@ -95,7 +107,7 @@ const JS_FPS_START = `(() => {
   };
   st.raf = requestAnimationFrame(loop);
   w.__pf = st;
-  return { k: 'fps-start' };
+  return { k: 'fps-start', focus: st.focus0 };
 })()`;
 
 const JS_FPS_READ = (tag) => `(() => {
@@ -108,8 +120,12 @@ const JS_FPS_READ = (tag) => `(() => {
   w.__pfCanvases = [...new Set([...(w.__pfCanvases || []), ...st.per.keys()])];
   const d = document.documentElement;
   return { k: 'fps', tag: ${JSON.stringify(tag)}, secs: Math.round(secs * 10) / 10, rafFps: Math.round(st.ticks / secs * 10) / 10,
-    canvases: [...st.per].map(([c, n]) => ({ w: c.width, h: c.height, inOrb: !!(c.closest && c.closest('.nx-orb')), fps: Math.round(n / secs * 10) / 10 })),
-    focus: document.hasFocus(), vis: document.visibilityState, quality: d.dataset.quality || null, rest: d.dataset.orbRest || null };
+    canvases: [...st.per].map(([c, n]) => ({ w: c.width, h: c.height, inOrb: !!(c.closest && c.closest('.nx-orb')), fps: Math.round(n / secs * 10) / 10,
+      callsPerFrame: n ? Math.round((st.calls.get(c) || 0) / n) : 0 })),
+    // Draw calls by primitive over the whole window, per drawn frame of all WebGL canvases together.
+    callsByMode: (() => { const names = ['points', 'lines', 'lineLoop', 'lineStrip', 'triangles', 'triangleStrip', 'triangleFan']; const fr = [...st.per.values()].reduce((x, y) => x + y, 0);
+      return Object.fromEntries(Object.entries(st.modes).map(([k, v]) => [names[k] || k, fr ? Math.round(v / fr) : 0])); })(),
+    focusAtStart: st.focus0, focus: document.hasFocus(), vis: document.visibilityState, quality: d.dataset.quality || null, rest: d.dataset.orbRest || null };
 })()`;
 
 const QUALITY_KEY = 'jarvis-next:quality';
@@ -132,6 +148,24 @@ const JS_QUALITY_RESTORE = `(() => {
   document.documentElement.dataset.quality = w.__pfQualityWas || 'auto';
   w.dispatchEvent(new Event('nx:quality'));
   return { k: 'quality-restore', to: w.__pfQualityWas };
+})()`;
+
+// --local name=value: page settings in local storage for this run (an A/B switch of the page), set
+// early and followed by a rebuild of the orb (the quality event), and put back at the end of the run.
+const JS_LOCAL_SET = (pairs) => `(() => {
+  const w = window, pairs = ${JSON.stringify(pairs)};
+  w.__pfLocalWas = w.__pfLocalWas || {};
+  for (const [k, v] of Object.entries(pairs)) {
+    if (!(k in w.__pfLocalWas)) w.__pfLocalWas[k] = localStorage.getItem(k);
+    localStorage.setItem(k, v);
+  }
+  w.dispatchEvent(new Event('nx:quality'));
+  return { k: 'local', set: Object.keys(pairs) };
+})()`;
+const JS_LOCAL_RESTORE = `(() => {
+  const was = window.__pfLocalWas || {};
+  for (const [k, v] of Object.entries(was)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+  return { k: 'local-restore', keys: Object.keys(was) };
 })()`;
 
 // Sizes only: asking a canvas for a context would make one where there was none.
@@ -197,13 +231,28 @@ const JS_PROFILE_READ = (tag) => `(() => {
  * The smoke steps for a plan. Times are ms after the page load is asked for.
  * Returns { steps, endMs }.
  */
-function buildTimeline({ plan = 'full', idleMin = 0, qualities = true, gpuProbe = true } = {}) {
+function buildTimeline({ local = {}, ...opts } = {}) {
+  const out = planSteps(opts);
+  if (Object.keys(local).length) {
+    // After the home is shown (about 2 s on the test PC), and put back before the run ends.
+    out.steps.push({ at: 3000, js: JS_LOCAL_SET(local) }, { at: out.endMs - 1500, js: JS_LOCAL_RESTORE });
+    out.steps.sort((a, b) => a.at - b.at);
+  }
+  return out;
+}
+
+function planSteps({ plan = 'full', idleMin = 0, qualities = true, gpuProbe = true } = {}) {
   const steps = [];
   const js = (at, code) => steps.push({ at, js: code });
   const metrics = (at, tag) => { steps.push({ at, metrics: true }); js(at + 1, JS_SNAP(tag)); };
   for (let at = 100; at <= 6000; at += 100) js(at, JS_READY);
   // Start-up only: the ready polls and one memory sample.
   if (plan === 'startup') { metrics(6500, 'startup'); return { steps: steps.sort((a, b) => a.at - b.at), endMs: 8000 }; }
+  // The first seconds after the home is shown: a new window usually has the focus then, which is the
+  // only time this script sees the orb at its in-front pace (it never takes the focus itself).
+  // The read says whether the focus held at its start and at its end.
+  js(6500, JS_FPS_START);
+  js(14500, JS_FPS_READ('early'));
   let t = 20000;
   if (plan === 'gpu') metrics(t - 5000, 'warm');
   // The home's CSS loops at two quality levels: their cost with the orb drawing at that level's pace.
@@ -233,7 +282,10 @@ function buildTimeline({ plan = 'full', idleMin = 0, qualities = true, gpuProbe 
         js(t, JS_QUALITY(q));
         js(t + 8000, JS_FPS_START);
         metrics(t + 8000, `q-${q}-reset`);
+        // Main-thread time of the orb's frame callback at this level (wall time, so a busy PC reads higher).
+        js(t + 8050, JS_PROFILE_START);
         for (let s = 13000; s <= 28000; s += 5000) metrics(t + s, `q-${q}`);
+        js(t + 28050, JS_PROFILE_READ(`q-${q}`));
         js(t + 28100, JS_FPS_READ(`q-${q}`));
         t += 30000;
       }
@@ -448,23 +500,28 @@ function summarise(ev, { spawnMs = null, counters = [] } = {}) {
 
 /**
  * Signs that something other than this script used the window during the run (the desktop is shared):
- * a new window size, a hidden window, a page over the home, the DOM growing, the voice engine starting.
- * Samples after the first sign are not "idle" any more.
+ * a new window size, a hidden window, a page over the home, the DOM growing, the focus coming back after
+ * it was lost (this script never takes the focus), the voice engine starting (this script never starts it;
+ * the home box starts the engine process, without a microphone, on the first key typed into it).
+ * Samples after the first sign are not "idle" any more. The DOM step of 20 elements is a first value.
  */
 function interference(ev) {
   const snaps = ev.js.filter((j) => j.k === 'snap');
   const out = [];
   if (!snaps.length) return out;
   const first = snaps[0];
+  let lostFocus = false;
   for (const s of snaps) {
     const why = [];
     if (s.w !== first.w || s.h !== first.h) why.push(`window ${first.w}x${first.h} -> ${s.w}x${s.h}`);
     if (s.vis === 'hidden') why.push('window hidden');
     if (s.rest === 'true') why.push('a page covers the home');
     if (Math.abs((s.dom || 0) - (first.dom || 0)) > 20) why.push(`DOM ${first.dom} -> ${s.dom} elements`);
+    if (s.focus === true && lostFocus) why.push('the window got the focus back');
+    if (s.focus === false) lostFocus = true;
     if (why.length) { out.push({ t: s.t, tag: s.tag, why }); break; }
   }
-  if (ev.voiceStarted) out.push({ why: ['the voice engine or wake word started'] });
+  if (ev.voiceStarted) out.push({ why: ['the voice engine or wake word started (not by this script; typing into the home box starts the engine)'] });
   return out;
 }
 
@@ -533,7 +590,7 @@ function startCounters() {
 // ─── run ───────────────────────────────────────────────────────────────────────
 
 function argv(list) {
-  const o = { plan: 'full', idleMin: 0, label: 'run', out: path.join(os.tmpdir(), 'jarvis-perf'), args: [], env: {}, qualities: true, gpuProbe: true, counters: true };
+  const o = { plan: 'full', idleMin: 0, label: 'run', out: path.join(os.tmpdir(), 'jarvis-perf'), args: [], env: {}, local: {}, qualities: true, gpuProbe: true, counters: true };
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     if (a === '--plan') o.plan = list[++i];
@@ -542,6 +599,7 @@ function argv(list) {
     else if (a === '--out') o.out = path.resolve(list[++i]);
     else if (a === '--arg') o.args.push(list[++i]);
     else if (a === '--env') { const [k, ...v] = String(list[++i]).split('='); o.env[k] = v.join('='); }
+    else if (a === '--local') { const [k, ...v] = String(list[++i]).split('='); o.local[k] = v.join('='); }
     else if (a === '--no-qualities') o.qualities = false;
     else if (a === '--no-gpu-probe') o.gpuProbe = false;
     else if (a === '--no-counters') o.counters = false;
@@ -569,7 +627,7 @@ async function main() {
   const electron = require(path.join(REPO, 'node_modules', 'electron'));
   if (!fs.existsSync(path.join(REPO, 'dist', 'next', 'index.html'))) throw new Error('dist/next is missing: run pnpm ui:build first');
   fs.mkdirSync(o.out, { recursive: true });
-  const { steps, endMs } = buildTimeline({ plan: o.plan, idleMin: o.idleMin, qualities: o.qualities, gpuProbe: o.gpuProbe });
+  const { steps, endMs } = buildTimeline({ plan: o.plan, idleMin: o.idleMin, qualities: o.qualities, gpuProbe: o.gpuProbe, local: o.local });
   // --shot name: one picture of the window at 7 s (logs/step-<name>.png in the test profile), to check what was measured.
   if (o.shot) steps.push({ at: 7000, shot: o.shot });
   const stepsFile = path.join(o.out, `${o.label}.steps.json`);
@@ -596,7 +654,7 @@ async function main() {
   if (!ev.lines) throw new Error(`no log of this run in ${logDir()} (exit ${code})`);
   const summary = summarise(ev, { spawnMs, counters: counters ? counters.lines : [] });
   const meta = {
-    label: o.label, plan: o.plan, idleMin: o.idleMin, exit: code, at: new Date(spawnMs).toISOString(), args: args.slice(1), env: o.env,
+    label: o.label, plan: o.plan, idleMin: o.idleMin, exit: code, at: new Date(spawnMs).toISOString(), args: args.slice(1), env: o.env, local: o.local,
     machine: { cpu: os.cpus()[0]?.model, threads: os.cpus().length, ramGb: Math.round(os.totalmem() / 1073741824), os: `${os.type()} ${os.release()}`, electron: require(path.join(REPO, 'node_modules', 'electron', 'package.json')).version },
   };
   const file = path.join(o.out, `${o.label}.json`);

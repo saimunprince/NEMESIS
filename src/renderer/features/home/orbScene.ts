@@ -248,6 +248,65 @@ export interface OrbOptions {
 }
 
 const GLYPHS = ['0x00D9FF', '01101001', '0x7F', '10110010', '0xA5E1', '00101101', '0x3C', '11010011', '0xFFEE', '01011010', '0x1B', '10001110', '0xC0DE', '0110', '1001', '0x00'];
+/** Height of one glyph's row in the glyph texture, px (its width is 256). */
+const GLYPH_ROW = 32;
+
+/**
+ * The shader parts glyphMaterial changes in three's basic material, and what each becomes. The
+ * vertex is placed as three's sprite shader places a sprite's (size attenuated, no rotation,
+ * centred): the instance's centre in view space, the quad's corner added in view space times the
+ * instance's world scale. `aGlyph` picks the glyph's row of the texture.
+ */
+export const GLYPH_SHADER_PATCH: readonly (readonly [string, string])[] = [
+  ['#include <common>', '#include <common>\nattribute float aGlyph;'],
+  ['#include <uv_vertex>', `#include <uv_vertex>\n\tvMapUv.y = ( vMapUv.y + aGlyph ) / ${GLYPHS.length}.0;`],
+  [
+    '#include <project_vertex>',
+    [
+      'mat4 glyphModel = modelMatrix * instanceMatrix;',
+      'vec4 mvPosition = modelViewMatrix * instanceMatrix[ 3 ];',
+      'mvPosition.xy += position.xy * vec2( length( glyphModel[ 0 ].xyz ), length( glyphModel[ 1 ].xyz ) );',
+      'gl_Position = projectionMatrix * mvPosition;',
+    ].join('\n'),
+  ],
+];
+
+/** Applies GLYPH_SHADER_PATCH to a vertex shader; null if three's shader no longer has one of the parts (a three upgrade). */
+export function patchGlyphShader(vertexShader: string): string | null {
+  let src = vertexShader;
+  for (const [from, to] of GLYPH_SHADER_PATCH) {
+    if (!src.includes(from)) return null;
+    src = src.replace(from, to);
+  }
+  return src;
+}
+
+/**
+ * One material for every glyph of the orb: all the strings in one texture, a row each, drawn as
+ * instances of one quad that turn to the camera (for an InstancedMesh with an `aGlyph` row per
+ * instance). Its fragment is three's basic material, which with a map and no light gives what the
+ * sprite material gave: the texture times the colour, at the material's opacity.
+ */
+function glyphMaterial(color: number, write: (x: CanvasRenderingContext2D, text: string, top: number) => void): THREE.MeshBasicMaterial {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = GLYPH_ROW * GLYPHS.length;
+  const x = c.getContext('2d');
+  if (x) GLYPHS.forEach((text, i) => write(x, text, i * GLYPH_ROW));
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  const m = new THREE.MeshBasicMaterial({ map: tex, color, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+  m.onBeforeCompile = (shader) => {
+    const patched = patchGlyphShader(shader.vertexShader);
+    if (patched) shader.vertexShader = patched;
+    else {
+      // Unpatched, every quad would show the whole texture and lie flat: draw no glyphs rather than wrong ones.
+      console.warn('[orb] the glyph shader no longer fits this three.js; glyphs are not drawn');
+      m.visible = false;
+    }
+  };
+  return m;
+}
 
 export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   const compact = options.compact === true;
@@ -430,36 +489,66 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), glowMat);
   root.add(ico, core, glow);
 
-  // Glyphs: one texture per string, shared; the groups turn, not each sprite.
-  const texMats = GLYPHS.map((text) => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 32;
-    const x = c.getContext('2d');
-    if (x) {
-      x.font = "bold 15px 'JetBrains Mono', Consolas, monospace";
-      x.fillStyle = '#fff';
-      x.textAlign = 'center';
-      x.textBaseline = 'middle';
-      x.fillText(text, 128, 16);
+  // Glyphs: the groups turn, not each glyph. Each glyph faces the camera as a sprite does.
+  // They are drawn in one instanced draw per group, from one texture with a row per string
+  // (glyphMaterial): as separate sprites they were 900 of the about 1,400 draw calls of a cinematic
+  // frame, and a frame's main-thread time follows the number of calls (measured 19 Dec 2026, see
+  // docs/PERFORMANCE_BASELINE.md). Same quad, size, place, texture, colour and blending as the
+  // sprites. localStorage 'jarvis-next:orb-sprite-glyphs' = '1' draws them as sprites again, to compare.
+  const spriteGlyphs = (() => {
+    try {
+      return localStorage.getItem('jarvis-next:orb-sprite-glyphs') === '1';
+    } catch {
+      return false;
     }
-    const tex = new THREE.CanvasTexture(c);
-    tex.minFilter = THREE.LinearFilter;
-    const m = new THREE.SpriteMaterial({ map: tex, color: start[0], transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
-    tiers[0].push(m);
-    return m;
-  });
+  })();
+  const writeGlyph = (x: CanvasRenderingContext2D, text: string, top: number) => {
+    x.font = "bold 15px 'JetBrains Mono', Consolas, monospace";
+    x.fillStyle = '#fff';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(text, 128, top + GLYPH_ROW / 2);
+  };
+  const texMats: (THREE.SpriteMaterial | THREE.MeshBasicMaterial)[] = spriteGlyphs
+    ? GLYPHS.map((text) => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = GLYPH_ROW;
+        const x = c.getContext('2d');
+        if (x) writeGlyph(x, text, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.minFilter = THREE.LinearFilter;
+        return new THREE.SpriteMaterial({ map: tex, color: start[0], transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+      })
+    : [glyphMaterial(start[0], writeGlyph)];
+  texMats.forEach((m) => tiers[0].push(m));
+  const glyphPlace = new THREE.Object3D();
   const textGroup = (n: number, size: () => number, radius: () => number) => {
     const g = new THREE.Group();
+    // (The random numbers are drawn in the same order on both paths: the same glyphs in the same places.)
+    const rows = new Float32Array(n);
+    const mesh = !spriteGlyphs && n > 0 ? new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), texMats[0], n) : null;
     for (let i = 0; i < n; i++) {
-      const s = new THREE.Sprite(texMats[Math.floor(rnd() * texMats.length)]);
+      const pick = Math.floor(rnd() * GLYPHS.length);
       const sz = size();
-      s.scale.set(sz * 5, sz * 0.7, 1);
       const phi = Math.acos(2 * rnd() - 1);
       const th = rnd() * Math.PI * 2;
       const r = radius();
+      const s = mesh ? glyphPlace : new THREE.Sprite(texMats[pick] as THREE.SpriteMaterial);
+      s.scale.set(sz * 5, sz * 0.7, 1);
       s.position.set(r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th));
-      g.add(s);
+      if (mesh) {
+        glyphPlace.updateMatrix();
+        mesh.setMatrixAt(i, glyphPlace.matrix);
+        // The texture's rows run top to bottom, its v coordinate bottom to top.
+        rows[i] = GLYPHS.length - 1 - pick;
+      } else g.add(s);
+    }
+    if (mesh) {
+      mesh.geometry.setAttribute('aGlyph', new THREE.InstancedBufferAttribute(rows, 1));
+      // The shader turns each quad to the camera, so the mesh's own bounds do not hold: never culled.
+      mesh.frustumCulled = false;
+      g.add(mesh);
     }
     return g;
   };

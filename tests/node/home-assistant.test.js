@@ -94,7 +94,7 @@ function makeService({ askUser = async () => false, locked = { value: false } } 
 async function connected(opts = {}) {
   const fake = await fakeHA(opts.fake);
   const s = makeService(opts);
-  const res = s.svc.setConnection({ url: fake.url, token: TOKEN });
+  const res = await s.svc.setConnection({ url: fake.url, token: TOKEN });
   assert.equal(res.ok, true, JSON.stringify(res));
   return { ...s, fake, close: () => new Promise((r) => fake.server.close(r)) };
 }
@@ -179,10 +179,10 @@ test('the token is never handed back, and a new address needs the token again', 
     assert.equal(st.configured, true);
     assert.equal(st.hasToken, true);
     assert.ok(!JSON.stringify(st).includes(TOKEN));
-    assert.equal(s.svc.setConnection({ url: 'http://192.168.9.9:8123' }).code, 'token_needed');
-    assert.equal(s.svc.setConnection({ url: `${s.fake.url}/` }).ok, true); // same origin: token kept
-    assert.equal(s.svc.setConnection({ url: s.fake.url, token: 'has space' }).code, 'token_invalid');
-    assert.equal(s.svc.setConnection({ url: 'javascript:alert(1)', token: 'x' }).code, 'url_invalid');
+    assert.equal((await s.svc.setConnection({ url: 'http://192.168.9.9:8123' })).code, 'token_needed');
+    assert.equal((await s.svc.setConnection({ url: `${s.fake.url}/` })).ok, true); // same origin: token kept
+    assert.equal((await s.svc.setConnection({ url: s.fake.url, token: 'has space' })).code, 'token_invalid');
+    assert.equal((await s.svc.setConnection({ url: 'javascript:alert(1)', token: 'x' })).code, 'url_invalid');
   } finally { await s.close(); }
 });
 
@@ -207,7 +207,7 @@ test('a wrong token is reported plainly', async () => {
   const fake = await fakeHA();
   const s = makeService();
   try {
-    s.svc.setConnection({ url: fake.url, token: 'wrong' });
+    await s.svc.setConnection({ url: fake.url, token: 'wrong' });
     assert.equal((await s.svc.test()).code, 'unauthorized');
   } finally { await new Promise((r) => fake.server.close(r)); }
 });
@@ -228,10 +228,10 @@ test('home_state shows only the allowlist (domains, areas, devices)', async () =
     assert.equal((await s.svc.readState({ entity: 'lock.front_door' })).entities.length, 0);
     r = await s.svc.readState({ query: 'kitchen' });
     assert.deepEqual(r.entities.map((e) => e.id), ['light.kitchen']);
-    s.svc.setAllow({ areas: ['bedroom'] });
+    await s.svc.setAllow({ areas: ['bedroom'] });
     r = await s.svc.readState({});
     assert.deepEqual(r.entities.map((e) => e.id).sort(), ['light.bedroom', 'switch.fan_plug']);
-    s.svc.setAllow({ areas: [], entities: ['light.kitchen'] });
+    await s.svc.setAllow({ areas: [], entities: ['light.kitchen'] });
     r = await s.svc.readState({});
     assert.deepEqual(r.entities.map((e) => e.id), ['light.kitchen']);
   } finally { await s.close(); }
@@ -242,7 +242,7 @@ test('areas chosen but Home Assistant cannot name them: nothing is shown (fail c
   try {
     const t = await s.svc.test();
     assert.equal(t.areas, null);
-    s.svc.setAllow({ areas: ['Kitchen'] });
+    await s.svc.setAllow({ areas: ['Kitchen'] });
     const r = await s.svc.readState({});
     assert.equal(r.entities.length, 0);
     assert.equal(r.areasKnown, false);
@@ -271,7 +271,7 @@ test('outside the allowlist, read only, unknown, or an action that does not exis
     assert.equal((await s.svc.action({ entity: 'light.ghost', action: 'turn_on' })).code, 'not_allowed');
     assert.equal((await s.svc.action({ entity: 'light.kitchen', action: 'unlock' })).code, 'action_invalid');
     assert.equal((await s.svc.action({ entity: 'light.kitchen; rm', action: 'turn_on' })).code, 'entity_invalid');
-    s.svc.setAllow({ areas: ['Bedroom'] });
+    await s.svc.setAllow({ areas: ['Bedroom'] });
     assert.equal((await s.svc.action({ entity: 'light.kitchen', action: 'turn_on' })).code, 'not_allowed');
     assert.ok(!s.fake.calls.some((c) => c.url.startsWith('/api/services/')));
   } finally { await s.close(); }
@@ -281,7 +281,7 @@ test('a lock asks on the approval banner EVERY time; declined = not done (ERIX g
   let answer = false;
   const s = await connected({ askUser: async () => answer });
   try {
-    s.svc.setAllow({ domains: { lock: 'approve', cover: 'approve' } });
+    await s.svc.setAllow({ domains: { lock: 'approve', cover: 'approve' } });
     let r = await s.svc.action({ entity: 'lock.front_door', action: 'unlock' });
     assert.equal(r.code, 'declined');
     assert.equal(s.asked.length, 1);
@@ -308,11 +308,11 @@ test('locked: refused before, and refused again when the lock came on during the
     const fake = await fakeHA();
     const made = makeService({ locked, askUser: async () => { locked.value = true; return true; } });
     locked.value = false;
-    made.svc.setConnection({ url: fake.url, token: TOKEN });
+    await made.svc.setConnection({ url: fake.url, token: TOKEN });
     return { ...made, fake, close: () => new Promise((r) => fake.server.close(r)) };
   })();
   try {
-    s.svc.setAllow({ domains: { lock: 'approve' } });
+    await s.svc.setAllow({ domains: { lock: 'approve' } });
     locked.value = true;
     assert.equal((await s.svc.readState({})).code, 'locked');
     assert.equal((await s.svc.test()).code, 'locked');
@@ -327,7 +327,7 @@ test('locked: refused before, and refused again when the lock came on during the
 test('forget deletes the saved address and token', async () => {
   const s = await connected();
   try {
-    const st = s.svc.forget();
+    const st = await s.svc.forget();
     assert.equal(st.configured, false);
     assert.equal((await s.svc.readState({})).code, 'not_configured');
   } finally { await s.close(); }

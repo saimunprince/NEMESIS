@@ -93,6 +93,8 @@ export const CONN_EN = {
   'conn.err.no_bridge': 'Connectors work only inside the Jarvis app.',
   'conn.err.not_confirmed': 'Confirm the exact command first.',
   'conn.err.no_secure_storage': 'Secure storage is not available on this PC, so the token was not saved and the connector was not added.',
+  'conn.err.secret_not_removed': 'The connector was removed, but its saved token could not be deleted from disk yet. Jarvis deletes it at the next change that works, or when this page opens again.',
+  'conn.leftover': 'Saved tokens of removed connectors still on disk: {n}. Jarvis deletes them at the next change that works, or when this page opens again.',
 } as const;
 
 export type ConnKey = keyof typeof CONN_EN;
@@ -184,6 +186,8 @@ export const CONN_BN: Record<ConnKey, string> = {
   'conn.err.no_bridge': 'কানেক্টর শুধু Jarvis অ্যাপের ভেতরে কাজ করে।',
   'conn.err.not_confirmed': 'আগে হুবহু কমান্ডটি নিশ্চিত করুন।',
   'conn.err.no_secure_storage': 'এই পিসিতে সুরক্ষিত স্টোরেজ নেই, তাই টোকেন সংরক্ষণ হয়নি এবং কানেক্টর যোগ হয়নি।',
+  'conn.err.secret_not_removed': 'কানেক্টরটি সরানো হয়েছে, কিন্তু এর সংরক্ষিত টোকেন এখনো ডিস্ক থেকে মোছা যায়নি। পরের সফল পরিবর্তনে বা এই পাতা আবার খুললে Jarvis এটি মুছে দেবে।',
+  'conn.leftover': 'সরানো কানেক্টরের সংরক্ষিত টোকেন এখনো ডিস্কে আছে: {n}টি। পরের সফল পরিবর্তনে বা এই পাতা আবার খুললে Jarvis সেগুলো মুছে দেবে।',
 };
 
 export function connText(key: ConnKey, vars?: Record<string, string | number>): string {
@@ -199,6 +203,6 @@ export const cx = connText;
 /** The plain text for a failure from main: its own message when it has one (it names the problem). */
 export function connError(res: { code?: string; message?: string } | null | undefined): string {
   const key = `conn.err.${res?.code ?? ''}`;
-  if (key in CONN_EN && (res?.code === 'locked' || res?.code === 'not_allowed' || res?.code === 'no_bridge' || !res?.message)) return cx(key as ConnKey);
+  if (key in CONN_EN && (res?.code === 'locked' || res?.code === 'not_allowed' || res?.code === 'no_bridge' || res?.code === 'secret_not_removed' || !res?.message)) return cx(key as ConnKey);
   return res?.message || cx('conn.err.failed');
 }

@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's words. "Jarvis" is the factory name: where the PC announces another name, the
+     screens show that one instead (ui/Words.kt). -->
+<resources>
+    <string name="app_name">Jarvis</string>
+
+    <!-- setup: where the account server is -->
+    <string name="setup_title">Connect to your PC</string>
+    <string name="setup_text">On your PC open Settings, Jarvis Remote. Scan the QR code shown there, or type the web address of the phone page.</string>
+    <string name="setup_link">Phone page address</string>
+    <string name="setup_scan">Scan the QR code</string>
+    <string name="setup_continue">Continue</string>
+    <string name="setup_manual">Type the account server by hand</string>
+    <string name="setup_manual_text">The account server\'s address (https://…) and its publishable key, as set on your PC.</string>
+    <string name="setup_server">Account server address</string>
+    <string name="setup_key">Publishable key</string>
+    <string name="setup_use">Use these</string>
+    <string name="setup_busy">Reading the page…</string>
+    <string name="setup_done">Found your account server.</string>
+    <string name="setup_empty">Type or scan the address first.</string>
+    <string name="setup_not_a_link">That is not a web address.</string>
+    <string name="setup_not_https">Only https addresses are used.</string>
+    <string name="setup_untrusted_certificate">The page\'s certificate is not trusted, so nothing was read from it.</string>
+    <string name="setup_untrusted_certificate_wifi">This is your PC\'s Wi-Fi page, which uses a certificate the PC made itself. This app does not accept such certificates. Use the page\'s web address, or type the account server by hand.</string>
+    <string name="setup_offline">Could not reach that address. Check the internet connection.</string>
+    <string name="setup_not_found">That address has no phone page.</string>
+    <string name="setup_not_set_up">That page is not set up for phones yet.</string>
+    <string name="setup_manual_bad">Check the address (https://…, no path) and the key.</string>
+    <string name="setup_scan_failed">The scanner did not open. Type the address instead.</string>
+
+    <!-- sign-in -->
+    <string name="signin_title">Sign in</string>
+    <string name="signin_text">Use the same account as Jarvis on your PC.</string>
+    <string name="signin_server_is">Account server: %1$s</string>
+    <string name="signin_page_is">Read from the page at %1$s</string>
+    <string name="signin_server_typed">Typed in by you</string>
+    <string name="signin_server_odd">This account server is not a Supabase address and is not on the page\'s own site. Sign in only if you set it up yourself.</string>
+    <string name="signin_confirm_text">Your email and password will go to the account server above. Continue only if it is the account server Jarvis on your PC uses; otherwise choose another server.</string>
+    <string name="signin_confirm_yes">Yes, this is my account server</string>
+    <string name="signin_email">Email</string>
+    <string name="signin_password">Password</string>
+    <string name="signin_go">Sign in</string>
+    <string name="signin_busy">Signing in…</string>
+    <string name="signin_change_server">Use another PC or server</string>
+    <string name="signin_google_missing">Google sign-in is not in this app yet. Use your email and password.</string>
+    <string name="signin_invalid_credentials">Wrong email or password.</string>
+    <string name="signin_email_not_confirmed">Open the confirmation link in your email first.</string>
+    <string name="signin_rejected">The account server refused this sign-in.</string>
+    <string name="signin_offline">No connection to the account server. Trying again soon.</string>
+    <string name="signin_server">The account server had a problem. Try again.</string>
+    <string name="signin_bad_reply">The account server\'s answer could not be read.</string>
+    <string name="signin_untrusted_certificate">The account server\'s certificate is not trusted.</string>
+    <string name="signed_out_expired">This phone was signed in more than 30 days ago. Sign in again.</string>
+    <string name="signed_out_rejected">Your account no longer accepts this phone\'s sign-in.</string>
+
+    <!-- top bar and tabs -->
+    <string name="stop">Stop</string>
+    <string name="tab_talk">Talk</string>
+    <string name="tab_tasks">Tasks</string>
+    <string name="tab_approvals">Approvals</string>
+    <string name="tab_files">Files</string>
+    <string name="tab_device">Device</string>
+    <string name="pc_none">Looking for your PC…</string>
+    <string name="pc_none_hint">Open Jarvis on your PC and sign in with this account.</string>
+    <string name="pc_choose">PC</string>
+    <string name="channel_connecting">Connecting…</string>
+    <string name="channel_open">Online</string>
+    <string name="channel_failed">Connection lost. Trying again…</string>
+    <string name="channel_closed">Not connected</string>
+
+    <!-- stopped -->
+    <string name="stopped_title">Stopped</string>
+    <string name="stopped_text">This phone has ended its call, dropped every request that was waiting and left the account channel. Nothing is sent from this phone until you reconnect.</string>
+    <string name="stopped_pc">Jarvis\'s own work on your PC is not stopped from a phone (the PC does not take a stop request yet). On the PC press Ctrl+Alt+Esc, or its Stop button.</string>
+    <string name="disconnected_text">Disconnected. Nothing is sent from this phone until you reconnect.</string>
+    <string name="reconnect">Reconnect</string>
+
+    <!-- linking -->
+    <string name="link_title">Link this phone to %1$s</string>
+    <string name="link_text">Only a linked phone can talk to Jarvis. Your PC must be unlocked and signed in. A key for this phone is made and kept in the phone\'s secure key store; it never leaves the phone.</string>
+    <string name="link_start">Link this phone</string>
+    <string name="link_waiting">Asking your PC…</string>
+    <string name="link_code_title">Compare this code</string>
+    <string name="link_code_text">Your PC shows a code under Settings, Jarvis Remote. Press \"Codes match\" there only if it is this one.</string>
+    <string name="link_check">I confirmed it on the PC</string>
+    <string name="link_cancel">Cancel</string>
+    <string name="linked">This phone is linked.</string>
+    <string name="link_no_answer">Your PC did not answer. Is Jarvis open there, signed in and unlocked?</string>
+    <string name="link_code_timeout">The code was not confirmed in time. Try again.</string>
+    <string name="link_refused_rejected">Your PC refused to link this phone.</string>
+    <string name="link_refused_locked">Unlock Jarvis on your PC, then try again.</string>
+    <string name="link_refused_signed_out">Sign in to Jarvis on your PC with this account, then try again.</string>
+    <string name="link_refused_secure_storage_unprotected">Your PC has no protected place for secrets (on Linux: set up a keyring), so it cannot link phones.</string>
+    <string name="link_refused_expired">The code was not confirmed in time. Try again.</string>
+    <string name="link_refused_other">Linking did not work (%1$s). Try again.</string>
+    <string name="no_key">This phone could not make a key in its secure key store, so it cannot be linked.</string>
+
+    <!-- talk -->
+    <string name="talk_tap">Tap to call</string>
+    <string name="talk_needs_link">Link this phone first.</string>
+    <string name="talk_not_permitted">This phone may not call this PC. Turn on \"Talk and call\" for it on your PC: Settings, Jarvis Remote.</string>
+    <string name="talk_unavailable">Calls are not available on this phone.</string>
+    <string name="phase_connecting">Connecting…</string>
+    <string name="phase_listening">Listening</string>
+    <string name="phase_thinking">Thinking…</string>
+    <string name="phase_speaking">Speaking</string>
+    <string name="phase_working">Working on it…</string>
+    <string name="phase_idle">Connected</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="hang_up">Hang up</string>
+    <string name="heard">Heard</string>
+    <string name="conversation">Conversation</string>
+    <string name="conversation_new">New conversation</string>
+    <string name="character">Character</string>
+    <string name="character_locked">Changing the character needs \"Change the character\" turned on for this phone on your PC.</string>
+    <string name="busy_in_call">Not during a call.</string>
+    <string name="mic_needed">Allow the microphone to call Jarvis. It is used only during the call you start.</string>
+    <string name="typed_title">Message</string>
+    <string name="typed_hint">Type a message</string>
+    <string name="typed_send">Send</string>
+    <string name="typed_dictate">Speak</string>
+    <string name="typed_listening">Listening…</string>
+    <string name="typed_off">Typed messages need your PC to accept them, which it does not yet. Talk to Jarvis with a call.</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_sent">Your PC has it</string>
+    <string name="chat_refused">Refused: %1$s</string>
+    <string name="chat_not_sent">Not sent: %1$s</string>
+    <string name="dictate_unavailable">No speech service on this phone.</string>
+    <string name="dictate_no_match">Nothing was understood. Try again.</string>
+    <string name="dictate_failed">Dictation stopped (%1$s).</string>
+
+    <!-- tasks -->
+    <string name="tasks_title">Working on</string>
+    <string name="tasks_empty">Nothing is running on your PC right now.</string>
+    <string name="tasks_no_permission">\"See task progress\" is off for this phone on this PC.</string>
+    <string name="tasks_step">Step %1$d of %2$d</string>
+    <string name="tasks_working">Working…</string>
+    <string name="tasks_asks">Needs your answer</string>
+    <string name="tasks_asks_detail">Needs your answer: %1$s</string>
+    <string name="tasks_answer_on_pc">Answer it on your PC.</string>
+
+    <!-- approvals -->
+    <string name="approvals_title">Questions from Jarvis</string>
+    <string name="approvals_empty">No questions waiting.</string>
+    <string name="approvals_v1">Your PC does not send its \"ask before\" questions to a phone yet; a task that waits for an answer shows under Tasks. When it does, they appear here with a time limit, and an answer is never sent after its time.</string>
+    <string name="approvals_no_permission">Answering needs \"Approve actions\" turned on for this phone on your PC.</string>
+    <string name="approve">Approve</string>
+    <string name="deny">Deny</string>
+    <string name="approval_left">%1$d s left</string>
+    <string name="approval_sending">Sending… (shown as done only when your PC confirms)</string>
+    <string name="approval_approved">Approved. Your PC confirmed it.</string>
+    <string name="approval_denied">Denied. Your PC confirmed it.</string>
+    <string name="approval_refused">Not taken by your PC: %1$s</string>
+    <string name="approval_expired">Expired. Nothing was sent.</string>
+    <string name="approve_too_late">Too late: this question has expired.</string>
+
+    <!-- files -->
+    <string name="files_title">Show Jarvis a photo</string>
+    <string name="files_text">Pick a photo with the phone\'s own picker. It is made smaller (at most 1600 pixels, JPEG) and sent to Jarvis on the live call. This app sees only the photo you pick.</string>
+    <string name="files_pick">Pick a photo</string>
+    <string name="files_other">Other kinds of files: your PC takes only photos from a phone for now.</string>
+    <string name="files_needs_call">Start a call first: your PC takes photos only during a call.</string>
+    <string name="files_needs_permission">Sending photos needs \"Send photos\" turned on for this phone on your PC.</string>
+    <string name="photo_preparing">Preparing the photo…</string>
+    <string name="photo_sending">Sending the photo…</string>
+    <string name="photo_waiting">Sent. Waiting for your PC…</string>
+    <string name="photo_done">Jarvis has the photo.</string>
+    <string name="photo_failed">The photo could not be sent.</string>
+    <string name="photo_busy">Jarvis is still looking at the last photo.</string>
+    <string name="photo_bad_image">That file is not a photo Jarvis can open.</string>
+    <string name="photo_too_large">That photo is too large.</string>
+    <string name="photo_timeout">The photo took too long to arrive.</string>
+    <string name="photo_no_voice">Start talking first, then send the photo.</string>
+    <string name="photo_not_ready">The call is still connecting. Try again in a moment.</string>
+    <string name="photo_unreadable">That photo could not be opened on this phone.</string>
+
+    <!-- device -->
+    <string name="device_title">This phone</string>
+    <string name="device_account">Account</string>
+    <string name="device_server">Account server</string>
+    <string name="device_page">Set up from</string>
+    <string name="device_page_typed">Typed in by you</string>
+    <string name="device_id">Device id</string>
+    <string name="device_key">Device key</string>
+    <string name="key_strongbox">In the phone\'s secure chip (StrongBox)</string>
+    <string name="key_tee">In the phone\'s secure hardware</string>
+    <string name="key_software">In software (this phone has no secure key hardware)</string>
+    <string name="key_none">Not made yet (made when you link)</string>
+    <string name="key_unknown">Unknown</string>
+    <string name="device_protocol">Protocol</string>
+    <string name="device_channel">Account channel</string>
+    <string name="pcs_title">PCs</string>
+    <string name="pc_online">Online</string>
+    <string name="pc_offline">Offline</string>
+    <string name="pc_linked">Linked</string>
+    <string name="pc_not_linked">Not linked</string>
+    <string name="pc_permissions">Allowed: %1$s</string>
+    <string name="pc_session">Session until %1$s</string>
+    <string name="pc_forget">Forget on this phone</string>
+    <string name="pc_forget_hint">The PC keeps listing this phone until you remove it there (Settings, Jarvis Remote, Revoke).</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="sign_out">Sign out</string>
+    <string name="perm_talk">Talk and call</string>
+    <string name="perm_progress">See task progress</string>
+    <string name="perm_send_photo">Send photos</string>
+    <string name="perm_approve">Approve actions</string>
+    <string name="perm_settings">Change the character</string>
+    <string name="perm_computer">Ask for computer actions</string>
+
+    <!-- notes from the PC or the call -->
+    <string name="note_not_linked">This phone is not linked to this PC. Link it first.</string>
+    <string name="note_revoked">This phone was removed on your PC. Link it again.</string>
+    <string name="note_not_permitted">This phone is not allowed to do that. Change it on your PC: Settings, Jarvis Remote.</string>
+    <string name="note_stale">This phone\'s clock is more than a minute off from your PC\'s. Set both to automatic time and try again.</string>
+    <string name="note_no_answer">Your PC did not answer. Is Jarvis open there and signed in?</string>
+    <string name="note_locked">Your PC is locked.</string>
+    <string name="note_network">The connection dropped.</string>
+    <string name="note_timeout">Your PC did not answer in time.</string>
+    <string name="note_replaced">The call moved to another phone.</string>
+    <string name="note_ended">Call ended.</string>
+    <string name="note_no_beta">Jarvis Voice could not start on your PC.</string>
+    <string name="note_not_enrolled">This phone must be linked to your PC again.</string>
+    <string name="note_no_channel">Not connected to your account channel.</string>
+    <string name="note_no_pc">No PC is online.</string>
+    <string name="note_no_audio">The microphone could not start.</string>
+    <string name="note_typed_chat_off">Typed messages are off.</string>
+    <string name="note_text_too_long">That message is too long.</string>
+    <string name="note_other">Something went wrong (%1$s).</string>
+</resources>

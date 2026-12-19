@@ -4,9 +4,17 @@ import type { IpcClient } from '../../services/ipc';
 import type { AccountState } from '../../types/ipc';
 import { errorText } from './logic';
 import { announceProfileChange } from '../profile/logic';
+import { kst } from './keyStoreStrings';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
 
 const isAccount = (v: unknown): v is AccountState => Boolean(v && typeof v === 'object' && typeof (v as AccountState).signedIn === 'boolean');
+
+/** Remediation S02: signed in, but the session could not be written (main's `sessionSaved: false`). */
+export function sessionNotSavedText(account: Pick<AccountState, 'signedIn' | 'sessionSaved' | 'sessionCode'> | null): string {
+  if (!account || !account.signedIn || account.sessionSaved !== false) return '';
+  const keyring = account.sessionCode === 'secure_storage_unprotected' || account.sessionCode === 'secure_storage_unavailable';
+  return kst(keyring ? 'sessionNotSavedKeyring' : 'sessionNotSaved');
+}
 
 /** The Jarvis account (electron/services/cloud-account.js): notes and to-dos sync, the phone finds this PC. */
 export function AccountSection({ ipc }: { ipc: IpcClient }) {
@@ -85,6 +93,11 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
           <p className="nx-set-current">
             <span className="nx-micro">{t('account.signedIn')}</span> {account.email || t('account.yours')}
           </p>
+          {sessionNotSavedText(account) && (
+            <p className="nx-set-hint" data-kind="error" role="alert" data-session-not-saved="">
+              {sessionNotSavedText(account)}
+            </p>
+          )}
           <div className="nx-set-actions">
             <button type="button" className="nx-btn" onClick={() => void signOut()} disabled={act.busy}>
               {t('account.signOut')}

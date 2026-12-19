@@ -201,10 +201,10 @@ test('disable and remove: off connectors are not offered or run; remove deletes 
   assert.equal((await svc.call(id, 'echo', { text: 'x' })).code, 'off');
   assert.equal(svc.set(id, { policy: 'reads' }).connector.policy, 'reads');
   assert.equal(svc.set(id, { policy: 'bogus' }).code, 'bad_policy');
-  assert.equal(svc.remove(id).ok, true);
+  assert.equal((await svc.remove(id)).ok, true);
   assert.ok(![...keyStore.files.values()].some((v) => v.includes('zz-secret')));
   assert.equal(svc.list().connectors.length, 0);
-  assert.equal(svc.remove(id).code, 'not_found');
+  assert.equal((await svc.remove(id)).code, 'not_found');
 });
 
 test('no secure storage: a connector with a token is not added (never stored as plain text)', async () => {

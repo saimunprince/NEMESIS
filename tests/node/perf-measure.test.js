@@ -26,6 +26,90 @@ test('timeline: quick plan has no quality runs and no context loss; idle minutes
   assert.equal(idle.steps.filter((s) => s.metrics).length, 4);
 });
 
+test('timeline: an early frame count in every plan but startup; each quality run is profiled inside its frame count', () => {
+  const early = (plan) => buildTimeline({ plan }).steps.filter((s) => s.js && s.js.includes(`k: 'fps', tag: "early"`));
+  assert.equal(early('startup').length, 0);
+  for (const plan of ['quick', 'full', 'idle', 'gpu', 'hud']) assert.equal(early(plan).length, 1, plan);
+  const { steps } = buildTimeline({ plan: 'full' });
+  for (const q of ['cinematic', 'balanced', 'lightweight']) {
+    const at = (re) => steps.find((s) => s.js && re.test(s.js))?.at;
+    const fpsRead = at(new RegExp(`k: 'fps', tag: "q-${q}"`));
+    const profRead = at(new RegExp(`k: 'profile', tag: "q-${q}"`));
+    assert.ok(profRead && fpsRead && profRead < fpsRead, q);
+  }
+  // The draw-call counter and the focus at the start are part of the frame count.
+  const start = steps.find((s) => s.js && /k: 'fps-start'/.test(s.js)).js;
+  assert.match(start, /st\.calls\.set/);
+  assert.match(steps.find((s) => s.js && /k: 'fps', tag/.test(s.js)).js, /callsPerFrame[\s\S]*callsByMode[\s\S]*focusAtStart/);
+});
+
+test('the frame count page scripts run: frames, draw calls per frame and by primitive, originals put back', () => {
+  const vm = require('node:vm');
+  const { steps } = buildTimeline({ plan: 'quick' });
+  const start = steps.find((s) => s.js && /k: 'fps-start'/.test(s.js)).js;
+  const read = steps.find((s) => s.js && s.js.includes(`k: 'fps', tag: "early"`)).js;
+  let now = 0;
+  const queue = [];
+  class WebGLRenderingContext {}
+  const original = function drawArrays() {};
+  WebGLRenderingContext.prototype.drawArrays = original;
+  const canvas = { width: 880, height: 820, closest: () => ({}) };
+  const gl = Object.assign(new WebGLRenderingContext(), { canvas });
+  const window = {
+    WebGLRenderingContext,
+    requestAnimationFrame: (fn) => queue.push(fn),
+    cancelAnimationFrame: () => {},
+  };
+  const document = { hasFocus: () => true, visibilityState: 'visible', documentElement: { dataset: { quality: 'cinematic' } } };
+  const ctx = vm.createContext({ window, document, performance: { now: () => now }, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame: window.cancelAnimationFrame });
+  assert.equal(vm.runInContext(start, ctx).k, 'fps-start');
+  // Two display frames: the orb draws 3 lines and 2 triangles in the first, nothing in the second.
+  for (let f = 0; f < 2; f++) {
+    if (f === 0) { for (let i = 0; i < 3; i++) gl.drawArrays(3); gl.drawArrays(4); gl.drawArrays(4); }
+    now += 500;
+    queue.shift()();
+  }
+  const out = vm.runInContext(read, ctx);
+  assert.equal(out.k, 'fps');
+  assert.equal(out.rafFps, 2);
+  assert.equal(out.canvases.length, 1);
+  assert.equal(out.canvases[0].callsPerFrame, 5);
+  assert.deepEqual({ ...out.callsByMode }, { lineStrip: 3, triangles: 2 });
+  assert.equal(out.focusAtStart, true);
+  assert.equal(WebGLRenderingContext.prototype.drawArrays, original);
+});
+
+test('--local: set after the home is shown with an orb rebuild, put back before the run ends, absent by default', () => {
+  assert.ok(!buildTimeline({ plan: 'quick' }).steps.some((s) => s.js && /k: 'local'/.test(s.js)));
+  for (const plan of ['startup', 'quick', 'full']) {
+    const { steps, endMs } = buildTimeline({ plan, local: { 'jarvis-next:orb-sprite-glyphs': '1' } });
+    for (let i = 1; i < steps.length; i++) assert.ok(steps[i].at >= steps[i - 1].at);
+    const set = steps.find((s) => s.js && /k: 'local', set/.test(s.js));
+    const back = steps.find((s) => s.js && /k: 'local-restore'/.test(s.js));
+    assert.ok(set && back && set.at < back.at && back.at < endMs, plan);
+    assert.match(set.js, /orb-sprite-glyphs[\s\S]*nx:quality/);
+  }
+  const o = argv(['--local', 'a=b=c']);
+  assert.deepEqual(o.local, { a: 'b=c' });
+});
+
+test('--local page scripts: the old value comes back, a key that was not there is removed', () => {
+  const vm = require('node:vm');
+  const { steps } = buildTimeline({ plan: 'startup', local: { a: '1', b: '2' } });
+  const set = steps.find((s) => s.js && /k: 'local', set/.test(s.js)).js;
+  const back = steps.find((s) => s.js && /k: 'local-restore'/.test(s.js)).js;
+  const store = new Map([['a', 'old']]);
+  const events = [];
+  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const window = { dispatchEvent: (e) => events.push(e.type) };
+  const ctx = vm.createContext({ window, localStorage, Event: class { constructor(t) { this.type = t; } } });
+  vm.runInContext(set, ctx);
+  assert.deepEqual([...store], [['a', '1'], ['b', '2']]);
+  assert.deepEqual(events, ['nx:quality']);
+  vm.runInContext(back, ctx);
+  assert.deepEqual([...store], [['a', 'old']]);
+});
+
 test('runLines keeps only the run that started after the spawn', () => {
   const text = [
     '--- Jarvis MAIN PROCESS LOG START: 2026-12-19T07:00:00.000Z ---',
@@ -96,6 +180,12 @@ test('interference: the first sign that someone else used the window', () => {
   assert.equal(got.length, 2);
   assert.deepEqual(got[0].why, ['window hidden']);
   assert.match(got[1].why[0], /voice/);
+  // Losing the focus alone is normal (the user works elsewhere); getting it back means someone used the window.
+  assert.deepEqual(interference({ js: [snap(1, { focus: true }), snap(2, { focus: false }), snap(3, { focus: false })], voiceStarted: false }), []);
+  const back = interference({ js: [snap(1, { focus: false }), snap(2, { focus: false }), snap(3, { focus: true }), snap(4, { dom: 700 })], voiceStarted: false });
+  assert.equal(back.length, 1);
+  assert.equal(back[0].t, 3);
+  assert.deepEqual(back[0].why, ['the window got the focus back']);
 });
 
 test('summariseCounters: GPU memory of the GPU process and CPU per process kind', () => {

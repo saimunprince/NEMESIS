@@ -37,6 +37,9 @@ object DeviceProtocol {
          */
         const val APPROVAL_ASKED = "device-approval-asked"
 
+        /** Not in protocol v1 either: the PC's answer to a proposed "say" request (see [Kind.SAY]). */
+        const val SAY_RESULT = "device-say-result"
+
         // PC -> phone (the call, unchanged from before v1)
         const val ANSWER = "earbud-answer"
         const val ICE = "earbud-ice"
@@ -55,7 +58,17 @@ object DeviceProtocol {
         const val CHARACTER = "character"
         const val APPROVE = "approve"
         const val COMPUTER = "computer"
+
+        /**
+         * Proposed, NOT in protocol v1: a typed message to Jarvis, body { target, id, text }, answered
+         * by "device-say-result" { deviceId, target, id, ok, code }. A v1 PC refuses it. Sent only
+         * when the app's TYPED_CHAT flag is on (off by default); see docs/ANDROID_PLAN.md.
+         */
+        const val SAY = "say"
     }
+
+    /** Kinds proposed for a later protocol version, with the permission each would need. */
+    val PROPOSED_KIND_PERMISSION: Map<String, String?> = mapOf(Kind.SAY to Permission.TALK)
 
     object Permission {
         const val TALK = "talk"
@@ -139,9 +152,9 @@ object DeviceProtocol {
     }
 
     /** The fields that are signed, in the envelope's shape (section 5), without `sig`. */
-    fun unsignedEnvelope(deviceId: String, sessionId: String, counter: Long, ts: Long, kind: String, body: Map<String, Any?>): Map<String, Any?> {
+    fun unsignedEnvelope(deviceId: String, sessionId: String, counter: Long, ts: Long, kind: String, body: Map<String, Any?>, proposed: Boolean = false): Map<String, Any?> {
         require(isId22(deviceId) && isId22(sessionId)) { "bad id" }
-        require(kind in KIND_PERMISSION) { "unknown kind $kind" }
+        require(kind in KIND_PERMISSION || (proposed && kind in PROPOSED_KIND_PERMISSION)) { "unknown kind $kind" }
         require(isTarget(body["target"] as? String)) { "body.target missing" }
         require(counter in 1..Json.MAX_SAFE_INTEGER && ts in 1..Json.MAX_SAFE_INTEGER) { "bad counter or time" }
         return linkedMapOf(
@@ -160,8 +173,8 @@ object DeviceProtocol {
      * in the preferred 64-byte P1363 form, base64url without padding. Throws when the request has
      * no canonical form (a fraction anywhere) or is larger than the PC accepts.
      */
-    fun signedEnvelope(key: DeviceKey, deviceId: String, sessionId: String, counter: Long, ts: Long, kind: String, body: Map<String, Any?>): Map<String, Any?> {
-        val unsigned = unsignedEnvelope(deviceId, sessionId, counter, ts, kind, body)
+    fun signedEnvelope(key: DeviceKey, deviceId: String, sessionId: String, counter: Long, ts: Long, kind: String, body: Map<String, Any?>, proposed: Boolean = false): Map<String, Any?> {
+        val unsigned = unsignedEnvelope(deviceId, sessionId, counter, ts, kind, body, proposed)
         val text = Json.canonical(unsigned)
         val sig = EcSignatures.toP1363(key.sign(text.toByteArray(Charsets.UTF_8)))
         val env = LinkedHashMap(unsigned)

@@ -108,8 +108,8 @@ class Turn:
         return list(self.later)
 
 
-def make(checks: ac.CheckLimits | None = None, finder=None):
-    hands = CheckedHands()
+def make(checks: ac.CheckLimits | None = None, finder=None, hands=None):
+    hands = hands if hands is not None else CheckedHands()
     events: list[tuple[str, dict]] = []
     tools = ScreenTools(
         aim="claude", hands=hands, limits=ScreenLimits(max_dim=1366, settle_ms=0, between_ms=0, hold_after_ms=0),
@@ -270,6 +270,43 @@ class FreshScreenTests(unittest.TestCase):
         result = run(tools, "type", {"text": "hello"})
         self.assertFalse(result["is_error"], text(result))
         self.assertEqual(did(hands, "type"), [("type", "hello")])
+
+    def scrolls(self, second: str, second_args: dict):
+        hands, tools, events, turn = make()
+        box = (500, 250, 1400, 850)
+        draw = ImageDraw.Draw(hands.image)
+        for y in range(box[1], box[3], 40):         # a page of lines: every scroll changes all of it
+            draw.rectangle((box[0], y, box[2], y + 19), fill=(30, 30, 30))
+            draw.rectangle((box[0], y + 20, box[2], y + 39), fill=(250, 250, 250))
+        run(tools, "screenshot")
+
+        def page(h):                                 # each scroll moves the page under the pointer up by 60 pixels
+            h.image.paste(h.image.crop((box[0], box[1] + 60, box[2], box[3])), (box[0], box[1]))
+
+        hands.effect = page
+        turn.later = [PREFIX + second]
+        first = run(tools, "scroll", {"scroll_direction": "down", "coordinate": [683, 384]})
+        self.assertFalse(first["is_error"], text(first))
+        turn.later = []
+        return hands, events, run(tools, second, second_args)
+
+    def test_a_second_scroll_at_the_same_place_goes_through(self) -> None:
+        # "Scroll down, scroll down" in one reply: the first scroll is expected to move what is under the pointer.
+        hands, _events, result = self.scrolls("scroll", {"scroll_direction": "down", "coordinate": [683, 384]})
+        self.assertFalse(result["is_error"], text(result))
+        self.assertEqual(len(did(hands, "scroll")), 2)
+
+    def test_a_click_after_the_hands_own_scroll_is_still_checked_against_the_look(self) -> None:
+        # The brain never saw where the scroll put the page: a click there is not sent blind.
+        hands, _events, result = self.scrolls("left_click", MIDDLE)
+        self.assertTrue(result["is_error"])
+        self.assertIn("place you aimed at changed", text(result))
+        self.assertEqual(did(hands, "click"), [])
+
+    def test_a_scroll_elsewhere_after_a_scroll_is_still_checked_against_the_look(self) -> None:
+        hands, _events, result = self.scrolls("scroll", {"scroll_direction": "down", "coordinate": [580, 384]})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(len(did(hands, "scroll")), 1)
 
     def test_a_failing_read_never_blocks(self) -> None:
         hands, tools, _events, _turn = make()
@@ -614,6 +651,43 @@ class OwnWindowTests(unittest.TestCase):
             self.assertFalse(result["is_error"], text(result))
             self.assertNotIn("No visible change", text(result))
 
+    def test_a_reader_that_misses_the_window_on_top_still_sees_a_dialog_at_the_target(self) -> None:
+        # Finding 1 (the original scenario A): the reader gives Jarvis's whole rect although an app is on top of it.
+        # The dialog that opens under the target is still seen: the target's square is never masked as Jarvis.
+        hands, tools, events, _turn = make()
+        hands.own = [self.JARVIS]
+        run(tools, "screenshot")
+        dialog(hands.image)
+        result = run(tools, "left_click", MIDDLE)
+        self.assertTrue(result["is_error"], text(result))
+        self.assertIn("place you aimed at changed", text(result))
+        self.assertEqual(did(hands, "click"), [])
+        self.assertFalse(checks_of(events, "fresh")[-1]["ok"])
+
+    def test_the_orb_moving_next_to_the_target_does_not_block(self) -> None:
+        # The floating orb is always moving. Its square reaches into the target's square, but it is moving content.
+        hands, tools, events, _turn = make(ac.CheckLimits(near_settle_s=0.3))
+        orb = (966, 500, 1166, 700)                 # the target (960, 540) is just outside it
+        hands.own = [orb]
+        run(tools, "screenshot")
+        rng = random.Random(11)
+
+        def spin(h):
+            draw = ImageDraw.Draw(h.image)
+            for x in range(orb[0], orb[2], 12):
+                for y in range(orb[1], orb[3], 12):
+                    draw.rectangle((x, y, x + 11, y + 11), fill=(rng.randint(0, 255), 60, 200))
+
+        hands.on_read = spin
+        spin(hands)
+        result = run(tools, "left_click", MIDDLE)
+        self.assertFalse(result["is_error"], text(result))
+        self.assertEqual(len(did(hands, "click")), 1)
+        fresh = checks_of(events, "fresh")[-1]
+        self.assertTrue(fresh["ok"])
+        self.assertTrue(fresh["probed"])
+        self.assertTrue(fresh["moving_near"])         # watched, still moving: moving content
+
     def test_jarvis_visible_both_times_still_does_not_count(self) -> None:
         hands, tools, _events, _turn = make()
         hands.own = [(1300, 100, 1900, 900)]
@@ -625,29 +699,37 @@ class OwnWindowTests(unittest.TestCase):
 class NeverSettlesTests(unittest.TestCase):
     """Repair: refusals for "changed since your last look" are limited, and content that keeps updating is learned."""
 
-    def test_a_slowly_updating_graph_is_learned_after_one_refusal(self) -> None:
+    def test_a_slowly_updating_graph_is_learned_after_two_refusals(self) -> None:
+        # Repair (second check): learned only once the same cells changed at two refusals, not after one.
+        # A 400x250 graph: 4.8% of the screen; each update changes 2-3% of it and the cells learned are about 4%,
+        # under restless_max_frac (measured on these generated images). A bigger area is never learned
+        # (LearnedAreaTests.test_a_big_area_that_keeps_changing_is_never_learned).
         hands, tools, events, turn = make()
         rng = random.Random(1)
 
         def graph(img):
             draw = ImageDraw.Draw(img)
-            for x in range(1300, 1800, 10):
-                h = rng.randint(0, 280)
-                draw.rectangle((x, 100, x + 9, 400), fill=(255, 255, 255))
-                draw.rectangle((x, 400 - h, x + 9, 400), fill=(40, 90, 200))
+            for x in range(1350, 1750, 10):
+                h = rng.randint(0, 230)
+                draw.rectangle((x, 120, x + 9, 370), fill=(255, 255, 255))
+                draw.rectangle((x, 370 - h, x + 9, 370), fill=(40, 90, 200))
 
         run(tools, "screenshot")
-        outcomes = []
+        outcomes, results = [], []
         for i in range(6):
             graph(hands.image)               # the brain thought for a few seconds; the graph moved on
             # Each click does something where it lands (so the no-progress stop stays out of this test).
             hands.effect = (lambda n: (lambda h: (ImageDraw.Draw(h.image).rectangle((260, 820 + n, 300, 860), fill=(n * 40, 0, 0)),
                                                   setattr(h, "effect", None))))(i)
             turn.seq += 1
-            outcomes.append(run(tools, "left_click", {"coordinate": [200, 600], "target": "x"})["is_error"])
-        self.assertEqual(outcomes, [True, False, False, False, False, False])
-        self.assertEqual(len(did(hands, "click")), 5)
+            results.append(run(tools, "left_click", {"coordinate": [200, 600], "target": "x"}))
+            outcomes.append(results[-1]["is_error"])
+        self.assertEqual(outcomes, [True, True, False, False, False, False])
+        self.assertEqual(len(did(hands, "click")), 4)
         self.assertEqual(checks_of(events, "stuck"), [])
+        # What the learned area left out is told, never passed in silence.
+        self.assertIn("kept changing on its own", text(results[2]))
+        self.assertGreater(checks_of(events, "fresh")[-1]["learned"], 0)
 
     def test_a_graph_next_to_the_target_is_never_excused(self) -> None:
         hands, tools, _events, turn = make()
@@ -806,6 +888,233 @@ class RefindTests(unittest.TestCase):
         self.assertFalse(run(tools, "click_element", {"name": "Save"})["is_error"])
         self.assertEqual(finder.reads, 1)
         self.assertFalse(checks_of(events, "refind")[-1]["again"])
+
+
+RUN_BOX = ac.WindowInfo(hwnd=500, title="Run", cls="#32770", exe="C:\\Windows\\explorer.exe")
+DIALOG = ac.WindowInfo(hwnd=600, title="Confirm", cls="#32770", exe="C:\\Windows\\notepad.exe")
+
+
+class Keyboard(CheckedHands):
+    """Typing and key presses land one by one. On the login form in front, a Tab or a Return moves the focus to
+    the password box; a test may give other chords a move too (alt+Tab, win+r bring another window to the front).
+    Every character that would be written is kept with where it would land."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.landed: list[tuple[str, str]] = []
+        self.moves: dict[tuple[int, ...], object] = {}
+        self.form = True
+
+    def _land(self, char: str) -> None:
+        where = "password" if self.password else (self.window.exe_name if self.window else "")
+        self.landed.append((where, char))
+
+    def into(self, where: str) -> str:
+        return "".join(char for at, char in self.landed if at == where)
+
+    def type_text(self, text):
+        self.calls.append(("type", text))
+        for char in text:
+            if char in "\t\n":
+                self.password = self.password or self.form
+            else:
+                self._land(char)
+
+    def press(self, chords, repeat=1):
+        self.calls.append(("press", chords))
+        for _ in range(repeat):
+            for chord in chords:
+                move = self.moves.get(tuple(chord))
+                if move is not None:
+                    move(self)
+                elif chord in ([0x09], [0x0D]):
+                    self.password = self.password or self.form
+                elif ac.key_writes([chord]):
+                    self._land(chr(chord[-1]))
+
+
+def _to(window):
+    def move(h):
+        h.window = window
+    return move
+
+
+class FocusInsideOneCallTests(unittest.TestCase):
+    """Repair (second check): the focus and password checks ran once, before a type or key call that moved the
+    focus part way through (a Tab, a Return, alt+Tab, win+r), so what came after it was never checked."""
+
+    def test_typing_through_a_tab_never_reaches_the_password_box(self) -> None:
+        hands, tools, events, _turn = make(hands=Keyboard())
+        run(tools, "screenshot")
+        result = run(tools, "type", {"text": "alice\thunter2\n"})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("password"), "")
+        self.assertEqual(did(hands, "type"), [("type", "alice\t")])
+        self.assertIn("password box", text(result))
+        self.assertIn("the rest was not", text(result))
+        self.assertEqual([c["ok"] for c in checks_of(events, "password")], [True, False])
+        self.assertEqual(checks_of(events, "password")[-1]["part"], 1)
+
+    def test_keys_through_a_tab_never_reach_the_password_box(self) -> None:
+        hands, tools, events, _turn = make(hands=Keyboard())
+        run(tools, "screenshot")
+        result = run(tools, "key", {"text": "Tab h u n t e r 2 Return"})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("password"), "")
+        self.assertEqual(did(hands, "press"), [("press", [[0x09]])])
+        self.assertIn("password box", text(result))
+        self.assertEqual([c["ok"] for c in checks_of(events, "password")], [False])
+
+    def test_keys_after_alt_tab_never_go_to_the_window_it_brought_forward(self) -> None:
+        hands = Keyboard()
+        hands.form = False
+        hands.moves[(0x12, 0x09)] = _to(OUTLOOK)
+        hands, tools, events, _turn = make(hands=hands)
+        run(tools, "screenshot")
+        result = run(tools, "key", {"text": "alt+Tab h i"})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("outlook.exe"), "")
+        self.assertEqual(did(hands, "press"), [("press", [[0x12, 0x09]])])
+        self.assertIn('A different window is in front now ("Inbox - Outlook")', text(result))
+        self.assertIn("were pressed; the rest were not", text(result))
+        self.assertNotIn("Nothing was done", text(result))
+        self.assertEqual(result["content"][1]["type"], "image")
+        focus = checks_of(events, "focus")
+        self.assertEqual([f["ok"] for f in focus], [True, False])
+        self.assertEqual(focus[-1]["part"], 1)
+
+    def test_win_r_then_a_command_with_no_look_never_runs_it(self) -> None:
+        hands = Keyboard()
+        hands.form = False
+        hands.moves[(0x5B, 0x52)] = _to(RUN_BOX)
+        hands, tools, events, _turn = make(hands=hands)
+        result = run(tools, "key", {"text": "win+r c m d Return"})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("explorer.exe"), "")
+        self.assertEqual(did(hands, "press"), [("press", [[0x5B, 0x52]])])
+        self.assertEqual(result["content"][1]["type"], "image")
+        focus = checks_of(events, "focus")[-1]
+        self.assertEqual((focus["ok"], focus["window_kind"]), (False, "run"))
+
+    def test_a_window_switch_inside_the_call_with_no_look_is_refused(self) -> None:
+        hands = Keyboard()
+        hands.form = False
+        hands.moves[(0x12, 0x09)] = _to(OUTLOOK)
+        hands, tools, events, _turn = make(hands=hands)
+        result = run(tools, "key", {"text": "alt+Tab h i"})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("outlook.exe"), "")
+        self.assertIn("came to the front during", text(result))
+        self.assertFalse(checks_of(events, "focus")[-1]["ok"])
+
+    # The same checks must not refuse what is right.
+
+    def test_lines_typed_into_one_editor_go_through_whole(self) -> None:
+        hands = Keyboard()
+        hands.form = False
+        hands, tools, events, _turn = make(hands=hands)
+        run(tools, "screenshot")
+        words = "line one\nline two\n\tindented\r\nlast"
+        result = run(tools, "type", {"text": words})
+        self.assertFalse(result["is_error"], text(result))
+        self.assertEqual([c[1] for c in did(hands, "type")], ["line one\n", "line two\n\t", "indented\n", "last"])
+        self.assertEqual(hands.into("notepad.exe"), words.replace("\t", "").replace("\r", "").replace("\n", ""))
+        self.assertEqual([c["ok"] for c in checks_of(events, "password")], [True] * 4)
+        self.assertEqual([c["ok"] for c in checks_of(events, "focus")], [True] * 4)
+
+    def test_text_ending_in_a_return_is_one_call(self) -> None:
+        hands, tools, events, _turn = make(hands=Keyboard())
+        run(tools, "screenshot")
+        self.assertFalse(run(tools, "type", {"text": "weather today\n"})["is_error"])
+        self.assertEqual(did(hands, "type"), [("type", "weather today\n")])
+        self.assertEqual(len(checks_of(events, "password")), 1)
+
+    def test_a_shortcut_then_letters_in_the_same_window_go_through(self) -> None:
+        hands = Keyboard()
+        hands.form = False
+        hands, tools, _events, _turn = make(hands=hands)
+        run(tools, "screenshot")
+        result = run(tools, "key", {"text": "ctrl+a h i Return"})
+        self.assertFalse(result["is_error"], text(result))
+        self.assertEqual(did(hands, "press"), [("press", [[0x11, 0x41]]), ("press", [[0x48], [0x49], [0x0D]])])
+        self.assertEqual(hands.into("notepad.exe"), "HI")
+
+    def test_keys_with_no_focus_move_before_letters_stay_one_press(self) -> None:
+        for keys, repeat in (("h i", 3), ("Tab Tab Return", 2), ("h i Return", 1), ("ctrl+s", 1)):
+            with self.subTest(keys=keys):
+                hands, tools, _events, _turn = make(hands=Keyboard())
+                run(tools, "screenshot")
+                self.assertFalse(run(tools, "key", {"text": keys, "repeat": repeat})["is_error"])
+                self.assertEqual(len(did(hands, "press")), 1)
+
+    def test_a_repeat_that_puts_letters_after_a_tab_is_checked_each_time(self) -> None:
+        hands, tools, _events, _turn = make(hands=Keyboard())
+        run(tools, "screenshot")
+        result = run(tools, "key", {"text": "a Tab", "repeat": 3})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(hands.into("password"), "")
+        self.assertEqual(hands.into("notepad.exe"), "A")
+
+    def test_the_type_limit_still_holds_for_text_in_parts(self) -> None:
+        hands, tools, _events, _turn = make(hands=Keyboard())
+        run(tools, "screenshot")
+        result = run(tools, "type", {"text": "a\n" * 4001})
+        self.assertTrue(result["is_error"])
+        self.assertIn("type at most", text(result))
+        self.assertEqual(did(hands, "type"), [])
+
+
+class LearnedAreaTests(unittest.TestCase):
+    """Repair (second check): one refusal muted everything that changed in that area for the rest of the turn."""
+
+    def test_one_refusal_for_a_panel_does_not_hide_a_dialog_there_later(self) -> None:
+        hands, tools, events, turn = make()
+        run(tools, "screenshot")
+        ImageDraw.Draw(hands.image).rectangle((100, 100, 700, 500), fill=(200, 30, 30))     # a panel away from the target
+        self.assertTrue(run(tools, "left_click", MIDDLE)["is_error"])
+        draw = ImageDraw.Draw(hands.image)
+        draw.rectangle((100, 100, 700, 500), fill=(250, 250, 250), outline=(0, 0, 0))      # then a dialog in the same place
+        draw.text((300, 300), "Delete all files?  [Yes] [No]", fill=(0, 0, 0))
+        turn.seq += 1
+        result = run(tools, "left_click", MIDDLE)
+        self.assertTrue(result["is_error"])
+        self.assertEqual(did(hands, "click"), [])
+        self.assertFalse(checks_of(events, "fresh")[-1]["ok"])
+
+    def test_a_big_area_that_keeps_changing_is_never_learned(self) -> None:
+        hands, tools, events, turn = make()
+        rng = random.Random(3)
+        run(tools, "screenshot")
+        results = []
+        for _ in range(3):
+            draw = ImageDraw.Draw(hands.image)
+            for x in range(100, 900, 20):
+                draw.rectangle((x, 100, x + 19, 700), fill=(rng.randint(0, 255),) * 3)
+            turn.seq += 1
+            results.append(run(tools, "left_click", {"coordinate": [1200, 600], "target": "x"})["is_error"])
+        self.assertEqual(results, [True, True, True])
+        self.assertEqual(checks_of(events, "stuck")[-1]["in_a_row"], 3)
+
+
+class RescrollTests(unittest.TestCase):
+    """Repair (second check): a scroll right after the hands' own scroll at the same place."""
+
+    def test_a_second_scroll_over_a_window_the_first_one_brought_forward_is_checked_against_the_look(self) -> None:
+        hands, tools, _events, turn = make()
+        run(tools, "screenshot")
+
+        def opens(h):
+            dialog(h.image)
+            h.window = DIALOG
+
+        hands.effect = opens
+        turn.later = [PREFIX + "scroll"]
+        self.assertFalse(run(tools, "scroll", {"scroll_direction": "down", "coordinate": [683, 384]})["is_error"])
+        hands.effect = None
+        turn.later = []
+        result = run(tools, "scroll", {"scroll_direction": "down", "coordinate": [683, 384]})
+        self.assertTrue(result["is_error"])
+        self.assertEqual(len(did(hands, "scroll")), 1)
 
 
 class RealHandsFingerprintTests(unittest.TestCase):

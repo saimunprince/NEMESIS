@@ -117,6 +117,8 @@ function mayRun({ getService, action, channel = 'typed', name = '', ownYes = fal
       return onFault(svc, log, name, null);
     }
     // The service answers mode 'log' with People off too; which of the two is not needed here.
+    // S05: the one rule table (services/safety) is written down beside this answer; log-only here, never part of it.
+    try { require('../safety').observeIpc({ action, channel: ch, name, ownYes, answer }); } catch { /* never part of the answer */ }
     if (answer.mode !== 'enforce') return OK;
     switch (answer.effect) {
       case 'allow': return OK;

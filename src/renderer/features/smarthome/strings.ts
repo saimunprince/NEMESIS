@@ -81,6 +81,8 @@ export const HOME_EN = {
   'shome.err.too_large': 'Home Assistant’s answer was too large.',
   'shome.err.secure_storage_unavailable': 'Secure storage is not available on this PC, so nothing was saved.',
   'shome.err.key_file_unreadable': 'The saved Home Assistant file could not be read, so it was left as it is.',
+  'shome.err.secure_storage_unprotected': 'Not saved: this PC has no keyring, so Jarvis does not write the token to disk. Set up GNOME Keyring or KWallet, restart Jarvis and save again.',
+  'shome.err.write_failed': 'It could not be written to disk, so nothing was saved. The earlier settings stay.',
   'shome.err.not_allowed': 'Smart home is not available in this version of the app.',
   'shome.err.failed': 'It did not work. Try again.',
 } as const;
@@ -162,6 +164,8 @@ export const HOME_BN: Record<HomeKey, string> = {
   'shome.err.too_large': 'হোম অ্যাসিস্ট্যান্টের উত্তর খুব বড় ছিল।',
   'shome.err.secure_storage_unavailable': 'এই পিসিতে নিরাপদ সংরক্ষণ নেই, তাই কিছুই সংরক্ষণ হয়নি।',
   'shome.err.key_file_unreadable': 'সংরক্ষিত হোম অ্যাসিস্ট্যান্ট ফাইলটি পড়া যায়নি, তাই সেটি যেমন ছিল তেমনই রাখা হয়েছে।',
+  'shome.err.secure_storage_unprotected': 'সংরক্ষণ হয়নি: এই পিসিতে কোনো keyring নেই, তাই জার্ভিস টোকেন ডিস্কে লেখে না। GNOME Keyring বা KWallet চালু করুন, জার্ভিস আবার খুলুন, তারপর আবার সংরক্ষণ করুন।',
+  'shome.err.write_failed': 'ডিস্কে লেখা যায়নি, তাই কিছুই সংরক্ষণ হয়নি। আগের সেটিংসই থাকছে।',
   'shome.err.not_allowed': 'অ্যাপের এই সংস্করণে স্মার্ট হোম নেই।',
   'shome.err.failed': 'কাজ হয়নি। আবার চেষ্টা করুন।',
 };

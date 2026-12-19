@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const { safeFetch } = require('../safe-fetch');
 const { parseIcs, expandEvents, looksLikeIcs } = require('./ics');
 const { line } = require('./text');
+const { saveObject } = require('../durable-save');
 
 const REFRESH_MS = 15 * 60 * 1000;
 const MAX_SOURCES = 10;
@@ -46,7 +47,9 @@ const MESSAGES = {
   unauthorized: 'The calendar server refused the link. It may have been reset: copy the new secret address.',
   gone: 'The calendar link no longer works. It may have been reset: copy the new secret address.',
   secure_storage_unavailable: 'Secure storage is not available on this PC, so the link was not saved.',
+  secure_storage_unprotected: 'This PC has no protected key store (no keyring answers), so the calendar link was not saved. Set up a keyring (GNOME Keyring or KWallet), restart Jarvis and add it again.',
   key_file_unreadable: 'The saved calendar list could not be read, so it was left as it is.',
+  write_failed: 'The calendar list could not be written to disk, so nothing was changed.',
   cancelled: 'No file was picked.',
 };
 
@@ -111,8 +114,13 @@ function createIcsSources({
       return list.filter((s) => s && typeof s.id === 'string' && (s.kind === 'url' ? typeof s.secretUrl === 'string' : typeof s.path === 'string')).slice(0, MAX_SOURCES);
     } catch { return []; }
   }
-  function save(list) {
-    keyStore.writeObject(file, { sources: list.map((s) => ({ id: s.id, kind: s.kind, name: s.name, ...(s.kind === 'url' ? { secretUrl: s.secretUrl } : { path: s.path }), addedAt: s.addedAt })) });
+  /**
+   * Remediation S02: resolves once the list is on disk: null, or the code of what went wrong
+   * (secure_storage_unavailable, secure_storage_unprotected, key_file_unreadable, write_failed).
+   */
+  async function save(list) {
+    const out = await saveObject(keyStore, file, { sources: list.map((s) => ({ id: s.id, kind: s.kind, name: s.name, ...(s.kind === 'url' ? { secretUrl: s.secretUrl } : { path: s.path }), addedAt: s.addedAt })) });
+    return out.ok ? null : out.code;
   }
 
   const busyOn = () => { try { onBusy('calendar', true); } catch { /* ignore */ } };
@@ -199,7 +207,8 @@ function createIcsSources({
     if (current.length >= MAX_SOURCES) return fail('too_many');
     if (!src.nameGiven && r.parsed.name) src.name = cleanName(r.parsed.name, src.name);
     const rec = { id: src.id, kind: src.kind, name: src.name, addedAt: now(), ...(src.kind === 'url' ? { secretUrl: src.secretUrl } : { path: src.path }) };
-    try { save([...current, rec]); } catch (err) { return fail(err?.code === 'key_file_unreadable' ? 'key_file_unreadable' : 'secure_storage_unavailable'); }
+    const notSaved = await save([...current, rec]);
+    if (notSaved) return fail(notSaved);
     cache.set(rec.id, { parsed: r.parsed, fetchedAt: now(), error: '', mtimeMs: r.mtimeMs, size: r.size, inflight: null });
     log.log?.(`[Calendar link] added a ${rec.kind === 'url' ? 'link' : 'file'}`);
     return { ...list(), ok: true, added: rec.id };
@@ -225,11 +234,12 @@ function createIcsSources({
     return addSource({ id: newId(), kind: 'file', path: path.resolve(p), name: cleanName(name, path.basename(p, path.extname(p))), nameGiven: Boolean(line(name, 60)) });
   }
 
-  function remove({ id } = {}) {
+  async function remove({ id } = {}) {
     if (locked()) return fail('locked');
     const current = load();
     if (!current.some((s) => s.id === id)) return fail('not_found');
-    try { save(current.filter((s) => s.id !== id)); } catch (err) { return fail(err?.code === 'key_file_unreadable' ? 'key_file_unreadable' : 'secure_storage_unavailable'); }
+    const notSaved = await save(current.filter((s) => s.id !== id));
+    if (notSaved) return fail(notSaved);
     cache.delete(id);
     return { ...list(), ok: true };
   }

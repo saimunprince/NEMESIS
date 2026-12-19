@@ -1,0 +1,3 @@
+# Vendored third-party files are pinned by sha256 (tests/node/devices-phone-page.test.js D01).
+# Keep their bytes exactly as committed: no line-ending conversion on checkout.
+phone/vendor/** -text

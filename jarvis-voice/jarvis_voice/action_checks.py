@@ -10,13 +10,18 @@ checks that screen.py runs before and after every input action:
    screen the next action expects (the brain's last picture, or the screen
    right after the hands' own previous action in the same reply); the square
    around the target is always compared with the picture the brain really
-   got, so a dialog the hands' own first click opened is never clicked blind.
+   got, so a dialog the hands' own first click opened is never clicked blind
+   (one exception: a scroll right after the hands' own scroll at the same
+   place, with the same window in front, where the page is expected to have
+   moved).
    A meaningful change refuses the action and the brain gets a fresh picture.
    Content that keeps moving (changed in both gaps of three reads) is left
    out, but never in the target's square unless it is still moving after
    `near_settle_s` (a video under a player's buttons, not a dialog fading in).
-   Cells that changed at a refusal and change again are learned as content
-   that updates on its own; `max_stale` refusals in a row stop the work.
+   Cells that changed at two refusals (between different looks) are learned
+   as content that updates on its own, up to `restless_max_frac` of the
+   screen, and the brain is told when they hid a change; `max_stale`
+   refusals in a row stop the work.
 2. Focus. The window in front is recorded when the brain looks (and after the
    hands' own actions). Typing or keys into a different window in front are
    refused. A shell, terminal or Run box in front while typing is flagged as
@@ -25,6 +30,10 @@ checks that screen.py runs before and after every input action:
 3. Password boxes. Typing into a focused password box is refused (the user
    types passwords, never the brain), as the computer sidecar's type_into does;
    so are key presses that write (letters, digits, a paste).
+   A type or key call whose own keys may move the focus part way through (a
+   Tab or a Return before more text, alt+Tab, win+r, a shortcut before
+   letters) is sent in parts (`type_parts`, `key_parts`); the focus and
+   password checks run again before each later part.
 4. Re-find before act. For "click a control by name", the control is found
    again right before the click: same window, same name and role, enabled,
    and where it was.
@@ -34,7 +43,8 @@ checks that screen.py runs before and after every input action:
    checkbox tick or a radio dot counts as a change.
 
 Jarvis's own windows are left out of every compare only where they can be
-seen at both reads (another app's window above one hides that part).
+seen at both reads (another app's window above one hides that part), and
+never in the square around a target.
 
 Original code for this engine. The idea of a fingerprint compare before an
 input and a "no progress" stop comes from the computer sidecar's own
@@ -117,13 +127,32 @@ class CheckLimits:
     # and it counts; only if it is still moving at the end (a video under a
     # player's buttons) is it left out.
     near_settle_s: float = 0.6
+    # A scroll right after the hands' own scroll, in the same reply and within
+    # this many desktop pixels of it, is checked against the screen after that
+    # scroll, not the brain's last picture: the page under the pointer is
+    # expected to have moved ("scroll down, scroll down"). Clicks and drags
+    # after a scroll are still checked against the picture. 24 px = 2 cells at
+    # 1080p.
+    rescroll_px: int = 24
     # This many refusals in a row for "the screen changed since your last
     # look" (or "a different window is in front") stop the screen work, as the
     # sidecar's MAX_STALE_REPLANS did: a screen that never settles must not
-    # loop for ever. Cells that changed at the last refusal and change again
-    # are taken as content that updates on its own (a graph, a ticker), and
-    # are left out away from the target.
+    # loop for ever. Cells that changed at two refusals in a row (between
+    # different looks) are taken as content that updates on its own (a graph,
+    # a ticker), and are left out away from the target; one change alone (a
+    # window or a dialog that appeared once) is never learned.
     max_stale: int = 3
+    # The learned area is never bigger than this share of the screen; cells
+    # that would take it past this are not learned (they keep counting). 5 % of
+    # 160x90 = 720 cells, about a 480x360 pixel panel at 1080p: a dashboard
+    # graph, not a window. First value.
+    restless_max_frac: float = 0.05
+    # A type or key call that moves the focus part way through (a Tab or a
+    # Return before more text, alt+Tab, win+r, a shortcut before letters) is
+    # sent in parts; before each later part, this long after the one before,
+    # the window in front and the password box are read again (the app needs
+    # a moment to move its focus). First value.
+    refocus_s: float = 0.1
     # Effect check: at least this many changed cells = the action did something.
     progress_min_cells: int = 3
     # Effect check around a click / drag point: a finer noise level and one
@@ -285,7 +314,11 @@ def compare(
     """Compare two fingerprints of the same region.
 
     `ignore`: desktop rects whose cells do not count (Jarvis's own windows,
-    only where they show at both reads: see `intersect_rects`).
+    only where they show at both reads: see `intersect_rects`). They are
+    never applied in the square around a target: what is under the pointer
+    always counts, even if the window reader got the z-order wrong (Jarvis's
+    own content changing there, such as the moving orb, is then handled as
+    moving content by the caller's probe).
     `moving`: a mask from `moving_mask` / `steady_moving` (cells that change on
     their own). It is NOT applied in the square around a target unless
     `moving_near` (the caller watched that square and it kept moving).
@@ -298,12 +331,15 @@ def compare(
 
     mask = changed_mask(a, b, noise)
     raw = _count(mask)
+    near_boxes = _near_boxes(targets, a.region, a.size, radius)
     boxes = [box for box in (_cell_box(r, a.region, a.size) for r in ignore) if box is not None]
     if boxes:
+        kept = mask.copy() if near_boxes else None
         draw = ImageDraw.Draw(mask)
         for x0, y0, x1, y1 in boxes:
             draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=0)
-    near_boxes = _near_boxes(targets, a.region, a.size, radius)
+        for box in near_boxes:
+            mask.paste(kept.crop(box), box[:2])
     if moving is not None and moving.size == mask.size:
         if near_boxes and not moving_near:
             moving = moving.copy()
@@ -365,6 +401,39 @@ def merge_masks(*masks: Any) -> Any:
         elif mask.size == out.size:
             out = ImageChops.lighter(out, mask)
     return out
+
+
+def both(a: Any, b: Any) -> Any:
+    """The cells set in both same-size masks; None when either is missing or the sizes differ."""
+    from PIL import ImageChops
+
+    if a is None or b is None or a.size != b.size:
+        return None
+    return ImageChops.darker(a, b)
+
+
+def share(mask: Any) -> float:
+    """The share of a mask's cells that are set (0 for none)."""
+    if mask is None:
+        return 0.0
+    return _count(mask) / max(1, mask.size[0] * mask.size[1])
+
+
+def hidden_by(a: Fingerprint, b: Fingerprint, area: Any, *, noise: int = CheckLimits.noise,
+              targets: Sequence[tuple[int, int]] = (), radius: int = CheckLimits.near_radius) -> int:
+    """Changed cells that `area` leaves out of the compare (never those in a target's square)."""
+    if area is None or not comparable(a, b):
+        return 0
+    full = compare(a, b, noise=noise, targets=targets, radius=radius)
+    left = compare(a, b, noise=noise, moving=area, targets=targets, radius=radius)
+    return max(0, full.changed - left.changed)
+
+
+def same_place(before: Sequence[tuple[int, int]], now: Sequence[tuple[int, int]], px: int) -> bool:
+    """Both actions aim at points, the same number of them, each within `px` desktop pixels of the other's."""
+    if not before or len(before) != len(now):
+        return False
+    return all(abs(a[0] - b[0]) <= px and abs(a[1] - b[1]) <= px for a, b in zip(before, now))
 
 
 def stale_reason(cmp: Comparison, limits: CheckLimits, *, near: int | None = None, own_action: bool = False) -> str | None:
@@ -480,6 +549,47 @@ def key_writes(chords: Sequence[Sequence[int]]) -> bool:
         if any(_writes_char(code) for code in keys):
             return True
     return False
+
+
+def type_parts(text: str) -> list[str]:
+    """Typed text split where the focus may have moved: a Tab or a new line followed by more text.
+
+    "alice\\thunter2\\n" -> ["alice\\t", "hunter2\\n"]: the second part is
+    checked again (the window in front, a password box) before it is typed.
+    Text with no Tab or new line before more text comes back whole, as given."""
+    flat = text.replace("\r\n", "\n").replace("\r", "\n")
+    parts: list[str] = []
+    start = 0
+    for i in range(1, len(flat)):
+        if flat[i] not in "\t\n" and flat[i - 1] in "\t\n":
+            parts.append(flat[start:i])
+            start = i
+    if not parts:
+        return [text]
+    parts.append(flat[start:])
+    return parts
+
+
+def key_parts(chords: Sequence[Sequence[int]]) -> list[list[list[int]]]:
+    """Key presses split before each run of writing keys that follows a key that does not write.
+
+    A key that does not write (Tab, Return, alt+Tab, win+r, ctrl+a, an
+    arrow) may move the focus to another box or window; the writing keys
+    after it are checked again before they are pressed. "Tab h i" ->
+    [[Tab], [h, i]]; "h i Return" and "Tab Tab" stay one part."""
+    parts: list[list[list[int]]] = []
+    current: list[list[int]] = []
+    after_move = False
+    for chord in chords:
+        writes = key_writes([chord])
+        if writes and after_move and current:
+            parts.append(current)
+            current = []
+        current.append(list(chord))
+        after_move = not writes
+    if current:
+        parts.append(current)
+    return parts
 
 
 # ── No progress ────────────────────────────────────────────────────────────
