@@ -508,7 +508,7 @@ All thresholds and times in the build notes above are first values, not measurem
 | R16 token use on Home | Built, tested, not hand-tested | voice config `tokensOnHome` (off) | `roamies-models.test.js`, `settings/modelExtras.test.tsx` | the numbers against the provider's own console |
 | R17 reduced motion | Built, tested, not hand-tested | `jarvis-next:reduce-motion` (off), `jarvis-next:motion-follow-system` (on) | `settings/cliMotion.test.tsx`, orb tests | how gentle is gentle enough (owner's eye) |
 | R18 signed updates | Built, tested; nothing calls it yet (no updater) | none; `RELEASE_KEYS` empty, so every update is refused | `update-signature.test.js` | needs a release key and an updater first |
-| R19 notes folder | Not started (not in this wave) | none | none | all |
+| R19 notes folder | Built, tested, not hand-tested (own branch, 86f78d6) | `notes.enabled` in the app config (off) | `notes-folder.test.js`, `test_notes.py`, `features/notesfolder` | a real Obsidian vault; a command that builds its path while it runs is not caught |
 | R20 one-line install | Not started: waits for a release | none | none | all |
 
 **Fit between the areas (checked).**

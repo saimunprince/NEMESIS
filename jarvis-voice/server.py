@@ -914,6 +914,39 @@ async def memory_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/notes/result")
+async def notes_result(request: Request):
+    """The app's answer to a `notes` event (notes-folder.js, plan R19): wakes the waiting notes_search call."""
+    from jarvis_voice import notes
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": notes.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
+@app.post("/notes/config")
+async def notes_config(request: Request):
+    """The app's notes setting, pushed while a conversation runs (notes-folder.js, plan R19): turning the
+    feature off, removing or changing the folder, and the lock take effect at once, not at the next
+    conversation. Body: {"notes": {enabled, folder, readOnly, writeFolder} | null, "owner": {"voice", "typed"} | null};
+    malformed notes = off. `owner` (People on): whether the Owner is the one on each channel."""
+    from jarvis_voice import notes
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    if not isinstance(body, dict):
+        return refuse(400, "bad_request", "JSON object expected")
+    notes.update(notes.parse(body.get("notes")), body.get("owner"))
+    return {"ok": True, "on": notes.active()}
+
+
 @app.post("/chrome/result")
 async def chrome_result(request: Request):
     """The app's answer to a `chrome` event (chrome-control.js, B9): wakes the waiting chrome_* call."""

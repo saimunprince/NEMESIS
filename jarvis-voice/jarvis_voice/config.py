@@ -548,6 +548,8 @@ class AppConfig:
     connectors: list[Any] = field(default_factory=list)
     # Local-only mode (local_only.py, L01): only on an explicit `local_only: true` from the app.
     local_only: bool = False
+    # Plan R19: the user's own notes folder (notes.py). Off unless the app sends `notes.enabled: true`.
+    notes: Any = None
 
 
 @dataclass
@@ -601,6 +603,8 @@ class Settings:
     connectors: list[Any] = field(default_factory=list)
     # Local-only mode (AppConfig.local_only, local_only.py).
     local_only: bool = False
+    # Plan R19: the user's own notes folder (notes.NotesConfig). None = off.
+    notes: Any = None
 
     @property
     def push_to_talk(self) -> bool:
@@ -689,6 +693,7 @@ class Settings:
             "skills": len(self.skills.names) if self.skills.on else 0,
             "speech": self.speech,
             "local_only": self.local_only,
+            "notes": bool(self.notes is not None and self.notes.on),
         }
 
 
@@ -1031,6 +1036,8 @@ def _parse_app_config(payload: Any) -> AppConfig:
         image_model=_image_model(payload.get("images")),
         # User-added MCP connectors (connectors.parse): malformed ones are dropped quietly.
         connectors=_connectors(payload.get("connectors")),
+        # Plan R19: {enabled, folder, readOnly, writeFolder}; malformed or missing = off (notes.parse).
+        notes=_notes(payload.get("notes")),
     )
 
 
@@ -1038,6 +1045,12 @@ def _connectors(raw: Any) -> list[Any]:
     from jarvis_voice import connectors
 
     return connectors.parse(raw)
+
+
+def _notes(raw: Any) -> Any:
+    from jarvis_voice import notes
+
+    return notes.parse(raw)
 
 
 def _image_model(raw: Any) -> str:
@@ -1101,6 +1114,11 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.image_model = app.image_model
     settings.connectors = list(app.connectors)
     settings.local_only = app.local_only
+    from jarvis_voice import notes
+
+    settings.notes = app.notes if app.notes is not None else notes.OFF
+    # The notes guard (read-only folders, the write folder) follows the last config the app sent.
+    notes.configure(settings.notes, settings.brain)
     return _with_life(settings)
 
 
@@ -1733,10 +1751,29 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
         parts.append(memory_habits(settings))
     elif settings.agent.memory.strip():
         parts.append("## What you remember about them\n\n" + settings.agent.memory.strip())
+    # Plan R19: AGENTS.md / JARVIS.md from the user's notes folder (notes.py; capped, off by default).
+    standing = _notes_block(settings)
+    if standing:
+        parts.append(standing)
     history = history_prompt(settings) if with_history else ""
     if history:
         parts.append(history)
     return "\n\n".join(parts)
+
+
+def _notes_block(settings: Settings) -> str:
+    """The notes folder's standing notes for a new chat ('' when off). Never stops a session."""
+    if getattr(settings, "notes", None) is None or not settings.notes.on:
+        return ""
+    try:
+        from jarvis_voice import notes
+
+        return notes.start_block("voice")
+    except Exception as error:  # noqa: BLE001
+        from loguru import logger
+
+        logger.warning(f"Notes: standing notes not read ({type(error).__name__})")
+        return ""
 
 
 # ── Classic ka kaam (work.py): wohi Claude Code dimagh, text mein ─────────────

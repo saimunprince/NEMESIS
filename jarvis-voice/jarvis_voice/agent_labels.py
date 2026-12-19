@@ -131,6 +131,10 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return documents.label_for(name, args)
     if name.startswith(IMAGES_PREFIX):
         return images.label_for(name)
+    if name.startswith("mcp__notes__"):
+        from jarvis_voice import notes
+
+        return notes.label_for(name)
     if connectors.is_tool(name):
         return connectors.label_for(name)
     if name.startswith(BROWSER_PREFIX):

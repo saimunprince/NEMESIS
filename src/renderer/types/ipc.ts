@@ -1074,6 +1074,11 @@ export interface InvokeMap {
   'docindex:remove-folder': [{ path: string }, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:reindex': [{ full?: boolean }, { ok: true; started: boolean } | Failure];
   'docindex:search': [{ query: string; limit?: number }, import('../services/docIndex').DocSearchResult | Failure];
+  // Your own notes folder (electron/main/ipc/notes-handlers.js, plan R19): Settings > Memory.
+  'notes:status': [undefined, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:set': [import('../services/notesFolder').NotesPatch, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:pick-folder': [undefined, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:remove': [undefined, import('../services/notesFolder').NotesStatus | Failure];
   'keys:show-saved': [{ slot: KeyName; confirmed: true }, { ok: true; key: string } | Failure];
   'keys:copy-saved': [{ slot: KeyName; confirmed: true }, { ok: true; clearsInMs: number } | Failure];
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
@@ -1378,6 +1383,7 @@ export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'
 
 export interface EventMap {
   'docindex:event': import('../services/docIndex').DocIndexEvent;
+  'notes:event': import('../services/notesFolder').NotesEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;
   'chrome:event': import('../services/chromeControl').ChromeEvent;
   'connectors:event': import('../services/connectors').ConnectorEvent;
