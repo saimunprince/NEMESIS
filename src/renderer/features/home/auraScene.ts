@@ -5,10 +5,8 @@
  * thousands of soft points on a sphere, moved by a slow field of noise.
  *   idle        a slow breath, and waves drifting over the surface
  *   listening   the side that faces you sinks in a little, as if she leans in to hear
- *   speaking    soft rings roll over the surface with her voice; it stays round and calm
- *   thinking    the waves wind into bands and turn faster, and a band of light sweeps up and down (hmm…)
- *   at rest     she hums: a slow breath that swells the cloud and its light
- *   put together the cloud gathers in from round itself and settles with a small zoom
+ *   speaking    the surface swells with her voice; the loudest moments throw sparks off it
+ *   thinking    the waves wind into bands and turn faster
  *   a pulse     a band of light runs from pole to pole (a finished turn; her voice)
  * Written for this app: the noise is a plain hashed value noise, the points a soft core and halo.
  */
@@ -26,11 +24,8 @@ export interface AuraOptions extends Omit<OrbOptions, 'palettes'> {
   palettes: AuraPalettes;
 }
 
-/** Points in the cloud for each quality, and for the small orb's 148 px box. Few enough that each
- * one reads as a bead of light on a lattice, not as grain. */
-export const AURA_POINTS = { cinematic: 4200, balanced: 3200, lightweight: 2000, compact: 1300 } as const;
-/** Faint far stars round the cloud for each quality (none in the small box). */
-export const AURA_DUST = { cinematic: 700, balanced: 450, lightweight: 200 } as const;
+/** Points in the cloud for each quality, and for the small orb's 148 px box. */
+export const AURA_POINTS = { cinematic: 16000, balanced: 9000, lightweight: 4000, compact: 2600 } as const;
 
 /** The cloud's radius: inside the holo orb's shell, so the glow reaches about where its lines were. */
 const RADIUS = 1.78;
@@ -39,8 +34,7 @@ const PULSES = 3;
 
 /** A point's size in scene units for a cloud of `count` points: fewer points, larger, so the surface stays whole. */
 export function auraPointSize(count: number, compact = false): number {
-  // About three quarters of the size that would close the surface: the lattice shows between the beads.
-  const base = 0.027 * Math.sqrt(9000 / Math.max(1, count));
+  const base = 0.034 * Math.sqrt(AURA_POINTS.balanced / Math.max(1, count));
   return compact ? base * 1.25 : base;
 }
 
@@ -108,16 +102,16 @@ void main() {
   vec3 dir = normalize(wind(aDir, uThink * 0.55));
   float wave = vnoise(dir * 1.7 + vec3(0.0, uFlow * 0.32, uFlow * 0.21)) * 0.65
              + vnoise(dir * 3.6 - vec3(uFlow * 0.45)) * 0.35 - 0.5;
-  // At rest she hums: a slow, visible breath, gone while she listens, thinks or speaks.
-  float idle = (1.0 - uThink) * (1.0 - uListen) * (1.0 - clamp(uLevel * 3.0, 0.0, 1.0));
-  float r = uRadius * (1.0 + (0.02 + 0.025 * idle) * uBreath + uLevel * 0.05) + wave * (0.1 + uLevel * 0.06 + uThink * 0.05);
-  // Her voice: soft rings that roll from pole to pole, never lumps; the sphere stays round.
-  r += sin(dir.y * 5.0 - uTime * 2.6) * uLevel * 0.03;
+  float r = uRadius * (1.0 + 0.03 * uBreath) + wave * (0.16 + uLevel * 0.42 + uThink * 0.08);
 
   // Leaning in to listen: the side towards the camera sinks a little.
   float ear = smoothstep(0.35, 1.0, dot(dir, uEar)) * uListen;
   r -= ear * 0.3;
 
+  // Sparks: about one point in seven leaves the surface on a loud word, travels out and fades.
+  float spark = step(0.86, aSeed.x) * (1.0 - uStill) * clamp(uLevel * 2.0, 0.0, 1.0);
+  float travel = fract(aSeed.y * 5.3 + uTime * 0.42);
+  r += spark * travel * 1.5;
 
   // A pulse: a band of light from the top pole to the bottom one.
   float lat = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
@@ -126,7 +120,7 @@ void main() {
     float age = uPulse[k];
     if (age < 1.0) band += exp(-pow((lat - age) * 9.0, 2.0)) * (1.0 - age);
   }
-  r += band * 0.05;
+  r += band * 0.12;
 
   // Putting it together: each point flies in from where it lay scattered, a little after or before the others.
   float k = clamp(uAsm * 1.35 - aSeed.x * 0.35, 0.0, 1.0);
@@ -145,18 +139,17 @@ void main() {
 
   vec3 colour = mix(uEquator, uPole, smoothstep(0.15, 0.95, abs(dir.y)));
   float lift = clamp(wave * 1.6 + 0.2, 0.0, 1.0);
-  // Thinking (hmm…): a soft band of light sweeps slowly up and down the cloud.
-  float hmm = uThink * exp(-pow((dir.y - sin(uTime * 1.3) * 0.85) * 4.5, 2.0));
-  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85, 0.0, 1.0));
+  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.8 + spark * 0.7, 0.0, 1.0));
   vColor = colour;
 
   // The far side is dimmer, so the cloud reads as a sphere and not a disc.
   float centreZ = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   float near = clamp((mv.z - centreZ) / uRadius * 0.5 + 0.5, 0.0, 1.0);
+  float fade = 1.0 - spark * travel;
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
-  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6) * (1.0 + 0.2 * idle * uBreath);
+  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 1.5 + ear * 0.6) * fade;
 
-  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + uLevel * 0.12);
+  float size = uSize * (0.6 + 0.8 * aSeed.y) * (1.0 + silk * 0.5 + band * 1.2 + spark * 0.8 + uLevel * 0.35);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -165,12 +158,12 @@ const POINT_FRAGMENT = /* glsl */ `
 varying vec3 vColor;
 varying float vAlpha;
 void main() {
-  // A bead: a bright, clearly edged centre in a thin soft rim.
-  float d = length(gl_PointCoord - 0.5) * 2.0;
+  vec2 c = gl_PointCoord - 0.5;
+  float d = dot(c, c) * 4.0;
   if (d > 1.0) discard;
-  float core = smoothstep(0.62, 0.18, d);
-  float halo = (1.0 - d) * (1.0 - d) * 0.35;
-  gl_FragColor = vec4(vColor * (core * 1.35 + halo), (core + halo) * vAlpha);
+  float core = exp(-d * 14.0);
+  float halo = exp(-d * 3.0) * 0.28;
+  gl_FragColor = vec4(vColor * (core * 1.25 + halo), (core + halo) * vAlpha);
 }
 `;
 
@@ -268,15 +261,9 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const from = new Float32Array(count * 3);
   const seeds = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
-    // Scattered round the sphere, not across the screen: a loose shell of dust about its own centre,
-    // each point a little off its own direction, so the gathering reads as the cloud drawing in on itself.
-    const jx = dirs[i * 3] + (rnd() - 0.5) * 0.9;
-    const jy = dirs[i * 3 + 1] + (rnd() - 0.5) * 0.9;
-    const jz = dirs[i * 3 + 2] + (rnd() - 0.5) * 0.9;
-    const far = (RADIUS * (1.3 + 0.9 * Math.pow(rnd(), 0.7))) / (Math.hypot(jx, jy, jz) || 1);
-    from[i * 3] = jx * far;
-    from[i * 3 + 1] = jy * far;
-    from[i * 3 + 2] = jz * far;
+    from[i * 3] = (rnd() - 0.5) * 18;
+    from[i * 3 + 1] = (rnd() - 0.5) * 10;
+    from[i * 3 + 2] = (rnd() - 0.5) * 9 - 1.5;
     seeds[i * 2] = rnd();
     seeds[i * 2 + 1] = rnd();
   }
@@ -325,28 +312,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: start.equator, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
   halo.scale.setScalar(RADIUS * 4.4);
   scene.add(halo);
-
-  // ── far stars: a faint depth behind and round the cloud (not in the small orb) ──
-  let dust: THREE.Points | null = null;
-  if (!compact) {
-    const n = AURA_DUST[options.quality];
-    const spots = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const [x, y, z] = [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1];
-      const len = Math.hypot(x, y, z) || 1;
-      const r = 5 + rnd() * 9;
-      spots[i * 3] = (x / len) * r;
-      spots[i * 3 + 1] = (y / len) * r * 0.7;
-      spots[i * 3 + 2] = (z / len) * r;
-    }
-    const dustGeometry = new THREE.BufferGeometry();
-    dustGeometry.setAttribute('position', new THREE.BufferAttribute(spots, 3));
-    dust = new THREE.Points(
-      dustGeometry,
-      new THREE.PointsMaterial({ size: 0.05, map: glow, color: start.accent, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    scene.add(dust);
-  }
 
   // ── satellites: one per tool call in flight (not in the small orb) ──
   const agentGroup = new THREE.Group();
@@ -407,8 +372,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   let asmTarget = asm;
   let asmVel = 0;
   let asmShown = -1;
-  // The small zoom as the cloud comes whole: 0-1 while it plays, 1 when done.
-  let pop = 1;
   let rafId = 0;
   let disposed = false;
   let running = true;
@@ -461,7 +424,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     listen += (listenTarget - listen) * Math.min(1, follow * 4);
     think += (thinkTarget - think) * Math.min(1, follow * 2);
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
-    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 3.5) : Math.max(heard, energy - follow * 0.5);
+    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 10) : Math.max(heard, energy - follow * 0.8);
     cur.equator.lerp(tgt.equator, k);
     cur.pole.lerp(tgt.pole, k);
     cur.accent.lerp(tgt.accent, k);
@@ -491,16 +454,10 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       }
     }
     if (asm !== asmShown) {
-      if (asmShown >= 0 && asmShown < 0.94 && asm >= 0.94) {
-        pulse();
-        pop = 0;
-      }
+      if (asmShown >= 0 && asmShown < 0.94 && asm >= 0.94) pulse();
       asmShown = asm;
     }
     const whole = smooth(0.55, 1, asm);
-    // Zoom: it grows into place as it gathers, swells a touch past its size when whole, and settles.
-    if (pop < 1) pop = Math.min(1, pop + follow * 1.3);
-    root.scale.setScalar((0.86 + 0.14 * smooth(0, 1, asm)) * (1 + (still ? 0 : 0.06 * Math.sin(Math.PI * pop))));
 
     // Where the camera is, in the cloud's own turn: the side she leans in from.
     inverse.copy(root.quaternion).invert();
@@ -521,13 +478,13 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     uniforms.uPole.value.copy(cur.pole);
     uniforms.uAccent.value.copy(cur.accent);
 
-    const swell = 1 + 0.025 * Math.sin(breath) + energy * 0.05;
+    const swell = 1 + 0.03 * Math.sin(breath) + energy * 0.12;
     inner.scale.setScalar(RADIUS * 2.3 * swell);
     // A soft light inside, in the cloud's own colour, never a solid ball.
     inner.material.color.copy(cur.equator).lerp(cur.accent, 0.35);
-    inner.material.opacity = (0.12 + 0.04 * Math.sin(breath) + energy * 0.06) * cur.glow * whole;
+    inner.material.opacity = (0.15 + 0.05 * Math.sin(breath) + energy * 0.16) * cur.glow * whole;
     halo.material.color.copy(cur.equator);
-    halo.material.opacity = (0.08 + energy * 0.04) * cur.glow * whole;
+    halo.material.opacity = (0.08 + energy * 0.08) * cur.glow * whole;
 
     for (const a of agents) {
       a.on += (a.target - a.on) * Math.min(1, dt * 3);
@@ -538,19 +495,13 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       a.sprite.visible = a.on > 0.01;
     }
     agentGroup.visible = whole > 0.5;
-    if (dust) {
-      if (!still) dust.rotation.y += dt * 0.012;
-      const dm = dust.material as THREE.PointsMaterial;
-      dm.color.copy(cur.accent);
-      dm.opacity = 0.55 * whole;
-    }
     memUniforms.uShown.value += (memTarget - memUniforms.uShown.value) * Math.min(1, dt * 2);
     memUniforms.uTime.value = clock;
     memUniforms.uWhole.value = whole;
     memUniforms.uColour.value.copy(cur.accent);
     shelf?.step(dt, still, whole);
 
-    if (bloom) bloom.strength = (compact ? 0.55 : 0.75) + energy * 0.1 + 0.04 * Math.sin(breath);
+    if (bloom) bloom.strength = (compact ? 0.6 : 0.85) + energy * 0.22 + 0.05 * Math.sin(breath);
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
