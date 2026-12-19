@@ -53,7 +53,7 @@ def enrol_print(speaker: Any, pcm: bytes, rate: int) -> dict:
 def live_prints(speaker: Any, pcm: bytes, rate: int) -> dict:
     """The prints of live speech, as the SpeakerTap makes them: windows, and no more than it holds."""
     held = pcm[: int(speaker.MAX_STRETCH_SECS * rate) * 2]
-    return speaker.embed(held, rate, windows=True)
+    return speaker.embed(held, rate, windows=True, check_end=True)
 
 
 def embed_clip(speaker: Any, clip: dict) -> dict:

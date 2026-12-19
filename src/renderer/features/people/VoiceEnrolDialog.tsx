@@ -26,6 +26,18 @@ type Reply = Partial<IdentityVoiceReply> | null | undefined;
 /** Refusals another recording cannot get past: the window says why and offers only Close. */
 const ENDS = new Set(['prove_first', 'no_model', 'disabled', 'unsupported', 'consent_needed', 'not_found', 'forbidden', 'unavailable']);
 
+/**
+ * When the voice engine last said its speaker model is missing, in this run of the app: the next
+ * window says so before its first recording. A recording that gets a print forgets it. How long it
+ * is believed is a first value, not measured.
+ */
+const NO_MODEL_BELIEVED_MS = 10 * 60_000;
+let noModelAt = 0;
+/** Tests only. */
+export function resetVoiceEnrolMemoryForTests(): void {
+  noModelAt = 0;
+}
+
 function micText(problem: MicProblem): string {
   if (problem === 'blocked') return `${t('error.micDenied')} ${t('error.micDeniedDetail')}`;
   if (problem === 'no-mic') return t('error.micMissing');
@@ -82,6 +94,8 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
   const [ended, setEnded] = useState({ text: '', proof: false });
   const [saved, setSaved] = useState(0);
+  // Read once, when the window opens: the engine said "no speaker model" a short while ago.
+  const [noModel] = useState(() => noModelAt > 0 && Date.now() - noModelAt < NO_MODEL_BELIEVED_MS);
   const plan = useRef<VoiceStep[] | null>(null);
   if (!plan.current) plan.current = voicePlan((speaks || language()) === 'bn' ? 'bn' : 'en', random);
   const recorder = useRef<VoiceRecorder | null>(null);
@@ -114,6 +128,18 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A voice conversation opened while recording here: its microphone hears the reading too and a
+  // voice it does not know ends the proof. The recording in progress is thrown away at once.
+  useEffect(() => {
+    if (!live) return;
+    run.current += 1;
+    const made = recorder.current;
+    recorder.current = null;
+    made?.cancel();
+    // A microphone still being asked for is let go when it arrives (the run number moved on).
+    setPhase((p) => (p === 'starting' || p === 'recording' ? 'idle' : p));
+  }, [live]);
+
   useEffect(() => {
     if (phase !== 'recording') return undefined;
     const timer = setInterval(() => setSecs(recorder.current?.seconds() ?? 0), 200);
@@ -121,6 +147,8 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
   }, [phase]);
 
   const start = () => {
+    // Refused here, before anything is recorded: a voice conversation is on.
+    if (live) return;
     waiting.current = true;
     // Prints left waiting by a window that never got to say so (a reload) are not carried into this one.
     void ipc.invoke('identity:voice-cancel', { profileId });
@@ -133,6 +161,7 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
     if (typeof reply?.needed === 'number' && reply.needed > 0) setNeeded(reply.needed);
     const reason = String(reply?.reason || '');
     if (reason === 'no_samples') tally(0);
+    if (reason === 'no_model') noModelAt = Date.now();
     const text = refusalText(reply, from);
     if (ENDS.has(reason)) {
       if (reason === 'prove_first') onNeedProof();
@@ -162,6 +191,7 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
     if (!alive.current) return void ipc.invoke('identity:voice-cancel', { profileId });
     setPhase('idle');
     if (reply?.ok !== true) return refused(reply, 'sample');
+    noModelAt = 0;
     const before = count.current;
     const now = typeof reply.samples === 'number' ? reply.samples : before + 1;
     const need = typeof reply.needed === 'number' && reply.needed > 0 ? reply.needed : needed;
@@ -173,7 +203,7 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
 
   /** Record was pressed: only now is the microphone opened. */
   const begin = async () => {
-    if (phase !== 'idle' || count.current >= VOICE_MAX) return;
+    if (phase !== 'idle' || count.current >= VOICE_MAX || live) return;
     const mine = ++run.current;
     setNote(null);
     setSecs(0);
@@ -249,16 +279,21 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
             <li>{pt('people.voiceFactWait')}</li>
             {replaces && <li>{pt('people.voiceFactReplace')}</li>}
           </ul>
+          {noModel && (
+            <p className="nx-face-say" role="alert" data-tone="bad">
+              {pt('people.voiceNoModelKnown')}
+            </p>
+          )}
           {live && (
-            <p className="nx-face-say" role="note">
-              <em>{pt('people.voiceLive')}</em>
+            <p className="nx-face-say" role="alert" data-tone="bad">
+              {reasonText('conversation_live')}
             </p>
           )}
           <div className="nx-set-actions">
             <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
               {pt('people.notNow')}
             </button>
-            <button type="button" className="nx-btn nx-btn-primary" onClick={start}>
+            <button type="button" className="nx-btn nx-btn-primary" disabled={live} onClick={start}>
               {pt('people.voiceStart')}
             </button>
           </div>
@@ -291,12 +326,12 @@ export function VoiceEnrolDialog({ ipc, profileId, name, speaks = '', replaces, 
             {working || note?.text || ''}
           </p>
           {live && (
-            <p className="nx-face-foot" role="note">
-              {pt('people.voiceLive')}
+            <p className="nx-face-foot" role="alert">
+              {reasonText('conversation_live')}
             </p>
           )}
           <div className="nx-set-actions">
-            <button type="button" className={`nx-btn${recording ? ' nx-btn-danger' : enough ? '' : ' nx-btn-primary'}`} disabled={busy || (full && !recording)} onClick={recording ? stop : () => void begin()}>
+            <button type="button" className={`nx-btn${recording ? ' nx-btn-danger' : enough ? '' : ' nx-btn-primary'}`} disabled={busy || (full && !recording) || (live && !recording)} onClick={recording ? stop : () => void begin()}>
               {recording ? pt('people.voiceStop') : pt('people.voiceRecord')}
             </button>
             <button type="button" className="nx-btn" disabled={phase !== 'idle' || full} onClick={() => setAt((n) => n + 1)}>

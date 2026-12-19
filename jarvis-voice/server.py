@@ -463,7 +463,9 @@ async def identity_switch(request: Request):
     if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
         return refuse(400, "bad_request", "enabled is required")
     mode = "enforce" if body.get("mode") == "enforce" else "log"
-    return {"ok": True, "enabled": identity_gate.GATE.set_enabled(body["enabled"], mode), "mode": mode}
+    identity_gate.GATE.set_enabled(body["enabled"], mode)
+    # The stage the gate is in now, read back from it: the app retries until this matches what it sent.
+    return {"ok": True, **_identity_stage(identity_gate.GATE)}
 
 
 @app.post("/beta/identity/answer")
@@ -477,7 +479,69 @@ async def identity_answer(request: Request):
         return refuse(400, "bad_request", "the JSON could not be read")
     if not isinstance(body, dict) or not isinstance(body.get("id"), str):
         return refuse(400, "bad_request", "id is required")
-    return {"ok": True, "delivered": identity_gate.GATE.resolve(body["id"], body.get("effect"), body.get("mode"))}
+    # `reason` picks the refusal sentence; `who` (the profile id the request was judged as) is kept only
+    # to tag a schedule made in that turn and never reaches the model (agent_gate.py).
+    extra = {"reason": str(body.get("reason") or "")[:40], "who": str(body.get("who") or "")[:80]}
+    resolve = identity_gate.GATE.resolve
+    return {"ok": True, "delivered": resolve(body["id"], body.get("effect"), body.get("mode"), **_takes(resolve, extra))}
+
+
+def _identity_stage(gate: Any) -> dict[str, Any]:
+    """{enabled, mode} as the gate holds them (not as they were asked for)."""
+    enabled = bool(getattr(gate, "on", False))
+    stage = getattr(gate, "stage", None)
+    try:
+        mode = stage() if callable(stage) else None
+    except Exception:  # noqa: BLE001
+        mode = None
+    if mode not in ("log", "enforce"):
+        mode = "enforce" if enabled and getattr(gate, "_enforce", False) else "log"
+    return {"enabled": enabled, "mode": mode if enabled else "log"}
+
+
+def _takes(func: Any, extra: dict[str, Any]) -> dict[str, Any]:
+    """The keyword arguments of `extra` that `func` accepts (an older gate takes id, effect and mode only)."""
+    import inspect
+
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return {}
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(extra)
+    return {key: value for key, value in extra.items() if key in params}
+
+
+def identity_start_stage(value: str | None = None) -> str:
+    """People's rules stage the app started this engine in (JARVIS_IDENTITY_GATE: off | log | enforce).
+
+    The gate starts in it, so an engine that the app cannot reach (or that restarted) never runs
+    with the rules off while they are on in the app; the app then pushes the stage and retries until
+    this engine confirms. Missing or not one of the three = off, as identity_gate.py reads it (the app
+    only ever sends one of the three).
+    """
+    raw = os.environ.get("JARVIS_IDENTITY_GATE", "") if value is None else value
+    stage = str(raw or "").strip().lower()
+    return stage if stage in ("log", "enforce") else "off"
+
+
+def _apply_identity_start_stage() -> None:
+    """Build the gate now (it reads JARVIS_IDENTITY_GATE itself), so it is in its start stage before any
+    request; a gate that does not read the variable is set from it here."""
+    stage = identity_start_stage()
+    try:
+        from jarvis_voice import identity_gate
+
+        gate = identity_gate.GATE
+        if stage != "off" and not getattr(gate, "on", False):
+            gate.set_enabled(True, stage)
+        if stage != "off":
+            logger.info(f"Identity: the rules start in the {_identity_stage(gate)['mode']} stage (from the app)")
+    except Exception as error:  # noqa: BLE001 — the app pushes the stage again once the engine is up
+        logger.warning(f"Identity: start stage not applied ({type(error).__name__})")
+
+
+_apply_identity_start_stage()
 
 
 @app.post("/beta/identity/speaker")
@@ -989,5 +1053,9 @@ if __name__ == "__main__":
     listener.listen(128)
     PORT = listener.getsockname()[1]
     gemini_relay.set_port(PORT)
+    # People (voice-13): no command may call the engine's own port (safety.py).
+    from jarvis_voice import safety as _safety
+
+    _safety.set_engine_port(PORT)
 
     uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False)).run(sockets=[listener])

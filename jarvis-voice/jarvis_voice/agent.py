@@ -844,6 +844,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
             if learned:
                 query = f"{query}\n\n{learned}"
+        self._identity_line_begins(mid_job)  # People: this line's origin and stretches (agent_gate.py)
         await self._send_turn(client, query, line=text, mid_job=mid_job)
 
     def _lessons_seen(self) -> set[str]:

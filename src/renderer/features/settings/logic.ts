@@ -305,9 +305,26 @@ const ERRORS: Record<string, string> = {
   },
 };
 
+/**
+ * People's rules refused a channel (electron/services/identity/ipc-gate.js): its words, or ''.
+ * `not_allowed` is also what the preload answers for a channel it blocks: that one is a plain
+ * failure, not a rule (savedKey.tsx reads it the same way).
+ */
+export function peopleRefusal(result: unknown): string {
+  const r = (result && typeof result === 'object' ? result : {}) as { code?: string; message?: string; error?: string };
+  const text = String(r.message || r.error || '');
+  if (r.code === 'prove_first') return t('settings.err.people_prove_first');
+  if (r.code === 'store_fault') return t('settings.err.people_store_fault');
+  if (r.code === 'confirm_needed') return t('settings.err.people_confirm_needed');
+  if (r.code === 'not_allowed' && !/allowlist|No handler/i.test(text)) return t('settings.err.people_not_allowed');
+  return '';
+}
+
 export function errorText(result: unknown): string {
   const r = (result && typeof result === 'object' ? result : {}) as { code?: string; message?: string; error?: string };
   if (r.code && ERRORS[r.code]) return ERRORS[r.code];
+  const people = peopleRefusal(result);
+  if (people) return people;
   const text = r.message || r.error;
   return text ? String(text).slice(0, 200) : t('settings.wrong');
 }

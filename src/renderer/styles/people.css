@@ -15,6 +15,21 @@
   display: inline-flex;
 }
 
+/* Who is speaking, when that is not the person at the screen. */
+.nx-idchip-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--nx-dim);
+}
+
+/* A fault or lost keys: said first, before anything else on the page. */
+.nx-people-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .nx-people-list {
   list-style: none;
   margin: 0;

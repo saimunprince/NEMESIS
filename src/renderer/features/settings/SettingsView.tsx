@@ -75,6 +75,11 @@ export interface SettingsViewProps {
   /** A conversation is open: engine settings then apply from the next one. */
   conversationLive: boolean;
   initialSection?: SectionId;
+  /**
+   * Goes up at every request for a section (the identity chip, show_screen): while Settings is open
+   * each request goes to `initialSection`, also when it names the same section as the one before.
+   */
+  sectionAsk?: number;
   /** Settings → Interface → Run first-time setup again. */
   onRerunSetup?: () => void;
   /** Settings > About > Take the tour. */
@@ -89,10 +94,11 @@ export function SettingsView(props: SettingsViewProps) {
   return <SettingsPage {...props} />;
 }
 
-function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
+function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', sectionAsk = 0, onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
-  // Asked for another section while Settings is open (openSettings('voice'), 'people'): go there.
-  useEffect(() => setCurrent(initialSection), [initialSection]);
+  // Asked for a section while Settings is open (openSettings('voice'), 'people'): go there, also
+  // when the user moved to another section since the same one was asked for last time.
+  useEffect(() => setCurrent(initialSection), [initialSection, sectionAsk]);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);

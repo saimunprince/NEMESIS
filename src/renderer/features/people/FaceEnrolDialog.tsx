@@ -7,10 +7,13 @@ import type { FaceEngine } from '../../services/face/engine';
 import { EnrolScanStep } from '../facelock/EnrolScanStep';
 import type { EnrolScan } from '../facelock/scan';
 import { ft } from '../facelock/faceStrings';
-import { replyText } from './logic';
+import { readIdentity, replyText } from './logic';
 import { pt } from './strings';
 
-type Step = 'ready' | 'scan' | 'saving' | 'done' | 'failed';
+type Step = 'ready' | 'checking' | 'scan' | 'saving' | 'done' | 'failed';
+
+/** Refusals after which scanning again cannot help: the user proves it is them first. */
+const NEEDS_PROOF = new Set(['prove_first', 'pin_needed']);
 
 interface Props {
   ipc: IpcClient;
@@ -38,15 +41,55 @@ export function FaceEnrolDialog({ ipc, profileId, name, replaces, onNeedProof, o
   const [step, setStep] = useState<Step>('ready');
   const [error, setError] = useState('');
   const [count, setCount] = useState(0);
+  const [proofFirst, setProofFirst] = useState(false);
   const templates = useRef<number[][]>([]);
   const saved = useRef(readSavedCamera(CAMERA_KEYS.faceLock)).current;
+  const close = useRef(onClose);
+  close.current = onClose;
+  const open = useRef(true);
 
   useEffect(
     () => () => {
+      open.current = false;
       templates.current = [];
     },
     [],
   );
+
+  // Jarvis locking closes the scan: its camera never stays on behind the lock screen, where the
+  // camera flag is not drawn.
+  useEffect(
+    () =>
+      ipc.on('facelock:event', (event) => {
+        if (event?.type === 'locked' || event?.status?.locked === true) close.current();
+      }),
+    [ipc],
+  );
+
+  /**
+   * The main process takes face prints only from a proven owner or admin. Without a live proof the
+   * scan is not started (it would be refused at the end): the dialog closes and the proof form opens.
+   */
+  const start = async () => {
+    setStep('checking');
+    let proven = false;
+    try {
+      const raw = await ipc.invoke('identity:status');
+      proven = readIdentity(raw && (raw as { ok?: boolean }).ok === false ? null : raw).state.authenticated;
+    } catch {
+      proven = false;
+    }
+    if (!open.current) return;
+    if (!proven) {
+      setStep('ready');
+      onNeedProof();
+      onClose();
+      return;
+    }
+    setProofFirst(false);
+    setError('');
+    setStep('scan');
+  };
 
   const send = async (prints: number[][]) => {
     templates.current = prints;
@@ -56,7 +99,9 @@ export function FaceEnrolDialog({ ipc, profileId, name, replaces, onNeedProof, o
     // Kept or refused, the prints do not stay here.
     templates.current = [];
     if (!reply || reply.ok !== true) {
-      if (reply?.reason === 'prove_first') onNeedProof();
+      const needsProof = NEEDS_PROOF.has(reply?.reason ?? '');
+      if (needsProof) onNeedProof();
+      setProofFirst(needsProof);
       setError(replyText(reply));
       return setStep('failed');
     }
@@ -67,7 +112,7 @@ export function FaceEnrolDialog({ ipc, profileId, name, replaces, onNeedProof, o
 
   return (
     <Dialog titleId={`${ids}-title`} title={pt('people.scanTitle', { name })} kicker={pt('people.title')} className="nx-face-dlg" locked={step === 'saving'} onClose={onClose}>
-      {step === 'ready' && (
+      {(step === 'ready' || step === 'checking') && (
         <div className="nx-face-body">
           <p className="nx-set-intro">{pt('people.scanLead', { name })}</p>
           <ul className="nx-face-facts">
@@ -81,7 +126,7 @@ export function FaceEnrolDialog({ ipc, profileId, name, replaces, onNeedProof, o
             <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
               {ft('enrol.notNow')}
             </button>
-            <button type="button" className="nx-btn nx-btn-primary" onClick={() => setStep('scan')}>
+            <button type="button" className="nx-btn nx-btn-primary" disabled={step !== 'ready'} onClick={() => void start()}>
               {ft('enrol.start')}
             </button>
           </div>
@@ -104,9 +149,12 @@ export function FaceEnrolDialog({ ipc, profileId, name, replaces, onNeedProof, o
             <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
               {t('common.close')}
             </button>
-            <button type="button" className="nx-btn nx-btn-primary" onClick={() => setStep('scan')}>
-              {ft('enrol.scanAgain')}
-            </button>
+            {/* Refused for want of a proof, a second scan would be refused the same way: prove first. */}
+            {!proofFirst && (
+              <button type="button" className="nx-btn nx-btn-primary" onClick={() => void start()}>
+                {ft('enrol.scanAgain')}
+              </button>
+            )}
           </div>
         </div>
       )}

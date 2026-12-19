@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { PhoneLinkInfo } from '../../types/ipc';
-import { tx } from './logic';
+import { peopleRefusal, tx } from './logic';
 import { Group, LoadError, Loading, Section } from './ui';
 import '../../styles/settings-extra.css';
 
@@ -12,13 +12,19 @@ const isInfo = (v: unknown): v is PhoneLinkInfo => Boolean(v && typeof v === 'ob
 export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: () => void }) {
   const [info, setInfo] = useState<PhoneLinkInfo | null>(null);
   const [error, setError] = useState(false);
+  // People's rules refused starting the phone link (remote_control): said as such, not as a load error.
+  const [refused, setRefused] = useState('');
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     setError(false);
+    setRefused('');
     const result = await ipc.invoke('phone-link:info');
     if (isInfo(result)) setInfo(result);
-    else setError(true);
+    else {
+      setRefused(peopleRefusal(result));
+      setError(true);
+    }
   }, [ipc]);
 
   useEffect(() => {
@@ -34,7 +40,7 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
   return (
     <Section id="nx-set-phone" title={t('phone.title')} intro={t('phone.intro')}>
       {!info && !error && <Loading what={t('phone.what')} />}
-      {error && !info && <LoadError text={t('phone.failed')} onRetry={() => void load()} />}
+      {error && !info && <LoadError text={refused || t('phone.failed')} onRetry={() => void load()} />}
       {info && !info.signedIn && (
         <Group>
           <p className="nx-set-empty">{t('phone.signInFirst')}</p>

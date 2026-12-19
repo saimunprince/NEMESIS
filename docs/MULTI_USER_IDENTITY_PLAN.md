@@ -1,6 +1,59 @@
 # Multi-user identity plan
 
-Written 15 Dec 2026 at commit 8b3c6e8. **Plan only: nothing here is built.** The owner asked for the plan to be kept for later.
+Written 15 Dec 2026 at commit 8b3c6e8 as a plan only. Since then most of it was built: five commits on `main` ("Identity 1" `8fcc584` to "Identity 5" `bd76e98`) and the review fixes of 19 Dec 2026 in the worktree `people-fixes` (not committed when this was written). The section "Status, 19 Dec 2026" below says what is built, tested and not tried by hand. Sections 1 to 12 are the plan as written, with short notes where the build or a later decision changed it.
+
+## Status, 19 Dec 2026
+
+People is **off by default**. With it off the app behaves as before: nothing is matched, the rules answer "allow", the engine's gate is off, and no People file is made on disk. Switching it on puts the rules in the **"log" stage**: what they would block is written to `security.log` and nothing is blocked. Only the Owner can move them to "enforce".
+
+Nobody has tried any of this with a real camera, a real microphone or real people. Every result below comes from automatic tests with made-up prints and from one smoke run in the test profile (`jarvis-smoke`, 19 Dec 2026: switch on, add and delete a person, switch off, then a byte scan of the People files: the deleted name was found 0 times). The hand tests are in [PEOPLE_HAND_TESTS.md](PEOPLE_HAND_TESTS.md).
+
+### Per phase
+
+"Tested" means automatic tests (Node, engine Python, renderer). "Not verified by hand" lists what no person has tried.
+
+| Phase | Built | Tested | Not built | Not verified by hand |
+|---|---|---|---|---|
+| 1. Database, profiles, roles, consent, People page, audit | `electron/services/identity/` (`store.js`, `schema.js`, `vault.js`, `roles.js`, `policy.js`, `service.js`); People section in Settings; consent per kind (face, voice, memory) with the wording's version; audit kinds `identity_change`, `identity_auth`, `identity_state`, `identity_policy` | `identity.test.js`, `identity-people-rules.test.js`, `ipc-identity.test.js`, `people.test.tsx`; smoke run above | the `custom_roles` table of 5.2 (a Custom person is shaped by per-person overrides instead); a profile picture | the page used by the owner on the real profile |
+| 2. Face | Face enrolment per person with the guided scan of Face Lock (SFace prints, sealed); duplicate check against everyone with samples; the camera watch ("Use the camera to see who is here", off by default, a short look every 10, 15 or 20 s while the window is visible) | `identity.test.js`, `identity-evidence.test.js`, `watch.test.tsx` | Face Lock still keeps its own Owner face and does not read the Owner profile; the old face store (`visual-memory/faces.js`) is not moved (decision 4) | everything with a real camera: a scan, two people told apart, a stranger as Unknown, a photo, a video |
+| 3. Voice | Speaker prints in the engine (`speaker.py`), model 3D-Speaker CAM++ through sherpa-onnx, fetched only with `node tools/fetch-offline-models.js --speaker` and **not in the installer**; voice enrolment of 4 to 10 recordings read from sentences in Bangla and English; one speaker event per finished stretch of speech, with `seq` and a "mixed" check at its end | `test_speaker.py`, `voice.test.tsx`, `voice-beta-identity.test.js`, `identity-bench.test.js` | the model was not chosen by a benchmark: `tools/identity-bench/` exists but no recordings of people were run through it, so `VOICE_BENCHMARK.md` has no speaker numbers; the speech-to-text replay check of 5.4 | a real microphone, Bangla and English speakers, a played-back recording |
+| 4. States, several speakers, chip | `fusion.js` (states, D1 judging by stretches, D3, D4 session); the identity chip in the top bar with the typed side, the spoken side and a conflict warning; meeting notes name speakers through offline diarization (`diarize.py`, `meeting-speakers.js`; the segmentation model is fetched only with `--diarize` and is not in the installer) | `identity-evidence.test.js`, `identity-meeting.test.js`, `test_diarize.py`, `test_meeting.py` | live overlap detection inside a stretch beyond the "mixed" end check | every state reached from live events; the diarization error rate |
+| 5. Rules, memory | The rules are asked before every engine tool call (`identity_gate.py`, `identity_ask`), by the main-process channels for keys, payments and the phone link (`ipc-gate.js`), and by quick commands (`identity-quick.js`); "log" first, "enforce" by the Owner. Each person's own memory (`memory-scope.js`) behind an Owner switch, off by default | `identity-rules-mode.test.js`, `identity-ipc-gate.test.js`, `identity-memory.test.js`, `identity-acceptance.test.js`, `test_identity_gate.py` (49), `test_identity_wiring.py`, `test_identity_speaker.py` | a chat list per person (`chats.json` is still one list per account) | the "enforce" stage with a live model session; a person's memory kept apart in real use |
+| 6. Proof | A PIN per person (Face Lock's scrypt and lockout counting); the system's own prompt as a second way to prove the Owner (Windows Hello, Touch ID), off by default; keys lost → `identity:reset` | `identity-os-proof.test.js`, `osproof.test.tsx`, `identity.test.js` | passkey spike; an anti-spoof model (only the blink of the scan exists); the threat model update | the Windows Hello prompt has never been shown; Touch ID has never run |
+| 7. Other systems | People asks Face Lock's support rule (`capabilities.js` `faceLock`): Windows with DPAPI, Linux with a keyring that really protects. On Linux the system prompt is not offered (see PLATFORM_COMPATIBILITY_MATRIX.md). macOS: the Touch ID adapter exists, but that rule answers "Pending" on macOS, so People cannot be switched on there yet (`unsupported`) and the adapter cannot be reached | platform contract tests | low-power tuning for the home PC; People on macOS | Ubuntu, Pop!_OS, any Mac |
+| 8. Acceptance | — | — | the whole section 9 table | everything: **no accuracy figure exists for People** |
+
+Test totals at the end of the 19 Dec work (whole project, from the integration run): Node 1675 tests, 1664 pass, 0 fail, 11 skipped; engine Python 3069 OK, 34 skipped; computer Python 616 OK, 1 skipped; renderer 146 files, 1640 tests pass; typecheck clean; `check-ipc.js` "allowlist 298 · handled 298 · owed 0 · unreachable 0".
+
+### Decisions D1 to D10 as they stand
+
+These were taken on 19 Dec 2026 and the code follows them. Where they differ from sections 3.1 and 5.8, they win.
+
+- **D1. Spoken requests are judged by their own speech.** While speaker prints are in use (People and recognition on, and some enabled, consenting person has stored voice samples), a spoken request belongs to person P only when every stretch of speech behind it was printed, not mixed, and recognised as P with the same model name and version as P's samples. Anything else is nobody's: guest rules, reason `speaker_unclear`. A stretch main has not heard of yet is waited for about 1.5 s, then counts as nobody's. A stretch over Jarvis's own voice names nobody unless it is clearly an enrolled person, and does not keep the earlier speaker. A proof counts for a spoken request only when the request is the proven person's. Evidence from an earlier engine run is never used. A voice never ends a proof.
+- **D2. Without speaker prints**, a spoken request is the active person's: a live proof (authenticated), else the session of D4 (recognised), else unknown.
+- **D3. Typed requests** are the person at the screen: a live proof, then the one recognised face, then the session. A look that shows at least one face ends proof and session when the proven person is not among the recognised faces (if that person has usable face samples; if not, only one single recognised other person ends it). A look that shows nobody ends nothing. Switching the camera off drops face evidence at once.
+- **D4. Session.** When a proof runs out by time (5 minutes), the person stays recognised (never proven) for at most 4 hours. It ends with anything that ends a proof: lock, sleep, sign-out, account change, People or recognition off, the person disabled or removed, "end proof", the face rule of D3. Withdrawing face or voice consent or removing samples drops only that evidence: a PIN proof and the session stay.
+- **D5. Scheduled prompts** are judged as the person who made them: recognised, never proven, if that profile exists and is enabled; else guest.
+- **D6. Sensitive kinds** (`files_confidential`, `delete_files`, `system_settings`, `install_software`, `privileged_command`, `change_permissions`, `manage_people`, `credentials`, `remote_control`, `payments`) always need a proof, whatever the role or an override says. `other_user_data` is deny for everyone. New kinds: Owner and Admin `run_command` confirm, `change_files`, `control_screen`, `personal_accounts` allow; Trusted `run_command`, `change_files`, `control_screen` confirm, `personal_accounts` deny; Family, Custom, Guest all four deny. A kind main does not know is denied.
+- **D7. One memory while "each person has their own memory" is off:** `own_memory` is denied to everyone but the Owner.
+- **D8. Master switches are the Owner's alone:** the rules stage, People off, person memory, the system-prompt switch. An Admin manages Family, Trusted, Custom and Guest people, nothing of the Owner or another Admin. Nobody gives a person more than they may do themselves. Only the Owner sets overrides on sensitive kinds. Nobody can take `change_permissions` or `manage_people` from the Owner (`owner_keeps`).
+- **D9. One People set per local account of this installation**, as every store of the app: `<userData>/identity/<account>/`.
+- **D10. Refusal words:** `prove_first` (a proof would open it), `not_allowed` (this person may not, proven or not; never `prove_first` to someone already proven), `owner_only`.
+
+### Thresholds and times: first values, none measured
+
+Match lines (`match.js`): face accept 0.5, candidate 0.363, margin 0.08; voice accept 0.6, candidate 0.45, margin 0.1. Proof 5 minutes; session 4 hours; a face counts for 2.5 watch periods (between 20 and 60 s); a voice for 30 s; a spoken request waits 1.5 s for its speech; looks at least 2 s apart, a 60 s pause after 6 looks in a row that recognise nobody or 40 unknown faces in a minute; a half-done voice enrolment is forgotten after 10 minutes; the key file counts as lost for good after 2 failed reads at least 60 s apart. None of these comes from a measurement. Section 9 is where they would come from.
+
+### Open owner decisions
+
+1. **Shipping the models** (decisions 2 and 6). The speaker-print model (CAM++, about 28 MB) and the meeting segmentation model (about 6 MB) are not in the installer; two filter entries in `electron-builder.yml` keep them out (LIC-21). Before they ship: the training-data question of LIC-16 and LIC-18 (the meeting model's data sets include research-only terms), the licence records of LIC-17 and LIC-19, DIHARD III terms (LIC-20) and the two other speaker files the engine accepts (LIC-22). See `LICENSING_AND_ATTRIBUTION.md`.
+2. **The old face store** (decision 4): `visual-memory/faces.js` still keeps plain face prints and a photo. Import into People once, with consent, or delete.
+3. **Guest and Admin rules** (decision 5). Today, as defaults chosen under D6: a Guest may only talk; an Admin may not use saved keys or payments at all; a Trusted person may not use personal accounts. Whether a person's memory is used while others are present is that person's own switch, off by default.
+4. **May the system's own prompt replace the Owner's PIN?** Today Windows Hello or Touch ID can prove the Owner for actions, but switching People back on, switching the system prompt itself on or off, and changing one's own PIN still need the PIN.
+5. **A chat list per person.** With "each person has their own memory" on, a person's turns go to their own memory, but the chat list on screen is still the account's one list.
+6. **Quick-command refusal wording:** for an unrecognised person a quick command says `not_allowed`, while the key and payment channels say `prove_first` for the same case.
+7. **When to switch the rules to "enforce"**, after the hand tests.
+8. The lawyer check on biometric law before the first sale (5.10) stays open.
 
 This is a new feature, so it falls outside the freeze of 9 Dec. It starts only when the owner says go. The ground rules of `NEXT_LEVEL_PLAN.md` section 2 apply: every new behaviour behind a default-off flag, log-only before enforcing, one change per commit, measure before and after. Progress is recorded in the existing trackers, not in a new one.
 
@@ -24,7 +77,7 @@ Two ideas stay separate through the whole design:
 | "Who is on camera" | A second face store, already shaped for several people (`people[]` with name and relation). **Not encrypted, and it keeps the photo** | `electron/services/visual-memory/faces.js` | Replaced by the new store; see 5.3 |
 | Camera | One camera service with named uses and a visible control | `src/renderer/services/camera.ts`, `features/awareness/CameraControl.tsx`, `features/command/PrivacyStrip.tsx` | Yes |
 | Microphone and speech | Pipecat pipeline over WebRTC on loopback, Silero VAD, smart turn, echo guard, background gate | `jarvis-voice/jarvis_voice/pipeline.py`, `ears.py`, `echo_guard.py`, `bg_gate.py`, `turns.py` | Yes. Speaker recognition taps the same audio |
-| Speaker models runtime | sherpa-onnx 1.13.8 is installed and exposes `SpeakerEmbeddingExtractor`, `SpeakerEmbeddingManager` and `OfflineSpeakerDiarization`. **No speaker model is downloaded yet** | `voice-runtime/venv`, `tools/fetch-offline-models.js` | Yes. No PyTorch, no SpeechBrain |
+| Speaker models runtime | sherpa-onnx 1.13.8 is installed and exposes `SpeakerEmbeddingExtractor`, `SpeakerEmbeddingManager` and `OfflineSpeakerDiarization`. No speaker model was downloaded on 15 Dec. Since then (19 Dec): the speaker-print model (3D-Speaker CAM++) and the segmentation model are fetched with `tools/fetch-offline-models.js --speaker` / `--diarize`, hash-checked, and kept out of the installer | `voice-runtime/venv`, `tools/fetch-offline-models.js` | Yes. No PyTorch, no SpeechBrain |
 | Wake word | Separate process, offline keyword spotter | `wake_word_bg.py` | Unchanged |
 | Account | Supabase sign-in is required to open the app | `electron/services/cloud-account.js`, `signin-gate.js` | The signed-in account owns the installation |
 | Memory | One SQLite database per account (`sessions`, `turns`, `episodes`, `memories`, `entities`, `intentions`, ...) | `electron/services/memory/` | Per-profile database; see 5.6 |
@@ -69,6 +122,8 @@ renderer ──subscribes──> identity state events (for the indicators)
 | Authenticated | PIN, OS prompt or passkey passed within the session window | Sensitive actions the role allows, until the window ends or the speaker changes |
 
 Rules: face says who is present, voice says who is speaking, and the two are joined only when both agree. A visible face never names the speaker by itself. A speaker change, a lock, sleep, or a new unknown voice ends "Authenticated". When they conflict, the state is Ambiguous and Jarvis asks.
+
+Changed by D1, D3 and D4 (see Status): a voice no longer ends a proof. Instead each spoken request is judged by its own stretches of speech, and a proof counts for it only when it is the proven person's. A lock, sleep, sign-out or the face rule of D3 still ends the proof. A proof that runs out by time leaves a "session" (recognised, never proven) of up to 4 hours. "Authentication Required" is not a state the service holds; the answer `prove` stands for it.
 
 ### 3.2 Operating modes
 
@@ -135,7 +190,7 @@ create table credentials (            -- PIN hash (scrypt) or passkey public key
 );
 ```
 
-Each profile has its own random data key, wrapped by the OS secret store through `key-store.js`. Deleting the wrapped key makes that profile's templates unreadable even in a backup copy. Where the OS store is not real encryption (Linux without a keyring), enrolment is refused, as Face Lock does today. The model name and version are stored with each template, so a model change forces re-enrolment instead of silent mismatches.
+Each profile has its own random data key, wrapped by the OS secret store through `key-store.js`. Deleting the wrapped key makes that profile's templates unreadable even in a backup copy. (As built: the schema has no `custom_roles` table, profiles gained `account` and `private_with_others`, and the file lives at `<userData>/identity/<account>/identity.db` with the keys in `identity_keys.json` beside it; see DATA_FLOW.md, section "People".) Where the OS store is not real encryption (Linux without a keyring), enrolment is refused, as Face Lock does today. The model name and version are stored with each template, so a model change forces re-enrolment instead of silent mismatches.
 
 ### 5.3 Face
 
@@ -177,7 +232,7 @@ Each profile has its own random data key, wrapped by the OS secret store through
 - Default: a per-profile PIN, using the scrypt, lockout and ticket code that Face Lock already has.
 - OS prompt through the platform layer where it exists (Windows Hello, Touch ID, polkit). Each adapter needs a spike; none is assumed to work in Electron until tried.
 - Passkeys: a spike decides whether WebAuthn works in this Electron build on each system.
-- A proof lasts a short, configurable window and ends on speaker change, lock, sleep or sign-out.
+- A proof lasts a short, configurable window and ends on speaker change, lock, sleep or sign-out. (As built: 5 minutes, not configurable on the page; a speaker change no longer ends it, see D1 and D4 in Status. The system prompt exists for Windows and macOS and proves only the Owner; Linux is not offered. No passkey spike was made.)
 
 ### 5.9 Interface
 
@@ -192,6 +247,8 @@ Local inference only; no template, print or recording leaves the PC; no raw audi
 Before the first sale a lawyer must review biometric data law (consent wording, children, the EU and Illinois rules). This joins the existing lawyer gate.
 
 ## 6. Files
+
+As built the files differ from this list: the identity service is `store.js`, `schema.js`, `vault.js`, `match.js`, `fusion.js`, `policy.js`, `roles.js`, `memory-scope.js`, `meeting-speakers.js`, `os-proof.js`, `ipc-gate.js`, `service.js`; the engine side is `speaker.py`, `identity_gate.py`, `identity_speaker.py`, `diarize.py`; main's engine glue is `services/voice-beta/identity.js` and `identity-quick.js`; the page is `src/renderer/features/people/` and `services/identityWatch.ts`. The list below is the plan.
 
 New:
 

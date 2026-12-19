@@ -1289,12 +1289,60 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cw
     return verdict
 
 
+# ── The engine's own door (People, review finding voice-13) ───────────────────
+#
+# server.py takes the engine token out of os.environ at start, so no child process inherits it.
+# On Linux /proc/<pid>/environ still shows the environment a process was STARTED with, to any
+# process of the same user, and with the token a command could call the engine's own routes
+# (switch the People rules off, answer an approval). So no command reads a process's start-up
+# environment, and no command calls the engine's own local port or its control routes. The
+# token itself still travels in the environment: a pipe on stdin was left out on purpose
+# (agent manager: a piped stdin and DLL loading hung the engine on Windows before).
+# BEST-EFFORT ONLY: these rules read the text of a command, so a port built from arithmetic, an
+# address in an unusual spelling or a path pieced together from variables gets past them. They add
+# friction; the barrier is the token, taken out of os.environ before any child process starts.
+ENGINE_SELF_WHY = "it reads another program's start-up environment or calls Jarvis's own engine; commands never do that"
+_ENGINE_PORT = 0  # server.py sets it once the engine's socket is open (set_engine_port)
+# /proc/<pid>/environ, /proc/self/environ, /proc/*/env*, /proc/1/* ...
+_PROC_ENVIRON = re.compile(r"[\\/]proc[\\/]+[^\s\\/;|&'\"]+[\\/]+(?:environ\b|[*?\[]|e[a-z]{0,5}[*?\[])", re.I)
+_PROC_WORD = re.compile(r"[\\/]proc\b", re.I)
+_ENGINE_ROUTES = re.compile(r"/beta/(?:identity|approve|speaker)(?![\w-])", re.I)
+_LOOPBACK = r"(?<![\w.-])(?:localhost|127(?:\.\d{1,3}){0,3}|\[?::ffff:(?:127(?:\.\d{1,3}){0,3}|7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?|\[?::1\]?|\[?(?:0{0,4}:){2,7}0{0,3}1\]?|0\.0\.0\.0|0x7f[0-9a-f.]*|2130706433|0)"
+
+
+def set_engine_port(port: int) -> None:
+    """server.py: the engine's own port, so a command that calls it is refused."""
+    global _ENGINE_PORT
+    _ENGINE_PORT = port if isinstance(port, int) and 0 < port < 65536 else 0
+
+
+def _reads_start_environment(view: str) -> bool:
+    """A read of /proc/<pid>/environ (or a glob that takes it in, or `cd /proc/1; cat environ`)."""
+    return bool(_PROC_ENVIRON.search(view)) or ("environ" in view and bool(_PROC_WORD.search(view)))
+
+
+def _calls_engine(view: str) -> bool:
+    """The engine's own control routes, or anything on the loopback address at the engine's port."""
+    if _ENGINE_ROUTES.search(view):
+        return True
+    port = _ENGINE_PORT
+    if not port:
+        return False
+    hosts = _LOOPBACK
+    name = os.environ.get("COMPUTERNAME", "").strip().lower()
+    if name:
+        hosts = r"(?:" + _LOOPBACK + r"|(?<![\w.-])" + re.escape(name) + r")"
+    return re.search(hosts + r"\s*:\s*0*" + str(port) + r"(?!\d)", view, re.I) is not None
+
+
 def _review_shell(text: str, memory_dir: str, bash: bool, cwd: str) -> Verdict:
     start = _clean_path(cwd, False) if cwd else ""
     views = _views(text, bash)
     for pattern, why in _NEVER:
         if any(pattern.search(view) for view in views.all):
             return _deny(why)
+    if any(_reads_start_environment(view) or _calls_engine(view) for view in views.all):
+        return _deny(ENGINE_SELF_WHY)
     blocked = _user_blocked(views)
     if blocked:
         return _deny(f'the user blocked commands that contain "{blocked}" (Settings > Safety)')
@@ -1672,6 +1720,8 @@ def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str =
 def _review_file_path(tool_name: str, path: str, memory_dir: str) -> Verdict:
     """One comparable path of a file tool (its own name, or where its link leads)."""
     writing = tool_name in WRITE_TOOLS
+    if _PROC_ENVIRON.search(path):
+        return _deny(ENGINE_SELF_WHY)  # a file tool reading /proc/<pid>/environ: the same rule as for commands
     if _FACE_PRINTS.search(path):
         return _deny(FACE_PRINTS_WHY)
     if _is_secret_file(path):

@@ -167,9 +167,15 @@ function enrol(data, lines, k, { enrolCondition = null } = {}) {
     if (!first) { refused.push({ person, reason: 'too_few_clips', detail: `${usable} with an enrolment print` }); continue; }
     const prepared = match.prepareTemplates(first.map((item) => item.print), rules.options(lines));
     if (!prepared.ok) { refused.push({ person, reason: prepared.reason, detail: '' }); continue; }
-    // The same check service.js makes before it stores anything.
-    const other = match.identify(prepared.templates.slice(0, lines.maxProbes), people, { ...lines, minProbes: 1, coherence: 0 });
-    if (other.verdict === 'recognized' || other.verdict === 'ambiguous') {
+    // The same check service.js makes before it stores anything: every new sample, in groups of
+    // what one look may hold.
+    const step = Math.max(1, Number(lines.maxProbes) || 1);
+    let other = null;
+    for (let i = 0; i < prepared.templates.length && !other; i += step) {
+      const found = match.identify(prepared.templates.slice(i, i + step), people, { ...lines, minProbes: 1, coherence: 0 });
+      if (found.verdict === 'recognized' || found.verdict === 'ambiguous') other = found;
+    }
+    if (other) {
       refused.push({ person, reason: 'already_enrolled', detail: other.profileId ? `too close to ${other.profileId}` : 'too close to two people' });
       continue;
     }

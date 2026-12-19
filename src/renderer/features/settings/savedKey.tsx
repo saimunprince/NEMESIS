@@ -3,6 +3,9 @@ import type { IpcClient } from '../../services/ipc';
 import type { KeyName } from '../../types/ipc';
 import { tx } from './logic';
 import { sk } from './savedKeyStrings';
+import { reasonText } from '../people/logic';
+import { pt } from '../people/strings';
+import { ProveHere } from '../people/PeopleSection';
 import '../../styles/saved-key.css';
 
 /**
@@ -45,6 +48,21 @@ export function keyFromReply(reply: unknown): string {
 
 const codeOf = (reply: unknown): string => (reply && typeof reply === 'object' && typeof (reply as { code?: unknown }).code === 'string' ? (reply as { code: string }).code : '');
 
+/**
+ * People's rules refused (electron/services/identity/ipc-gate.js, only while they are enforced):
+ * `prove_first` (a proof would open it) leads to the proof form; `not_allowed` (this person may
+ * not, proven or not) and `store_fault` (the rules could not be asked) are only said. A channel
+ * the preload itself blocked also answers `not_allowed`: that one is a plain failure, not a rule.
+ */
+type Gate = 'prove' | 'say' | '';
+function gateOf(reply: unknown): { gate: Gate; code: string } {
+  const code = codeOf(reply);
+  const message = reply && typeof reply === 'object' && typeof (reply as { message?: unknown }).message === 'string' ? (reply as { message: string }).message : '';
+  if (code === 'prove_first' || code === 'pin_needed') return { gate: 'prove', code };
+  if (code === 'store_fault' || (code === 'not_allowed' && !/allowlist|No handler/i.test(message))) return { gate: 'say', code };
+  return { gate: '', code };
+}
+
 export interface SavedKeyReveal {
   /** The key while it is on screen, else null. It lives nowhere else in the page. */
   key: string | null;
@@ -53,6 +71,11 @@ export interface SavedKeyReveal {
   confirming: boolean;
   /** Why nothing is shown, or what Copy did ('' when there is nothing to say). */
   note: string;
+  /** People's rules want a proof first: the proof form is shown under the row. */
+  proving: boolean;
+  /** The proof form closed: proven (`true`) or cancelled. */
+  proofDone: (proved: boolean) => void;
+  ipc: IpcClient;
   /** Opens the confirm step. */
   ask: () => void;
   /** Confirmed: fetches the key and shows it. */
@@ -73,6 +96,7 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState('');
+  const [proving, setProving] = useState(false);
   // Every show and hide takes a new number: an answer that comes back for an old one is dropped.
   const turn = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,12 +135,13 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     setBusy(true);
     let found = '';
     let code = '';
+    let gate: Gate = '';
     const locked = await isLocked();
     if (!locked && mine === turn.current) {
       try {
         const reply = await call(ipc, channel, { slot: name, confirmed: true });
         found = keyFromReply(reply);
-        code = codeOf(reply);
+        ({ code, gate } = gateOf(reply));
       } catch {
         found = '';
       }
@@ -124,6 +149,10 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     if (!alive.current || mine !== turn.current) return; // hidden, locked or gone meanwhile
     setBusy(false);
     if (locked || code === 'locked') return setNote(tx('keys.saved.locked'));
+    if (gate) {
+      setProving(gate === 'prove');
+      return setNote(reasonText(code));
+    }
     if (!found) return setNote(code === 'not_set' ? sk('keys.saved.notSet') : tx('keys.saved.failed'));
     setKey(found);
     timer.current = setTimeout(hide, REVEAL_MS);
@@ -145,6 +174,11 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     if (codeOf(reply) === 'locked') {
       hide();
       return setNote(tx('keys.saved.locked'));
+    }
+    const { gate, code } = gateOf(reply);
+    if (gate) {
+      setProving(gate === 'prove');
+      return setNote(reasonText(code));
     }
     if (mine !== turn.current && !ok) return;
     setNote(ok ? sk('keys.saved.copied') : sk('keys.saved.copyFailed'));
@@ -169,7 +203,12 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     };
   }, [ipc, hide]);
 
-  return { key, busy, confirming, note, ask, show, copy, hide };
+  const proofDone = useCallback((proved: boolean) => {
+    setProving(false);
+    setNote(proved ? pt('people.provedTryAgain') : '');
+  }, []);
+
+  return { key, busy, confirming, note, ask, show, copy, hide, proving, proofDone, ipc };
 }
 
 /** The button, the confirm step, and the key itself while it is shown. Draws nothing for a row without a saved key. */
@@ -215,6 +254,7 @@ export function SavedKey({ reveal, label, available }: { reveal: SavedKeyReveal;
           {reveal.note}
         </span>
       )}
+      {reveal.proving && <ProveHere ipc={reveal.ipc} onClose={reveal.proofDone} />}
     </>
   );
 }

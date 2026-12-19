@@ -37,7 +37,8 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
 
   ipcMain.handle('voice-beta:get-config', withManager((mgr) => mgr.getConfig()));
   ipcMain.handle('voice-beta:status', withManager((mgr) => mgr.getStatus()));
-  ipcMain.handle('voice-beta:save-config', withManager((mgr, args) => mgr.saveConfig(args), { needsAccess: true }));
+  // Saving or removing a provider key is a credential: People's rules are asked (identity/ipc-gate.js); other settings are not.
+  ipcMain.handle('voice-beta:save-config', withManager((mgr, args) => { const gate = require('../../services/identity/ipc-gate'); return gate.touchesKeys(args) ? gate.guardCall({ getService: () => require('./index').getIdentityService(), action: 'credentials', name: 'voice-beta:save-config' }, () => mgr.saveConfig(args)) : mgr.saveConfig(args); }, { needsAccess: true }));
   ipcMain.handle('voice-beta:check-provider', withManager((mgr, args) => mgr.checkProvider(args), { needsAccess: true }));
   // "AI brain" card (preload.js): the model list of an Ollama server, GET /api/tags from main (no engine).
   ipcMain.handle('voice-beta:ollama-models', withManager((mgr, args) => mgr.ollamaModels(args), { needsAccess: true }));

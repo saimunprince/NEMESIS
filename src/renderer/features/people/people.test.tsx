@@ -17,6 +17,7 @@ import { PeopleSection } from './PeopleSection';
 import { IdentityChip } from './IdentityChip';
 import { useIdentity, useIdentityWatch } from './useIdentity';
 import { REASONS, chipView, readIdentity, reasonText, replyText } from './logic';
+import { SavedKey, useSavedKey } from '../settings/savedKey';
 import { PEOPLE_BN, PEOPLE_EN, pt, type PeopleKey } from './strings';
 
 const OWNER_ID = 'aaaaaaaa11111111';
@@ -64,7 +65,9 @@ describe('people: words', () => {
       // proof by the system's own prompt
       'os_proof_off', 'not_offered', 'pin_needed', 'other_person', 'busy', 'cancelled', 'timeout', 'not_proved', 'interrupted',
       // a person's own memory
-      'not_yours', 'nothing_kept', 'owner_memory', 'not_deleted'];
+      'not_yours', 'nothing_kept', 'owner_memory', 'not_deleted',
+      // the rules: may not (proven or not), the owner keeps it, too often, who spoke is unclear, the rules could not be asked, lost keys
+      'not_allowed', 'owner_keeps', 'too_often', 'speaker_unclear', 'store_fault', 'keys_lost'];
     expect([...REASONS].sort()).toEqual([...wanted].sort());
     for (const lang of ['en', 'bn'] as const) {
       setLanguage(lang);
@@ -221,6 +224,37 @@ describe('people settings: off', () => {
     await screen.findByRole('button', { name: 'Manage Rahim' });
     expect(invoke).toHaveBeenCalledWith('identity:set-enabled', { enabled: true, pin: '482913' });
     expect(screen.getByText(/People is on\./)).toBeTruthy();
+  });
+
+  it('with Face Lock set up, the first owner is made only with the Face Lock PIN: asked for, said in its own words, then sent', async () => {
+    // As service.js _installProof answers: no lockPin → pin_needed, a wrong one → wrong_pin, both with proof 'facelock'.
+    const setEnabled = (a: { lockPin?: string }) =>
+      !a.lockPin ? { ok: false, reason: 'pin_needed', proof: 'facelock' } : a.lockPin !== '246810' ? { ok: false, reason: 'wrong_pin', proof: 'facelock', attemptsLeft: 4 } : { ok: true, ownerProof: 'facelock', status: ON };
+    const { invoke, user } = setup({ 'identity:status': OFF, 'identity:set-enabled': setEnabled });
+    await user.type(await screen.findByLabelText('Your name (you are the owner)'), 'Rahim');
+    await user.type(screen.getByLabelText('PIN (6 digits)'), '482913');
+    await user.type(screen.getByLabelText('PIN again'), '482913');
+    expect(screen.queryByLabelText('Face Lock PIN')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Turn on People' }));
+    await screen.findByText('Face Lock is set up on this PC: type its PIN below as well, then turn on People again.');
+    expect(document.body.textContent).not.toContain('owner’s PIN');
+    // The name and the new PIN were accepted: they stay; only the Face Lock PIN is typed.
+    expect((screen.getByLabelText('PIN (6 digits)') as HTMLInputElement).value).toBe('482913');
+    const lock = screen.getByLabelText('Face Lock PIN') as HTMLInputElement;
+    await user.type(lock, '111111');
+    await user.click(screen.getByRole('button', { name: 'Turn on People' }));
+    await screen.findByText('That PIN is not right. 4 tries left before a wait.');
+    expect((screen.getByLabelText('Face Lock PIN') as HTMLInputElement).value).toBe('');
+    await user.type(screen.getByLabelText('Face Lock PIN'), '246810');
+    await user.click(screen.getByRole('button', { name: 'Turn on People' }));
+    await screen.findByRole('button', { name: 'Manage Rahim' });
+    expect(called({ invoke }, 'identity:set-enabled')).toEqual([
+      { enabled: true, ownerName: 'Rahim', pin: '482913' },
+      { enabled: true, ownerName: 'Rahim', pin: '482913', lockPin: '111111' },
+      { enabled: true, ownerName: 'Rahim', pin: '482913', lockPin: '246810' },
+    ]);
+    // A refusal while People was off never opened "Prove it is you".
+    expect(screen.queryByLabelText('Your PIN')).toBeNull();
   });
 });
 
@@ -638,9 +672,9 @@ describe('who is here: the camera watch', () => {
 
   it('the camera switch is off until the user turns it on, and is remembered', () => {
     expect(watchSettings()).toEqual({ camera: false, everySec: 20 });
-    saveWatchSettings({ camera: true, everySec: 30 });
+    saveWatchSettings({ camera: true, everySec: 15 });
     resetWatchSettingsForTests();
-    expect(watchSettings()).toEqual({ camera: true, everySec: 30 });
+    expect(watchSettings()).toEqual({ camera: true, everySec: 15 });
     saveWatchSettings({ everySec: 7 });
     expect(watchSettings().everySec).toBe(20);
   });
@@ -768,7 +802,7 @@ describe('who is here: the camera watch', () => {
     expect(called(ipc, 'identity:camera-off')).toHaveLength(1);
   });
 
-  it('the hook follows the status and the user’s switch', async () => {
+  it('the hook follows the status: the switch the main process keeps, and someone to look for', async () => {
     const ipc = fakeBridge({});
     const client = createIpcClient(ipc.bridge);
     const sampler: Sampler = { sample: async () => FACE, release: () => {} };
@@ -776,18 +810,28 @@ describe('who is here: the camera watch', () => {
       useIdentityWatch(client, status, locked, sampler);
       return null;
     }
+    const LOOKING = { ...ON, faceReady: true, watch: { camera: true, everySec: 20 } };
     const view = render(<Host status={readIdentity(ON)} locked={false} />);
     await vi.advanceTimersByTimeAsync(0);
     expect(ipc.invoke).not.toHaveBeenCalled(); // the camera switch is off by default
+    // A switch kept in this browser profile by an earlier version starts nothing.
     act(() => saveWatchSettings({ camera: true }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(called(ipc, 'identity:observe-faces')).toEqual([{ faces: FACE }]);
-    view.rerender(<Host status={readIdentity({ ...ON, biometrics: false })} locked={false} />);
-    expect(called(ipc, 'identity:camera-off')).toHaveLength(1);
-    view.rerender(<Host status={readIdentity(ON)} locked={false} />);
+    expect(ipc.invoke).not.toHaveBeenCalled();
+    // On in the main process, but nobody has agreed to face recognition: nobody to look for.
+    view.rerender(<Host status={readIdentity({ ...LOOKING, faceReady: false })} locked={false} />);
     await vi.advanceTimersByTimeAsync(0);
+    expect(ipc.invoke).not.toHaveBeenCalled();
+    view.rerender(<Host status={readIdentity(LOOKING)} locked={false} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(called(ipc, 'identity:observe-faces')).toEqual([{ faces: FACE }]);
+    view.rerender(<Host status={readIdentity({ ...LOOKING, biometrics: false })} locked={false} />);
+    expect(called(ipc, 'identity:camera-off')).toHaveLength(1);
+    view.rerender(<Host status={readIdentity(LOOKING)} locked={false} />);
+    // The main process takes a look's result at most once every 2 s.
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(called(ipc, 'identity:observe-faces')).toHaveLength(2);
-    act(() => saveWatchSettings({ camera: false }));
+    view.rerender(<Host status={readIdentity({ ...LOOKING, watch: { camera: false, everySec: 20 } })} locked={false} />);
     expect(called(ipc, 'identity:camera-off')).toHaveLength(2);
     view.unmount();
   });
@@ -805,9 +849,9 @@ describe('who is here: several faces in one look', () => {
     expect(faces).toEqual([[p(1), p(2), p(3)], [p(10), p(11), p(12)]]);
   });
 
-  it('a face read only once is left out; when that leaves nothing the look is unclear, not "nobody"', () => {
-    expect(groupFaces([[{ cx: 0.5, cy: 0.5, print: p(1) }], [{ cx: 0.5, cy: 0.5, print: p(2) }, { cx: 0.1, cy: 0.1, print: p(9) }], []])).toEqual({ faces: [[p(1), p(2)]], unclear: false });
-    expect(groupFaces([[{ cx: 0.5, cy: 0.5, print: p(1) }], [], []])).toEqual({ faces: [], unclear: true });
+  it('a face read only once is sent with its one print, never dropped; with no face read twice the look is unclear', () => {
+    expect(groupFaces([[{ cx: 0.5, cy: 0.5, print: p(1) }], [{ cx: 0.5, cy: 0.5, print: p(2) }, { cx: 0.1, cy: 0.1, print: p(9) }], []])).toEqual({ faces: [[p(1), p(2)], [p(9)]], unclear: false });
+    expect(groupFaces([[{ cx: 0.5, cy: 0.5, print: p(1) }], [], []])).toEqual({ faces: [[p(1)]], unclear: true });
     expect(groupFaces([[], [], []])).toEqual({ faces: [], unclear: false });
   });
 
@@ -825,5 +869,392 @@ describe('people: Bangla', () => {
     setup({ 'identity:status': OFF });
     await screen.findByRole('button', { name: pt('people.turnOn') });
     expect(pt('people.turnOn')).toBe(PEOPLE_BN['people.turnOn']);
+  });
+});
+
+// ── the shared interface: the spoken side, readiness, the watch, faults, short rows, the rules ───
+
+const GUESS = { state: 'unknown', authenticated: false, profileId: null, name: '', role: 'guest' };
+
+describe('people: what the main process says, read as it is', () => {
+  it('the spoken side, readiness, the watch, a fault and lost keys are read; with People off nothing of them is believed', () => {
+    const on = readIdentity({ ...ON, heard: { state: 'recognized', name: ' Mitu ', conflict: false, basis: 'voice' }, faceReady: true, voiceReady: 2, watch: { camera: true, everySec: 15 }, fault: '', keysLost: false });
+    expect(on.heard).toEqual({ state: 'recognized', name: 'Mitu', conflict: false, basis: 'voice' });
+    expect([on.faceReady, on.voiceReady]).toEqual([true, true]);
+    expect(on.watch).toEqual({ camera: true, everySec: 15 });
+    const off = readIdentity({ ...OFF, heard: { state: 'recognized', name: 'Mitu', conflict: true }, faceReady: true, watch: { camera: true, everySec: 10 }, keysLost: true, fault: 'cannot_open' });
+    expect(off.heard).toEqual({ state: 'unknown', name: '', conflict: false, basis: 'none' });
+    expect([off.faceReady, off.watch.camera]).toEqual([false, false]);
+    // Why People may not be usable is said whatever else it says.
+    expect([off.keysLost, off.fault]).toEqual([true, 'cannot_open']);
+    // A pace the page does not offer (30, 60 from before) reads as one it does.
+    expect(readIdentity({ ...ON, watch: { camera: true, everySec: 60 } }).watch.everySec).toBe(20);
+    expect(readIdentity({ ...ON, voiceReady: 0 }).voiceReady).toBe(false);
+  });
+
+  it('a proof’s end is kept only while there is a proof; "still known from a proof" is a basis of its own', () => {
+    expect(readIdentity({ ...ON, state: state({ proofUntil: 1_700_000_000_000 }) }).state.proofUntil).toBe(1_700_000_000_000);
+    expect(readIdentity({ ...ON, state: state({ authenticated: false, state: 'recognized', proofUntil: 5 }) }).state.proofUntil).toBe(0);
+    expect(readIdentity({ ...ON, state: state({ state: 'recognized', authenticated: false, basis: 'session' }) }).state.basis).toBe('session');
+    expect(readIdentity({ ...ON, state: state({ basis: 'telepathy' }) }).state.basis).toBe('none');
+  });
+});
+
+describe('identity chip: both sides', () => {
+  const view = (s: Record<string, unknown>, heard?: Record<string, unknown>) => chipView(readIdentity({ ...ON, state: state(s), ...(heard ? { heard } : {}) }));
+
+  it('shows who is speaking when that is not the person at the screen, and warns when the voice cannot be told', () => {
+    // Nothing heard yet: only the screen.
+    expect(view({})).toMatchObject({ text: 'Rahim', speaking: '' });
+    expect(view({})!.title).not.toContain('Speaking');
+    // The same person at the screen and speaking: said once.
+    expect(view({}, { state: 'recognized', name: 'Rahim', basis: 'voice' })).toMatchObject({ text: 'Rahim', speaking: '' });
+    // Nobody at the screen, Mitu speaking (the watch is off): her name, after the microphone.
+    const mitu = view(GUESS, { state: 'recognized', name: 'Mitu', basis: 'voice' })!;
+    expect(mitu).toMatchObject({ text: 'Guest', speaking: 'Mitu', warn: false });
+    expect(mitu.title).toContain('Speaking: Mitu · recognised');
+    // Rahim at the screen, a voice nobody can tell: warned.
+    expect(view({}, { state: 'ambiguous', name: '', basis: 'voice' })).toMatchObject({ text: 'Rahim', speaking: 'Not sure who', warn: true });
+    // Face and voice point at different people: warned, also when only the spoken side says so.
+    const both = view({}, { state: 'ambiguous', conflict: true, basis: 'voice' })!;
+    expect(both.warn).toBe(true);
+    expect(both.title).toContain('the face and the voice point at different people');
+    // A voice nobody knows.
+    expect(view({}, { state: 'unknown', basis: 'voice' })).toMatchObject({ speaking: 'nobody Jarvis knows' });
+  });
+
+  it('draws the speaker after a microphone', () => {
+    render(<IdentityChip status={readIdentity({ ...ON, state: state(GUESS), heard: { state: 'recognized', name: 'Mitu', basis: 'voice' } })} onOpen={() => {}} />);
+    const chip = screen.getByRole('button');
+    expect(chip.textContent).toBe('GuestMitu');
+    expect(chip.querySelector('.nx-idchip-voice')).toBeTruthy();
+  });
+
+  it('a "maybe" or "cannot tell" shows no role of the person guessed at: the rules treat it as a guest', () => {
+    const maybe = view({ state: 'candidate', authenticated: false, name: 'Rahim', role: 'owner' })!;
+    expect(maybe.text).toBe('Not sure who');
+    expect(maybe.title).not.toContain('Owner');
+    expect(maybe.title).toContain('Guest');
+    expect(view({ state: 'ambiguous', authenticated: false, name: 'Rahim', role: 'owner' })!.title).not.toContain('Owner');
+    expect(view({ state: 'recognized', authenticated: false })!.title).toContain('Owner');
+  });
+
+  it('a proof that ran out by time: still known, said so, never proven', () => {
+    const v = view({ state: 'recognized', authenticated: false, basis: 'session' })!;
+    expect(v).toMatchObject({ text: 'Rahim', proven: false });
+    expect(v.title).toContain('still known from a proof that ran out (not proven)');
+  });
+});
+
+describe('the status is never older than the main process', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it('is read again just after the proof runs out, and the chip follows', async () => {
+    const until = Date.now() + 60_000;
+    let proven = true;
+    const ipc = fakeBridge({ 'identity:status': () => (proven ? { ...ON, state: state({ proofUntil: until }) } : { ...ON, state: state({ state: 'recognized', authenticated: false, basis: 'session' }) }) });
+    function Host() {
+      const identity = useIdentity(createIpcClientOnce(ipc.bridge));
+      return <IdentityChip status={identity.status} onOpen={() => {}} />;
+    }
+    render(<Host />);
+    await waitFor(() => expect(screen.getByRole('button').getAttribute('aria-label')).toContain('Proven'));
+    const reads = called(ipc, 'identity:status').length;
+    proven = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50_000);
+    });
+    expect(called(ipc, 'identity:status')).toHaveLength(reads);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    expect(called(ipc, 'identity:status')).toHaveLength(reads + 1);
+    await waitFor(() => expect(screen.getByRole('button').getAttribute('aria-label')).toContain('Not proven'));
+  });
+});
+
+describe('people settings: the shared interface', () => {
+  it('a refusal reads the status again: a proof that ended shows as ended', async () => {
+    let proven = true;
+    const { invoke, user } = setup({
+      'identity:status': () => (proven ? ON : { ...ON, state: state(GUESS) }),
+      'identity:permission-set': () => {
+        proven = false;
+        return { ok: false, reason: 'prove_first' };
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Manage Mitu' }));
+    const before = called({ invoke }, 'identity:status').length;
+    pick(screen.getByLabelText('Payments'), 'allow');
+    await screen.findByText(/Prove it is you first/);
+    await waitFor(() => expect(called({ invoke }, 'identity:status').length).toBeGreaterThan(before));
+    await screen.findByText(/Guest · Guest · not recognised · Not proven/);
+    expect(screen.queryByRole('button', { name: 'End proof' })).toBeNull();
+  });
+
+  it('"not allowed" says this person may not, proven or not, and does not send them to prove again', async () => {
+    const kidProven = { ...ON, state: state({ profileId: KID_ID, name: 'Mitu', role: 'family' }) };
+    const { user } = setup({ 'identity:status': kidProven, 'identity:profiles': list([owner, { ...kid, hasPin: true }]), 'identity:set-policy-mode': { ok: false, reason: 'not_allowed' } });
+    await user.click(await screen.findByLabelText('Apply the rules'));
+    await screen.findByText('This person may not do that, proven or not.');
+    expect(screen.queryByLabelText('Your PIN')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Prove it is you' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('the Now line names the voice too, and shows no role for a guess', async () => {
+    setup({ 'identity:status': { ...ON, state: state({ state: 'candidate', authenticated: false, name: 'Rahim', role: 'owner' }), heard: { state: 'recognized', name: 'Mitu', basis: 'voice' } } });
+    const now = await screen.findByText(/Not sure who · Guest · maybe, not sure · Not proven/);
+    expect(now.textContent).not.toContain('Owner');
+    expect(screen.getByText(/Speaking: Mitu · recognised/)).toBeTruthy();
+  });
+
+  it('the person chosen in "Prove it is you" stays as it was when the form opened', async () => {
+    const both = list([owner, { ...kid, hasPin: true }]);
+    const { emit, invoke, user } = setup({ 'identity:status': { ...ON, state: state(GUESS) }, 'identity:profiles': both, 'identity:authenticate': { ok: false, reason: 'wrong_pin', attemptsLeft: 4 } });
+    await user.click(await screen.findByRole('button', { name: 'Prove it is you' }));
+    const who = await screen.findByLabelText('Who are you?');
+    await waitFor(() => expect(who.textContent).toContain('Rahim'));
+    // A look names Mitu while the owner types.
+    act(() => emit('identity:event', { type: 'state', status: { ...ON, state: state({ state: 'recognized', authenticated: false, profileId: KID_ID, name: 'Mitu', role: 'family' }) } }));
+    await screen.findByText(/Mitu · Family · recognised · Not proven/);
+    await user.type(screen.getByLabelText('Your PIN'), '482913');
+    expect(screen.getByLabelText('Who are you?').textContent).toContain('Rahim');
+    await user.click(screen.getByRole('button', { name: 'Prove' }));
+    await screen.findByText(/That PIN is not right/);
+    expect(called({ invoke }, 'identity:authenticate')).toEqual([{ profileId: OWNER_ID, pin: '482913' }]);
+  });
+
+  it('a PIN typed in "Set PIN" and then cancelled is gone when the panel opens again', async () => {
+    const { user } = setup();
+    await user.click(await screen.findByRole('button', { name: 'Manage Mitu' }));
+    await user.click(screen.getByRole('button', { name: 'Set PIN' }));
+    await user.type(screen.getByLabelText('New PIN (6 digits)'), '730185');
+    await user.type(screen.getByLabelText('PIN again'), '730185');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('New PIN (6 digits)')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Set PIN' }));
+    expect((screen.getByLabelText('New PIN (6 digits)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('PIN again') as HTMLInputElement).value).toBe('');
+    // Closed with its own button, the same.
+    await user.type(screen.getByLabelText('New PIN (6 digits)'), '730185');
+    await user.click(screen.getByRole('button', { name: 'Set PIN' }));
+    await user.click(screen.getByRole('button', { name: 'Set PIN' }));
+    expect((screen.getByLabelText('New PIN (6 digits)') as HTMLInputElement).value).toBe('');
+  });
+
+  it('one’s own PIN: the current PIN is asked too and sent with the new one; someone else’s is not asked for it', async () => {
+    const { invoke, user } = setup({ 'identity:pin-set': { ok: true, profile: owner } });
+    await user.click(await screen.findByRole('button', { name: 'Manage Rahim' }));
+    await user.click(screen.getByRole('button', { name: 'Set PIN' }));
+    await user.type(screen.getByLabelText('New PIN (6 digits)'), '730185');
+    await user.type(screen.getByLabelText('PIN again'), '730185');
+    await user.click(screen.getByRole('button', { name: 'Save the PIN' }));
+    await screen.findByText('Type your current PIN as well: changing your own PIN needs it.');
+    expect(called({ invoke }, 'identity:pin-set')).toEqual([]);
+    await user.type(screen.getByLabelText('Your current PIN'), '482913');
+    await user.click(screen.getByRole('button', { name: 'Save the PIN' }));
+    await screen.findByText('PIN saved.');
+    expect(called({ invoke }, 'identity:pin-set')).toEqual([{ profileId: OWNER_ID, pin: '730185', currentPin: '482913' }]);
+    expect(document.body.textContent).not.toContain('482913');
+    await user.click(screen.getByRole('button', { name: 'Manage Mitu' }));
+    await user.click(screen.getAllByRole('button', { name: 'Set PIN' })[1]);
+    expect(screen.queryByLabelText('Your current PIN')).toBeNull();
+  });
+
+  it('a consent given to an older wording: said, and the person is asked again with the new one', async () => {
+    // The shape main sends (store.js consents.of): an outdated consent is no longer granted.
+    const outdated = { ...owner, consent: { face: { granted: false, outdated: true } }, consentOutdated: { face: true } };
+    const { invoke, user } = setup({ 'identity:profiles': list([outdated, kid]), 'identity:consent-set': { ok: true, profile: owner } });
+    await user.click(await screen.findByRole('button', { name: 'Manage Rahim' }));
+    expect(screen.getByText('The wording of this consent changed after Rahim agreed. Read the new wording with them and ask again.')).toBeTruthy();
+    expect((screen.getByLabelText('Recognise by face') as HTMLInputElement).checked).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Ask again' }));
+    const dialog = screen.getByRole('dialog', { name: 'Consent: face' });
+    await user.click(within(dialog).getByRole('button', { name: 'They agree' }));
+    await screen.findByText('Consent recorded.');
+    expect(called({ invoke }, 'identity:consent-set')).toEqual([{ profileId: OWNER_ID, modality: 'face', granted: true, textVersion: '2026-12-16' }]);
+  });
+
+  it('each permission says "after proof" where the main process says so, what it covers, and which stage is in force', async () => {
+    const actions = [...ACTIONS, 'run_command', 'change_files', 'control_screen', 'personal_accounts'];
+    const rahim = { ...owner, permissions: { ...owner.permissions, delete_files: 'allow', run_command: 'confirm', change_files: 'allow', control_screen: 'allow', personal_accounts: 'allow' }, needsProof: { delete_files: true, manage_people: true } };
+    const { user } = setup({ 'identity:profiles': { ...list([rahim, kid]), actions } });
+    await user.click(await screen.findByRole('button', { name: 'Manage Rahim' }));
+    const row = (label: string) => screen.getByLabelText(label).closest('.nx-perm-row')!.textContent;
+    expect(row('Delete files')).toContain('Now: Allow, after proof');
+    expect(row('Delete files')).toContain('Delete files or folders.');
+    // "Needs proof" already says so; it is not said twice.
+    expect(row('Add, change or remove people')).toContain('Now: Needs proof');
+    expect(row('Add, change or remove people')).not.toContain('after proof');
+    expect(row('Everyday actions (apps, pages, media, reminders)')).toContain('Now: Allow');
+    expect(row('Everyday actions (apps, pages, media, reminders)')).not.toContain('after proof');
+    expect(row('Run commands')).toContain('Now: Ask first');
+    expect(row('Run commands')).toContain('not on the short list of harmless ones');
+    expect(row('Create or change files')).toContain('Create a file or change one.');
+    expect(row('Control the screen and browser')).toContain('Move the mouse, type, read the screen');
+    expect(row('Mail, calendar and other accounts')).toContain('Mail, calendar, connected services');
+    expect(screen.getByText('The rules only note for now (see Rules below): what is shown here stops nothing yet.')).toBeTruthy();
+  });
+
+  it('with the rules applied the permissions say they are followed, and the rules say what is in force', async () => {
+    const { user } = setup({ 'identity:status': { ...ON, policyMode: 'enforce' } });
+    expect((await screen.findByText('In force now')).parentElement!.textContent).toContain('Apply the rules');
+    await user.click(await screen.findByRole('button', { name: 'Manage Mitu' }));
+    expect(screen.getByText('The rules apply (see Rules below): what is shown here is followed.')).toBeTruthy();
+  });
+
+  it('someone not proven sees names and roles only, no card to open, and can prove who they are from a row', async () => {
+    const short = (p: typeof owner | typeof kid) => ({ id: p.id, name: p.nickname || p.name, role: p.role, enabled: true, hasPin: true, reduced: true });
+    const { invoke, user } = setup({ 'identity:status': { ...ON, state: state(GUESS) }, 'identity:profiles': list([short(owner), short(kid)]), 'identity:authenticate': { ok: false, reason: 'wrong_pin', attemptsLeft: 3 } });
+    await screen.findByText('You are not proven, so only names and roles are shown. Prove who you are to see more and to change anything.');
+    const rows = screen.getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual(['RahimOwnerProve you are Rahim', 'MituFamilyProve you are Mitu']);
+    expect(screen.queryByRole('button', { name: /^Manage/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a person' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Prove you are Mitu' }));
+    const pin = await screen.findByLabelText('Your PIN');
+    await waitFor(() => expect(document.activeElement).toBe(pin));
+    expect(screen.getByLabelText('Who are you?').textContent).toContain('Mitu');
+    await user.type(pin, '730185');
+    await user.click(screen.getByRole('button', { name: 'Prove' }));
+    await screen.findByText(/That PIN is not right/);
+    expect(called({ invoke }, 'identity:authenticate')).toEqual([{ profileId: KID_ID, pin: '730185' }]);
+  });
+
+  it('a proven person who manages nobody: their own card, and names and roles of the others', async () => {
+    const kidProven = { ...ON, state: state({ profileId: KID_ID, name: 'Mitu', role: 'family' }) };
+    setup({ 'identity:status': kidProven, 'identity:profiles': list([{ id: OWNER_ID, name: 'Rahim', role: 'owner', enabled: true, hasPin: true, reduced: true }, { ...kid, hasPin: true }]) });
+    await screen.findByText('Of the people you may not manage, only names and roles are shown to you.');
+    expect(screen.getByRole('button', { name: 'Manage Mitu' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Manage Rahim' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a person' })).toBeNull();
+  });
+
+  it('what can be recognised and whether the camera looks are said as the main process says them', async () => {
+    setup({ 'identity:status': { ...ON, faceReady: false, voiceReady: true, watch: { camera: false, everySec: 20 } } });
+    await screen.findByText('Face: nobody can be recognised by face yet. Someone has to agree to it and have their face scanned.');
+    expect(screen.getByText('Voice: at least one person can be recognised by voice.')).toBeTruthy();
+    expect(screen.getByText('Camera: not used to see who is here.')).toBeTruthy();
+    document.body.innerHTML = '';
+    setup({ 'identity:status': { ...ON, faceReady: true, voiceReady: false, watch: { camera: true, everySec: 15 } } });
+    await screen.findByText('Face: at least one person can be recognised by face.');
+    expect(screen.getByText('Camera: a short look every 15 seconds while the Jarvis window is visible.')).toBeTruthy();
+    // Switched on, but nobody can be recognised by face: the camera does not look, and it is not said that it does.
+    document.body.innerHTML = '';
+    setup({ 'identity:status': { ...ON, faceReady: false, voiceReady: false, watch: { camera: true, everySec: 15 } } });
+    await screen.findByText('Camera: switched on, but it does not look: there is nobody to look for yet.');
+    expect(screen.queryByText(/a short look every/)).toBeNull();
+    // With recognition off none of this is said.
+    document.body.innerHTML = '';
+    setup({ 'identity:status': { ...ON, biometrics: false, faceReady: true } });
+    await screen.findByLabelText('Face and voice recognition');
+    expect(screen.queryByText(/^Face: /)).toBeNull();
+  });
+
+  it('a store that cannot be opened is said first', async () => {
+    setup({ 'identity:status': { ...OFF, hasOwner: true, fault: 'cannot_open' } });
+    expect((await screen.findByRole('alert')).textContent).toContain('its records on this PC cannot be opened right now');
+  });
+
+  it('lost keys: said first, and starting again is asked once, in plain words, before anything is sent', async () => {
+    const { invoke, user } = setup({ 'identity:status': { ...OFF, hasOwner: true, keysLost: true }, 'identity:reset': { ok: true, status: { ...OFF } } });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The keys to People’s records are lost');
+    expect(alert.textContent).toContain('nobody can prove who they are');
+    // No PIN can be checked, so no form asks for one.
+    expect(screen.queryByRole('button', { name: 'Turn on People' })).toBeNull();
+    await user.click(within(alert).getByRole('button', { name: 'Start People again…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Start People again?' });
+    expect(dialog.textContent).toContain('This cannot be undone.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(invoke).not.toHaveBeenCalledWith('identity:reset', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Start People again…' }));
+    await user.click(screen.getByRole('button', { name: 'Delete and start again' }));
+    await screen.findByText('People was started again. Turn it on to set it up.');
+    expect(called({ invoke }, 'identity:reset')).toEqual([{ confirm: true }]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Start People again…' })).toBeNull());
+  });
+});
+
+describe('people settings: the camera switch, kept by the main process', () => {
+  beforeEach(() => setFaceMeshLoader(async () => ({ detect: () => [], close() {} })));
+
+  it('while nobody has agreed to face recognition it cannot be switched on, and says why', async () => {
+    const { invoke } = setup({ 'identity:status': { ...ON, faceReady: false } });
+    const toggle = (await screen.findByLabelText('Use the camera to see who is here')) as HTMLInputElement;
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText(/Nobody has agreed to face recognition and had their face scanned/)).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith('identity:set-watch', expect.anything());
+  });
+
+  it('switching it and choosing how often ask the main process, and show what it answers', async () => {
+    const READY = { ...ON, faceReady: true, watch: { camera: false, everySec: 20 } };
+    const { invoke, user } = setup({ 'identity:status': READY, 'identity:set-watch': (a: unknown) => ({ ok: true, status: { ...READY, watch: { ...READY.watch, camera: true, ...(a as object) } } }) });
+    const toggle = (await screen.findByLabelText('Use the camera to see who is here')) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByLabelText('Look every')).toBeNull();
+    await user.click(toggle);
+    await screen.findByText('The camera now looks who is here.');
+    await waitFor(() => expect((screen.getByLabelText('Use the camera to see who is here') as HTMLInputElement).checked).toBe(true));
+    const every = screen.getByLabelText('Look every');
+    expect(valuesOf(every)).toEqual(['10', '15', '20']);
+    pick(every, '15');
+    await waitFor(() => expect(called({ invoke }, 'identity:set-watch')).toEqual([{ camera: true }, { everySec: 15 }]));
+  });
+
+  it('refused for want of a proof: it stays as it was and the proof form opens', async () => {
+    const { user } = setup({ 'identity:status': { ...ON, faceReady: true, state: state(GUESS) }, 'identity:set-watch': { ok: false, reason: 'prove_first' } });
+    await user.click(await screen.findByLabelText('Use the camera to see who is here'));
+    await screen.findByLabelText('Your PIN');
+    expect((screen.getByLabelText('Use the camera to see who is here') as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('saved keys: People’s rules', () => {
+  function keySetup(answers: Record<string, unknown>) {
+    const ipc = fakeBridge({ 'facelock:status': { locked: false }, 'identity:status': { ...ON, state: state(GUESS) }, 'identity:profiles': list(), ...answers });
+    const client = createIpcClient(ipc.bridge);
+    function Row() {
+      const reveal = useSavedKey(client, 'gemini', 'keys:show-saved');
+      return <SavedKey reveal={reveal} label="Gemini" available />;
+    }
+    render(<Row />);
+    return { ...ipc, user: userEvent.setup() };
+  }
+  const showKey = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Show the saved Gemini key' }));
+    await user.click(screen.getByRole('button', { name: 'Show key' }));
+  };
+
+  it('"prove first" brings the proof form under the row; after a proof it says to try again', async () => {
+    const { invoke, user } = keySetup({ 'keys:show-saved': { ok: false, code: 'prove_first', message: 'Prove it is you first.' }, 'identity:authenticate': { ok: true, status: ON } });
+    await showKey(user);
+    await screen.findByText('Prove it is you first: choose your name below and type your PIN.');
+    const pin = await screen.findByLabelText('Your PIN');
+    expect(document.querySelector('[data-saved-key]')).toBeNull();
+    await user.type(pin, '482913');
+    await user.click(screen.getByRole('button', { name: 'Prove' }));
+    await screen.findByText('Proven. Now try again.');
+    expect(called({ invoke }, 'identity:authenticate')).toEqual([{ profileId: OWNER_ID, pin: '482913' }]);
+    expect(screen.queryByLabelText('Your PIN')).toBeNull();
+  });
+
+  it('"not allowed" and "the rules could not be asked" are said, with no proof form; a channel the preload blocked is a plain failure', async () => {
+    const a = keySetup({ 'keys:show-saved': { ok: false, code: 'not_allowed', message: 'Not allowed for this person.' } });
+    await showKey(a.user);
+    await screen.findByText('This person may not do that, proven or not.');
+    expect(screen.queryByLabelText('Your PIN')).toBeNull();
+    document.body.innerHTML = '';
+    const b = keySetup({ 'keys:copy-saved': { ok: false, code: 'store_fault' }, 'keys:show-saved': { ok: true, key: 'AIzaSyExampleKey123' } });
+    await showKey(b.user);
+    await b.user.click(await screen.findByRole('button', { name: 'Copy the saved Gemini key' }));
+    await screen.findByText('People’s records could not be read, so nothing was allowed. Try again in a moment.');
+    document.body.innerHTML = '';
+    const c = keySetup({ 'keys:show-saved': { ok: false, code: 'not_allowed', message: "Error invoking remote method 'keys:show-saved': blocked by preload allowlist" } });
+    await showKey(c.user);
+    await waitFor(() => expect(document.querySelector('.nx-set-hint[role="status"]')).toBeTruthy());
+    expect(document.body.textContent).not.toContain('This person may not do that');
+    expect(screen.queryByLabelText('Your PIN')).toBeNull();
   });
 });

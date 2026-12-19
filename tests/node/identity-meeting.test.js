@@ -581,11 +581,14 @@ test('fusion untouched: naming meeting speakers never changes who is talking to 
     'identity_state:meeting_speaker_named', // the meeting: the Owner
   ]);
 
-  // The very same print as LIVE speech does change it: somebody else is speaking, so the proof ends.
+  // The very same print as LIVE speech does change it: somebody else is speaking, so speech is
+  // theirs now. A voice never ends the Owner's proof (D1): the person at the screen keeps it.
   assert.equal(ctx.service.observeVoice({ probes: r(0.05, 1), model: MODEL }).verdict, 'recognized');
   assert.notEqual(view(), before);
   assert.equal(fusion.snapshot('voice').authenticated, false);
-  assert.equal(fusion.lastProofEnd(), 'other_speaker');
+  assert.equal(fusion.snapshot('voice').profileId, riya.id);
+  assert.equal(fusion.snapshot('typed').authenticated, true);
+  assert.equal(fusion.lastProofEnd(), '');
   assert.deepEqual(told, ['voice']);
 });
 

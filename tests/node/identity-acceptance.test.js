@@ -193,10 +193,17 @@ function household(t, { pinForB = '' } = {}) {
   return ctx;
 }
 
+/**
+ * One look of the camera, as the page sends it: at most one look every 2 s (identityWatch.ts and
+ * service.js LOOK_MIN_GAP_MS), so the clock moves on 2 s before each.
+ */
+const look = (ctx, faces) => { ctx.clock.t += 2_000; return ctx.service.observeFaces({ faces }); };
 /** What the camera reads: one list of face prints per face in the picture. */
-const sees = (ctx, ...people) => ctx.service.observeFaces({ faces: people.map((p) => p.face.readings(3)) });
-/** One stretch of speech, as the engine sends it. */
-const hears = (ctx, who) => ctx.service.observeVoice({ probes: who.voice.readings(1), model: MODEL });
+const sees = (ctx, ...people) => look(ctx, people.map((p) => p.face.readings(3)));
+/** One stretch of speech, as the engine sends it: numbered from 1 within one engine run. */
+const hears = (ctx, who) => { ctx.seq = (ctx.seq || 0) + 1; return ctx.service.observeVoice({ seq: ctx.seq, probes: who.voice.readings(1), model: MODEL }); };
+/** The stretches behind a spoken request: the last one heard (D1). */
+const lastTurn = (ctx) => [ctx.seq || 0, ctx.seq || 0];
 
 /** One reading by face or by voice: who is named (or nobody) and the state it gives. */
 const BY = {
@@ -207,7 +214,7 @@ const BY = {
     enrol: enrolFace,
     tryEnrol: (ctx, profile, templates) => ctx.service.enrollFace({ profileId: profile.id, templates }),
     read(ctx, vector) {
-      const state = ctx.service.observeFaces({ faces: [[vector, vector]] }).state;
+      const state = look(ctx, [[vector, vector]]).state;
       return { named: state.present[0] || null, state: state.state };
     },
   },
@@ -507,6 +514,11 @@ describe('Unknown speaker, unknown face (the decision rule on made-up vectors, n
       assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
     }
 
+    // Six looks in a row that showed a face and recognised nobody: looks pause for a minute
+    // (service.js; made-up prints tried one after another), and a look then changes nothing.
+    assert.equal(sees(ctx, people[1]).reason, 'too_often');
+    ctx.clock.t += 60_000;
+
     // A stranger beside an enrolled person: the one is named, the other is counted, nobody is picked.
     ctx.service.reset();
     const both = sees(ctx, people[1], { face: person(101, FACE_DIM) }).state;
@@ -539,7 +551,9 @@ describe('Face and voice of different people: reaches Ambiguous, never a guess',
       assertGuestOnly(ctx, 'voice', { reason: 'ambiguous_identity' });
       assert.equal(service.answerTool({ action: 'everyday', channel: 'voice', tool: 'Read' }).effect, 'deny');
 
-      // What is written down about that moment names nobody either.
+      // What is written down about that moment names nobody either. identity_state is written at
+      // most every 3 s; the entry waiting for that gap is written now, as its timer would.
+      service._flushStateAudit();
       const written = ctx.audit.filter((entry) => entry.kind === 'identity_state').at(-1);
       assert.equal(written.state, 'ambiguous');
       assert.equal(written.conflict, true);
@@ -632,6 +646,7 @@ describe('Camera off; microphone off; offline: restricted mode works, no error',
     // Whatever a camera that is going off still sends does not throw and names nobody.
     for (const junk of [undefined, {}, { faces: null }, { faces: 'x' }, { faces: [null, [], [[1, 2, 3]]] }]) {
       let result;
+      ctx.clock.t += 2_000;   // looks are at least 2 s apart
       assert.doesNotThrow(() => { result = service.observeFaces(junk); });
       assert.deepEqual(result.state.present, []);
     }
@@ -649,12 +664,11 @@ describe('Camera off; microphone off; offline: restricted mode works, no error',
     // ...but a face never says who is speaking.
     assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
 
-    // After a PIN, speech stays with that person (plan 3.2), until the proof is over.
+    // Speaker prints are in use here (voice samples are stored): speech is judged by its prints
+    // alone (D1), so with the microphone off a PIN does not make speech anybody's.
     prove(ctx, a.profile);
-    const proven = service.decide('payments', { quiet: true });
-    assert.equal(proven.effect, 'allow');
-    assert.equal(proven.profileId, a.profile.id);
-    assert.equal(proven.state, 'authenticated');
+    assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
+    assert.equal(service.decide('payments', { channel: 'typed', quiet: true }).effect, 'allow', 'typed: the proven person');
     clock.t = service.status().state.proofUntil;
     assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
 
@@ -669,10 +683,38 @@ describe('Camera off; microphone off; offline: restricted mode works, no error',
     assert.doesNotThrow(() => service.observeVoice({ probes: null, model: null }));
   });
 
+  test('no speaker prints in use (nobody has voice samples): speech is the active person\'s, a proof first, then the session (D2, D4)', (t) => {
+    const ctx = ready(t);
+    const { service, clock } = ctx;
+    const face = person(1, FACE_DIM);
+    enrolFace(ctx, ctx.owner, face.readings(5));
+    assert.equal(service.wantsSpeakerPrints(), false);
+
+    // The Owner proved at switch-on: speech is theirs (plan 3.2), proven.
+    const proven = service.decide('payments', { quiet: true });
+    assert.equal(proven.effect, 'allow');
+    assert.equal(proven.profileId, ctx.owner.id);
+    assert.equal(proven.state, 'authenticated');
+    // The proof runs out: still the Owner's, recognised from the session, never proven.
+    clock.t = service.status().state.proofUntil;
+    const after = service.decide('payments', { quiet: true });
+    assert.equal(after.effect, 'prove');
+    assert.equal(after.state, 'recognized');
+    assert.equal(service.decide('everyday', { quiet: true }).effect, 'allow');
+    // A stranger's face alone at the screen ends the session (D3): speech is a guest's again.
+    sees(ctx, { face: person(90, FACE_DIM) });
+    assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
+    // The session lasts 4 hours at most.
+    prove(ctx, ctx.owner);
+    clock.t = service.status().state.proofUntil + DEFAULT_TIMES.sessionMs;
+    assertGuestOnly(ctx, 'voice', { reason: 'not_recognized' });
+  });
+
   test('biometrics switched off: nothing is matched and nothing new is taken; the PIN and the rules go on working', (t) => {
     const ctx = household(t, { pinForB: PIN_B });
     const { service, a, b } = ctx;
-    assert.equal(hears(ctx, b).profileId, b.profile.id);   // somebody is recognised, and with that the Owner's proof is over
+    assert.equal(hears(ctx, b).profileId, b.profile.id);   // somebody is recognised
+    service.endProof();   // a voice never ends a proof (D1): the Owner's ends by hand
     assert.equal(service.wantsSpeakerPrints(), true);
     const stored = lookInside(ctx).templates.length;
 
@@ -784,6 +826,7 @@ describe('Disabled user; deleted profile: no match; no data left on disk', () =>
     // Disabled is not deleted: their rows are all still there...
     const named = tablesNaming(lookInside(ctx), id);
     for (const table of ['profiles', 'consents', 'templates', 'credentials']) assert.ok(named.includes(table), table);
+    prove(ctx, a.profile);   // the whole row is shown to a proven manager only (CORE-15)
     const kept = service.listProfiles().profiles.find((p) => p.id === id);
     assert.equal(kept.faceSamples, 5);
     assert.equal(kept.voiceSamples, 4);
@@ -888,7 +931,7 @@ describe('Unauthorized action; another person\'s memory: refused at execution; a
     // The family member speaks and asks for something their role does not allow.
     hears(ctx, b);
     let from = audit.length;
-    const refused = service.answerTool({ action: 'delete_files', channel: 'voice', tool: 'PowerShell' });
+    const refused = service.answerTool({ action: 'delete_files', channel: 'voice', tool: 'PowerShell', stretches: lastTurn(ctx) });
     assert.equal(refused.effect, 'deny');
     assert.equal(refused.mode, 'enforce');
     let written = policyEntries(ctx, from);
@@ -903,9 +946,10 @@ describe('Unauthorized action; another person\'s memory: refused at execution; a
     assert.equal(written[0].mode, 'enforce');
 
     // The Owner speaks, recognised but not proven: what needs a proof waits.
+    service.endProof();
     hears(ctx, a);
     from = audit.length;
-    assert.equal(service.answerTool({ action: 'credentials', channel: 'voice', tool: 'key_reveal' }).effect, 'prove');
+    assert.equal(service.answerTool({ action: 'credentials', channel: 'voice', tool: 'key_reveal', stretches: lastTurn(ctx) }).effect, 'prove');
     written = policyEntries(ctx, from);
     assert.equal(written.length, 1);
     assert.equal(written[0].reason, 'proof_needed');
@@ -914,10 +958,11 @@ describe('Unauthorized action; another person\'s memory: refused at execution; a
     // Somebody Jarvis does not know asks for an everyday thing.
     hears(ctx, ctx.stranger);
     from = audit.length;
-    assert.equal(service.answerTool({ action: 'everyday', channel: 'voice', tool: 'open_app' }).effect, 'deny');
+    assert.equal(service.answerTool({ action: 'everyday', channel: 'voice', tool: 'open_app', stretches: lastTurn(ctx) }).effect, 'deny');
     written = policyEntries(ctx, from);
     assert.equal(written.length, 1);
-    assert.equal(written[0].reason, 'not_recognized');
+    // D1: speech that names nobody is a guest's, and the reason says the speaker was not clear.
+    assert.equal(written[0].reason, 'speaker_unclear');
     assert.equal(written[0].role, 'guest');
     assert.equal(written[0].profile, '');
 
@@ -975,11 +1020,12 @@ describe('Unauthorized action; another person\'s memory: refused at execution; a
   test('nobody acts in another person\'s name: a name sent with the question changes nothing, and a PIN proves its owner only', (t) => {
     const ctx = household(t, { pinForB: PIN_B });
     const { service, a, b } = ctx;
+    service.endProof();   // the Owner's proof from switching on is over
     hears(ctx, b);   // the family member is the speaker
 
     const asOwner = { enabled: true, state: 'authenticated', authenticated: true, profile: { id: a.profile.id, role: 'owner', enabled: true, overrides: {} } };
     const from = ctx.audit.length;
-    const tool = service.answerTool({ action: 'delete_files', channel: 'voice', tool: 'PowerShell', profileId: a.profile.id, profile: asOwner.profile, actor: asOwner, role: 'owner', state: 'authenticated', authenticated: true });
+    const tool = service.answerTool({ action: 'delete_files', channel: 'voice', tool: 'PowerShell', stretches: lastTurn(ctx), profileId: a.profile.id, profile: asOwner.profile, actor: asOwner, role: 'owner', state: 'authenticated', authenticated: true });
     assert.equal(tool.effect, 'deny', 'the family rule, not the Owner\'s');
     assert.equal(policyEntries(ctx, from)[0].profile, b.profile.id);
     const answer = service.decide('delete_files', { channel: 'voice', quiet: true, profileId: a.profile.id, actor: asOwner });
@@ -1011,8 +1057,11 @@ describe('Consent taken back (plan 5.1): those prints are removed at once', () =
     assert.deepEqual(sees(ctx, a).state.present, [id]);
     assert.equal(hears(ctx, a).profileId, id);
 
-    // The person's own "no" needs nobody's proof.
+    // The person's own "no": they have a PIN, so it needs their own proof (CORE-04: nobody takes
+    // it back in their name).
     service.endProof();
+    assert.equal(service.setConsent({ profileId: id, modality: 'face', granted: false }).reason, 'prove_first');
+    prove(ctx, a.profile);
 
     // The face.
     let from = ctx.audit.length;
@@ -1111,20 +1160,20 @@ describe('A model change (plan 5.2): a print stored under another model name or 
     const ctx = ready(t);
     const face = person(1, FACE_DIM);
     enrolFace(ctx, ctx.owner, face.readings(5));
-    assert.deepEqual(ctx.service.observeFaces({ faces: [face.readings(3)] }).state.present, [ctx.owner.id]);
+    assert.deepEqual(look(ctx, [face.readings(3)]).state.present, [ctx.owner.id]);
 
     // As after an update that brings another face model: the prints in the file are the old model's.
     ctx.service.close();
     rewrite(ctx, "update templates set model = 'face-model-before', model_version = '0' where modality = 'face'");
     const next = again(ctx);
-    const seen = next.service.observeFaces({ faces: [face.readings(3)] });
+    const seen = look(next, [face.readings(3)]);
     assert.equal(seen.ok, true, seen.reason);
     assert.deepEqual(seen.state.present, [], 'a print stored under another face model was matched');
 
     // The person enrols again, and is recognised again.
     prove(next, ctx.owner);
     assert.equal(next.service.enrollFace({ profileId: ctx.owner.id, templates: face.readings(5) }).ok, true);
-    assert.deepEqual(next.service.observeFaces({ faces: [face.readings(3)] }).state.present, [ctx.owner.id]);
+    assert.deepEqual(look(next, [face.readings(3)]).state.present, [ctx.owner.id]);
   });
 });
 
@@ -1136,13 +1185,17 @@ describe('A proof ends (plan 3.1, 5.8)', () => {
   // `credentials` is the Owner's only after a proof, and nobody else's at all.
   const answer = (ctx, channel) => ctx.service.decide('credentials', { channel, quiet: true });
 
+  // Speech is judged by its prints here (D1): the spoken side is the Owner's only while the Owner
+  // is the one heard, so each check hears the Owner first.
   function assertProven(ctx, when) {
     assert.equal(ctx.service.status().state.authenticated, true, when);
+    hears(ctx, ctx.a);
     for (const channel of ['typed', 'voice']) assert.equal(answer(ctx, channel).effect, 'allow', `${when}, ${channel}`);
   }
 
   function assertProofOver(ctx, when) {
     assert.equal(ctx.service.status().state.authenticated, false, when);
+    hears(ctx, ctx.a);
     for (const channel of ['typed', 'voice']) {
       const got = answer(ctx, channel);
       assert.notEqual(got.effect, 'allow', `${when}, ${channel}`);
@@ -1160,11 +1213,11 @@ describe('A proof ends (plan 3.1, 5.8)', () => {
       assertProven(ctx, `before ${reason}`);
 
       service.reset(reason);
-      assertProofOver(ctx, `after ${reason}`);
       const state = service.status().state;
       assert.equal(state.state, 'unknown', `after ${reason}`);
       assert.deepEqual(state.present, []);
       assert.equal(state.speaker, null);
+      assertProofOver(ctx, `after ${reason}`);
     }
     prove(ctx, a.profile);
     assertProven(ctx, 'after a new PIN');
@@ -1188,28 +1241,32 @@ describe('A proof ends (plan 3.1, 5.8)', () => {
     assertProven(ctx, 'after a new PIN');
   });
 
-  test('when a different person speaks, and it is not back when the first one speaks again', (t) => {
+  // D1 and D3: a voice never ends a proof. What another voice says is judged as theirs (or a
+  // guest's); the proof counts for speech again only when the proven person is the one heard.
+  test('not when a different person speaks: their speech is theirs, the Owner\'s is still proven', (t) => {
     const ctx = household(t);
     const { a, b } = ctx;
-    hears(ctx, a);
     assertProven(ctx, 'the Owner speaking');
 
     const other = hears(ctx, b).state;
     assert.equal(other.state, 'recognized', 'the other person is recognised, not proven');
     assert.equal(other.authenticated, false);
-    assertProofOver(ctx, 'the other person spoke');
+    assert.equal(answer(ctx, 'voice').effect, 'deny', 'the other person\'s own rules (family)');
+    assert.equal(answer(ctx, 'voice').profileId, b.profile.id);
+    assert.equal(answer(ctx, 'typed').effect, 'allow', 'the person at the screen keeps the proof');
 
-    assert.equal(hears(ctx, a).state.state, 'recognized');
-    assertProofOver(ctx, 'the Owner speaks again');
-    assert.equal(answer(ctx, 'voice').effect, 'prove', 'the Owner is asked to prove again');
+    assert.equal(hears(ctx, a).state.state, 'authenticated');
+    assertProven(ctx, 'the Owner speaks again');
   });
 
-  test('when a voice Jarvis does not know is heard', (t) => {
+  test('not when a voice Jarvis does not know is heard: that speech is a guest\'s', (t) => {
     const ctx = household(t);
-    hears(ctx, ctx.a);
     assertProven(ctx, 'before');
     assert.equal(hears(ctx, ctx.stranger).verdict, 'unknown');
-    assertProofOver(ctx, 'after an unknown voice');
+    assert.equal(answer(ctx, 'voice').effect, 'deny');
+    assert.equal(answer(ctx, 'voice').profileId, null);
+    assert.equal(answer(ctx, 'typed').effect, 'allow');
+    assertProven(ctx, 'the Owner speaks again');
   });
 
   test('when a different person\'s face is the one at the screen (the proven person\'s own face keeps it)', (t) => {

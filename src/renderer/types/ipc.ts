@@ -291,7 +291,8 @@ export interface IdentityStateRaw {
   /** How the proof was made: 'pin', or 'os' for the system's own prompt. Empty when there is none. */
   proofMethod?: string;
   conflict?: boolean;
-  basis?: 'none' | 'face' | 'voice' | 'proof';
+  /** `session`: a proof ran out by time and the person is still recognised from it (never proven). */
+  basis?: 'none' | 'face' | 'voice' | 'proof' | 'session';
   speaker?: { verdict?: string; profileId?: string | null } | null;
   present?: string[];
   faceCount?: number;
@@ -315,7 +316,28 @@ export interface IdentityStatusRaw {
   pinLength?: number;
   /** Proof by the system's own prompt, as last known. `identity:os-proof-status` asks the system. */
   osProof?: IdentityOsProofRaw;
+  /** Who Jarvis is dealing with at the keyboard and screen (the typed side). */
   state?: IdentityStateRaw;
+  /** Who is speaking (the spoken side), as the main process judges spoken requests. */
+  heard?: IdentityHeardRaw;
+  /** An enabled person with face consent and usable face samples exists. */
+  faceReady?: boolean | number;
+  /** An enabled person with voice consent and usable voice samples exists. */
+  voiceReady?: boolean | number;
+  /** "Use the camera to see who is here": kept by the main process with the People set of this local account. */
+  watch?: { camera?: boolean; everySec?: number };
+  /** '' or `cannot_open`: People was on but its store cannot be opened now. */
+  fault?: string;
+  /** The keys that open People's sealed records are lost: only `identity:reset` helps. */
+  keysLost?: boolean;
+}
+
+/** The spoken side of who Jarvis is dealing with. */
+export interface IdentityHeardRaw {
+  state?: IdentityStateName;
+  name?: string;
+  conflict?: boolean;
+  basis?: string;
 }
 
 /**
@@ -351,6 +373,12 @@ export interface IdentityProfileRaw {
   hasPin?: boolean;
   overrides?: Record<string, IdentityEffect>;
   permissions?: Record<string, IdentityEffect>;
+  /** Per action: the effect above holds only after a proof. */
+  needsProof?: Record<string, boolean>;
+  /** Per kind: the person agreed to an older consent wording, so they are asked again. */
+  consentOutdated?: Partial<Record<IdentityModality, boolean>>;
+  /** Shown to someone not proven: only id, name, role, enabled and hasPin are filled. */
+  reduced?: boolean;
 }
 
 /** identity:memory-info: counts and the paused state of one person's memory, never a word of it. */
@@ -1028,7 +1056,8 @@ export interface InvokeMap {
   // People and identity (features/people)
   'identity:status': [undefined, IdentityStatusRaw];
   'identity:profiles': [undefined, IdentityProfilesReply];
-  'identity:set-enabled': [{ enabled: boolean; ownerName?: string; pin?: string }, IdentityReply];
+  /** `lockPin`: the Face Lock PIN, asked (reason pin_needed, proof 'facelock') before the first Owner is made when Face Lock is set up. */
+  'identity:set-enabled': [{ enabled: boolean; ownerName?: string; pin?: string; lockPin?: string }, IdentityReply & { ownerProof?: 'facelock' | 'none'; proof?: 'facelock' }];
   'identity:set-biometrics': [{ on: boolean }, IdentityReply];
   /** `log`: a rule that would block is recorded and the action goes on. `enforce`: the rules are followed. */
   'identity:set-policy-mode': [{ mode: 'log' | 'enforce' }, IdentityReply];
@@ -1038,7 +1067,12 @@ export interface InvokeMap {
   'identity:consent-set': [{ profileId: string; modality: IdentityModality; granted: boolean; textVersion?: string }, IdentityReply];
   'identity:face-enroll': [{ profileId: string; templates: number[][]; condition?: string }, IdentityReply];
   'identity:biometric-clear': [{ profileId: string; modality: 'face' | 'voice' }, IdentityReply];
-  'identity:pin-set': [{ profileId: string; pin: string }, IdentityReply];
+  /** On one's own profile `currentPin` is needed too. */
+  'identity:pin-set': [{ profileId: string; pin: string; currentPin?: string }, IdentityReply];
+  /** The camera watch, kept with the People set of this local account. `everySec`: 10, 15 or 20. */
+  'identity:set-watch': [{ camera?: boolean; everySec?: 10 | 15 | 20 }, IdentityReply];
+  /** Only while `keysLost`: starts People again from nothing. */
+  'identity:reset': [{ confirm: true }, IdentityReply];
   'identity:authenticate': [{ profileId: string; pin: string }, IdentityReply];
   'identity:end-proof': [undefined, IdentityReply];
   'identity:observe-faces': [{ faces: number[][][] }, IdentityReply];

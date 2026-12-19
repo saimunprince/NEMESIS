@@ -9,6 +9,14 @@ const { migrate } = require('./schema');
 
 const newId = () => crypto.randomBytes(8).toString('hex');
 
+/**
+ * The consent wordings that still count, oldest first; the last one is the one the page shows now
+ * (service.js CONSENT_TEXT_VERSION, kept equal by a test). A new wording is added at the end; a
+ * wording that is taken out of this list asks everyone who agreed to it again.
+ */
+const CONSENT_TEXT_VERSIONS = Object.freeze(['2026-12-16']);
+const consentCurrent = (version) => CONSENT_TEXT_VERSIONS.includes(String(version || ''));
+
 const PROFILE_COLUMNS = 'id, name, nickname, relationship, role, language, style, picture_path, enabled, account, created_at, updated_at, private_with_others';
 
 function rowToProfile(row) {
@@ -37,6 +45,21 @@ function createStore(db, { now = Date.now } = {}) {
   // A deleted person or a withdrawn print is overwritten in the file, not only unlinked: what
   // SQLite frees would otherwise stay readable in the file's free pages.
   try { if (typeof db.pragma === 'function') db.pragma('secure_delete = ON'); else db.exec('PRAGMA secure_delete = ON'); } catch { /* an older driver: rows still go */ }
+  // No write-ahead log: its frames would keep copies of rows after they were overwritten in the
+  // database file. With a rollback journal that is removed at each commit, nothing but the
+  // database file holds them, and secure_delete has zeroed them there.
+  try { if (typeof db.pragma === 'function') db.pragma('journal_mode = DELETE'); else db.exec('PRAGMA journal_mode = DELETE'); } catch { /* the driver's default stays */ }
+
+  /** Runs `fn` in one transaction: all of it is kept, or none of it. */
+  const transaction = (fn) => db.transaction(fn)();
+
+  /**
+   * After a removal: a write-ahead log left by an older run is folded in and emptied, so no copy of
+   * a removed row stays in a file beside the database.
+   */
+  function scrub() {
+    try { if (typeof db.pragma === 'function') db.pragma('wal_checkpoint(TRUNCATE)'); else db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* not in WAL mode */ }
+  }
 
   const meta = {
     get(key, fallback = '') {
@@ -74,7 +97,9 @@ function createStore(db, { now = Date.now } = {}) {
         for (const table of ['permissions', 'consents', 'templates', 'credentials']) db.prepare(`delete from ${table} where profile_id = ?`).run(id);
         return db.prepare('delete from profiles where id = ?').run(id).changes;
       });
-      return run() > 0;
+      const gone = run() > 0;
+      scrub();
+      return gone;
     },
   };
 
@@ -91,17 +116,22 @@ function createStore(db, { now = Date.now } = {}) {
   };
 
   const consents = {
-    /** The latest answer per modality: `{ face: {granted, at, textVersion}, ... }`. */
+    /**
+     * The latest answer per modality: `{ face: {granted, at, textVersion, outdated}, ... }`.
+     * `outdated`: a yes given to a wording that no longer counts; it is not a yes now.
+     */
     of(profileId) {
       const out = {};
       for (const row of db.prepare('select modality, granted, text_version, at from consents where profile_id = ? order by id').all(profileId)) {
-        out[row.modality] = { granted: row.granted === 1, at: row.at, textVersion: row.text_version };
+        const yes = row.granted === 1;
+        out[row.modality] = { granted: yes && consentCurrent(row.text_version), at: row.at, textVersion: row.text_version, outdated: yes && !consentCurrent(row.text_version) };
       }
       return out;
     },
+    /** A yes, to a wording that still counts. */
     granted(profileId, modality) {
-      const row = db.prepare('select granted from consents where profile_id = ? and modality = ? order by id desc limit 1').get(profileId, modality);
-      return Boolean(row && row.granted === 1);
+      const row = db.prepare('select granted, text_version from consents where profile_id = ? and modality = ? order by id desc limit 1').get(profileId, modality);
+      return Boolean(row && row.granted === 1 && consentCurrent(row.text_version));
     },
     record(profileId, modality, granted, textVersion, recordedBy) {
       db.prepare('insert into consents (profile_id, modality, granted, text_version, recorded_by, at) values (?, ?, ?, ?, ?, ?)')
@@ -127,7 +157,9 @@ function createStore(db, { now = Date.now } = {}) {
       run();
     },
     clear(profileId, modality) {
-      return db.prepare('delete from templates where profile_id = ? and modality = ?').run(profileId, modality).changes;
+      const n = db.prepare('delete from templates where profile_id = ? and modality = ?').run(profileId, modality).changes;
+      scrub();
+      return n;
     },
   };
 
@@ -142,9 +174,40 @@ function createStore(db, { now = Date.now } = {}) {
         .run(profileId, kind, sealed, at, at);
     },
     remove(profileId, kind) { db.prepare('delete from credentials where profile_id = ? and kind = ?').run(profileId, kind); },
+    /** How many PIN (or other) records there are, over every person. */
+    count(kind) { return Number(db.prepare('select count(*) as n from credentials where kind = ?').get(kind).n) || 0; },
+    /** Profile ids that hold a record of this kind. */
+    holders(kind) { return db.prepare('select profile_id from credentials where kind = ?').all(kind).map((r) => r.profile_id); },
   };
 
-  return { meta, profiles, permissions, consents, templates, credentials, newId };
+  /** Every sealed row of one person (samples and PIN), for sealing again under a new key. */
+  const sealedRows = {
+    of(profileId) {
+      return {
+        templates: db.prepare('select id, modality, sealed from templates where profile_id = ?').all(profileId),
+        credentials: db.prepare('select kind, sealed from credentials where profile_id = ?').all(profileId),
+      };
+    },
+    /** Writes the new sealed bytes; the caller runs it inside `transaction`. */
+    put({ templates: t = [], credentials: c = [] }, profileId) {
+      const at = now();
+      for (const row of t) db.prepare('update templates set sealed = ? where id = ? and profile_id = ?').run(row.sealed, row.id, profileId);
+      for (const row of c) db.prepare('update credentials set sealed = ?, updated_at = ? where profile_id = ? and kind = ?').run(row.sealed, at, profileId, row.kind);
+    },
+  };
+
+  /**
+   * Removes every person, sample, PIN, rule and consent, and the switches with them. The database
+   * file stays (with its version); what was in it is zeroed (secure_delete).
+   */
+  function wipe() {
+    transaction(() => {
+      for (const table of ['permissions', 'consents', 'templates', 'credentials', 'profiles', 'meta']) db.prepare(`delete from ${table}`).run();
+    });
+    scrub();
+  }
+
+  return { meta, profiles, permissions, consents, templates, credentials, sealedRows, newId, transaction, scrub, wipe };
 }
 
-module.exports = { createStore, newId };
+module.exports = { createStore, newId, CONSENT_TEXT_VERSIONS };

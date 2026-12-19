@@ -719,6 +719,7 @@ test('the proof ends exactly when a PIN proof ends: the same event, the same out
   const myVoice = person(1, 192);
   const kidVoice = person(2, 192);
   const strangerVoice = person(9, 192);
+  const VOICE_MODEL = { name: 'm1', version: '1' };
   const prepare = () => {
     const ctx = ready({ osAuth: windowsAuth(fakeRunner()) });
     ctx.kid = addPerson(ctx, 'Kid');
@@ -726,7 +727,7 @@ test('the proof ends exactly when a PIN proof ends: the same event, the same out
     enrolFace(ctx, ctx.kid, kid);
     for (const [profile, who] of [[ctx.owner, myVoice], [ctx.kid, kidVoice]]) {
       assert.equal(ctx.service.setConsent({ profileId: profile.id, modality: 'voice', granted: true, textVersion: CONSENT_TEXT_VERSION }).ok, true);
-      assert.equal(ctx.service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model: { name: 'm1', version: '1' } }).ok, true);
+      assert.equal(ctx.service.enrollVoice({ profileId: profile.id, templates: who(0.05, 4), model: VOICE_MODEL }).ok, true);
     }
     assert.equal(ctx.service.setOsProof({ on: true }).ok, true);
     ctx.service.endProof();
@@ -743,11 +744,13 @@ test('the proof ends exactly when a PIN proof ends: the same event, the same out
     ['sign-out', (ctx) => ctx.service.accountChanged(), true],
     ['People is switched off', (ctx) => ctx.service.setEnabled({ enabled: false }), true],
     ['another person alone at the screen', (ctx) => ctx.service.observeFaces({ faces: [kid(0.05, 3)] }), true],
-    ['somebody else speaks', (ctx) => ctx.service.observeVoice({ probes: kidVoice(0.05, 1) }), true],
-    ['a voice nobody enrolled speaks', (ctx) => ctx.service.observeVoice({ probes: strangerVoice(0.05, 1) }), true],
+    // D1/D3: a voice never ends a proof; that speech is simply not the proven person's.
+    ['somebody else speaks', (ctx) => ctx.service.observeVoice({ probes: kidVoice(0.05, 1), model: VOICE_MODEL }), false],
+    ['a voice nobody enrolled speaks', (ctx) => ctx.service.observeVoice({ probes: strangerVoice(0.05, 1), model: VOICE_MODEL }), false],
     ['the Owner is seen', (ctx) => ctx.service.observeFaces({ faces: [me(0.05, 3)] }), false],
-    ['the Owner speaks', (ctx) => ctx.service.observeVoice({ probes: myVoice(0.05, 1) }), false],
-    ['a face nobody enrolled is seen', (ctx) => ctx.service.observeFaces({ faces: [stranger(0.05, 3)] }), false],
+    ['the Owner speaks', (ctx) => ctx.service.observeVoice({ probes: myVoice(0.05, 1), model: VOICE_MODEL }), false],
+    // D3: the Owner has face samples, so a look with faces and not the Owner's ends the proof.
+    ['a face nobody enrolled is seen', (ctx) => ctx.service.observeFaces({ faces: [stranger(0.05, 3)] }), true],
     ['the Owner and another person are seen', (ctx) => ctx.service.observeFaces({ faces: [me(0.05, 3), kid(0.05, 3)] }), false],
     ['the camera goes off', (ctx) => ctx.service.cameraOff(), false],
   ];
@@ -774,6 +777,8 @@ test('the proof ends exactly when a PIN proof ends: the same event, the same out
       // The same start for every event: People on, nobody seen, nobody heard, nobody proved.
       if (!ctx.service.isEnabled()) assert.equal(ctx.service.setEnabled({ enabled: true, pin: PIN }).ok, true);
       ctx.service.reset('next_event');
+      // Looks are at least 2 s apart (service.js LOOK_MIN_GAP_MS): every event's look counts.
+      ctx.clock.t += 2_000;
       assert.equal(proofState(ctx).authenticated, false);
       const proved = how === 'os' ? await ctx.service.proveByOs() : ctx.service.authenticate({ profileId: ctx.owner.id, pin: PIN });
       assert.equal(proved.ok, true, `${name}, ${how}: ${proved.reason}`);

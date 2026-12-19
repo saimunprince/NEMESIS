@@ -107,6 +107,15 @@ describe('the answer', () => {
     expect(quickReply({ kind: 'key', id: 'mute' }, { ok: false, code: 'no_keyboard' })).toBe('This PC does not let Jarvis press the media keys.');
     expect(quickReply({ kind: 'site', id: 'gmail', name: 'Gmail' }, { ok: false, code: 'locked' })).toBe('Jarvis is locked. Unlock it first.');
   });
+  it('says plainly when People\'s rules refused it, never "could not be opened"', () => {
+    const gmail = { kind: 'site', id: 'gmail', name: 'Gmail' } as const;
+    const said = (code: string) => quickReply(gmail, { ok: false, code });
+    expect(said('prove_first')).toBe('Prove who you are first (Settings, People), then ask again.');
+    expect(said('not_allowed')).toBe('The People rules do not let this person do that.');
+    expect(said('speaker_unclear')).toBe('I could not tell who said that, so I did not do it.');
+    expect(said('confirm_needed')).toBe('That needs a yes on screen, so I did not do it from a quick command.');
+    expect(said('store_fault')).toBe('People\'s records cannot be read right now, so I did not do it.');
+  });
 });
 
 describe('the chat', () => {

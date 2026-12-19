@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from collections import deque
 from typing import Any
 
@@ -42,6 +43,11 @@ from pipecat.frames.frames import (
     UserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection
+
+try:  # text typed into the chat box during a voice conversation (Pipecat RTVI "send-text")
+    from pipecat.processors.frameworks.rtvi import RTVISendTextFrame
+except Exception:  # noqa: BLE001 — an older Pipecat: every line counts as spoken
+    RTVISendTextFrame = None  # type: ignore[assignment,misc]
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings
 
@@ -92,6 +98,12 @@ QUICK_NOT = "NOT_QUICK"
 QUICK_MAX_CHARS = 60
 QUICK_MAX_WORDS = 8
 QUICK_WAIT_SECS = 2.0
+# People on: the app first decides whether the person who said it may (a short wait for that
+# stretch's speaker print, electron/services/identity), so the quick answer may take this much longer.
+# A first value, not measured.
+QUICK_IDENTITY_WAIT_SECS = 2.0
+# Typed lines remembered until their sentence reaches `_give` (they are few and short-lived).
+TYPED_LINES_KEPT = 16
 # Raasta khulne ke ishare (user ki baat nahi) kabhi kisi jumle ke saath nahi jurte:
 # config.is_opening_cue (salaam, wapsi, aur saanjhe waqt ke ishare — life.py).
 
@@ -191,6 +203,8 @@ class ClaudeAgentLLMService(LLMService):
         self._floor = floor
         self._parent_pid = parent_pid  # app ka process: us ki window "Jarvis ki apni", us ka mic "hamara"
         self._watch: Any = None
+        # People: lines typed into the chat box (RTVI send-text) — judged as typed, not as the last voice heard.
+        self._typed_lines: deque[str] = deque(maxlen=TYPED_LINES_KEPT)
 
     @property
     def brain(self) -> AgentBrain:
@@ -265,6 +279,8 @@ class ClaudeAgentLLMService(LLMService):
         await self._brain.stop()
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if RTVISendTextFrame is not None and isinstance(frame, RTVISendTextFrame):
+            self._note_typed(getattr(frame, "text", ""))
         if isinstance(frame, InterruptionFrame):
             # Pipecat abhi dimagh wale hisse ki qatar mitayega: jo jumla context mein
             # aa chuka (us ka frame shayad qatar mein tha) wo pehle apni qatar mein.
@@ -349,8 +365,14 @@ class ClaudeAgentLLMService(LLMService):
                 if kind == "empty":
                     await self._answer_unheard()
                     continue
-                # Lagataar jumle (ek hi baat ke tukre, user ke bolte hue ruke) = ek jumla.
-                while not is_opening_cue(text) and self._inbox and self._inbox[0][0] == "line" and not is_opening_cue(self._inbox[0][1]):
+                # Lagataar jumle (ek hi baat ke tukre, user ke bolte hue ruke) = ek jumla. While People
+                # is on, a typed line is never joined to a spoken one (each is judged as its own
+                # person); People off: joined as before.
+                apart = _identity_on()
+                while (
+                    not is_opening_cue(text) and self._inbox and self._inbox[0][0] == "line" and not is_opening_cue(self._inbox[0][1])
+                    and not (apart and (self._is_typed(text) or self._is_typed(self._inbox[0][1])))
+                ):
                     text = f"{text} {self._inbox.popleft()[1]}"
                 if await self._give(text, patient=patient):
                     held_since = None
@@ -385,7 +407,10 @@ class ClaudeAgentLLMService(LLMService):
         if self._user_turn and patient:
             self._inbox.appendleft(("line", text))
             return False
-        if await self._quick(text):
+        # People: where this line came from, and the stretches of speech behind a spoken one.
+        origin = "typed" if self._take_typed(text) else "spoken"
+        stretches = self._take_turn() if origin == "spoken" else None
+        if await self._quick(text, origin=origin, stretches=stretches):
             return True
         if self._brain.working and is_stop_request(text):
             logger.info("Agent: the user asked to stop — stopping the running job")
@@ -408,15 +433,24 @@ class ClaudeAgentLLMService(LLMService):
         if is_stop_request(text) and self._brain.jobs:
             note = f"{note}\n\n{JOBS_RUNNING.format(jobs='; '.join(self._brain.jobs))}".strip()
         note = "\n\n".join(part for part in (moment, note) if part)
+        tell = getattr(self._brain, "identity_line", None)
+        if callable(tell):
+            tell(origin, stretches)
         await self._brain.say(text, note=note, mid_job=mid_job)
         self._owed, self._retries = text, 0
         return True
 
-    async def _quick(self, text: str) -> bool:
+    async def _quick(self, text: str, *, origin: str = "spoken", stretches: tuple[int, int] | None = None) -> bool:
         """A quick command is done by the app and its answer spoken here; True = the line is handled.
 
         Only short lines are asked about, and never while the brain works on the screen (there the
         line steers that work). Any trouble reaching the app means the brain gets the line.
+
+        The app is told first (stdout `identity_quick`) where the line came from and the stretches
+        of speech behind it, so its main process can ask People's rules before it runs one
+        (electron/services/voice-beta/identity-quick.js), and told again (`done`) once the page
+        answered. People off: the app reads neither note and nothing else changes; the longer wait
+        is only taken while the engine's own gate is on.
         """
         line = str(text or "").strip()
         if (
@@ -428,11 +462,21 @@ class ClaudeAgentLLMService(LLMService):
             or self._brain.on_screen
         ):
             return False
+        wait = QUICK_WAIT_SECS
+        if _identity_on():
+            wait += QUICK_IDENTITY_WAIT_SECS
+        # The app's note on where the line came from is sent whatever the engine's own stage: People
+        # may be on in the app before this engine has taken the stage, and with People off the app
+        # does not read it. It is closed (`done`) once the page answered, quick command or not.
+        call = uuid.uuid4().hex[:16]
+        host.emit("identity_quick", origin=origin, stretches=list(stretches) if stretches else None, call=call)
         try:
-            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": line}), timeout=QUICK_WAIT_SECS)
+            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": line}), timeout=wait)
         except Exception as error:  # noqa: BLE001 — the brain answers instead
             logger.debug(f"Agent: quick command not checked — {type(error).__name__}: {error}")
             return False
+        finally:
+            host.emit("identity_quick", done=True, call=call)
         reply = str(result.get("text") or "").strip() if isinstance(result, dict) else ""
         if not (isinstance(result, dict) and result.get("ok") is True and reply and reply != QUICK_NOT):
             return False
@@ -442,6 +486,39 @@ class ClaudeAgentLLMService(LLMService):
         await self._deliver("reply_end", {})
         self._owed, self._retries = None, 0
         return True
+
+    # ── People: typed or spoken, and the stretches of speech behind a line ──
+
+    def _note_typed(self, text: Any) -> None:
+        line = str(text or "").strip()
+        if line:
+            self._typed_lines.append(line)
+
+    def _is_typed(self, text: str) -> bool:
+        return str(text or "").strip() in self._typed_lines
+
+    def _take_typed(self, text: str) -> bool:
+        """This sentence was typed into the chat box (and is now accounted for)."""
+        line = str(text or "").strip()
+        if line in self._typed_lines:
+            self._typed_lines.remove(line)
+            return True
+        return False
+
+    @staticmethod
+    def _take_turn() -> tuple[int, int] | None:
+        """speaker.take_turn(): the first and last stretch of speech since the last spoken line, or None."""
+        try:
+            from jarvis_voice import speaker
+
+            take = getattr(speaker, "take_turn", None)
+            turn = take() if callable(take) else None
+        except Exception as error:  # noqa: BLE001 — no stretches = judged as nobody's while prints are in use
+            logger.debug(f"Agent: speaker turn not read ({type(error).__name__})")
+            return None
+        if isinstance(turn, (list, tuple)) and len(turn) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in turn):
+            return (int(turn[0]), int(turn[1]))
+        return None
 
     async def _answer_unheard(self) -> None:
         """Shor wali baari ne Jarvis ko kaata: user ki aakhri baat ka jawab us tak nahi pohncha to dobara.
@@ -615,3 +692,13 @@ class ClaudeAgentLLMService(LLMService):
                 # Dimagh ka process hi nahi raha: baat-cheet aage nahi chal sakti.
                 detail = f"jarvis:engine_agent_failed: {detail}"
             await self.push_error(error_msg=detail)
+
+
+def _identity_on() -> bool:
+    """People's rules are on in the engine (identity_gate.GATE): only then are typed lines kept apart and a quick command waits longer."""
+    try:
+        from jarvis_voice import identity_gate
+
+        return bool(identity_gate.GATE.on)
+    except Exception:  # noqa: BLE001
+        return False

@@ -56,6 +56,18 @@ export function EnrolDialog({ ipc, pinLength, rescan, onStatus, onClose, engine,
     [],
   );
 
+  // Jarvis locking closes this window: the scan's camera never stays on behind the lock screen,
+  // where the camera flag is not drawn.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(
+    () =>
+      ipc.on('facelock:event', (event) => {
+        if (event?.type === 'locked' || event?.status?.locked === true) close.current();
+      }),
+    [ipc],
+  );
+
   /** The scan is complete: the camera is off (the scan step is left) before the PIN is asked. */
   const scanned = (prints: number[][]) => {
     templates.current = prints;

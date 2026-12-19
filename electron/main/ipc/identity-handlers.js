@@ -27,7 +27,8 @@ const text = (value, field, max) => stringArg(value, { field, max, optional: tru
 
 const cleanSetEnabled = (raw) => {
   const a = objectArg(raw);
-  return { enabled: boolArg(a.enabled, { field: 'enabled', optional: false }), ownerName: text(a.ownerName, 'ownerName', 80), pin: text(a.pin, 'pin', PIN_MAX) };
+  // lockPin: the Face Lock PIN, asked before the first Owner is made when Face Lock is set up.
+  return { enabled: boolArg(a.enabled, { field: 'enabled', optional: false }), ownerName: text(a.ownerName, 'ownerName', 80), pin: text(a.pin, 'pin', PIN_MAX), lockPin: text(a.lockPin, 'lockPin', PIN_MAX) };
 };
 const cleanBiometrics = (raw) => ({ on: boolArg(objectArg(raw).on, { field: 'on', optional: false }) });
 const cleanProfile = (raw) => {
@@ -65,8 +66,11 @@ const cleanClear = (raw) => {
 };
 const cleanPin = (raw) => {
   const a = objectArg(raw);
-  return { profileId: idArg(a.profileId), pin: stringArg(a.pin, { field: 'pin', max: PIN_MAX }) };
+  // currentPin: one's own PIN typed again to change it (identity:pin-set); not read by authenticate.
+  return { profileId: idArg(a.profileId), pin: stringArg(a.pin, { field: 'pin', max: PIN_MAX }), currentPin: text(a.currentPin, 'currentPin', PIN_MAX) };
 };
+// Start again after the keys were lost: only an explicit `confirm: true` is read.
+const cleanReset = (raw) => ({ confirm: boolArg(objectArg(raw).confirm, { field: 'confirm', optional: false }) });
 // Each person's own memory: a switch, and whose memory is meant. Never a path, never content.
 const cleanPersonMemory = (raw) => ({ on: boolArg(objectArg(raw).on, { field: 'on', optional: false }) });
 const cleanMemoryOf = (raw) => ({ profileId: idArg(objectArg(raw).profileId) });
@@ -162,8 +166,12 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeake
     if (!may.ok) return may;
     const engine = getSpeakerEngine();
     if (!engine) return { ok: false, reason: 'engine_off' };
+    // No enrolment recording while a voice conversation runs (before the print and after it).
+    const live = () => { try { return typeof engine.inConversation === 'function' && engine.inConversation() === true; } catch { return true; } };
+    if (live()) return { ok: false, reason: 'conversation_live' };
     const made = await engine.speakerPrint({ pcm: a.pcm, sampleRate: a.sampleRate });
     if (!made.ok) return { ok: false, reason: VOICE_REASONS.has(made.code) ? made.code : 'engine_off', quality: quality(made.quality) };
+    if (live()) return { ok: false, reason: 'conversation_live' };
     const kept = s.addVoiceSample({ profileId: a.profileId, probes: made.probes, model: made.model });
     return { ...kept, quality: quality(made.quality) };
   }, cleanVoiceSample));
@@ -171,6 +179,10 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeake
   ipcMain.handle('identity:voice-cancel', mainOnly((s, a) => s.cancelVoice(a), cleanProfileId));
 
   ipcMain.handle('identity:camera-off', mainOnly((s) => { s.cameraOff(); return { ok: true }; }));
+  // Start again, only while the keys are lost for good (service.keysLost): removes every person.
+  ipcMain.handle('identity:reset', mainOnly((s, a) => s.resetAll(a), cleanReset));
+  // The camera watch, per account: on needs what managing people needs, off needs nothing (service.setWatch).
+  ipcMain.handle('identity:set-watch', mainOnly((s, a) => s.setWatch(a), (raw) => { const a = objectArg(raw); return { camera: boolArg(a.camera, { field: 'camera' }), everySec: enumArg(a.everySec, [10, 15, 20], { field: 'everySec', optional: true }) }; }));
 
   // Each person's own memory (services/identity/memory-scope.js). Who may do what is decided in the
   // main process from the person at the screen; the profile id only says WHOSE memory is meant.
@@ -199,5 +211,5 @@ function registerIdentityHandlers({ getIdentityService, getMainWindow, getSpeake
 module.exports = {
   registerIdentityHandlers,
   cleanVoiceSample, cleanProfileId,
-  cleanSetEnabled, cleanProfile, cleanPermission, cleanConsent, cleanEnrollFace, cleanClear, cleanPin, cleanObserve, cleanId,
+  cleanSetEnabled, cleanProfile, cleanPermission, cleanConsent, cleanEnrollFace, cleanClear, cleanPin, cleanObserve, cleanId, cleanReset,
 };

@@ -30,6 +30,8 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 | Camera photos | memory; kept only when the user says so → memory folder (photo memory) | none | same-user processes | the model provider when the brain "looks" |
 | Face Lock templates + PIN hash | `<userData>/face_lock.json` (128-number vectors, scrypt hash) | safeStorage | main | never |
 | Face-recognition templates + enrol photo | `%APPDATA%\Jarvis\Faces\<account>.json`, `-<id>.jpg` | **none (by design, so a Windows reinstall does not lose them)** | same-user processes; denied to the brain's tools by `safety.py` | never (the brain gets one line: "the user is at the camera") |
+| People: face and voice prints, PIN records (only after People was switched on) | `<userData>/identity/<account>/identity.db`, keys in `identity_keys.json` beside it | AES-256-GCM per person, key wrapped by safeStorage | main only; never the page, the engine or the brain | never (section j) |
+| People: names, roles, rules, consent records | the same `identity.db` | **none** (plain columns, by design) | main; the page gets names and roles | a recognised person's shown name, language and speaking style reach the model provider in the brain's turn note (section j) |
 | Clipboard | read on demand (`clipboard-read`, brain tool `clipboard_read`); polled every 800 ms only when quick actions are on and the window is visible; only a SHA-256 fingerprint is kept in memory | — | main, page | the user's model provider when an action is clicked or the brain reads it |
 | Files the user shares or the brain reads | where they are; chat attachments copied to `<userData>/voice-beta-attachments/` | none | — | the model provider (content in context) |
 | Activity timeline (focused app names, away / back) | `<userData>/awareness/diary.json` | none | same-user processes; page via `awareness:snapshot` | the model provider when the digest is put in a prompt |
@@ -231,3 +233,74 @@ What is deliberately not logged: clipboard text, command text on a policy block 
 Who reads them: the status panel shows the last 50 security entries (`security:recent`). The page cannot read `<userData>` through `read-file-content` (`fs-policy.js` refuses every AppData folder; `system-fs-op` was removed on 14 Dec 2026). The engine brain can: `safety.py: review_file` refuses secret files and face prints only, so logs, `chats.json` and session transcripts are readable by its Read / Grep tools and by shell commands. Nothing uploads logs. `events` telemetry to Supabase is separate (flow a, step 11) and carries no text.
 
 Gap: the security log does not record sign-ins, sign-outs, key saves or skill saves although the kinds exist.
+
+---
+
+## (j) People (several people, one Jarvis)
+
+Written 19 Dec 2026 from the worktree `people-fixes`. Plan and decisions: [MULTI_USER_IDENTITY_PLAN.md](MULTI_USER_IDENTITY_PLAN.md). Channels: [IPC_CHANNELS.md](IPC_CHANNELS.md), "People and identity".
+
+People is off by default. Until it is switched on for the first time **nothing below exists on disk**: the service only looks for the database file. Switching People off keeps everything stored; only deleting people, withdrawing consent or `identity:reset` removes data.
+
+### What exists and where
+
+There is one People set per local account of this installation (D9), in `<userData>/identity/<account>/`. `<account>` is the local account's email address or `local`, cleaned to safe file-name characters.
+
+| Data | Where | Sealed with | Notes |
+|---|---|---|---|
+| Profiles: name, nickname, relationship, role, language, speaking style, enabled, the "memory with others around" choice, times | `identity.db`, table `profiles` | **not sealed** | plain text by design: the store seals only prints and PIN records. A smoke run found the Owner's name once in the file |
+| Per-person rule overrides | `identity.db`, `permissions` | not sealed | action and effect only |
+| Consent records | `identity.db`, `consents` | not sealed | per kind (face, voice, memory): yes or no, the wording's version, time, `recorded_by` (the proven person's id or `unproven`) |
+| Face prints | `identity.db`, `templates` (modality `face`) | AES-256-GCM under the person's key, bound to the person and the kind | SFace, 128 numbers per sample, 3 to 12 samples; model name and version stored beside them. No picture is kept |
+| Voice prints | `identity.db`, `templates` (modality `voice`) | as face prints | CAM++ speaker prints, 4 to 10 per person; model name and version stored. No recording is kept |
+| PIN records | `identity.db`, `credentials` | as face prints | Face Lock's scrypt hash, with the failed-try count and the wait |
+| Settings | `identity.db`, `meta` | not sealed | on / off, rules stage, recognition on / off, person memory, the system-prompt switch, the camera watch and its period |
+| Person keys | `identity_keys.json` | safeStorage (DPAPI on Windows, the keyring on Linux), through `key-store.js` | one random 256-bit key per person. Without it that person's rows cannot be opened, in a backup copy too |
+| Stage marker | `identity_state.json` | not sealed | `{ on, mode }` only, so a store that cannot be opened is not taken for "People off" |
+| Each person's own memory (only with "each person has their own memory" on, and that person's memory consent) | `<userData>/identity/<account>/people/<profile id>/memory/`: a memory database and a notes folder of their own | **not sealed** (the same as the Owner's memory) | The Owner's memory stays the app's existing memory, where it always was |
+| Who made a scheduled prompt | `<userData>/voice-beta-agent/identity_schedules.json` | not sealed | the profile id and the first 120 characters of the prompt, up to 200 entries, kept up to 400 days. Written only while People is on |
+| Audit entries | `<userData>/logs/security.log` | hash-chained, redacted, as every entry there | kinds `identity_change`, `identity_auth`, `identity_state`, `identity_policy`, plus `key_viewed`. Profile ids, roles, actions, effects, reasons, tool names; never a print, a PIN, a score or a person's name |
+
+Held in main's memory only, never written: opened prints (a cache while People and recognition are on), the prints of a voice enrolment in progress (dropped on finish, cancel, or after 10 minutes), the verdict of each stretch of speech (5 minutes) and who was heard (10 minutes), the faces of the last looks, proofs and sessions. Proof and session do not survive a restart.
+
+### How it moves
+
+- **Face.** The page opens the camera for about two seconds per look (only with "Use the camera to see who is here" on, a usable face scan, and Jarvis unlocked and visible), turns each face into a print in the page, and sends the prints to main (`identity:observe-faces`). Main compares and keeps only the verdict. No picture leaves the page or is kept.
+- **Voice enrolment.** The page records one sentence and sends it to main as 16-bit PCM (`identity:voice-sample`). Main hands it to the local engine over loopback, which returns one print. The recording is not kept anywhere; the print stays in main.
+- **Live speech.** While speaker prints are in use, the engine makes one print per finished stretch of speech from the audio it already has and writes it to main on stdout. Main matches it and keeps only the verdict. The engine keeps no print.
+- **Rules.** Before every tool call the engine asks main (`identity_ask` on stdout); main answers with effect, stage, reason and the profile id the request was judged as. The engine keeps that id only to tag a schedule made in the same turn; the model never sees it.
+- **Who the brain is talking to.** Main tells the engine, per channel, whether a known person is there, their shown name, language and speaking style, and whether their memory may be used (`POST /beta/identity/speaker`). The engine puts the name, language and style into a note on that person's line. **That note goes to the model provider with the turn** (Gemini, Anthropic, OpenRouter, or nobody with a local Ollama brain). No id, print or role is sent.
+- **Memory.** With person memory on, a person's own memories and notes are read and written only while they are recognised and their memory is open, and they go to the model provider in prompts exactly as the Owner's memory does today.
+
+### What never leaves the PC
+
+Face prints, voice prints, PIN records, keys, match scores, recordings and camera pictures. They never go to Supabase, the phone, the model provider or any log. The speaker model runs on the PC.
+
+### What is deleted, and when
+
+| Event | What goes |
+|---|---|
+| Consent for face or voice withdrawn | that kind's prints at once; the person gets a new key and the rows that stay are sealed again under it, then the old key goes. A live PIN proof stays |
+| "Remove samples" (`identity:biometric-clear`) | that kind's prints, as above; consent stays |
+| Memory consent withdrawn | nothing is read or written for that person any more; what was kept stays until it is deleted (next rows) |
+| "Delete memory" (`identity:memory-delete`) | the person's own memory folder. The Owner's memory is not deleted from here |
+| A person deleted | their profile, prints, PIN, overrides, consent records, key and own memory folder |
+| Keys lost for good, then `identity:reset` | every person, print, PIN, rule, consent record and key, and each person's memory folder. The Owner's (account's) memory stays |
+| People switched off | nothing; matching stops and every proof ends |
+
+Removed rows are overwritten in the file (`secure_delete`), and the database uses a rollback journal, not a write-ahead log, so no copy of a removed row stays beside it. A copy of the database made earlier (a backup) still holds sealed rows, but without the deleted key they cannot be opened. The names in such a copy are plain text.
+
+### Who can see what
+
+| Who | Sees |
+|---|---|
+| Anyone at the app, People off | that People is off; no list of people |
+| Anyone at the app, People on, not proven | the shown name of whoever is recognised now (the chip), and a short row per person: id, shown name, role, enabled, whether they have a PIN |
+| A proven person who does not manage people | their own whole profile (consent, sample counts, rules); short rows for the others |
+| A proven Owner or Admin (or anyone the Owner let manage people) | every profile, with consent, sample counts and rules. Never a print, a PIN or a score |
+| Memory counts | the person themself, or a recognised Owner or Admin: counts and the paused state only, never a word |
+| Memory content | the person themself (through Jarvis while recognised, or an export after a proof). An Admin cannot read another person's memory; the Owner can delete it but not read it |
+| The engine brain | the turn note above; never the People files. Its shell commands and file tools are refused inside the app's data folder (`safety.py`, best effort, SA-04), which holds `identity/` |
+| Other programs of the same Windows user | the database file and its plain columns (names, roles, rules); the prints and PIN records only with the user's DPAPI key, like every safeStorage secret |
+
+Not verified: none of this has been checked with real people, a real camera or a real microphone. The byte scan after the 19 Dec smoke run is the only check on disk: a deleted person's name was found 0 times in the identity files, and no `-wal` or `-journal` file was left.

@@ -160,6 +160,85 @@ class ToolGateMixin:
         )
         return note
 
+    # ── People: where the line behind a tool call came from (identity_gate.py's question) ──
+    #
+    # Every question before a tool call says which person it should be judged as: `origin` is
+    # "spoken" for a line heard in a voice turn, "typed" for text typed into the chat box (also
+    # during a voice conversation) and for the work desk, "scheduled" for a prompt the harness
+    # fired from a schedule. A spoken line carries `stretches`, the first and last stretch of
+    # speech behind it (speaker.take_turn); a scheduled prompt carries `who`, the opaque id the
+    # app gave when the schedule was made. The app answers with a `who` too; the engine keeps it
+    # only to tag a schedule made in that turn (schedules.keep_who) and never shows it to the model.
+
+    def identity_line(self, origin: str, stretches: Any = None) -> None:
+        """agent_service: where the next line given to `say` comes from (consumed by that line)."""
+        self._ident_next = (origin if origin in ("spoken", "typed", "scheduled") else "spoken", _stretch_pair(stretches))
+
+    def _identity_line_begins(self, mid_job: bool) -> None:
+        """A user line goes in (`say`): its origin and stretches become the turn's.
+
+        A line that joins running work (`mid_job`) never hands that work to the newer line's
+        person: two spoken lines with stretches widen the range to cover both (every stretch must
+        then be the same person, D1); two typed lines stay typed (the person at the screen); any
+        other mix (typed and spoken, a scheduled job and a new line, a spoken line with nothing
+        heard) is asked as a spoken line with no stretches, which is nobody's while speaker prints
+        are in use (D1) and the active person otherwise (D2), never the authenticated rights a
+        typed line or a scheduled prompt's maker would add to the other."""
+        given = getattr(self, "_ident_next", None)
+        self._ident_next = None
+        if given is None:
+            given = ("spoken" if self._config.voice else "typed", None)
+        origin, stretches = given
+        if origin != "spoken":
+            stretches = None
+        before = getattr(self, "_ident_turn", None)
+        if mid_job and isinstance(before, tuple) and len(before) == 3:
+            if before[0] == "spoken" and origin == "spoken" and before[1] and stretches:
+                stretches = (min(before[1][0], stretches[0]), max(before[1][1], stretches[1]))
+            elif not (before[0] == "typed" and origin == "typed"):
+                origin, stretches = "spoken", None
+        self._ident_turn = (origin, stretches, "")
+
+    def _identity_fired(self, data: dict[str, Any]) -> None:
+        """The harness says a schedule fired: whose it was, from schedules.keep_who.
+
+        From the system message `scheduled_task_fire` (its `prompt` and `cron`; the SDK's declared
+        shape of that message has only `content`, so the fired text is matched when `prompt` is
+        missing), or from the fired user message itself (`_identity_fired_message`)."""
+        who = ""
+        try:
+            prompt = str(data.get("prompt") or "")
+            if prompt:
+                who = schedules.who_for(prompt, str(data.get("cron") or ""))
+            else:
+                who = schedules.who_in(_fired_text(data.get("content")))
+        except Exception as error:  # noqa: BLE001 — unknown owner = judged as a guest
+            logger.debug(f"Agent: schedule owner not read ({type(error).__name__})")
+        self._ident_fired = (who, time.monotonic())
+
+    def _identity_fired_message(self, origin: Any, content: Any) -> None:
+        """A user message the session injected itself, seen before its turn began: when its origin
+        says it is a fired schedule (task-notification / scheduled-trigger), whose schedule it is.
+        Seen after its turn began it is ignored, so it cannot carry over to a later turn."""
+        if getattr(self, "_working", False) or not isinstance(origin, dict):
+            return
+        if origin.get("kind") != "task-notification" or origin.get("subkind") != "scheduled-trigger":
+            return
+        fired = getattr(self, "_ident_fired", None)
+        if fired and fired[0] and time.monotonic() - fired[1] < IDENTITY_FIRE_FRESH_SECS:
+            return  # the system notice of this fire already named its owner
+        self._identity_fired({"content": content})
+
+    def _identity_self_started(self, notice_due: bool) -> None:
+        """A turn the session began by itself. A finished background job keeps the turn it belongs to;
+        anything else is a fired schedule, judged as the person it was made for (or nobody)."""
+        if notice_due:
+            return
+        fired = getattr(self, "_ident_fired", None)
+        self._ident_fired = None
+        who = fired[0] if fired and time.monotonic() - fired[1] < IDENTITY_FIRE_FRESH_SECS else ""
+        self._ident_turn = ("scheduled", None, who)
+
     async def _identity_refusal(self, name: str, args: dict[str, Any]) -> str:
         """People (identity_gate.py): "" when the person Jarvis is dealing with may do this, else the refusal.
 
@@ -167,21 +246,42 @@ class ToolGateMixin:
         People is off this returns at once."""
         from jarvis_voice import identity_gate
 
+        gate = identity_gate.GATE
+        origin, stretches, who = _identity_turn(self)
+        wanted = {
+            "channel": "voice" if self._config.voice else "typed", "origin": origin,
+            "stretches": list(stretches) if stretches else None, "who": who,
+            # Where this brain's memory and working folder are (the gate sorts file tools by them).
+            "memory_dir": str(getattr(self._config, "memory_dir", "") or ""), "cwd": str(getattr(self._config, "cwd", "") or ""),
+        }
         try:
-            answer = await identity_gate.GATE.check(name, args, channel="voice" if self._config.voice else "typed")
+            answer = await gate.check(name, args, **_accepted(gate.check, wanted))
         except Exception as error:  # noqa: BLE001 — a broken gate must not take the engine's own checks with it
+            if _gate_enforcing(gate):
+                # Rules enforced and the question could not even be asked: nothing runs (voice-15).
+                logger.warning(f"Agent: identity check failed for {name} ({type(error).__name__}) — refused while the rules are enforced")
+                return _IDENTITY_FAULT
             logger.warning(f"Agent: identity check failed for {name} ({type(error).__name__})")
             return ""
-        if answer.effect == "allow" or not answer.enforce:
+        if not getattr(answer, "asked", True):
+            return ""  # People is off: nothing was asked
+        # The answer binds when the reply says so OR the gate itself is enforcing (voice-15).
+        binding = bool(getattr(answer, "enforce", False)) or _gate_enforcing(gate)
+        effect = str(getattr(answer, "effect", "deny"))
+        action = str(getattr(answer, "action", "") or "")
+        if effect == "allow" or not binding:
+            _keep_schedule(name, args, answer)
             return ""
-        if answer.effect == "confirm":
+        if effect == "confirm":
             summary = safety.approval_summary(name, args, self._config.memory_dir) or f"{name}: {str(args.get('command') or args.get('file_path') or args.get('path') or '')[:200]}".strip(": ")
             if await approval.APPROVALS.ask(summary):
+                _keep_schedule(name, args, answer)
                 return ""
-            logger.info(f"Agent: {name} refused — not approved on screen ({answer.action})")
+            logger.info(f"Agent: {name} refused — not approved on screen ({action})")
             return identity_gate.DECLINED
-        logger.info(f"Agent: {name} refused — identity says {answer.effect} for {answer.action}")
-        return identity_gate.PROVE if answer.effect == "prove" else identity_gate.DENIED.format(why=answer.action.replace("_", " "))
+        reason = str(getattr(answer, "reason", "") or "")
+        logger.info(f"Agent: {name} refused — identity says {effect} for {action}{f' ({reason})' if reason else ''}")
+        return _identity_sentence(identity_gate, effect, reason, action)
 
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
         closed = self._memory_closed_call(name, args)  # People: memory is closed for this person (refused here, at the call)
@@ -368,3 +468,132 @@ class ToolGateMixin:
             return {"content": content, "is_error": not result.get("ok", False)}
 
         return tool(spec.name, spec.description, spec.schema)(handler)
+
+
+# ── People: helpers for the question before a tool call (module level: tests call the methods on stand-ins) ──
+
+# A fired schedule's notice from the harness counts for the turn that starts this soon after it (first value).
+IDENTITY_FIRE_FRESH_SECS = 60.0
+
+_IDENTITY_UNCLEAR = (
+    "REFUSED FOR NOW: Jarvis could not tell who asked for this (the speech was too short or unclear, or more than one "
+    "person spoke), so it was not run. Do not try it again or another way; tell them briefly: "
+    "\"I could not tell who asked. Say it again, or prove who you are.\""
+)
+_IDENTITY_UNKNOWN = (
+    "REFUSED: Jarvis does not know who is asking, so only what a guest may do is open. It was not run. "
+    "Do not try it again or another way; tell them briefly that this is not open to a guest, and that its owner can "
+    "prove who they are in Settings, People."
+)
+_IDENTITY_AMBIGUOUS = (
+    "REFUSED FOR NOW: Jarvis is not sure which person is asking (two people seem alike, or the face and the voice "
+    "disagree), so it was not run. Do not try it again or another way; tell them briefly: "
+    "\"I am not sure who is asking. Say it again, or prove who you are.\""
+)
+_IDENTITY_DISABLED = (
+    "REFUSED: this person is switched off in Settings, People, so it was not run. "
+    "Do not try it again or another way; tell them briefly that it is not open to them right now."
+)
+_IDENTITY_FAULT = (
+    "REFUSED FOR NOW: Jarvis could not check who is asking, so it was not run. "
+    "Do not try it again or another way; tell them briefly that it could not be checked just now and to try again later."
+)
+_PROVE_FALLBACK = (
+    "REFUSED FOR NOW: this needs the person to prove who they are first. It was not run. "
+    "Tell them to open Settings, People, and prove it is them with their PIN, then ask again. Do not ask for the PIN yourself."
+)
+_DENIED_FALLBACK = (
+    "REFUSED: the person Jarvis is dealing with right now is not allowed to do this ({why}). It was not run. "
+    "Do not try it again or another way to do the same thing; tell them briefly that it is not allowed for them."
+)
+
+
+def _stretch_pair(value: Any) -> tuple[int, int] | None:
+    """(first, last) stretch numbers, or None for anything else."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    first, last = value
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in (first, last)) or first > last:
+        return None
+    return (first, last)
+
+
+def _fired_text(content: Any) -> str:
+    """The text of a fire notice's or a fired user message's content (a string or text blocks)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            text = block.get("text") if isinstance(block, dict) else getattr(block, "text", None)
+            if isinstance(text, str):
+                parts.append(text)
+        return " ".join(parts)
+    return ""
+
+
+def _identity_turn(brain: Any) -> tuple[str, tuple[int, int] | None, str]:
+    """(origin, stretches, who) of the turn now running; before any line: the brain's own kind, nothing heard."""
+    turn = getattr(brain, "_ident_turn", None)
+    if isinstance(turn, tuple) and len(turn) == 3:
+        return turn
+    config = getattr(brain, "_config", None)
+    return ("spoken" if getattr(config, "voice", False) else "typed", None, "")
+
+
+def _accepted(func: Any, wanted: dict[str, Any]) -> dict[str, Any]:
+    """The keyword arguments `func` takes, of those wanted (an older gate takes `channel` only)."""
+    import inspect
+
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return {"channel": wanted.get("channel")}
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(wanted)
+    return {key: value for key, value in wanted.items() if key in params}
+
+
+def _gate_enforcing(gate: Any) -> bool:
+    """The gate's own stage is "enforce" (not what one answer says)."""
+    try:
+        stage = getattr(gate, "enforcing", None)
+        if callable(stage):
+            stage = stage()
+        if isinstance(stage, bool):
+            return stage
+        return bool(getattr(gate, "on", False)) and bool(getattr(gate, "_enforce", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _identity_sentence(identity_gate: Any, effect: str, reason: str, action: str) -> str:
+    """What the brain is told when the app refuses: chosen from the answer's reason, then its effect. Never the `who`."""
+    if reason == "speaker_unclear":
+        return _IDENTITY_UNCLEAR
+    if reason == "ambiguous_identity":
+        return _IDENTITY_AMBIGUOUS
+    if reason == "profile_disabled":
+        return _IDENTITY_DISABLED
+    if reason == "store_fault":
+        return _IDENTITY_FAULT
+    if effect == "prove" or reason == "proof_needed":
+        return str(getattr(identity_gate, "PROVE", "") or _PROVE_FALLBACK)
+    if reason == "not_recognized":
+        return _IDENTITY_UNKNOWN
+    why = (action or "this kind of action").replace("_", " ")
+    template = str(getattr(identity_gate, "DENIED", "") or _DENIED_FALLBACK)
+    try:
+        return template.format(why=why)
+    except (KeyError, IndexError, ValueError):
+        return _DENIED_FALLBACK.format(why=why)
+
+
+def _keep_schedule(name: str, args: dict[str, Any], answer: Any) -> None:
+    """A schedule allowed in this turn keeps the `who` of the answer that allowed it (decision D5)."""
+    if name != schedules.CREATE_TOOL or not getattr(answer, "asked", False):
+        return
+    try:
+        schedules.keep_who(str(args.get("prompt") or ""), str(args.get("cron") or ""), str(getattr(answer, "who", "") or ""))
+    except Exception as error:  # noqa: BLE001 — not kept = the schedule fires as nobody's (guest rules)
+        logger.warning(f"Agent: schedule owner not kept ({type(error).__name__})")
