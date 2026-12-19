@@ -1056,3 +1056,85 @@ New files, all **ORIGINAL** (written in this wave; not compared with the referen
 REFERENCE_MODIFIED files edited in place (they stay REFERENCE_MODIFIED): `jarvis-voice/jarvis_voice/screen.py`, `hands.py`, `agent.py`, `electron/services/computer-manager.js`, `computer-overlay.js`. The vision engineer measured the 8-token overlap of `vision/tools.py` with `screen.py` at 7.8 % after a rewrite (13.9 % before); what remains is the shape of the SDK tool handlers and the shared error wording the brain reads.
 
 The per-file table and the counts above were not regenerated.
+
+## Update, 19 Dec 2026: Roamies ideas R13, R17, R18 (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while these were built; they were designed from `docs/ROAMIES_IDEAS_PLAN.md`, Jarvis's own code and the documented Electron and Node APIs (`app.requestSingleInstanceLock` with `additionalData`, the `second-instance` event, `crypto.verify` with Ed25519).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R13 commands from a second start | new `electron/services/cli-commands.js`, `src/renderer/features/settings/CommandLineGroup.tsx`, `src/renderer/features/settings/cliMotionStrings.ts`, `tests/node/cli-commands.test.js`; edited `electron/main.js` (single-instance block), `electron/preload.js`, `src/renderer/types/ipc.ts`, `src/renderer/features/settings/StartupSection.tsx` | idea seen in Roamies (README only), no code or assets taken |
+| R17 reduced motion | edited `src/renderer/services/motion.ts`, `src/renderer/components/Core.tsx`, `src/renderer/features/home/orbScene.ts`, `src/renderer/features/home/auraScene.ts`, `src/renderer/features/presence/wallpaper.ts` (+ its test), `src/renderer/features/settings/InterfaceSection.tsx`; new `src/renderer/features/settings/cliMotion.test.tsx` | idea seen in Roamies (README only), no code or assets taken |
+| R18 signed updates | new `electron/services/update-signature.js`, `tests/node/update-signature.test.js` | idea seen in Roamies (README only), no code or assets taken |
+
+`orbScene.ts` keeps its own provenance (the owner's design, refactored from an MIT orb, docs/THIRD_PARTY_NOTICES.md); only its reduced-motion lines changed. No release key was made or committed: `RELEASE_KEYS` in `update-signature.js` is empty and the tests make throw-away keys.
+
+## Update, 19 Dec 2026: Roamies idea R3 commitments (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while this was built; it was designed from `docs/ROAMIES_IDEAS_PLAN.md` and Jarvis's own memory code (`memory/digest.js` intentions, `memory/context.js`, `follow-ups.js`, `identity/memory-scope.js`).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R3 commitments | new `electron/services/memory/commitments.js`, `electron/main/ipc/commitments-handlers.js`, `src/renderer/features/memory/MemoryCommitments.tsx`, `src/renderer/features/memory/commitments.test.tsx`, `tests/node/memory-commitments.test.js`, `tests/node/memory-commitments-scope.test.js`; edited `electron/services/memory/service.js`, `store.js` (`addIntention` tombstone check), `digest.js` (one reject line), `electron/main.js` (one wiring block), `electron/preload.js`, `src/renderer/types/ipc.ts`, `src/renderer/i18n/en.ts`, `bn.ts`, `src/renderer/features/memory/MemoryPage.tsx` (one line) | idea seen in Roamies (README only), no code or assets taken |
+
+## Update, 19 Dec 2026: Roamies ideas R14 and R15 (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while these were built; they were designed from `docs/ROAMIES_IDEAS_PLAN.md` and Jarvis's own skills, memory look-back, taint gate and routines code. No third-party skill is bundled: the known-name list (`KNOWN_SKILLS` in `install.js`) ships empty.
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R14 install a skill from a name or a GitHub link; Learn skills | new `electron/services/skills/install.js`, `src/renderer/features/skills/InstallFromWeb.tsx`, `src/renderer/features/skills/LearnSkills.tsx`, `src/renderer/features/skills/installStrings.ts`, `src/renderer/styles/skills-install.css`, `src/renderer/features/skills/install.test.tsx`, `tests/node/skill-install.test.js`, `jarvis-voice/tests/test_web_skill_taint.py`; edited `electron/services/skills/library.js` (origin marker), `electron/main/ipc/skills-handlers.js` (four channels, install dialog), `src/renderer/features/skills/SkillsPage.tsx`, `jarvis-voice/jarvis_voice/agent_gate.py` (`_skill_opened` and, after the repair, `_listed_web_skill` taint the turn for a web skill), `jarvis-voice/jarvis_voice/taint.py` (`WEB_SKILL` label), `electron/preload.js`, `src/renderer/types/ipc.ts` | idea seen in Roamies (README only), no code or assets taken |
+| R15 routine controls | edited `electron/services/routines.js` (`lastTrigger`; "next" honours the rest after failures), `src/renderer/features/routines/logic.ts`, `src/renderer/features/routines/RoutinesPage.tsx`, `src/renderer/features/routines/strings.ts`, `src/renderer/services/routines.ts`; new `tests/node/routines-controls.test.js`, `src/renderer/features/routines/controls.test.tsx` | idea seen in Roamies (README only), no code or assets taken |
+
+## Update, 19 Dec 2026: Roamies idea R5 answer cards (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while this was built; it was designed from `docs/ROAMIES_IDEAS_PLAN.md`, Jarvis's own window services (`look-sign.js`, `desktop-presence.js`), the app tool bridge (`src/renderer/services/tools`) and Electron's documented `BrowserWindow` options. The Visual Hub has no data-drawing parts to reuse (it shows a page the brain writes, in a sandboxed frame), so the card's table, bar chart, timeline, flowchart and quiz are new components.
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R5 answer cards | new `electron/services/answer-cards.js`, `electron/services/answer-cards-schema.js`, `src/renderer/features/cards/` (`CardWindow.tsx`, `CardBody.tsx`, `AnswerCardsGroup.tsx`, `schema.ts`, `types.ts`, `strings.ts`, `cards.css`, `cardCases.json`, `cards.test.tsx`), `src/renderer/services/tools/cards.ts`, `tests/node/answer-cards.test.js`; edited `electron/main.js` (one wiring block, the tool-availability line, one shutdown row), `electron/preload.js`, `src/renderer/types/ipc.ts`, `src/renderer/main.tsx`, `src/renderer/features/windows/route.ts`, `src/renderer/features/settings/InterfaceSection.tsx` (one group), `src/renderer/services/tools/registry.ts`, `src/renderer/services/tools/__snapshots__/surface.test.ts.snap` (the `show_card` entry), `jarvis-voice/jarvis_voice/identity_gate.py` and `agent_labels.py` (one line each) | idea seen in Roamies (README only), no code or assets taken |
+
+Repair after the independent check (same files, ORIGINAL): sign-out now closes every card (one more call in the `cloud-account:sign-out` handler of `electron/main.js`); an unpinned card is held open while the pointer is inside it (`hover` on enter, new `leave` action on exit, a 10-minute outer limit, first value); LRM, RLM and ALM direction marks are refused by both schema files.
+
+## Update, 19 Dec 2026: Roamies ideas R2 and R8 (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while these were built; they were designed from `docs/ROAMIES_IDEAS_PLAN.md`, Jarvis's own screen-picture code (`screen-shots.js`, the `desktop-screenshot` handler, the `take_screenshot` tool) and Electron's documented `BrowserWindow`, `screen`, `desktopCapturer`, `nativeImage` and `globalShortcut` APIs.
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R2 ask about an area of the screen | new `electron/services/area-select.js`, `src/renderer/features/area-select/` (`AreaSelectPage.tsx`, `AskSettingsGroup.tsx`, `area.css`, `note.ts`, `protocol.ts`, `strings.ts`, `useAreaSelecting.ts`, `useAskRelay.ts`, `areaSelect.test.tsx`), `tests/node/ask-area-select.test.js`; edited `electron/services/screen-shots.js` (`areaToPixels`, `captureScreenImage`, `cutArea`), `electron/services/desktop-manager.js` (one `area` line), `electron/main.js` (one wiring block, given the sign-in hold; one call in the sign-out handler), `electron/preload.js`, `src/renderer/types/ipc.ts`, `src/renderer/main.tsx`, `src/renderer/features/windows/route.ts`, `src/renderer/features/command/PrivacyStrip.tsx` (screen flag), `src/renderer/features/settings/InterfaceSection.tsx` (one group), `src/renderer/app/App.tsx` (one relay line), `src/renderer/services/attachments.ts` (note hidden in the chat), `src/renderer/services/tools/screenshot.ts` (`area` argument), `src/renderer/services/tools/__snapshots__/surface.test.ts.snap` (the `area` argument) | idea seen in Roamies (README only), no code or assets taken |
+| R8 ask beside the mouse | new `electron/services/cursor-ask.js`, `src/renderer/features/cursor-ask/AskBubblePage.tsx`, `tests/node/ask-cursor.test.js`; shares the R2 files above (relay, strings, settings group) | idea seen in Roamies (README only), no code or assets taken |
+
+## Update, 19 Dec 2026: Roamies ideas R1, R7, R12 (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while these were built; they were designed from `docs/ROAMIES_IDEAS_PLAN.md`, Jarvis's own floating window, look sign and platform layer, and Electron's documented API (`BrowserWindow.setContentProtection` / `isContentProtected`, `setIgnoreMouseEvents` `forward`, `screen.getCursorScreenPoint` / `getAllDisplays`, as described in `node_modules/electron/electron.d.ts`).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R1 own floating windows out of screen pictures | new `electron/platform/floating-windows.js`, `tests/node/roamies-capture-exclusion.test.js`; edited `electron/platform/capabilities.js` (`capture.exclude`), `electron/platform/platform-contract.json`, `electron/services/desktop-presence.js` (the look sign, `look-sign.js`, is left unchanged on purpose) | idea seen in Roamies (README only), no code or assets taken |
+| R7 floating orb placement | new `electron/services/presence-placement.js`, `src/renderer/features/presence/presence-place.css`, `tests/node/roamies-presence-placement.test.js`, `tests/node/roamies-presence-prefs.test.js`; edited `electron/services/desktop-presence.js`, `src/renderer/features/presence/PresenceOverlay.tsx`, `DesktopMenu.tsx`, `protocol.ts`, `src/renderer/types/ipc.ts` (`presence:set-prefs` fields), `src/renderer/i18n/en.ts`, `bn.ts`, `tests/node/presence-prefs.test.js` (one line) | idea seen in Roamies (README only), no code or assets taken |
+| R12 keep a reply on screen | new `src/renderer/features/presence/replies.ts`, `src/renderer/features/presence/roamies.test.tsx`; edited `src/renderer/features/presence/PresenceOverlay.tsx`, `usePresenceHost.ts`, `DesktopMenu.tsx`, `protocol.ts`, `electron/services/desktop-presence.js` | idea seen in Roamies (README only), no code or assets taken |
+
+## Update, 19 Dec 2026: Roamies ideas R9, R10, R11, R16 (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while these were built; they were designed from `docs/ROAMIES_IDEAS_PLAN.md`, Jarvis's own model settings, engine session builder (`agent.py` `_options`, `lean.py`, `local_only.py`), model list (`providers.py` `_NOTES`, `model_catalog.py`) and usage log (`usage.py`), and Ollama's documented `/api/tags` answer (`details.parameter_size`).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R9 Lite mode | new `jarvis-voice/jarvis_voice/lite.py`, `src/renderer/features/settings/ModelExtras.tsx` (shared with R10, R11, R16); edited `jarvis-voice/jarvis_voice/config.py` (`Brain.lite`, `sees_images`), `agent_config.py` (two fields), `agent.py` (one block in `_options`), `pipeline.py`, `work.py` (one call each), `electron/services/voice-beta/config.js` (settings, engine payload), `providers.js` (Ollama model sizes), `electron/services/voice-beta-manager.js` (three lines), `src/renderer/features/settings/BrainSection.tsx` | idea seen in Roamies (README only), no code or assets taken |
+| R10 "can see images" and a typed model ID | new `jarvis-voice/jarvis_voice/sight.py`; edited `jarvis-voice/jarvis_voice/soul.py` (one refusal), the R9 files above | idea seen in Roamies (README only), no code or assets taken |
+| R11 replacing a retired model | edited `jarvis-voice/jarvis_voice/brain_ladder.py` (`model_missing`, `nearest_listed`, `note_missing`), `agent.py` (one call), `electron/services/voice-beta/config.js` (`_onModelMissing`), `voice-beta-manager.js` (one event branch), `electron/main.js` (one notice block) | idea seen in Roamies (README only), no code or assets taken |
+| R16 token use on Home | new `electron/services/usage-log.js`, `src/renderer/features/home/useTokenUse.ts`; edited `src/renderer/features/home/gauges.ts`, `src/renderer/features/stage/Stage.tsx`, `electron/main/ipc/voice-beta-handlers.js` (one channel), `electron/preload.js`, `src/renderer/types/ipc.ts`, `src/renderer/i18n/en.ts`, `bn.ts` | idea seen in Roamies (README only), no code or assets taken |
+
+Tests (new, ORIGINAL): `tests/node/roamies-models.test.js`, `src/renderer/features/settings/modelExtras.test.tsx`, `jarvis-voice/tests/test_roamies_models.py`.
+
+## Update, 19 Dec 2026: Roamies ideas, integration pass (branch `roamies`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched during the integration pass. Every Roamies item that was built (R1, R2, R3, R5, R7 to R18) has its row in the sections above; R4, R6, R19 and R20 were not built. The pass added no new item, only the pieces below.
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R2 ask about an area: the floating orb's button | edited `src/renderer/features/presence/PresenceOverlay.tsx` (a button calling `ask-area:open`, shown only while the switch is on), `src/renderer/features/presence/roamies.test.tsx` (three tests), comments in `electron/services/area-select.js`, one row in `docs/IPC_CHANNELS.md` | idea seen in Roamies (README only), no code or assets taken |
+| R9 Lite mode: the size button named "Save size" | edited `src/renderer/features/settings/ModelExtras.tsx`, `modelExtras.test.tsx`, `src/renderer/i18n/en.ts`, `bn.ts` (`rmx.lite.sizeSave`) | idea seen in Roamies (README only), no code or assets taken |
+| R3 commitments: unlock and shutdown wiring | edited `electron/main.js` (`services.commitments.onUnlock()` beside `services.proactive.onUnlock()` twice; `services.commitments.stop()` in the shutdown list) | idea seen in Roamies (README only), no code or assets taken |
+| Not a Roamies item: pinned vendor bytes | new `.gitattributes` (`phone/vendor/** -text`), ORIGINAL | Jarvis's own; keeps the pinned Supabase client byte-exact on Windows checkouts |

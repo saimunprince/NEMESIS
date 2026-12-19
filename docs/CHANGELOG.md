@@ -2,6 +2,36 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (19 December 2026, ideas seen in Roamies, branch `roamies`)
+
+Ideas only: no code, art or text was taken from Roamies (AGPL-3.0). Each new feature is behind its own switch, off by default, and none has been tried by hand yet (`docs/ROAMIES_IDEAS_PLAN.md`, "Status"). macOS and Linux: not verified.
+
+### Added
+- Ask about an area of the screen: Ctrl+Shift+A (Ctrl+Option+A on a Mac) or a button on the floating orb dims the screen; drag a box and ask. Only the cut-out is offered to the brain, through the usual screen-picture rules.
+- Ask beside the mouse: Ctrl+Shift+Space opens a small question box beside the pointer; the answer shows there and the main window stays closed.
+- Commitments on the Memory page: what you said you would do, with Done, Change time and Forget, and one reminder when it is due (not while locked, not in quiet hours).
+- Answer cards: a table, bar chart, timeline, flowchart or short quiz beside the floating orb or the mouse, drawn by Jarvis from checked data, without taking the keyboard focus. Pin, enlarge, copy and close.
+- The floating orb can stand at the top centre (as before), in the bottom-right corner or beside the mouse, on the screen the mouse is on.
+- Replies under the floating orb, with a pin and "Keep replies up".
+- Keep the floating window out of screen pictures (Windows 10 version 2004 and later, macOS).
+- Lite mode for small local models; "Can see images" for an Ollama server and a typed model ID; replacing a model the provider has retired (same provider and kind only, never in local-only mode); tokens and cost on Home.
+- Commands from a second start (`--talk`, `--ask`, `--area`, `--show`, `--stop`) for desktops that give apps no global hotkeys. `--stop` always works.
+- Install a skill from a GitHub link, with a preview, a confirmation and a "From the web" badge.
+- Routine rows say how the last run started and when a routine rests after failed runs.
+- A signature check for future updates (Ed25519, checked copy, no downgrade). Nothing calls it yet: there is no updater and no release key.
+
+### Changed
+- Reduced motion no longer stops the orb: it keeps moving, more slowly and gently. A new "Follow the system setting" switch (on, as before) decides whether the system's choice counts.
+
+### Fixed
+- A routine resting after failed runs showed a "next run" that would be skipped.
+- The pinned phone-page library file is kept byte-exact on Windows checkouts (it was checked out with Windows line endings, so its pinned check failed).
+
+### Security
+- A skill installed from the web makes every action that changes something ask first while it is turned on, as after reading a web page; its listing text is shown before install, and a listing that tries to steer the brain is refused.
+- A screen-area question that names an unknown area is refused; it never becomes a picture of every screen.
+- A model marked "text only" gets no screen, camera or browser pictures, also as a fallback.
+
 ## Unreleased (19 December 2026, desktop agent, branch `desktop-agent`)
 
 ### Changed
