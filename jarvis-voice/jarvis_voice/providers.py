@@ -98,7 +98,8 @@ async def _anthropic_models(key: str) -> dict[str, Any]:
 
 
 async def _gemini_models(key: str) -> dict[str, Any]:
-    client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000)))
+    # v1beta: google-genai 3 defaults to v1, which leaves the preview models out of the list.
+    client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000), api_version="v1beta"))
     names: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     try:

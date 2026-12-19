@@ -258,7 +258,8 @@ class DirectClipTranscriber:
         self._types = types
         self._model = model
         self._languages = list(languages)
-        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000)))
+        # v1beta: google-genai 3 defaults to v1, which has no preview models.
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000), api_version="v1beta"))
 
     async def warm(self) -> None:
         return None
