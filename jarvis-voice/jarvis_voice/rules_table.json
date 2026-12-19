@@ -19,7 +19,8 @@
     "run_command",
     "change_files",
     "control_screen",
-    "personal_accounts"
+    "personal_accounts",
+    "device_control"
   ],
   "origins": [
     "local_voice",
@@ -226,6 +227,16 @@
       "effects": {
         "local_voice": "allow",
         "local_typed": "allow",
+        "remote_phone": "confirm",
+        "background": "confirm",
+        "screen_only": "confirm"
+      }
+    },
+    "device_control": {
+      "risk": "high",
+      "effects": {
+        "local_voice": "confirm",
+        "local_typed": "confirm",
         "remote_phone": "confirm",
         "background": "confirm",
         "screen_only": "confirm"
