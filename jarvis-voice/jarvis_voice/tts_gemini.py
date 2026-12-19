@@ -367,7 +367,7 @@ def _budget(key: str, model: str) -> Budget:
 
 def speech_client(key: str, timeout_secs: float = SPEECH_TIMEOUT_SECS) -> genai.Client:
     """Google ka client, network ki hadd ke saath (clip_ears.py jaisa)."""
-    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000)))
+    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000), api_version="v1beta"))  # google-genai 3 defaults to v1, which has no Live or preview models
 
 
 @dataclass

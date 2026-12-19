@@ -344,6 +344,8 @@ function Shell({ account }: { account: GateAccount }) {
       if ((e as CustomEvent).detail === 'character') openPage('character');
       else if ((e as CustomEvent).detail === 'memory') openPage('memory');
       else if ((e as CustomEvent).detail === 'skills') openPage('skills');
+      // Meeting notes: "open in Notes" after a meeting is saved.
+      else if ((e as CustomEvent).detail === 'notes') openPage('notes');
     };
     window.addEventListener(OPEN_PAGE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_PAGE_EVENT, onOpen);

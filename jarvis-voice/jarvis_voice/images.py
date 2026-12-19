@@ -297,7 +297,10 @@ def default_client(key: str) -> Any:
 
     return genai.Client(
         api_key=key,
-        http_options=types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000), retry_options=types.HttpRetryOptions(attempts=1)),
+        # v1beta: google-genai 3 defaults to v1, which has no preview (image) models.
+        http_options=types.HttpOptions(
+            timeout=int(TIMEOUT_SECS * 1000), retry_options=types.HttpRetryOptions(attempts=1), api_version="v1beta"
+        ),
     )
 
 
