@@ -257,6 +257,8 @@ class VoiceBetaManager {
   setToolAvailability(fn) { this._unavailableTools = typeof fn === 'function' ? fn : null; }
   /** User-added MCP connectors (electron/services/mcp/connectors.js, B1): main.js hands the service in. */
   setConnectors(service) { this.connectors = service && typeof service.forEngine === 'function' ? service : null; }
+  /** The user's own notes folder (electron/services/notes-folder.js, plan R19): main.js hands the service in. */
+  setNotes(service) { this.notesFolder = service && typeof service.forEngine === 'function' ? service : null; }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -321,6 +323,8 @@ class VoiceBetaManager {
       // Ollama server ('' = not set) and the fallback ladder (provider names, in order).
       ollamaUrl: cleanOllamaUrl(stored.ollamaUrl) || '',
       fallback: cleanFallback(stored.fallback) || [],
+      // Roamies plan R9 / R10 / R11 / R16 (voice-beta/config.js modelExtras): off / not set by default.
+      ...this._modelExtras(stored),
     };
   }
 
@@ -334,7 +338,12 @@ class VoiceBetaManager {
     // Local-only mode (services/local-only.js, L01): the engine keeps the brain, speech, connectors and
     // web tools local and guards its own network. The field goes only while it is on (payload unchanged otherwise).
     if (require('./local-only').enabled()) payload.local_only = true;
-    return payload;
+    // The user's own notes folder (plan R19, services/notes-folder.js): { enabled, folder, readOnly, writeFolder },
+    // only while it is switched on and usable (and, People on, the Owner is here). Left out otherwise.
+    const notes = this._notesPayload();
+    if (notes) payload.notes = notes;
+    // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
+    return this._modelExtrasPayload(payload, config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -746,12 +755,17 @@ class VoiceBetaManager {
           if (this.child === child) void this._onConnector(message);
         } else if (message.event === 'memory') {
           if (this.child === child) void this._onMemory(message);
+        } else if (message.event === 'notes') {
+          if (this.child === child) void this._onNotes(message);
         } else if (message.event === 'model_resolved') {
           // A retired model was swapped for the newest of its family (engine model_catalog.py).
           if (this.child === child) {
             console.warn(`[VoiceBeta] model ${clean(message.wanted, 120)} -> ${clean(message.using, 120)} (${clean(message.provider, 20)})`);
             this._sendToWindow('voice-beta:model-resolved', { provider: clean(message.provider, 20), wanted: clean(message.wanted, 120), using: clean(message.using, 120) });
           }
+        } else if (message.event === 'model_missing') {
+          // Roamies plan R11: the provider said "model not found" (engine brain_ladder.note_missing).
+          if (this.child === child) { try { this._onModelMissing(message); } catch (err) { console.warn('[VoiceBeta] retired model:', err?.message || err); } }
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
@@ -887,6 +901,8 @@ class VoiceBetaManager {
           return { ok: false, code: pushed.data?.code || 'config_rejected', message: pushed.data?.message || '' };
         }
         agentOn = pushed.data?.config?.agent?.on === true;
+        // Plan R19: the notes owner state per channel (People), which the shared config shape does not carry.
+        if (this.notesFolder) await this.pushNotes();
         // Web search (aur aage koi bhi tool jo key maange) isi raaste par chale
         // jis par ye baat-cheet shuru hui — beech mein Settings badlein to bhi.
         this._session = { mode: cloud ? 'cloud' : 'custom', provider: cloud ? null : this._provider(config) };

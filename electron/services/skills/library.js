@@ -39,6 +39,10 @@ const yaml = {
 
 const SKILL_FILE = 'SKILL.md';
 const STATE_FILE = '.state.json';
+// Plan R14: where a skill came from, written by the installer (install.js). Only `kind: 'web'` today.
+// The engine reads it too: opening a skill that has it taints the turn (agent_gate.py `_skill_opened`).
+// Saving the skill in the editor keeps it: a web skill the user edits is still from the web.
+const ORIGIN_FILE = '.source.json';
 // Plugin ka naam: model ko skill "jarvis:weekly-report" dikhti hai. Engine yehi naam
 // plugin.json se parhta hai (jarvis-voice config.py `_parse_skills`).
 const PLUGIN_NAME = 'jarvis';
@@ -610,6 +614,8 @@ class SkillsLibrary {
       needsConfirmation: manifest.needsConfirmation,
       requires: manifest.requires,
       warnings: manifest.warnings,
+      // Plan R14: { kind: 'web', url, installedAt } for a skill installed from the web, else null.
+      origin: this._origin(folderPath),
       // Purane renderer code ke liye (folderName = skill ka naam).
       folderName: folder,
       filePath: file,
@@ -625,6 +631,30 @@ class SkillsLibrary {
       return JSON.parse(raw).enabled !== false;
     } catch {
       return true;
+    }
+  }
+
+  /** Plan R14: the origin marker, cleaned. A marker that cannot be read still counts as from the web. */
+  _origin(folderPath) {
+    const raw = readText(path.join(folderPath, ORIGIN_FILE));
+    if (raw === null) return null;
+    let data = null;
+    try { data = JSON.parse(raw); } catch { data = null; }
+    const url = data && typeof data.url === 'string' && /^https:\/\//i.test(data.url) ? data.url.slice(0, 500) : '';
+    const installedAt = data && Number.isFinite(Number(data.installedAt)) ? Number(data.installedAt) : 0;
+    return { kind: 'web', url, installedAt };
+  }
+
+  /** Plan R14: mark a skill as installed from the web (install.js, after the user said yes). */
+  markOrigin(name, { url = '', sha256 = '', installedAt = Date.now() } = {}) {
+    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
+    const folderPath = path.join(this.skillsDir(), name);
+    if (!fs.existsSync(path.join(folderPath, SKILL_FILE))) return { ok: false, error: 'That skill could not be found.' };
+    try {
+      writeAtomic(path.join(folderPath, ORIGIN_FILE), `${JSON.stringify({ kind: 'web', url: String(url).slice(0, 500), sha256: String(sha256).slice(0, 64), installedAt })}\n`);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: `Where the skill came from could not be saved: ${err.message}` };
     }
   }
 
@@ -987,6 +1017,7 @@ module.exports = {
   renderSkill,
   PLUGIN_NAME,
   SKILL_FILE,
+  ORIGIN_FILE,
   MAX_DESCRIPTION_CHARS,
   MAX_WHEN_CHARS,
   MAX_NAME_CHARS,

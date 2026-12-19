@@ -1,0 +1,366 @@
+/* Plan R5: the answer card window (features/cards/CardWindow). The window is see-through; only the
+   card is drawn. Sizes follow the window (small 380 x 300, enlarged 640 x 500; first values). */
+
+html:has(body[data-window='card']),
+body[data-window='card'] {
+  background: transparent;
+  overflow: hidden;
+}
+
+.nx-acard {
+  --card-bar: #2aa9c9; /* one series: checked against the card's dark surface (contrast >= 3:1) */
+  position: fixed;
+  inset: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-radius: var(--nx-radius, 14px);
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  background: var(--nx-glass-strong, rgba(6, 11, 15, 0.97));
+  color: var(--nx-text, #e1f8ff);
+  font-family: var(--nx-font, system-ui, sans-serif);
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.nx-acard[data-state] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nx-acard[data-large='true'] {
+  font-size: 15px;
+}
+
+.nx-acard-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* The title strip moves the card. */
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.nx-acard-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nx-acard-tools {
+  display: flex;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.nx-acard-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nx-dim, #8ea3ad);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.nx-acard-btn:hover:not(:disabled),
+.nx-acard-btn:focus-visible {
+  background: var(--nx-accent-soft, rgba(0, 217, 255, 0.09));
+  color: var(--nx-text, #e1f8ff);
+}
+
+.nx-acard-btn[aria-pressed='true'] {
+  color: var(--nx-accent, #00d9ff);
+}
+
+.nx-acard-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nx-acard-btn-text {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.nx-acard-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nx-acard-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.nx-acard-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nx-acard-scroll::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.38);
+}
+
+.nx-acard-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nx-acard-note {
+  color: var(--nx-good, #34e3a4);
+  white-space: nowrap;
+}
+
+.nx-acard-detail {
+  margin: 0;
+  color: var(--nx-dim, #8ea3ad);
+  font-size: 0.92em;
+}
+
+.nx-acard-what {
+  margin: 0;
+}
+
+/* Table */
+.nx-acard-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.nx-acard-table th,
+.nx-acard-table td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--nx-line, rgba(255, 255, 255, 0.13));
+  vertical-align: top;
+}
+
+.nx-acard-table th {
+  position: sticky;
+  top: 0;
+  background: var(--nx-glass-strong, rgba(6, 11, 15, 0.97));
+  color: var(--nx-dim, #8ea3ad);
+  font-weight: 600;
+}
+
+.nx-acard-table td[data-num='true'] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bar chart: one series, so no legend; each bar carries its own label and value. */
+.nx-acard-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.nx-acard-bar {
+  display: grid;
+  grid-template-columns: minmax(60px, 32%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-acard-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-acard-bar-track {
+  position: relative;
+  height: 14px;
+}
+
+.nx-acard-bar-zero {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+}
+
+.nx-acard-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--card-bar);
+}
+
+.nx-acard-bar-fill[data-neg='true'] {
+  border-radius: 4px 0 0 4px;
+}
+
+.nx-acard-bar-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--nx-text, #e1f8ff);
+  white-space: nowrap;
+}
+
+/* Timeline */
+.nx-acard-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  display: grid;
+  gap: 10px;
+}
+
+.nx-acard-timeline li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+}
+
+.nx-acard-timeline li::before {
+  content: '';
+  position: absolute;
+  left: -20px;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--card-bar);
+}
+
+.nx-acard-when {
+  color: var(--nx-label, #35d6ee);
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+/* Flowchart: boxes in order, joined by arrows. */
+.nx-acard-flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.nx-acard-flow li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.nx-acard-flow-box {
+  align-self: stretch;
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  border-radius: 8px;
+  text-align: center;
+}
+
+.nx-acard-flow-arrow {
+  width: 2px;
+  height: 14px;
+  background: var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  position: relative;
+}
+
+.nx-acard-flow-arrow::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  bottom: -2px;
+  border: 5px solid transparent;
+  border-top-color: var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  border-bottom: 0;
+}
+
+/* Quiz */
+.nx-acard-quiz {
+  display: grid;
+  gap: 8px;
+}
+
+.nx-acard[data-state] .nx-acard-quiz,
+.nx-acard-quiz[role='status'] {
+  align-content: center;
+}
+
+.nx-acard-choices {
+  display: grid;
+  gap: 6px;
+}
+
+.nx-acard-choice,
+.nx-acard-quiz-next {
+  padding: 6px 10px;
+  border: 1px solid var(--nx-line-strong, rgba(255, 255, 255, 0.28));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nx-text, #e1f8ff);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-acard-choice:hover:not(:disabled),
+.nx-acard-quiz-next:hover {
+  background: var(--nx-accent-soft, rgba(0, 217, 255, 0.09));
+}
+
+.nx-acard-choice:disabled {
+  cursor: default;
+}
+
+.nx-acard-choice[data-state='right'] {
+  border-color: var(--nx-good, #34e3a4);
+}
+
+.nx-acard-choice[data-state='wrong'] {
+  border-color: var(--nx-bad, #ff4d67);
+}
+
+.nx-acard-quiz-next {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-acard {
+    animation: nx-acard-in 0.18s ease-out both;
+  }
+}
+
+@keyframes nx-acard-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

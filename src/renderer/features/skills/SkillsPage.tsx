@@ -12,7 +12,11 @@ import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromConte
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import { STARTER_SKILLS } from './starters';
 import { onSkillDraft, takeSkillDraft } from './skillDraft';
+import { InstallFromWeb } from './InstallFromWeb';
+import { LearnSkills } from './LearnSkills';
+import { sx } from './installStrings';
 import '../../styles/polish-design-pages2.css';
+import '../../styles/skills-install.css';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
@@ -115,6 +119,18 @@ export function SkillsPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
             </ul>
           )}
           {list.kind === 'ready' && <StarterSkills have={list.skills} onAdd={(start) => show({ kind: 'new', start })} />}
+          {/* Plan R14: install from the web (off by default) and learning from finished tasks (off by default). */}
+          <div className="nx-skill-web">
+            <InstallFromWeb
+              ipc={ipc}
+              onInstalled={(name) => {
+                void load();
+                setOpen({ kind: 'skill', name });
+                setNotice(sx('sk.web.installed', { name }));
+              }}
+            />
+            <LearnSkills ipc={ipc} onOpen={(start) => show({ kind: 'new', start })} />
+          </div>
         </section>
         <section className="nx-skills-editor" aria-label={t('skills.editor')}>
           {notice && (
@@ -163,6 +179,11 @@ function SkillRow({ skill, current, onOpen, onToggle }: { skill: SkillSummary; c
           {skill.version && skill.version !== '0.0.0' && (
             <span className="nx-badge" data-tone="plain">
               v{skill.version}
+            </span>
+          )}
+          {skill.origin?.kind === 'web' && (
+            <span className="nx-badge" data-tone="warn" title={sx('sk.web.badgeHint', { url: skill.origin.url })}>
+              {sx('sk.web.badge')}
             </span>
           )}
           {skill.needsConfirmation && (

@@ -4,6 +4,7 @@
  */
 import type { CoreState } from '../../state/coreState';
 import type { Quality } from '../../services/quality';
+import { GENTLE_FRAME_MS } from '../../services/motion';
 import type { UiLanguage } from '../../i18n';
 import type { WallpaperDisplay } from './protocol';
 
@@ -12,20 +13,20 @@ const BUSY: readonly CoreState[] = ['starting', 'listening', 'transcribing', 'th
 
 /** Frames per second. A wallpaper is on all day: it never runs at the display's full rate. */
 export const WALLPAPER_FPS = { calm: 24, busy: 30, batteryCalm: 10, batteryBusy: 20 } as const;
-/** With reduced motion the picture stands still; it is redrawn this often so a new state shows. */
-export const STILL_GAP_MS = 1000;
 /** Audio levels older than this are silence (the main window stopped sending them). */
 export const LEVEL_STALE_MS = 500;
 
 /** How much of the audio level reaches the orb: a wallpaper brightens a little when Jarvis talks, it does not flash. */
 export const LEVEL_GAIN = 0.45;
 
-/** The least time between two frames, in ms. */
+/**
+ * The least time between two frames, in ms. Reduced motion (plan R17) keeps the orb moving, slowly
+ * (the scene's clock runs slower), and draws it at most 1000 / GENTLE_FRAME_MS times a second.
+ */
 export function frameGap(core: CoreState, battery: boolean, reduced: boolean): number {
-  if (reduced) return STILL_GAP_MS;
   const busy = BUSY.includes(core);
   const fps = battery ? (busy ? WALLPAPER_FPS.batteryBusy : WALLPAPER_FPS.batteryCalm) : busy ? WALLPAPER_FPS.busy : WALLPAPER_FPS.calm;
-  return 1000 / fps;
+  return reduced ? Math.max(GENTLE_FRAME_MS, 1000 / fps) : 1000 / fps;
 }
 
 /** The scene's weight: the lightest one on battery, and never the heaviest. */

@@ -28,7 +28,8 @@
     "computer.hud",
     "notifications.readMissed",
     "auth.osPrompt",
-    "shortcuts.global"
+    "shortcuts.global",
+    "capture.exclude"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

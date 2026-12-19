@@ -1,0 +1,73 @@
+/* Plan R14: Install from the web and Learn skills, on the Skills page. */
+.nx-skill-web {
+  margin-top: 18px;
+}
+
+.nx-skill-install {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.nx-skill-install-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.nx-skill-install-row .nx-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-skill-preview {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+}
+
+.nx-skill-preview h4,
+.nx-skill-preview p {
+  margin: 0;
+}
+
+.nx-skill-asks {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+}
+
+.nx-skill-preview-body {
+  max-height: 220px;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.nx-skill-learn-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-skill-learn-item {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+}
+
+.nx-skill-learn-item p {
+  margin: 0;
+}

@@ -179,6 +179,16 @@ const RULES = {
     if (desc.os === 'linux') return entry(PENDING, 'Not offered on Linux in this version: the prompt a desktop has there (polkit) proves an administrator, not the person who is signed in.');
     return entry(PENDING, 'No system sign-in prompt for this system.');
   },
+
+  // floating-windows.js setCaptureExclusion(): Jarvis's own floating windows left out of screen
+  // pictures (Roamies idea R1), through Electron's BrowserWindow.setContentProtection. What it does
+  // per system is quoted from Electron 45's own API notes (node_modules/electron/electron.d.ts).
+  'capture.exclude'({ desc }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'Electron setContentProtection, which calls SetWindowDisplayAffinity with WDA_EXCLUDEFROMCAPTURE: on Windows 10 version 2004 and later the window is left out of pictures; older Windows would draw it black, so Jarvis leaves the window alone there (floating-windows.js). A picture taken right after the switch can still hold the window. An earlier test with an older Electron saw a protected transparent window come out black (computer-overlay.js); not checked again by hand with this Electron.');
+    if (desc.os === 'macos') return entry(PARTIAL, 'Electron setContentProtection sets NSWindowSharingNone; Electron\'s notes say nothing more, and whether every macOS capture route honours it is not known. Never run on a Mac.');
+    if (desc.os === 'linux') return entry(UNSUPPORTED, 'Linux has no switch that keeps a window out of screen pictures (Electron offers none there), so Jarvis\'s own floating windows show in them.');
+    return entry(PENDING, 'No way to keep a window out of screen pictures on this system.');
+  },
 };
 
 /**

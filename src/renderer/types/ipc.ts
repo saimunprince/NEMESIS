@@ -136,7 +136,37 @@ export interface VoiceConfig {
   cloud?: { signedIn: boolean; active: boolean };
   /** The chosen assistant character (null = never chosen: Jarvis). */
   characterId?: string | null;
+  /** Roamies plan R9: Lite mode (chat, reminders, memory, web search only). Off by default. */
+  lite?: boolean;
+  /** R9: Lite mode is suggested for a local model below this many billion parameters (a first value, 8). */
+  liteSuggestB?: number;
+  /** R10: can the local server's models see images? 'unset' = as before. */
+  localVision?: Partial<Record<'ollama', LocalVision>>;
+  /** R11: replace a retired model with the nearest one of the same provider and kind. Off by default. */
+  replaceRetired?: boolean;
+  /** R16: show today's and this month's token use on Home. Off by default. */
+  tokensOnHome?: boolean;
 }
+
+export type LocalVision = 'unset' | 'yes' | 'no';
+
+/** Roamies plan R16: one period's use from the usage log (electron/services/usage-log.js). */
+export interface TokenPeriod {
+  calls: number;
+  tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** null = the provider gave no cost for these calls. */
+  costUsd: number | null;
+  /** Calls whose cost the provider gave (fewer than `calls` = the cost is only part of the use). */
+  costKnownCalls: number;
+}
+
+/** voice-beta:token-use */
+export type TokenUseResult =
+  | { ok: true; show: false; reason: 'off' | 'local' }
+  | { ok: true; show: true; provider: string; today: TokenPeriod; month: TokenPeriod }
+  | Failure;
 
 export type ConfigResult = VoiceConfig | Failure;
 
@@ -157,6 +187,12 @@ export interface ConfigPatch {
   stayQuiet?: boolean;
   thinking?: 'low' | 'medium' | 'high';
   characterId?: string | null;
+  /** Roamies plan R9 / R10 / R11 / R16 (see VoiceConfig). */
+  lite?: boolean;
+  liteSuggestB?: number;
+  localVision?: Partial<Record<'ollama', LocalVision>>;
+  replaceRetired?: boolean;
+  tokensOnHome?: boolean;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */
@@ -220,6 +256,14 @@ export interface KeyStoreStatus {
   weakFiles: string[];
   /** Files whose keys are kept in memory only, until the app closes. */
   sessionOnlyFiles: string[];
+}
+
+/** Plan R13: the switch, and which of the five commands this version can run. */
+export interface CliCommandsState {
+  enabled: boolean;
+  /** The installed program's full path (packaged builds); null in development. */
+  program?: string | null;
+  commands: { name: 'talk' | 'ask' | 'area' | 'show' | 'stop'; flag: string; available: boolean }[];
 }
 
 export interface AccountState {
@@ -760,6 +804,29 @@ export type ReviewDraft =
   | { id: string; kind: 'memory'; at: number; quote: string; outside: boolean; text: string }
   | { id: string; kind: 'skill'; at: number; quote: string; outside: boolean; name: string; description: string; whenToUse: string; steps: string };
 
+/** Plan R3: one commitment as commitments:list gives it (electron/services/memory/commitments.js). */
+export interface Commitment {
+  id: number;
+  /** The row's own key: Done, Change time and Forget send it with the id (ids repeat across people's memories). */
+  uid: string;
+  what: string;
+  whatEn: string;
+  whoFor: string;
+  /** null: no time was said. */
+  dueTs: number | null;
+  due: boolean;
+  /** The one nudge already went out (or the brain already raised it). */
+  nudged: boolean;
+  /** 'digest' noticed in a chat, 'voice' the brain's follow-up tool, 'user' typed by the user. */
+  by: string;
+  quote: string;
+  createdAt: number | null;
+  /** Which chat (its title, may be empty) and which day it was said. */
+  from: { chat: string; channel: string; day: number | null };
+}
+/** commitments:* refusals: the switch is off, Face Lock, or the memory scope's sentence. */
+export type CommitmentRefusal = { ok: false; code?: string; reason?: string; message?: string; error?: string };
+
 /** memory:* answers when memory is off: `{ ok:false, enabled:false, reason }`. */
 export interface MemoryOff {
   ok: false;
@@ -801,6 +868,33 @@ export interface SkillSummary {
   requires?: SkillRequires;
   /** Plan D4: an earlier version is kept, so the last change can be undone. */
   hasPrevious?: boolean;
+  /** Plan R14: set for a skill installed from the web (untrusted). */
+  origin?: { kind: 'web'; url: string; installedAt: number } | null;
+}
+
+/** Plan R14: what skills-install-preview found in a downloaded SKILL.md. */
+export interface SkillInstallPreview {
+  name: string;
+  description: string;
+  whenToUse: string;
+  version: string;
+  permissions: SkillPermission[];
+  permissionsDeclared: boolean;
+  needsConfirmation: boolean;
+  requires: SkillRequires;
+  problems: string[];
+  /** Front matter keys that are not installed (hooks, allowed-tools, model ...). */
+  dropped: string[];
+  /** injection-scan rules that matched: 'override' | 'exfiltration' | 'invisible'. */
+  flags: { rule: string; sample: string }[];
+  /** Codes that block the install. */
+  refusals: string[];
+  exists: boolean;
+  source: string;
+  sha256: string;
+  bytes: number;
+  bodyPreview: string;
+  bodyChars: number;
 }
 
 export interface SkillContent {
@@ -974,7 +1068,7 @@ export interface InvokeMap {
 
   // Settings (features/settings)
   'voice-beta:save-config': [ConfigPatch, ConfigResult];
-  'voice-beta:ollama-models': [{ url: string }, { ok: true; url: string; models: string[] } | Failure];
+  'voice-beta:ollama-models': [{ url: string }, { ok: true; url: string; models: string[]; /** Roamies R9: billions of parameters, where the server says. */ sizes?: Record<string, number> } | Failure];
   'save-gemini-token': [string, Loose];
   'save-openrouter-token': [string, Loose];
   'ptt:set-prefs': [{ mode?: 'conversation' | 'ptt'; shortcut?: string }, Loose & { state?: PttFullState }];
@@ -987,6 +1081,9 @@ export interface InvokeMap {
   'tool-stats:summary': [{ days?: number } | undefined, ToolStatsSummary | Failure];
   'startup:get-state': [undefined, StartupState];
   'startup:set-enabled': [boolean, { ok: boolean; code?: string; state?: StartupState }];
+  /** Plan R13 (electron/services/cli-commands.js): commands from a second start of the app. */
+  'cli-commands:get-state': [undefined, CliCommandsState];
+  'cli-commands:set-enabled': [boolean, { ok: boolean; code?: string; state: CliCommandsState }];
   'cloud-account:status': [undefined, AccountState | Failure];
   'docindex:status': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:set': [{ enabled?: boolean; allowRemote?: boolean }, import('../services/docIndex').DocIndexStatus | Failure];
@@ -994,6 +1091,11 @@ export interface InvokeMap {
   'docindex:remove-folder': [{ path: string }, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:reindex': [{ full?: boolean }, { ok: true; started: boolean } | Failure];
   'docindex:search': [{ query: string; limit?: number }, import('../services/docIndex').DocSearchResult | Failure];
+  // Your own notes folder (electron/main/ipc/notes-handlers.js, plan R19): Settings > Memory.
+  'notes:status': [undefined, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:set': [import('../services/notesFolder').NotesPatch, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:pick-folder': [undefined, import('../services/notesFolder').NotesStatus | Failure];
+  'notes:remove': [undefined, import('../services/notesFolder').NotesStatus | Failure];
   'keys:show-saved': [{ slot: KeyName; confirmed: true }, { ok: true; key: string } | Failure];
   'keys:copy-saved': [{ slot: KeyName; confirmed: true }, { ok: true; clearsInMs: number } | Failure];
   // What the key store can promise, names only (electron/main/ipc/key-store-status-handlers.js, remediation S01).
@@ -1001,6 +1103,12 @@ export interface InvokeMap {
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
+  // Plan R5: answer cards (electron/services/answer-cards.js). show / settings from the main window; get / action from that card's own window.
+  'cards:show': [import('../features/cards/types').Card, import('../features/cards/types').CardShowResult];
+  'cards:get': [{ id: string }, import('../features/cards/types').CardState | Failure];
+  'cards:action': [{ id: string; action: import('../features/cards/types').CardAction }, import('../features/cards/types').CardActionResult];
+  'cards:get-settings': [undefined, import('../features/cards/types').CardSettings | Failure];
+  'cards:set-settings': [{ enabled: boolean }, import('../features/cards/types').CardSettings | Failure];
   'docs:open': [{ path: string }, { ok: true } | Failure];
   'docs:reveal': [{ path: string }, { ok: true } | Failure];
   'docs:stat': [{ path: string }, { ok: true; exists: boolean; size: number } | Failure];
@@ -1054,7 +1162,7 @@ export interface InvokeMap {
   // The floating window (features/presence)
   'presence:get-state': [undefined, import('../features/presence/protocol').PresenceState | Failure];
   'presence:go-desktop': [undefined, import('../features/presence/protocol').PresenceState | Failure];
-  'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean; stayOpen?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
+  'presence:set-prefs': [{ enabled?: boolean; wallpaper?: boolean; stayOpen?: boolean; placement?: import('../features/presence/protocol').PresencePlacement; hideFromCapture?: boolean; showReplies?: boolean; keepReplies?: boolean }, import('../features/presence/protocol').PresenceState | Failure];
 
   // Memory page (features/memory)
   'memory:status': [undefined, MemoryStatusResult];
@@ -1074,6 +1182,13 @@ export interface InvokeMap {
   'memory:import': [undefined, { ok: true; added?: number; skipped?: number; file?: string } | MemoryOff | Failure];
   'memory:embed-model': [{ model: string }, { ok: true; model: string } | MemoryOff | Failure];
   'memory:embed-reindex': [undefined, { indexed?: number; reason?: string; ok?: boolean; error?: string }];
+  // Plan R3: commitments (Memory page), behind their own switch
+  'commitments:state': [undefined, { ok: true; settings: { enabled: boolean }; held: string } | Failure];
+  'commitments:set': [{ enabled: boolean }, { ok: true; settings: { enabled: boolean } } | Failure];
+  'commitments:list': [{ limit?: number }, { ok: true; items: Commitment[] } | CommitmentRefusal | Failure];
+  'commitments:done': [{ id: number; uid: string }, { ok: true } | CommitmentRefusal | Failure];
+  'commitments:time': [{ id: number; uid: string; dueTs: number }, { ok: true; id: number; dueTs: number } | CommitmentRefusal | Failure];
+  'commitments:forget': [{ id: number; uid: string }, { ok: true; id: number } | CommitmentRefusal | Failure];
 
   // Skills page (features/skills)
   'skills-get-all': [undefined, { success: true; skills: SkillSummary[] } | SkillError];
@@ -1083,6 +1198,11 @@ export interface InvokeMap {
   'skills-toggle': [{ name: string; enabled: boolean }, { success: true } | SkillError];
   'skills-undo': [{ name: string }, { success: true; skill?: SkillSummary } | SkillError];
   'skills-open-folder': [{ name?: string }, { success: true } | SkillError];
+  // Plan R14: install from a known name or a GitHub link (off by default)
+  'skills-install-status': [undefined, { ok: true; enabled: boolean; localOnly: boolean; known: string[] } | Failure];
+  'skills-install-enable': [{ enabled: boolean }, { ok: true; enabled: boolean } | Failure];
+  'skills-install-preview': [{ source: string }, { ok: true; token: string; preview: SkillInstallPreview } | Failure];
+  'skills-install': [{ token: string; name?: string }, { ok: true; skill: SkillSummary | null } | Failure];
 
   // Character page (features/character)
 
@@ -1176,6 +1296,7 @@ export interface InvokeMap {
 
   // Jarvis status (features/status)
   'voice-beta:usage': [{ days: number }, UsageResult];
+  'voice-beta:token-use': [undefined, TokenUseResult];
   'system:metrics': [undefined, SystemMetrics | Failure];
   'get-wake-word-enabled': [undefined, boolean | Failure];
   'chrome:status': [undefined, import('../services/chromeControl').ChromeStatus | Failure];
@@ -1257,6 +1378,14 @@ export interface InvokeMap {
   // Local-only mode (electron/services/local-only.js, L01): off by default.
   'local-only:get': [undefined, { ok: true; on: boolean } | Failure];
   'local-only:set': [{ on: boolean }, { ok: true; on: boolean } | Failure];
+  // Plans R2 / R8 (electron/services/area-select.js, cursor-ask.js): ask about an area, ask beside the mouse. Off by default.
+  'ask-area:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
+  'ask-area:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];
+  'ask-area:open': [undefined, { ok: true; already?: boolean } | Failure];
+  'ask-cursor:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
+  'ask-cursor:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];
+  'ask-overlay:page': [import('../features/area-select/protocol').OverlayMessage, import('../features/area-select/protocol').OverlayReply];
+  'ask-relay:answer': [import('../features/area-select/protocol').RelayAnswer, { ok: true } | Failure];
 
   // Extra windows (features/windows)
   'get-info-panel-data': [string, InfoPanelData | null];
@@ -1273,6 +1402,7 @@ export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'
 
 export interface EventMap {
   'docindex:event': import('../services/docIndex').DocIndexEvent;
+  'notes:event': import('../services/notesFolder').NotesEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;
   'chrome:event': import('../services/chromeControl').ChromeEvent;
   'connectors:event': import('../services/connectors').ConnectorEvent;
@@ -1300,6 +1430,8 @@ export interface EventMap {
   'voice-beta:task': TaskSummary;
   /** The brain's provider health changed. */
   'voice-beta:brain-health': { changed?: string; state?: string };
+  /** Roamies plan R11: a retired model was replaced and saved. */
+  'voice-beta:model-replaced': { provider: string; from: string; to: string };
   /** Memory changed (memory-handlers.js broadcast): the Memory page refreshes. */
   'memory:event': { kind?: string; at?: number };
   /** A Visual Hub page being written (voice-beta-manager `_sendVisual`). */
@@ -1334,6 +1466,10 @@ export interface EventMap {
   'devices:permissions': { deviceId: string; permissions: DevicePermission[] };
   /** A phone waits for the user to compare the code. */
   'devices:enrol-asked': { deviceId: string; name: string; platform: string };
+  /** Plans R2 / R8: a question for the chat (area-select.js / cursor-ask.js relay), the selection window open or shut, the answer box's state. */
+  'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
+  'ask-area:state': { open: boolean };
+  'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
 }
 
 export type EventChannel = keyof EventMap;

@@ -72,6 +72,7 @@ import { SFX_EVENT, installUiSounds, setSfxEnabled, sfx, sfxEnabled, sfxForState
 import { QUALITIES, setQualityChoice } from '../services/quality';
 import { usePresenceHost } from '../features/presence/usePresenceHost';
 import { useRemoteLink } from '../features/remote/useRemoteLink';
+import { useAskRelay } from '../features/area-select/useAskRelay';
 import { activityLine } from '../features/stage/Stage';
 import { onScreenWork } from '../state/coreState';
 
@@ -285,6 +286,8 @@ function Shell({ account }: { account: GateAccount }) {
   usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'), isLocked);
   // Jarvis Remote: while signed in, the phone page can find this PC and call it.
   useRemoteLink(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), isLocked);
+  // Plans R2 / R8: questions from the box beside the mouse or beside a selected area go through this chat.
+  useAskRelay(ipc, jarvis, isLocked);
 
   // Interface sounds (on unless switched off): a tone for what Jarvis does, and for presses, switches and sending.
   const [sounds, setSounds] = useState(sfxEnabled);

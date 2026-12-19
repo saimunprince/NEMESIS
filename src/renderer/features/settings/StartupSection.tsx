@@ -5,6 +5,7 @@ import type { StartupState } from '../../types/ipc';
 import { errorText, tx } from './logic';
 import '../../styles/settings-extra.css';
 import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
+import { CommandLineGroup } from './CommandLineGroup';
 
 const isState = (v: unknown): v is StartupState => Boolean(v && typeof v === 'object' && typeof (v as StartupState).supported === 'boolean');
 
@@ -57,6 +58,7 @@ export function StartupSection({ ipc }: { ipc: IpcClient }) {
           </ul>
         </Group>
       )}
+      <CommandLineGroup ipc={ipc} />
     </Section>
   );
 }

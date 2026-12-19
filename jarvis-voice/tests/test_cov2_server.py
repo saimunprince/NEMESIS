@@ -200,7 +200,7 @@ STRICT_JSON_ROUTES = (
     ("/beta/interpreter", "bad_request"), ("/beta/turn", "bad_request"), ("/work/task", "bad_request"),
     ("/visual/run", "bad_request"), ("/visual/warm", "bad_request"), ("/world/run", "bad_request"),
     ("/world/search-result", "bad_request"), ("/browser/result", "bad_request"), ("/memory/result", "bad_request"),
-    ("/chrome/result", "bad_request"), ("/connector/result", "bad_request"), ("/soul/think", "bad_request"),
+    ("/notes/result", "bad_request"), ("/notes/config", "bad_request"), ("/chrome/result", "bad_request"), ("/connector/result", "bad_request"), ("/soul/think", "bad_request"),
     ("/meeting/transcribe", "bad_request"), ("/api/offer", "bad_offer"),
 )
 
@@ -674,13 +674,29 @@ class CollaboratorAnswerTests(ServerCase):
                 self.refused(self.post(path, content=BAD_JSON), 400, "bad_request")
 
     def test_results_for_calls_nobody_waits_for_are_not_delivered(self) -> None:
-        for path in ("/browser/result", "/memory/result", "/chrome/result", "/connector/result"):
+        for path in ("/browser/result", "/memory/result", "/notes/result", "/chrome/result", "/connector/result"):
             with self.subTest(path=path):
                 self.assertEqual(self.post(path, {"id": "nobody", "result": {"ok": True}}).json(), {"ok": True, "delivered": False})
                 self.refused(self.post(path, ["id"]), 400, "bad_request")
 
+    def test_the_notes_setting_pushed_while_a_conversation_runs(self) -> None:
+        import tempfile
+
+        from jarvis_voice import notes
+
+        self.addCleanup(notes.reset)
+        folder = tempfile.mkdtemp(prefix="notes-push-")
+        self.addCleanup(os.rmdir, folder)
+        body = {"notes": {"enabled": True, "folder": folder, "readOnly": ["_raw"], "writeFolder": "_jarvis"}, "owner": {"voice": True, "typed": False}}
+        self.assertEqual(self.post("/notes/config", body).json(), {"ok": True, "on": True})
+        self.assertEqual(notes.owner_refusal("typed"), notes.OWNER_ONLY)
+        self.assertEqual(self.post("/notes/config", {"notes": None}).json(), {"ok": True, "on": False})
+        self.assertFalse(notes.active())
+        self.assertEqual(self.post("/notes/config", {"notes": {"enabled": "yes", "folder": folder}}).json(), {"ok": True, "on": False})
+        self.refused(self.post("/notes/config", ["notes"]), 400, "bad_request")
+
     def test_a_result_wakes_the_call_that_waits_for_it(self) -> None:
-        from jarvis_voice import app_memory, browser, chrome, connectors
+        from jarvis_voice import app_memory, browser, chrome, connectors, notes
 
         async def wait_for(module, call_id: str):
             future = asyncio.get_running_loop().create_future()
@@ -690,7 +706,10 @@ class CollaboratorAnswerTests(ServerCase):
         async def result_of(future):
             return await asyncio.wait_for(future, 2)
 
-        for path, module in (("/browser/result", browser), ("/memory/result", app_memory), ("/chrome/result", chrome), ("/connector/result", connectors)):
+        for path, module in (
+            ("/browser/result", browser), ("/memory/result", app_memory), ("/notes/result", notes), ("/chrome/result", chrome),
+            ("/connector/result", connectors),
+        ):
             with self.subTest(path=path):
                 future = self.client.portal.call(wait_for, module, "call-1")
                 self.addCleanup(module._pending.pop, "call-1", None)

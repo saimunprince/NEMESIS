@@ -70,6 +70,9 @@ const MCP = {
   // Pictures (jarvis_voice/images.py).
   mcp__images__make_image: 'web',
   mcp__images__edit_image: 'web',
+  // The user's own notes folder (jarvis_voice/notes.py, plan R19).
+  mcp__notes__notes_search: 'read_files',
+  mcp__notes__notes_write: 'write_files',
 };
 
 // Whole MCP servers that belong to one permission.

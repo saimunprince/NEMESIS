@@ -1,6 +1,8 @@
 import { fail, messageOf, type ToolSpec } from './types';
 
 const MAX_BASE64 = 6_000_000; // engine bridge.MAX_IMAGE_BASE64_CHARS
+/** The id main gives a selected screen area (electron/services/area-select.js; features/area-select/note.ts). */
+const AREA_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /** Extra words the main process sends with the picture: which screens it holds (electron/services/screen-shots.js). */
 function noteOf(result: unknown): string {
@@ -21,11 +23,24 @@ export const takeScreenshot: ToolSpec = {
     type: 'object',
     properties: {
       screen: { type: 'integer', minimum: 1, maximum: 16, description: 'Leave out for every screen. A screen number for that screen alone.' },
+      // Plan R2 (electron/services/area-select.js): only when their message names a selected screen area.
+      area: { type: 'string', description: 'Only when their message names a screen area they selected: its id. Shows just that area.' },
     },
   },
   async run(args, { ipc }) {
     const screen = Number.isInteger(args.screen) ? (args.screen as number) : undefined;
-    const result = await ipc.invoke('desktop-screenshot', screen === undefined ? {} : { screen });
+    // An `area` that is there but not a usable id never becomes a picture of the whole screen:
+    // they asked about one box, so the brain is told to use the exact id or ask again.
+    const asked = args.area !== undefined && args.area !== null;
+    const id = typeof args.area === 'string' ? args.area.trim() : '';
+    const area = AREA_ID.test(id) ? id : undefined;
+    if (asked && !area) {
+      return fail(
+        'That screen area id is not valid. Use the exact id from their message, or ask them to select the area again; do not look at the whole screen instead. If they did not ask about a selected area, leave `area` out.',
+        'Screenshot failed',
+      );
+    }
+    const result = await ipc.invoke('desktop-screenshot', area ? { area } : screen === undefined ? {} : { screen });
     if (!('success' in result) || !result.success || typeof result.data !== 'string' || !result.data) {
       return fail(messageOf(result, 'The screenshot could not be taken.'), 'Screenshot failed');
     }
@@ -34,7 +49,7 @@ export const takeScreenshot: ToolSpec = {
     const note = noteOf(result);
     return {
       ok: true,
-      text: `This is the user's screen right now${size}.${note ? ` ${note}` : ''}`,
+      text: `${area ? 'This is the area of the screen they selected' : "This is the user's screen right now"}${size}.${note ? ` ${note}` : ''}`,
       image: { data: result.data, mimeType: result.mimeType || 'image/jpeg' },
       summary: 'Took a screenshot',
     };

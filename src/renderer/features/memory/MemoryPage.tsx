@@ -1,5 +1,6 @@
 import { MemoryFiles } from './MemoryFiles';
 import { MemoryPhotos } from './MemoryPhotos';
+import { MemoryCommitments } from './MemoryCommitments';
 import { Blank } from '../../components/Blank';
 import { useEffect, useId, useState } from 'react';
 import { t } from '../../i18n';
@@ -83,6 +84,7 @@ export function MemoryPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => vo
         <div className="nx-page-body nx-mem">
           <aside className="nx-mem-side" aria-label={t('memory.controls')}>
             <OverviewCard ipc={ipc} status={status} onChanged={() => void mem.refresh()} />
+            <MemoryCommitments ipc={ipc} />
             {(status.review?.drafts ?? 0) > 0 && <DraftsCard ipc={ipc} count={status.review?.drafts ?? 0} paused={status.paused} onChanged={() => void mem.refresh()} />}
             <AddCard ipc={ipc} paused={status.paused} onAdded={() => void mem.refresh()} />
             <EmbeddingsCard ipc={ipc} status={status} onChanged={() => void mem.loadStatus()} />

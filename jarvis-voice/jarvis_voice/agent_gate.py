@@ -146,6 +146,11 @@ class ToolGateMixin:
         refusal = identity_speaker.closed_call(
             self._speaker_channel(), name, args, self._config.memory_dir, self._config.cwd, getattr(self, "_speaker_told", None)
         )
+        if not refusal:
+            # Plan R19: the notes folder belongs to one person; closed memory closes it too (notes.py).
+            from jarvis_voice import notes
+
+            refusal = notes.closed_call(self._speaker_channel(), name, args, self._config.cwd, getattr(self, "_speaker_told", None))
         if refusal:
             self._tool_tried = True  # the brain did try to act this turn
         return refusal
@@ -159,7 +164,11 @@ class ToolGateMixin:
         note, self._speaker_told = identity_speaker.turn_note(
             self._speaker_channel(), getattr(self, "_speaker_told", None), same_turn=same_turn
         )
-        return note
+        # Plan R19: the standing notes in the prompt are the Owner's; a turn by anyone else is told so (notes.py).
+        from jarvis_voice import notes
+
+        extra = notes.turn_note(self._speaker_channel())
+        return "\n".join(part for part in (note, extra) if part)
 
     # ── People: where the line behind a tool call came from (identity_gate.py's question) ──
     #
@@ -285,6 +294,7 @@ class ToolGateMixin:
         return _identity_sentence(identity_gate, effect, reason, action)
 
     async def _decide(self, name: str, args: dict[str, Any], tool_id: str | None = None) -> tuple[bool, str]:
+        self._listed_web_skill()
         closed = self._memory_closed_call(name, args)  # People: memory is closed for this person (refused here, at the call)
         if closed:
             return False, closed
@@ -364,9 +374,20 @@ class ToolGateMixin:
     def _note_taint(self, name: str, args: dict[str, Any]) -> None:
         """Taint gate: this allowed call brings untrusted content into the turn (its result comes back anyway)."""
         found = taint.source(name, args)
+        if not found:
+            # Plan R19: a note clipped from the web, read with the file tools, is web content (notes.py).
+            from jarvis_voice import notes
+
+            found = notes.taint_source(name, args, self._config.cwd)
         if found and found not in self._taint:
             self._taint.append(found)
             logger.info(f"Agent: turn tainted — {found} ({name})")
+
+    def _notes_web(self) -> None:
+        """Plan R19: notes_search brought back a note clipped from the web: the turn read web content."""
+        if taint.WEB_PAGE not in self._taint:
+            self._taint.append(taint.WEB_PAGE)
+            logger.info("Agent: turn tainted — a web-clipped note (notes_search)")
 
     def _typed_args(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         """SA-03: a `type` call is checked together with the text typed before it on the same line."""
@@ -413,6 +434,33 @@ class ToolGateMixin:
         if perms:
             self._active_skills[skill] = perms
             logger.info(f"Agent: skill {skill} is active, limited to: {', '.join(perms)}")
+        # Plan R14: a skill installed from the web is untrusted text, like a web page. Opening it taints
+        # the turn, so its words can never approve a command, file change, task or schedule by themselves.
+        if taint.WEB_SKILL not in self._taint and self._is_web_skill(skill):
+            self._taint.append(taint.WEB_SKILL)
+            logger.info(f"Agent: turn tainted — {taint.WEB_SKILL} ({skill})")
+
+    def _is_web_skill(self, skill: str) -> bool:
+        """Plan R14: the app marked this skill as installed from the web (a marker file in its folder)."""
+        plugin = str(getattr(self._config, "skills_plugin", "") or "")
+        return bool(
+            skill and plugin and len(skill) <= 64 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill)
+            and os.path.lexists(os.path.join(plugin, "skills", skill, taint.WEB_SKILL_MARKER))
+        )
+
+    def _listed_web_skill(self) -> None:
+        """Plan R14: an enabled web skill's description and when_to_use sit in the brain's skill list on
+        every turn, so the model can act on them without opening the skill. While one is listed, every
+        tool call of the turn is judged as after outside content (asks before commands, file changes,
+        tasks and schedules). Turning the skill off in the app takes it off the list."""
+        if taint.WEB_SKILL in self._taint:
+            return
+        for raw in list(getattr(self._config, "skills", None) or [])[:200]:
+            skill = skill_perms.skill_name(raw)
+            if self._is_web_skill(skill):
+                self._taint.append(taint.WEB_SKILL)
+                logger.info(f"Agent: turn tainted — {taint.WEB_SKILL} is in the skill list ({skill})")
+                return
 
     async def _pre_tool_use(self, input_data: Any, tool_use_id: str | None, _context: Any) -> dict[str, Any]:
         allowed, message = await self._decide(

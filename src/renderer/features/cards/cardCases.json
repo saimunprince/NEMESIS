@@ -1,0 +1,119 @@
+{
+  "about": "Plan R5: answer-card schema cases. Both checks (electron/services/answer-cards-schema.js and src/renderer/features/cards/schema.ts) must give the same verdict and the same cleaned card for each.",
+  "accept": [
+    {
+      "name": "table with text and number cells; white space folded",
+      "input": {
+        "kind": "table",
+        "title": "  Phones \n compared ",
+        "note": "Prices from the shops' own pages.",
+        "data": {
+          "columns": ["Phone", "Price", "Battery"],
+          "rows": [
+            ["Pixel 10", 699, "4700 mAh"],
+            ["Galaxy S26", 799.5, "  4900\tmAh "],
+            ["iPhone 17", 829, ""]
+          ]
+        }
+      },
+      "card": {
+        "kind": "table",
+        "title": "Phones compared",
+        "note": "Prices from the shops' own pages.",
+        "data": {
+          "columns": ["Phone", "Price", "Battery"],
+          "rows": [
+            ["Pixel 10", 699, "4700 mAh"],
+            ["Galaxy S26", 799.5, "4900 mAh"],
+            ["iPhone 17", 829, ""]
+          ]
+        }
+      }
+    },
+    {
+      "name": "bar chart with a unit and a value below zero",
+      "input": {
+        "kind": "bar",
+        "title": "Temperature today",
+        "data": { "unit": "°C", "bars": [{ "label": "Dhaka", "value": 24 }, { "label": "Oslo", "value": -6.5 }] }
+      },
+      "card": {
+        "kind": "bar",
+        "title": "Temperature today",
+        "data": { "unit": "°C", "bars": [{ "label": "Dhaka", "value": 24 }, { "label": "Oslo", "value": -6.5 }] }
+      }
+    },
+    {
+      "name": "bar chart without a unit; an empty note is left out",
+      "input": { "kind": "bar", "title": "Votes", "note": "   ", "data": { "bars": [{ "label": "Yes", "value": 12 }] } },
+      "card": { "kind": "bar", "title": "Votes", "data": { "bars": [{ "label": "Yes", "value": 12 }] } }
+    },
+    {
+      "name": "timeline, detail optional",
+      "input": {
+        "kind": "timeline",
+        "title": "Project",
+        "data": { "events": [{ "when": "Jan 2027", "label": "Start" }, { "when": "Mar 2027", "label": "First release", "detail": "To ten users." }] }
+      },
+      "card": {
+        "kind": "timeline",
+        "title": "Project",
+        "data": { "events": [{ "when": "Jan 2027", "label": "Start" }, { "when": "Mar 2027", "label": "First release", "detail": "To ten users." }] }
+      }
+    },
+    {
+      "name": "flow of three steps, in Bangla",
+      "input": {
+        "kind": "flow",
+        "title": "চা বানানো",
+        "data": { "steps": [{ "label": "পানি গরম করুন" }, { "label": "চা পাতা দিন", "detail": "দুই মিনিট" }, { "label": "দুধ আর চিনি" }] }
+      },
+      "card": {
+        "kind": "flow",
+        "title": "চা বানানো",
+        "data": { "steps": [{ "label": "পানি গরম করুন" }, { "label": "চা পাতা দিন", "detail": "দুই মিনিট" }, { "label": "দুধ আর চিনি" }] }
+      }
+    },
+    {
+      "name": "quiz with the right answer by number",
+      "input": {
+        "kind": "quiz",
+        "title": "Capitals",
+        "data": { "questions": [{ "question": "Capital of Japan?", "choices": ["Osaka", "Tokyo", "Kyoto"], "answer": 1, "explain": "Since 1868." }] }
+      },
+      "card": {
+        "kind": "quiz",
+        "title": "Capitals",
+        "data": { "questions": [{ "question": "Capital of Japan?", "choices": ["Osaka", "Tokyo", "Kyoto"], "answer": 1, "explain": "Since 1868." }] }
+      }
+    }
+  ],
+  "reject": [
+    { "name": "not an object (HTML text)", "input": "<b>hello</b>" },
+    { "name": "a list instead of a card", "input": [] },
+    { "name": "unknown kind", "input": { "kind": "html", "title": "x", "data": {} } },
+    { "name": "an HTML field next to the data", "input": { "kind": "bar", "title": "x", "html": "<script>1</script>", "data": { "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "a style field on a bar", "input": { "kind": "bar", "title": "x", "data": { "bars": [{ "label": "a", "value": 1, "color": "red" }] } } },
+    { "name": "__proto__ key", "input": { "kind": "bar", "title": "x", "data": { "__proto__": { "polluted": true }, "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "no title", "input": { "kind": "bar", "data": { "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "title too long", "input": { "kind": "bar", "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "data": { "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "a bell character in a label", "input": { "kind": "bar", "title": "x", "data": { "bars": [{ "label": "a\u0007b", "value": 1 }] } } },
+    { "name": "a right-to-left override in the title", "input": { "kind": "bar", "title": "safe‮txt.exe", "data": { "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "a right-to-left mark (RLM) in a label", "input": { "kind": "bar", "title": "x", "data": { "bars": [{ "label": "Price‏ list", "value": 1 }] } } },
+    { "name": "a left-to-right mark (LRM) in the title", "input": { "kind": "bar", "title": "a‎b", "data": { "bars": [{ "label": "a", "value": 1 }] } } },
+    { "name": "an Arabic letter mark (ALM) in a table cell", "input": { "kind": "table", "title": "x", "data": { "columns": ["a"], "rows": [["1؜2"]] } } },
+    { "name": "a value given as text", "input": { "kind": "bar", "title": "x", "data": { "bars": [{ "label": "a", "value": "12" }] } } },
+    { "name": "a value too large", "input": { "kind": "bar", "title": "x", "data": { "bars": [{ "label": "a", "value": 1e16 }] } } },
+    { "name": "no bars", "input": { "kind": "bar", "title": "x", "data": { "bars": [] } } },
+    { "name": "data is null", "input": { "kind": "table", "title": "x", "data": null } },
+    { "name": "a row with too few cells", "input": { "kind": "table", "title": "x", "data": { "columns": ["a", "b"], "rows": [["1"]] } } },
+    { "name": "seven columns", "input": { "kind": "table", "title": "x", "data": { "columns": ["a", "b", "c", "d", "e", "f", "g"], "rows": [["1", "2", "3", "4", "5", "6", "7"]] } } },
+    { "name": "a cell that is an object", "input": { "kind": "table", "title": "x", "data": { "columns": ["a"], "rows": [[{ "html": "<i>x</i>" }]] } } },
+    { "name": "a cell that is true", "input": { "kind": "table", "title": "x", "data": { "columns": ["a"], "rows": [[true]] } } },
+    { "name": "a flow of one step", "input": { "kind": "flow", "title": "x", "data": { "steps": [{ "label": "only" }] } } },
+    { "name": "a timeline event with no label", "input": { "kind": "timeline", "title": "x", "data": { "events": [{ "when": "today" }] } } },
+    { "name": "a quiz answer past the last choice", "input": { "kind": "quiz", "title": "x", "data": { "questions": [{ "question": "q?", "choices": ["a", "b"], "answer": 2 }] } } },
+    { "name": "a quiz answer that is not whole", "input": { "kind": "quiz", "title": "x", "data": { "questions": [{ "question": "q?", "choices": ["a", "b"], "answer": 0.5 }] } } },
+    { "name": "a quiz with one choice", "input": { "kind": "quiz", "title": "x", "data": { "questions": [{ "question": "q?", "choices": ["a"], "answer": 0 }] } } }
+  ]
+}

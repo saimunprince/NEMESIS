@@ -7,8 +7,6 @@ import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
 import './styles/polish-consistency.css';
-// The home refresh (19 Dec 2026): last, over every rule above.
-import './styles/polish-home-refresh.css';
 import { withName } from './i18n/name';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
@@ -21,6 +19,9 @@ import { BrowserWindowPage } from './features/windows/BrowserWindowPage';
 import { PresenceOverlay } from './features/presence/PresenceOverlay';
 import { WallpaperPage } from './features/presence/WallpaperPage';
 import { GestureHud } from './features/gesture/GestureHud';
+import { CardWindow } from './features/cards/CardWindow';
+import { AreaSelectPage } from './features/area-select/AreaSelectPage';
+import { AskBubblePage } from './features/cursor-ask/AskBubblePage';
 
 // Plan R9: the window title follows the assistant's name too.
 document.title = withName(document.title);
@@ -38,6 +39,7 @@ document.body.dataset.window = route.kind;
 const root = document.getElementById('root');
 if (root) {
   const view =
-    route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : <App />;
+    route.kind === 'area' ? <AreaSelectPage ipc={ipc()} /> : route.kind === 'ask' ? <AskBubblePage ipc={ipc()} /> :
+    route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : <App />;
   createRoot(root).render(view);
 }

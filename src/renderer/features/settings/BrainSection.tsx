@@ -11,6 +11,7 @@ import { useBrainHealth } from './useBrainHealth';
 import { MyDocumentsGroup } from '../mydocs/MyDocumentsGroup';
 import { LessonsGroup } from '../lessons/LessonsGroup';
 import { PicturesGroup } from '../images/PicturesGroup';
+import { CustomModelId, LiteModeGroup, LocalVisionControl, ModelUseGroups, suggestLite } from './ModelExtras';
 
 interface Props {
   ipc: IpcClient;
@@ -36,6 +37,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
   const [url, setUrl] = useState('');
   const [model, setModel] = useState('');
   const [models, setModels] = useState<string[]>([]);
+  // Roamies plan R9: model sizes the server reported on Check (billions of parameters), for the Lite mode suggestion.
+  const [sizes, setSizes] = useState<Record<string, number>>({});
   const [ladder, setLadder] = useState<string[]>([]);
   const [spare, setSpare] = useState('');
   const [check, setCheck] = useState<Check>({ kind: 'idle' });
@@ -88,6 +91,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       return;
     }
     setModels(result.models);
+    setSizes(result.sizes ?? {});
     if (!result.models.includes(model) && result.models[0]) {
       setModel(result.models[0]);
       edit();
@@ -157,6 +161,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         {config.mode === 'cloud' && <p className="nx-set-hint">{t('settings.brain.cloudNote')}</p>}
       </Group>
 
+      <LiteModeGroup voice={voice} conversationLive={conversationLive} model={model} suggestion={suggestLite({ main, model, sizes, threshold: config.liteSuggestB, lite: config.lite })} />
+
       <Group title={t('settings.brain.server')} hint={usesOllama ? undefined : t('settings.brain.serverHint')}>
         <label className="nx-set-label" htmlFor="nx-brain-url">
           {t('settings.brain.address')}
@@ -196,6 +202,14 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
           disabled={!models.length}
           options={models.length ? models.map((name) => ({ value: name, label: name })) : [{ value: '', label: t('settings.brain.pressCheck') }]}
         />
+        <CustomModelId
+          onUse={(id) => {
+            setModels((list) => (list.includes(id) ? list : [id, ...list]));
+            setModel(id);
+            edit();
+          }}
+        />
+        <LocalVisionControl voice={voice} conversationLive={conversationLive} />
       </Group>
 
       <Group title={t('settings.brain.ladder')} hint={t('settings.brain.ladderHint', { max: MAX_LADDER })}>
@@ -257,6 +271,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         )}
       </div>
       <SaveStatus state={save.state} />
+
+      <ModelUseGroups ipc={ipc} voice={voice} conversationLive={conversationLive} />
 
       {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}
       <MyDocumentsGroup ipc={ipc} />

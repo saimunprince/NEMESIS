@@ -390,3 +390,63 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 | `identity:event` | `main.js` (People service `send`, main window only) | `{ type: 'state' \| 'changed', status }`: the same status `identity:status` gives. `changed` follows a change of people or switches; `state` a change of who is recognised or proven |
 | `presence:*` (`state`, `snapshot`, `frame`, `command`, `ghost`, `host-config`, `visible`, `wallpaper-*`), `gesture:to-hud` | `services/desktop-presence.js`, `services/gesture-control.js` | Overlay / HUD state |
 | `info-panel-updated`, `main-window-close`, `startup:launch`, `wake-word-detected`, `update-status` | `main.js` | Window and launch notices; wake word text |
+
+### Roamies R14: install a skill from the web (19 Dec 2026, branch `roamies`)
+
+All four are handled in `main/ipc/skills-handlers.js` (`registerSkillInstallHandlers`) and answer `{ ok: true, ... }` or `{ ok: false, code, message? }`. The switch is off by default; with it off, preview and install answer `code: 'off'`; in local-only mode, preview answers `code: 'local_only'` before any download.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `skills-install-status` | invoke | none | none needed | settings (switch, local-only state, known names) |
+| `skills-install-enable` | invoke | `{ enabled: boolean }` | boolean only | settings (`<userData>/skills-install.json` `webInstall`) |
+| `skills-install-preview` | invoke | `{ source: string }` (at most 2000 characters) | string and length here; link rules, HTTPS, GitHub host, size and time limits in `services/skills/install.js` | network (one HTTPS GET through `safe-fetch.js`); returns the skill's text preview, never writes |
+| `skills-install` | invoke | `{ token: string, name?: string }` | token at most 64 characters; name at most 80; nothing else is passed on (the page cannot send skill text) | writes a skill after a native confirmation dialog in main |
+
+Repair after the independent check (19 Dec 2026): the preview's `whenToUse` is shown on the page and in the dialog; a preview whose description or when_to_use is flagged by injection-scan carries the refusal `listing_flagged` and cannot be installed. In the engine, while an installed web skill is in the brain's skill list (turned on), every turn counts as holding outside content (`agent_gate.py` `_listed_web_skill`), because that list text is read on every turn.
+
+### Roamies R2 and R8: ask about an area, ask beside the mouse (19 Dec 2026, branch `roamies`)
+
+Handled in `services/area-select.js` (`registerAreaIpc`) and `services/cursor-ask.js` (`registerAskIpc`). Both switches are off by default; with a switch off its hotkey is not held and `ask-area:open` answers `code: 'off'`. Behind Jarvis's lock, or while signed out, nothing opens and the switches cannot be changed. `desktop-screenshot` with any `area` that is not a kept id answers `NO_AREA`, never a whole-screen picture.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `ask-area:get` | invoke | none | none needed | settings (switch, window open, shortcut state) |
+| `ask-area:set` | invoke | `{ on: boolean }` | boolean only; refused while locked | settings (`<userData>/area-select.json`) |
+| `ask-area:open` | invoke | none | switch and lock checked in main | opens the selection window (the floating orb's button, shown only while the switch is on; R13 `--area` calls the same path) |
+| `ask-cursor:get` | invoke | none | none needed | settings |
+| `ask-cursor:set` | invoke | `{ on: boolean }` | boolean only; refused while locked | settings (`<userData>/cursor-ask.json`) |
+| `ask-overlay:page` | invoke | `{ type: 'ready' \| 'cancel' \| 'select' \| 'close' \| 'size' \| 'ask', ... }` | answered only for the selection window's or the answer box's own `webContents`; question at most 2000 characters; box mapped and clipped in main | screen picture (only to the selection window that shows it); the question |
+| `ask-relay:answer` | invoke | `{ id, text, done, error? }` | only from the main window, only for the question waiting; text at most 20000 characters | the answer text, shown in the box |
+| `ask-relay:submit` | main → main window | `{ id, kind: 'cursor' \| 'area', text, areaId?, voice }` | the page sends it as a typed message (not while locked) | the question |
+| `ask-area:state` | main → main window | `{ open: boolean }` | none | lights the privacy strip's screen flag |
+| `ask-overlay:update` | main → answer box | the box's state (question, answer, status, error) | none | the answer text |
+
+`desktop-screenshot` also takes `{ area: string }` (an id main gave the selected box): it answers with that cut-out only, after the same lock check, and refuses an unknown or expired id (5 minutes, first value).
+
+### Roamies R9, R10, R11, R16: model settings and token use (19 Dec 2026, branch `roamies`)
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `voice-beta:save-config` (new fields) | invoke | `lite`, `replaceRetired`, `tokensOnHome` (boolean); `liteSuggestB` (number 1 to 200); `localVision` (`{ ollama: 'unset' \| 'yes' \| 'no' }`) | exact types in `voice-beta/config.js` `saveConfig`; anything else answers `bad_<field>` | settings (`voice-beta` config file); all off / `unset` by default |
+| `voice-beta:token-use` | invoke | none | none needed | reads `<Documents>/Jarvis Data/usage/usage-YYYY-MM.jsonl` (counts and cost only, never text); answers `{ ok, show: false, reason }` while the setting is off, for a local brain and in local-only mode |
+| `voice-beta:model-replaced` | main -> main window | `{ provider, from, to }` | sent only after a replacement was saved | model names |
+| engine event `model_missing` | engine stdout -> main | `{ provider, model, using, kind }` | main saves only with the switch on, not in local-only mode, same provider, same kind, `using` on Jarvis's own list, and only while `model` is still the saved one | model names |
+
+`voice-beta:ollama-models` now also answers `sizes` (`{ model: billions }`, only where the server reported a size).
+
+### Roamies R3, R5, R13: commitments, answer cards, commands from a second start (19 Dec 2026, branch `roamies`, added in the integration pass)
+
+Written from each area's report and `src/renderer/types/ipc.ts`. R3's handlers are in `main/ipc/commitments-handlers.js`, R5's in `services/answer-cards.js`, R13's in `services/cli-commands.js`. All three switches are off by default.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `commitments:state` | invoke | none | none needed | settings (switch, why a nudge is held) |
+| `commitments:set` | invoke | `{ enabled: boolean }` | boolean only; refused under Face Lock or signed out (`locked`) | settings (`<userData>/commitments.json`) |
+| `commitments:list` | invoke | `{ limit?: number }` | through the memory scope (`memory()`), so each person reaches only their own; `off` while the switch is off, `locked` under Face Lock or signed out | memory (the user's own words) |
+| `commitments:done`, `commitments:forget` | invoke | `{ id: number, uid: string }` | `uid` must match `/^i_[A-Za-z0-9]{4,64}$/` and the row's own key (`not_found` otherwise); `off` / `locked` as above | memory; Forget removes the row for good |
+| `commitments:time` | invoke | `{ id: number, uid: string, dueTs: number }` | as above, and `dueTs` in the future, at most 2 years ahead (`bad_time`) | memory |
+| `cards:show` | invoke | a card `{ kind, title, data, note? }` | main window only; the same strict schema as the renderer (types, lengths, counts, no unknown fields, no control or direction characters, at most 8000 characters as JSON); `off`, `locked`, `invalid` | the brain's answer data, shown only on this PC |
+| `cards:get`, `cards:action` | invoke | `{ id }`, `{ id, action }` (`pin`, `unpin`, `enlarge`, `shrink`, `close`, `copy-text`, `copy-csv`, `hover`, `leave`) | only from that card's own window | copy writes to the clipboard (CSV made safe against formulas) |
+| `cards:get-settings`, `cards:set-settings` | invoke | none, `{ enabled: boolean }` | set from the main window only | settings (`<userData>/answer-cards.json`) |
+| `cli-commands:get-state` | invoke | none | none needed | settings (switch, the five commands, the program's path when packaged) |
+| `cli-commands:set-enabled` | invoke | `boolean` | boolean only | settings (`<userData>/cli-commands.json`); the commands themselves arrive through the single-instance lock, not over IPC |

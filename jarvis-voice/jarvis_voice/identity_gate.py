@@ -188,6 +188,7 @@ _APP_KINDS: dict[str, str] = {
     "close_panel": EVERYDAY,
     "show_screen": EVERYDAY,  # one of the app's own screens
     "show_visual": EVERYDAY,
+    "show_card": EVERYDAY,  # plan R5: a card of data beside the orb; the app draws it, nothing runs
     "send_notification": EVERYDAY,  # a desktop notification to whoever is at this PC
     "today_headline_print_tool": EVERYDAY,
     "ask_user": EVERYDAY,
@@ -282,6 +283,15 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__tasks__stop_task": EVERYDAY,
     "mcp__tasks__pause_task": EVERYDAY,
     "mcp__tasks__resume_task": EVERYDAY,
+    # Plan R19: the user's own notes folder (notes.py): one person's notes, like their mail and documents.
+    # A write is also a file change (_MULTI_KINDS); the table keeps its most guarded kind for older readers.
+    "mcp__notes__notes_search": PERSONAL_ACCOUNTS,
+    "mcp__notes__notes_write": PERSONAL_ACCOUNTS,
+}
+
+# Tools that touch more than one kind every time they run (all of them are asked).
+_MULTI_KINDS: dict[str, frozenset[str]] = {
+    "mcp__notes__notes_write": frozenset({PERSONAL_ACCOUNTS, CHANGE_FILES}),
 }
 
 APP_PREFIX = "mcp__jarvis__"
@@ -2516,6 +2526,8 @@ def kinds(name: Any, args: Mapping[str, Any] | None = None, *, memory_dir: str =
     """Every kind of action one tool call touches, most guarded first (never empty)."""
     name = str(name or "")
     args = args if isinstance(args, Mapping) else {}
+    if name in _MULTI_KINDS:
+        return _ordered(_MULTI_KINDS[name])
     fixed = TOOL_KINDS.get(name)
     if fixed == BY_COMMAND:
         return shell_kinds(args.get("command"), bash=name == "Bash", memory_dir=memory_dir, cwd=cwd)

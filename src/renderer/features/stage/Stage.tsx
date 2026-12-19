@@ -10,6 +10,7 @@ import { OrbLayer } from '../home/OrbLayer';
 import { useMadePictures } from '../home/useMadePictures';
 import { Hud } from '../home/Hud';
 import { hudGauges } from '../home/gauges';
+import { useTokenUse } from '../home/useTokenUse';
 import type { Orb } from '../home/orbScene';
 import { Composer } from '../chat/Composer';
 import type { SystemMetrics } from '../../types/ipc';
@@ -163,14 +164,16 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const pictures = useMadePictures(ipc, state.messages);
   const shown = stageCore(core, jobs.length);
   const toolsLive = Math.max(sub.tools.length, jobs.length);
+  // Roamies plan R16: token use (only when the setting is on and the brain is not local); read again after each turn.
+  const tokens = useTokenUse(ipc, !hubOpen && !covered, turns);
   const gauges = useMemo(
     () =>
       hudGauges(
-        { metrics, memories, toolsLive, toolsReady: 0, turns },
+        { metrics, memories, toolsLive, toolsReady: 0, turns, tokens },
         (key) => t(`hud.${key}` as MessageKey),
         { live: (n) => t('hud.toolsLive', { n }), ready: () => t('hud.toolsIdle'), turns: (n) => (n === 1 ? t('hud.turn') : t('hud.turns', { n })), free: (v) => t('hud.free', { v }) },
       ),
-    [metrics, memories, toolsLive, turns],
+    [metrics, memories, toolsLive, turns, tokens],
   );
   // The classic lane: typed jobs go to the background work desk; it takes no speech.
   const lane = useLane();

@@ -19,6 +19,7 @@ import type { CoreState } from '../../state/coreState';
 import type { AuraPalettes } from '../../services/orbLook';
 import { AGENT_SLOTS, COMPACT_BUDGET, MEMORY_NODES, MOTION, ORB_BUDGETS, ORB_CAMERA, ORB_SHELLS, compactDpr, orbFraming, stepPace, type Orb, type OrbOptions } from './orbScene';
 import { createShelf } from './orbitShelf';
+import { GENTLE_PACE, GENTLE_SWING } from '../../services/motion';
 
 export interface AuraOptions extends Omit<OrbOptions, 'palettes'> {
   palettes: AuraPalettes;
@@ -100,11 +101,9 @@ vec3 wind(vec3 d, float amount) {
 }
 void main() {
   vec3 dir = normalize(wind(aDir, uThink * 0.55));
-  // Owner (19 Dec 2026): the voice moves the shape smoothly. Broad, slow swells (one soft octave
-  // and a faint second), and the voice mostly swells the whole ball, so it stays round and calm.
-  float wave = vnoise(dir * 1.25 + vec3(0.0, uFlow * 0.26, uFlow * 0.17)) * 0.82
-             + vnoise(dir * 2.4 - vec3(uFlow * 0.3)) * 0.18 - 0.5;
-  float r = uRadius * (1.0 + 0.03 * uBreath + uLevel * 0.07) + wave * (0.13 + uLevel * 0.12 + uThink * 0.06);
+  float wave = vnoise(dir * 1.7 + vec3(0.0, uFlow * 0.32, uFlow * 0.21)) * 0.65
+             + vnoise(dir * 3.6 - vec3(uFlow * 0.45)) * 0.35 - 0.5;
+  float r = uRadius * (1.0 + 0.03 * uBreath) + wave * (0.16 + uLevel * 0.42 + uThink * 0.08);
 
   // Leaning in to listen: the side towards the camera sinks a little.
   float ear = smoothstep(0.35, 1.0, dot(dir, uEar)) * uListen;
@@ -113,7 +112,7 @@ void main() {
   // Sparks: about one point in seven leaves the surface on a loud word, travels out and fades.
   float spark = step(0.86, aSeed.x) * (1.0 - uStill) * clamp(uLevel * 2.0, 0.0, 1.0);
   float travel = fract(aSeed.y * 5.3 + uTime * 0.42);
-  r += spark * travel * 0.7;
+  r += spark * travel * 1.5;
 
   // A pulse: a band of light from the top pole to the bottom one.
   float lat = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
@@ -416,11 +415,14 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     const real = Math.min(1.5, (now - last) / 1000);
     last = now;
     pace = stepPace(pace, paceTarget, real);
-    const dt = Math.min(0.05, real) * pace;
-    clock += dt;
+    // Reduced motion (plan R17): the clock runs at GENTLE_PACE; the cloud keeps moving, slowly.
     const still = options.reducedMotion?.() === true;
+    const step = Math.min(0.05, real) * pace;
+    const dt = still ? step * GENTLE_PACE : step;
+    clock += dt;
     // As in orbScene: the small orb follows the real state in real time (it draws rarely while unseen).
-    const follow = compact ? real : dt;
+    // Reduced motion slows the motion only, not how quickly a new state or level shows.
+    const follow = compact ? real : step;
     const k = Math.min(1, follow * 2.5);
     speed += (targetSpeed - speed) * k;
     listen += (listenTarget - listen) * Math.min(1, follow * 4);
@@ -433,15 +435,13 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     cur.accent.lerp(tgt.accent, k);
     cur.glow += (tgt.glow - cur.glow) * k;
 
-    // The waves drift at a pace that follows the state; reduced motion keeps them almost still.
-    const drift = still ? 0.06 : 0.38 * Math.pow(speed, 0.7);
+    // The waves drift at a pace that follows the state; under reduced motion dt is already slower.
+    const drift = 0.38 * Math.pow(speed, 0.7);
     flow += dt * drift;
-    breath += dt * (still ? 0.3 : 0.9 + 0.25 * speed);
+    breath += dt * (0.9 + 0.25 * speed);
     for (let i = 0; i < PULSES; i++) if (pulses[i] < 1) pulses[i] = Math.min(1, pulses[i] + follow * 0.55);
-    if (!still) {
-      root.rotation.y += dt * 0.07 * speed;
-      root.rotation.x = Math.sin(clock * 0.17) * 0.12;
-    }
+    root.rotation.y += dt * 0.07 * speed;
+    root.rotation.x = Math.sin(clock * 0.17) * 0.12;
 
     if (asm !== asmTarget) {
       const om = 2 / 0.42;
@@ -471,7 +471,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     uniforms.uLevel.value = energy;
     uniforms.uBreath.value = Math.sin(breath);
     uniforms.uListen.value = listen;
-    uniforms.uThink.value = still ? 0 : think;
+    uniforms.uThink.value = still ? think * GENTLE_SWING : think;
     uniforms.uAsm.value = asm;
     uniforms.uStill.value = still ? 1 : 0;
     uniforms.uEar.value.copy(ear);
@@ -502,7 +502,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     memUniforms.uTime.value = clock;
     memUniforms.uWhole.value = whole;
     memUniforms.uColour.value.copy(cur.accent);
-    shelf?.step(dt, still, whole);
+    shelf?.step(dt, false, whole);
 
     if (bloom) bloom.strength = (compact ? 0.6 : 0.85) + energy * 0.22 + 0.05 * Math.sin(breath);
     controls.update();

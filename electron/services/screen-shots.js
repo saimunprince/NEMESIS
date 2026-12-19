@@ -228,7 +228,108 @@ async function captureScreens(deps, args = {}) {
   };
 }
 
+// ── Plan R2 (docs/ROAMIES_IDEAS_PLAN.md): one screen whole, and a box cut out of it ──────────
+// area-select.js pictures the screen under the mouse once, shows that picture dimmed in a
+// full-screen window, and cuts out the box the user drags. Only the cut-out goes to the brain.
+
+const AREA_MAX_DIM = 1280;  // the same long side as the screenshot tool
+const AREA_QUALITY = 70;    // first value: a cut-out is small, and the text in it must stay readable
+const AREA_MIN_PX = 8;      // first value: a box smaller than this (in real pixels) is a click, not a box
+
+const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
+
+/**
+ * Where a box drawn over a picture of one screen lands in that picture's own pixels.
+ * `rect` and `view` are in the selection window's CSS pixels (the picture is drawn to fill the
+ * window exactly); `image` is the picture's size in real pixels. The box is taken as a share of
+ * the window, so the screen's scale factor (100 %, 150 %...), the page zoom and the difference
+ * between DIP and real pixels on monitors with different scales all cancel out: the cut-out is
+ * exactly what was inside the box on the screen. A box dragged up or left (negative size) is
+ * turned round; a box partly outside is clipped.
+ * Returns { x, y, width, height } in image pixels, or null for a box that is too small or outside.
+ */
+function areaToPixels(rect, view, image, minPx = AREA_MIN_PX) {
+  const vw = finite(view?.width);
+  const vh = finite(view?.height);
+  const iw = finite(image?.width);
+  const ih = finite(image?.height);
+  if (!(vw > 0 && vh > 0 && iw > 0 && ih > 0)) return null;
+  let x = finite(rect?.x);
+  let y = finite(rect?.y);
+  let w = finite(rect?.width);
+  let h = finite(rect?.height);
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  if (w < 0) { x += w; w = -w; }
+  if (h < 0) { y += h; h = -h; }
+  const sx = iw / vw;
+  const sy = ih / vh;
+  // Outward rounding: every pixel the box touches is kept.
+  const left = Math.max(0, Math.floor(x * sx));
+  const top = Math.max(0, Math.floor(y * sy));
+  const right = Math.min(Math.floor(iw), Math.ceil((x + w) * sx));
+  const bottom = Math.min(Math.floor(ih), Math.ceil((y + h) * sy));
+  const width = right - left;
+  const height = bottom - top;
+  return width >= minPx && height >= minPx ? { x: left, y: top, width, height } : null;
+}
+
+/**
+ * One screen (Electron display id) as a picture at its full real size, behind the same gates as
+ * captureScreens: nothing while Jarvis is locked or while a private window is open, and an
+ * earlier "looking" sign taken down first. `deps.grabWhole` (Linux: the desktop portal's one
+ * picture of the whole desktop, a PNG buffer) is used in place of desktopCapturer when given;
+ * the screen is then cut out of it, or refused when that cannot be done exactly.
+ * Returns { success: true, image, display, number } or { success: false, code, error }.
+ */
+async function captureScreenImage(deps, { displayId } = {}) {
+  const { desktopCapturer, screen, nativeImage, lookSign } = deps;
+  if (deps.isLocked?.()) return { success: false, code: 'LOCKED', error: LOCKED };
+  const ordered = orderDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay()?.id, screen);
+  const target = ordered.find((s) => String(s.display.id) === String(displayId));
+  if (!target) return { success: false, code: 'NO_SUCH_SCREEN', error: 'That screen was not found.' };
+  // Linux: listing windows through desktopCapturer opens a share dialog, so only the window in
+  // front is checked there (as the desktop-screenshot handler does).
+  const refused = deps.grabWhole
+    ? (deps.focus?.()?.private ? { success: false, code: 'PRIVATE_WINDOW', error: PRIVATE } : null)
+    : await privacyRefusal(deps);
+  if (refused) return refused;
+  await lookSign?.beforeCapture();
+  let image = null;
+  if (deps.grabWhole) {
+    const whole = nativeImage.createFromBuffer(await deps.grabWhole());
+    if (ordered.length > 1) {
+      const rect = cropForScreen(ordered, target, whole.getSize());
+      if (!rect) return { success: false, code: 'SCREEN_NOT_CUT', error: 'This screen could not be cut out of the desktop picture exactly (screens at different scales).' };
+      image = whole.crop(rect);
+    } else {
+      image = whole;
+    }
+  } else {
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: target.real.width, height: target.real.height } });
+    const src = (sources || []).find((s) => String(s.display_id) === String(target.display.id))
+      || ((sources || []).length === 1 && ordered.length === 1 ? sources[0] : null);
+    image = src && src.thumbnail ? src.thumbnail : null;
+  }
+  if (deps.isLocked?.()) return { success: false, code: 'LOCKED', error: LOCKED };
+  if (!image || image.isEmpty()) return { success: false, code: 'NOT_READ', error: 'The screen could not be read.' };
+  return { success: true, image, display: target.display, number: target.number };
+}
+
+/**
+ * Cut `rect` (image pixels, from areaToPixels) out of a screen picture, bring its long side down
+ * to `maxDim`, and give it as the screenshot tool gives a picture: { data, mimeType, resolution }.
+ */
+function cutArea(image, rect, { maxDim = AREA_MAX_DIM, quality = AREA_QUALITY } = {}) {
+  let part = image.crop(rect);
+  const { width, height } = part.getSize();
+  const k = Math.min(1, maxDim / Math.max(width, height, 1));
+  if (k < 1) part = part.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' });
+  const size = part.getSize();
+  return { data: part.toJPEG(quality).toString('base64'), mimeType: 'image/jpeg', resolution: { width: size.width, height: size.height } };
+}
+
 module.exports = {
   captureScreens, privacyRefusal, orderDisplays, describe, relation, pickTargets, layoutPicture, cropForScreen, privateTitles, composite, noteFor, realSize,
-  MAX_DIM, LOCKED, PRIVATE,
+  areaToPixels, captureScreenImage, cutArea,
+  MAX_DIM, LOCKED, PRIVATE, AREA_MAX_DIM, AREA_QUALITY, AREA_MIN_PX,
 };

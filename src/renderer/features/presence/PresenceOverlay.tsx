@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { MiniOrb } from '../home/MiniOrb';
 import { Icon } from '../../components/Icon';
-import { presenceSend, type PresenceCommand, type PresenceFrame, type PresenceSnapshot, type PresenceState } from './protocol';
+import { presenceSend, type PresenceCommand, type PresenceFrame, type PresencePlacement, type PresenceSnapshot, type PresenceState } from './protocol';
+import { initialReplies, repliesReducer } from './replies';
+import { ax } from '../area-select/strings';
+import './presence-place.css';
+
+const PLACE_KEYS: Record<PresencePlacement, MessageKey> = { top: 'pres.placeTop', corner: 'pres.placeCorner', mouse: 'pres.placeMouse' };
+/** How often unpinned replies are checked for their time being up. */
+const REPLY_TICK_MS = 1000;
 
 const REST: PresenceSnapshot = { phase: 'idle', working: false, asking: false, core: 'offline', voice: 'off', listenMode: 'conversation', holding: false, line: '' };
 const command = (c: PresenceCommand) => presenceSend('presence:command', c);
@@ -41,7 +48,11 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
   // Read by the handlers below between renders: is the window on screen, the voice of the last
   // snapshot, is the pointer on the notch right now, has it been there since this voice session
   // started, and the two timers.
-  const live = useRef({ shown: false, voice: REST.voice, inside: false, met: false, leave: 0, peek: 0 });
+  const live = useRef({ shown: false, voice: REST.voice, inside: false, reply: false, met: false, leave: 0, peek: 0, keep: false });
+  // Roamies R12: replies under the orb (only sent here while "Show replies" is on).
+  const [replies, dispatchReply] = useReducer(repliesReducer, initialReplies);
+  const keepReplies = prefs?.prefs.keepReplies === true;
+  live.current.keep = keepReplies;
 
   useEffect(() => {
     const l = live.current;
@@ -65,6 +76,7 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
           l.met = next.voice !== 'off' && (l.met || l.inside);
           show(l.shown && !l.met && next.voice !== 'off');
         }
+        dispatchReply({ type: 'snapshot', reply: s.reply, shown: l.shown, at: Date.now() });
         setSnap(next);
       }),
       ipc.on('presence:frame', (f) => {
@@ -79,6 +91,7 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
         // Off screen: nothing stays open. A hidden window never hears the pointer leave, and gets
         // no more levels, so both are forgotten here (the main process forgets the pointer too).
         show(false);
+        dispatchReply({ type: 'hidden', keep: l.keep });
         window.clearTimeout(l.leave);
         l.inside = false;
         setOver(false);
@@ -99,12 +112,16 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
   // under a pointer that is only crossing it (or the gap between the notch and its menu).
   useEffect(() => {
     const l = live.current;
-    const set = (next: boolean) => {
-      if (next === l.inside) return;
+    // `reply`: the pointer is on a reply under the notch (R12). It takes clicks there, but the card
+    // does not open for it, so the reply does not jump away from under the pointer.
+    const set = (next: boolean, reply = false) => {
+      if (next === l.inside && reply === l.reply) return;
+      const was = l.inside;
       l.inside = next;
-      presenceSend('presence:hit', next);
+      l.reply = reply;
+      if (next !== was) presenceSend('presence:hit', next);
       window.clearTimeout(l.leave);
-      if (next) {
+      if (next && !reply) {
         // The pointer has come: from here it decides, and the short show is over.
         if (l.voice !== 'off') l.met = true;
         window.clearTimeout(l.peek);
@@ -115,7 +132,10 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
       }
     };
     // While the window is going off screen it is not the pointer's business any more.
-    const move = (e: MouseEvent) => set(l.shown && Boolean((e.target as Element | null)?.closest?.('[data-hit]')));
+    const move = (e: MouseEvent) => {
+      const hit = l.shown ? (e.target as Element | null)?.closest?.('[data-hit]') : null;
+      set(Boolean(hit), hit?.getAttribute('data-hit') === 'reply');
+    };
     const leave = () => set(false);
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseleave', leave);
@@ -128,6 +148,15 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
   useEffect(() => {
     if (!over) setMenu(false);
   }, [over]);
+  // An unpinned reply goes when its time is up, but not from under the pointer that is reading it.
+  const passing = !keepReplies && replies.list.some((r) => !r.pinned);
+  useEffect(() => {
+    if (!passing) return undefined;
+    const timer = window.setInterval(() => {
+      if (!live.current.inside) dispatchReply({ type: 'expire', now: Date.now(), keep: live.current.keep });
+    }, REPLY_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [passing]);
 
   const voiceOn = snap.voice === 'on';
   const busy = snap.working || snap.asking || snap.core === 'speaking';
@@ -136,9 +165,29 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
   // question that waits for the person does, and "Stay open while talking" does for those who ask.
   const open = over || menu || snap.asking || peek || (stayOpen && (voiceOn || busy || snap.phase === 'connecting'));
   const ptt = voiceOn && snap.listenMode === 'ptt';
+  // Roamies R2: "ask about an area" from the orb, offered only while that switch is on. It is read
+  // again each time the card opens, so a switch changed in Settings shows the next time.
+  const [areaOn, setAreaOn] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    let asked: Promise<unknown>;
+    try { asked = Promise.resolve(ipc.invoke('ask-area:get')); } catch (err) { asked = Promise.reject(err); }
+    asked
+      .then((s) => { if (alive) setAreaOn(Boolean(s && typeof s === 'object' && (s as { ok?: unknown }).ok === true && (s as { on?: unknown }).on === true)); })
+      .catch(() => { if (alive) setAreaOn(false); });
+    return () => { alive = false; };
+  }, [ipc, open]);
+  // The main process answers 'off' or 'locked' when it will not open; nothing to show for those.
+  const askArea = () => {
+    try { void Promise.resolve(ipc.invoke('ask-area:open')).catch(() => undefined); } catch { /* the bridge is gone */ }
+  };
   const state = t(`core.${snap.core}` as MessageKey);
   const micLabel = ptt ? t('voice.hold') : snap.voice === 'starting' ? t('voice.starting') : voiceOn ? t('voice.stop') : t('voice.start');
-  const setPref = async (patch: { enabled?: boolean; wallpaper?: boolean; stayOpen?: boolean }) => {
+  const place = prefs?.place;
+  const placements = prefs?.supported.placements ?? [];
+  const placement: PresencePlacement = prefs?.prefs.placement ?? 'top';
+  const setPref = async (patch: { enabled?: boolean; wallpaper?: boolean; stayOpen?: boolean; placement?: PresencePlacement }) => {
     const next = await ipc.invoke('presence:set-prefs', patch);
     if (next && 'prefs' in next) setPrefs(next);
   };
@@ -148,7 +197,15 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
   };
 
   return (
-    <div className="nx-pres" data-shown={shown ? 'true' : undefined} data-open={open ? 'true' : undefined} data-core={snap.core}>
+    <div
+      className="nx-pres"
+      data-shown={shown ? 'true' : undefined}
+      data-open={open ? 'true' : undefined}
+      data-core={snap.core}
+      data-place={place && place.mode !== 'top' ? place.mode : undefined}
+      data-anchor={place?.anchor === 'bottom' ? 'bottom' : undefined}
+      data-align={place && place.align !== 'center' ? place.align : undefined}
+    >
       <div className="nx-pres-card" data-hit="">
         <div className="nx-pres-body" aria-hidden={!open}>
           <div className="nx-pres-orb">
@@ -195,6 +252,11 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
             </button>
           )}
           <span className="nx-pres-gap" />
+          {areaOn && (
+            <button type="button" className="nx-pres-btn" data-ask-area="" aria-label={ax('set.areaLabel')} title={ax('set.areaLabel')} onClick={askArea}>
+              <Icon name="search" size={16} />
+            </button>
+          )}
           <button type="button" className="nx-pres-btn" aria-label={t('pres.open')} title={t('pres.open')} onClick={() => presenceSend('presence:open-main')}>
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
@@ -210,6 +272,33 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
         </div>
       </div>
 
+      {!menu && replies.list.length > 0 && (
+        <div className="nx-pres-replies">
+          {replies.list.map((r) => (
+            <section key={r.id} className="nx-pres-reply" data-hit="reply" data-pinned={r.pinned || keepReplies ? 'true' : undefined} aria-label={t('pres.reply')}>
+              <p className="nx-pres-reply-text">{r.text}</p>
+              <div className="nx-pres-reply-tools">
+                {!keepReplies && (
+                  <button
+                    type="button"
+                    className="nx-pres-reply-btn"
+                    aria-pressed={r.pinned}
+                    aria-label={r.pinned ? t('pres.replyUnpin') : t('pres.replyPin')}
+                    title={r.pinned ? t('pres.replyUnpin') : t('pres.replyPin')}
+                    onClick={() => dispatchReply({ type: 'pin', id: r.id, pinned: !r.pinned })}
+                  >
+                    <Icon name="pin" size={14} />
+                  </button>
+                )}
+                <button type="button" className="nx-pres-reply-btn" aria-label={t('pres.replyClose')} title={t('pres.replyClose')} onClick={() => dispatchReply({ type: 'close', id: r.id })}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
       {menu && (
         <div className="nx-pres-menu" data-hit="" role="menu" aria-label={t('pres.menu')}>
           <div className="nx-pres-seg" role="group" aria-label={t('pres.listen')}>
@@ -219,6 +308,15 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
               </button>
             ))}
           </div>
+          {placements.length > 1 && (
+            <div className="nx-pres-seg" data-n={placements.length} role="group" aria-label={t('pres.place')}>
+              {placements.map((p) => (
+                <button key={p} type="button" aria-pressed={placement === p} onClick={() => void setPref({ placement: p })}>
+                  {t(PLACE_KEYS[p])}
+                </button>
+              ))}
+            </div>
+          )}
           {prefs && (
             <button type="button" className="nx-pres-row" role="menuitemcheckbox" aria-checked={stayOpen} onClick={() => void setPref({ stayOpen: !stayOpen })}>
               <span>

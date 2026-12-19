@@ -22,6 +22,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { CoreState } from '../../state/coreState';
 import type { Quality } from '../../services/quality';
 import { createShelf } from './orbitShelf';
+import { GENTLE_PACE, GENTLE_SWING } from '../../services/motion';
 
 export const MEMORY_NODES = 40;
 export const AGENT_SLOTS = 6;
@@ -797,13 +798,18 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     const real = Math.min(1.5, (now - last) / 1000);
     last = now;
     pace = stepPace(pace, paceTarget, real);
-    const dt = Math.min(0.05, real) * pace;
+    // Reduced motion (plan R17): the scene's clock runs at GENTLE_PACE, so every motion slows
+    // together and none stops (owner's rule: the orb keeps moving while it can be seen).
+    const still = options.reducedMotion?.() ?? false;
+    const step = Math.min(0.05, real) * pace;
+    const dt = still ? step * GENTLE_PACE : step;
     clock += dt;
     const t = clock;
     // What follows the real state (colour, pace, the level, a ring on its way) keeps real time in
     // the small orb: it draws once a second while its card is closed, and has to be current, not
     // a second behind, the moment the card opens. Its motion still moves in small steps (dt).
-    const follow = compact ? real : dt;
+    // Reduced motion slows the motion only, not how quickly the orb shows a new state or level.
+    const follow = compact ? real : step;
     const k = Math.min(1, follow * 2.5);
     speed += (targetSpeed - speed) * k;
     // The nucleus follows the real audio level and falls back on its own.
@@ -856,9 +862,9 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
       swarmMat.uniforms.uColor.value.copy(cur[0]);
       swarm.rotation.copy(outer.rotation);
     }
-    const still = options.reducedMotion?.() ?? false;
-    shelf?.step(dt, still, whole);
-    const v = still ? 0 : speed * dt * 60;
+    // The pictures circling the orb slow with the clock (dt) instead of stopping.
+    shelf?.step(dt, false, whole);
+    const v = speed * dt * 60;
     outer.rotation.y += 0.0015 * v;
     outer.rotation.x = Math.sin(t * 0.08) * 0.05;
     panels.rotation.y += 0.0018 * v;
@@ -875,7 +881,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     dust.rotation.y += 0.0002 * v;
 
     const surge = Math.pow(Math.max(0, Math.sin(t * 0.4)), 5) * 0.6 + energy + ignite * ignite * 0.2;
-    core.scale.setScalar(1 + surge + Math.sin(t * 5) * 0.04 * speed);
+    core.scale.setScalar(1 + surge + Math.sin(t * 5) * 0.04 * speed * (still ? GENTLE_SWING : 1));
     coreMat.opacity = Math.min(0.7, 0.1 + surge * 0.3) * whole;
     glow.scale.setScalar(1 + surge * 0.8);
     glowMat.opacity = Math.min(0.25, 0.04 + surge * 0.1) * whole;
@@ -884,7 +890,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     if (ember) {
       // The hot core breathes by itself, at the pace of the state, and swells with the real level;
       // the spiral core and (a little) the shell swell with the level too. No level, no swell.
-      if (!still) breath += dt * (SMALL.breathPace + SMALL.breathByState * speed);
+      breath += dt * (SMALL.breathPace + SMALL.breathByState * speed);
       const b = 0.5 + 0.5 * Math.sin(breath);
       ember.sprite.scale.setScalar(SMALL.core.size + SMALL.core.breath * b + energy * SMALL.core.level);
       ember.material.opacity = Math.min(1, SMALL.coreGlow.rest + SMALL.coreGlow.breath * b + energy * SMALL.coreGlow.level);
@@ -912,7 +918,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
 
     // The home's scan rings follow the clock times the pace of the state. The small orb's are
     // bolder, so their place is carried forward step by step: a change of pace cannot make them jump.
-    if (compact && !still) {
+    if (compact) {
       scanA += dt * 0.4 * speed;
       scanB += dt * 0.6 * speed;
     }

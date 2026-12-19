@@ -288,3 +288,119 @@ def route(kind: str, settings: Any, health: Any = provider_health.HEALTH, *, loc
         if _is_healthy(health, brain.provider) and not _resting(rung_label(brain.provider, brain.model), now)
     ]
     return ready or brains[:1]
+
+
+# ── A retired model (Roamies ideas plan, R11) ───────────────────────────────────
+#
+# When the provider answers "model not found", the chosen model was retired (or never existed on
+# this key). The engine tells the app once per model, with the nearest model of the same provider
+# and kind from Jarvis's own list (providers._NOTES: the models Settings puts first); the app saves
+# it only when the user's "Replace a retired model" switch is on. Never another provider, never a
+# local brain (Ollama models are pulled by the owner, not retired), never in local-only mode.
+# model_catalog.py's start-of-session resolver (live lists, cached) is separate and stays as it was.
+
+# Only words that say the model itself is gone, and only beside the failing model's own id
+# (model_missing). Not "invalid model response", "deprecated parameter", "not available in your
+# region" or "does not support tools": the model still exists there, and replacing it would be wrong.
+_MODEL_GONE = re.compile(
+    r"not_found_error|model_not_found|no such model|issue with the selected model|"
+    r"\b(?:is not found|not found for api|does not exist|doesn't exist|is no longer available|"
+    r"has been (?:retired|removed|discontinued))\b",
+    re.I,
+)
+# The kinds Jarvis's list knows. A model whose kind cannot be read is never replaced (no guessing a price).
+_GEMINI_KINDS = ("flash-lite", "flash", "pro")
+
+_missing_told: set[tuple[str, str]] = set()
+_missing_lock = threading.Lock()
+
+
+def model_missing(status: Any = None, text: Any = "", model: str = "") -> bool:
+    """Did the provider say this model itself is gone? (`status` = API status, kept for the callers;
+    `text` = its message; `model` = the failing model's id.) Both are needed: the words that say a
+    model is gone, and the model's own id in the same message (or its last part, "x/claude-y" ->
+    "claude-y"). A 404 alone, or the word "model" alone, is not enough."""
+    words = " ".join(str(text or "").split()).lower()
+    model = str(model or "").strip().lower()
+    if not model or not _MODEL_GONE.search(words):
+        return False
+    short = model.rsplit("/", 1)[-1]
+    return model in words or (len(short) >= 3 and short in words)
+
+
+def model_kind(provider: str, model: str) -> str:
+    """The kind of a model inside its provider: Claude's tier, or Gemini's line. '' = not known."""
+    from jarvis_voice import model_catalog
+
+    name = str(model or "").lower()
+    if provider in ("anthropic", "openrouter"):
+        return model_catalog.claude_tier(name)
+    if provider == "gemini":
+        for kind in _GEMINI_KINDS:
+            if re.search(rf"-{kind}(?:-|$)", name):
+                return kind
+    return ""
+
+
+def jarvis_models(provider: str) -> list[str]:
+    """Jarvis's own list for a provider (the models Settings puts first), best known first."""
+    try:
+        from jarvis_voice.providers import _NOTES
+    except Exception:  # noqa: BLE001 — no list, no replacement
+        return []
+    return list(_NOTES.get(provider, {}))
+
+
+def nearest_listed(provider: str, model: str, listed: list[str] | None = None) -> str:
+    """The model from Jarvis's list to use instead of `model` on the same provider: same kind,
+    newest version first. '' when the provider is local, the kind is unknown or nothing fits."""
+    from jarvis_voice import model_catalog
+
+    provider = str(provider or "").lower()
+    if provider in LOCAL_PROVIDERS or not model:
+        return ""
+    kind = model_kind(provider, model)
+    if not kind:
+        return ""
+    names = jarvis_models(provider) if listed is None else list(listed)
+    same = [name for name in names if name.lower() != str(model).lower() and model_kind(provider, name) == kind]
+    if not same:
+        return ""
+    return max(same, key=lambda name: (model_catalog._version(name), name))
+
+
+def note_missing(label: str, status: Any = None, text: Any = "", *, work: bool = False) -> str:
+    """A turn on brain `label` ("anthropic:claude-x") failed. When the provider said the model is gone,
+    tell the app once (engine event `model_missing`) with the replacement from Jarvis's list.
+    Returns the replacement told ('' = nothing told)."""
+    provider = provider_of(label)
+    model = str(label or "").split(":", 1)[1] if ":" in str(label or "") else ""
+    from jarvis_voice import model_catalog
+
+    # Key-based providers only: not Jarvis Cloud (the gateway picks its own model), not a local brain.
+    if not model or provider not in model_catalog.RESOLVED_PROVIDERS or not model_missing(status, text, model):
+        return ""
+    from jarvis_voice import local_only
+
+    if local_only.active():
+        return ""
+    using = nearest_listed(provider, model)
+    with _missing_lock:
+        if (provider, model) in _missing_told:
+            return ""
+        _missing_told.add((provider, model))
+    from loguru import logger
+
+    if not using:
+        logger.warning(f"Brain: {provider} says model '{model}' is not found, and Jarvis's list has no model of the same kind")
+        return ""
+    logger.warning(f"Brain: {provider} says model '{model}' is not found — telling the app; nearest on Jarvis's list: '{using}'")
+    from jarvis_voice import host
+
+    host.emit("model_missing", provider=provider, model=model, using=using, kind="work" if work else "voice_turn")
+    return using
+
+
+def _reset_missing_for_tests() -> None:
+    with _missing_lock:
+        _missing_told.clear()

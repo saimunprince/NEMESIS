@@ -33,6 +33,7 @@ const { MemoryDigest } = require('./digest');
 const { MemoryReview } = require('./review');
 const { parseMemoryFile, MAX_FILE_CHARS } = require('./import-any');
 const { RecallAgent } = require('./recall-agent');
+const commitments = require('./commitments');
 const { EmbeddingIndex, EMBED, cleanModel } = require('./embeddings');
 const { JobQueue } = require('./jobs');
 const { runMaintenance } = require('./consolidate');
@@ -101,6 +102,8 @@ class MemoryService extends EventEmitter {
     this._indexTimer = null;
     // Automatic follow-ups switch (follow-ups.js sets it): off = the digest picks up no future events.
     this._eventsGate = () => true;
+    // Commitments switch (commitments.js sets it): on = the reminder watch leaves the digest's commitments to their nudge.
+    this._commitmentsGate = () => false;
     // Plan D4 look back: the review in progress (aborted when the user talks or types), and a
     // finished multi-step run still waiting for its conversation to be written.
     this.review = null;
@@ -116,6 +119,11 @@ class MemoryService extends EventEmitter {
   /** follow-ups.js: is "pick up future events and ask how they went" on? Read at every digest. */
   setEventFollowUpsGate(fn) {
     this._eventsGate = typeof fn === 'function' ? fn : () => true;
+  }
+
+  /** commitments.js: is the commitments nudge on? Then `dueTimedFollowUps` leaves the digest's commitments out. */
+  setCommitmentsGate(fn) {
+    this._commitmentsGate = typeof fn === 'function' ? fn : () => false;
   }
 
   // ── zindagi ───────────────────────────────────────────────────────────────
@@ -721,9 +729,13 @@ class MemoryService extends EventEmitter {
     this.store.expireIntentions(now);
     const since = Number.isFinite(Number(input.since)) ? Number(input.since) : 0;
     const limit = Math.min(Math.max(Number(input.limit) || 20, 1), 50);
+    // Commitments on: the digest's commitments are nudged by commitments.js (quiet hours, one at a time).
+    let ownCommitments = false;
+    try { ownCommitments = this._commitmentsGate() === true; } catch { ownCommitments = false; }
     return this.store.q(`select id, what, due_ts from intentions where status = 'open' and cue_type = 'time' and due_ts is not null
       and due_ts <= ? and due_ts > ? and (expiry_ts is null or expiry_ts > ?) and coalesce(surfaced_count, 0) = 0
-      order by due_ts limit ?`).all(now, since, now, limit)
+      and (? = 0 or coalesce(created_by, '') <> 'digest')
+      order by due_ts limit ?`).all(now, since, now, ownCommitments ? 1 : 0, limit)
       .map((r) => ({ id: Number(r.id), what: String(r.what || ''), dueTs: Number(r.due_ts) }));
   }
 
@@ -976,6 +988,57 @@ class MemoryService extends EventEmitter {
     const res = this.store.resolveIntention(id, status, { actor: 'user' });
     if (res.ok) this._changed('intentions');
     return res;
+  }
+
+  // ── Commitments (plan R3, commitments.js): the Memory page's list and the nudge ──
+  // One payload object each, so the memory scope can route them to the person at the screen.
+
+  /** @param {{ limit?: number }} [input] */
+  listCommitments(input = {}) {
+    if (!this.ensure()) return { ...OFF(this.reason), items: [] };
+    const now = this.now();
+    this.store.expireIntentions(now);
+    return { ok: true, items: commitments.listCommitments(this.store, { now, limit: input && input.limit }) };
+  }
+
+  /** @param {{ id: number, uid?: string }} input  `uid`: the row must be that one (commitments.js) */
+  commitmentDone(input = {}) {
+    if (!this.ensure()) return OFF(this.reason);
+    const res = commitments.markDone(this.store, input && input.id, { now: this.now(), uid: input && input.uid });
+    if (res.ok) this._changed('intentions');
+    return res;
+  }
+
+  /** @param {{ id: number, uid?: string, dueTs: number }} input */
+  commitmentReschedule(input = {}) {
+    if (!this.ensure()) return OFF(this.reason);
+    const res = commitments.reschedule(this.store, input && input.id, input && input.dueTs, { now: this.now(), uid: input && input.uid });
+    if (res.ok) this._changed('intentions');
+    return res;
+  }
+
+  /** @param {{ id: number, uid?: string }} input */
+  commitmentForget(input = {}) {
+    if (!this.ensure()) return OFF(this.reason);
+    const res = commitments.forget(this.store, input && input.id, { uid: input && input.uid });
+    if (res.ok) this._changed('intentions');
+    return res;
+  }
+
+  /** The nudge: the digest's commitment due now (after `since`), never raised; null when none or paused. */
+  commitmentDue(input = {}) {
+    if (!this.ensure() || this.store.isPaused()) return null;
+    const now = this.now();
+    this.store.expireIntentions(now);
+    return commitments.dueForNudge(this.store, { now, since: input && input.since });
+  }
+
+  /** The nudge went out: never again (unless its time is changed). */
+  commitmentNudged(id) {
+    if (!this.ensure()) return false;
+    this.store.markIntentionSurfaced(Number(id));
+    this._changed('intentions');
+    return true;
   }
 
   listSessions(filter = {}) {

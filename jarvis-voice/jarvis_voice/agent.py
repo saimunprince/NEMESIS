@@ -82,6 +82,7 @@ from jarvis_voice import connectors
 from jarvis_voice import hold_line
 from jarvis_voice import chrome
 from jarvis_voice import verify_done
+from jarvis_voice import notes
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -265,6 +266,8 @@ INTERRUPT_WAIT_SECS = 5.0
 NO_OUTPUT_SECS = 90.0
 # After giving up: how long the CLI gets to stop (interrupt) before its process is replaced.
 GIVE_UP_WAIT_SECS = 8.0
+# Plan R19: the user's own notes folder (notes.py).
+NOTES_SERVER = notes.SERVER
 # Moqa (Floor / Awareness) aaya aur dimagh abhi uth raha hai: itni der intezar.
 CUE_READY_WAIT_SECS = 15.0
 # Nothing said this long after the user's line (a thinking model still thinking): one short hold
@@ -619,6 +622,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[CHROME_SERVER] = create_sdk_mcp_server(name=CHROME_SERVER, version="1.0.0", tools=chrome.sdk_tools())
         if self._app_memory_on():
             servers[APP_MEMORY_SERVER] = create_sdk_mcp_server(name=APP_MEMORY_SERVER, version="1.0.0", tools=app_memory.sdk_tools())
+        if notes.active() and config.lean is None:
+            # Plan R19: the user's own notes folder (notes.py): searched through the app's notes index (the document
+            # index code), written only in its write folder. A web-clipped note in the results taints the turn.
+            servers[NOTES_SERVER] = create_sdk_mcp_server(name=NOTES_SERVER, version="1.0.0", tools=notes.sdk_tools(
+                None, self._speaker_channel, self._notes_web, lambda: getattr(self, "_speaker_told", None),
+            ))
         if config.tasks and config.lean is None:
             # Also hands this brain's route (model + credentials, memory only) to the task runner.
             from jarvis_voice.tasks import tools as task_tools
@@ -629,6 +638,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if local_only.active():
             # Local-only mode (L01): no research, browser, Chrome, pictures, phone or connectors.
             servers = local_only.local_servers(servers)
+        if config.lite or config.blind or config.rung in config.blind_rungs:
+            # Roamies plan R9 / R10 (lite.py, sight.py): trimmed again on every start (a lean fallback swaps the lists).
+            from jarvis_voice import lite as lite_mode
+
+            servers = lite_mode.finish_options(self, config, kwargs, servers)
         if servers:
             kwargs["mcp_servers"] = servers
         return ClaudeAgentOptions(**kwargs)
@@ -712,6 +726,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         kind = ""
         if failed:
             kind = "auth" if status in (401, 403) else brain_ladder.classify(None, status, "; ".join(str(e) for e in errors))
+            # Roamies plan R11: the provider says the model is gone — the app is told once (brain_ladder.note_missing).
+            brain_ladder.note_missing(label, status, "; ".join([*(str(e) for e in errors), str(getattr(message, "result", "") or "")]), work=not self._config.voice)
         duration = getattr(message, "duration_ms", None)
         brain_ladder.observe(label, not failed, kind=kind or "other", latency_ms=duration)
         used = getattr(message, "usage", None) or {}
@@ -1142,6 +1158,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if offline:
             # Local-only mode (L01): this call would reach outside the PC / network.
             return False, offline
+        notes_refused = notes.tool_refusal(name, args, self._config.cwd)
+        if notes_refused:
+            # Plan R19: read-only notes folders and the notes write folder, checked in code.
+            return False, notes_refused
         if self._quiet_turn:
             logger.info(f"Agent: {name} refused — the brain judged the words were not for it (quiet)")
             return False, QUIET_TOOLS

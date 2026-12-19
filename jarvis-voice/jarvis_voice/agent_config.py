@@ -119,6 +119,12 @@ class AgentConfig:
     images: Any = None
     # User-added MCP connectors (connectors.py, B1): the app's switched-on, tested connectors. Empty = none.
     connectors: list[Any] = field(default_factory=list)
+    # Roamies plan R9 (lite.py): Lite mode trimmed this session; agent.py `_options` trims again every start.
+    lite: bool = False
+    # Roamies plan R10 (sight.py): this brain cannot see pictures; its picture tools are left out.
+    blind: bool = False
+    # Roamies plan R10: the ladder rungs (index into `ladder`) whose brain cannot see; switching to one goes blind.
+    blind_rungs: tuple[int, ...] = ()
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────

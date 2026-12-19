@@ -43,6 +43,8 @@ const { app, BrowserWindow, ipcMain, screen, powerMonitor } = require('electron'
 const fs = require('fs');
 const path = require('path');
 const { PresenceNative } = require('./desktop-presence-native');
+const placement = require('./presence-placement');
+const floating = require('../platform/floating-windows');
 
 const PRELOAD = path.join(__dirname, '..', 'preload.js');
 
@@ -78,7 +80,26 @@ const WALLPAPER_FADE_OUT_MS = 600;
 // open for the whole voice conversation, as it did before. Off (the default): it opens under the
 // pointer and tucks back to the slim tab. Only the page acts on it (PresenceOverlay); here it is
 // checked, kept in desktop-presence.json and sent with the rest.
-const DEFAULT_PREFS = Object.freeze({ enabled: false, size: 'm', wallpaper: false, show: 'always', hideInCalls: true, stayOpen: false });
+// Roamies ideas (19 Dec 2026, docs/ROAMIES_IDEAS_PLAN.md), each off by default:
+//   placement        R7: 'top' (the notch, as before), 'corner' or 'mouse' (presence-placement.js)
+//   hideFromCapture  R1: the floating window is kept out of screen pictures, so Jarvis does not
+//                    see itself. It is then also kept out of the user's own screenshots and
+//                    screen shares, which is why it is a choice. Not the look sign: its order
+//                    rule (look-sign.js) already keeps it out of Jarvis's pictures, and as a
+//                    full-screen see-through window it could come out as a black screen in a
+//                    share (computer-overlay.js records such a black window).
+//   showReplies      R12: a finished reply shows under the floating orb for a while
+//   keepReplies      R12 "Keep replies up": every reply shown stays until it is closed
+const DEFAULT_PREFS = Object.freeze({
+  enabled: false, size: 'm', wallpaper: false, show: 'always', hideInCalls: true, stayOpen: false,
+  placement: placement.DEFAULT_PLACEMENT, hideFromCapture: false, showReplies: false, keepReplies: false,
+});
+// R7 "beside the mouse": the pointer is read this often while the floating window shows (first
+// value). "Corner": how often the screen under the mouse is checked.
+const FOLLOW_TICK_MS = 33;
+const CORNER_CHECK_MS = 500;
+// R12: a reply sent to the floating window is cut to this many characters (the page scrolls it).
+const REPLY_MAX = 1200;
 // Baat khatam: 'active' mode mein patti foran ghayab nahi — itni der "khatam" dikhe.
 const ACTIVE_LINGER_MS = 4_000;
 // Doosri app (Zoom / Meet / Teams) mic le: itni der lagataar le tab chhupo — dictation
@@ -97,10 +118,12 @@ const AGENT_BUSY = new Set(['starting', 'running', 'stopping']);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clamp01 = (v) => (Number.isFinite(v) ? clamp(v, 0, 1) : 0);
 
-const clampToArea = (box, area) => ({
-  x: Math.round(clamp(box.x, area.x, area.x + area.width - box.width)),
-  y: Math.round(clamp(box.y, area.y, area.y + area.height - box.height)),
-});
+/** A snapshot without its reply (R12): the wallpaper never gets one, nor the floating window unless asked. */
+const withoutReply = (snapshot) => {
+  if (!snapshot || typeof snapshot !== 'object' || !('reply' in snapshot)) return snapshot;
+  const { reply: _reply, ...rest } = snapshot;
+  return rest;
+};
 
 /** The box that holds every rect in the list. */
 const boxOf = (rects) => {
@@ -186,10 +209,26 @@ class DesktopPresence {
    * }} opts
    *   openMain: bari window aage lane ka host ka apna tareeqa (chhupi window pehli dafa
    *     maximize ho kar khule) — na ho to yahan ka aam restore/show.
+   *   canFollow / captureMode / excludeFromCapture: the platform answers, injected by tests only
+   *     (electron/platform/floating-windows.js by default).
    */
-  constructor({ userDataDir, loadPage, isLocked, openMain }) {
+  constructor({ userDataDir, loadPage, isLocked, openMain, canFollow, captureMode, excludeFromCapture }) {
     this.file = path.join(userDataDir, 'desktop-presence.json');
+    this.canFollow = typeof canFollow === 'boolean' ? canFollow : floating.canFollowPointer();
+    this.captureMode = typeof captureMode === 'string' ? captureMode : floating.captureExclusionMode();
+    this.excludeFromCapture = typeof excludeFromCapture === 'function' ? excludeFromCapture : floating.setCaptureExclusion;
+    this.protectedWins = new WeakSet();
+    this.captureWarned = false;
     this.prefs = this._load();
+    // R7: where the card sits in the window, and the "beside the mouse" / corner watch.
+    this.place = { anchor: 'top', align: 'center' };
+    this.displayId = null;
+    this.followTimer = null;
+    this.followEvery = 0;
+    this.followAt = 0;
+    this.followTarget = null;
+    // R12: the reply that was already there when "Show replies" was turned on (never shown).
+    this.replyFloor = null;
     this.loadPage = loadPage;
     this.isLocked = typeof isLocked === 'function' ? isLocked : () => false;
     this.openMainHook = typeof openMain === 'function' ? openMain : null;
@@ -318,8 +357,8 @@ class DesktopPresence {
     ipcMain.on('presence:snapshot', (event, snapshot) => {
       if (!this._fromMain(event) || !snapshot || typeof snapshot !== 'object') return;
       this.snapshot = snapshot;
-      this._sendTo(this.overlay, 'presence:snapshot', snapshot);
-      this._sendTo(this.wallpaper, 'presence:snapshot', snapshot);
+      this._sendTo(this.overlay, 'presence:snapshot', this._forOverlay(snapshot));
+      this._sendTo(this.wallpaper, 'presence:snapshot', withoutReply(snapshot));
       this._onActivity();
     });
     ipcMain.on('presence:frame', (event, frame) => {
@@ -339,7 +378,7 @@ class DesktopPresence {
       if (!this._fromOverlay(event)) return;
       this.overlayLoaded = true;
       this._sendTo(this.overlay, 'presence:state', this._state());
-      if (this.snapshot) this._sendTo(this.overlay, 'presence:snapshot', this.snapshot);
+      if (this.snapshot) this._sendTo(this.overlay, 'presence:snapshot', this._forOverlay(this.snapshot));
       this._syncOverlay();
       this._afterOverlayChange();
     });
@@ -412,11 +451,27 @@ class DesktopPresence {
         show: this.prefs.show,
         hideInCalls: this.prefs.hideInCalls,
         stayOpen: this.prefs.stayOpen,
+        placement: this.prefs.placement,
+        hideFromCapture: this.prefs.hideFromCapture,
+        showReplies: this.prefs.showReplies,
+        keepReplies: this.prefs.keepReplies,
       },
-      supported: { overlay: true, wallpaper: Boolean(this.native) },
+      supported: {
+        overlay: true,
+        wallpaper: Boolean(this.native),
+        placements: placement.PLACEMENTS.filter((p) => p !== 'mouse' || this.canFollow),
+        captureExclusion: this._captureOffered(),
+      },
       overlay: this.wantOverlay,
       wallpaper: { status: this.native ? this.wallpaperStatus : 'unsupported', error: this.wallpaperError },
+      // Where the card sits inside the floating window (R7); the page lays out by it.
+      place: { mode: this.prefs.placement, anchor: this.place.anchor, align: this.place.align },
     };
+  }
+
+  /** R1 can be offered: this system leaves a protected window out of pictures (not black, not ignored). */
+  _captureOffered() {
+    return this.captureMode === 'left-out' || this.captureMode === 'sharing-none';
   }
 
   _broadcastState() {
@@ -432,6 +487,17 @@ class DesktopPresence {
     if (typeof patch.enabled === 'boolean') this.prefs.enabled = patch.enabled;
     if (typeof patch.wallpaper === 'boolean') this.prefs.wallpaper = patch.wallpaper && Boolean(this.native);
     if (typeof patch.stayOpen === 'boolean') this.prefs.stayOpen = patch.stayOpen;
+    // Roamies R7 / R1 / R12: only a known place and real booleans change them.
+    if (typeof patch.placement === 'string' && placement.normalPlacement(patch.placement, { canFollow: this.canFollow }) === patch.placement) {
+      this.prefs.placement = patch.placement;
+    }
+    if (typeof patch.hideFromCapture === 'boolean') this.prefs.hideFromCapture = patch.hideFromCapture && this._captureOffered();
+    if (typeof patch.showReplies === 'boolean') {
+      // Turned on: the reply that is already there is old news; only replies after this one show.
+      if (patch.showReplies && !this.prefs.showReplies) this.replyFloor = this.snapshot?.reply?.id ?? null;
+      this.prefs.showReplies = patch.showReplies;
+    }
+    if (typeof patch.keepReplies === 'boolean') this.prefs.keepReplies = patch.keepReplies;
     // size / show / hideInCalls ab badalte nahi (14 Nov: ye ikhtiyar UI se hataye) —
     // ek aam size, lakeer hamesha, call par khud chhupna. Purana patch aaye to bhi pakka.
     this.prefs.size = DEFAULT_PREFS.size;
@@ -457,7 +523,17 @@ class DesktopPresence {
       }, HIDE_ANIMATION_MS + 80);
       this._afterOverlayChange();
     }
-    if (before.size !== this.prefs.size) this._placeOverlay();
+    if (before.size !== this.prefs.size || before.placement !== this.prefs.placement) {
+      // R7: a new place takes effect at once (no restart): the window moves, the watch starts or stops.
+      this.followTarget = null;
+      this._stopFollow();
+      if (before.placement !== this.prefs.placement && this.prefs.placement === 'top') this.place = { anchor: 'top', align: 'center' };
+      this._placeOverlay();
+      this._syncFollow();
+    }
+    if (before.hideFromCapture !== this.prefs.hideFromCapture) {
+      this._applyCapture(this.overlay);
+    }
     if (before.show !== this.prefs.show || before.hideInCalls !== this.prefs.hideInCalls) this._resync();
     if (!before.wallpaper && this.prefs.wallpaper) {
       this.wallpaperError = null;
@@ -482,6 +558,10 @@ class DesktopPresence {
         show: DEFAULT_PREFS.show,
         hideInCalls: DEFAULT_PREFS.hideInCalls,
         stayOpen: raw.stayOpen === true,
+        placement: placement.normalPlacement(raw.placement, { canFollow: this.canFollow }),
+        hideFromCapture: raw.hideFromCapture === true && this._captureOffered(),
+        showReplies: raw.showReplies === true,
+        keepReplies: raw.keepReplies === true,
       };
     } catch {
       return { ...DEFAULT_PREFS };
@@ -605,6 +685,7 @@ class DesktopPresence {
     this.overlayLoaded = false;
     this.overlayOnScreen = false;
     try { win.setAlwaysOnTop(true, 'floating'); } catch { /* */ }
+    this._applyCapture(win);
     this._applyPointer(win, false);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -623,6 +704,7 @@ class DesktopPresence {
     this.overlay = null;
     this.overlayLoaded = false;
     this.overlayOnScreen = false;
+    this._stopFollow();
     if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
     if (win && !win.isDestroyed()) {
       try { win.destroy(); } catch { /* */ }
@@ -660,6 +742,7 @@ class DesktopPresence {
       this.overlayOnScreen = true;
       this._sendTo(win, 'presence:visible', { visible: true });
       this._startGhostWatch();
+      this._syncFollow();
       // The wallpaper's character stands under the notch, on whichever screen it is now.
       this._sendWallpaperFocus();
       return;
@@ -670,6 +753,7 @@ class DesktopPresence {
       // Chhupi window ka mouseleave kabhi nahi aata — "mouse andar" yahin bhool jao.
       this.pointerInside = false;
       this._stopGhostWatch();
+      this._stopFollow();
       this._sendTo(win, 'presence:visible', { visible: false });
       this._sendWallpaperFocus();
       if (this.hideTimer) clearTimeout(this.hideTimer);
@@ -698,6 +782,13 @@ class DesktopPresence {
    * Taskbar upar ho to us ke neeche.
    */
   _overlayPosition(box) {
+    // R7: the corner and "beside the mouse" go to the screen the mouse is on.
+    if (this.prefs.placement === 'corner' || this.prefs.placement === 'mouse') {
+      const at = this._placeByMouse(box);
+      if (at) return at;
+    }
+    // The notch (and the fallback when the mouse cannot be read): card at the top centre.
+    this._setPlace({ anchor: 'top', align: 'center' });
     let display;
     try {
       const main = this.main;
@@ -707,9 +798,157 @@ class DesktopPresence {
     } catch {
       display = screen.getPrimaryDisplay();
     }
-    const area = display.workArea;
-    const x = area.x + (area.width - box.width) / 2;
-    return clampToArea({ x, y: area.y, width: box.width, height: box.height }, area);
+    // presence-placement.js topPlace: the same top-centre spot, and on a screen shorter than the
+    // window the card stays at the top edge instead of being pushed above it.
+    const at = placement.topPlace(display.workArea, box);
+    return { x: at.x, y: at.y };
+  }
+
+  // ── R7: corner and "beside the mouse" ─────────────────────────────────────
+
+  /** The card's largest size (open), for "never over the pointer" and "is the pointer near it". */
+  _card(box) {
+    return { width: 340, height: box.stage + 4 + CAPTION + BAR + 8 };
+  }
+
+  _cursor() {
+    try {
+      const p = screen.getCursorScreenPoint();
+      return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Corner / beside the mouse on the screen under the mouse; null when the mouse or screens cannot be read. */
+  _placeByMouse(box) {
+    const cursor = this._cursor();
+    let displays = [];
+    try { displays = screen.getAllDisplays(); } catch { /* none */ }
+    const display = cursor ? placement.displayAt(displays, cursor) : null;
+    if (!display || !display.workArea) return null;
+    this.displayId = display.id;
+    const at = this.prefs.placement === 'corner'
+      ? placement.cornerPlace(display.workArea, box)
+      : placement.besidePlace({ area: display.workArea, box, cursor, card: this._card(box) });
+    this._setPlace(at);
+    return { x: at.x, y: at.y };
+  }
+
+  /** Where the card sits in the window changed: the page lays out again (before the window moves). */
+  _setPlace(at) {
+    if (at.anchor === this.place.anchor && at.align === this.place.align) return;
+    this.place = { anchor: at.anchor, align: at.align };
+    this._sendTo(this.overlay, 'presence:state', this._state());
+  }
+
+  /** The watch runs only while the floating window shows in the corner or beside the mouse. */
+  _syncFollow() {
+    const mode = this.prefs.placement;
+    const want = this.overlayOnScreen && (mode === 'corner' || mode === 'mouse');
+    if (!want) { this._stopFollow(); return; }
+    const every = mode === 'mouse' ? FOLLOW_TICK_MS : CORNER_CHECK_MS;
+    if (this.followTimer && this.followEvery === every) return;
+    this._stopFollow();
+    this.followEvery = every;
+    this.followAt = Date.now();
+    this.followTimer = setInterval(() => this._followTick(), every);
+    this.followTimer.unref?.();
+  }
+
+  _stopFollow() {
+    if (this.followTimer) { clearInterval(this.followTimer); this.followTimer = null; }
+    this.followEvery = 0;
+    this.followTarget = null;
+  }
+
+  /**
+   * One look at the mouse. The window holds still while the pointer is on it (the user is using
+   * it) and while a screen agent drives the mouse (the ghost). Only the window's place is held:
+   * the orb inside it keeps moving, as always.
+   */
+  _followTick(now = Date.now()) {
+    const win = this.overlay;
+    if (!win || win.isDestroyed() || !this.overlayOnScreen) { this._stopFollow(); return; }
+    const dt = now - this.followAt;
+    this.followAt = now;
+    if (this.pointerInside || this.ghost) { this.followTarget = null; return; }
+    const cursor = this._cursor();
+    if (!cursor) return;
+    let displays = [];
+    try { displays = screen.getAllDisplays(); } catch { return; }
+    const display = placement.displayAt(displays, cursor);
+    if (!display || !display.workArea) return;
+    // Another screen: jump there (a glide would cross two screens with their own scaling).
+    if (display.id !== this.displayId) {
+      this.followTarget = null;
+      this._placeOverlay();
+      return;
+    }
+    if (this.prefs.placement !== 'mouse') return;
+    const box = overlayBox(this.prefs.size);
+    const card = this._card(box);
+    let bounds;
+    try { bounds = win.getBounds(); } catch { return; }
+    if (placement.shouldFollow({ win: bounds, place: this.place, card, cursor })) {
+      this.followTarget = placement.besidePlace({ area: display.workArea, box, cursor, card });
+    }
+    const target = this.followTarget;
+    if (!target) return;
+    if (target.anchor !== this.place.anchor || target.align !== this.place.align) {
+      // The card changes sides: one jump, so it is not seen sliding across its own window.
+      this._setPlace(target);
+      this._moveOverlay(win, target, box);
+      this.followTarget = null;
+      this._sendWallpaperFocus();
+      return;
+    }
+    const next = placement.easeToward(bounds, target, dt);
+    this._moveOverlay(win, next, box);
+    if (next.x === target.x && next.y === target.y) {
+      this.followTarget = null;
+      this._sendWallpaperFocus();
+    }
+  }
+
+  _moveOverlay(win, at, box) {
+    if (!win || win.isDestroyed()) return;
+    try { win.setBounds({ x: at.x, y: at.y, width: box.width, height: box.height }); } catch { /* */ }
+  }
+
+  // ── R1: Jarvis's own windows out of screen pictures ───────────────────────
+
+  /**
+   * The floating window follows the "Keep out of screen pictures" choice. A window that was never
+   * protected is not touched while the choice is off, so with it off nothing differs from before.
+   */
+  _applyCapture(win) {
+    if (!win || win.isDestroyed()) return;
+    const on = this.prefs.hideFromCapture;
+    if (!on && !this.protectedWins.has(win)) return;
+    const result = this.excludeFromCapture(win, on);
+    if (result && result.success) {
+      if (on) this.protectedWins.add(win);
+      else this.protectedWins.delete(win);
+      return;
+    }
+    if (!this.captureWarned) {
+      this.captureWarned = true;
+      console.log('[Presence] the floating window could not be kept out of screen pictures:', result?.errorMessage || 'no answer');
+    }
+  }
+
+  // ── R12: replies under the floating orb ───────────────────────────────────
+
+  /** The snapshot as the floating window gets it: its reply only when "Show replies" is on, cut to size. */
+  _forOverlay(snapshot) {
+    if (!this.prefs.showReplies) return withoutReply(snapshot);
+    const reply = snapshot.reply;
+    if (!reply || typeof reply !== 'object' || typeof reply.id !== 'string' || typeof reply.text !== 'string' || !reply.id || !reply.text.trim()) {
+      return withoutReply(snapshot);
+    }
+    if (this.replyFloor && reply.id === this.replyFloor) return withoutReply(snapshot);
+    return { ...snapshot, reply: { id: reply.id.slice(0, 80), text: reply.text.slice(0, REPLY_MAX) } };
   }
 
   /** Size badla ya screen badli: overlay foran apni pakki jagah par. */
@@ -975,7 +1214,7 @@ class DesktopPresence {
     this.wallpaperStatus = 'on';
     this.wallpaperRetries = 0;
     this._sendTo(win, 'presence:state', this._state());
-    if (this.snapshot) this._sendTo(win, 'presence:snapshot', this.snapshot);
+    if (this.snapshot) this._sendTo(win, 'presence:snapshot', withoutReply(this.snapshot));
     this._sendWallpaperLayout();
     this._sendWallpaperFocus();
     this._sendWallpaperPower();

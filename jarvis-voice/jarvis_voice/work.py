@@ -330,7 +330,11 @@ class Desk:
         )
         self._free = not settings.is_cloud and brain_settings.provider == "gemini"
         logger.info(f"Work[{self.id}]: new brain — {brain_settings.model} ({settings.mode}{', Gemini bridge' if self._free else ''})")
-        return AgentBrain(config, listener=self._on_event, screen=build_screen(settings) if plan is None else None)
+        # Roamies plan R9 / R10 (lite.py, sight.py): Lite mode and a brain that cannot see trim the desk's tools too.
+        from jarvis_voice import lite
+
+        lite.prepare(config, brain_settings)
+        return AgentBrain(config, listener=self._on_event, screen=build_screen(settings) if plan is None and not config.lite and not config.blind else None)
 
     def _begin(self, task_id: str, origin: str) -> None:
         self._task = task_id

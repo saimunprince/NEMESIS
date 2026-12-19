@@ -94,6 +94,9 @@ _MCP: dict[str, str] = {
     # Pictures (images.py): the prompt / picture goes to Google (web); the PNG lands in Documents\Jarvis\Images.
     "mcp__images__make_image": "web",
     "mcp__images__edit_image": "web",
+    # Plan R19: the user's own notes folder (notes.py): searched through the document index, written in its write folder.
+    "mcp__notes__notes_search": "read_files",
+    "mcp__notes__notes_write": "write_files",
 }
 
 # Whole MCP servers that belong to one permission.

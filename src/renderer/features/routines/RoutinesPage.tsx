@@ -19,7 +19,7 @@ import {
   type RoutineList,
   type ScheduleType,
 } from '../../services/routines';
-import { deliveredLabel, emptyForm, formOf, inputOf, dayName, scheduleLabel, stateLine, statusLabel, triggerLabel, whenText, type RoutineForm } from './logic';
+import { deliveredLabel, emptyForm, formOf, inputOf, dayName, lastRunLine, scheduleLabel, stateLine, statusLabel, triggerLabel, whenText, type RoutineForm } from './logic';
 import { loadDailyBrief, saveDailyBrief, type DailyBriefSettings } from './dailyBrief';
 import { routineError, rx } from './strings';
 import '../../styles/routines.css';
@@ -151,7 +151,7 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
       <p className="nx-routine-what" title={r.kind === 'watch' ? r.url : r.prompt}>
         {r.kind === 'watch' ? r.url : r.prompt}
       </p>
-      <p className="nx-set-hint nx-routine-last">{r.lastRunAt ? `${rx('routines.last', { when: whenText(r.lastRunAt) })} · ${statusLabel(r.lastStatus)}` : rx('routines.never')}</p>
+      <p className="nx-set-hint nx-routine-last">{lastRunLine(r)}</p>
       {r.lastResult && !failed && <p className="nx-routine-result">{r.lastResult}</p>}
       {failed && r.lastError && (
         <p className="nx-set-hint" data-kind="error">

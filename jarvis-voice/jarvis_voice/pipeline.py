@@ -360,8 +360,12 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     get_runner().set_settings(settings)
     # Baat-cheet ka ehsaas (floor.py): "ye baat mujh se hai?" + khamoshi mein apna moqa.
     floor = Floor(settings.floor_limits) if settings.uses_floor and plan is None else None
+    # Roamies plan R9 / R10 (lite.py, sight.py): Lite mode and a brain that cannot see trim the tools.
+    from jarvis_voice import lite
+
+    lite.prepare(config, brain, settings.fallback)
     return ClaudeAgentLLMService(
-        config=config, channel=channel, bridge=bridge, screen=build_screen(settings) if plan is None else None,
+        config=config, channel=channel, bridge=bridge, screen=build_screen(settings) if plan is None and not config.lite and not config.blind else None,
         floor=floor, parent_pid=parent_pid(),
     )
 

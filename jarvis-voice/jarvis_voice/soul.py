@@ -395,6 +395,15 @@ async def think(payload: Any) -> dict[str, Any]:
     missing = route_missing(settings)
     if missing:
         return {"ok": False, "code": missing}
+    if images:
+        from jarvis_voice import lite, sight
+
+        if sight.blind(settings.brain):
+            # Roamies plan R10 (sight.py): the user marked this local server text-only, so no picture goes to it.
+            return {"ok": False, "code": "cannot_see"}
+        if lite.on(settings.brain):
+            # Roamies plan R9 (lite.py): Lite mode turns screen reading off, awareness's screen pictures too.
+            return {"ok": False, "code": "lite_mode"}
     if not memory_dir:
         # Yaadash nahi (sign out / band) = ruh nahi; app purane halke dimagh par soch leti hai.
         return {"ok": False, "code": "no_memory"}

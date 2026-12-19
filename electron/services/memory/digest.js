@@ -409,6 +409,8 @@ class MemoryDigest {
           createdBy: 'digest', characterId: session.character_id || null, actor: 'digest', cause: 'digest',
         });
         if (made.ok && !made.duplicateOf) out.intentions += 1;
+        // The user forgot this commitment on the Memory page (commitments.js): not made again.
+        else if (!made.ok && made.reason === 'forgotten') reject('intention', 'forgotten', item);
       }
 
       // ── jo waade poore ho gaye ──
