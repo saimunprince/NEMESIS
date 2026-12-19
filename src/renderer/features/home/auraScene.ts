@@ -5,9 +5,7 @@
  * thousands of soft points on a sphere, moved by a slow field of noise.
  *   idle        a slow breath, and waves drifting over the surface
  *   listening   the side that faces you sinks in a little, as if she leans in to hear
- *   speaking    ripples run out from the middle of the face with her voice, and thin rings of light
- *               leave the edge on her stressed words; the sphere stays round
- *   listening   the side that faces you leans in, ripples run inward, and rings of light draw in
+ *   speaking    soft rings roll over the surface with her voice; it stays round and calm
  *   thinking    the waves wind into bands and turn faster, and a band of light sweeps up and down (hmm…)
  *   at rest     she hums: a slow breath that swells the cloud and its light
  *   put together the cloud gathers in from round itself and settles with a small zoom
@@ -84,9 +82,6 @@ uniform float uTime;
 uniform float uLevel;
 uniform float uBreath;
 uniform float uListen;
-uniform float uSpeak;
-uniform vec3 uVoiceDir;
-uniform float uVoiceFocus;
 uniform float uThink;
 uniform float uAsm;
 uniform float uStill;
@@ -116,20 +111,12 @@ void main() {
   // At rest she hums: a slow, visible breath, gone while she listens, thinks or speaks.
   float idle = (1.0 - uThink) * (1.0 - uListen) * (1.0 - clamp(uLevel * 3.0, 0.0, 1.0));
   float r = uRadius * (1.0 + (0.02 + 0.025 * idle) * uBreath + uLevel * 0.05) + wave * (0.1 + uLevel * 0.06 + uThink * 0.05);
-  // Voice ripples, centred on the side that faces you: outward while she speaks, inward while she
-  // listens, stronger with the voice. Small in height, so the sphere stays round; the light does the rest.
-  float face = acos(clamp(dot(dir, uEar), -1.0, 1.0));
-  float front = smoothstep(2.3, 0.2, face);
-  float said = sin(face * 8.0 - uTime * 5.5);
-  float heard = sin(face * 8.0 + uTime * 3.4);
-  float aSaid = uSpeak * (0.2 + uLevel * 1.3) * front;
-  float aHeard = uListen * (0.3 + uLevel * 1.1) * front;
-  r += (said * aSaid + heard * aHeard) * 0.022;
-  float crest = pow(0.5 + 0.5 * said, 6.0) * aSaid + pow(0.5 + 0.5 * heard, 6.0) * aHeard;
+  // Her voice: soft rings that roll from pole to pole, never lumps; the sphere stays round.
+  r += sin(dir.y * 5.0 - uTime * 2.6) * uLevel * 0.03;
 
   // Leaning in to listen: the side towards the camera sinks a little.
   float ear = smoothstep(0.35, 1.0, dot(dir, uEar)) * uListen;
-  r -= ear * 0.18;
+  r -= ear * 0.3;
 
 
   // A pulse: a band of light from the top pole to the bottom one.
@@ -160,21 +147,16 @@ void main() {
   float lift = clamp(wave * 1.6 + 0.2, 0.0, 1.0);
   // Thinking (hmm…): a soft band of light sweeps slowly up and down the cloud.
   float hmm = uThink * exp(-pow((dir.y - sin(uTime * 1.3) * 0.85) * 4.5, 2.0));
-  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85 + crest * 0.4, 0.0, 1.0));
-  // The voice light: the side of the cloud that faces a slowly wandering point catches a bright,
-  // near-white light that flares on each syllable and lets go at once; the rest stays calm.
-  float spot = smoothstep(-0.1, 1.0, dot(dir, uVoiceDir));
-  spot = spot * spot * uVoiceFocus;
-  colour = mix(colour, mix(uAccent, vec3(1.0), 0.3), clamp(spot * 0.45, 0.0, 1.0));
+  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5 + hmm * 0.85, 0.0, 1.0));
   vColor = colour;
 
   // The far side is dimmer, so the cloud reads as a sphere and not a disc.
   float centreZ = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   float near = clamp((mv.z - centreZ) / uRadius * 0.5 + 0.5, 0.0, 1.0);
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
-  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6 + crest * 0.45 + spot * 0.7) * (1.0 + 0.2 * idle * uBreath);
+  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6 + hmm * 1.6) * (1.0 + 0.2 * idle * uBreath);
 
-  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + crest * 0.12 + spot * 0.08 + uLevel * 0.06);
+  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + hmm * 0.4 + uLevel * 0.12);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -211,34 +193,6 @@ void main() {
   gl_PointSize = 0.07 * uPx / -mv.z;
 }
 `;
-
-/** Where the ring of ringTexture lies, as a part of the picture's half-width. */
-const RING_AT = 0.62;
-/** Voice rings in flight at most. */
-const VOICE_RINGS = 4;
-
-/** A ring of light, white, at RING_AT of the radius, `width` thick (a part of the radius) and soft on both sides. */
-function ringTexture(width: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d');
-  if (g) {
-    const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(255,255,255,0)');
-    grad.addColorStop(Math.max(0, RING_AT - width * 1.4), 'rgba(255,255,255,0)');
-    grad.addColorStop(RING_AT - width * 0.35, 'rgba(255,255,255,0.55)');
-    grad.addColorStop(RING_AT, 'rgba(255,255,255,1)');
-    grad.addColorStop(Math.min(1, RING_AT + width * 0.6), 'rgba(255,255,255,0.35)');
-    grad.addColorStop(Math.min(1, RING_AT + width * 2.2), 'rgba(255,255,255,0)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, size, size);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
 
 /** A soft round glow, white, for the sprites (the inner light, the halo, the satellites). */
 function glowTexture(): THREE.CanvasTexture {
@@ -340,9 +294,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     uLevel: { value: 0 },
     uBreath: { value: 0 },
     uListen: { value: 0 },
-    uSpeak: { value: 0 },
-    uVoiceDir: { value: new THREE.Vector3(0, 0, 1) },
-    uVoiceFocus: { value: 0 },
     uThink: { value: 0 },
     uAsm: { value: options.assemble ?? 1 },
     uStill: { value: 0 },
@@ -374,20 +325,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: start.equator, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
   halo.scale.setScalar(RADIUS * 4.4);
   scene.add(halo);
-  // A corona: light gathered just round the edge, so the cloud glows against the dark.
-  const coronaMap = ringTexture(0.12);
-  const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: coronaMap, color: start.equator, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
-  corona.scale.setScalar((RADIUS * 2.06) / RING_AT);
-  scene.add(corona);
-  // Voice rings: thin rings of light that leave the edge as she speaks, or draw in as she listens.
-  const ringMap = ringTexture(0.03);
-  const rings = Array.from({ length: VOICE_RINGS }, () => {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringMap, color: start.accent, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    sprite.visible = false;
-    scene.add(sprite);
-    return { sprite, t: 1, out: true, peak: 0 };
-  });
-  let ringClock = 0;
 
   // ── far stars: a faint depth behind and round the cloud (not in the small orb) ──
   let dust: THREE.Points | null = null;
@@ -459,15 +396,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   let targetSpeed = 1;
   let listen = 0;
   let listenTarget = 0;
-  let speak = 0;
-  let speakTarget = 0;
-  // The voice light: its level rises with the voice and falls within a syllable, and the point it
-  // comes from travels with the voice (quiet barely moves it, a run of loud words carries it round).
-  let focus = 0;
-  let bearing = 0;
-  const voiceDir = new THREE.Vector3();
-  const side = new THREE.Vector3();
-  const up = new THREE.Vector3();
   let think = 0;
   let thinkTarget = 0;
   let energy = 0;
@@ -531,14 +459,9 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     const k = Math.min(1, follow * 2.5);
     speed += (targetSpeed - speed) * k;
     listen += (listenTarget - listen) * Math.min(1, follow * 4);
-    speak += (speakTarget - speak) * Math.min(1, follow * 3);
     think += (thinkTarget - think) * Math.min(1, follow * 2);
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
     energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 3.5) : Math.max(heard, energy - follow * 0.5);
-    const voiced = Math.max(speak, listen);
-    const flare = (heard / 0.6) * voiced;
-    focus = flare > focus ? focus + (flare - focus) * Math.min(1, follow * 25) : Math.max(flare, focus - follow * 6);
-    if (!still) bearing += follow * heard * 3.2;
     cur.equator.lerp(tgt.equator, k);
     cur.pole.lerp(tgt.pole, k);
     cur.accent.lerp(tgt.accent, k);
@@ -582,19 +505,12 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     // Where the camera is, in the cloud's own turn: the side she leans in from.
     inverse.copy(root.quaternion).invert();
     ear.copy(camera.position).sub(controls.target).normalize().applyQuaternion(inverse);
-    // The voice light comes from in front, swinging round the face as the voice carries it.
-    side.set(1, 0, 0).applyQuaternion(camera.quaternion).applyQuaternion(inverse);
-    up.set(0, 1, 0).applyQuaternion(camera.quaternion).applyQuaternion(inverse);
-    voiceDir.copy(ear).addScaledVector(side, Math.sin(bearing) * 0.95).addScaledVector(up, Math.sin(bearing * 0.63 + 1.1) * 0.6).normalize();
 
     uniforms.uFlow.value = flow;
     uniforms.uTime.value = clock;
     uniforms.uLevel.value = energy;
     uniforms.uBreath.value = Math.sin(breath);
     uniforms.uListen.value = listen;
-    uniforms.uSpeak.value = still ? 0 : speak;
-    uniforms.uVoiceDir.value.copy(voiceDir);
-    uniforms.uVoiceFocus.value = still ? 0 : Math.min(1, focus);
     uniforms.uThink.value = still ? 0 : think;
     uniforms.uAsm.value = asm;
     uniforms.uStill.value = still ? 1 : 0;
@@ -609,36 +525,9 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     inner.scale.setScalar(RADIUS * 2.3 * swell);
     // A soft light inside, in the cloud's own colour, never a solid ball.
     inner.material.color.copy(cur.equator).lerp(cur.accent, 0.35);
-    inner.material.opacity = (0.15 + 0.04 * Math.sin(breath) + energy * 0.03) * cur.glow * whole;
+    inner.material.opacity = (0.12 + 0.04 * Math.sin(breath) + energy * 0.06) * cur.glow * whole;
     halo.material.color.copy(cur.equator);
-    halo.material.opacity = (0.1 + energy * 0.03) * cur.glow * whole;
-    corona.scale.setScalar(((RADIUS * 2.06) / RING_AT) * (1 + 0.02 * Math.sin(breath) + energy * 0.03));
-    corona.material.color.copy(cur.equator).lerp(cur.accent, 0.5);
-    corona.material.opacity = (0.11 + 0.025 * Math.sin(breath) + energy * 0.04 + listen * 0.03) * cur.glow * whole;
-
-    // A voice ring leaves on each stressed word while she speaks (more often the louder she is),
-    // and one draws in now and then while she hears you.
-    ringClock += dt;
-    const talking = speak > 0.5 && energy > 0.12;
-    const hearing = listen > 0.5 && energy > 0.06;
-    if (!still && whole > 0.9 && (talking || hearing) && ringClock > (talking ? 0.85 - energy * 0.35 : 0.95)) {
-      const free = rings.find((ring) => ring.t >= 1);
-      if (free) {
-        free.t = 0;
-        free.out = talking;
-        free.peak = 0.07 + energy * 0.14;
-        ringClock = 0;
-      }
-    }
-    for (const ring of rings) {
-      if (ring.t < 1) ring.t = Math.min(1, ring.t + dt / 1.5);
-      const e = 1 - Math.pow(1 - ring.t, 3);
-      const reach = ring.out ? e : 1 - e;
-      ring.sprite.scale.setScalar(((RADIUS * 2.06) / RING_AT) * (1 + 0.32 * reach));
-      ring.sprite.material.color.copy(cur.accent);
-      ring.sprite.material.opacity = ring.peak * (ring.out ? 1 - ring.t : Math.sin(Math.PI * ring.t)) * cur.glow * whole;
-      ring.sprite.visible = ring.t < 1;
-    }
+    halo.material.opacity = (0.08 + energy * 0.04) * cur.glow * whole;
 
     for (const a of agents) {
       a.on += (a.target - a.on) * Math.min(1, dt * 3);
@@ -661,7 +550,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     memUniforms.uColour.value.copy(cur.accent);
     shelf?.step(dt, still, whole);
 
-    if (bloom) bloom.strength = (compact ? 0.6 : 0.82) + energy * 0.05 + 0.03 * Math.sin(breath);
+    if (bloom) bloom.strength = (compact ? 0.55 : 0.75) + energy * 0.1 + 0.04 * Math.sin(breath);
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
@@ -719,7 +608,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
       tgt.glow = p.glow;
       targetSpeed = MOTION[state] ?? 1;
       listenTarget = LISTENING.has(state) ? 1 : 0;
-      speakTarget = state === 'speaking' ? 1 : 0;
       thinkTarget = THINKING[state] ?? 0;
     },
     setAgents(n) {
@@ -791,8 +679,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
         if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
       });
       glow.dispose();
-      coronaMap.dispose();
-      ringMap.dispose();
       bloom?.dispose();
       composer?.dispose();
       try {
