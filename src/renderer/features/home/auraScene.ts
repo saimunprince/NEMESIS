@@ -5,7 +5,7 @@
  * thousands of soft points on a sphere, moved by a slow field of noise.
  *   idle        a slow breath, and waves drifting over the surface
  *   listening   the side that faces you sinks in a little, as if she leans in to hear
- *   speaking    the surface swells with her voice; the loudest moments throw sparks off it
+ *   speaking    soft rings roll over the surface with her voice; it stays round and calm
  *   thinking    the waves wind into bands and turn faster
  *   a pulse     a band of light runs from pole to pole (a finished turn; her voice)
  * Written for this app: the noise is a plain hashed value noise, the points a soft core and halo.
@@ -106,16 +106,14 @@ void main() {
   vec3 dir = normalize(wind(aDir, uThink * 0.55));
   float wave = vnoise(dir * 1.7 + vec3(0.0, uFlow * 0.32, uFlow * 0.21)) * 0.65
              + vnoise(dir * 3.6 - vec3(uFlow * 0.45)) * 0.35 - 0.5;
-  float r = uRadius * (1.0 + 0.03 * uBreath) + wave * (0.16 + uLevel * 0.42 + uThink * 0.08);
+  float r = uRadius * (1.0 + 0.025 * uBreath + uLevel * 0.05) + wave * (0.1 + uLevel * 0.06 + uThink * 0.05);
+  // Her voice: soft rings that roll from pole to pole, never lumps; the sphere stays round.
+  r += sin(dir.y * 5.0 - uTime * 2.6) * uLevel * 0.03;
 
   // Leaning in to listen: the side towards the camera sinks a little.
   float ear = smoothstep(0.35, 1.0, dot(dir, uEar)) * uListen;
   r -= ear * 0.3;
 
-  // Sparks: about one point in seven leaves the surface on a loud word, travels out and fades.
-  float spark = step(0.86, aSeed.x) * (1.0 - uStill) * clamp(uLevel * 2.0, 0.0, 1.0);
-  float travel = fract(aSeed.y * 5.3 + uTime * 0.42);
-  r += spark * travel * 1.5;
 
   // A pulse: a band of light from the top pole to the bottom one.
   float lat = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
@@ -124,7 +122,7 @@ void main() {
     float age = uPulse[k];
     if (age < 1.0) band += exp(-pow((lat - age) * 9.0, 2.0)) * (1.0 - age);
   }
-  r += band * 0.12;
+  r += band * 0.05;
 
   // Putting it together: each point flies in from where it lay scattered, a little after or before the others.
   float k = clamp(uAsm * 1.35 - aSeed.x * 0.35, 0.0, 1.0);
@@ -143,17 +141,16 @@ void main() {
 
   vec3 colour = mix(uEquator, uPole, smoothstep(0.15, 0.95, abs(dir.y)));
   float lift = clamp(wave * 1.6 + 0.2, 0.0, 1.0);
-  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.8 + spark * 0.7, 0.0, 1.0));
+  colour = mix(colour, uAccent, clamp(lift * 0.3 + silk * 0.55 + rim * 0.25 + ear * 0.6 + band * 0.5, 0.0, 1.0));
   vColor = colour;
 
   // The far side is dimmer, so the cloud reads as a sphere and not a disc.
   float centreZ = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z;
   float near = clamp((mv.z - centreZ) / uRadius * 0.5 + 0.5, 0.0, 1.0);
-  float fade = 1.0 - spark * travel;
   float light = 0.28 + 1.1 * rim + 1.3 * silk;
-  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 1.5 + ear * 0.6) * fade;
+  vAlpha = uGlow * (0.3 + 0.7 * near) * light * (0.5 + 0.5 * k) * (1.0 + band * 0.7 + ear * 0.6);
 
-  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 1.2 + spark * 0.8 + uLevel * 0.35);
+  float size = uSize * (0.85 + 0.3 * aSeed.y) * (1.0 + silk * 0.5 + band * 0.5 + uLevel * 0.12);
   gl_PointSize = size * uPx / -mv.z;
 }
 `;
@@ -450,7 +447,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     listen += (listenTarget - listen) * Math.min(1, follow * 4);
     think += (thinkTarget - think) * Math.min(1, follow * 2);
     const heard = Math.min(0.6, (options.level?.() ?? 0) * 1.3);
-    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 10) : Math.max(heard, energy - follow * 0.8);
+    energy = heard > energy ? energy + (heard - energy) * Math.min(1, follow * 3.5) : Math.max(heard, energy - follow * 0.5);
     cur.equator.lerp(tgt.equator, k);
     cur.pole.lerp(tgt.pole, k);
     cur.accent.lerp(tgt.accent, k);
@@ -504,13 +501,13 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     uniforms.uPole.value.copy(cur.pole);
     uniforms.uAccent.value.copy(cur.accent);
 
-    const swell = 1 + 0.03 * Math.sin(breath) + energy * 0.12;
+    const swell = 1 + 0.025 * Math.sin(breath) + energy * 0.05;
     inner.scale.setScalar(RADIUS * 2.3 * swell);
     // A soft light inside, in the cloud's own colour, never a solid ball.
     inner.material.color.copy(cur.equator).lerp(cur.accent, 0.35);
-    inner.material.opacity = (0.15 + 0.05 * Math.sin(breath) + energy * 0.16) * cur.glow * whole;
+    inner.material.opacity = (0.12 + 0.04 * Math.sin(breath) + energy * 0.06) * cur.glow * whole;
     halo.material.color.copy(cur.equator);
-    halo.material.opacity = (0.08 + energy * 0.08) * cur.glow * whole;
+    halo.material.opacity = (0.08 + energy * 0.04) * cur.glow * whole;
 
     for (const a of agents) {
       a.on += (a.target - a.on) * Math.min(1, dt * 3);
@@ -533,7 +530,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     memUniforms.uColour.value.copy(cur.accent);
     shelf?.step(dt, still, whole);
 
-    if (bloom) bloom.strength = (compact ? 0.6 : 0.85) + energy * 0.22 + 0.05 * Math.sin(breath);
+    if (bloom) bloom.strength = (compact ? 0.55 : 0.75) + energy * 0.1 + 0.04 * Math.sin(breath);
     controls.update();
     if (composer) composer.render();
     else renderer.render(scene, camera);
