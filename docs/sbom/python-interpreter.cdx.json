@@ -1,0 +1,338 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:9d46cc24-6383-57b8-b25f-7b34145d00ab",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "tools/sbom.js",
+          "description": "Jarvis SBOM writer (in this repository)"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "jarvis:python-interpreter",
+      "name": "python-interpreter",
+      "version": "3.11.16",
+      "description": "The CPython the three Python runtimes run on, staged into the installer by tools/prepare-dist.js; the C libraries inside it; its own site-packages."
+    },
+    "properties": [
+      {
+        "name": "jarvis:source",
+        "value": "python-runtime/python (installed interpreter; no lock file)"
+      },
+      {
+        "name": "jarvis:licences-from",
+        "value": "python-runtime/python on windows"
+      },
+      {
+        "name": "jarvis:platform-note",
+        "value": "written on one system; Linux and macOS builds stage that system's uv-managed CPython, whose bundled library versions can differ"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/cpython@3.11.16",
+      "name": "cpython",
+      "version": "3.11.16",
+      "scope": "required",
+      "purl": "pkg:generic/cpython@3.11.16",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "resources/python-runtime/python (tools/prepare-dist.js stages python-runtime/python)"
+        },
+        {
+          "name": "jarvis:distribution",
+          "value": "cpython-3.11.16-windows-x86_64-none"
+        },
+        {
+          "name": "jarvis:build",
+          "value": "20260924"
+        },
+        {
+          "name": "jarvis:bundled-not-listed",
+          "value": "libffi, bzip2, xz (liblzma): inside the interpreter; it reports no version for them"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "LICENSE.txt of the interpreter (it also lists the licences of code incorporated into Python)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/openssl@3.5.8",
+      "name": "openssl",
+      "version": "3.5.8",
+      "scope": "required",
+      "purl": "pkg:generic/openssl@3.5.8",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/sqlite@3.53.1",
+      "name": "sqlite",
+      "version": "3.53.1",
+      "scope": "required",
+      "purl": "pkg:generic/sqlite@3.53.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "Public Domain (SQLite)"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/zlib@1.3.2",
+      "name": "zlib",
+      "version": "1.3.2",
+      "scope": "required",
+      "purl": "pkg:generic/zlib@1.3.2",
+      "licenses": [
+        {
+          "expression": "Zlib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/expat@2.8.3",
+      "name": "expat",
+      "version": "2.8.3",
+      "scope": "required",
+      "purl": "pkg:generic/expat@2.8.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/mpdecimal@2.5.1",
+      "name": "mpdecimal",
+      "version": "2.5.1",
+      "scope": "required",
+      "purl": "pkg:generic/mpdecimal@2.5.1",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/tcl@8.6.15",
+      "name": "tcl",
+      "version": "8.6.15",
+      "scope": "required",
+      "purl": "pkg:generic/tcl@8.6.15",
+      "licenses": [
+        {
+          "expression": "TCL"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/tk@8.6",
+      "name": "tk",
+      "version": "8.6",
+      "scope": "required",
+      "purl": "pkg:generic/tk@8.6",
+      "licenses": [
+        {
+          "expression": "TCL"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "compiled into or beside the CPython above"
+        },
+        {
+          "name": "jarvis:licence-from",
+          "value": "upstream project licence (not read from a file here)"
+        },
+        {
+          "name": "jarvis:version-note",
+          "value": "major.minor only: the full Tk patch level needs a window"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pip@26.2.1",
+      "name": "pip",
+      "version": "26.2.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pip@26.2.1",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "the interpreter's own site-packages (comes with the uv-managed CPython)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/setuptools@84.0.0",
+      "name": "setuptools",
+      "version": "84.0.0",
+      "scope": "required",
+      "purl": "pkg:pypi/setuptools@84.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "the interpreter's own site-packages (comes with the uv-managed CPython)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "jarvis:python-interpreter",
+      "dependsOn": [
+        "pkg:generic/cpython@3.11.16",
+        "pkg:pypi/pip@26.2.1",
+        "pkg:pypi/setuptools@84.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:generic/cpython@3.11.16",
+      "dependsOn": [
+        "pkg:generic/expat@2.8.3",
+        "pkg:generic/mpdecimal@2.5.1",
+        "pkg:generic/openssl@3.5.8",
+        "pkg:generic/sqlite@3.53.1",
+        "pkg:generic/tcl@8.6.15",
+        "pkg:generic/tk@8.6",
+        "pkg:generic/zlib@1.3.2"
+      ]
+    },
+    {
+      "ref": "pkg:generic/openssl@3.5.8",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/sqlite@3.53.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/zlib@1.3.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/expat@2.8.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/mpdecimal@2.5.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/tcl@8.6.15",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/tk@8.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pip@26.2.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/setuptools@84.0.0",
+      "dependsOn": []
+    }
+  ]
+}

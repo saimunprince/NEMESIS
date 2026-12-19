@@ -1,0 +1,4 @@
+# Installed with `--no-deps` by tools/setup-runtimes.js: gui-agents' own setup.py asks for
+# paddleocr, cv2, scipy, sklearn, pandas and selenium (~700 MB), which the s3 code never imports.
+# The packages it really imports are in requirements.txt beside this file.
+gui-agents==0.3.2

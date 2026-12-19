@@ -1,9 +1,17 @@
 # Jarvis Computer sidecar — Agent S3 ke liye SIRF wo packages jo uska s3 code
 # asal mein import karta hai. gui-agents ka apna setup.py paddleocr, cv2,
 # scipy, sklearn, pandas, selenium bhi maangta hai (~700 MB) magar s3 unhein
-# kabhi import nahi karta — is liye `--no-deps` se install hota hai aur
-# dependencies yahan haath se likhi hain (scripts/setup-computer-runtime.js).
-gui-agents==0.3.2
+# kabhi import nahi karta — is liye gui-agents khud requirements-nodeps.txt mein
+# hai aur `--no-deps` se install hota hai; uski asli dependencies yahan haath se
+# likhi hain (tools/setup-runtimes.js dono files padhta hai).
+#
+# One list for every system (remediation P1 cross-platform, 19 Dec 2026): what only one system
+# needs is an environment marker on its line. Windows: pywin32 + pywinauto (UI Automation).
+# macOS: PyObjC. pyautogui's macOS backend imports Quartz and AppKit but declares only
+# pyobjc-core and the Quartz framework, so AppKit (pyobjc-framework-Cocoa) is named here; the
+# setup's import check reads both. The three replace the whole `pyobjc` meta-package (every
+# framework) that was here before. Linux: python3-xlib comes with pyautogui itself.
+# tools/setup-runtimes.js installs this file as it is; there is no second list in the script.
 openai>=1.50,<3
 anthropic>=0.40
 backoff>=2.2
@@ -20,4 +28,6 @@ pytesseract>=0.3.13
 tiktoken>=0.7
 pywin32>=306; platform_system == "Windows"
 pywinauto>=0.6.8; platform_system == "Windows"
-pyobjc; platform_system == "Darwin"
+pyobjc-core>=10; platform_system == "Darwin"
+pyobjc-framework-Quartz>=10; platform_system == "Darwin"
+pyobjc-framework-Cocoa>=10; platform_system == "Darwin"

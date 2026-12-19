@@ -1,0 +1,298 @@
+'use strict';
+// Pins the test, CI, lock and SBOM set-up of the remediation plan's P2 "tests and CI" and
+// "dependencies and packaging" items (docs/REMEDIATION_PLAN.md; record in docs/PRODUCTION_READINESS.md,
+// "Remediation wave, 19 Dec 2026"). Reads files only: no network, no build, no app start.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const yaml = require('js-yaml');
+
+const ROOT = path.join(__dirname, '..', '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const pkg = JSON.parse(read('package.json'));
+const ci = yaml.load(read('.github/workflows/ci.yml'));
+const steps = (job) => ci.jobs[job].steps || [];
+const runOf = (s) => String(s.run || '');
+
+// ─── T01 and the scripts ─────────────────────────────────────────────────────
+
+test('T01: test:all runs every suite, the interface typecheck and the interface tests included', () => {
+  const all = pkg.scripts['test:all'];
+  for (const part of ['node --test', 'tools/check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'vitest run --config src/renderer/vite.config.mts', 'run-py-tests.js voice', 'run-py-tests.js computer']) {
+    assert.ok(all.includes(part), `test:all must run ${part}`);
+  }
+  assert.doesNotMatch(all, /--coverage/, 'coverage stays in ui:coverage / py:coverage');
+});
+
+test('the lock, SBOM and package-check tools have scripts', () => {
+  assert.strictEqual(pkg.scripts['py:lock'], 'node tools/py-lock.js');
+  assert.strictEqual(pkg.scripts.sbom, 'node tools/sbom.js');
+  assert.strictEqual(pkg.scripts['sbom:check'], 'node tools/sbom.js --check');
+  assert.strictEqual(pkg.scripts['package:check'], 'node tools/check-package.js');
+});
+
+// ─── CI jobs ─────────────────────────────────────────────────────────────────
+
+test('CI keeps the Windows, Linux and secret-scan jobs', () => {
+  for (const job of ['node', 'python', 'linux', 'secrets']) assert.ok(ci.jobs[job], job);
+  assert.ok(steps('node').some((s) => /pnpm ui:test/.test(runOf(s))), 'interface tests in CI');
+});
+
+test('a failing Linux computer test fails the job (Ubuntu and Arch), under a virtual display', () => {
+  for (const job of ['linux', 'arch']) {
+    const s = steps(job).filter((x) => /run-py-tests\.js computer/.test(runOf(x)));
+    assert.strictEqual(s.length, 1, `${job}: one computer test step`);
+    assert.notStrictEqual(s[0]['continue-on-error'], true, `${job}: computer tests must not be continue-on-error`);
+    assert.match(runOf(s[0]), /xvfb-run -a/, `${job}: under xvfb`);
+  }
+});
+
+test('Arch job: archlinux container, builds and runs the unit suites as a normal user', () => {
+  const job = ci.jobs.arch;
+  assert.match(String(job.container), /^archlinux(:|$)/);
+  const all = steps('arch').map(runOf).join('\n');
+  assert.match(all, /pacman -Syu/);
+  for (const part of ['node --test', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
+  for (const s of steps('arch').filter((x) => /node --test|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
+});
+
+test('macOS job: build and unit tests on a macOS runner; only the unproven sidecar may be non-blocking', () => {
+  assert.match(String(ci.jobs.macos['runs-on']), /^macos-/);
+  const all = steps('macos').map(runOf).join('\n');
+  for (const part of ['node --test', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
+  for (const s of steps('macos')) {
+    if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer sidecar steps may be continue-on-error (${s.name})`);
+  }
+});
+
+test('package build check: an unpacked Linux build, then the development-tools check', () => {
+  const all = steps('package').map(runOf).join('\n');
+  assert.match(all, /pnpm install --frozen-lockfile(?! --ignore-scripts)/);
+  assert.match(all, /prepare-dist\.js/);
+  assert.match(all, /build-linux\.js --linux dir/);
+  assert.match(all, /check-package\.js release\/linux-unpacked/);
+  assert.doesNotMatch(all, /--publish|publish always/, 'nothing is published');
+});
+
+test('Electron smoke job: virtual display, the CI smoke tool, screenshot kept', () => {
+  const all = steps('smoke').map(runOf).join('\n');
+  assert.match(all, /xvfb-run -a .*node tools\/ci-smoke\.js/);
+  assert.match(all, /pnpm ui:build/);
+  assert.ok(steps('smoke').some((s) => /upload-artifact/.test(String(s.uses))));
+});
+
+test('the SBOM freshness check runs in CI', () => {
+  assert.ok(steps('node').some((s) => runOf(s).includes('node tools/sbom.js --check')));
+});
+
+test('every Python file in the test folders is a discovered test, a helper, or a listed real-device script', () => {
+  const doc = read('docs/TESTING_STRATEGY.md');
+  for (const dir of ['jarvis-voice/tests', 'jarvis-computer/tests']) {
+    for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((n) => n.endsWith('.py'))) {
+      if (/^test.*\.py$/.test(f) || f.startsWith('_')) continue; // unittest's pattern; helpers and __init__
+      assert.ok(doc.includes(`${dir.split('/')[0]}/tests/${f}`), `${dir}/${f} is not run by unittest: list it as real-device in docs/TESTING_STRATEGY.md or rename it test_*.py`);
+    }
+  }
+});
+
+// ─── Python lock files ───────────────────────────────────────────────────────
+
+/** name → version of the exact pins in a requirements file (comments and markers dropped). */
+function pins(file) {
+  const out = new Map();
+  for (const raw of read(file).split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)/);
+    if (m) out.set(m[1].toLowerCase().replace(/[-_.]+/g, '-'), m[2]);
+  }
+  return out;
+}
+function names(file) {
+  const out = new Set();
+  for (const raw of read(file).split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)/);
+    if (m) out.add(m[1].toLowerCase().replace(/[-_.]+/g, '-'));
+  }
+  return out;
+}
+
+test('every lock entry is an exact pin with at least one sha256', () => {
+  const { blocks } = require('../../tools/py-lock.js');
+  for (const lock of ['jarvis-voice/requirements.lock.txt', 'jarvis-computer/requirements.lock.txt']) {
+    const b = blocks(read(lock));
+    assert.ok(b.size > 0, lock);
+    for (const [name, lines] of b) {
+      assert.match(lines[0], /^[A-Za-z0-9][A-Za-z0-9._-]*==\S+/, `${lock}: ${name} pinned`);
+      assert.ok(lines.slice(1).some((l) => /--hash=sha256:[0-9a-f]{64}/.test(l)), `${lock}: ${name} has a hash`);
+    }
+  }
+});
+
+test('the voice lock holds exactly the names and versions of jarvis-voice/requirements.txt', () => {
+  const req = pins('jarvis-voice/requirements.txt');
+  const lock = pins('jarvis-voice/requirements.lock.txt');
+  assert.deepStrictEqual([...lock.entries()].sort(), [...req.entries()].sort());
+});
+
+test('the computer lock covers every requirement, and the --no-deps packages at their exact version', () => {
+  const lock = pins('jarvis-computer/requirements.lock.txt');
+  for (const n of names('jarvis-computer/requirements.txt')) assert.ok(lock.has(n), `lock lacks ${n}`);
+  const nodeps = fs.existsSync(path.join(ROOT, 'jarvis-computer/requirements-nodeps.txt'))
+    ? pins('jarvis-computer/requirements-nodeps.txt')
+    : new Map([...pins('jarvis-computer/requirements.txt')].filter(([n]) => n === 'gui-agents'));
+  assert.ok(nodeps.has('gui-agents'));
+  for (const [n, v] of nodeps) assert.strictEqual(lock.get(n), v, n);
+});
+
+test('the locks hold no development tool', () => {
+  // A lock is the same list as requirements.txt with hashes: shipping it is harmless, so the
+  // builder filter is not asked to drop it. The dev tools stay out (dev-deps-excluded.test.js).
+  assert.doesNotMatch(read('jarvis-voice/requirements.lock.txt'), /^(coverage|pip-audit)==/m);
+  assert.doesNotMatch(read('jarvis-computer/requirements.lock.txt'), /^(coverage|pip-audit)==/m);
+});
+
+// ─── SBOM ────────────────────────────────────────────────────────────────────
+
+const SBOMS = ['node', 'python-voice', 'python-computer', 'python-wake'];
+const sbom = (n) => JSON.parse(read(`docs/sbom/${n}.cdx.json`));
+
+test('each SBOM is CycloneDX 1.6 with unique references and resolvable dependency edges', () => {
+  for (const n of SBOMS) {
+    const b = sbom(n);
+    assert.strictEqual(b.bomFormat, 'CycloneDX', n);
+    assert.strictEqual(b.specVersion, '1.6', n);
+    assert.match(b.serialNumber, /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, n);
+    assert.ok(b.components.length > 0, n);
+    const refs = new Set(b.components.map((c) => c['bom-ref']));
+    assert.strictEqual(refs.size, b.components.length, `${n}: duplicate bom-ref`);
+    refs.add(b.metadata.component['bom-ref']);
+    for (const c of b.components) {
+      assert.ok(['required', 'optional', 'excluded'].includes(c.scope), `${n}: ${c.name} scope`);
+      assert.ok(c.purl.startsWith(n === 'node' ? 'pkg:npm/' : 'pkg:pypi/'), `${n}: ${c.purl}`);
+    }
+    for (const d of b.dependencies) {
+      assert.ok(refs.has(d.ref), `${n}: edge from unknown ${d.ref}`);
+      for (const t of d.dependsOn) assert.ok(refs.has(t), `${n}: edge to unknown ${t}`);
+    }
+    assert.doesNotMatch(JSON.stringify(b), /"timestamp"/, `${n}: no timestamp (reproducible)`);
+  }
+});
+
+test('the SBOMs were written from the current lock files', () => {
+  const { stale } = require('../../tools/sbom.js');
+  assert.deepStrictEqual(stale(), [], 'run: node tools/sbom.js');
+});
+
+test('node SBOM: every production dependency ships; build tools do not; the renderer bundle counts as shipped', () => {
+  const b = sbom('node');
+  const byName = new Map(b.components.map((c) => [(c.group ? `${c.group}/` : '') + c.name, c]));
+  for (const name of Object.keys(pkg.dependencies)) assert.strictEqual(byName.get(name)?.scope, 'required', name);
+  for (const name of ['electron-builder', 'vitest', 'typescript', '@vitest/coverage-v8']) assert.strictEqual(byName.get(name)?.scope, 'excluded', name);
+  for (const name of ['react', 'three']) {
+    assert.strictEqual(byName.get(name)?.scope, 'required', name);
+    assert.match(byName.get(name).properties.find((p) => p.name === 'jarvis:shipped').value, /dist\/next/);
+  }
+  for (const c of b.components.filter((x) => x.hashes)) assert.match(c.hashes[0].content, /^[0-9a-f]{128}$/);
+});
+
+test('python SBOMs list exactly the lock entries', () => {
+  for (const [n, lock] of [['python-voice', 'jarvis-voice/requirements.lock.txt'], ['python-computer', 'jarvis-computer/requirements.lock.txt']]) {
+    const fromLock = pins(lock);
+    const fromSbom = new Map(sbom(n).components.map((c) => [c.name.toLowerCase().replace(/[-_.]+/g, '-'), c.version]));
+    // pip, setuptools and wheel ship in every venv (tools/sbom.js SEED) but are not in the locks.
+    for (const seed of ['pip', 'setuptools', 'wheel']) {
+      if (!fromLock.has(seed)) { assert.ok(fromSbom.has(seed), `${n} lists the venv's ${seed}`); fromSbom.delete(seed); }
+    }
+    assert.deepStrictEqual([...fromSbom.entries()].sort(), [...fromLock.entries()].sort(), n);
+  }
+});
+
+test('SBOM licence field: SPDX expression only when every identifier is known, else the name as written', () => {
+  const { licences } = require('../../tools/sbom.js');
+  assert.deepStrictEqual(licences('MIT'), [{ expression: 'MIT' }]);
+  assert.deepStrictEqual(licences('(MIT OR GPL-3.0-or-later)'), [{ expression: '(MIT OR GPL-3.0-or-later)' }]);
+  assert.deepStrictEqual(licences('BSD'), [{ license: { name: 'BSD' } }]);
+  assert.deepStrictEqual(licences('GPLv3+'), [{ license: { name: 'GPLv3+' } }]);
+  assert.deepStrictEqual(licences('MIT License\n\nCopyright (c) 2022'), [{ license: { name: 'MIT License' } }]);
+  assert.strictEqual(licences(''), undefined);
+});
+
+// ─── Package check ───────────────────────────────────────────────────────────
+
+/** Writes an asar file holding the given paths (empty files), in the archive's header layout. */
+function writeAsar(file, paths) {
+  const root = { files: {} };
+  for (const p of paths) {
+    const parts = p.split('/').filter(Boolean);
+    let node = root;
+    parts.forEach((part, i) => {
+      const last = i === parts.length - 1 && !p.endsWith('/');
+      node.files[part] = node.files[part] || (last ? { size: 0, offset: '0' } : { files: {} });
+      node = node.files[part];
+    });
+  }
+  const json = Buffer.from(JSON.stringify(root));
+  const padded = json.length + ((4 - (json.length % 4)) % 4);
+  const head = Buffer.alloc(16);
+  head.writeUInt32LE(4, 0);
+  head.writeUInt32LE(padded + 8, 4);
+  head.writeUInt32LE(padded + 4, 8);
+  head.writeUInt32LE(json.length, 12);
+  fs.writeFileSync(file, Buffer.concat([head, json, Buffer.alloc(padded - json.length)]));
+}
+
+function fakeBuild(dir, { asar = [], extra = [] } = {}) {
+  const res = path.join(dir, 'resources');
+  fs.mkdirSync(res, { recursive: true });
+  writeAsar(path.join(res, 'app.asar'), ['package.json', 'electron/main.js', 'dist/next/index.html', 'node_modules/ws/package.json', ...asar]);
+  for (const f of ['jarvis-voice/requirements.txt', 'jarvis-computer/requirements.txt', 'voice-runtime/venv/Lib/site-packages/numpy/__init__.py', ...extra]) {
+    fs.mkdirSync(path.dirname(path.join(res, f)), { recursive: true });
+    fs.writeFileSync(path.join(res, f), '');
+  }
+}
+
+test('check-package: a clean build passes; dev dependencies, dev files and dev tools in a runtime fail', () => {
+  const { check, asarList } = require('../../tools/check-package.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pkgcheck-'));
+  try {
+    const clean = path.join(tmp, 'clean');
+    fakeBuild(clean);
+    assert.ok(asarList(path.join(clean, 'resources', 'app.asar')).includes('electron/main.js'));
+    assert.deepStrictEqual(check(clean, pkg).problems, []);
+
+    const bad = path.join(tmp, 'bad');
+    fakeBuild(bad, {
+      asar: ['node_modules/vitest/package.json', 'node_modules/@vitest/coverage-v8/package.json', 'tests/node/x.test.js'],
+      extra: ['jarvis-voice/requirements-dev.txt', 'jarvis-computer/.coverage', 'computer-runtime/venv/Lib/site-packages/pip_audit/__init__.py'],
+    });
+    const p = check(bad, pkg).problems.join('\n');
+    for (const want of ['node_modules/vitest', 'node_modules/@vitest/coverage-v8', 'tests/', 'requirements-dev.txt', '.coverage', 'pip_audit']) assert.ok(p.includes(want), `${want} not reported:\n${p}`);
+
+    const tests = path.join(tmp, 'tests');
+    fakeBuild(tests, { extra: ['jarvis-voice/tests/test_x.py'] });
+    const r = check(tests, pkg);
+    assert.deepStrictEqual(r.problems, [], 'engine tests are reported, not failed');
+    assert.ok(r.notes.some((n) => /jarvis-voice\/tests: 1 test files/.test(n)));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ─── CI smoke tool ───────────────────────────────────────────────────────────
+
+test('ci-smoke: CI only, throwaway profile, judged by the harness lines', () => {
+  const { judge, allowed, PROFILE } = require('../../tools/ci-smoke.js');
+  assert.notStrictEqual(PROFILE, 'jarvis', 'never the real profile');
+  assert.strictEqual(allowed({}, ['node', 'ci-smoke.js']), false);
+  assert.strictEqual(allowed({ CI: 'true' }, ['node', 'ci-smoke.js']), true);
+  const good = '[Main] Renderer loaded: http://127.0.0.1:1/\n[Smoke] screenshot /home/r/.config/jarvis-ci-smoke/logs/smoke.png { width: 1 }\n';
+  assert.strictEqual(judge(good, 0).ok, true);
+  assert.strictEqual(judge(good, 0).screenshot, '/home/r/.config/jarvis-ci-smoke/logs/smoke.png');
+  assert.strictEqual(judge(good, 1).ok, false, 'non-zero exit');
+  assert.strictEqual(judge('[Main] Renderer loaded: x\n', 0).ok, false, 'no closing screenshot');
+  assert.strictEqual(judge('[Main] Renderer loaded: x\n[Smoke] screenshot failed: capturePage timed out\n', 0).ok, false, 'failed screenshot');
+  assert.strictEqual(judge(`${good}[Main] Renderer gone: crashed\n`, 0).ok, false, 'crashed page');
+});

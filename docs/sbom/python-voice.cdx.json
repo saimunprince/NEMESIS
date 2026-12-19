@@ -1,0 +1,2236 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:ad30846d-a02f-56f5-b22d-ce953d92f933",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "tools/sbom.js",
+          "description": "Jarvis SBOM writer (in this repository)"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "jarvis:python-voice",
+      "name": "python-voice",
+      "version": "1.0.0",
+      "description": "Jarvis voice Python runtime (voice-runtime/venv), copied into the installer as it is."
+    },
+    "properties": [
+      {
+        "name": "jarvis:source",
+        "value": "jarvis-voice/requirements.lock.txt"
+      },
+      {
+        "name": "jarvis:source-sha256",
+        "value": "5a46426776e0f278a6201c8081721d6d4fd6af6801cc72392e290da29d06b1cc"
+      },
+      {
+        "name": "jarvis:licences-from",
+        "value": "voice-runtime/venv on windows"
+      },
+      {
+        "name": "jarvis:components-without-licence",
+        "value": "0"
+      },
+      {
+        "name": "jarvis:components-not-installed-here",
+        "value": "0"
+      },
+      {
+        "name": "jarvis:components-seeded",
+        "value": "3"
+      },
+      {
+        "name": "jarvis:interpreter",
+        "value": "not listed here: python-interpreter.cdx.json (the staged CPython the venv runs on)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiofiles@25.1.0",
+      "name": "aiofiles",
+      "version": "25.1.0",
+      "scope": "required",
+      "purl": "pkg:pypi/aiofiles@25.1.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiohappyeyeballs@2.7.1",
+      "name": "aiohappyeyeballs",
+      "version": "2.7.1",
+      "scope": "required",
+      "purl": "pkg:pypi/aiohappyeyeballs@2.7.1",
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiohttp@3.14.5",
+      "name": "aiohttp",
+      "version": "3.14.5",
+      "scope": "required",
+      "purl": "pkg:pypi/aiohttp@3.14.5",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aioice@0.15.1",
+      "name": "aioice",
+      "version": "0.15.1",
+      "scope": "required",
+      "purl": "pkg:pypi/aioice@0.15.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiortc@1.17.2",
+      "name": "aiortc",
+      "version": "1.17.2",
+      "scope": "required",
+      "purl": "pkg:pypi/aiortc@1.17.2",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiosignal@1.4.0",
+      "name": "aiosignal",
+      "version": "1.4.0",
+      "scope": "required",
+      "purl": "pkg:pypi/aiosignal@1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/annotated-doc@0.0.5",
+      "name": "annotated-doc",
+      "version": "0.0.5",
+      "scope": "required",
+      "purl": "pkg:pypi/annotated-doc@0.0.5",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/annotated-types@0.8.0",
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "scope": "required",
+      "purl": "pkg:pypi/annotated-types@0.8.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/anthropic@1.13.0",
+      "name": "anthropic",
+      "version": "1.13.0",
+      "scope": "required",
+      "purl": "pkg:pypi/anthropic@1.13.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/anyio@4.15.1",
+      "name": "anyio",
+      "version": "4.15.1",
+      "scope": "required",
+      "purl": "pkg:pypi/anyio@4.15.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/attrs@26.1.0",
+      "name": "attrs",
+      "version": "26.1.0",
+      "scope": "required",
+      "purl": "pkg:pypi/attrs@26.1.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/av@17.1.0",
+      "name": "av",
+      "version": "17.1.0",
+      "scope": "required",
+      "purl": "pkg:pypi/av@17.1.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/certifi@2026.10.18",
+      "name": "certifi",
+      "version": "2026.10.18",
+      "scope": "required",
+      "purl": "pkg:pypi/certifi@2026.10.18",
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/cffi@2.1.1",
+      "name": "cffi",
+      "version": "2.1.1",
+      "scope": "required",
+      "purl": "pkg:pypi/cffi@2.1.1",
+      "licenses": [
+        {
+          "expression": "MIT-0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/charset-normalizer@3.5.2",
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "scope": "required",
+      "purl": "pkg:pypi/charset-normalizer@3.5.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/claude-agent-sdk@0.2.178",
+      "name": "claude-agent-sdk",
+      "version": "0.2.178",
+      "scope": "required",
+      "purl": "pkg:pypi/claude-agent-sdk@0.2.178",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/click@8.5.0",
+      "name": "click",
+      "version": "8.5.0",
+      "scope": "required",
+      "purl": "pkg:pypi/click@8.5.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/colorama@0.4.6",
+      "name": "colorama",
+      "version": "0.4.6",
+      "scope": "required",
+      "purl": "pkg:pypi/colorama@0.4.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD License"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/cryptography@50.0.2",
+      "name": "cryptography",
+      "version": "50.0.2",
+      "scope": "required",
+      "purl": "pkg:pypi/cryptography@50.0.2",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/distro@1.9.0",
+      "name": "distro",
+      "version": "1.9.0",
+      "scope": "required",
+      "purl": "pkg:pypi/distro@1.9.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/dnspython@2.9.2",
+      "name": "dnspython",
+      "version": "2.9.2",
+      "scope": "required",
+      "purl": "pkg:pypi/dnspython@2.9.2",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/docopt@0.6.2",
+      "name": "docopt",
+      "version": "0.6.2",
+      "scope": "required",
+      "purl": "pkg:pypi/docopt@0.6.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/docstring-parser@0.18.0",
+      "name": "docstring-parser",
+      "version": "0.18.0",
+      "scope": "required",
+      "purl": "pkg:pypi/docstring-parser@0.18.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/et-xmlfile@2.0.0",
+      "name": "et-xmlfile",
+      "version": "2.0.0",
+      "scope": "required",
+      "purl": "pkg:pypi/et-xmlfile@2.0.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/fastapi@0.143.0",
+      "name": "fastapi",
+      "version": "0.143.0",
+      "scope": "required",
+      "purl": "pkg:pypi/fastapi@0.143.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/flatbuffers@25.12.19",
+      "name": "flatbuffers",
+      "version": "25.12.19",
+      "scope": "required",
+      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/frozenlist@1.8.0",
+      "name": "frozenlist",
+      "version": "1.8.0",
+      "scope": "required",
+      "purl": "pkg:pypi/frozenlist@1.8.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-api-core@2.42.0",
+      "name": "google-api-core",
+      "version": "2.42.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-api-core@2.42.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-auth@2.61.0",
+      "name": "google-auth",
+      "version": "2.61.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-auth@2.61.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-cloud-speech@2.41.0",
+      "name": "google-cloud-speech",
+      "version": "2.41.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-cloud-speech@2.41.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-cloud-texttospeech@2.38.0",
+      "name": "google-cloud-texttospeech",
+      "version": "2.38.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-cloud-texttospeech@2.38.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-crc32c@1.9.0",
+      "name": "google-crc32c",
+      "version": "1.9.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-crc32c@1.9.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/google-genai@3.11.0",
+      "name": "google-genai",
+      "version": "3.11.0",
+      "scope": "required",
+      "purl": "pkg:pypi/google-genai@3.11.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/googleapis-common-protos@1.75.5",
+      "name": "googleapis-common-protos",
+      "version": "1.75.5",
+      "scope": "required",
+      "purl": "pkg:pypi/googleapis-common-protos@1.75.5",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/grpcio@1.84.0",
+      "name": "grpcio",
+      "version": "1.84.0",
+      "scope": "required",
+      "purl": "pkg:pypi/grpcio@1.84.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/grpcio-status@1.84.0",
+      "name": "grpcio-status",
+      "version": "1.84.0",
+      "scope": "required",
+      "purl": "pkg:pypi/grpcio-status@1.84.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/h11@0.16.0",
+      "name": "h11",
+      "version": "0.16.0",
+      "scope": "required",
+      "purl": "pkg:pypi/h11@0.16.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/h2@4.4.1",
+      "name": "h2",
+      "version": "4.4.1",
+      "scope": "required",
+      "purl": "pkg:pypi/h2@4.4.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/hpack@4.2.0",
+      "name": "hpack",
+      "version": "4.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/hpack@4.2.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/httpcore@1.0.9",
+      "name": "httpcore",
+      "version": "1.0.9",
+      "scope": "required",
+      "purl": "pkg:pypi/httpcore@1.0.9",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/httpcore2@2.13.1",
+      "name": "httpcore2",
+      "version": "2.13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/httpcore2@2.13.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/httpx@0.28.1",
+      "name": "httpx",
+      "version": "0.28.1",
+      "scope": "required",
+      "purl": "pkg:pypi/httpx@0.28.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/httpx2@2.13.1",
+      "name": "httpx2",
+      "version": "2.13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/httpx2@2.13.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/hyperframe@6.1.0",
+      "name": "hyperframe",
+      "version": "6.1.0",
+      "scope": "required",
+      "purl": "pkg:pypi/hyperframe@6.1.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "The MIT License (MIT)"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/idna@3.20",
+      "name": "idna",
+      "version": "3.20",
+      "scope": "required",
+      "purl": "pkg:pypi/idna@3.20",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/ifaddr@0.2.0",
+      "name": "ifaddr",
+      "version": "0.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/ifaddr@0.2.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/jiter@0.17.0",
+      "name": "jiter",
+      "version": "0.17.0",
+      "scope": "required",
+      "purl": "pkg:pypi/jiter@0.17.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/jsonschema@4.26.0",
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "scope": "required",
+      "purl": "pkg:pypi/jsonschema@4.26.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/jsonschema-specifications@2025.9.1",
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "scope": "required",
+      "purl": "pkg:pypi/jsonschema-specifications@2025.9.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/loguru@0.7.3",
+      "name": "loguru",
+      "version": "0.7.3",
+      "scope": "required",
+      "purl": "pkg:pypi/loguru@0.7.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT License"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/loudness@0.2.0",
+      "name": "loudness",
+      "version": "0.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/loudness@0.2.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/lxml@6.2.1",
+      "name": "lxml",
+      "version": "6.2.1",
+      "scope": "required",
+      "purl": "pkg:pypi/lxml@6.2.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/markdown@3.11",
+      "name": "markdown",
+      "version": "3.11",
+      "scope": "required",
+      "purl": "pkg:pypi/markdown@3.11",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/mcp@2.3.0",
+      "name": "mcp",
+      "version": "2.3.0",
+      "scope": "required",
+      "purl": "pkg:pypi/mcp@2.3.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/mcp-types@2.3.0",
+      "name": "mcp-types",
+      "version": "2.3.0",
+      "scope": "required",
+      "purl": "pkg:pypi/mcp-types@2.3.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/multidict@7.1.0",
+      "name": "multidict",
+      "version": "7.1.0",
+      "scope": "required",
+      "purl": "pkg:pypi/multidict@7.1.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/num2words@0.5.14",
+      "name": "num2words",
+      "version": "0.5.14",
+      "scope": "required",
+      "purl": "pkg:pypi/num2words@0.5.14",
+      "licenses": [
+        {
+          "license": {
+            "name": "LGPL"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/numpy@2.4.6",
+      "name": "numpy",
+      "version": "2.4.6",
+      "scope": "required",
+      "purl": "pkg:pypi/numpy@2.4.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/onnxruntime@1.24.4",
+      "name": "onnxruntime",
+      "version": "1.24.4",
+      "scope": "required",
+      "purl": "pkg:pypi/onnxruntime@1.24.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT License"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/openai@3.28.0",
+      "name": "openai",
+      "version": "3.28.0",
+      "scope": "required",
+      "purl": "pkg:pypi/openai@3.28.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/openpyxl@3.1.5",
+      "name": "openpyxl",
+      "version": "3.1.5",
+      "scope": "required",
+      "purl": "pkg:pypi/openpyxl@3.1.5",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/opentelemetry-api@1.45.2",
+      "name": "opentelemetry-api",
+      "version": "1.45.2",
+      "scope": "required",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/packaging@26.3",
+      "name": "packaging",
+      "version": "26.3",
+      "scope": "required",
+      "purl": "pkg:pypi/packaging@26.3",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pillow@13.0.0",
+      "name": "pillow",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pillow@13.0.0",
+      "licenses": [
+        {
+          "expression": "MIT-CMU"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pip@26.3",
+      "name": "pip",
+      "version": "26.3",
+      "scope": "required",
+      "purl": "pkg:pypi/pip@26.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pipecat-ai@1.18.0",
+      "name": "pipecat-ai",
+      "version": "1.18.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pipecat-ai@1.18.0",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pipecat-resampler@0.4.0",
+      "name": "pipecat-resampler",
+      "version": "0.4.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pipecat-resampler@0.4.0",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/propcache@0.5.4",
+      "name": "propcache",
+      "version": "0.5.4",
+      "scope": "required",
+      "purl": "pkg:pypi/propcache@0.5.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/proto-plus@1.29.0",
+      "name": "proto-plus",
+      "version": "1.29.0",
+      "scope": "required",
+      "purl": "pkg:pypi/proto-plus@1.29.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/protobuf@6.33.6",
+      "name": "protobuf",
+      "version": "6.33.6",
+      "scope": "required",
+      "purl": "pkg:pypi/protobuf@6.33.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "3-Clause BSD License"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyasn1@0.6.5",
+      "name": "pyasn1",
+      "version": "0.6.5",
+      "scope": "required",
+      "purl": "pkg:pypi/pyasn1@0.6.5",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyasn1-modules@0.4.2",
+      "name": "pyasn1-modules",
+      "version": "0.4.2",
+      "scope": "required",
+      "purl": "pkg:pypi/pyasn1-modules@0.4.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pycparser@3.11",
+      "name": "pycparser",
+      "version": "3.11",
+      "scope": "required",
+      "purl": "pkg:pypi/pycparser@3.11",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pydantic@2.14.0",
+      "name": "pydantic",
+      "version": "2.14.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pydantic@2.14.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pydantic-core@2.50.0",
+      "name": "pydantic-core",
+      "version": "2.50.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pydantic-core@2.50.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyee@13.0.1",
+      "name": "pyee",
+      "version": "13.0.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyee@13.0.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyjwt@2.15.1",
+      "name": "pyjwt",
+      "version": "2.15.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyjwt@2.15.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pylibsrtp@1.0.0",
+      "name": "pylibsrtp",
+      "version": "1.0.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pylibsrtp@1.0.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyopenssl@26.4.0",
+      "name": "pyopenssl",
+      "version": "26.4.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pyopenssl@26.4.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pypdf@7.2.0",
+      "name": "pypdf",
+      "version": "7.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/pypdf@7.2.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/python-docx@1.2.0",
+      "name": "python-docx",
+      "version": "1.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/python-docx@1.2.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/python-dotenv@1.2.4",
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "scope": "required",
+      "purl": "pkg:pypi/python-dotenv@1.2.4",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/python-multipart@0.0.32",
+      "name": "python-multipart",
+      "version": "0.0.32",
+      "scope": "required",
+      "purl": "pkg:pypi/python-multipart@0.0.32",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/python-pptx@1.0.2",
+      "name": "python-pptx",
+      "version": "1.0.2",
+      "scope": "required",
+      "purl": "pkg:pypi/python-pptx@1.0.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pywin32@312",
+      "name": "pywin32",
+      "version": "312",
+      "scope": "required",
+      "purl": "pkg:pypi/pywin32@312",
+      "licenses": [
+        {
+          "license": {
+            "name": "PSF"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'win32'"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyyaml@6.0.3",
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "scope": "required",
+      "purl": "pkg:pypi/pyyaml@6.0.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/referencing@0.37.0",
+      "name": "referencing",
+      "version": "0.37.0",
+      "scope": "required",
+      "purl": "pkg:pypi/referencing@0.37.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/requests@2.34.2",
+      "name": "requests",
+      "version": "2.34.2",
+      "scope": "required",
+      "purl": "pkg:pypi/requests@2.34.2",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/rpds-py@2026.9.1",
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "scope": "required",
+      "purl": "pkg:pypi/rpds-py@2026.9.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/sentencex@1.0.37",
+      "name": "sentencex",
+      "version": "1.0.37",
+      "scope": "required",
+      "purl": "pkg:pypi/sentencex@1.0.37",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/setuptools@84.2.1",
+      "name": "setuptools",
+      "version": "84.2.1",
+      "scope": "required",
+      "purl": "pkg:pypi/setuptools@84.2.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/sherpa-onnx@1.13.8",
+      "name": "sherpa-onnx",
+      "version": "1.13.8",
+      "scope": "required",
+      "purl": "pkg:pypi/sherpa-onnx@1.13.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache licensed, as found in the LICENSE file"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/sherpa-onnx-core@1.13.8",
+      "name": "sherpa-onnx-core",
+      "version": "1.13.8",
+      "scope": "required",
+      "purl": "pkg:pypi/sherpa-onnx-core@1.13.8",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/sniffio@1.3.1",
+      "name": "sniffio",
+      "version": "1.3.1",
+      "scope": "required",
+      "purl": "pkg:pypi/sniffio@1.3.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/soundfile@0.13.1",
+      "name": "soundfile",
+      "version": "0.13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/soundfile@0.13.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD 3-Clause License"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/soxr@1.0.0",
+      "name": "soxr",
+      "version": "1.0.0",
+      "scope": "required",
+      "purl": "pkg:pypi/soxr@1.0.0",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/sse-starlette@3.5.0",
+      "name": "sse-starlette",
+      "version": "3.5.0",
+      "scope": "required",
+      "purl": "pkg:pypi/sse-starlette@3.5.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/starlette@1.7.0",
+      "name": "starlette",
+      "version": "1.7.0",
+      "scope": "required",
+      "purl": "pkg:pypi/starlette@1.7.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/tenacity@9.1.4",
+      "name": "tenacity",
+      "version": "9.1.4",
+      "scope": "required",
+      "purl": "pkg:pypi/tenacity@9.1.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache 2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/truststore@0.10.4",
+      "name": "truststore",
+      "version": "0.10.4",
+      "scope": "required",
+      "purl": "pkg:pypi/truststore@0.10.4",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/typing-extensions@4.16.0",
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "scope": "required",
+      "purl": "pkg:pypi/typing-extensions@4.16.0",
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/typing-inspection@0.4.4",
+      "name": "typing-inspection",
+      "version": "0.4.4",
+      "scope": "required",
+      "purl": "pkg:pypi/typing-inspection@0.4.4",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/urllib3@2.8.0",
+      "name": "urllib3",
+      "version": "2.8.0",
+      "scope": "required",
+      "purl": "pkg:pypi/urllib3@2.8.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/uvicorn@0.54.0",
+      "name": "uvicorn",
+      "version": "0.54.0",
+      "scope": "required",
+      "purl": "pkg:pypi/uvicorn@0.54.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/wait-for2@0.4.1",
+      "name": "wait-for2",
+      "version": "0.4.1",
+      "scope": "required",
+      "purl": "pkg:pypi/wait-for2@0.4.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/websockets@16.1.1",
+      "name": "websockets",
+      "version": "16.1.1",
+      "scope": "required",
+      "purl": "pkg:pypi/websockets@16.1.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/wheel@0.48.0",
+      "name": "wheel",
+      "version": "0.48.0",
+      "scope": "required",
+      "purl": "pkg:pypi/wheel@0.48.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/win32-setctime@1.2.0",
+      "name": "win32-setctime",
+      "version": "1.2.0",
+      "scope": "required",
+      "purl": "pkg:pypi/win32-setctime@1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT license"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'win32'"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/xlsxwriter@3.3.5",
+      "name": "xlsxwriter",
+      "version": "3.3.5",
+      "scope": "required",
+      "purl": "pkg:pypi/xlsxwriter@3.3.5",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/yarl@1.25.1",
+      "name": "yarl",
+      "version": "1.25.1",
+      "scope": "required",
+      "purl": "pkg:pypi/yarl@1.25.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:pypi/aiofiles@25.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/aiohappyeyeballs@2.7.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/aiohttp@3.14.5",
+      "dependsOn": [
+        "pkg:pypi/aiohappyeyeballs@2.7.1",
+        "pkg:pypi/aiosignal@1.4.0",
+        "pkg:pypi/attrs@26.1.0",
+        "pkg:pypi/frozenlist@1.8.0",
+        "pkg:pypi/multidict@7.1.0",
+        "pkg:pypi/propcache@0.5.4",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/yarl@1.25.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aioice@0.15.1",
+      "dependsOn": [
+        "pkg:pypi/dnspython@2.9.2",
+        "pkg:pypi/ifaddr@0.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aiortc@1.17.2",
+      "dependsOn": [
+        "pkg:pypi/aioice@0.15.1",
+        "pkg:pypi/av@17.1.0",
+        "pkg:pypi/cryptography@50.0.2",
+        "pkg:pypi/google-crc32c@1.9.0",
+        "pkg:pypi/pyee@13.0.1",
+        "pkg:pypi/pylibsrtp@1.0.0",
+        "pkg:pypi/pyopenssl@26.4.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aiosignal@1.4.0",
+      "dependsOn": [
+        "pkg:pypi/frozenlist@1.8.0",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/annotated-doc@0.0.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/annotated-types@0.8.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/anthropic@1.13.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/docstring-parser@0.18.0",
+        "pkg:pypi/httpx2@2.13.1",
+        "pkg:pypi/jiter@0.17.0",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/sniffio@1.3.1",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/anyio@4.15.1",
+      "dependsOn": [
+        "pkg:pypi/idna@3.20",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/attrs@26.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/av@17.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/certifi@2026.10.18",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/cffi@2.1.1",
+      "dependsOn": [
+        "pkg:pypi/pycparser@3.11"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/charset-normalizer@3.5.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/claude-agent-sdk@0.2.178",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/jsonschema@4.26.0",
+        "pkg:pypi/mcp@2.3.0",
+        "pkg:pypi/sniffio@1.3.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/click@8.5.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/colorama@0.4.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/cryptography@50.0.2",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/distro@1.9.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/dnspython@2.9.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/docopt@0.6.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/docstring-parser@0.18.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/et-xmlfile@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/fastapi@0.143.0",
+      "dependsOn": [
+        "pkg:pypi/annotated-doc@0.0.5",
+        "pkg:pypi/opentelemetry-api@1.45.2",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/starlette@1.7.0",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/typing-inspection@0.4.4"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/flatbuffers@25.12.19",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/frozenlist@1.8.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/google-api-core@2.42.0",
+      "dependsOn": [
+        "pkg:pypi/google-auth@2.61.0",
+        "pkg:pypi/googleapis-common-protos@1.75.5",
+        "pkg:pypi/opentelemetry-api@1.45.2",
+        "pkg:pypi/proto-plus@1.29.0",
+        "pkg:pypi/protobuf@6.33.6",
+        "pkg:pypi/requests@2.34.2"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/google-auth@2.61.0",
+      "dependsOn": [
+        "pkg:pypi/cryptography@50.0.2",
+        "pkg:pypi/pyasn1-modules@0.4.2"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/google-cloud-speech@2.41.0",
+      "dependsOn": [
+        "pkg:pypi/google-api-core@2.42.0",
+        "pkg:pypi/google-auth@2.61.0",
+        "pkg:pypi/grpcio@1.84.0",
+        "pkg:pypi/proto-plus@1.29.0",
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/google-cloud-texttospeech@2.38.0",
+      "dependsOn": [
+        "pkg:pypi/google-api-core@2.42.0",
+        "pkg:pypi/google-auth@2.61.0",
+        "pkg:pypi/grpcio@1.84.0",
+        "pkg:pypi/proto-plus@1.29.0",
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/google-crc32c@1.9.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/google-genai@3.11.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/distro@1.9.0",
+        "pkg:pypi/google-auth@2.61.0",
+        "pkg:pypi/httpx2@2.13.1",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/requests@2.34.2",
+        "pkg:pypi/sniffio@1.3.1",
+        "pkg:pypi/tenacity@9.1.4",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/websockets@16.1.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/googleapis-common-protos@1.75.5",
+      "dependsOn": [
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/grpcio@1.84.0",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/grpcio-status@1.84.0",
+      "dependsOn": [
+        "pkg:pypi/googleapis-common-protos@1.75.5",
+        "pkg:pypi/grpcio@1.84.0",
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/h11@0.16.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/h2@4.4.1",
+      "dependsOn": [
+        "pkg:pypi/hpack@4.2.0",
+        "pkg:pypi/hyperframe@6.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/hpack@4.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/httpcore@1.0.9",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.10.18",
+        "pkg:pypi/h11@0.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpcore2@2.13.1",
+      "dependsOn": [
+        "pkg:pypi/h11@0.16.0",
+        "pkg:pypi/truststore@0.10.4"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpx@0.28.1",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/certifi@2026.10.18",
+        "pkg:pypi/httpcore@1.0.9",
+        "pkg:pypi/idna@3.20"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpx2@2.13.1",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/httpcore2@2.13.1",
+        "pkg:pypi/idna@3.20",
+        "pkg:pypi/truststore@0.10.4",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/hyperframe@6.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/idna@3.20",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/ifaddr@0.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/jiter@0.17.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/jsonschema@4.26.0",
+      "dependsOn": [
+        "pkg:pypi/attrs@26.1.0",
+        "pkg:pypi/jsonschema-specifications@2025.9.1",
+        "pkg:pypi/referencing@0.37.0",
+        "pkg:pypi/rpds-py@2026.9.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/jsonschema-specifications@2025.9.1",
+      "dependsOn": [
+        "pkg:pypi/referencing@0.37.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/loguru@0.7.3",
+      "dependsOn": [
+        "pkg:pypi/colorama@0.4.6",
+        "pkg:pypi/win32-setctime@1.2.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/loudness@0.2.0",
+      "dependsOn": [
+        "pkg:pypi/numpy@2.4.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/lxml@6.2.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/markdown@3.11",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/mcp@2.3.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/httpx2@2.13.1",
+        "pkg:pypi/jsonschema@4.26.0",
+        "pkg:pypi/mcp-types@2.3.0",
+        "pkg:pypi/opentelemetry-api@1.45.2",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/pyjwt@2.15.1",
+        "pkg:pypi/python-multipart@0.0.32",
+        "pkg:pypi/pywin32@312",
+        "pkg:pypi/sse-starlette@3.5.0",
+        "pkg:pypi/starlette@1.7.0",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/typing-inspection@0.4.4",
+        "pkg:pypi/uvicorn@0.54.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/mcp-types@2.3.0",
+      "dependsOn": [
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/multidict@7.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/num2words@0.5.14",
+      "dependsOn": [
+        "pkg:pypi/docopt@0.6.2"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/numpy@2.4.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/onnxruntime@1.24.4",
+      "dependsOn": [
+        "pkg:pypi/flatbuffers@25.12.19",
+        "pkg:pypi/numpy@2.4.6",
+        "pkg:pypi/packaging@26.3",
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/openai@3.28.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/httpx2@2.13.1",
+        "pkg:pypi/jiter@0.17.0",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/sniffio@1.3.1",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/openpyxl@3.1.5",
+      "dependsOn": [
+        "pkg:pypi/et-xmlfile@2.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-api@1.45.2",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/packaging@26.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pillow@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pip@26.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pipecat-ai@1.18.0",
+      "dependsOn": [
+        "pkg:pypi/aiofiles@25.1.0",
+        "pkg:pypi/aiohttp@3.14.5",
+        "pkg:pypi/docstring-parser@0.18.0",
+        "pkg:pypi/loguru@0.7.3",
+        "pkg:pypi/loudness@0.2.0",
+        "pkg:pypi/markdown@3.11",
+        "pkg:pypi/num2words@0.5.14",
+        "pkg:pypi/numpy@2.4.6",
+        "pkg:pypi/onnxruntime@1.24.4",
+        "pkg:pypi/openai@3.28.0",
+        "pkg:pypi/pillow@13.0.0",
+        "pkg:pypi/pipecat-resampler@0.4.0",
+        "pkg:pypi/protobuf@6.33.6",
+        "pkg:pypi/pydantic@2.14.0",
+        "pkg:pypi/python-dotenv@1.2.4",
+        "pkg:pypi/pyyaml@6.0.3",
+        "pkg:pypi/sentencex@1.0.37",
+        "pkg:pypi/soundfile@0.13.1",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/wait-for2@0.4.1",
+        "pkg:pypi/websockets@16.1.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pipecat-resampler@0.4.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/propcache@0.5.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/proto-plus@1.29.0",
+      "dependsOn": [
+        "pkg:pypi/protobuf@6.33.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/protobuf@6.33.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyasn1@0.6.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyasn1-modules@0.4.2",
+      "dependsOn": [
+        "pkg:pypi/pyasn1@0.6.5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pycparser@3.11",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pydantic@2.14.0",
+      "dependsOn": [
+        "pkg:pypi/annotated-types@0.8.0",
+        "pkg:pypi/pydantic-core@2.50.0",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/typing-inspection@0.4.4"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pydantic-core@2.50.0",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyee@13.0.1",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyjwt@2.15.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pylibsrtp@1.0.0",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyopenssl@26.4.0",
+      "dependsOn": [
+        "pkg:pypi/cryptography@50.0.2",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pypdf@7.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/python-docx@1.2.0",
+      "dependsOn": [
+        "pkg:pypi/lxml@6.2.1",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/python-dotenv@1.2.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/python-multipart@0.0.32",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/python-pptx@1.0.2",
+      "dependsOn": [
+        "pkg:pypi/lxml@6.2.1",
+        "pkg:pypi/pillow@13.0.0",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/xlsxwriter@3.3.5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pywin32@312",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyyaml@6.0.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/referencing@0.37.0",
+      "dependsOn": [
+        "pkg:pypi/attrs@26.1.0",
+        "pkg:pypi/rpds-py@2026.9.1",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/requests@2.34.2",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.10.18",
+        "pkg:pypi/charset-normalizer@3.5.2",
+        "pkg:pypi/idna@3.20",
+        "pkg:pypi/urllib3@2.8.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/rpds-py@2026.9.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/sentencex@1.0.37",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/setuptools@84.2.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/sherpa-onnx@1.13.8",
+      "dependsOn": [
+        "pkg:pypi/sherpa-onnx-core@1.13.8"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/sherpa-onnx-core@1.13.8",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/sniffio@1.3.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/soundfile@0.13.1",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1",
+        "pkg:pypi/numpy@2.4.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/soxr@1.0.0",
+      "dependsOn": [
+        "pkg:pypi/numpy@2.4.6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/sse-starlette@3.5.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/starlette@1.7.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/starlette@1.7.0",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.15.1",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/tenacity@9.1.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/truststore@0.10.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/typing-extensions@4.16.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/typing-inspection@0.4.4",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/urllib3@2.8.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/uvicorn@0.54.0",
+      "dependsOn": [
+        "pkg:pypi/click@8.5.0",
+        "pkg:pypi/h11@0.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/wait-for2@0.4.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/websockets@16.1.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/wheel@0.48.0",
+      "dependsOn": [
+        "pkg:pypi/packaging@26.3"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/win32-setctime@1.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/xlsxwriter@3.3.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/yarl@1.25.1",
+      "dependsOn": [
+        "pkg:pypi/idna@3.20",
+        "pkg:pypi/multidict@7.1.0",
+        "pkg:pypi/propcache@0.5.4"
+      ]
+    }
+  ]
+}

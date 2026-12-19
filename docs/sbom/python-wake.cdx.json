@@ -1,0 +1,191 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:a7250e8d-a9ef-5f6e-b957-c812824a2646",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "tools/sbom.js",
+          "description": "Jarvis SBOM writer (in this repository)"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "jarvis:python-wake",
+      "name": "python-wake",
+      "version": "1.0.0",
+      "description": "Jarvis wake Python runtime (wake-runtime/venv), copied into the installer as it is."
+    },
+    "properties": [
+      {
+        "name": "jarvis:source",
+        "value": "wake-runtime/venv (installed; no lock file)"
+      },
+      {
+        "name": "jarvis:licences-from",
+        "value": "wake-runtime/venv on windows"
+      },
+      {
+        "name": "jarvis:components-without-licence",
+        "value": "0"
+      },
+      {
+        "name": "jarvis:components-seeded",
+        "value": "3"
+      },
+      {
+        "name": "jarvis:interpreter",
+        "value": "not listed here: python-interpreter.cdx.json (the staged CPython the venv runs on)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/packaging@26.4",
+      "name": "packaging",
+      "version": "26.4",
+      "scope": "required",
+      "purl": "pkg:pypi/packaging@26.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR BSD-2-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pip@26.3",
+      "name": "pip",
+      "version": "26.3",
+      "scope": "required",
+      "purl": "pkg:pypi/pip@26.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyaudio@0.2.14",
+      "name": "PyAudio",
+      "version": "0.2.14",
+      "scope": "required",
+      "purl": "pkg:pypi/pyaudio@0.2.14",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/setuptools@84.2.1",
+      "name": "setuptools",
+      "version": "84.2.1",
+      "scope": "required",
+      "purl": "pkg:pypi/setuptools@84.2.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/speechrecognition@3.17.0",
+      "name": "SpeechRecognition",
+      "version": "3.17.0",
+      "scope": "required",
+      "purl": "pkg:pypi/speechrecognition@3.17.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/typing-extensions@4.16.0",
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "scope": "required",
+      "purl": "pkg:pypi/typing-extensions@4.16.0",
+      "licenses": [
+        {
+          "expression": "PSF-2.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/wheel@0.48.0",
+      "name": "wheel",
+      "version": "0.48.0",
+      "scope": "required",
+      "purl": "pkg:pypi/wheel@0.48.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "jarvis:origin",
+          "value": "seeded into the venv by `uv venv --seed`; not in the lock; ships with the venv"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:pypi/packaging@26.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pip@26.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyaudio@0.2.14",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/setuptools@84.2.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/speechrecognition@3.17.0",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/typing-extensions@4.16.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/wheel@0.48.0",
+      "dependsOn": [
+        "pkg:pypi/packaging@26.4"
+      ]
+    }
+  ]
+}

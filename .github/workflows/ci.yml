@@ -12,6 +12,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Kinds of test (docs/TESTING_STRATEGY.md, "Mocked, integration and real-device tests"): every job
+# below runs the mocked and integration suites only. Real-device checks (microphone, camera, a real
+# phone, a real desktop session, the screen-control benchmark, live model turns) never run here.
+
 jobs:
   node:
     name: Node tests, IPC contract, dependency audit
@@ -44,8 +48,16 @@ jobs:
         run: pnpm ui:test
       - name: New UI build
         run: pnpm ui:build
-      - name: Dependency audit (production, high and above)
-        run: pnpm audit --prod --audit-level high
+      - name: Python locks and SBOM match their sources
+        # Each Python lock records the sha256 of the requirement files it was made from, and
+        # docs/sbom/*.cdx.json record the sha256 of pnpm-lock.yaml and of the Python locks; a
+        # requirement changed without `node tools/py-lock.js`, or a lock without `node tools/sbom.js`,
+        # fails here.
+        run: node tools/py-lock.js --check && node tools/sbom.js --check
+      - name: Dependency audit (shipped packages, high and above)
+        # Full `pnpm audit`, sorted by the node SBOM: `--prod` alone would skip Electron and the
+        # packages Vite bundles into the interface, which ship although they are devDependencies.
+        run: node tools/audit-shipped.js --level high
         continue-on-error: true   # reported, not blocking, until the baseline is triaged
 
   python:
@@ -66,7 +78,7 @@ jobs:
         run: node tools/run-py-tests.js computer
 
   linux:
-    name: Linux (Node tests, IPC contract, Python tests)
+    name: Linux (Ubuntu; Node tests, IPC contract, Python tests)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -89,9 +101,136 @@ jobs:
         run: node tools/setup-runtimes.js
       - name: Voice engine tests
         run: node tools/run-py-tests.js voice
-      - name: Computer sidecar tests (need a display)
+      - name: Computer sidecar tests (under a virtual display)
+        # A failing Linux computer test fails the job (remediation plan P2, tests and CI).
         run: xvfb-run -a node tools/run-py-tests.js computer
-        continue-on-error: true   # not yet proven on a hosted runner
+
+  arch:
+    name: Arch Linux (container; build and unit tests)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 50
+    steps:
+      # Arch's own Node, pnpm and uv (what an Arch user builds with), not the setup actions.
+      # pnpm fetches the version package.json `packageManager` names by itself.
+      - name: System packages
+        run: |
+          pacman -Syu --noconfirm --needed git which base-devel nodejs pnpm uv xorg-server-xvfb xorg-xauth gtk3 nss alsa-lib libxss libxtst libsecret at-spi2-core
+          useradd -m builder
+          git config --system --add safe.directory '*'
+      - uses: actions/checkout@v4
+      # The tests run as an ordinary user: as root, the file-permission tests would pass or fail
+      # for the wrong reason.
+      - name: Hand the checkout to the build user
+        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+      - name: Install (no lifecycle scripts)
+        run: runuser -u builder -- bash -euc 'cd "$0" && pnpm install --frozen-lockfile --ignore-scripts' "$GITHUB_WORKSPACE"
+      - name: Unit tests
+        run: runuser -u builder -- bash -euc 'cd "$0" && node --test "tests/node/*.test.js"' "$GITHUB_WORKSPACE"
+      - name: IPC contract
+        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/check-ipc.js' "$GITHUB_WORKSPACE"
+      - name: New UI typecheck, tests and build
+        run: runuser -u builder -- bash -euc 'cd "$0" && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && pnpm ui:test && pnpm ui:build' "$GITHUB_WORKSPACE"
+      - name: Build the Python runtimes (voice, computer)
+        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/setup-runtimes.js voice computer' "$GITHUB_WORKSPACE"
+      - name: Voice engine tests
+        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/run-py-tests.js voice' "$GITHUB_WORKSPACE"
+      - name: Computer sidecar tests (under a virtual display)
+        # A failing Linux computer test fails the job.
+        run: runuser -u builder -- bash -euc 'cd "$0" && xvfb-run -a node tools/run-py-tests.js computer' "$GITHUB_WORKSPACE"
+
+  macos:
+    name: macOS (Apple Silicon; build and unit tests)
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (no lifecycle scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests
+        run: node --test "tests/node/*.test.js"
+      - name: IPC contract
+        run: node tools/check-ipc.js
+      - name: New UI typecheck, tests and build
+        run: |
+          node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
+          pnpm ui:test
+          pnpm ui:build
+      - name: Build the voice runtime
+        run: node tools/setup-runtimes.js voice
+      - name: Voice engine tests
+        run: node tools/run-py-tests.js voice
+      # The sidecar on macOS is Implemented, not verified (remediation M01): its first run on a Mac
+      # is this job. Reported, not blocking, until one green run has been seen; then remove the two
+      # continue-on-error lines.
+      - name: Build the computer runtime
+        id: computer_runtime
+        run: node tools/setup-runtimes.js computer
+        continue-on-error: true
+      - name: Computer sidecar tests
+        if: steps.computer_runtime.outcome == 'success'
+        run: node tools/run-py-tests.js computer
+        continue-on-error: true
+
+  package:
+    name: Package build check (Linux, unpacked)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (with Electron and the native-module check)
+        run: pnpm install --frozen-lockfile
+      - name: Build the Python runtimes
+        run: node tools/setup-runtimes.js
+      - name: Build the interface and stage Python
+        run: |
+          pnpm ui:build
+          node tools/prepare-dist.js
+      - name: Package (electron-builder, unpacked folder only; nothing is published)
+        run: node tools/build-linux.js --linux dir
+      - name: No development tools in the package
+        run: node tools/check-package.js release/linux-unpacked
+
+  smoke:
+    name: Electron smoke run (Linux, virtual display)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install (with Electron)
+        run: pnpm install --frozen-lockfile
+      - name: Build the interface
+        run: pnpm ui:build
+      - name: Allow Chromium's sandbox on the runner
+        # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor; Electron's sandbox
+        # needs them. The app keeps its sandbox: this changes the runner, not the app.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Start the app once (throwaway profile jarvis-ci-smoke)
+        run: xvfb-run -a --server-args="-screen 0 1440x900x24" node tools/ci-smoke.js
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-smoke
+          path: release/ci-smoke/
+          if-no-files-found: ignore
 
   secrets:
     name: Secret scan

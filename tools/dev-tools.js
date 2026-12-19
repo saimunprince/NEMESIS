@@ -20,7 +20,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const win = process.platform === 'win32';
+const win = require('../electron/platform').current().os === 'windows';
 const DEV = path.join(ROOT, '.venv-dev');
 const COV_LIB = path.join(DEV, 'coverage-lib');
 const DEV_REQS = ['jarvis-voice/requirements-dev.txt', 'jarvis-computer/requirements-dev.txt'].map((f) => path.join(ROOT, f));

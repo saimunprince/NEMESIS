@@ -135,6 +135,6 @@ urllib3==2.8.0
 uvicorn==0.54.0
 wait-for2==0.4.1
 websockets==16.1.1
-win32-setctime==1.2.0
+win32-setctime==1.2.0; sys_platform == "win32"  # loguru reads it on Windows only (its own marker); one list for every system, per-system lines carry a marker (19 Dec 2026)
 xlsxwriter==3.3.5  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)
 yarl==1.25.1
