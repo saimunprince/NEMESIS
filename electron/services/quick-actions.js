@@ -87,7 +87,21 @@ const LINUX_LOOKUP = Object.freeze({
   task_manager: 'task manager',
   paint: 'paint',
 });
-const ACTIONS = new Set(['key', 'open_site', 'open_app']);
+/**
+ * Locking the PC's screen ("lock the screen", "screen lock koro"), per OS: a fixed program with
+ * fixed arguments. Linux asks logind for the session's lock (GNOME, KDE and most desktops listen
+ * to it), else the freedesktop screensaver helper. macOS is not on the list yet: its ways need
+ * Accessibility rights or depend on a password setting, and no Mac has checked one.
+ * The helper exiting cleanly is the system accepting the request; whether the screen is locked is
+ * not seen here, so the reply says "Locking the screen" (asked), not "locked".
+ */
+const LOCK = Object.freeze({
+  windows: { file: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] },
+  linux: { file: 'loginctl', args: ['lock-session'], fallback: { file: 'xdg-screensaver', args: ['lock'] } },
+});
+/** How long the lock helper may take before it counts as failed. First value, not measured. */
+const LOCK_WAIT_MS = 5000;
+const ACTIONS = new Set(['key', 'open_site', 'open_app', 'lock']);
 
 /**
  * @param {{ os: () => string, loadRobot?: () => any, openExternal: (url: string) => Promise<void>,
@@ -112,6 +126,16 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
       child.on('spawn', () => { try { child.unref(); } catch { /* */ } resolve(true); });
     } catch {
       if (entry.fallback) start(entry.fallback).then(resolve); else resolve(false);
+    }
+  });
+
+  /** A short helper program run to its end: true only when it exits cleanly (its own receipt); else its fallback. */
+  const finish = (entry) => new Promise((resolve) => {
+    const next = () => (entry.fallback ? finish(entry.fallback).then(resolve) : resolve(false));
+    try {
+      run(entry.file, entry.args || [], { windowsHide: true, timeout: LOCK_WAIT_MS }, (error) => (error ? next() : resolve(true)));
+    } catch {
+      next();
     }
   });
 
@@ -141,6 +165,12 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
     }
 
     const system = os();
+    if (action === 'lock') {
+      if (input.id !== 'screen') return { ok: false, code: 'unknown' };
+      const entry = Object.prototype.hasOwnProperty.call(LOCK, system) ? LOCK[system] : null;
+      if (!entry) return { ok: false, code: 'unsupported' };
+      return (await finish(entry)) ? { ok: true } : { ok: false, code: 'failed' };
+    }
     const list = APPS[system] || {};
     const entry = Object.prototype.hasOwnProperty.call(list, input.id) ? list[input.id] : null;
     if (system === 'linux' && findApp && Object.prototype.hasOwnProperty.call(LINUX_LOOKUP, input.id)) {
@@ -157,4 +187,4 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
   return { run: runAction };
 }
 
-module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS };
+module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS, LOCK };

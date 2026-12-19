@@ -176,6 +176,12 @@ describe('tool registry', () => {
     expect(await registry.run('play_media', {})).toMatchObject({ ok: false, text: 'Give a "query" (what to play) or a "url".' });
   });
 
+  it('play_media: a link handed to the browser is marked as not checked (said as asked, not done)', async () => {
+    const { registry } = make({ 'media:play': { ok: true, playing: { title: 'Lofi', platform: 'YouTube' } } });
+    const result = await registry.run('play_media', { query: 'lofi' });
+    expect(result).toMatchObject({ ok: true, checked: false, text: 'Handed "Lofi" on YouTube to their browser to open.' });
+  });
+
   it('helpers: token subject and due dates', () => {
     expect(tokenSubject(`a.${btoa(JSON.stringify({ sub: 'u9' }))}.b`)).toBe('u9');
     expect(tokenSubject('garbage')).toBeNull();

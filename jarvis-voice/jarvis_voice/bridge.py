@@ -5,7 +5,9 @@ chalte hain — wohi code jo asal voice assistant ka hai (src/ai-tools). Engine
 unhein dobara nahi likhta; sirf hukm bhejta hai aur natija leta hai:
 
     engine ──"jarvis-tool-call" {id, name, args}──> app   (awaaz wale data channel par)
-    app    ──POST /beta/tool-result {id, ok, text, image?}──> engine
+    app    ──POST /beta/tool-result {id, ok, text, image?, checked?}──> engine
+
+`checked: false` = the app took the request but did not see its effect (verify_done.py).
 
 Isi channel par "abhi kya ho raha hai" ki khabrein bhi jati hain
 ("jarvis-activity"), taake screen par kaam nazar aaye.
@@ -80,6 +82,10 @@ class ToolBridge:
         image = payload.get("image")
         if isinstance(image, dict) and isinstance(image.get("data"), str) and 0 < len(image["data"]) <= MAX_IMAGE_BASE64_CHARS:
             result["image"] = {"data": image["data"], "mimeType": str(image.get("mimeType") or "image/jpeg")[:40]}
+        if payload.get("checked") is False:
+            # The app only handed the request on (a link to the browser): said as asked, not done
+            # (agent_gate._bridge_tool → verify_done.asked_note). Only an explicit false counts.
+            result["checked"] = False
         future.set_result(result)
         return True
 

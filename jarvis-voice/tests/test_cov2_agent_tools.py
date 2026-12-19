@@ -141,7 +141,8 @@ class UndoTools(BrainCase):
         self.assertEqual(answer["permissionDecision"], "allow")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("new")
-        self.assertEqual(await brain._post_tool_use({"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": tool_id}, None, None), {})
+        note = await brain._post_tool_use({"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": tool_id}, None, None)
+        self.assertIn("report.txt is there", note["hookSpecificOutput"]["additionalContext"])  # verify_done.py
         return path
 
     def read(self, path: str) -> str:

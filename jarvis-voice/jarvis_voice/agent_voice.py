@@ -3,11 +3,12 @@ said, and the floor (when a reply may be spoken). Split out of agent.py as a mix
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from jarvis_voice import brain_ladder, echo_guard, honesty, lean
+from jarvis_voice import brain_ladder, echo_guard, honesty, lean, verify_done
 from jarvis_voice.agent_labels import _ERROR_HINTS, run_kind
 from jarvis_voice.agent_words import _clip
 from jarvis_voice.floor import settle_reply
@@ -85,17 +86,67 @@ class VoiceMixin:
             logger.debug(f"Agent: a held claim came true — {_clip(released)}")
             await self._voice(released)
 
+    def _check_call(self, tool_id: str, output: object = None) -> verify_done.Check | None:
+        """Verified completion: the check of one finished call that could make a claim true (cached per call).
+
+        The PostToolUse hook asks first (its note goes to the brain); the result in the stream
+        asks again and gets the same answer. None = not a call that claims an effect."""
+        found = self._checks.get(tool_id)
+        if found is not None:
+            return found
+        call = self._claim_calls.get(tool_id)
+        if call is None:
+            return None
+        name, args, kinds = call
+        try:
+            found = verify_done.check(name, args, output, kinds=kinds)
+        except Exception as error:  # noqa: BLE001 — a broken check never blocks the answer: the old rule (the tool's word)
+            logger.debug(f"Agent: completion check skipped for {name} — {type(error).__name__}: {error}")
+            found = verify_done.Check(verify_done.RECEIPT, kinds=kinds)
+        self._checks[tool_id] = found
+        return found
+
+    async def _claims_checked(self, tool_id: str, kinds: frozenset[str], output: str) -> None:
+        """A tool that could make a claim true came back without an error: what was checked decides."""
+        found = await asyncio.to_thread(self._check_call, tool_id, output) if tool_id in self._claim_calls else None
+        self._claim_calls.pop(tool_id, None)
+        self._checks.pop(tool_id, None)
+        if found is None or found.makes_true:
+            await self._claims_made_true(kinds)
+            return
+        if found.status == verify_done.ASKED:
+            # Only the kinds the call could be doing are asked (a build in the background backs no
+            # "I've sent it"); what the same call's receipt still covers is made true as before.
+            if found.kinds:
+                logger.info(f"Agent: accepted, not checked — a claim of {sorted(found.kinds)} will be said as asked ({found.seen})")
+            else:
+                logger.info(f"Agent: accepted, not checked — it backs no claim of done work ({found.seen})")
+            self._claims.tool_asked(found.kinds)
+            if found.also_true:
+                await self._claims_made_true(found.also_true)
+            return
+        if found.status == verify_done.MISSING:
+            logger.warning(f"Agent: the tool said it worked but the check did not find it — {found.seen}")
+            self._claims.tool_missing(found.kinds or kinds)
+
     async def _settle_claims(self, *, silent: bool) -> None:
         """Turn end: a claim no matching tool made true is not said; an honest line is said instead."""
         held = self._claims.settle()
         self._claims = honesty.ClaimGuard()
         self._claim_tools.clear()
+        self._claim_calls.clear()
+        self._checks.clear()
         # After a line with no clear speech, actions stay held a few seconds more (unheard.py).
         self._nothing_heard.turn_over()
         if held is None or not held.text.strip():
             return
         if silent:
             logger.info(f"Agent: held claim dropped (turn stopped or failed) — {_clip(held.text, 200)}")
+            return
+        if held.asked:
+            line = honesty.asked_line(honesty.first_kind(held), held.text)
+            logger.info(f"Agent: a claim of done work said as asked (accepted, not checked) — {_clip(held.text, 200)} → {line}")
+            await self._voice(line)
             return
         line = honesty.honest_line(honesty.first_kind(held), held.text)
         logger.warning(

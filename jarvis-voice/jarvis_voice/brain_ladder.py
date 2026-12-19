@@ -218,34 +218,73 @@ def _is_healthy(health: Any, provider: str) -> bool:
     return True
 
 
-def route(kind: str, settings: Any, health: Any = provider_health.HEALTH) -> list[Any]:
+def is_local(brain: Any) -> bool:
+    """This brain is one Local-only mode may use, by local_only.py's one rule (`brain_problem`):
+    the user's own Ollama at an address on this PC or its local network. An Ollama with no address
+    is not set up. Jarvis Cloud and every key-based provider are cloud."""
+    if str(getattr(brain, "provider", "") or "").lower() not in LOCAL_PROVIDERS:
+        return False
+    from jarvis_voice.local_only import brain_problem
+
+    return not brain_problem(brain)
+
+
+def _resting(label: str, now: float | None) -> bool:
+    """`cooling` without forgetting an ended rest (route() changes no state)."""
+    until = _cooling.get(label)
+    return until is not None and (time.monotonic() if now is None else now) < until
+
+
+def _local_only(settings: Any, local_only: bool | None) -> bool:
+    """Privacy: the caller's answer, else the setting when it exists (local-only mode is off by default)."""
+    if local_only is not None:
+        return bool(local_only)
+    return getattr(settings, "local_only", False) is True
+
+
+def route(kind: str, settings: Any, health: Any = provider_health.HEALTH, *, local_only: bool | None = None,
+          now: float | None = None) -> list[Any]:
     """The brains to try for one kind of work, best first. Pure: no network, no state change.
 
-    `settings` is a config.Settings (brain, fallback, is_cloud, keys); `health` anything with
-    `.healthy(provider)`, a callable, a `summary()` dict, or None (all healthy).
+    `settings` is a config.Settings (brain, fallback, is_cloud, keys, and `local_only` once
+    local-only mode exists); `health` anything with `.healthy(provider)`, a callable, a
+    `summary()` dict, or None (all healthy). `local_only` overrides the setting (privacy of
+    this piece of work); `now` is the clock for the ladder's rests (tests).
 
     Rules:
       - only brains the user configured (main + fallback) that can run (key / URL set) —
         never a cloud provider the user did not set up;
       - the user's chosen brain first, then the fallback in the user's order;
       - for "summary", a local brain (Ollama) the user configured goes first;
-      - brains whose provider circuit is open are skipped; if that skips everything, the
-        user's first choice for this kind is still returned (better one try than none).
+      - privacy: in local-only mode only local brains (`is_local`) are returned, none when the
+        user configured none — an empty list, never a cloud brain as a last resort (the
+        caller says plainly what is missing);
+      - availability: brains whose provider circuit is open, and rungs resting after a quota
+        or reach failure (`cool`), are skipped; if that skips everything, the user's first
+        choice for this kind is still returned (better one try than none).
     Unknown kinds are treated as "voice_turn".
     """
     from jarvis_voice.config import brain_access
 
+    private = _local_only(settings, local_only)
     main = getattr(settings, "brain", None)
     if main is None:
         return []
     if getattr(settings, "is_cloud", False):
-        return [main]
+        return [] if private else [main]
     keys = getattr(settings, "keys", None)
     brains = [main, *list(getattr(settings, "fallback", None) or [])]
     if keys is not None:
         brains = [brain for index, brain in enumerate(brains) if index == 0 or brain_access(brain, keys)]
+    if private:
+        brains = [brain for brain in brains if is_local(brain)]
+        if not brains:
+            return []
     if kind in LOCAL_FRIENDLY:
         local = [brain for brain in brains if brain.provider in LOCAL_PROVIDERS]
         brains = local + [brain for brain in brains if brain.provider not in LOCAL_PROVIDERS]
-    ready = [brain for brain in brains if _is_healthy(health, brain.provider)]
+    ready = [
+        brain for brain in brains
+        if _is_healthy(health, brain.provider) and not _resting(rung_label(brain.provider, brain.model), now)
+    ]
     return ready or brains[:1]

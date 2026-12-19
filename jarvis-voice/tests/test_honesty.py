@@ -242,6 +242,8 @@ class Engine(unittest.TestCase):
         brain = self.brain()
         self.user_turn(brain, "Remember that my favourite colour is teal.")
         target = os.path.join(self.memory, "favourite_colour.md")
+        with open(target, "w", encoding="utf-8") as handle:  # what the Write tool did (verify_done.py checks it)
+            handle.write("teal")
         self.message(brain, "Got it, I've saved that.", tool=("t1", "Write", {"file_path": target, "content": "teal"}, True))
         self.message(brain, "I'll remember that you love teal.")
         self.run_(brain._on_result(result()))

@@ -113,3 +113,33 @@ test('no keyboard helper on this PC: said plainly', async () => {
   const r = rig({ keyboard: false });
   assert.deepEqual(await r.actions.run({ action: 'key', id: 'volume_up' }), { ok: false, code: 'no_keyboard' });
 });
+
+test('the screen is locked by a fixed program per OS, run to its end; macOS is said plainly to be unsupported', async () => {
+  // A made-up program runner: the callback says how the helper ended (nothing runs on this PC).
+  const lockRig = ({ os = 'windows', fails = new Set(), locked = false } = {}) => {
+    const ran = [];
+    const run = (file, args, _opts, done) => {
+      ran.push([file, ...args]);
+      setImmediate(() => done(fails.has(file) ? new Error('exit 1') : null));
+      return new EventEmitter();
+    };
+    const actions = createQuickActions({ os: () => os, loadRobot: () => ({ keyTap() {} }), openExternal: async () => {}, run, isLocked: () => locked });
+    return { actions, ran };
+  };
+  const win = lockRig();
+  assert.deepEqual(await win.actions.run({ action: 'lock', id: 'screen' }), { ok: true });
+  assert.deepEqual(win.ran, [['rundll32.exe', 'user32.dll,LockWorkStation']]);
+  const linux = lockRig({ os: 'linux', fails: new Set(['loginctl']) });
+  assert.deepEqual(await linux.actions.run({ action: 'lock', id: 'screen' }), { ok: true });
+  assert.deepEqual(linux.ran, [['loginctl', 'lock-session'], ['xdg-screensaver', 'lock']], 'logind first, then the screensaver helper');
+  const none = lockRig({ os: 'linux', fails: new Set(['loginctl', 'xdg-screensaver']) });
+  assert.deepEqual(await none.actions.run({ action: 'lock', id: 'screen' }), { ok: false, code: 'failed' });
+  const mac = lockRig({ os: 'macos' });
+  assert.deepEqual(await mac.actions.run({ action: 'lock', id: 'screen' }), { ok: false, code: 'unsupported' });
+  assert.equal(mac.ran.length, 0);
+  // Only the one fixed id; and nothing while Jarvis itself is locked.
+  for (const id of ['', 'pc', 'rundll32.exe', '__proto__']) assert.deepEqual(await win.actions.run({ action: 'lock', id }), { ok: false, code: 'unknown' }, id);
+  const behind = lockRig({ locked: true });
+  assert.deepEqual(await behind.actions.run({ action: 'lock', id: 'screen' }), { ok: false, code: 'locked' });
+  assert.equal(behind.ran.length, 0);
+});

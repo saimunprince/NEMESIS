@@ -564,7 +564,7 @@ def build_tts(settings: Settings, notify: Callable[[dict[str, Any]], Awaitable[A
 
 def choose_speech(settings: Settings) -> str:
     """'cloud' or 'offline' for this session (offline_voice.choose_speech). Blocking."""
-    if settings.speech == "cloud":
+    if settings.speech == "cloud" and not getattr(settings, "local_only", False):
         return "cloud"
     from jarvis_voice import offline_voice
 

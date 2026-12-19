@@ -81,6 +81,7 @@ from jarvis_voice import images
 from jarvis_voice import connectors
 from jarvis_voice import hold_line
 from jarvis_voice import chrome
+from jarvis_voice import verify_done
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -366,6 +367,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # Claims of done work no tool did ("I've noted it in MEMORY.md") are held back (honesty.py).
         self._claims = honesty.ClaimGuard()
         self._claim_tools: dict[str, frozenset[str]] = {}  # tool id -> kinds its success makes true
+        # Verified completion (verify_done.py): tool id -> (name, args, kinds), and the check once made.
+        self._claim_calls: dict[str, tuple[str, dict[str, Any], frozenset[str]]] = {}
+        self._checks: dict[str, verify_done.Check] = {}
         # A line with no clear speech (noise, ".", a language they do not speak) never becomes an
         # action (unheard.py); "let me check" with no tool behind it gets one nudge (promises.py).
         guards = config.guards
@@ -507,9 +511,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         hooks["PreToolUse"] = [HookMatcher(
             hooks=[self._pre_tool_use], on_failure="block", timeout=approval.APPROVALS.timeout_secs + 30,
         )]
-        if self._undo is not None:
-            # Undo (undo.py): note each changed file's new state, or drop the snapshot of a failed call.
-            hooks["PostToolUse"] = [HookMatcher(hooks=[self._post_tool_use])]
+        # Undo (undo.py): note each changed file's new state, or drop the snapshot of a failed call.
+        # Verified completion (verify_done.py): the brain hears what was seen after a call that
+        # claims an effect. Both work without the other, so the hook is always there.
+        hooks["PostToolUse"] = [HookMatcher(hooks=[self._post_tool_use])]
         # A failed tool: undo drops its snapshot, and the brain gets a note not to make up the result.
         hooks["PostToolUseFailure"] = [HookMatcher(hooks=[self._post_tool_use])]
         if config.voice:
@@ -610,6 +615,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             from jarvis_voice.tasks import tools as task_tools
 
             servers[TASKS_SERVER] = create_sdk_mcp_server(name=TASKS_SERVER, version="1.0.0", tools=task_tools.brain_tools(task_tools.route_of(config)))
+        from jarvis_voice import local_only
+
+        if local_only.active():
+            # Local-only mode (L01): no research, browser, Chrome, pictures, phone or connectors.
+            servers = local_only.local_servers(servers)
         if servers:
             kwargs["mcp_servers"] = servers
         return ClaudeAgentOptions(**kwargs)
@@ -1109,6 +1119,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         self._tool_tried = True  # the brain tried to act this turn (promises.py: a promise it did not break)
+        from jarvis_voice import local_only
+
+        offline = local_only.tool_refusal(name, args)
+        if offline:
+            # Local-only mode (L01): this call would reach outside the PC / network.
+            return False, offline
         if self._quiet_turn:
             logger.info(f"Agent: {name} refused — the brain judged the words were not for it (quiet)")
             return False, QUIET_TOOLS

@@ -104,6 +104,55 @@ class RouteTests(unittest.TestCase):
     def test_no_brain(self):
         self.assertEqual(brain_ladder.route("voice_turn", SimpleNamespace(), None), [])
 
+    # ── Privacy (local-only) and availability (remediation P1, task-aware routing) ──
+
+    def test_local_only_keeps_only_brains_on_this_pc_or_its_network_in_the_users_order(self):
+        here = Brain(provider="ollama", model="qwen3:8b", url="http://localhost:11434")
+        far = Brain(provider="ollama", model="far", url="https://ollama.example.com")
+        s = settings(claude(), [here, far, local("lan")])
+        for kind in brain_ladder.ROUTE_KINDS:
+            self.assertEqual(names(brain_ladder.route(kind, s, None, local_only=True)), ["ollama:qwen3:8b", "ollama:lan"], kind)
+        # Off (the default): unchanged.
+        self.assertEqual(names(brain_ladder.route("voice_turn", s, None))[0], "anthropic:claude-sonnet-5")
+
+    def test_local_only_never_falls_back_to_the_cloud(self):
+        # No local brain: nothing, never Claude as a last resort.
+        s = settings(claude(), [Brain(provider="ollama", model="far", url="https://ollama.example.com")])
+        self.assertEqual(brain_ladder.route("voice_turn", s, None, local_only=True), [])
+        cloud = settings(Brain(provider="cloud", model="m"), cloud=True)
+        self.assertEqual(brain_ladder.route("voice_turn", cloud, None, local_only=True), [])
+        here = Brain(provider="ollama", model="qwen3:8b", url="http://localhost:11434")
+        s = settings(claude(), [here])
+        self.assertEqual(names(brain_ladder.route("voice_turn", s, down("ollama"), local_only=True)), ["ollama:qwen3:8b"],
+                         "all local circuits open: the first local choice is still tried, never Claude")
+
+    def test_local_only_is_read_from_the_settings_when_not_given(self):
+        here = Brain(provider="ollama", model="qwen3:8b", url="http://localhost:11434")
+        s = settings(claude(), [here])
+        s.local_only = True
+        self.assertEqual(names(brain_ladder.route("work", s, None)), ["ollama:qwen3:8b"])
+        self.assertEqual(names(brain_ladder.route("work", s, None, local_only=False))[0], "anthropic:claude-sonnet-5")
+
+    def test_is_local(self):
+        for url, want in (("", False), ("http://localhost:11434", True), ("http://127.0.0.1:11434", True), ("http://[::1]:11434", True),
+                          ("http://192.168.10.249:11434", True), ("https://ollama.example.com", False)):
+            self.assertEqual(brain_ladder.is_local(Brain(provider="ollama", model="m", url=url)), want, url)
+        self.assertFalse(brain_ladder.is_local(claude()))
+
+    def test_a_resting_rung_is_skipped_without_changing_state(self):
+        brain_ladder.reset()
+        self.addCleanup(brain_ladder.reset)
+        s = settings(claude(), [local()])
+        brain_ladder.cool(brain_ladder.rung_label("anthropic", "claude-sonnet-5"), "quota", now=100.0)
+        self.assertEqual(names(brain_ladder.route("voice_turn", s, None, now=101.0)), ["ollama:qwen3:8b"])
+        # The rest is over: the user's choice is first again (and route() forgot nothing on its own).
+        after = 100.0 + brain_ladder.QUOTA_COOLDOWN_SECS + 1
+        self.assertEqual(names(brain_ladder.route("voice_turn", s, None, now=after)), ["anthropic:claude-sonnet-5", "ollama:qwen3:8b"])
+        self.assertIn(brain_ladder.rung_label("anthropic", "claude-sonnet-5"), brain_ladder._cooling)
+        # Everything resting: the first choice is still tried.
+        brain_ladder.cool(brain_ladder.rung_label("ollama", "qwen3:8b"), "quota", now=100.0)
+        self.assertEqual(names(brain_ladder.route("voice_turn", s, None, now=101.0)), ["anthropic:claude-sonnet-5"])
+
 
 if __name__ == "__main__":
     unittest.main()

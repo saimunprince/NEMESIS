@@ -2,7 +2,7 @@
  * App tools: things the brain asks this app to do (remember something, add a note, search the web…).
  *
  *   engine ──"jarvis-tool-call" {id, name, args}──> this page (WebRTC data channel)
- *   this page ──POST /beta/tool-result {id, ok, text, image?}──> engine
+ *   this page ──POST /beta/tool-result {id, ok, text, image?, checked?}──> engine
  *
  * The list of tools (name, description, JSON Schema) is handed to the engine with every session
  * (`voice-beta:start` → agent.tools). Every tool here is backed by an existing main-process IPC
@@ -37,6 +37,11 @@ export interface ToolResult {
   summary?: string;
   /** Saved memories this result handed to the brain (`recall`): the chat's "Used N memories" chip. */
   memories?: { id: number; text: string }[];
+  /**
+   * false = the request was taken but its effect was not seen (a link handed to the browser).
+   * The engine then says a claim of done work as asked, not done (verify_done.py). Left out = as before.
+   */
+  checked?: boolean;
 }
 
 export interface ToolContext {

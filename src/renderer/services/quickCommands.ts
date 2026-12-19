@@ -1,7 +1,7 @@
 /**
  * Quick commands: a whole line that is one of a few everyday commands is done at once, with no AI
- * (plan S1 / D13). "Volume up", "mute", "next song", "open YouTube", "what time is it", in English,
- * Banglish and Bangla. The main process does the work (electron/services/quick-actions.js, through
+ * (plan S1 / D13). "Volume up", "mute", "next song", "open YouTube", "what time is it", "lock the
+ * screen", in English, Banglish and Bangla. The main process does the work (electron/services/quick-actions.js, through
  * `quick:run`); the time and the date are read here.
  *
  * Like the screen commands (uiCommands.ts), only a line that is nothing but the command counts:
@@ -15,7 +15,8 @@ export type QuickCommand =
   | { kind: 'site'; id: string; name: string }
   | { kind: 'app'; id: string; name: string }
   | { kind: 'time' }
-  | { kind: 'date' };
+  | { kind: 'date' }
+  | { kind: 'lock' };
 
 const KEY = 'jarvis-next:quick-commands';
 
@@ -157,6 +158,11 @@ function matchLine(line: string): QuickCommand | null {
   if (/^(?:what(?:'s| is)? (?:the )?date(?: today)?|what(?:'s| is)? today(?:'s date)?|what day is (?:it|today)|today'?s date|date|aj koto tarikh|ajke koto tarikh|aj ki bar|ajke ki bar|tarikh koto|আজ কত তারিখ|আজকে কত তারিখ|আজ কী বার|আজ কি বার)$/.test(line))
     return { kind: 'date' };
 
+  // ── lock the PC's screen (never Jarvis's own lock: that has its own button) ──
+  const pc = '(?:screen|pc|computer|laptop|স্ক্রিন|পিসি|কম্পিউটার|ল্যাপটপ)';
+  if (new RegExp(`^(?:lock (?:the |my |this )?(?:screen|pc|computer|laptop)|${pc}(?: ta| টা)? (?:lock|লক) (?:koro|kor|kore dao|করো|কর|করে দাও))$`).test(line))
+    return { kind: 'lock' };
+
   // ── open ──
   const site = findTarget(line, SITES);
   if (site) return { kind: 'site', id: site, name: NAMES[site] };
@@ -166,8 +172,9 @@ function matchLine(line: string): QuickCommand | null {
 }
 
 /** What the command is sent to the main process as (null for the ones answered here). */
-export function quickAction(command: QuickCommand): { action: 'key' | 'open_site' | 'open_app'; id: string; amount?: string } | null {
+export function quickAction(command: QuickCommand): { action: 'key' | 'open_site' | 'open_app' | 'lock'; id: string; amount?: string } | null {
   if (command.kind === 'key') return { action: 'key', id: command.id, ...(command.amount ? { amount: command.amount } : null) };
+  if (command.kind === 'lock') return { action: 'lock', id: 'screen' };
   if (command.kind === 'site') return { action: 'open_site', id: command.id };
   if (command.kind === 'app') return { action: 'open_app', id: command.id };
   return null;

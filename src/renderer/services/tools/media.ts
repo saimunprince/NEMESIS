@@ -37,7 +37,12 @@ export const playMedia: ToolSpec = {
       ? `\nNewest:\n${(result.list as Array<Playing & { n: number }>).map((it) => `${it.n}. ${it.title ?? ''}`).join('\n')}`
       : '';
     const notice = typeof result.notice === 'string' && result.notice ? `\n${result.notice}` : '';
-    return ok(`Opened ${describe(playing)} in their browser.${notice}${list}`, `Playing: ${brief(playing?.title || String(args.query || 'video'), 60)}`);
+    // media:play hands the link to the browser (shell.openExternal) and cannot see the page play:
+    // `checked: false` makes the engine say a claim of it as asked, not done (verify_done.py).
+    return {
+      ...ok(`Handed ${describe(playing)} to their browser to open.${notice}${list}`, `Playing: ${brief(playing?.title || String(args.query || 'video'), 60)}`),
+      checked: false,
+    };
   },
 };
 

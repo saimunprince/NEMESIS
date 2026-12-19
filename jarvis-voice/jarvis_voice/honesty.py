@@ -16,6 +16,11 @@ or talk about earlier turns ("I already saved that last week"). A matching tool 
 (`kinds_for_tool`): any write-like tool satisfies a memory claim, any command satisfies everything.
 
 `failure_note()` is the line the brain gets right after a failed tool.
+
+Verified completion (verify_done.py): a matching tool now makes a claim true only when its effect
+was seen or the tool's own receipt says so. A tool that was only accepted (a command moved to the
+background, a request handed on) leaves the claim held (`tool_asked`); at turn end it is said as
+`asked_line()` ("I've asked for it to open, but I can't confirm yet that it did"), never as done.
 """
 
 from __future__ import annotations
@@ -211,6 +216,40 @@ def honest_line(kind: str, said: str = "") -> str:
     return english
 
 
+# Verified completion (verify_done.py): the tool was accepted but its effect was not seen (a
+# command moved to the background, a request handed on). A claim of done work is said as asked.
+_ASKED = {
+    MEMORY: ("I've started saving that, but I can't confirm yet that it's saved.",
+             "Save korte diyechi, kintu save hoyeche kina ekhono confirm korte parini.",
+             "সেভ করতে দিয়েছি, কিন্তু সেভ হয়েছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    FORGOT: ("I've asked for that to be removed, but I can't confirm yet that it's gone.",
+             "Muchte diyechi, kintu muche geche kina ekhono confirm korte parini.",
+             "মুছতে দিয়েছি, কিন্তু মুছে গেছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    TODO: ("I've asked for that to be added to your to-dos, but I can't confirm yet that it's there.",
+           "To-do te add korte diyechi, kintu add hoyeche kina ekhono confirm korte parini.",
+           "টু-ডু তে যোগ করতে দিয়েছি, কিন্তু যোগ হয়েছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    REMINDER: ("I've asked for the reminder, but I can't confirm yet that it's set.",
+               "Reminder set korte diyechi, kintu set hoyeche kina ekhono confirm korte parini.",
+               "রিমাইন্ডার সেট করতে দিয়েছি, কিন্তু সেট হয়েছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    SENT: ("I've handed it over to be sent, but I can't confirm yet that it went.",
+           "Pathate diyechi, kintu geche kina ekhono confirm korte parini.",
+           "পাঠাতে দিয়েছি, কিন্তু গেছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    OPENED: ("I've asked for it to open, but I can't confirm yet that it did.",
+             "Khulte bolechi, kintu khuleche kina ekhono confirm korte parini.",
+             "খুলতে বলেছি, কিন্তু খুলেছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+}
+
+
+def asked_line(kind: str, said: str = "") -> str:
+    """What is said instead of a claim of done work when the tool was only accepted (verify_done ASKED)."""
+    english, banglish, bangla = _ASKED.get(kind, _ASKED[OPENED])
+    if _BANGLA_CHARS.search(said or ""):
+        return bangla
+    if _banglish(" ".join(str(said or "").split())):
+        return banglish
+    return english
+
+
 def failure_note(tool: str, reason: str = "") -> str:
     """The note the brain gets right after a tool failed in this turn."""
     name = str(tool or "a tool")
@@ -230,6 +269,8 @@ def failure_note(tool: str, reason: str = "") -> str:
 class Held:
     text: str
     kinds: set[str] = field(default_factory=set)
+    # Every kind it claims was only asked for (verify_done ASKED), none seen done: say `asked_line`.
+    asked: bool = False
 
 
 class ClaimGuard:
@@ -240,6 +281,8 @@ class ClaimGuard:
         self.asked_to_remember = asked_to_remember
         self.asked_to_forget = asked_to_forget
         self.done: set[str] = set()
+        self.asked: set[str] = set()  # kinds a tool accepted without its effect being seen (verify_done)
+        self.missing: set[str] = set()  # kinds a tool reported done but the check did not find (verify_done)
         self._sentence = ""
         self._holding: Held | None = None   # a claim in the message being written now
         self._pending: list[Held] = []      # claims from finished messages, no matching tool yet
@@ -293,6 +336,17 @@ class ClaimGuard:
         self._pending = [held for held in self._pending if not held.kinds <= self.done]
         return "".join(held.text for held in released)
 
+    def tool_asked(self, kinds: frozenset[str] | set[str]) -> None:
+        """A tool was accepted but its effect not seen (verify_done ASKED): its claims stay held,
+        and at turn end are said as asked (`Held.asked`), not as done."""
+        self.asked |= set(kinds)
+
+    def tool_missing(self, kinds: frozenset[str] | set[str]) -> None:
+        """A tool said it worked but the check did not find the effect (verify_done MISSING): its
+        claims stay held and are never said as asked, even when another tool of the turn was only
+        accepted for the same kind. A checked failure is not work in progress."""
+        self.missing |= set(kinds)
+
     @property
     def holding(self) -> bool:
         return bool(self._pending) or self._holding is not None
@@ -306,7 +360,8 @@ class ClaimGuard:
         kinds: set[str] = set()
         for held in pending:
             kinds |= held.kinds - self.done
-        return Held("".join(held.text for held in pending), kinds)
+        asked = bool(kinds) and kinds <= self.asked and not kinds & self.missing
+        return Held("".join(held.text for held in pending), kinds, asked=asked)
 
 
 def first_kind(held: Held) -> str:

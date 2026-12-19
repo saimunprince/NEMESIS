@@ -12,7 +12,7 @@ from typing import Any, TYPE_CHECKING
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, connectors, honesty, lean, safety, schedules, skill_perms, taint
+from jarvis_voice import app_memory, approval, connectors, honesty, lean, safety, schedules, skill_perms, taint, verify_done
 from jarvis_voice.agent_config import in_memory_dir, SKILL_TOOL
 from jarvis_voice.agent_labels import _FILE_VERBS, describe_tool, tool_args, UNTRUSTED_APP_TOOLS, wrap_untrusted
 from jarvis_voice.agent_sdk import PermissionResultAllow, PermissionResultDeny, tool
@@ -44,6 +44,7 @@ class ToolGateMixin:
         if kinds:
             if tool_id:
                 self._claim_tools[tool_id] = kinds  # made true when its result comes back fine
+                self._claim_calls[tool_id] = (name, dict(args), kinds)  # ... and its effect is checked (verify_done.py)
             else:
                 await self._claims_made_true(kinds)  # no id to match a result with: counts now
         if not self._talk_tool(name, args):
@@ -220,7 +221,27 @@ class ToolGateMixin:
                 await asyncio.to_thread(self._undo.finish, call_id, ok)
         except Exception as error:  # noqa: BLE001
             logger.warning(f"Agent: undo finish failed — {error}")
-        return self._failure_context(input_data)
+        failed = self._failure_context(input_data)
+        return failed or await self._done_context(input_data, tool_use_id)
+
+    async def _done_context(self, input_data: Any, tool_use_id: str | None) -> dict[str, Any]:
+        """PostToolUse: verified completion (verify_done.py). The effect of a call that could make a
+        claim of done work true is checked now; the brain is told what was seen, or that it was
+        only asked for, or that it was not found ({} = nothing to add)."""
+        try:
+            if not isinstance(input_data, dict) or input_data.get("hook_event_name") != "PostToolUse":
+                return {}
+            call_id = tool_use_id or str(input_data.get("tool_use_id") or "")
+            if not call_id or call_id not in self._claim_calls:
+                return {}
+            found = await asyncio.to_thread(self._check_call, call_id, input_data.get("tool_response"))
+            note = verify_done.note(found, memory_dir=self._config.memory_dir or "") if found is not None else ""
+            if not note:
+                return {}
+            return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}
+        except Exception as error:  # noqa: BLE001 — a note must never break the hook
+            logger.debug(f"Agent: completion note skipped — {error}")
+            return {}
 
     def _failure_context(self, input_data: Any) -> dict[str, Any]:
         """PostToolUseFailure: tell the brain, for this turn, that the tool failed and not to guess.
@@ -313,6 +334,9 @@ class ToolGateMixin:
                 args = output["updatedInput"]
             if args.get("run_in_background") and call_id:
                 self._background_calls.add(call_id)
+                if call_id in self._claim_calls:
+                    # Verified completion: a command moved to the background is asked, not done.
+                    self._claim_calls[call_id] = (name, dict(args), self._claim_calls[call_id][2])
         elif name == schedules.CREATE_TOOL and self._config.persist and args.get("durable") is not True:
             # Harness ka default: reminder sirf is session ki yaad mein (session band = gum).
             # Voice ki baat-cheet chhoti hoti hai, is liye har reminder harness ki apni file
@@ -361,6 +385,9 @@ class ToolGateMixin:
             text = self._fit_result(text)
             if untrusted and result.get("ok") and result.get("text"):
                 text = wrap_untrusted(spec.name, text)
+            if result.get("ok") and result.get("checked") is False:
+                # The app handed the request on without seeing its effect: said as asked, not done (verify_done.py).
+                text = f"{text}\n\n{verify_done.asked_note(spec.name)}"
             if not result.get("ok", False):
                 # The brain must not fill the gap with a made-up result (live: web_search quota, invented headline).
                 text = f"{text}\n\n{honesty.failure_note(spec.name)}"

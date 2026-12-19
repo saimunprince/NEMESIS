@@ -342,7 +342,9 @@ class UndoGoesWithAnAllowedChange(GateCase):
         self.assertEqual(self.decide(brain, "Write", {"file_path": path, "content": "new"}, "call-1"), (True, ""))
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("new")
-        self.assertEqual(self.post(brain, {"hook_event_name": "PostToolUse", "tool_name": "Write"}, "call-1"), {})
+        # Verified completion (verify_done.py): the hook now tells the brain what it saw on disk.
+        note = self.post(brain, {"hook_event_name": "PostToolUse", "tool_name": "Write"}, "call-1")
+        self.assertIn("a.txt is there (3 bytes)", note["hookSpecificOutput"]["additionalContext"])
         self.assertIn(f"created or rewrote {path}", brain._undo.list_recent())
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "undo")))  # in the folder the environment names
         brain._undo.undo()
@@ -371,7 +373,9 @@ class UndoGoesWithAnAllowedChange(GateCase):
         with mock.patch.object(brain._undo, "snapshot", side_effect=OSError("disk full")), \
                 mock.patch.object(brain._undo, "finish", side_effect=OSError("disk full")):
             self.assertEqual(self.decide(brain, "Write", {"file_path": path, "content": "x"}, "call-1"), (True, ""))
-            self.assertEqual(self.post(brain, {"hook_event_name": "PostToolUse", "tool_name": "Write"}, "call-1"), {})
+            note = self.post(brain, {"hook_event_name": "PostToolUse", "tool_name": "Write"}, "call-1")
+            # The tool never wrote the file here: the completion check says so (verify_done.py).
+            self.assertIn("a.txt is not there", note["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":

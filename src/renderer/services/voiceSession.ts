@@ -666,7 +666,7 @@ export class VoiceSession {
     const toolName = typeof name === 'string' ? name : '';
     const result = await this.tools.run(toolName, args);
     // The call may have ended meanwhile; the engine then no longer waits for this answer.
-    if (engine) await engine.toolResult(callId, result.ok, result.text, result.image);
+    if (engine) await engine.toolResult(callId, result.ok, result.text, result.image, result.checked);
     if (generation !== this.generation || this.disposed) return;
     // The engine asks quick_command about every short line; "not a quick command" is no event for the chat.
     if (toolName === 'quick_command' && !result.ok) return;

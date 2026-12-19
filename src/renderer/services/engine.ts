@@ -36,9 +36,12 @@ export function createEngineClient(endpoint: EngineEndpoint, fetchImpl: FetchLik
     interrupt: () => post(endpoint, '/beta/interrupt', {}, fetchImpl),
     /** Push-to-talk: the user's turn starts / ends (/beta/turn). */
     turn: (state: 'start' | 'end') => post(endpoint, '/beta/turn', { state }, fetchImpl),
-    /** Answer to a `jarvis-tool-call` (/beta/tool-result); one optional picture (screenshots). */
-    toolResult: (id: string, ok: boolean, text: string, image?: { data: string; mimeType: string }) =>
-      post(endpoint, '/beta/tool-result', { id, ok, text, ...(image ? { image } : null) }, fetchImpl),
+    /**
+     * Answer to a `jarvis-tool-call` (/beta/tool-result); one optional picture (screenshots).
+     * `checked` false = taken but its effect not seen: the engine says it as asked (verify_done.py).
+     */
+    toolResult: (id: string, ok: boolean, text: string, image?: { data: string; mimeType: string }, checked?: boolean) =>
+      post(endpoint, '/beta/tool-result', { id, ok, text, ...(image ? { image } : null), ...(checked === false ? { checked: false } : null) }, fetchImpl),
     /** Awareness: a line for Jarvis to say first, in its own words (/beta/cue). `delivered` is false while the brain is busy. */
     cue: (text: string) => post(endpoint, '/beta/cue', { text }, fetchImpl),
     /** Live interpreter on / off (/beta/interpreter): `{ ok, on, code? }`; code no_session | ptt | no_translator. */

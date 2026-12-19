@@ -112,7 +112,9 @@ class StreamMixin:
                 if block.is_error:
                     logger.info(f"Agent: tool failed this turn — {_clip(tool_output(block.content), 200)}")
                 elif kinds:
-                    await self._claims_made_true(kinds)
+                    # Verified completion (verify_done.py): only an effect seen, or the tool's own
+                    # receipt, makes a claim of done work true; an accepted action is said as asked.
+                    await self._claims_checked(block.tool_use_id, kinds, tool_output(block.content))
                 self._tools.pop(block.tool_use_id, None)
                 started = self._tool_started.pop(block.tool_use_id, None)
                 ms = round((time.monotonic() - started) * 1000) if started is not None else None

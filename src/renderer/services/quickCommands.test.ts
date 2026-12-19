@@ -52,6 +52,13 @@ describe('quick commands: what a whole line asks for', () => {
     ['open file explorer', 'app:files'],
     ['open task manager', 'app:task_manager'],
     ['open windows settings', 'app:settings'],
+    ['lock the screen', 'lock'],
+    ['Jarvis, lock my pc please', 'lock'],
+    ['lock computer', 'lock'],
+    ['screen lock koro', 'lock'],
+    ['laptop ta lock kore dao', 'lock'],
+    ['স্ক্রিন লক করো', 'lock'],
+    ['কম্পিউটার লক করে দাও', 'lock'],
   ])('"%s" → %s', (line, want) => {
     expect(kind(line)).toBe(want);
   });
@@ -70,6 +77,11 @@ describe('quick commands: what a whole line asks for', () => {
       'volume',
       '',
       'notepad e amar list ta likho',
+      'lock', // alone: Jarvis's own lock or the PC's? Not a guess: Jarvis is asked
+      'lock jarvis',
+      'lock the screen after 10 minutes',
+      'how do I lock the screen',
+      'unlock the screen',
       'x'.repeat(80),
     ])
       expect(kind(line), line).toBeNull();
@@ -79,6 +91,7 @@ describe('quick commands: what a whole line asks for', () => {
     expect(quickAction({ kind: 'key', id: 'volume_up', amount: 'lot' })).toEqual({ action: 'key', id: 'volume_up', amount: 'lot' });
     expect(quickAction({ kind: 'site', id: 'youtube', name: 'YouTube' })).toEqual({ action: 'open_site', id: 'youtube' });
     expect(quickAction({ kind: 'app', id: 'notepad', name: 'Notepad' })).toEqual({ action: 'open_app', id: 'notepad' });
+    expect(quickAction({ kind: 'lock' })).toEqual({ action: 'lock', id: 'screen' });
     expect(quickAction({ kind: 'time' })).toBeNull();
   });
 });
@@ -98,7 +111,10 @@ describe('the answer', () => {
   const at = new Date(2026, 11, 15, 9, 5);
   it('says what was done, the time and the date', () => {
     expect(quickReply({ kind: 'key', id: 'volume_up' }, { ok: true })).toBe('Volume up.');
-    expect(quickReply({ kind: 'site', id: 'youtube', name: 'YouTube' }, { ok: true })).toBe('Opened YouTube.');
+    // A site is handed to the browser and the lock to the system: said as asked, not as done.
+    expect(quickReply({ kind: 'site', id: 'youtube', name: 'YouTube' }, { ok: true })).toBe('Opening YouTube in your browser.');
+    expect(quickReply({ kind: 'lock' }, { ok: true })).toBe('Locking the screen.');
+    expect(quickReply({ kind: 'app', id: 'notepad', name: 'Notepad' }, { ok: true })).toBe('Opened Notepad.');
     expect(quickReply({ kind: 'time' }, { ok: true }, at)).toMatch(/^It is 9:05/);
     expect(quickReply({ kind: 'date' }, { ok: true }, at)).toMatch(/Tuesday, December 15, 2026|Tuesday 15 December 2026/);
   });
@@ -106,6 +122,8 @@ describe('the answer', () => {
     expect(quickReply({ kind: 'app', id: 'paint', name: 'Paint' }, { ok: false, code: 'failed' })).toBe('That did not work: Paint could not be opened.');
     expect(quickReply({ kind: 'key', id: 'mute' }, { ok: false, code: 'no_keyboard' })).toBe('This PC does not let Jarvis press the media keys.');
     expect(quickReply({ kind: 'site', id: 'gmail', name: 'Gmail' }, { ok: false, code: 'locked' })).toBe('Jarvis is locked. Unlock it first.');
+    expect(quickReply({ kind: 'lock' }, { ok: false, code: 'failed' })).toBe('That did not work: the screen could not be locked.');
+    expect(quickReply({ kind: 'lock' }, { ok: false, code: 'unsupported' })).toBe('Jarvis cannot lock the screen on this system yet.');
   });
 });
 
