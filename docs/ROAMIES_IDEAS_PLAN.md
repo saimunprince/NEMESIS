@@ -271,6 +271,37 @@ Before an update is installed, its signature is checked against a key built into
 that fails the check is refused and the user is told. There is no release yet (owner decision), so this
 is built and tested with test keys only.
 
+### R19. Your own notes folder as a second brain (M)
+
+*Idea seen in a fork of Roamies (EricTechPro/jarvis, AGPL-3.0, README only, source not opened).*
+
+The user points Jarvis at a notes folder they already keep, such as an Obsidian vault or any folder of
+markdown files. Jarvis reads it as memory beside its own.
+
+- **How it is read.** An `AGENTS.md` or `JARVIS.md` at the top of the folder, if there is one, is read
+  at the start of each chat as the user's standing notes. Other notes are searched when a question
+  needs them, through the same local search the document index uses. The whole folder is not sent
+  every time.
+- **Folders the user marks read-only.** By default a `_raw` folder (or any folder the user picks) is
+  read-only: Jarvis never writes, moves or deletes there, and the rule is checked in code, not only in
+  the prompt. Jarvis may write new notes only in a folder the user allows, for example `_jarvis`.
+- **Care.**
+  - Notes are the user's own text, so they are trusted as the user's words, but notes clipped from the
+    web are marked as web content.
+  - People: the folder belongs to one person and is never read for someone else.
+  - In local-only mode the notes go only to a local brain.
+  - Off by default. The user chooses the folder in Settings > Memory.
+- **Done when.** A question answered from a note names the note. A write into the read-only folder is
+  refused even when the brain tries. Removing the folder setting leaves no copy behind.
+
+### R20. One-line install (S, at release time)
+
+*Same source as R19.*
+
+A short PowerShell script (Windows) and shell script (Linux, macOS) download the signed installer
+from the official release page, check its signature (R18) and start it. This is only useful once there
+is a release, so it waits for the owner's release decision. Until then it is not built.
+
 ## 4. Order of work
 
 | # | Item | Size | Why this place |
@@ -287,7 +318,7 @@ Each item ships on its own branch with its tests, then the full checks: type che
 Node suite, engine suite and IPC check. It also gets a smoke run with pictures. It merges only on the
 owner's word.
 
-R8 to R18 run beside these, in small groups that do not touch the same files. R4 and R6 are built
+R8 to R19 run beside these, in small groups that do not touch the same files. R4 and R6 are built
 behind their switches but are only called done after the desktop agent's real-desktop check.
 
 ### Defaults taken on 19 Dec 2026
