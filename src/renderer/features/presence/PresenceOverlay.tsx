@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { MiniOrb } from '../home/MiniOrb';
@@ -21,6 +21,8 @@ const VOICE_SHOW_MS = 4000;
 /** The microphone mark shows the level with the gain the core visual gives it (components/Core.tsx). */
 const MIC_GAIN = 2.2;
 const QUIET: PresenceFrame = { ai: 0, mic: 0, rms: 0, airms: 0 };
+/** A choice of `n` with number `i` chosen (-1: none): the mark under the chosen one slides there (app.css). */
+const segStyle = (n: number, i: number) => ({ '--n': n, '--i': Math.max(0, i), '--on': i < 0 ? 0 : 1 }) as CSSProperties;
 
 /**
  * The floating window: a notch at the top of the screen. It is a slim tab with the state; under
@@ -219,7 +221,21 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
           </span>
           {state}
         </p>
+        {/* The microphone stands in the middle and never moves; what comes and goes (end voice, stop)
+            does so beside the menu button, at the right edge. */}
         <div className="nx-pres-bar" aria-hidden={!open}>
+          <div className="nx-pres-side">
+            <button type="button" className="nx-pres-btn" aria-label={t('pres.open')} title={t('pres.open')} onClick={() => presenceSend('presence:open-main')}>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+              </svg>
+            </button>
+            {areaOn && (
+              <button type="button" className="nx-pres-btn" data-ask-area="" aria-label={ax('set.areaLabel')} title={ax('set.areaLabel')} onClick={askArea}>
+                <Icon name="search" size={16} />
+              </button>
+            )}
+          </div>
           <button
             type="button"
             className="nx-pres-btn nx-pres-mic"
@@ -239,36 +255,27 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
               if (!ptt) command({ type: 'toggle' });
             }}
           >
-            <Icon name={voiceOn ? 'mic' : 'micOff'} size={18} />
+            <Icon name={voiceOn ? 'mic' : 'micOff'} size={19} />
           </button>
-          {ptt && (
-            <button type="button" className="nx-pres-btn" aria-label={t('voice.stop')} title={t('voice.stop')} onClick={() => command({ type: 'toggle' })}>
-              <Icon name="hangup" size={17} />
+          <div className="nx-pres-side" data-end="">
+            {ptt && (
+              <button type="button" className="nx-pres-btn" aria-label={t('voice.stop')} title={t('voice.stop')} onClick={() => command({ type: 'toggle' })}>
+                <Icon name="hangup" size={17} />
+              </button>
+            )}
+            {busy && (
+              <button type="button" className="nx-pres-btn nx-pres-stop" aria-label={t('composer.stop')} title={t('composer.stopHint')} onClick={() => command({ type: 'stop-work' })}>
+                <Icon name="stop" size={15} />
+              </button>
+            )}
+            <button type="button" className="nx-pres-btn" data-active={menu ? 'true' : undefined} aria-label={t('pres.menu')} title={t('pres.menu')} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="19" cy="12" r="1.7" />
+              </svg>
             </button>
-          )}
-          {busy && (
-            <button type="button" className="nx-pres-btn nx-pres-stop" aria-label={t('composer.stop')} title={t('composer.stopHint')} onClick={() => command({ type: 'stop-work' })}>
-              <Icon name="stop" size={15} />
-            </button>
-          )}
-          <span className="nx-pres-gap" />
-          {areaOn && (
-            <button type="button" className="nx-pres-btn" data-ask-area="" aria-label={ax('set.areaLabel')} title={ax('set.areaLabel')} onClick={askArea}>
-              <Icon name="search" size={16} />
-            </button>
-          )}
-          <button type="button" className="nx-pres-btn" aria-label={t('pres.open')} title={t('pres.open')} onClick={() => presenceSend('presence:open-main')}>
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
-            </svg>
-          </button>
-          <button type="button" className="nx-pres-btn" aria-label={t('pres.menu')} title={t('pres.menu')} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
-              <circle cx="5" cy="12" r="1.7" />
-              <circle cx="12" cy="12" r="1.7" />
-              <circle cx="19" cy="12" r="1.7" />
-            </svg>
-          </button>
+          </div>
         </div>
       </div>
 
@@ -299,64 +306,78 @@ export function PresenceOverlay({ ipc }: { ipc: IpcClient }) {
         </div>
       )}
 
-      {menu && (
-        <div className="nx-pres-menu" data-hit="" role="menu" aria-label={t('pres.menu')}>
-          <div className="nx-pres-seg" role="group" aria-label={t('pres.listen')}>
+      {/* Always in the page, hidden while closed, so that it can fade out as well as in. */}
+      <div className="nx-pres-menu" data-hit="" role="menu" aria-label={t('pres.menu')} hidden={!menu}>
+        <div className="nx-pres-group">
+          <span className="nx-pres-label" aria-hidden="true">{t('pres.listenLabel')}</span>
+          <div className="nx-pres-seg" role="group" aria-label={t('pres.listen')} style={segStyle(2, snap.listenMode === 'ptt' ? 1 : 0)}>
+            <i className="nx-pres-seg-thumb" aria-hidden="true" />
             {(['conversation', 'ptt'] as const).map((mode) => (
               <button key={mode} type="button" aria-pressed={snap.listenMode === mode} disabled={voiceOn} title={voiceOn ? t('pres.listenLocked') : undefined} onClick={() => command({ type: 'listen', mode })}>
                 {t(mode === 'ptt' ? 'pres.ptt' : 'pres.conversation')}
               </button>
             ))}
           </div>
-          {placements.length > 1 && (
-            <div className="nx-pres-seg" data-n={placements.length} role="group" aria-label={t('pres.place')}>
+        </div>
+        {placements.length > 1 && (
+          <div className="nx-pres-group">
+            <span className="nx-pres-label" aria-hidden="true">{t('pres.placeLabel')}</span>
+            <div className="nx-pres-seg" data-n={placements.length} role="group" aria-label={t('pres.place')} style={segStyle(placements.length, placements.indexOf(placement))}>
+              <i className="nx-pres-seg-thumb" aria-hidden="true" />
               {placements.map((p) => (
                 <button key={p} type="button" aria-pressed={placement === p} onClick={() => void setPref({ placement: p })}>
                   {t(PLACE_KEYS[p])}
                 </button>
               ))}
             </div>
-          )}
-          {prefs && (
-            <button type="button" className="nx-pres-row" role="menuitemcheckbox" aria-checked={stayOpen} onClick={() => void setPref({ stayOpen: !stayOpen })}>
-              <span>
-                <b>{t('pres.stayOpen')}</b>
-                <small>{t('pres.stayOpenHint')}</small>
-              </span>
-              <i className="nx-pres-switch" data-on={stayOpen ? 'true' : undefined} aria-hidden="true" />
-            </button>
-          )}
-          {prefs?.supported.wallpaper && (
-            <button type="button" className="nx-pres-row" role="menuitemcheckbox" aria-checked={prefs.prefs.wallpaper} onClick={() => void setPref({ wallpaper: !prefs.prefs.wallpaper })}>
-              <span>
-                <b>{t('pres.wallpaper')}</b>
-                <small>{t('pres.wallpaperHint')}</small>
-              </span>
-              <i className="nx-pres-switch" data-on={prefs.prefs.wallpaper ? 'true' : undefined} aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            className="nx-pres-row"
-            role="menuitem"
-            onClick={() => {
-              setMenu(false);
-              command({ type: 'settings' });
-            }}
-          >
-            <span>
-              <b>{t('pres.settings')}</b>
+          </div>
+        )}
+        {prefs && (
+          <button type="button" className="nx-pres-row" role="menuitemcheckbox" aria-checked={stayOpen} onClick={() => void setPref({ stayOpen: !stayOpen })}>
+            <span className="nx-pres-row-icon"><Icon name="pin" size={16} /></span>
+            <span className="nx-pres-row-text">
+              <b>{t('pres.stayOpen')}</b>
+              <small>{t('pres.stayOpenHint')}</small>
             </span>
-            <small>{t('pres.settingsHint')}</small>
+            <i className="nx-pres-switch" data-on={stayOpen ? 'true' : undefined} aria-hidden="true" />
           </button>
-          <button type="button" className="nx-pres-row" role="menuitem" onClick={() => void setPref({ enabled: false })}>
-            <span>
-              <b>{t('pres.off')}</b>
+        )}
+        {prefs?.supported.wallpaper && (
+          <button type="button" className="nx-pres-row" role="menuitemcheckbox" aria-checked={prefs.prefs.wallpaper} onClick={() => void setPref({ wallpaper: !prefs.prefs.wallpaper })}>
+            <span className="nx-pres-row-icon"><Icon name="visual" size={16} /></span>
+            <span className="nx-pres-row-text">
+              <b>{t('pres.wallpaper')}</b>
+              <small>{t('pres.wallpaperHint')}</small>
             </span>
-            <small>{t('pres.offHint')}</small>
+            <i className="nx-pres-switch" data-on={prefs.prefs.wallpaper ? 'true' : undefined} aria-hidden="true" />
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          className="nx-pres-row"
+          data-kind="link"
+          role="menuitem"
+          onClick={() => {
+            setMenu(false);
+            command({ type: 'settings' });
+          }}
+        >
+          <span className="nx-pres-row-icon"><Icon name="sliders" size={16} /></span>
+          <span className="nx-pres-row-text">
+            <b>{t('pres.settings')}</b>
+          </span>
+          <small>{t('pres.settingsHint')}</small>
+          <Icon name="chevRight" size={14} className="nx-pres-row-go" />
+        </button>
+        <div className="nx-pres-rule" role="separator" />
+        <button type="button" className="nx-pres-row" data-kind="off" role="menuitem" onClick={() => void setPref({ enabled: false })}>
+          <span className="nx-pres-row-icon"><Icon name="power" size={16} /></span>
+          <span className="nx-pres-row-text">
+            <b>{t('pres.off')}</b>
+          </span>
+          <small>{t('pres.offHint')}</small>
+        </button>
+      </div>
     </div>
   );
 }
