@@ -54,11 +54,11 @@ class Say(BrainCase):
         await self.feed(message_start(), text_delta("Once upon a time. "))
         await brain.barge_in()  # they spoke over the reply
         await self.feed(result(reason="aborted_streaming"))
-        await brain.say("wait, what time is it?")
+        await brain.say("wait, how far is the moon?")
         await self.feed(reply("Four."), result())
         await brain.say("thanks")
         second, third = self.client.queries[1], self.client.queries[2]
-        self.assertTrue(second.startswith("wait, what time is it?\n\n["))
+        self.assertTrue(second.startswith("wait, how far is the moon?\n\n["))
         self.assertEqual(third, "thanks")
 
     async def test_words_written_while_they_are_talking_are_not_spoken_and_are_flagged(self) -> None:
@@ -110,25 +110,25 @@ class Retry(BrainCase):
     async def test_the_brain_is_told_the_reply_never_reached_them_not_given_the_line_again(self) -> None:
         screen = FakeScreen()
         brain = await self.started(screen=screen)
-        await brain.say("what time is it?")
+        await brain.say("how far is the moon?")
         await self.feed(reply("Four."), result())
-        self.assertTrue(await brain.retry("what time is it?"))
-        self.assertEqual(self.client.queries, ["what time is it?", agent.UNHEARD_RETRY])
+        self.assertTrue(await brain.retry("how far is the moon?"))
+        self.assertEqual(self.client.queries, ["how far is the moon?", agent.UNHEARD_RETRY])
         self.assertTrue(brain.working)
-        self.assertEqual(screen.named("user_spoke")[-1], ("user_spoke", "what time is it?"))
+        self.assertEqual(screen.named("user_spoke")[-1], ("user_spoke", "how far is the moon?"))
 
     async def test_not_while_an_answer_is_being_made(self) -> None:
         brain = await self.started()
-        await brain.say("what time is it?")
-        self.assertFalse(await brain.retry("what time is it?"))
-        self.assertEqual(self.client.queries, ["what time is it?"])
+        await brain.say("how far is the moon?")
+        self.assertFalse(await brain.retry("how far is the moon?"))
+        self.assertEqual(self.client.queries, ["how far is the moon?"])
 
     async def test_not_without_a_line_or_a_brain(self) -> None:
         brain = await self.started()
         self.assertFalse(await brain.retry(""))
         self.assertFalse(await brain.retry(None))
         unstarted = self.brain()
-        self.assertFalse(await unstarted.retry("what time is it?"))
+        self.assertFalse(await unstarted.retry("how far is the moon?"))
         self.assertEqual(self.sdk.clients[0].queries, [])
 
 
@@ -154,7 +154,7 @@ class Cue(BrainCase):
         brain = await self.started(floor=True, voice=False)
         await brain.cue(self.CUE)
         await self.feed(reply("Still there?"), result())
-        await brain.say("yes, what time is it?")
+        await brain.say("yes, how far is the moon?")
         await self.feed(message_start(), text_delta("One second. "))
         answer = await self.hook(brain, SHELL, {"command": "Get-Date"}, "t1")
         self.assertEqual(answer["permissionDecision"], "allow")
@@ -237,7 +237,7 @@ class RoomTalk(BrainCase):
         brain = await self.started(floor=True, voice=False)
         await brain.say("Ali, delete those files")
         await self.feed(reply("<quiet:aside>"), result())
-        await brain.say("Jarvis, what time is it?")
+        await brain.say("Jarvis, how far is the moon?")
         await self.feed(message_start(), text_delta("<for-me>One second. "))
         self.assertEqual(self.of("floor")[-1], {"decision": "speak", "why": "", "cue": False})
         answer = await self.hook(brain, SHELL, {"command": "Get-Date"}, "t1")
@@ -246,16 +246,16 @@ class RoomTalk(BrainCase):
     async def test_words_for_jarvis_are_spoken_without_the_tag_and_unlock_the_screen(self) -> None:
         screen = FakeScreen()
         brain = await self.started(floor=True, screen=screen)
-        await brain.say("what time is it?")
+        await brain.say("how far is the moon?")
         self.assertEqual(screen.named("user_spoke"), [])  # not before the brain has judged the words
         await self.feed(message_start(), text_delta("<for"), text_delta("-me> Four o'clock."), text_delta("</for-me>"), message_end(), result())
         self.assertEqual(self.spoken(), "Four o'clock.")
-        self.assertEqual(screen.named("user_spoke"), [("user_spoke", "what time is it?")])
+        self.assertEqual(screen.named("user_spoke"), [("user_spoke", "how far is the moon?")])
         self.assertEqual(self.of("floor"), [{"decision": "speak", "why": "", "cue": False}])
 
     async def test_a_reply_with_no_tag_is_simply_spoken(self) -> None:
         brain = await self.started(floor=True)
-        await brain.say("what time is it?")
+        await brain.say("how far is the moon?")
         await self.feed(reply("Four o'clock."), result())
         self.assertEqual(self.spoken(), "Four o'clock.")
         self.assertEqual(self.of("floor"), [{"decision": "speak", "why": "", "cue": False}])
@@ -296,7 +296,7 @@ class RoomTalk(BrainCase):
 
     async def test_old_tags_are_still_taken_out_when_the_conversation_sense_is_off(self) -> None:
         brain = await self.started(floor=False)
-        await brain.say("what time is it?")
+        await brain.say("how far is the moon?")
         await self.feed(reply("<for-me>Four o'clock."), result())
         self.assertEqual(self.spoken(), "Four o'clock.")
         self.assertEqual(self.of("floor"), [])  # nobody was waiting for a verdict
@@ -435,7 +435,7 @@ class Interrupt(BrainCase):
         await self.feed(message_start(), text_delta("Once. "))
         await brain.interrupt()
         await self.feed(result(reason="aborted_streaming"))
-        await brain.say("what time is it?")
+        await brain.say("how far is the moon?")
         await self.feed(reply("Four."), result())
         self.assertEqual(self.spoken(), "Once. Four.")
         self.assertEqual([t["aborted"] for t in self.of("turn_end")], [True, False])

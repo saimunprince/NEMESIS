@@ -157,6 +157,15 @@ class LiteSessionTests(ClearCache):
 class SightTests(ClearCache):
     """A local model marked "cannot see" gets no picture tools (R10)."""
 
+    def setUp(self) -> None:
+        super().setUp()
+        # Screen hands are Windows-only (Settings.uses_screen reads os.name): here the rest of that
+        # rule holds on every OS, so what sight.py keeps or takes away is checked on Linux and macOS too.
+        windows_rule = property(lambda settings: settings.uses_agent and settings.screen_aim != "off")
+        patcher = mock.patch.object(config.Settings, "uses_screen", windows_rule)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_unmarked_server_changes_nothing(self) -> None:
         with mock.patch.dict(os.environ, {"JARVIS_LEAN_MODE": "off"}):
             cfg = _brain(_settings("ollama"))._config

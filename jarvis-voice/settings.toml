@@ -166,11 +166,15 @@ aside_memory_secs = 180.0
 # note: do it now, or say plainly it was not done (jarvis_voice/promises.py).
 # garbled_filter: a broken reply from a bad model ("systemsystemsystem the the the") is not spoken;
 # only its shape is judged, never the words, so Banglish always passes (jarvis_voice/garbled.py).
+# script_filter: letters in a script nobody in the conversation speaks (a model slipping into Japanese
+# mid-sentence) are not said or shown; kept when the user wrote in it, named the language or asked for a
+# translation (jarvis_voice/script_guard.py).
 # [guards]
 # unheard = true
 # unheard_window_secs = 8.0
 # promise_nudge = true
 # garbled_filter = true
+# script_filter = true
 
 [session]
 # Connect hote hi Jarvis khud ek line bole.

@@ -6731,6 +6731,11 @@ html:lang(bn) * {
   min-width: 0;
 }
 
+/* The limit keeps its full width: in the narrow side column the text beside it squeezed it to 38px and hid "$1.00". */
+.nx-mem-spend > .nx-select {
+  flex: none;
+}
+
 .nx-mem-spend small {
   color: var(--nx-faint);
   font-size: 11.5px;

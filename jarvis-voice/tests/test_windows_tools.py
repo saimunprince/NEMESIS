@@ -816,7 +816,7 @@ class LnkTests(unittest.TestCase):
     def test_installer_managed_and_relative(self) -> None:
         self.assertTrue(wt.parse_lnk(lnk(darwin=True)).advertised)
         found = wt.parse_lnk(lnk(relative=r"..\App\app.exe"), folder=r"C:\Start\Programs")
-        self.assertTrue(found.target.endswith(os.path.join("App", "app.exe")))
+        self.assertEqual(found.target, r"C:\Start\App\app.exe")
 
     def test_not_a_shortcut(self) -> None:
         self.assertIsNone(wt.parse_lnk(b"MZ" + b"\0" * 200))

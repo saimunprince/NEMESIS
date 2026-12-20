@@ -247,6 +247,9 @@ class ConfigTest(LocalOnlyCase):
         self.assertTrue(settings.local_only)
         self.assertEqual(settings.keys.anthropic, "")
 
+    # The offline speech models are a download (tools/fetch-offline-models.js), so a fresh checkout or a CI
+    # runner has none: the check reports them ready here, and the next test covers them missing.
+    @mock.patch.object(config, "offline_speech_problem", new=lambda root=None: "")
     def test_a_meeting_piece_keeps_the_switch_on(self) -> None:
         """The switch is process-wide and follows each parsed config. meeting.js sends `local_only: true`
         with a placeholder brain while main's switch is on: the guard and the tool gate stay on."""
@@ -280,6 +283,24 @@ class ConfigTest(LocalOnlyCase):
         self.assertTrue(local_only.tool_refusal("WebFetch", {"url": "https://example.com"}))
         config.parse_app_config({key: value for key, value in payload().items() if key != "local_only"})
         self.assertFalse(local_only.active())
+
+    def test_a_meeting_without_offline_models_is_refused_plainly(self) -> None:
+        """Local-only meeting notes need the offline models: without them the meeting stops with a clear reason."""
+        from jarvis_voice import meeting
+
+        config.parse_app_config(payload())
+        meeting_payload = {
+            "mode": "custom", "voice": "live", "keys": {"gemini": ""},
+            "brain": {"provider": "gemini", "model": "meeting-notes", "thinking": "low"},
+            "character": {"id": "meeting", "name": "Jarvis", "gender": "male", "prompt": "Jarvis"},
+            "speech": "offline", "offline_ears": "base", "extra_languages": [], "local_only": True,
+        }
+        with mock.patch.object(config, "offline_speech_problem", return_value="offline speech models missing"):
+            with self.assertRaises(ConfigError) as caught:
+                meeting.meeting_settings(meeting_payload)
+        self.assertIn(caught.exception.code, ("offline_models_missing", local_only.CODE_MISSING))
+        self.assertTrue(local_only.active())
+        config.parse_app_config({key: value for key, value in payload().items() if key != "local_only"})
 
 
 # ── Speech ───────────────────────────────────────────────────────────────────

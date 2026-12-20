@@ -267,6 +267,8 @@ class Guards:
     promise_nudge: bool = True
     # A broken reply ("systemsystemsystem the the the") is not spoken.
     garbled_filter: bool = True
+    # Letters in a script nobody in the conversation speaks ("Sir.時刻を…") are not said or shown (script_guard.py).
+    script_filter: bool = True
     # Not a settings.toml line: filled from [ears] languages + clip_languages (the scripts they speak).
     languages: list[str] = field(default_factory=lambda: ["bn-BD", "en-US"])
 
@@ -1492,7 +1494,7 @@ def pc_facts(settings: Settings) -> str:
             "Windows commands, PowerShell and .exe names do not exist here."
         )
     lines = [
-        f"- When this conversation opened it was {time.strftime('%A, %d %B %Y, %I:%M %p')} on this PC (run a command when you need the exact time).",
+        f"- When this conversation opened it was {time.strftime('%A, %d %B %Y, %I:%M %p')} on this PC (a line that asks the time or the date carries the clock in a [Clock …] note: give that time as it is).",
         f'- {"Windows account" if hostos.IS_WINDOWS else "User account"} "{account}"; home folder {home} — this is your working folder, so relative paths start there.',
         "- " + "; ".join(f"{name}: {path}" for name, path in folders.items()) + ".",
         system,
