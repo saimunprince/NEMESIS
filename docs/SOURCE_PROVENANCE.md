@@ -1138,3 +1138,25 @@ Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) 
 | R9 Lite mode: the size button named "Save size" | edited `src/renderer/features/settings/ModelExtras.tsx`, `modelExtras.test.tsx`, `src/renderer/i18n/en.ts`, `bn.ts` (`rmx.lite.sizeSave`) | idea seen in Roamies (README only), no code or assets taken |
 | R3 commitments: unlock and shutdown wiring | edited `electron/main.js` (`services.commitments.onUnlock()` beside `services.proactive.onUnlock()` twice; `services.commitments.stop()` in the shutdown list) | idea seen in Roamies (README only), no code or assets taken |
 | Not a Roamies item: pinned vendor bytes | new `.gitattributes` (`phone/vendor/** -text`), ORIGINAL | Jarvis's own; keeps the pinned Supabase client byte-exact on Windows checkouts |
+
+## Update, 20 Dec 2026: Roamies idea R4 (branch `roamies-r4r6`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while this was built; it was designed from `docs/ROAMIES_IDEAS_PLAN.md` section R4 and Jarvis's own desktop agent pieces (`vision/resolve.py`, `vision/frames.py`, `uia.py`, the overlay marks and HUD, the emergency stop).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R4 "Show me how" guided walkthrough | new `jarvis-voice/jarvis_voice/walkthrough.py`, `electron/services/voice-beta/guide.js`, `src/renderer/features/settings/WalkthroughGroup.tsx`; edited `jarvis-voice/jarvis_voice/config.py` (`walkthrough` switch), `agent.py` (one line), `identity_gate.py`, `tasks/plan.py`, `taint.py` (one entry each), `jarvis-computer/overlay_marks.py`, `overlay_hud.py` (new mark kind `ring`, additive), `electron/services/overlay-marks.js` (`cleanRing`, `ring` / `ring_clear`), `computer-overlay.js` (`showRing`, `clearRing`), `electron/services/voice-beta-manager.js` (`guide` event, payload), `voice-beta/config.js` (`walkthrough` field), `src/renderer/features/settings/InterfaceSection.tsx` (one group), `src/renderer/types/ipc.ts` (one field), `src/renderer/i18n/en.ts`, `bn.ts` (`walk.*`) | idea seen in Roamies (README only), no code or assets taken |
+
+Tests (new, ORIGINAL): `jarvis-voice/tests/test_walkthrough.py`, `jarvis-computer/tests/test_walkthrough_ring.py`, `tests/node/walkthrough-ring.test.js`, `src/renderer/features/settings/walkthrough.test.tsx`.
+
+Review fixes, same day (original code, same provenance: idea seen in Roamies (README only), no code or assets taken): edited `jarvis-voice/jarvis_voice/agent.py` (`guiding`, `interrupt(cut_in=...)`), `agent_service.py` (the cut-in branch), `agent_words.py` (`CUT_IN_GUIDE`), `screen.py` (`_inputs` count, `point_at` wording while the walkthrough is on), `config.py` (`screen_rules_for`), `jarvis-voice/server.py` (`POST /beta/walkthrough-stop`), `jarvis-computer/esc_guard.py` (`take`: watch Esc without swallowing it), `overlay_hud.py` (`guide_stop`), `electron/services/computer-overlay.js` (`onGuideStop`), `voice-beta/guide.js` (`stopWalkthrough`), `electron/main.js` (one wiring line); tests added to `test_walkthrough.py`, `test_walkthrough_ring.py`, `jarvis-computer/tests/test_esc_guard.py`, `walkthrough-ring.test.js`.
+
+## Update, 20 Dec 2026: Roamies idea R6 (branch `roamies-r4r6`, not committed)
+
+Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) was not opened, fetched or searched while this was built; it was designed from `docs/ROAMIES_IDEAS_PLAN.md` section R6 and Jarvis's own desktop agent pieces (`uia.py`, `action_checks.py`, `desktop.py`, the overlay HUD and marks, the workflow engine in `tasks/`, the skills library, the emergency stop, `injection-scan.js`).
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| R6 "Teach by showing" | new `jarvis-voice/jarvis_voice/teach/__init__.py`, `teach/steps.py`, `teach/watch.py`, `jarvis-voice/teach_watch.py`, `electron/services/teach/recorder.js`, `electron/services/teach/draft.js`, `src/renderer/features/teach/TeachSection.tsx`, `src/renderer/styles/teach.css`, `tools/gen-teach-plan-vectors.js`; edited `jarvis-computer/overlay_marks.py`, `overlay_hud.py` (new command `recording` and its `recording` answer, additive), `electron/services/overlay-marks.js` (`cleanRecording`, `recordingForHud`), `computer-overlay.js` (`setRecording`, `showRecording`), `electron/main.js` (service, emergency stop, Face Lock and shutdown wiring), `electron/preload.js` (8 `teach:*` channels), `src/renderer/types/ipc.ts`, `src/renderer/features/settings/SettingsView.tsx` (one section), `src/renderer/i18n/en.ts`, `bn.ts` (`teach.*`, `settings.nav.teach*`) | idea seen in Roamies (README only), no code or assets taken |
+
+Tests (new, ORIGINAL): `jarvis-voice/tests/test_teach_steps.py`, `jarvis-voice/tests/test_teach_plan.py`, `jarvis-voice/tests/teach_plan_vectors.json` (generated), `jarvis-computer/tests/test_overlay_recording.py`, `tests/node/teach-draft.test.js`, `tests/node/teach-recorder.test.js`, `src/renderer/features/teach/teach.test.tsx`.

@@ -122,6 +122,7 @@ from jarvis_voice.agent_words import (  # noqa: E402,F401  (moved; still reachab
     CHROME_SERVER,
     CUE_TOOLS,
     CUT_IN,
+    CUT_IN_GUIDE,
     DOCS_PREFIX,
     DOCS_SERVER,
     IMAGES_PREFIX,
@@ -593,12 +594,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # Local live vision (jarvis_voice/vision/): read_screen_text and wait_for_screen_change, only with [screen] live_vision.
             # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
             # The target resolver (vision/resolve.py): find_on_screen and click_text, same flag.
-            from jarvis_voice import vision, windows_tools
+            # Roamies plan R4, "Show me how" (walkthrough.py): guide_walkthrough, only with [screen] walkthrough (the app's switch).
+            from jarvis_voice import vision, walkthrough, windows_tools
             from jarvis_voice.vision import tools as vision_tools
 
             servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
                 *self._screen.sdk_tools(), *vision.sdk_tools(self._screen), *vision_tools.resolver_sdk_tools(self._screen),
                 *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
+                *walkthrough.sdk_tools(self._screen),
             ])
         if config.life is not None and config.life.needs_name:
             # Naam abhi nahi: pehli baat mein wo khud chunegi aur yahan se mehfooz karegi.
@@ -1090,8 +1093,20 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if self._working and not self._used_tools:
             await self.interrupt()
 
-    async def interrupt(self) -> None:
-        """Jo ho raha hai roko (Stop button, "ruk jao", ya baat ke beech user ka bol parna)."""
+    @property
+    def guiding(self) -> bool:
+        """Roamies plan R4: a "Show me how" walkthrough is on in this conversation (walkthrough.py)."""
+        if self._screen is None:
+            return False
+        from jarvis_voice import walkthrough
+
+        return walkthrough.guiding(self._screen)
+
+    async def interrupt(self, *, cut_in: bool = False) -> None:
+        """Jo ho raha hai roko (Stop button, "ruk jao", ya baat ke beech user ka bol parna).
+
+        `cut_in`: they only said something (not stop) in the middle of the job. A "Show me how"
+        walkthrough then pauses and keeps its ring instead of ending (walkthrough.cut_in)."""
         client = self._client
         if client is None or not self._working:
             return
@@ -1104,6 +1119,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return
         self._stop_after_compact = False
         if self._screen is not None:
+            if cut_in:
+                from jarvis_voice import walkthrough
+
+                walkthrough.cut_in(self._screen)   # right before the Stop below, no await in between
             self._screen.stop()  # chalta click / tehreer wahin ruke, jawab ka intezar nahi
         self._drop_until = time.monotonic() + DROP_FAILSAFE_SECS
         await self._close_reply()

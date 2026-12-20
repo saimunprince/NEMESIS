@@ -240,6 +240,14 @@ CUT_IN = (
     "answer in a sentence and pick the job back up. Look at the screen again before your next action.]"
 )
 
+# Roamies plan R4: the same cut-in while a "Show me how" walkthrough watches a step. The walkthrough
+# is NOT over (only "stop", Esc or the emergency stop end it): its ring stays on the current step.
+CUT_IN_GUIDE = (
+    "[They said this while you were waiting for them to do a step of the walkthrough. The walkthrough is still on and "
+    "the ring stays on the same step. Answer them in a sentence or two (if they cannot find it, describe where it is), then "
+    "call guide_walkthrough with action \"continue\" to keep watching. Only if they asked to stop, call action \"stop\".]"
+)
+
 
 # "Ruk jao" ne screen ka kaam roka. Naapa: 1040 harf ki tehreer 72 par ruki, aur
 # dimagh ne kaha "kuch nahi likha gaya" — use roke gaye kaam ka natija milta hi

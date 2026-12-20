@@ -38,10 +38,13 @@ Protocol — NDJSON, ek line ek paigham:
         {"cmd":"hide"}    {"cmd":"expand","value":true}    {"cmd":"snapshot","path":"..."}  (debug)    {"cmd":"shutdown"}
         {"cmd":"pointer","pointer":{"steps":[{"x":10,"y":20,"label":"Click File"}],"index":0}|null}
         {"cmd":"marks","marks":{"target":{...}|null,"ripple":{...}|null,"refused":{...}|null}}  (overlay_marks.py)
+        {"cmd":"recording","recording":{"elapsed_ms":12000,"steps":4}|null,"seq":7}   R6: red dot + timer (RecordingSign)
     stdout (yahan -> Electron)
         {"event":"ready"}   {"event":"layout","pill":[x,y,w,h],"panel":[x,y,w,h]|null}
         {"event":"stop","id":"t1","via":"esc"}    # user ne asli keyboard par Esc dabaya
+        {"event":"guide_stop","via":"esc"}        # R4: Esc while only a walkthrough's ring shows (the key still reaches the app)
         {"event":"pointer","action":"next"|"done"|"gone"}  # "show me how" card: Next / Done, ya jagah ab kisi screen par nahi
+        {"event":"recording","seq":7,"shown":true|false}  # R6: answer to that "recording" command: is the sign on screen now
 
   4. Pointer — "show me how" (voice ka point_at): jahan click karna hai wahan ek
               ring aur teer, saath ek chhota card (Step 1 of 3, kya karna hai,
@@ -54,6 +57,12 @@ Protocol — NDJSON, ek line ek paigham:
               red ring with the reason when a check refused it. Only from Electron's
               "marks" (built from the engine's events); click-through, excluded
               from capture, gone on "hide".
+              Roamies plan R4 adds the mark "ring" (a guided walkthrough's step): a
+              ring round the control and a card with the step, or the card alone
+              when the control was not found. While only a ring shows (no task),
+              Esc is watched but NOT taken (the real Esc still reaches the user's
+              app) and sends "guide_stop": the app ends the walkthrough alone, never
+              its emergency stop. While a task runs, Esc stays the task's stop.
 
 Akela chala kar dekhne ke liye:
     python overlay_hud.py --demo
@@ -1336,6 +1345,10 @@ class Marks:
         self.refused_t0 = -1.0
         self.refused_id: Optional[int] = None
         self.box_t0 = 0.0
+        # R4 walkthrough: the step's ring round the control and its card (or the card alone).
+        self.ring: Optional[Dict[str, Any]] = None
+        self.ring_wins: List["LayeredWindow"] = []
+        self.ring_t0 = 0.0
 
     @staticmethod
     def _screen(screens: List["desktop_layout.Screen"], x: int, y: int):
@@ -1378,6 +1391,50 @@ class Marks:
             here = self._screen(screens, refused["x"], refused["y"])
             if here is not None:
                 self._open_refused(refused, here, now)
+        ring = m["ring"]
+        if not overlay_marks.same_ring(ring, self.ring):
+            self._close_ring()
+            self.ring = ring
+            if ring is not None:
+                self._open_ring(ring, screens, now)
+
+    def redraw_ring(self, screens: List["desktop_layout.Screen"], now: float) -> None:
+        """The screens changed: the same ring again where its control is now (or the card alone)."""
+        ring = self.ring
+        self._close_ring()
+        self.ring = ring
+        if ring is not None:
+            self._open_ring(ring, screens, now)
+
+    def _open_ring(self, ring: Dict[str, Any], screens: List["desktop_layout.Screen"], now: float) -> None:
+        rect = ring["rect"]
+        here = None
+        if rect is not None:
+            here = self._screen(screens, (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+        main = here or (next((s for s in screens if s.primary), screens[0]) if screens else None)
+        if main is None:
+            return
+        S = main.scale or 1.0
+        found = here is not None
+        card = self._render_ring_card(ring, found, S)
+        wins: List["LayeredWindow"] = []
+        if found:
+            left, top, w, h = overlay_marks.ring_window(rect, S)
+            mark = LayeredWindow(w, h, left, top, click_through=True)
+            mark.set_array(premul(self._render_ring(w, h, S)))
+            wins.append(mark)
+            cx, cy = overlay_marks.card_beside_rect(rect, (here.left, here.top, here.width, here.height), card.width, card.height,
+                                                    int(18 * S), int(10 * S))
+        else:
+            cx, cy = overlay_marks.missing_place((main.left, main.top, main.width, main.height), card.width, card.height, S)
+        label = LayeredWindow(card.width, card.height, cx, cy, click_through=True)
+        label.set_array(premul(card))
+        wins.append(label)
+        self.ring_wins = wins
+        self.ring_t0 = now
+        for win in wins:
+            win.show()
+            win.flush(alpha=255)
 
     def _open_refused(self, refused: Dict[str, Any], here, now: float) -> None:
         S = here.scale or 1.0
@@ -1414,12 +1471,19 @@ class Marks:
         self.refused_wins = []
         self.refused_t0 = -1.0
 
+    def _close_ring(self) -> None:
+        for win in self.ring_wins:
+            win.destroy()
+        self.ring_wins = []
+        self.ring = None
+
     def hide(self) -> None:
         """Everything goes ("hide", or the task ended). Ids are kept: an old ripple never replays."""
         self.active = False
         self._close_boxes()
         self._close_ripple()
         self._close_refused()
+        self._close_ring()   # Electron sends the ring again after a "hide" while a walkthrough is on
 
     destroy = hide
 
@@ -1444,6 +1508,10 @@ class Marks:
             else:
                 for win in self.refused_wins:
                     win.flush(alpha=int(255 * a))
+        if len(self.ring_wins) > 1:
+            # The ring breathes (its card stays still): first value, the pointer's own pace.
+            wave = 0.5 + 0.5 * math.sin((now - self.ring_t0) * 2 * math.pi / 1.4)
+            self.ring_wins[0].flush(alpha=int(150 + 105 * wave))
 
     # ── drawing (no corner marks: whole rounded shapes only) ──────────────
     @staticmethod
@@ -1497,6 +1565,57 @@ class Marks:
         d.line([(c - k, c + k), (c + k, c - k)], fill=bad + (255,), width=int(3 * S * ss))
         return big.resize((side, side), Image.LANCZOS)
 
+    @staticmethod
+    def _render_ring(w: int, h: int, S: float) -> Image.Image:
+        """A rounded ring round the control: glow, white line, accent line, inside the window's edge."""
+        ss = 3
+        big = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        accent = hexrgb(ACCENT["live"])
+        glow = overlay_marks.RING_GLOW * S * ss
+        edge = glow * 0.5
+        d.rounded_rectangle([(edge, edge), (w * ss - edge, h * ss - edge)], radius=12 * S * ss,
+                            outline=accent + (90,), width=max(1, int(8 * S * ss)))
+        d.rounded_rectangle([(glow, glow), (w * ss - glow, h * ss - glow)], radius=9 * S * ss,
+                            outline=(255, 255, 255, 255), width=max(1, int(3 * S * ss)))
+        inner = glow + 2.8 * S * ss
+        d.rounded_rectangle([(inner, inner), (w * ss - inner, h * ss - inner)], radius=7 * S * ss,
+                            outline=accent + (255,), width=max(1, int(2.4 * S * ss)))
+        return big.resize((w, h), Image.LANCZOS)
+
+    def _render_ring_card(self, ring: Dict[str, Any], found: bool, S: float) -> Image.Image:
+        """The step card: kicker, the label, the step in words (when it says more), and how to end it."""
+        W = int(overlay_marks.RING_CARD_W * S)
+        pad = int(14 * S)
+        f_kick, f_label, f_say, f_note = font("sb", 10.5 * S), font("sb", 14.5 * S), font("reg", 12 * S), font("reg", 11 * S)
+        labels = wrap_lines(ring["label"], f_label, W - 2 * pad, 2)
+        say = ring["say"] if ring["say"] and ring["say"].casefold() != ring["label"].casefold() else ""
+        if not found and not say:
+            say = ring["label"]
+        says = wrap_lines(say, f_say, W - 2 * pad, 4) if say else []
+        H = pad + int(22 * S) + int(20 * S) * len(labels) + (int(6 * S) + int(17 * S) * len(says) if says else 0) + int(26 * S) + pad
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (W, H), (10, 18, 32, 244)), (0, 0), rr_mask(W, H, 14 * S))
+        tone = hexrgb(ACCENT["live" if found else "warn"])
+        border = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(border).rounded_rectangle([(0, 0), (W - 1, H - 1)], radius=14 * S, outline=255, width=max(1, int(1.2 * S)))
+        img.paste(Image.new("RGBA", (W, H), tone + (190,)), (0, 0), border)
+        d = ImageDraw.Draw(img)
+        y = pad
+        spaced_text(d, (pad, y), overlay_marks.ring_kicker(ring["index"], ring["total"], found), f_kick, tone + (255,), 1.2 * S)
+        y += int(22 * S)
+        for line in labels:
+            d.text((pad, y), line, font=f_label, fill=(240, 246, 252, 255))
+            y += int(20 * S)
+        if says:
+            y += int(6 * S)
+            for line in says:
+                d.text((pad, y), line, font=f_say, fill=(214, 226, 238, 255))
+                y += int(17 * S)
+        y += int(8 * S)
+        d.text((pad, y), overlay_marks.ring_note(found), font=f_note, fill=(160, 178, 196, 255))
+        return img
+
     def _render_refused_card(self, reason: str, S: float) -> Image.Image:
         W = int(self.REFUSED_CARD_W * S)
         pad = int(12 * S)
@@ -1521,6 +1640,76 @@ class Marks:
         return img
 
 
+class RecordingSign:
+    """R6 teach by showing: a red dot and a timer at the top right of the main screen while the
+    user records a skill. Click-through and left out of screen pictures (LayeredWindow), like the
+    marks. Rules and sizes are in overlay_marks.py (clean_recording, recording_clock, ...)."""
+
+    def __init__(self) -> None:
+        self.data: Optional[Dict[str, int]] = None
+        self.win: Optional["LayeredWindow"] = None
+        self.since = 0.0
+        self.scale = 1.0
+        self._text = ""
+
+    def set(self, raw: Any, screens: List["desktop_layout.Screen"], now: float) -> None:
+        data = overlay_marks.clean_recording(raw)
+        if data is None:
+            self.destroy()
+            return
+        self.data = data
+        self.since = now
+        main = next((s for s in screens if s.primary), screens[0]) if screens else None
+        if main is None:
+            return
+        self.scale = main.scale or 1.0
+        left, top, w, h = overlay_marks.recording_place((main.left, main.top, main.width, main.height), self.scale)
+        if self.win is not None:
+            self.win.destroy()
+        self.win = LayeredWindow(w, h, left, top, click_through=True)
+        self._text = ""
+        self.frame(now)
+        self.win.show()
+
+    def frame(self, now: float) -> None:
+        if self.win is None or self.data is None:
+            return
+        text = overlay_marks.recording_clock(self.data["elapsed_ms"], self.since, now)
+        alpha = overlay_marks.recording_dot_alpha(self.since, now)
+        key = f"{text}|{round(alpha * 10)}"
+        if key == self._text:
+            return
+        self._text = key
+        self.win.set_array(premul(self._render(text, alpha)))
+        self.win.flush(alpha=255)
+
+    def _render(self, clock: str, dot_alpha: float) -> Image.Image:
+        S = self.scale
+        W, H = int(round(overlay_marks.RECORD_W * S)), int(round(overlay_marks.RECORD_H * S))
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (W, H), (20, 12, 14, 225)), (0, 0), rr_mask(W, H, H / 2))
+        d = ImageDraw.Draw(img)
+        bad = hexrgb(ACCENT["bad"])
+        r = 6 * S
+        cx, cy = H / 2, H / 2
+        d.ellipse([(cx - r - 3 * S, cy - r - 3 * S), (cx + r + 3 * S, cy + r + 3 * S)], fill=bad + (int(70 * dot_alpha),))
+        d.ellipse([(cx - r, cy - r), (cx + r, cy + r)], fill=bad + (int(255 * dot_alpha),))
+        f_kick, f_time = font("sb", 10 * S), font("sb", 13 * S)
+        spaced_text(d, (H - 2 * S, cy - 7 * S), "REC", f_kick, bad + (255,), 1.2 * S)
+        d.text((H + 30 * S, cy - 9 * S), clock, font=f_time, fill=(244, 236, 238, 255))
+        return img
+
+    def shown(self) -> bool:
+        """Is the sign on screen (a recording is set and its window was made and shown)."""
+        return self.win is not None and self.data is not None
+
+    def destroy(self) -> None:
+        if self.win is not None:
+            self.win.destroy()
+        self.win = None
+        self.data = None
+
+
 # ---------------------------------------------------------------- app
 class OverlayApp:
     def __init__(self) -> None:
@@ -1531,6 +1720,7 @@ class OverlayApp:
         self.hud: Optional[Hud] = None
         self.pointer = Pointer(self.emit)
         self.marks = Marks()
+        self.recording = RecordingSign()   # R6: red dot + timer while the user records a skill
         self._screens: List["desktop_layout.Screen"] = []
         self._layout: Tuple = ()
         self._build(desktop_layout.read_screens(), time.perf_counter())
@@ -1565,6 +1755,14 @@ class OverlayApp:
             target = self.marks.target
             self.marks._close_boxes()
             self.marks.set({"active": self.marks.active, "target": target}, self._screens, now)
+        if getattr(self, "marks", None) is not None and self.marks.ring is not None:
+            # R4: the walkthrough's ring again where its control is now (or the card alone).
+            self.marks.redraw_ring(self._screens, now)
+        rec = getattr(self, "recording", None)
+        if rec is not None and rec.data is not None:
+            # The screens changed while recording: the sign goes to the new main screen's corner, timer kept.
+            elapsed = rec.data["elapsed_ms"] + int(max(0.0, now - rec.since) * 1000)
+            rec.set({"elapsed_ms": elapsed, "steps": rec.data["steps"]}, self._screens, now)
         state = getattr(self, "state", None)
         if old_hud is not None and state:
             # Chalte kaam ke beech naqsha badla: wohi halat nayi jagah par.
@@ -1602,13 +1800,22 @@ class OverlayApp:
     # liye hook har thori der mein naya lagaya jata hai.
     ESC_REFRESH_S = 30.0
 
-    def _guard(self, live: bool, now: float) -> None:
-        """Esc ka hook sirf tab jab agent screen par ho."""
+    def _task_live(self) -> bool:
+        return self.state.get("phase", "idle") in ("starting", "running", "stopping")
+
+    def _guard_now(self, now: float) -> None:
+        """Esc as things stand: a task runs = taken (its stop); only a walkthrough's ring = watched, not taken."""
+        task = self._task_live()
+        self._guard(task or self.marks.ring is not None, now, take=task)
+
+    def _guard(self, live: bool, now: float, take: bool = True) -> None:
+        """Esc ka hook sirf tab jab agent screen par ho (R4: ya walkthrough ki ring dikh rahi ho, `take` False)."""
         if self.esc is None:
             return
         if not live:
             self.esc.disarm()
             return
+        self.esc.take = take
         if self.esc.armed and now - self._esc_armed_at > self.ESC_REFRESH_S:
             self.esc.disarm()
         if not self.esc.armed:
@@ -1638,14 +1845,17 @@ class OverlayApp:
             self.state = s
             ph = s.get("phase", "idle")
             live = ph in ("starting", "running", "stopping")
-            # Pehle hook, phir tasveer — ishara usi frame mein sach bole.
-            self._guard(live, now)
+            # Pehle hook, phir tasveer — ishara usi frame mein sach bole. R4: a walkthrough's ring keeps Esc watched too.
+            self._guard(live or self.marks.ring is not None, now, take=live)
             self.hud.set_state(s, now)
             self._aura_state(s, now)
         elif cmd == "esc_key":
             # Asli keyboard ka Esc (esc_guard). "stopping" mein dobara nahi bhejte.
             if self.state.get("phase") in ("starting", "running"):
                 self.emit("stop", id=self.state.get("id"), via="esc")
+            elif self.marks.ring is not None:
+                # R4: Esc ends the walkthrough alone (not the emergency stop); the key itself went on to their app.
+                self.emit("guide_stop", via="esc")
         elif cmd == "hide":
             self.state = {"phase": "idle"}
             self._guard(False, now)
@@ -1657,8 +1867,21 @@ class OverlayApp:
             self.marks.hide()
         elif cmd == "marks":
             self.marks.set(msg.get("marks"), self._screens, now)
+            # R4: Esc is watched (not taken) while only a walkthrough's ring shows; a running task still takes it.
+            self._guard_now(now)
         elif cmd == "pointer":
             self.pointer.set(msg.get("pointer"), self._screens, now)
+        elif cmd == "recording":
+            # R6: not touched by "hide" (a finished agent task); only this message takes it down.
+            try:
+                self.recording.set(msg.get("recording"), self._screens, now)
+            except Exception:  # noqa: BLE001 — a sign that could not be drawn is reported, never assumed
+                log.error("recording sign: %s", traceback.format_exc())
+                self.recording.destroy()
+            # The app starts the recording's hooks only after this answer says the sign is on screen.
+            seq = msg.get("seq")
+            if isinstance(seq, int) and not isinstance(seq, bool):
+                self.emit("recording", seq=seq, shown=self.recording.shown())
         elif cmd == "expand":
             self.hud.set_expanded(bool(msg.get("value", True)))
         elif cmd == "snapshot":
@@ -1739,6 +1962,8 @@ class OverlayApp:
                 if n % 2 == 0:
                     self.pointer.frame(now)
                 self.marks.frame(now)
+                if n % 6 == 0:
+                    self.recording.frame(now)
             except Exception:  # noqa: BLE001
                 log.error("frame: %s", traceback.format_exc())
             n += 1
@@ -1749,6 +1974,7 @@ class OverlayApp:
             self.esc.disarm()
         self.pointer.destroy()
         self.marks.destroy()
+        self.recording.destroy()
         for w in [self.hud.win, self.comet.win] + [a.win for a in self.auras]:
             w.destroy()
 

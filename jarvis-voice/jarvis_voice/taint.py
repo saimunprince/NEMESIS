@@ -91,6 +91,8 @@ _MCP_TOOLS = {
     # The target resolver (vision/resolve.py): its results hold OCR text and control names off the screen.
     "mcp__computer__find_on_screen": SCREEN_TEXT,
     "mcp__computer__click_text": SCREEN_TEXT,
+    # Roamies plan R4 (walkthrough.py): its results name the controls it found on the screen.
+    "mcp__computer__guide_walkthrough": SCREEN_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).

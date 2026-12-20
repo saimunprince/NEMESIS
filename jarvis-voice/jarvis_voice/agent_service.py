@@ -52,7 +52,7 @@ from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings
 
 from jarvis_voice import host
-from jarvis_voice.agent import CUT_IN, JOBS_RUNNING, STOPPED_MID, AgentBrain, AgentConfig
+from jarvis_voice.agent import CUT_IN, CUT_IN_GUIDE, JOBS_RUNNING, STOPPED_MID, AgentBrain, AgentConfig
 from jarvis_voice.bridge import AppChannel, ToolBridge
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import Floor, Signals, read_signals
@@ -428,8 +428,14 @@ class ClaudeAgentLLMService(LLMService):
             # (PowerShell) beech mein nahi kaata jata: wahan jumla pehle ki
             # tarah agle qadam par pohnchta hai.
             logger.info("Agent: the user spoke during screen work — work stopped, sentence sent to the brain at once")
-            await self._brain.interrupt()
-            note = CUT_IN
+            if getattr(self._brain, "guiding", False) is True:
+                # Roamies plan R4: a question while a "Show me how" step is watched pauses it, never ends it
+                # (only "stop", Esc or the emergency stop end a walkthrough).
+                await self._brain.interrupt(cut_in=True)
+                note = CUT_IN_GUIDE
+            else:
+                await self._brain.interrupt()
+                note = CUT_IN
         if is_stop_request(text) and self._brain.jobs:
             note = f"{note}\n\n{JOBS_RUNNING.format(jobs='; '.join(self._brain.jobs))}".strip()
         note = "\n\n".join(part for part in (moment, note) if part)

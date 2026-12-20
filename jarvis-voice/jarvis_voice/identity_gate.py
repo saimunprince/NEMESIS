@@ -239,6 +239,8 @@ _ENGINE_KINDS: dict[str, str] = {
     **{f"mcp__computer__{name}": CONTROL_SCREEN for name in (
         "screenshot", "zoom", "left_click", "double_click", "right_click", "triple_click", "mouse_move",
         "left_click_drag", "scroll", "type", "key", "find_elements", "click_element", "point_at",
+        # Roamies plan R4 (walkthrough.py): it only looks and draws, but it reads the screen like point_at.
+        "guide_walkthrough",
     )},
     "mcp__computer__wait": EVERYDAY,
     # The engine's own browser (browser.py).

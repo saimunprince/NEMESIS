@@ -1,0 +1,43 @@
+/* Plan R6: teach by showing (src/renderer/features/teach/TeachSection.tsx). */
+.nx-teach-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--nx-bad);
+  margin-right: 6px;
+  vertical-align: middle;
+  animation: nx-teach-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes nx-teach-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-teach-dot { animation: none; }
+}
+
+.nx-teach-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nx-teach-list > li {
+  padding: 8px 10px;
+  border: 1px solid var(--nx-line, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+}
+
+.nx-teach-list > li[data-flagged='true'] {
+  border-color: var(--nx-bad-line, var(--nx-bad));
+}
+
+.nx-teach-list .nx-set-hint {
+  margin: 4px 0 0;
+}
