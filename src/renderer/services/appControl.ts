@@ -53,10 +53,10 @@ const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
 const ASK_SECTIONS = new Set(['keys', 'memory', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home', 'devices', 'teach', 'startup', 'brain']);
 /**
  * Pages where a change gives Jarvis more power or rewrites who it is: a skill's permissions (run
- * commands, read files) and skills from the internet, its own personality prompt, and routines that
- * run on their own. Opening them and reading is free; every change there waits for the user.
+ * commands, read files) and skills from the internet, its own personality prompt, routines that
+ * run on their own, and its memory (approving its own drafts, un-pausing it, rewriting a memory file). Opening them and reading is free; every change there waits for the user.
  */
-const ASK_PAGES = new Set(['nx-skills', 'nx-character', 'nx-routines']);
+const ASK_PAGES = new Set(['nx-skills', 'nx-character', 'nx-routines', 'nx-memory']);
 
 const DANGER = /\b(delete|remove|erase|clear|reset|sign ?out|log ?out|disconnect|forget|wipe|revoke|uninstall|unpair|unlink|pay|buy|subscribe|upgrade|purchase|cancel plan|send)\b/i;
 const DANGER_BN = /(মুছ|মোছ|সরা(?:ও|ন)|রিসেট|সাইন ?আউট|লগ ?আউট|বিচ্ছিন্ন|ভুলে যা|কিনু?ন|আপগ্রেড|পাঠা)/u;

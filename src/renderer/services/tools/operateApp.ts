@@ -106,7 +106,9 @@ export const operateApp: ToolSpec = {
 
     // The screen may have changed while the question was open.
     const fresh = again(control);
-    if (!fresh) return fail('The screen changed before it could be done, so nothing was changed. Look again.', 'Screen changed');
+    if (!fresh || fresh.label !== control.label || (control.guard === 'ask' && screenTitle() !== before)) {
+      return fail('The screen changed before it could be done, so nothing was changed. Look again.', 'Screen changed');
+    }
 
     if (action === 'press') {
       const done = press(fresh);
