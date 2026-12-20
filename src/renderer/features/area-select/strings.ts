@@ -46,6 +46,7 @@ export const ASK_EN = {
   'set.conflict.taken': 'Another app holds {keys}, so the keys do not reach Jarvis. Free them in that app, then switch this off and on again.',
   'set.conflict.unsupported': 'This desktop does not let apps take global shortcuts (Wayland), so {keys} does nothing here.',
   'set.failed': 'The setting could not be saved.',
+  'set.locked': 'Jarvis is locked or signed out, so this cannot be changed now. Unlock it or sign in first.',
 } as const;
 
 export type AskKey = keyof typeof ASK_EN;
@@ -87,6 +88,7 @@ export const ASK_BN: Record<AskKey, string> = {
   'set.conflict.taken': 'অন্য একটা অ্যাপ {keys} ধরে রেখেছে, তাই কী-গুলো জার্ভিসের কাছে আসে না। সেই অ্যাপে কী-গুলো ছেড়ে দিন, তারপর এটা বন্ধ করে আবার চালু করুন।',
   'set.conflict.unsupported': 'এই ডেস্কটপ অ্যাপকে গ্লোবাল শর্টকাট নিতে দেয় না (Wayland), তাই এখানে {keys} কিছু করে না।',
   'set.failed': 'সেটিংটা সেভ করা যায়নি।',
+  'set.locked': 'জার্ভিস লক বা সাইন আউট করা আছে, তাই এখন এটা বদলানো যাবে না। আগে আনলক বা সাইন ইন করুন।',
 };
 
 /** A word of these features in the interface's language, with the assistant's chosen name. */

@@ -27,6 +27,7 @@ export const OTHER_SYSTEM: Record<UiLanguage, Record<string, string>> = {
     'enrol.factWhere':
       'The face prints and a scrambled form of your PIN are saved in one file on this PC (face_lock.json in the Jarvis data folder), encrypted with a key from your desktop keyring. Nothing is uploaded: the check runs on this PC.',
     'enrol.done': 'Face Lock is on. Jarvis will ask for your face the next time it opens or after your computer locks.',
+    'blocked.hint': 'One phrase per line. Jarvis refuses any command that contains one, before asking you, on top of its own rules. Example: mkfs, shutdown, rm -rf ~/Work',
     'docs.err.open_failed': 'Your computer could not open it. Is a program for this kind of file installed?',
   },
   bn: {
@@ -47,6 +48,7 @@ export const OTHER_SYSTEM: Record<UiLanguage, Record<string, string>> = {
     'enrol.factWhere':
       'ফেস প্রিন্ট এবং আপনার PIN-এর একটি এলোমেলো করা রূপ এই পিসির একটি ফাইলে (Jarvis ডেটা ফোল্ডারে face_lock.json) রাখা হয়, আপনার ডেস্কটপ কিরিং-এর চাবি দিয়ে এনক্রিপ্ট করা। কিছুই আপলোড হয় না: যাচাই এই পিসিতেই হয়।',
     'enrol.done': 'ফেস লক চালু। পরের বার খোলার সময় বা কম্পিউটার লক হওয়ার পরে Jarvis আপনার মুখ চাইবে।',
+    'blocked.hint': 'প্রতি লাইনে একটি শব্দগুচ্ছ। কোনো কমান্ডে এর একটি থাকলে জার্ভিস জিজ্ঞেস করার আগেই তা ফিরিয়ে দেয়, নিজের নিয়মের পাশাপাশি। উদাহরণ: mkfs, shutdown, rm -rf ~/Work',
     'docs.err.open_failed': 'আপনার কম্পিউটার এটি খুলতে পারেনি। এই ধরনের ফাইলের কোনো প্রোগ্রাম ইনস্টল করা আছে কি?',
   },
 };

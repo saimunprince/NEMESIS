@@ -105,6 +105,8 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
           </li>
         );
       }
+      // A turn in which Jarvis only used a tool and said nothing leaves an empty reply: no bare "JARVIS 5:45 PM" line for it.
+      if (!message.live && !shown && !message.stopped && !(memories && memories.length > 0)) return null;
       return (
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
