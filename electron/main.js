@@ -973,6 +973,7 @@ function registerClipboardActions() {
     return { success: true, ...saved };
   });
   handle('clipboard-actions:run', async (arg) => {
+    if (services.windowMayAct && !services.windowMayAct()) return { ok: false, code: 'locked', message: 'Jarvis is locked or signed out.' };
     if (!clipActions.readSettings(USER_DATA).enabled) return { ok: false, code: 'off', message: 'Clipboard quick actions are turned off.' };
     // Only the action name and outcome are logged: never the text, never a key.
     const result = await clipActions.runAction({ action: arg?.action, text: arg?.text, keys });
@@ -1076,7 +1077,8 @@ function registerMainHandlers() {
     writeJson(WAKE_FILE(), { ...wakeSettings(), enabled });
     wake.restarts = 0;
     wake.gaveUp = null;
-    if (enabled) startWakeWord(); else stopWakeWord();
+    // Safe mode starts nothing on its own: the choice is saved and the listener starts with the next normal start.
+    if (enabled && !safeMode) startWakeWord(); else if (!enabled) stopWakeWord();
     return { success: true, enabled };
   });
   handle('set-wake-word-name', checked((v) => {
@@ -1281,6 +1283,7 @@ function registerMainHandlers() {
   // Plan A4: the user's own "never run" phrases (services/user-blocked.js); the engine gets them with the next session.
   handle('user-blocked:get', () => ({ ok: true, phrases: userBlocked().get() }));
   handle('user-blocked:set', (arg) => {
+    if (services.windowMayAct && !services.windowMayAct()) return { ok: false, code: 'locked' };
     const res = userBlocked().set(Array.isArray(arg) ? arg.slice(0, 200) : typeof arg === 'string' ? arg.slice(0, 20000) : []);
     if (res.ok) require('./services/command-policy').setUserBlocked(res.phrases);
     return res;
@@ -1340,6 +1343,11 @@ function buildServices() {
     try { return require('./services/signin-gate').heldWhileSignedOut(services.account?.status?.()); } catch { return false; }
   };
   const heldOrLocked = () => isLocked() || signedOut();
+  // What the window may start or change (a chat turn, a work-desk task, a skill, the never-run list, a
+  // clipboard action): not behind Face Lock, nor while signed out. Smoke runs of a dev build that skip the
+  // sign-in screen are let through (signin-gate.js).
+  services.windowMayAct = () => !isLocked() && (!signedOut() || require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env }));
+  require('./main/ipc/skills-handlers').setSkillsGate(services.windowMayAct);
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   try { services.toolStats = createToolStats({ userDataDir, log: console }); } catch (err) { console.warn('[ToolStats] could not start:', err?.message || err); }
@@ -1611,7 +1619,7 @@ function buildServices() {
     // Starting work from the window (a chat turn, a work-desk task, the Visual Hub, the world brief) is held
     // while Face Lock is on or the account is signed out, like mail, docs and routines; stopping stays open.
     // Smoke runs of a dev build that skip the sign-in screen are let through (signin-gate.js).
-    isAllowed: () => !isLocked() && (!signedOut() || require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env })),
+    isAllowed: () => services.windowMayAct(),
     getCloudState: () => ({ signedIn: false, active: false }),
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
     // Each finished piece of work (counts and kind only, never what was said) goes to `events`.

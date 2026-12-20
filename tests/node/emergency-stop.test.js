@@ -125,7 +125,11 @@ test('several sources at the same moment are one stop: every target still once',
   assert.equal(r.calls.engine.length, 2, 'a later stop is a new stop');
 });
 
-test('a target that fails or never answers does not keep the others from stopping', async () => {
+test('a target that fails or never answers does not keep the others from stopping', async (t) => {
+  // The stop's own wait timer is unref'd (it must not hold the app open). With a target that never
+  // answers, nothing else would keep this test's event loop alive and node:test cancels the rest.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const r = rig({
     targets: {
       engine: () => { throw new Error('engine unreachable'); },

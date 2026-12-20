@@ -290,15 +290,27 @@ function getSkillInstaller() {
 }
 
 /** The four install channels. `handle` is ipcMain.handle (tests pass a fake). */
+// Behind Face Lock or while signed out, skills are not added, changed, turned on or deleted (turning off stays open).
+// main.js hands in its rule (services.windowMayAct) once the services exist; until then nothing is held.
+let mayAct = () => true;
+function setSkillsGate(fn) {
+  mayAct = typeof fn === 'function' ? fn : () => true;
+}
+const held = () => {
+  try { return !mayAct(); } catch { return true; }
+};
+const LOCKED = Object.freeze({ error: 'Jarvis is locked or signed out.', code: 'locked' });
+
 function registerSkillInstallHandlers(handle, getInstaller = getSkillInstaller) {
   const bad = { ok: false, code: 'bad_request' };
   const safe = (fn) => async (_event, args) => {
     try { return await fn(args); } catch (error) { return { ok: false, code: 'failed', message: String(error && error.message).slice(0, 200) }; }
   };
   handle('skills-install-status', safe(() => getInstaller().status()));
-  handle('skills-install-enable', safe((args) => (args && typeof args.enabled === 'boolean' ? getInstaller().setEnabled(args.enabled) : bad)));
+  handle('skills-install-enable', safe((args) => (args?.enabled === true && held() ? { ok: false, code: 'locked' } : args && typeof args.enabled === 'boolean' ? getInstaller().setEnabled(args.enabled) : bad)));
   handle('skills-install-preview', safe((args) => (args && typeof args.source === 'string' && args.source.length <= 2000 ? getInstaller().preview(args.source) : bad)));
   handle('skills-install', safe((args) => {
+    if (held()) return { ok: false, code: 'locked' };
     if (!args || typeof args.token !== 'string' || args.token.length > 64) return bad;
     if (args.name !== undefined && (typeof args.name !== 'string' || args.name.length > 80)) return bad;
     return getInstaller().install({ token: args.token, name: args.name });
@@ -353,10 +365,11 @@ function registerSkillsHandlers({ confirm } = {}) {
     }
   });
 
-  ipcMain.handle('skills-save', async (_event, args) => saveSkill(getSkillsLibrary(), args));
-  ipcMain.handle('skills-undo', async (_event, args) => undoSkill(getSkillsLibrary(), args));
+  ipcMain.handle('skills-save', async (_event, args) => (held() ? LOCKED : saveSkill(getSkillsLibrary(), args)));
+  ipcMain.handle('skills-undo', async (_event, args) => (held() ? LOCKED : undoSkill(getSkillsLibrary(), args)));
 
   ipcMain.handle('skills-delete', async (_event, args) => {
+    if (held()) return LOCKED;
     try {
       const result = await getSkillsLibrary().remove(nameFrom(args));
       return result.ok ? { success: true } : { error: result.error };
@@ -366,6 +379,8 @@ function registerSkillsHandlers({ confirm } = {}) {
   });
 
   ipcMain.handle('skills-toggle', async (_event, args) => {
+    // Turning a skill off stays open: it only takes rights away.
+    if (args?.enabled !== false && held()) return LOCKED;
     try {
       const result = getSkillsLibrary().setEnabled(nameFrom(args), args?.enabled !== false);
       return result.ok ? { success: true } : { error: result.error };
@@ -390,7 +405,7 @@ function registerSkillsHandlers({ confirm } = {}) {
 }
 
 module.exports = {
-  registerSkillsHandlers, getCustomSkillsDir, getSkillsLibrary,
+  registerSkillsHandlers, getCustomSkillsDir, getSkillsLibrary, setSkillsGate,
   saveSkill, undoSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
   buildSaveDialog, permissionChange,
   // Plan R14
