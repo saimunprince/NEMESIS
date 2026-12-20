@@ -213,6 +213,63 @@ class BridgesPart {
     } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 
+  // â”€â”€ Self-awareness (docs/SELF_AWARENESS_PLAN.md, services/self): read-only questions â”€â”€
+
+  /** The master switch is on. False when the service is missing or cannot say. */
+  _selfOn() {
+    try { return Boolean(this.selfAwareness && this.selfAwareness.enabled() === true); } catch { return false; }
+  }
+
+  /**
+   * Tell a running engine that the switch changed (POST /self/config), so a conversation that is
+   * already open stops (or starts) answering its self tools at once. Never throws.
+   */
+  async pushSelf() {
+    if (!this.child || !this.port) return { ok: false, code: 'engine_stopped' };
+    try {
+      const res = await this._request('POST', '/self/config', { on: this._selfOn() });
+      return res?.status === 200 && res.data?.ok ? { ok: true } : { ok: false, code: String(res?.data?.code || 'self_config_failed').slice(0, 40) };
+    } catch (err) {
+      return { ok: false, code: err?.code || 'engine_unreachable' };
+    }
+  }
+
+  /**
+   * Engine event `{"event":"self","id","action","args"}` (jarvis_voice/self_state.py), answered with
+   * POST /self/result:
+   *
+   *   state  {part, channel, engine?}  one part of the self-state (identity, environment, capabilities,
+   *          memory, behaviour, goals) or "all". `engine` is the engine's own capability list, kept
+   *          as one source of the capability registry.
+   *   work   {channel}                 what is being worked on, what is unfinished, what stops it
+   *
+   * Read-only: services/self reads, and nothing here runs a command or changes a setting. `channel`
+   * is the turn's: 'typed' is checked against the person at the screen, anything else against the
+   * voice (People on: the Owner and Admins only). Never throws; the answer is never logged.
+   */
+  async _onSelf(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    const action = String(message.action || '');
+    let result;
+    if (!this.selfAwareness) {
+      result = { at: Date.now(), ok: false, reason: 'off' };
+    } else if (action !== 'state' && action !== 'work') {
+      result = { at: Date.now(), ok: false, reason: 'error' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this.selfAwareness.forEngine(action, args);
+      } catch (err) {
+        console.warn('[VoiceBeta] self:', err?.code || err?.name || 'failed');
+        result = { at: Date.now(), ok: false, reason: 'error' };
+      }
+    }
+    try {
+      await this._request('POST', '/self/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
   /**
    * Engine event `{"event":"connector","id","connector","tool","args"}` (jarvis_voice/connectors.py, B1):
    * run the call in the connectors service (it checks the lock, that the connector is on and the tool

@@ -261,6 +261,14 @@ class VoiceBetaManager {
   setConnectors(service) { this.connectors = service && typeof service.forEngine === 'function' ? service : null; }
   /** The user's own notes folder (electron/services/notes-folder.js, plan R19): main.js hands the service in. */
   setNotes(service) { this.notesFolder = service && typeof service.forEngine === 'function' ? service : null; }
+  /** Self-awareness (electron/services/self, docs/SELF_AWARENESS_PLAN.md): main.js hands the service in. Off by default. */
+  setSelf(service) { this.selfAwareness = service && typeof service.forEngine === 'function' ? service : null; }
+  /** The brain providers' health as the running engine last reported it (event "brain_health"); null until it did, and while no engine runs. */
+  brainHealth() { return this.child && this._brainHealth ? { at: this._brainHealth.at, providers: this._brainHealth.providers } : null; }
+  /** The last model swap the running engine reported (event "model_resolved"): { at, provider, wanted, using }; null until it did, and while no engine runs. */
+  modelResolved() { const r = this._modelResolved; return this.child && r && r.child === this.child ? { at: r.at, provider: r.provider, wanted: r.wanted, using: r.using } : null; }
+  /** The character of the last conversation config sent to the engine: { id, name, description } or null. */
+  lastCharacter() { return this._lastCharacter || null; }
   /** Boards on USB (electron/services/boards/service.js, Arduino plan A2/A3): main.js hands the service in. */
   setBoards(service) { this._boards = service && typeof service.run === 'function' ? service : null; }
 
@@ -350,6 +358,10 @@ class VoiceBetaManager {
     // only while it is switched on and usable (and, People on, the Owner is here). Left out otherwise.
     const notes = this._notesPayload();
     if (notes) payload.notes = notes;
+    // Self-awareness (services/self): the engine gives the brain its read-only self_state / my_work tools and
+    // the short prompt block only on an explicit `self: true`. Left out while the switch is off.
+    if (this._selfOn()) payload.self = true;
+    try { this._lastCharacter = payload.character && typeof payload.character === 'object' ? { id: clean(payload.character.id, 80), name: clean(payload.character.name, 60), description: clean(payload.character.prompt, 600) } : null; } catch { /* identity then says the character was not read */ }
     // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
     // Roamies plan R4: the walkthrough switch (voice-beta/guide.js), after Lite mode (which turns the screen off).
     // Free drawing on the screen: its switch (voice-beta/draw.js), the same way.
@@ -776,18 +788,24 @@ class VoiceBetaManager {
           if (this.child === child) void this._onMemory(message);
         } else if (message.event === 'notes') {
           if (this.child === child) void this._onNotes(message);
+        } else if (message.event === 'self') {
+          // Self-awareness (engine self_state.py): a read-only question, answered by services/self.
+          if (this.child === child) void this._onSelf(message);
         } else if (message.event === 'board') {
           if (this.child === child) void this._onBoard(message);
         } else if (message.event === 'model_resolved') {
           // A retired model was swapped for the newest of its family (engine model_catalog.py).
           if (this.child === child) {
             console.warn(`[VoiceBeta] model ${clean(message.wanted, 120)} -> ${clean(message.using, 120)} (${clean(message.provider, 20)})`);
+            // Kept for self-awareness (services/self identity: the model really in use). Read only through modelResolved().
+            this._modelResolved = { at: Date.now(), child, provider: clean(message.provider, 20), wanted: clean(message.wanted, 120), using: clean(message.using, 120) };
             this._sendToWindow('voice-beta:model-resolved', { provider: clean(message.provider, 20), wanted: clean(message.wanted, 120), using: clean(message.using, 120) });
           }
         } else if (message.event === 'model_missing') {
           // Roamies plan R11: the provider said "model not found" (engine brain_ladder.note_missing).
           if (this.child === child) { try { this._onModelMissing(message); } catch (err) { console.warn('[VoiceBeta] retired model:', err?.message || err); } }
         } else if (message.event === 'brain_health') {
+          if (this.child === child) this._brainHealth = { at: Date.now(), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} };
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
           // Only the kinds the engine may report; it cannot write sign_in and the like.

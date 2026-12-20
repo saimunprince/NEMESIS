@@ -70,10 +70,17 @@ class AppToolsMixin:
         """`what_can_you_do`: the full capability list of this session, the off items with their reasons."""
         from jarvis_voice.capabilities import full_text
 
+        from jarvis_voice import self_state
+
         caps = list(self._config.capabilities)
 
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            return {"content": [{"type": "text", "text": full_text(caps, detail=(args or {}).get("detail") is True)}]}
+            detail = (args or {}).get("detail") is True
+            # Self-awareness on (self_state.py): the app's capability registry answers, with a reason and an
+            # alternative for what is off. Off, or no list from the app: the engine's own list, as before.
+            channel = getattr(self, "_speaker_channel", None)
+            text = await self_state.registry_capabilities(channel() if callable(channel) else "voice", caps, detail) if self_state.active() else None
+            return {"content": [{"type": "text", "text": text or full_text(caps, detail=detail)}]}
 
         return tool(
             "what_can_you_do",

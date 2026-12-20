@@ -84,6 +84,7 @@ from jarvis_voice import boards
 from jarvis_voice import chrome
 from jarvis_voice import verify_done
 from jarvis_voice import notes
+from jarvis_voice import self_state
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -613,8 +614,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[LIFE_SERVER] = create_sdk_mcp_server(name=LIFE_SERVER, version="1.0.0", tools=[self._name_tool()])
         if config.phone:
             servers[PHONE_SERVER] = create_sdk_mcp_server(name=PHONE_SERVER, version="1.0.0", tools=[self._phone_tool()])
-        if config.capabilities:
-            servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=[self._capabilities_tool()])
+        # W7: `what_can_you_do`. Self-awareness (self_state.py, off by default): `self_state` and `my_work`, read-only,
+        # only for the voice brain outside lean mode and only while the app's switch is on.
+        self_tools = [self._capabilities_tool()] if config.capabilities else []
+        if self_state.active() and config.voice and config.lean is None:
+            self_tools += self_state.sdk_tools(self._speaker_channel, lambda: list(self._config.capabilities))
+        if self_tools:
+            servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=self_tools)
         if self._undo is not None:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
         if self._undo is not None and documents.available():

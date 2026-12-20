@@ -583,6 +583,9 @@ class EveryShippedTool(unittest.TestCase):
                 pass
 
         names |= {"mcp__tasks__" + item.name for item in task_tools.brain_tools(None, runner=Runner())}
+        from jarvis_voice import self_state
+
+        names |= {self_state.PREFIX + item.name for item in self_state.sdk_tools()}
         # Built-in tools the engine turns on (settings, capabilities, schedules, skills).
         names |= set(config.AgentLimits().tools)
         names |= set(agent_config.AgentConfig.__dataclass_fields__["builtin_tools"].default_factory())

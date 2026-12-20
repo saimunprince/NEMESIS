@@ -36,9 +36,25 @@
   border-radius: 26px;
 }
 
-/* The place choice in the menu has three buttons. */
-.nx-pres-seg[data-n='3'] {
-  grid-template-columns: repeat(3, 1fr);
+/* The card at the bottom of its window: the menu opens above it, so it grows from its lower edge
+   and its thread of light is on that edge. */
+.nx-pres[data-anchor='bottom'] .nx-pres-menu {
+  transform-origin: 50% 100%;
+}
+
+.nx-pres[data-anchor='bottom'] .nx-pres-menu::before {
+  top: auto;
+  bottom: -1px;
+}
+
+.nx-pres[data-anchor='bottom'] .nx-pres-menu[hidden] {
+  transform: translateY(8px) scale(0.98);
+}
+
+@starting-style {
+  .nx-pres[data-anchor='bottom'] .nx-pres-menu:not([hidden]) {
+    transform: translateY(8px) scale(0.98);
+  }
 }
 
 /* R12: replies under the orb. */
@@ -62,7 +78,14 @@
   border-radius: 14px;
   background: rgba(3, 9, 13, 0.96);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-  animation: nx-pres-menu 0.16s ease-out;
+  animation: nx-pres-reply 0.16s ease-out;
+}
+
+@keyframes nx-pres-reply {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 .nx-pres-reply[data-pinned='true'] {

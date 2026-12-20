@@ -116,7 +116,9 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
     if name.startswith(PHONE_PREFIX):
         return "Messaging your phone"
     if name.startswith(SELF_PREFIX):
-        return "Checking what I can do"
+        from jarvis_voice import self_state
+
+        return self_state.label_for(name)
     if name.startswith(UNDO_PREFIX):
         return "Undoing a file change" if name.endswith("undo_last_change") else "Checking recent file changes"
     if name.startswith(RESEARCH_PREFIX):

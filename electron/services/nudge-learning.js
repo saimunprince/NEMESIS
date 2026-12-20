@@ -222,7 +222,32 @@ function createNudgeLearning({ userDataDir, now = () => Date.now(), log = consol
     return Math.max(0.5, Math.min(3, 1 + (NEUTRAL - score(kind)) * 4));
   }
 
-  return { isSuppressed, recordDismissal, list, allowAgain, recordWelcome: (kind) => feedback(kind, true), score, cooldownFactor };
+  /**
+   * Read only (self-awareness SW-08, the daily roll-up): the dismissals kept with `from <= at < to`,
+   * in total and by kind. Only what is still in the file counts: at most MAX_DISMISSALS are kept, and
+   * "Allow again" drops that kind's dismissals. Never throws; a bad range is null.
+   * @returns {{ count: number, byKind: Record<string, number> } | null}
+   */
+  function dismissalsBetween(from, to) {
+    const a = Number(from);
+    const b = Number(to);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return null;
+    try {
+      const byKind = {};
+      let count = 0;
+      for (const d of load().dismissals) {
+        if (d.at < a || d.at >= b) continue;
+        count += 1;
+        byKind[d.kind] = (byKind[d.kind] || 0) + 1;
+      }
+      return { count, byKind };
+    } catch (err) {
+      warn(`could not count dismissals: ${err?.message || err}`);
+      return null;
+    }
+  }
+
+  return { isSuppressed, recordDismissal, list, allowAgain, recordWelcome: (kind) => feedback(kind, true), score, cooldownFactor, dismissalsBetween };
 }
 
 module.exports = { createNudgeLearning, cleanKind, familiesOf, THRESHOLD, ROLLING_WINDOW_DAYS, SUPPRESS_DAYS_DEFAULT, MAX_SUPPRESS_DAYS, FILE_NAME };

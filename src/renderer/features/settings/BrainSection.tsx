@@ -10,6 +10,7 @@ import type { VoiceConfigApi } from './useVoiceConfig';
 import { useBrainHealth } from './useBrainHealth';
 import { MyDocumentsGroup } from '../mydocs/MyDocumentsGroup';
 import { LessonsGroup } from '../lessons/LessonsGroup';
+import { SelfAwarenessGroup } from '../self/SelfAwarenessGroup';
 import { PicturesGroup } from '../images/PicturesGroup';
 import { CustomModelId, LiteModeGroup, LocalVisionControl, ModelUseGroups, suggestLite } from './ModelExtras';
 
@@ -277,6 +278,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}
       <MyDocumentsGroup ipc={ipc} />
       <LessonsGroup ipc={ipc} />
+      {/* Self-awareness (docs/SELF_AWARENESS_PLAN.md): one master switch, off by default. */}
+      <SelfAwarenessGroup ipc={ipc} conversationLive={conversationLive} />
       <PicturesGroup ipc={ipc} voice={voice} />
     </Section>
   );

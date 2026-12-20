@@ -278,6 +278,10 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__research__past_research": EVERYDAY,
     "mcp__life__choose_my_name": EVERYDAY,
     "mcp__self__what_can_you_do": EVERYDAY,
+    # Self-awareness (self_state.py): read-only records about Jarvis and its own work for this user. The app
+    # answers only the Owner and Admins while People is on, whatever this kind allows.
+    "mcp__self__self_state": OWN_MEMORY,
+    "mcp__self__my_work": OWN_MEMORY,
     "mcp__phone__message_phone": PERSONAL_ACCOUNTS,  # a notification on the owner's phone
     "mcp__undo__undo_last_change": CHANGE_FILES,  # puts the brain's own last file change back
     "mcp__undo__list_recent_changes": EVERYDAY,

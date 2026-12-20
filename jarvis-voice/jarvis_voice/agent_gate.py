@@ -575,6 +575,11 @@ class ToolGateMixin:
             text = str(result.get("text") or ("Done." if result.get("ok") else "It did not work."))
             # Lean mode: a big result (web_search, a long note list) would not fit the small window.
             text = self._fit_result(text)
+            if spec.name == "recall" and result.get("ok"):
+                # Self-awareness on (self_state.py): "nothing found" also says to tell them it is not remembered.
+                from jarvis_voice import self_state
+
+                text = self_state.nothing_found(text)
             if untrusted and result.get("ok") and result.get("text"):
                 text = wrap_untrusted(spec.name, text)
             if result.get("ok") and result.get("checked") is False:

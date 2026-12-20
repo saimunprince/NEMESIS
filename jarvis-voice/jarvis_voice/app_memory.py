@@ -125,7 +125,10 @@ def to_content(action: str, result: Any) -> dict[str, Any]:
         return {"content": [{"type": "text", "text": message or "Forgotten."}]}
     text = str(result.get("text") or "").strip()[:MAX_RESULT_CHARS]
     if not text:
-        return {"content": [{"type": "text", "text": "Nothing in memory matches that."}]}
+        # Self-awareness on (self_state.py): the answer also says to tell them it is not remembered. Off: as before.
+        from jarvis_voice import self_state
+
+        return {"content": [{"type": "text", "text": self_state.nothing_found("Nothing in memory matches that.")}]}
     return {"content": [{"type": "text", "text": f"{RECALL_NOTE}\n\n{text}"}]}
 
 

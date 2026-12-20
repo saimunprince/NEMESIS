@@ -1210,6 +1210,7 @@ function registerMainHandlers() {
     focus: () => services.awareness?.currentFocus?.() || null,
   });
   handle('system:metrics', () => systemMetrics.sample());
+  services.systemMetrics = systemMetrics; // self-awareness (services/self) reads the same sample; nothing is measured twice
   // Quick commands (volume, media keys, a fixed list of sites and apps): no AI, see services/quick-actions.js.
   // People on: the rules are asked first, as the person who said or typed it (voice-beta/identity-quick.js).
   handle('quick:run', async (arg) => {
@@ -1415,6 +1416,8 @@ function buildServices() {
     notify: (payload) => {
       // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
       if (payload?.phase === 'stopping') { try { void services.teach?.emergency('emergency'); } catch { /* */ } }
+      // Self-awareness (services/self): its roll-up job stops with the emergency stop. Nothing happens while it is off.
+      try { services.self?.emergencyStop?.(); } catch { /* self-awareness is optional */ }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emergency-stop:event', payload);
     },
     globalShortcut: require('electron').globalShortcut,
@@ -1602,7 +1605,7 @@ function buildServices() {
     memory: services.memory,
     userDataDir,
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
-    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } },
+    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
     isAllowed: () => true,
@@ -1621,6 +1624,8 @@ function buildServices() {
       services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
+      // Self-awareness (services/self): a finished run may start the daily roll-up. Nothing happens while its switch is off.
+      try { services.self?.notify('run'); } catch { /* self-awareness is optional */ }
     },
   });
   // Memory meaning search (D3): embeddings from the user's own Ollama, when one is set.
@@ -1923,6 +1928,101 @@ function buildServices() {
     });
     services.voiceBeta?.setConnectors?.(services.connectors);
   } catch (err) { console.warn('[Connectors] could not start:', err?.message || err); }
+  // Self-awareness (docs/SELF_AWARENESS_PLAN.md, services/self): Settings > AI brain. OFF until its switch is turned
+  // on (<userData>/self-awareness.json); while off no source is asked, no table is written and no timer runs. It only
+  // reads what the services above already know; it changes no setting, permission, key, rule or code.
+  try {
+    const selfAwareness = require('./services/self');
+    const selfWiring = require('./services/self/wiring');
+    const localOnly = require('./services/local-only');
+    const voiceConfig = () => services.voiceBeta?.getConfig?.() || null;
+    const taskList = () => services.voiceBeta.tasksCommand({ action: 'list' });
+    // The memory of the person who asks (typed: at the screen, voice: speaking), never simply the screen's.
+    const memoryList = (channel, call) => selfWiring.fromMemory(services.memoryScope, services.memory, channel, call);
+    const engines = () => [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean);
+    services.self = selfAwareness.createSelf({
+      config: selfAwareness.createSelfConfig({ file: path.join(userDataDir, 'self-awareness.json'), log: console }),
+      identity: () => services.identity,
+      getDb: () => { const m = services.memory; return m && typeof m.ensure === 'function' && m.ensure() ? m.store.db : null; },
+      isLocked: heldOrLocked,
+      // The switch reaches a conversation that is already open (engine POST /self/config).
+      onChanged: () => { try { void services.voiceBeta?.pushSelf?.(); } catch { /* the engine is optional */ } },
+      log: console,
+      sources: {
+        identity: {
+          assistantName: () => assistantName().get(),
+          // What the product is for, in its maker's words (package.json "description").
+          purpose: () => require('../package.json').description,
+          // The character of the last conversation; before one, only the saved id is known. Settings that
+          // could not be read are "not measured" (undefined), never "no character chosen" (null).
+          character: () => selfWiring.characterOf(services.voiceBeta?.lastCharacter?.(), voiceConfig()),
+          language: readLanguage,
+          localOnly: () => localOnly.enabled(),
+          rulesMode: () => require('./services/safety').mode(),
+          appVersion: () => app.getVersion(),
+          platform: () => ({ ...require('./platform').current(), release: os.release() }),
+          // The saved setting (`basis: 'config'`), or the model the running engine said it uses in its place
+          // (a retired model swapped: `basis: 'engine'`).
+          brain: () => selfWiring.brainOf(voiceConfig(), services.voiceBeta?.modelResolved?.() || null),
+          voiceLane: () => voiceConfig()?.voice,
+          engines,
+        },
+        environment: {
+          metrics: () => services.systemMetrics.sample(),
+          engines,
+          providerHealth: () => services.voiceBeta?.brainHealth?.() || null,
+          database: () => services.memory?.status?.() || null,
+          doctor: () => doctor.run(),
+          services: {
+            mail: () => services.mailCalendar.status(),
+            calendar: () => services.mailCalendar.status(),
+            home: () => services.home.status(),
+            connectors: () => services.connectors.list(),
+          },
+          localOnly: () => localOnly.enabled(),
+          fetch: (req, options) => require('./services/safe-fetch').safeFetch(req, options),
+          // The app's own account server, the same one the self-check asks. None configured: "not_measured".
+          internetUrl: () => { const url = services.account?.publicConfig?.()?.url; return url ? `${url}/auth/v1/health` : ''; },
+        },
+        capabilities: {
+          // The registry reads the two statuses itself: one that is missing or throws is "not read", not "available".
+          serviceStatus: { mail: () => services.mailCalendar?.status?.(), home: () => services.home?.status?.() },
+          toolGroups: require('./services/tool-availability'),
+          platformCapabilities: () => require('./platform/live').liveCapabilities(),
+          rules: require('./services/safety/rules'),
+          rulesMode: () => require('./services/safety').mode(),
+          // R9 Lite mode; R10 "can see images" is a setting only for the user's own Ollama brain, so it is unknown (null) elsewhere.
+          // In cloud mode the saved provider is not the brain in use, so its setting says nothing there.
+          modelLimits: () => selfWiring.modelLimitsOf(voiceConfig()),
+          localOnly: () => localOnly.enabled(),
+        },
+        memory: {
+          getMemory: (channel) => selfWiring.memoryFor(services.memoryScope, services.memory, channel),
+        },
+        behaviour: {
+          tasks: taskList,
+          toolStats: services.toolStats,
+          usage: () => require('./services/usage-log').tokenTotals({ documentsDir: app.getPath('documents') }),
+          lessons: () => services.lessons.list(),
+          dismissals: (from, to) => services.proactive.nudges.dismissalsBetween(from, to),
+          suppressions: () => services.proactive.nudges.list(),
+          // honesty, runs and corrections have no reader in the app yet: their rows say "not_measured".
+        },
+        goals: {
+          tasks: taskList,
+          // Signed in, the to-dos live in the account and this process cannot read them: said as not measured.
+          todos: () => (services.account?.status?.().signedIn ? { ok: false, reason: 'not_measured' } : services.localData.rows('tasks')),
+          commitments: ({ channel } = {}) => memoryList(channel, (m) => m.listCommitments()),
+          followUps: ({ channel } = {}) => memoryList(channel, (m) => m.listIntentions({ status: 'open' })),
+          routines: () => services.routines.list(),
+          reminders: async () => { const set = await readVoiceReminders(); return { ok: true, items: [...(set.items || []), ...(services.reminderWatch?.kept?.() || [])] }; },
+          contextReminders: () => services.contextReminders.list(),
+        },
+      },
+    });
+    require('./main/ipc/self-handlers').registerSelf({ getSelf: () => services.self, getIdentity: () => services.identity, isLocked: heldOrLocked, log: console });
+    services.voiceBeta?.setSelf?.(services.self);
+  } catch (err) { console.warn('[Self] could not start:', err?.message || err); }
   // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
   try {
     services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, log: console });
@@ -2124,6 +2224,7 @@ async function shutdownServices() {
     ['commitments', () => services.commitments?.stop()],
     ['gesture', () => services.gesture?.shutdown()],
     ['routines', () => services.routines?.stop()],
+    ['self', () => services.self?.stop()],
     ['contextReminders', () => services.contextReminders?.stop()],
     ['mailCalendar', () => services.mailCalendar?.stop()],
     ['docIndex', () => services.docIndex?.stop()],

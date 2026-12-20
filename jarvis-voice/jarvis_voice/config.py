@@ -969,6 +969,12 @@ def parse_app_config(payload: Any, need_brain: bool = True) -> AppConfig:
     # side config such as a meeting piece must never switch the guard off for the whole engine.
     if need_brain or on:
         local_only.set_active(on)
+    if need_brain:
+        # Self-awareness (self_state.py, docs/SELF_AWARENESS_PLAN.md): the read-only self tools and their
+        # prompt block exist only on an explicit `self: true` from the app (its master switch, off by default).
+        from jarvis_voice import self_state
+
+        self_state.set_active(isinstance(payload, dict) and payload.get("self") is True)
     if on:
         local_only.refuse_cloud(payload)
     app = _parse_app_config(payload)
@@ -1802,6 +1808,12 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
     from jarvis_voice import capabilities
 
     parts.append(capabilities.prompt_block(settings))
+    # Self-awareness (self_state.py): a few lines, only while the app's switch is on ("" otherwise).
+    from jarvis_voice import self_state
+
+    about_self = self_state.prompt_block()
+    if about_self:
+        parts.append(about_self)
     floor = floor_rules(settings)
     if floor:
         parts.append(floor)

@@ -42,6 +42,8 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, start:
     'voice-beta:reminders': { ok: true, items: [] },
     'get-wake-word-enabled': false,
     'set-wake-word-name': { success: true },
+    // Self-awareness group (features/self): off, as a new install has it.
+    'self:get-state': { ok: true, enabled: false, parts: {}, job: { lastRollUpAt: null, lastPruneAt: null } },
     'voice-beta:save-config': (patch: Partial<VoiceConfig>) => {
       const { models, ...rest } = patch as { models?: Record<string, string> };
       current = { ...current, ...(rest as object), models: { ...current.models, ...(models || {}) } } as VoiceConfig;
