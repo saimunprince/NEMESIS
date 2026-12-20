@@ -148,6 +148,8 @@ export interface VoiceConfig {
   tokensOnHome?: boolean;
   /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
   walkthrough?: boolean;
+  /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
+  drawOnScreen?: boolean;
 }
 
 export type LocalVision = 'unset' | 'yes' | 'no';
@@ -197,6 +199,8 @@ export interface ConfigPatch {
   tokensOnHome?: boolean;
   /** Roamies plan R4 (see VoiceConfig). */
   walkthrough?: boolean;
+  /** Free drawing on the screen (see VoiceConfig). */
+  drawOnScreen?: boolean;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */

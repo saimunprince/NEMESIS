@@ -2914,6 +2914,13 @@ export const en = {
   'walk.hint': "Ask \"show me how to …\" and {name} rings the button or menu to use next on your screen, says what to do and waits until you have done it, then rings the next one. {name} never clicks or types in this mode: you do every step yourself. Press Esc or say \"stop\" to end it. Works where screen control works (Windows). How it tells that you did a step uses first values that are not yet measured.",
   'walk.saved': "Saved. It applies from the next conversation.",
   'walk.failed': "The setting could not be saved.",
+  // Free drawing on the screen (Settings > Interface, settings/DrawGroup.tsx). {name} = the assistant's name.
+  'draw.title': "Drawing on the screen",
+  'draw.label': "Point things out by drawing on the screen",
+  'draw.hint': "While explaining, {name} can draw arrows, circles, boxes, underlines and short labels over your screen to show what it means. A drawing fades after a few seconds. It goes at once right before {name} clicks, types, presses keys or changes a window, when you press Esc, on a stop and on lock. It only draws: nothing is clicked or typed by it, and it is left out of screen pictures. Works where screen control works (Windows). Sizes and times are first values, not yet tried on a real desktop.",
+  'draw.saved': "Saved. It applies from the next conversation.",
+  'draw.savedOff': "Saved. Nothing more is drawn from now on.",
+  'draw.failed': "The setting could not be saved.",
   'rmx.lite.title': "Lite mode",
   'rmx.lite.label': "Lite mode for small models",
   'rmx.lite.hint': "Keeps chat, reminders, memory and web search. Turns off screen reading, cards, app control, file changes and commands, which small models use badly.",

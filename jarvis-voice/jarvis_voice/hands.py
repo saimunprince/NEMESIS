@@ -124,9 +124,32 @@ class Shot:
     # A tiny grey copy of the full-size picture (action_checks.Fingerprint), for
     # the checks before and after an action. Stays in memory; never sent.
     fp: Any = field(default=None, compare=False, repr=False)
+    # Only with `[screen] changed_part` (shot_of below). `part`: `data` is not the whole picture but
+    # this box of it (left, top, right, bottom in the whole picture's pixels; `width` and `height`
+    # stay the whole picture's), and `overview` is the whole picture, small. `picture`: the whole
+    # downscaled picture, kept in memory for the next comparison; never sent, never written.
+    part: tuple[int, int, int, int] | None = None
+    overview: bytes = field(default=b"", compare=False, repr=False)
+    picture: Any = field(default=None, compare=False, repr=False)
 
     def b64(self) -> str:
         return base64.b64encode(self.data).decode("ascii")
+
+    def overview_b64(self) -> str:
+        return base64.b64encode(self.overview).decode("ascii")
+
+
+@dataclass(frozen=True)
+class Grab:
+    """One grab of a desktop region, still at full size, with the checks' fingerprint of it.
+
+    Lives in memory for a moment only (the speed settings of `[screen]`): either it becomes the
+    brain's picture (Hands.shot_of) or it is dropped. Private windows are already black in it."""
+
+    image: Any = field(repr=False)
+    hidden: int
+    area: tuple[int, int, int, int]
+    fp: Any = field(default=None, compare=False, repr=False)
 
 
 # ── Keyboard ke naam ─────────────────────────────────────────────────────────
@@ -397,6 +420,50 @@ class Hands:
         if size != image.size:
             image = image.resize(size, Image.LANCZOS)
         return self._encode(image, quality, area, hidden, fp)
+
+    # ── The speed settings of `[screen]` (quick_settle, changed_part): read-only ─
+
+    def grab(self, region: tuple[int, int, int, int] | None = None) -> Grab:
+        """The first half of `capture`: the grab and its fingerprint, kept so that the same grab can
+        become the brain's picture (`shot_of`) without grabbing the screen a second time."""
+        area = self._region(region)
+        image, hidden = self._grab(area)
+        return Grab(image, hidden, area, self._fingerprint_of(image, area))
+
+    def shot_of(self, grab: Grab, max_dim: int, quality: int = 85, multiple: int = 1, *, since: Any = None, keep: bool = False) -> Shot:
+        """The second half of `capture`: a grab -> the brain's picture, scaled and encoded exactly as `capture` does.
+
+        `since`: the downscaled picture the brain already has of the same area. When only a part of
+        the new one differs from it (vision/frames.changed_part), the Shot holds that part and a small
+        overview in place of the whole picture. `keep`: the Shot also carries the downscaled picture
+        itself (in memory only), for the next call's `since`."""
+        from PIL import Image
+
+        from jarvis_voice.vision import frames
+
+        image = grab.image
+        size = fit_size(image.width, image.height, max_dim, multiple)
+        if size != image.size:
+            image = image.resize(size, Image.LANCZOS)
+        picture = image if keep else None
+        box = frames.changed_part(since, image) if since is not None else None
+        if box is None:
+            whole = self._encode(image, quality, grab.area, grab.hidden, grab.fp)
+            return whole if picture is None else Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
+                                                      hidden=whole.hidden, fp=whole.fp, picture=picture)
+        part = self._encode(image.crop(box), quality, grab.area, grab.hidden)
+        small = self._encode(image.resize(frames.overview_size(image.width, image.height), Image.BILINEAR), quality, grab.area, grab.hidden)
+        return Shot(data=part.data, width=image.width, height=image.height, region=grab.area, hidden=grab.hidden, fp=grab.fp,
+                    part=box, overview=small.data, picture=picture)
+
+    def whole_of(self, shot: Shot, quality: int = 85) -> Shot:
+        """A Shot that holds a changed part -> the whole picture of the same grab (the one kept in
+        `shot.picture`), encoded as `capture` does. No new grab: the fingerprint stays that grab's."""
+        if shot.part is None or shot.picture is None:
+            return shot
+        whole = self._encode(shot.picture, quality, shot.region, shot.hidden, shot.fp)
+        return Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
+                    hidden=whole.hidden, fp=whole.fp, picture=shot.picture)
 
     # ── Checks around an action (action_checks.py): read-only ───────────────
 

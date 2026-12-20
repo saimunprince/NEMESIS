@@ -598,13 +598,15 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
             # The target resolver (vision/resolve.py): find_on_screen and click_text, same flag.
             # Roamies plan R4, "Show me how" (walkthrough.py): guide_walkthrough, only with [screen] walkthrough (the app's switch).
-            from jarvis_voice import vision, walkthrough, windows_tools
+            # Free drawing on the screen (draw.py): draw_on_screen, only with [screen] draw (the app's switch). Draw-only.
+            from jarvis_voice import draw, vision, walkthrough, windows_tools
             from jarvis_voice.vision import tools as vision_tools
 
             servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
                 *self._screen.sdk_tools(), *vision.sdk_tools(self._screen), *vision_tools.resolver_sdk_tools(self._screen),
                 *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
                 *walkthrough.sdk_tools(self._screen),
+                *draw.sdk_tools(self._screen),
             ])
         if config.life is not None and config.life.needs_name:
             # Naam abhi nahi: pehli baat mein wo khud chunegi aur yahan se mehfooz karegi.

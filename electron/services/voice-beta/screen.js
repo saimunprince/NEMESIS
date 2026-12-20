@@ -25,7 +25,8 @@ class ScreenPart {
       // Jarvis ki window apni jagah rehti hai: dimagh khud taskbar / Alt+Tab se
       // doosri app par jata hai (config.py ki screen hidayat).
       this._overlayEvent({
-        event: 'task_queued', id: this._screen.id, source: 'voice', max_steps: maxSteps,
+        // `engine`: this run is the engine's own; its inputs send their own marks (computer-overlay.js keeps a drawing until one does).
+        event: 'task_queued', id: this._screen.id, source: 'voice', engine: true, max_steps: maxSteps,
         task: clean(message.task, 200) || 'Working on your screen',
       });
       this._overlayEvent({ event: 'task_started', id: this._screen.id, max_steps: maxSteps });
@@ -48,6 +49,7 @@ class ScreenPart {
       // The engine stopped everything by itself (engine stop_all.py, e.g. a spoken stop): the app's
       // own parts follow (main.js wires this to the emergency stop, its engine part skipped).
       this._endScreen('stopped');
+      this._overlayEvent({ event: 'draw_clear' });   // free drawing (voice-beta/draw.js): a stop that began in the engine takes it down too
       if (typeof this.onEmergencyStop === 'function') {
         try { this.onEmergencyStop(clean(message.reason, 40) || 'voice'); } catch (err) { console.warn('[VoiceBeta] emergency stop:', err?.message || err); }
       }

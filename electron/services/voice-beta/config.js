@@ -324,6 +324,8 @@ class ConfigPart {
       tokensOnHome: config.tokensOnHome === true,
       // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
       walkthrough: config.walkthrough === true,
+      // Free drawing on the screen (voice-beta/draw.js): off by default.
+      drawOnScreen: config.drawOnScreen === true,
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -416,8 +418,8 @@ class ConfigPart {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
     }
-    // Roamies plan R9 / R10 / R11 / R16, and R4 (walkthrough).
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough']) {
+    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), and free drawing on the screen (drawOnScreen).
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];
@@ -443,6 +445,8 @@ class ConfigPart {
       // Remediation S01: a refusal for want of a (protected) key store keeps its own code, so the page can say why.
       return { ok: false, code: err?.code === 'secure_storage_unprotected' || err?.code === 'secure_storage_unavailable' ? err.code : 'save_failed' };
     }
+    // Free drawing (voice-beta/draw.js): turned off, a drawing that is up goes now.
+    if (patch.drawOnScreen !== undefined) this._drawSwitched(patch.drawOnScreen);
     return this.getConfig();
   }
 

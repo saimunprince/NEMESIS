@@ -242,6 +242,8 @@ _ENGINE_KINDS: dict[str, str] = {
         "left_click_drag", "scroll", "type", "key", "find_elements", "click_element", "point_at",
         # Roamies plan R4 (walkthrough.py): it only looks and draws, but it reads the screen like point_at.
         "guide_walkthrough",
+        # Free drawing (draw.py): it only draws, but a shape placed by a control's name reads the screen.
+        "draw_on_screen",
     )},
     "mcp__computer__wait": EVERYDAY,
     # The engine's own browser (browser.py).

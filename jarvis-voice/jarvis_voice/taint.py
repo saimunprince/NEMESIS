@@ -99,6 +99,8 @@ _MCP_TOOLS = {
     "mcp__computer__click_text": SCREEN_TEXT,
     # Roamies plan R4 (walkthrough.py): its results name the controls it found on the screen.
     "mcp__computer__guide_walkthrough": SCREEN_TEXT,
+    # Free drawing (draw.py): a shape placed by a control's name comes back with that name and its window.
+    "mcp__computer__draw_on_screen": SCREEN_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).

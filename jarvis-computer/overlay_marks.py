@@ -10,6 +10,9 @@ engine's own events (jarvis-voice screen.py "target" / "acted" / "check"):
      (+ "ring":{"id":8,"index":0,"total":3,"rect":[l,t,r,b]|null,"label":"..","say":".."}, only while
       a Roamies plan R4 walkthrough shows a step: a ring round the control and a card, or the card
       alone when the control was not found; jarvis-voice walkthrough.py)
+     (+ "draw":{"id":9,"seconds":6,"shapes":[{"kind":"arrow","at":[x,y],"text":"..","color":"blue"}, ...]},
+      only while the brain's free drawing is up: arrows, circles, boxes, underlines and short labels;
+      jarvis-voice draw.py. See "Free drawing" at the end of this file.)
 
 overlay_hud.py (class Marks) draws them: a rounded box round each target point, a ring that
 grows once per ripple id, and a red ring with a short card for a refusal. This file has no
@@ -68,11 +71,12 @@ def _text(raw: Any, limit: int) -> str:
 
 
 def clean_marks(raw: Any) -> Dict[str, Any]:
-    """Electron's marks -> {"active", "target", "ripple", "refused", "ring"}; each mark None when absent or broken. Never raises."""
-    out: Dict[str, Any] = {"active": False, "target": None, "ripple": None, "refused": None, "ring": None}
+    """Electron's marks -> {"active", "target", "ripple", "refused", "ring", "draw"}; each mark None when absent or broken. Never raises."""
+    out: Dict[str, Any] = {"active": False, "target": None, "ripple": None, "refused": None, "ring": None, "draw": None}
     if not isinstance(raw, dict):
         return out
     out["ring"] = clean_ring(raw.get("ring"))
+    out["draw"] = clean_draw(raw.get("draw"))   # free drawing: its own kind, apart from the action marks
     # The run sends the engine's own marks: then only their ripple is drawn (not the comet's guess).
     out["active"] = raw.get("active") is True
     target = raw.get("target")
@@ -331,3 +335,304 @@ def recording_dot_alpha(since_s: float, now: float, period: float = RECORD_PULSE
 
     phase = ((now - since_s) % max(period, 1e-6)) / max(period, 1e-6)
     return 0.775 + 0.225 * math.cos(2 * math.pi * phase)
+
+
+# ── Free drawing (engine draw.py, brain tool draw_on_screen) ────────────────
+#
+# Up to DRAW_MAX_SHAPES shapes the brain asked for (jarvis-voice draw.py -> electron overlay-marks.js
+# kind "draw"), inside the marks message:
+#     "draw": {"id": 9, "seconds": 6, "shapes": [
+#         {"kind": "arrow", "at": [x, y] | null, "rect": [l, t, r, b] | null, "from": [x, y]?, "text": "..", "color": "blue"}]}
+# Kinds: arrow (points at the place), circle, box, underline (round / under the place), text (a label
+# alone). A place is one point or one rect, in real desktop pixels. Everything is click-through and
+# left out of screen pictures like every mark here; nothing clicks. The drawing fades in, stays, and
+# fades out after `seconds`; "hide" (an agent task ended) leaves it, a marks message without it takes
+# it down. All sizes are design units (times the screen's scale) and first values, not measured.
+
+DRAW_KINDS = ("arrow", "circle", "box", "underline", "text")
+# The fixed set of colours: a name outside it becomes the default.
+DRAW_COLORS = {"blue": "#4FB3FF", "red": "#FF6961", "green": "#3DD66E", "yellow": "#FFB340", "white": "#F4F7FA"}
+DRAW_DEFAULT_COLOR = "blue"
+DRAW_MAX_SHAPES = 6
+DRAW_TEXT_CHARS = 40
+DRAW_DEFAULT_S = 6.0
+DRAW_MIN_S = 2.0
+DRAW_MAX_S = 15.0
+DRAW_FADE_S = 0.3        # fade in and fade out
+DRAW_MAX_SIDE = 8192     # a rect wider or taller than this (real pixels) is not drawn: no screen is
+DRAW_STROKE = 4.0        # the coloured line's width
+DRAW_EDGE = 14           # room round a shape's window for the line, its outline and the arrow's head
+DRAW_PAD = 6             # gap between a control's box and the shape round it
+DRAW_CIRCLE_R = 28       # a circle round a point
+DRAW_BOX = 56            # a box round a point: its side
+DRAW_UNDER_W = 120       # an underline at a point: its width
+DRAW_UNDER_DROP = 12     # ... and how far below the point
+DRAW_UNDER_GAP = 3       # an underline under a rect: this far below it
+DRAW_ARROW_LEN = 110     # an arrow with no `from`
+DRAW_ARROW_MAX = 420     # a longer arrow's tail is pulled in to this
+DRAW_ARROW_MIN = 36      # a `from` closer than this to the place is not used (the default arrow instead)
+DRAW_ARROW_HEAD = 18     # the head's length
+DRAW_ARROW_GAP = 8       # the tip stops this short of the place, so the place itself stays seen
+DRAW_LABEL_GAP = 10      # between a shape and its label
+DRAW_MARGIN = 8          # a label keeps this far from the screen's edge
+
+_KEEP_FORMAT = ("\u200c", "\u200d")   # zero-width (non-)joiner: needed inside Bangla words
+
+
+def draw_text(raw: Any, limit: int = DRAW_TEXT_CHARS) -> str:
+    """A label: one line, no control, direction-override, private-use or broken characters, cut to
+    `limit`. The same rule as the engine (draw.py clean_text) and the app (overlay-marks.js)."""
+    import unicodedata
+
+    if not isinstance(raw, str):
+        return ""
+    out: List[str] = []
+    for ch in raw:
+        kind = unicodedata.category(ch)
+        if kind in ("Cc", "Zl", "Zp", "Zs"):
+            out.append(" ")
+        elif kind in ("Cs", "Co") or (kind == "Cf" and ch not in _KEEP_FORMAT):
+            continue
+        else:
+            out.append(ch)
+    words = " ".join("".join(out).split())
+    return words if len(words) <= limit else words[: limit - 1].rstrip() + "…"
+
+
+def _pair(raw: Any) -> Optional[Tuple[int, int]]:
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v for v in raw):
+        return None
+    return _point(raw)
+
+
+def clean_draw(raw: Any) -> Optional[Dict[str, Any]]:
+    """Electron's drawing -> {"id", "seconds", "shapes": [{"kind", "at"|None, "rect"|None, "from"|None,
+    "text", "color"}]}; None when absent, broken or with nothing left to draw. Never raises.
+
+    A shape is dropped when its kind is unknown, it has no place or two, its rect is larger than any
+    screen, or (kind "text") it has no text."""
+    if not isinstance(raw, dict):
+        return None
+    i = _id(raw.get("id"))
+    items = raw.get("shapes")
+    if i is None or not isinstance(items, list):
+        return None
+    try:
+        seconds = float(raw.get("seconds", DRAW_DEFAULT_S))
+    except (TypeError, ValueError):
+        seconds = DRAW_DEFAULT_S
+    if seconds != seconds:
+        seconds = DRAW_DEFAULT_S
+    seconds = min(max(seconds, DRAW_MIN_S), DRAW_MAX_S)
+    shapes: List[Dict[str, Any]] = []
+    for item in items[:DRAW_MAX_SHAPES]:
+        if not isinstance(item, dict) or item.get("kind") not in DRAW_KINDS:
+            continue
+        at = _pair(item.get("at")) if item.get("at") is not None else None
+        rect = _rect(item.get("rect")) if item.get("rect") is not None else None
+        if (item.get("at") is not None and item.get("rect") is not None) or (at is None and rect is None):
+            continue
+        if rect is not None and (rect[2] - rect[0] > DRAW_MAX_SIDE or rect[3] - rect[1] > DRAW_MAX_SIDE):
+            continue
+        text = draw_text(item.get("text"))
+        if item["kind"] == "text" and not text:
+            continue
+        color = item.get("color")
+        start = _pair(item.get("from")) if item["kind"] == "arrow" and item.get("from") is not None else None
+        shapes.append({"kind": item["kind"], "at": at, "rect": rect, "from": start, "text": text,
+                       "color": color if isinstance(color, str) and color in DRAW_COLORS else DRAW_DEFAULT_COLOR})
+    if not shapes:
+        return None
+    return {"id": i, "seconds": seconds, "shapes": shapes}
+
+
+def same_draw(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> bool:
+    """Is this the drawing already shown (no new windows, and its clock goes on)?"""
+    if a is None or b is None:
+        return a is b
+    return a.get("id") == b.get("id")
+
+
+def draw_alpha(t0: float, now: float, seconds: float, fade: float = DRAW_FADE_S) -> Optional[float]:
+    """0..1 opacity of a drawing: fades in, holds, fades out by `seconds`; None once it is over."""
+    return refused_alpha(t0, now, max(seconds, 2 * fade), fade)
+
+
+def draw_middle(shape: Dict[str, Any]) -> Tuple[int, int]:
+    """The place's middle: the point, or the rect's centre (which screen the shape belongs to)."""
+    rect = shape.get("rect")
+    if rect is not None:
+        return (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+    return shape["at"]
+
+
+def draw_outline(shape: Dict[str, Any], scale: float) -> Tuple[int, int, int, int]:
+    """(left, top, right, bottom) the shape goes round: the rect with a gap, or a box round the point.
+
+    A circle round a rect is the ellipse through the rect's corners, so it never cuts into the control."""
+    s = scale or 1.0
+    rect, kind = shape.get("rect"), shape["kind"]
+    if rect is not None:
+        pad = DRAW_PAD * s
+        left, top, right, bottom = rect
+        if kind == "circle":
+            cx, cy = (left + right) / 2, (top + bottom) / 2
+            a, b = (right - left) / 2 * 1.4143 + pad, (bottom - top) / 2 * 1.4143 + pad
+            return int(round(cx - a)), int(round(cy - b)), int(round(cx + a)), int(round(cy + b))
+        return int(round(left - pad)), int(round(top - pad)), int(round(right + pad)), int(round(bottom + pad))
+    x, y = shape["at"]
+    if kind == "underline":
+        half = DRAW_UNDER_W * s / 2
+        return int(round(x - half)), y, int(round(x + half)), int(round(y + DRAW_UNDER_DROP * s))
+    half = (DRAW_CIRCLE_R if kind == "circle" else DRAW_BOX / 2 if kind == "box" else 0) * s
+    return int(round(x - half)), int(round(y - half)), int(round(x + half)), int(round(y + half))
+
+
+def underline_ends(shape: Dict[str, Any], scale: float) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """The underline's two ends: under the rect, or under the point."""
+    s = scale or 1.0
+    rect = shape.get("rect")
+    if rect is not None:
+        y = int(round(rect[3] + DRAW_UNDER_GAP * s))
+        return (rect[0], y), (rect[2], y)
+    left, _top, right, bottom = draw_outline(shape, s)
+    return (left, bottom), (right, bottom)
+
+
+def arrow_ends(shape: Dict[str, Any], screen: Tuple[int, int, int, int], scale: float) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """An arrow's (tail, tip) in desktop pixels. `screen` = (left, top, width, height) of the place's screen.
+
+    The tip points at the place and stops just short of it (a point) or at its edge (a rect). The tail is
+    `from` when given and far enough away, else a short way off towards the upper left, or towards another
+    corner when that would leave the screen. A tail too far away is pulled in along the same line."""
+    import math
+
+    s = scale or 1.0
+    rect = shape.get("rect")
+    cx, cy = draw_middle(shape)
+    half_w = (rect[2] - rect[0]) / 2 + DRAW_ARROW_GAP * s if rect is not None else 0.0
+    half_h = (rect[3] - rect[1]) / 2 + DRAW_ARROW_GAP * s if rect is not None else 0.0
+    start = shape.get("from")
+    if start is not None:
+        inside = abs(start[0] - cx) <= half_w and abs(start[1] - cy) <= half_h
+        if inside or math.hypot(start[0] - cx, start[1] - cy) < DRAW_ARROW_MIN * s:
+            start = None
+    if start is None:
+        left, top, width, height = screen
+        reach = (DRAW_ARROW_LEN + DRAW_ARROW_GAP) * s * 0.7071
+        margin = DRAW_MARGIN * s
+        tried = []
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            tail = (cx + dx * (half_w + reach), cy + dy * (half_h + reach))
+            tried.append(tail)
+            if left + margin <= tail[0] < left + width - margin and top + margin <= tail[1] < top + height - margin:
+                break
+        else:
+            tail = tried[0]
+    else:
+        tail = (float(start[0]), float(start[1]))
+    dx, dy = tail[0] - cx, tail[1] - cy
+    length = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / length, dy / length
+    if rect is not None:
+        # Where the line from the centre to the tail leaves the rect (grown by the gap).
+        reach_x = half_w / abs(ux) if ux else float("inf")
+        reach_y = half_h / abs(uy) if uy else float("inf")
+        off = min(reach_x, reach_y, length)
+    else:
+        off = min(DRAW_ARROW_GAP * s, length)
+    tip = (cx + ux * off, cy + uy * off)
+    longest = DRAW_ARROW_MAX * s
+    if math.hypot(tail[0] - tip[0], tail[1] - tip[1]) > longest:
+        tail = (tip[0] + ux * longest, tip[1] + uy * longest)
+    return (int(round(tail[0])), int(round(tail[1]))), (int(round(tip[0])), int(round(tip[1])))
+
+
+def draw_window(box: Tuple[int, int, int, int], scale: float) -> Tuple[int, int, int, int]:
+    """(left, top, width, height) of a shape's window: `box` (left, top, right, bottom; corners in any
+    order) with room for the line and the arrow's head round it."""
+    edge = int(round(DRAW_EDGE * (scale or 1.0)))
+    left, right = min(box[0], box[2]), max(box[0], box[2])
+    top, bottom = min(box[1], box[3]), max(box[1], box[3])
+    return left - edge, top - edge, (right - left) + 2 * edge + 1, (bottom - top) + 2 * edge + 1
+
+
+def _keep_inside(x: float, y: float, w: int, h: int, screen: Tuple[int, int, int, int], margin: int) -> Tuple[int, int]:
+    left, top, width, height = screen
+    x = min(max(x, left + margin), max(left + margin, left + width - margin - w))
+    y = min(max(y, top + margin), max(top + margin, top + height - margin - h))
+    return int(round(x)), int(round(y))
+
+
+def label_place(shape: Dict[str, Any], screen: Tuple[int, int, int, int], w: int, h: int, scale: float,
+                ends: Optional[Tuple[Tuple[int, int], Tuple[int, int]]] = None) -> Tuple[int, int]:
+    """Top-left corner of a shape's label (w by h), inside `screen` = (left, top, width, height).
+
+    A text shape at a point: centred on the point. An arrow: just past its tail (`ends` from arrow_ends),
+    so the label reads first and the arrow leads to the place. Anything else: beside the shape, below it
+    first (card_beside_rect), never on the place itself."""
+    import math
+
+    s = scale or 1.0
+    gap, margin = int(round(DRAW_LABEL_GAP * s)), int(round(DRAW_MARGIN * s))
+    kind = shape["kind"]
+    if kind == "arrow" and ends is not None:
+        (tx, ty), (px, py) = ends
+        length = math.hypot(tx - px, ty - py) or 1.0
+        ux, uy = (tx - px) / length, (ty - py) / length
+        away = abs(ux) * w / 2 + abs(uy) * h / 2 + gap / 2
+        return _keep_inside(tx + ux * away - w / 2, ty + uy * away - h / 2, w, h, screen, margin)
+    if kind == "text" and shape.get("rect") is None:
+        x, y = shape["at"]
+        return _keep_inside(x - w / 2, y - h / 2, w, h, screen, margin)
+    if kind == "underline":
+        (x0, y0), (x1, _y1) = underline_ends(shape, s)
+        rect = shape.get("rect")
+        around = (x0, rect[1] if rect is not None else shape["at"][1], x1, y0)
+    else:
+        around = draw_outline(shape, s)
+    return card_beside_rect(around, screen, w, h, gap, margin)
+
+
+# Bangla without a shaping engine. The HUD's imaging library draws letters in the order they are
+# stored; Bangla stores some vowel signs after the consonant they are drawn in front of. When the
+# library has no shaping engine (overlay_hud.label_font says), the label's letters are put in the
+# order they are seen. Joined consonants are still drawn apart with their joining mark: readable,
+# not as an app would draw them.
+_BN_NUKTA, _BN_HASANTA = "\u09bc", "\u09cd"
+_BN_FRONT = ("\u09bf", "\u09c7", "\u09c8")                       # i, e, oi: drawn in front
+_BN_SPLIT = {"\u09cb": ("\u09c7", "\u09be"), "\u09cc": ("\u09c7", "\u09d7")}   # o, ou: one part in front, one behind
+
+
+def _bn_consonant(ch: str) -> bool:
+    return "\u0995" <= ch <= "\u09b9" or ch in "\u09ce\u09dc\u09dd\u09df"
+
+
+def bangla_seen_order(text: str) -> str:
+    """`text` with Bangla's front vowel signs moved in front of their consonant (or joined consonants).
+    Other text is returned as it is."""
+    out: List[str] = []
+    for ch in text:
+        front, behind = (ch, "") if ch in _BN_FRONT else _BN_SPLIT.get(ch, ("", ""))
+        if not front:
+            out.append(ch)
+            continue
+        i, start = len(out), None
+        while True:
+            j = i - 1 if i > 0 and out[i - 1] == _BN_NUKTA else i
+            if j <= 0 or not _bn_consonant(out[j - 1]):
+                break
+            start = i = j - 1
+            if i > 0 and out[i - 1] == _BN_HASANTA:
+                i -= 1          # joined to the consonant before it: go on to that one
+                continue
+            break
+        if start is None:
+            out.append(ch)      # no consonant in front of it: left as stored
+            continue
+        out.insert(start, front)
+        if behind:
+            out.append(behind)
+    return "".join(out)

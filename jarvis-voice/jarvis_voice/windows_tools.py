@@ -1549,6 +1549,10 @@ class ScreenLink:
         if getattr(s, "_stuck", 0):
             return "NOT DONE: " + screen_module.NO_PROGRESS.format(n=s._stuck)
         try:
+            # Free drawing (draw.py): the window in front is about to change, so the brain's drawing goes first.
+            from jarvis_voice import draw
+
+            draw.screen_changes(s)
             await s._begin(epoch)                 # the HUD's "start", the hands' resume
             s._step += 1
             s._notify("step", step=s._step, label=label)

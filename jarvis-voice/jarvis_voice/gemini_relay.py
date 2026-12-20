@@ -68,6 +68,15 @@ OLD_IMAGE = "[An earlier screenshot was here.]"
 # User ki apni lagayi tasveerein (aakhri paigham ki): ye KEEP_IMAGES mein nahi ginti aur kabhi
 # nahi hat-tin — note kehta hai "included in this message". Sirf andar ka nishan, Google ko nahi jata.
 _PINNED = "_jarvis_attached"
+# `[screen] changed_part` (screen.py, off by default): after an action the screen tools can send the
+# changed part of the picture plus a small overview, and say "everything outside is as in the last
+# picture you got". Such a result (a screen tool's result with exactly two pictures) counts as ONE
+# picture here, and the pictures it rests on are never dropped while it is kept: every part before
+# it, back to and including the last whole picture. At most vision/frames.PART_MAX_IN_A_ROW parts
+# follow one whole picture, so this keeps at most that many results more. No such result in the
+# request (the setting off, or the grid aim) = exactly the old count.
+SCREEN_PREFIX = "mcp__computer__"       # screen.PREFIX (a test holds the two together)
+_NOT_WHOLE = ("zoom",)                  # a screen tool whose one picture is not the whole view
 MAX_OUTPUT_TOKENS = 65_536
 DEFAULT_OUTPUT_TOKENS = 8_192
 # Fi-minute hadd par itni der tak khud intezar (Google ka `retryDelay`), phir CLI ko 429.
@@ -310,12 +319,72 @@ def _image_count(messages: list[Any]) -> int:
 _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 
 
+def _picture_units(messages: list[Any]) -> list[tuple[str, int]]:
+    """Every counted picture group of the request, oldest first, as (kind, pictures in it), in the
+    order build_contents meets them. kind: "part" = a screen tool's changed part with its overview
+    (two pictures, one group), "whole" = a screen tool's one picture of the whole view, "other"."""
+    tools: dict[str, str] = {}
+    for message in messages:
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("content"), list):
+            for block in message["content"]:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    tools[str(block.get("id") or "")] = str(block.get("name") or "")
+    units: list[tuple[str, int]] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "image":
+                if not block.get(_PINNED):
+                    units.append(("other", 1))
+            elif block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                count = sum(1 for inner in block["content"] if isinstance(inner, dict) and inner.get("type") == "image")
+                name = tools.get(str(block.get("tool_use_id") or ""), "")
+                screen = name.startswith(SCREEN_PREFIX)
+                if screen and count == 2:
+                    units.append(("part", 2))
+                elif screen and count == 1 and name[len(SCREEN_PREFIX):] not in _NOT_WHOLE:
+                    units.append(("whole", 1))
+                else:
+                    units.extend(("other", 1) for _ in range(count))
+    return units
+
+
+def dropped_images(messages: list[Any], keep: int) -> set[int]:
+    """Which counted pictures (1 = the oldest) give way to OLD_IMAGE: all but the newest `keep`
+    groups, and never a picture that a kept changed part rests on (see SCREEN_PREFIX above)."""
+    units = _picture_units(messages)
+    kept = [False] * len(units)
+    left = max(0, keep)
+    rests = False   # a kept part is waiting for the pictures before it
+    for index in range(len(units) - 1, -1, -1):
+        kind = units[index][0]
+        if left > 0:
+            left -= 1
+            kept[index] = True
+            rests = kind == "part" or (rests and kind != "whole")
+        elif rests and kind in ("part", "whole"):
+            kept[index] = True
+            rests = kind == "part"
+    dropped: set[int] = set()
+    number = 0
+    for (_kind, count), stays in zip(units, kept):
+        for _ in range(count):
+            number += 1
+            if not stays:
+                dropped.add(number)
+    return dropped
+
+
 class _Images:
     """Sirf aakhri KEEP_IMAGES tasveerein; purani ki jagah ek line. Har tasveer ka apna naam
     (`displayName`) — function ke jawab mein tasveer isi naam se `$ref` hoti hai (Google docs)."""
 
-    def __init__(self, total: int, keep: int) -> None:
-        self._skip = max(0, total - keep)
+    def __init__(self, dropped: set[int]) -> None:
+        self._dropped = dropped
         self._seen = 0
         self._counted = 0
 
@@ -323,7 +392,7 @@ class _Images:
         self._seen += 1
         if not block.get(_PINNED):
             self._counted += 1
-            if self._counted <= self._skip:
+            if self._counted in self._dropped:
                 return {"text": OLD_IMAGE}
         source = block.get("source") if isinstance(block.get("source"), dict) else {}
         if source.get("type") == "base64" and source.get("data"):
@@ -515,7 +584,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
             for block in message["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     names[str(block.get("id") or "")] = gemini_name(str(block.get("name") or ""))
-    images = _Images(_image_count(messages), keep_images)
+    images = _Images(dropped_images(messages, keep_images))
     # Pehle har paigham -> (role, jawab, baqi parts); phir ek hi role wale saath.
     turns: list[dict[str, Any]] = []
     for message in messages:

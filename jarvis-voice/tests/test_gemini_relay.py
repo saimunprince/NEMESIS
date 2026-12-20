@@ -168,5 +168,117 @@ class GoogleErrorTests(unittest.TestCase):
         self.assertIn("INVALID_ARGUMENT", str(other))
 
 
+def _picture(tag: str) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": tag}}
+
+
+def _result(number: int, name: str, tags: list[str]) -> list[dict]:
+    return [
+        {"role": "assistant", "content": [{"type": "tool_use", "id": f"t{number}", "name": name, "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{number}",
+                                      "content": [{"type": "text", "text": f"result {number}"}, *(_picture(tag) for tag in tags)]}]},
+    ]
+
+
+def _history(*results: tuple[str, list[str]]) -> list[dict]:
+    messages: list[dict] = [{"role": "user", "content": "do it"}]
+    for number, (name, tags) in enumerate(results):
+        messages += _result(number, name, tags)
+    return messages
+
+
+def _sent(messages: list[dict], tags: list[str]) -> list[str]:
+    out = json.dumps(relay.build_contents(messages))
+    return [tag for tag in tags if f'"{tag}"' in out]
+
+
+class KeptPicturesTests(unittest.TestCase):
+    """KEEP_IMAGES, and the screen tools' changed parts (`[screen] changed_part`, off by default)."""
+
+    CLICK = relay.SCREEN_PREFIX + "left_click"
+    LOOK = relay.SCREEN_PREFIX + "screenshot"
+    ZOOM = relay.SCREEN_PREFIX + "zoom"
+
+    def test_the_prefix_is_the_screen_tools_own(self):
+        from jarvis_voice import screen
+
+        self.assertEqual(relay.SCREEN_PREFIX, screen.PREFIX)
+
+    def test_without_a_part_the_count_is_the_old_one(self):
+        # Whole pictures, a zoom, another tool with two pictures: only the newest KEEP_IMAGES pictures go, as before.
+        shapes = [
+            [(self.LOOK, ["A"]), (self.CLICK, ["B"]), (self.CLICK, ["C"]), (self.CLICK, ["D"]), (self.CLICK, ["E"])],
+            [(self.LOOK, ["A"]), (self.ZOOM, ["B"]), (self.CLICK, ["C"]), (self.ZOOM, ["D"]), (self.CLICK, ["E"])],
+            [(self.LOOK, ["A"]), ("mcp__images__make", ["B", "C"]), (self.CLICK, ["D"]), ("Read", ["E", "F"])],
+            [(self.LOOK, ["A"]), (self.CLICK, ["B"])],
+            [(self.CLICK, ["A", "B", "C"]), (self.CLICK, ["D"]), ("Read", ["E"])],
+        ]
+        for results in shapes:
+            messages = _history(*results)
+            tags = [tag for _name, group in results for tag in group]
+            total = relay._image_count(messages)  # noqa: SLF001
+            self.assertEqual(total, len(tags))
+            old = set(range(1, max(0, total - relay.KEEP_IMAGES) + 1))
+            self.assertEqual(relay.dropped_images(messages, relay.KEEP_IMAGES), old, results)
+            self.assertEqual(_sent(messages, tags), tags[-relay.KEEP_IMAGES:], results)
+
+    def test_a_part_and_its_overview_count_as_one_and_the_whole_picture_stays(self):
+        messages = _history(
+            (self.LOOK, ["WHOLE"]), (self.CLICK, ["PART1", "OVER1"]), (self.CLICK, ["PART2", "OVER2"]), (self.CLICK, ["PART3", "OVER3"]),
+        )
+        tags = ["WHOLE", "PART1", "OVER1", "PART2", "OVER2", "PART3", "OVER3"]
+        self.assertEqual(_sent(messages, tags), tags)
+        self.assertEqual(relay.dropped_images(messages, relay.KEEP_IMAGES), set())
+
+    def test_pictures_older_than_the_whole_picture_still_give_way(self):
+        messages = _history(
+            (self.LOOK, ["OLD1"]), (self.ZOOM, ["OLD2"]), (self.CLICK, ["OLD3"]),
+            (self.LOOK, ["WHOLE"]), (self.CLICK, ["PART1", "OVER1"]), (self.CLICK, ["PART2", "OVER2"]), (self.CLICK, ["PART3", "OVER3"]),
+        )
+        tags = ["OLD1", "OLD2", "OLD3", "WHOLE", "PART1", "OVER1", "PART2", "OVER2", "PART3", "OVER3"]
+        self.assertEqual(_sent(messages, tags), tags[3:])
+        out = json.dumps(relay.build_contents(messages))
+        self.assertEqual(out.count(relay.OLD_IMAGE), 3)
+
+    def test_a_zoom_between_is_not_taken_for_the_whole_picture(self):
+        messages = _history(
+            (self.LOOK, ["WHOLE"]), (self.CLICK, ["PART1", "OVER1"]), (self.ZOOM, ["ZOOM1"]), (self.ZOOM, ["ZOOM2"]),
+            (self.CLICK, ["PART2", "OVER2"]),
+        )
+        # Newest three: PART2, ZOOM2, ZOOM1. PART2 rests on PART1 and WHOLE: both stay.
+        tags = ["WHOLE", "PART1", "OVER1", "ZOOM1", "ZOOM2", "PART2", "OVER2"]
+        self.assertEqual(_sent(messages, tags), tags)
+        messages += _result(9, self.ZOOM, ["ZOOM3"]) + _result(10, self.ZOOM, ["ZOOM4"]) + _result(11, self.ZOOM, ["ZOOM5"])
+        # No part is among the newest three any more: nothing before them is held.
+        self.assertEqual(_sent(messages, tags + ["ZOOM3", "ZOOM4", "ZOOM5"]), ["ZOOM3", "ZOOM4", "ZOOM5"])
+
+    def test_a_new_whole_picture_ends_what_the_older_parts_hold(self):
+        messages = _history(
+            (self.LOOK, ["WHOLE1"]), (self.CLICK, ["PART1", "OVER1"]), (self.LOOK, ["WHOLE2"]), (self.CLICK, ["A"]), (self.CLICK, ["B"]),
+            (self.CLICK, ["PART2", "OVER2"]),
+        )
+        tags = ["WHOLE1", "PART1", "OVER1", "WHOLE2", "A", "B", "PART2", "OVER2"]
+        self.assertEqual(_sent(messages, tags), ["A", "B", "PART2", "OVER2"])   # PART2 rests on B, which is among the newest three
+
+    def test_at_most_one_chain_more_than_the_old_count(self):
+        from jarvis_voice.vision import frames
+
+        chain = [(self.LOOK, ["W"])] + [(self.CLICK, [f"P{n}", f"O{n}"]) for n in range(frames.PART_MAX_IN_A_ROW)]
+        messages = _history(*(chain * 6))
+        units = relay._picture_units(messages)  # noqa: SLF001
+        dropped = relay.dropped_images(messages, relay.KEEP_IMAGES)
+        kept_groups = 0
+        number = 0
+        for _kind, count in units:
+            if number + 1 not in dropped:
+                kept_groups += 1
+            number += count
+        self.assertLessEqual(kept_groups, relay.KEEP_IMAGES + frames.PART_MAX_IN_A_ROW)
+
+    def test_another_tools_two_pictures_are_not_a_part(self):
+        messages = _history(("mcp__images__make", ["A"]), ("mcp__images__make", ["B", "C"]), ("mcp__images__make", ["D", "E"]))
+        self.assertEqual(_sent(messages, ["A", "B", "C", "D", "E"]), ["C", "D", "E"])
+
+
 if __name__ == "__main__":
     unittest.main()
