@@ -92,7 +92,8 @@ EDIT_TOOLS = ("Edit", "MultiEdit", "NotebookEdit")
 # names in screen.py, windows_tools.py, vision/tools.py, chrome.py, browser.py and the app's tools.
 _C, _CH, _B, _J = "mcp__computer__", "mcp__chrome__", "mcp__browser__", "mcp__jarvis__"
 TOOL_STEP_KINDS: dict[str, str] = {
-    **{_C + name: "look" for name in ("screenshot", "zoom", "read_screen_text", "find_on_screen", "find_elements", "point_at")},
+    **{_C + name: "look" for name in ("screenshot", "zoom", "read_screen_text", "find_on_screen", "find_elements", "point_at",
+                                      "guide_walkthrough")},   # R4: rings and watches, never sends input
     **{_C + name: "click" for name in ("left_click", "double_click", "right_click", "triple_click", "click_element", "click_text")},
     _C + "left_click_drag": "drag", _C + "key": "key", _C + "type": "type", _C + "scroll": "scroll",
     _C + "mouse_move": "scroll",  # the pointer moves: hover can open menus; low, not retried

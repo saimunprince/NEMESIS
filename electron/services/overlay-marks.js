@@ -15,6 +15,12 @@
 //  target). A check that could not run (ok null) is not a refusal and draws nothing.
 //
 //  Pure: no I/O, no timers. Times come in as `now`; the HUD fades marks by their own clock.
+//
+//  Roamies plan R4 ("Show me how", jarvis-voice walkthrough.py) adds one kind, additive only:
+//    ring     one step of a guided walkthrough: a ring round the control (rect) and a card with the
+//             step, or the card alone when the control was not found (rect null). From the engine's
+//             `guide` event only (cleanRing); it never sends input. A screen run's `clear` leaves it;
+//             `ring_clear` takes it down. marksForHud carries `ring` only while there is one.
 // ═══════════════════════════════════════════════════════════════
 
 // The engine's input tools that press a mouse button at a place (screen.py CLICKS, click_element,
@@ -27,6 +33,10 @@ const MAX_POINTS = 2;            // a drag has two (start, end); every other inp
 const MAX_COORD = 100000;        // same bound as the "show me how" pointer
 const REASON_CHARS = 120;
 const MAX_PART = 10000;          // a type / key call sent in parts (screen.py _in_parts): far more parts than any call has
+// R4 ring: the same limits as the engine (walkthrough.py) and the HUD (overlay_marks.py).
+const RING_LABEL_CHARS = 60;
+const RING_SAY_CHARS = 240;
+const RING_MAX_STEPS = 99;
 
 function cleanText(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -63,6 +73,26 @@ function cleanScreenMark(phase, message = {}) {
     return out;
   }
   return null;
+}
+
+/**
+ * R4: one engine `guide` event (phase ring | missing) cut to what the HUD draws: the step's place
+ * (rect [left, top, right, bottom] in real desktop pixels, or null when the control was not found),
+ * its number, its label and the step in words. Returns null when there is nothing to draw.
+ */
+function cleanRing(message = {}) {
+  const phase = message.phase;
+  if (phase !== 'ring' && phase !== 'missing') return null;
+  const label = cleanText(message.label, RING_LABEL_CHARS);
+  if (!label) return null;
+  const total = Number.isInteger(message.total) ? Math.min(Math.max(message.total, 1), RING_MAX_STEPS) : 1;
+  const index = Number.isInteger(message.index) ? Math.min(Math.max(message.index, 0), total - 1) : 0;
+  let rect = null;
+  if (phase === 'ring' && Array.isArray(message.rect) && message.rect.length === 4) {
+    const r = message.rect.map((v) => Math.round(Number(v)));
+    if (r.every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD) && r[2] > r[0] && r[3] > r[1]) rect = r;
+  }
+  return { index, total, rect, label, say: cleanText(message.say, RING_SAY_CHARS) };
 }
 
 /** A refusal that came after part of the call was already sent (screen.py _PartDone). */
@@ -151,6 +181,13 @@ function reduceMarks(marks, ev, now = 0) {
   const m = marks || emptyMarks();
   if (!ev || typeof ev !== 'object') return m;
   const seq = m.seq + 1;
+  if (ev.event === 'ring') {
+    // R4: a walkthrough's step (cleanRing output). `id` tells the HUD a new step from the same one.
+    const ring = ev.ring && typeof ev.ring === 'object' && ev.ring.label ? ev.ring : null;
+    if (!ring) return m;
+    return { ...m, seq, ring: { ...ring, rect: ring.rect ? [...ring.rect] : null, id: seq, at: now } };
+  }
+  if (ev.event === 'ring_clear') return m.ring ? { ...m, seq, ring: null } : m;
   if (ev.event === 'clear') {
     if (!m.target && !m.ripple && !m.refused) return m;
     return { ...m, seq, target: null, ripple: null, refused: null };
@@ -204,9 +241,35 @@ function marksForHud(marks) {
     target: m.target ? { tool: m.target.tool, points: m.target.points } : null,
     ripple: m.ripple ? { id: m.ripple.id, x: m.ripple.x, y: m.ripple.y } : null,
     refused: m.refused ? { id: m.refused.id, check: m.refused.check, reason: m.refused.reason, x: m.refused.x, y: m.refused.y } : null,
+    // R4: only while a walkthrough shows a step (the other fields stay exactly as they were).
+    ...(m.ring ? { ring: { id: m.ring.id, index: m.ring.index, total: m.ring.total, rect: m.ring.rect, label: m.ring.label, say: m.ring.say } } : null),
   };
+}
+
+// ── Recording sign (R6 teach by showing) ──────────────────────────────────────
+// While the user records a skill (services/teach/recorder.js) the HUD shows a red dot and a timer
+// (overlay_hud.RecordingSign; rules in overlay_marks.py). Sent as {"cmd":"recording","recording":...}.
+
+const MAX_RECORD_MS = 24 * 60 * 60 * 1000;
+
+/** The recording as kept here: { since, steps } (since = when it started, epoch ms), or null. */
+function cleanRecording(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const since = Number(raw.since);
+  if (!Number.isFinite(since) || since <= 0) return null;
+  const steps = Number.isInteger(raw.steps) && raw.steps >= 0 ? Math.min(raw.steps, 9999) : 0;
+  return { since, steps };
+}
+
+/** The recording as the HUD gets it: { elapsed_ms, steps } (the HUD counts on with its own clock), or null. */
+function recordingForHud(rec, now = Date.now()) {
+  const r = cleanRecording(rec);
+  if (!r) return null;
+  return { elapsed_ms: Math.min(Math.max(0, Math.round(now - r.since)), MAX_RECORD_MS), steps: r.steps };
 }
 
 module.exports = {
   cleanScreenMark, emptyMarks, reduceMarks, marksForHud, resultOf, resultFor, withResult, settleRunning, isPartRefusal, CLICK_TOOLS,
+  cleanRecording, recordingForHud,
+  cleanRing,
 };

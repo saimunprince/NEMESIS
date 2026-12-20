@@ -239,6 +239,12 @@ def _object(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": required}
 
 
+POINT_SHOW_HOW = "Use it when they ask you to show them how, or where something is."
+# Roamies plan R4: with the walkthrough on, "show me how" is guide_walkthrough's (it also waits for each step).
+POINT_WITH_GUIDE = ("Use it when they ask where something is. To show them how to do a job step by step, use guide_walkthrough "
+                    "instead: it also waits until they have done each step.")
+
+
 def tool_specs(aim: str) -> list[tuple[str, str, dict[str, Any]]]:
     """(naam, kaam, arguments) — chune hue nishane ke mutabiq."""
     pointing = aim in ("claude", "grid")
@@ -344,7 +350,7 @@ def tool_specs(aim: str) -> list[tuple[str, str, dict[str, Any]]]:
             POINT_TOOL,
             "Show them where to click without clicking: draws a ring and a short label on their screen at each place you give, "
             "one step at a time; they move on with Next on the card beside it, or close it with Done. The mouse does not move. "
-            "Use it when they ask you to show them how, or where something is. Look at a screenshot first.",
+            f"{POINT_SHOW_HOW} Look at a screenshot first.",
             _object({
                 "steps": {
                     "type": "array", "minItems": 1, "maxItems": MAX_POINT_STEPS,
@@ -407,6 +413,7 @@ class ScreenTools:
         self._broken_seq: int | None = None  # is jawab ka koi kaam nakaam hua: us ke baqi kaam nahi chalte
         self._epoch = 0               # har "roko" par badalta hai
         self._settle_at = 0.0
+        self._inputs = 0              # input the hands sent (the `wait` tool sends none): walkthrough.py reads it
         self._hold_until = 0.0        # user bol raha hai: is waqt tak naya click / tehreer nahi
         # Checks around every action (action_checks.py).
         self._checks = checks or action_checks.CheckLimits()
@@ -438,7 +445,16 @@ class ScreenTools:
         self._turn = turn
 
     def sdk_tools(self) -> list[Any]:
-        return [self._sdk_tool(name, description, schema) for name, description, schema in tool_specs(self.aim)]
+        return [self._sdk_tool(name, description, schema) for name, description, schema in self.specs()]
+
+    def specs(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """tool_specs for this aim; with the "Show me how" walkthrough on (walkthrough.py), `point_at` leaves
+        "show me how" to guide_walkthrough, so the two tools never claim the same request."""
+        specs = tool_specs(self.aim)
+        if getattr(self._limits, "walkthrough", False) is not True:
+            return specs
+        return [(name, description.replace(POINT_SHOW_HOW, POINT_WITH_GUIDE) if name == POINT_TOOL else description, schema)
+                for name, description, schema in specs]
 
     def _sdk_tool(self, name: str, description: str, schema: dict[str, Any]) -> Any:
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
@@ -558,8 +574,10 @@ class ScreenTools:
         if epoch != self._epoch:
             raise HandsStopped(STOPPED)
 
-    def _acted(self) -> None:
+    def _acted(self, input_ran: bool = True) -> None:
         self._settle_at = time.monotonic() + self._limits.settle_ms / 1000
+        if input_ran:
+            self._inputs += 1
 
     async def _settled(self) -> None:
         remaining = self._settle_at - time.monotonic()
@@ -609,7 +627,7 @@ class ScreenTools:
             if name == FIND_TOOL:
                 return await self._list_controls(args, epoch)
             done = await self._act(name, args, epoch)
-            self._acted()
+            self._acted(input_ran=name != "wait")
             self._notify("acted", step=self._step, tool=name)   # the input ran: the overlay's ripple and timeline result
             if not self._is_last(tool_id):
                 if name == "wait" or not self._checking():

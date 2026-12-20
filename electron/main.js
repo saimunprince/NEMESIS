@@ -1412,12 +1412,50 @@ function buildServices() {
       // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
     },
-    notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emergency-stop:event', payload); },
+    notify: (payload) => {
+      // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
+      if (payload?.phase === 'stopping') { try { void services.teach?.emergency('emergency'); } catch { /* */ } }
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emergency-stop:event', payload);
+    },
     globalShortcut: require('electron').globalShortcut,
   });
   services.computer.setEmergencyStop(services.emergencyStop);
-  services.overlay = new ComputerOverlay({ onStop: () => { void services.emergencyStop.stopAll('overlay'); }, isLocked });
+  services.overlay = new ComputerOverlay({
+    onStop: () => { void services.emergencyStop.stopAll('overlay'); },
+    // Roamies plan R4: Esc while only a walkthrough's ring shows ends that walkthrough, not everything.
+    onGuideStop: () => { void services.voiceBeta?.stopWalkthrough?.(); },
+    isLocked,
+  });
   services.computer.setOverlay(services.overlay);
+  // Plan R6 "Teach by showing" (services/teach/recorder.js): off by default. The recording sign is the
+  // overlay's (Windows only, so the recorder is too); Ctrl+Alt+Esc is held while it records; a skill is
+  // saved only after the user's yes in this dialog (main process), through the skills library's save.
+  services.teach = require('./services/teach/recorder').createTeachRecorder({
+    userDataDir,
+    available: () => require('./platform/supports').supports('computer.hud'),
+    overlay: services.overlay,
+    emergencyStop: services.emergencyStop,
+    getLibrary: () => require('./main/ipc/skills-handlers').getSkillsLibrary(),
+    isLocked,
+    notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('teach:event', payload); },
+    confirm: async ({ name, kept, textKept, workflows }) => {
+      const { named } = require('./services/assistant-name');
+      const options = {
+        type: 'question', buttons: ['Save skill', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+        title: 'Save taught skill',
+        message: named(`Save the taught skill "${name}"?`),
+        detail: named([
+          `${kept} step${kept === 1 ? '' : 's'}. Typed text kept in the skill: ${textKept ? `${textKept} step${textKept === 1 ? '' : 's'}` : 'none'}. Passwords are never kept.`,
+          `When you use it, Jarvis shows the plan and waits for your yes before doing anything${workflows > 1 ? ` (in ${workflows} parts)` : ''}. Ctrl+Alt+Esc stops it at any step.`,
+          'The recording is deleted from this PC once the skill is saved.',
+        ].join('\n\n')),
+      };
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      return response === 0;
+    },
+  });
+  services.teach.registerIpc(ipcMain);
 
   // Smoke runs do not start Awareness (its thoughts are real model calls) unless AXE_SMOKE_AWARENESS=1.
   const { smokeHoldsAwareness } = require('./services/smoke-gates');
@@ -1689,6 +1727,8 @@ function buildServices() {
   try {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
+      // R6: no recording behind the lock (what was recorded is kept as a draft).
+      if (state?.type === 'locked') { try { void services.teach?.emergency('locked'); } catch { /* */ } }
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
       // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
       if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
@@ -2077,6 +2117,7 @@ async function shutdownServices() {
     ['computer', () => services.computer?.shutdown()],
     ['emergencyStop', () => services.emergencyStop?.shutdown()],
     ['boards', () => services.boards?.shutdown()],
+    ['teach', () => services.teach?.shutdown()],
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],
     ['answerCards', () => services.answerCards?.shutdown()],

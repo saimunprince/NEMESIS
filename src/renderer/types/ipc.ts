@@ -146,6 +146,8 @@ export interface VoiceConfig {
   replaceRetired?: boolean;
   /** R16: show today's and this month's token use on Home. Off by default. */
   tokensOnHome?: boolean;
+  /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
+  walkthrough?: boolean;
 }
 
 export type LocalVision = 'unset' | 'yes' | 'no';
@@ -193,6 +195,8 @@ export interface ConfigPatch {
   localVision?: Partial<Record<'ollama', LocalVision>>;
   replaceRetired?: boolean;
   tokensOnHome?: boolean;
+  /** Roamies plan R4 (see VoiceConfig). */
+  walkthrough?: boolean;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */
@@ -256,6 +260,53 @@ export interface KeyStoreStatus {
   weakFiles: string[];
   /** Files whose keys are kept in memory only, until the app closes. */
   sessionOnlyFiles: string[];
+}
+
+/** Plan R6 teach by showing (electron/services/teach/recorder.js `state`). */
+export interface TeachState {
+  enabled: boolean;
+  /** This system can record (Windows: the overlay sign and the input hooks). */
+  available: boolean;
+  recording: { startedAt: number; steps: number; ready: boolean } | null;
+  drafts: { id: string; startedAt: number; endedAt: number; steps: number }[];
+  limits: { maxMinutes: number; maxDrafts: number };
+}
+
+/** One recorded step as the draft shows it (electron/services/teach/draft.js draftView): never the typed text. */
+export interface TeachStep {
+  index: number;
+  kind: 'click' | 'type' | 'key' | 'shortcut';
+  app: string;
+  window: string;
+  name: string;
+  role: string;
+  risk: 'low' | 'medium' | 'high';
+  /** What injection-scan found in the window title or control name (the step must go before saving). */
+  flags: string[];
+  button?: 'left' | 'right' | 'middle';
+  double?: boolean;
+  password?: boolean;
+  chars?: number;
+  dropped?: number;
+  keys?: string;
+  repeat?: number;
+}
+
+export interface TeachDraft {
+  ok: true;
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  steps: TeachStep[];
+  notes: { own: number; private: number; password: number; dropped: number; over: number };
+}
+
+export interface TeachApproval {
+  id: string;
+  name: string;
+  description?: string;
+  whenToUse?: string;
+  steps?: { index: number; keep?: boolean; keepText?: boolean }[];
 }
 
 /** Plan R13: the switch, and which of the five commands this version can run. */
@@ -1084,6 +1135,15 @@ export interface InvokeMap {
   /** Plan R13 (electron/services/cli-commands.js): commands from a second start of the app. */
   'cli-commands:get-state': [undefined, CliCommandsState];
   'cli-commands:set-enabled': [boolean, { ok: boolean; code?: string; state: CliCommandsState }];
+  /** Plan R6 (electron/services/teach/recorder.js): teach by showing. Off by default. */
+  'teach:get-state': [undefined, TeachState | Failure];
+  'teach:set-enabled': [boolean, { ok: boolean; code?: string; state?: TeachState }];
+  'teach:start': [undefined, { ok: true; state: TeachState } | Failure];
+  'teach:stop': [undefined, { ok: boolean; draftId?: string | null; steps?: number; code?: string }];
+  'teach:draft': [{ id: string }, TeachDraft | Failure];
+  'teach:reveal': [{ id: string; index: number }, { ok: true; text: string } | Failure];
+  'teach:approve': [TeachApproval, { ok: true; skill: string; recordingDeleted: boolean } | (Failure & { steps?: number[] })];
+  'teach:discard': [{ id: string }, { ok: true } | Failure];
   'cloud-account:status': [undefined, AccountState | Failure];
   'docindex:status': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:set': [{ enabled?: boolean; allowRemote?: boolean }, import('../services/docIndex').DocIndexStatus | Failure];
@@ -1433,6 +1493,8 @@ export interface EventMap {
   'presence:visible': { visible?: boolean };
   /** The one emergency stop (electron/services/emergency-stop.js): 'stopping' at once, 'stopped' when every part answered. */
   'emergency-stop:event': { phase: 'stopping' | 'stopped'; reason: 'shortcut' | 'overlay' | 'floating' | 'voice' | 'app'; at: number; failed?: string[]; results?: Record<string, { ok?: boolean; skipped?: boolean; absent?: boolean; error?: string } & Record<string, unknown>> };
+  /** Plan R6 teach by showing (electron/services/teach/recorder.js): the recording and its drafts changed. */
+  'teach:event': { phase: 'state' | 'recording' | 'ready' | 'count' | 'stopped' | 'saved' | 'discarded'; steps?: number; reason?: string; draftId?: string | null; problem?: string; skill?: string; startedAt?: number };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
   'voice-beta:state': { state: EngineState; error: EngineError | null };

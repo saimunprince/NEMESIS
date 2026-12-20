@@ -652,6 +652,17 @@ async def stop_all_route(request: Request):
     return {"ok": True, **await stop_all.stop_all(reason)}
 
 
+@app.post("/beta/walkthrough-stop")
+async def walkthrough_stop():
+    """Roamies plan R4: Esc while a "Show me how" ring shows ends the walkthrough only (walkthrough.py).
+
+    Not the emergency stop: no job, task, question or screen run is touched, and nothing is latched.
+    """
+    from jarvis_voice import walkthrough
+
+    return {"ok": True, "stopped": walkthrough.stop_all_guides("esc")}
+
+
 @app.post("/beta/interpreter")
 async def interpreter_mode(request: Request):
     """Live interpreter (Bangla <-> English) on / off for the running conversation (interpreter.py)."""

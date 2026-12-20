@@ -42,6 +42,13 @@
 //  (voice-beta/screen.js `screen_mark`): a target box before the input, a ripple once it ran,
 //  a refusal marker with the check's reason. Each step's result goes on its row of `history`
 //  (the HUD's details panel = the action timeline). Sent as `{"cmd":"marks"}`.
+//
+//  Roamies plan R4 "Show me how" walkthrough (engine walkthrough.py -> voice-beta `guide`): the mark
+//  "ring" (overlay-marks.js) round the step's control, with its card, or the card alone. It goes on
+//  `ring_clear`, `pointer_clear` (the emergency stop, "roko", the lock, the engine leaving), a new
+//  agent task, or RING_MAX_MS without a new step. While only a ring shows, the HUD watches Esc without
+//  taking it (the real Esc still reaches their app) and sends `guide_stop`: `onGuideStop` ends the
+//  walkthrough alone (voice-beta guide.js stopWalkthrough), never the app's emergency stop.
 // ═══════════════════════════════════════════════════════════════
 
 const path = require('path');
@@ -50,6 +57,7 @@ const { pythonSpawnEnv } = require('./python-runtime');
 const { getLookSign } = require('./look-sign');
 const { supports } = require('../platform/supports');
 const { emptyMarks, reduceMarks, marksForHud, resultOf, resultFor, withResult, settleRunning } = require('./overlay-marks');
+const { cleanRecording, recordingForHud } = require('./overlay-marks');   // R6: the recording sign
 
 const LINGER_MS = 6000;           // natija itni der dikhao, phir chhupao
 const LEAVE_MS = 450;             // is se itna pehle exit animation shuru
@@ -57,17 +65,22 @@ const IDLE_MS = 15 * 60 * 1000;
 const HISTORY_MAX = 40;          // itne steps HUD ke details panel ke liye yaad rakho
 const POINTER_MAX_MS = 5 * 60 * 1000;   // "show me how" ki ring itni der baghair Next ke rahe, phir khud hat jaye
 const POINTER_MAX_STEPS = 8;
+const RING_MAX_MS = 5 * 60 * 1000;      // R4: a walkthrough's ring with no new step for this long goes by itself (first value)
+const SIGN_WAIT_MS = 10000;             // R6: the HUD must say the recording sign is on screen within this (first value, not measured)
 
 class ComputerOverlay {
   /**
-   * @param {{ onStop?: (taskId: string, via: string) => void, spawnProcess?: Function, runtime?: object }} opts
+   * @param {{ onStop?: (taskId: string, via: string) => void, onGuideStop?: (via: string) => void, spawnProcess?: Function, runtime?: object }} opts
    *   `spawnProcess` / `runtime` sirf test ke liye inject hote hain.
+   *   `onGuideStop`: R4, Esc while only a walkthrough's ring shows (ends the walkthrough, nothing else).
    */
-  constructor({ onStop, spawnProcess, runtime, lookSign, isLocked } = {}) {
+  constructor({ onStop, onGuideStop, spawnProcess, runtime, lookSign, isLocked } = {}) {
     this.onStop = typeof onStop === 'function' ? onStop : () => {};
+    this.onGuideStop = typeof onGuideStop === 'function' ? onGuideStop : () => {};
     this.isLocked = typeof isLocked === 'function' ? isLocked : () => false;
     this.pointer = null;            // "show me how": { steps: [{ x, y, label }], index } — warna null
     this._pointerTimer = null;
+    this._ringTimer = null;         // R4: takes a walkthrough's ring down after RING_MAX_MS
     this._spawn = spawnProcess || require('child_process').spawn;
     this._runtime = runtime || require('./computer-runtime');
     this._lookSign = lookSign || null;
@@ -81,6 +94,94 @@ class ComputerOverlay {
     this._idle = null;
     this._destroyed = false;
     this._warned = false;
+    this.recording = null;          // R6 teach by showing: { since, steps } while the user records, else null
+    this._recSeq = 0;               // R6: number of the last {"cmd":"recording"} sent; the HUD echoes it
+    this._recWaiters = [];          // R6: showRecording() calls waiting for the HUD to say the sign is drawn
+  }
+
+  // ── R6: the recording sign (red dot + timer, overlay_hud.RecordingSign) ──
+
+  /**
+   * `{ since, steps }` while a recording runs (sent to the HUD, the HUD process is started if needed),
+   * null when it ended. Returns false when nothing can be shown (no HUD on this system, or no Python).
+   * True only means "asked": the sign is on screen once the HUD says so. A recording starts through
+   * showRecording(), which waits for that; this is for the step count and for taking the sign down.
+   */
+  setRecording(rec) {
+    if (this._destroyed) return false;
+    const next = rec ? cleanRecording(rec) : null;
+    if (rec && !next) return false;
+    this.recording = next;
+    if (next) {
+      if (this._idle) { clearTimeout(this._idle); this._idle = null; }
+      this._ensureProcess();
+      if (!this.child) { this.recording = null; this._settleRecordingWaiters(false); return false; }
+    } else {
+      this._settleRecordingWaiters(false);
+      if (this.state.phase === 'idle' && !this.pointer) this._armIdle();
+    }
+    this._pushRecording();
+    return true;
+  }
+
+  /**
+   * R6: put the recording sign up and resolve true only once the HUD process said it is drawn (its
+   * `{"event":"recording","shown":true}` answer to this sign's command, so after its `ready`). False
+   * when it cannot be shown, the HUD says it is not shown, the HUD goes away, the sign is taken down
+   * meanwhile, or no answer comes within `timeoutMs` (a HUD slow to start or hung in its start-up):
+   * the sign is then taken down and the recorder records nothing.
+   */
+  showRecording(rec, timeoutMs = SIGN_WAIT_MS) {
+    const base = this._recSeq;
+    if (!this.setRecording(rec)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = { base, resolve: null, timer: null };
+      waiter.resolve = (shown) => {
+        if (waiter.timer) { clearTimeout(waiter.timer); waiter.timer = null; }
+        this._recWaiters = this._recWaiters.filter((w) => w !== waiter);
+        resolve(shown === true && Boolean(this.recording));
+      };
+      waiter.timer = setTimeout(() => {
+        waiter.timer = null;
+        waiter.resolve(false);
+        if (this.recording) this.setRecording(null);   // nobody saw it: it does not stay half-shown
+      }, Math.max(0, Number(timeoutMs) || 0));
+      waiter.timer.unref?.();
+      this._recWaiters.push(waiter);
+    });
+  }
+
+  getRecording() { return this.recording ? { ...this.recording } : null; }
+
+  /** Answers the showRecording() calls this HUD answer is for. True when one was waiting (a start). */
+  _settleRecordingWaiters(shown, seq = Infinity) {
+    let any = false;
+    for (const waiter of this._recWaiters.slice()) {
+      if (seq > waiter.base) { any = true; waiter.resolve(shown); }
+    }
+    return any;
+  }
+
+  _pushRecording() {
+    if (!this.child || !this.ready) return;
+    this._recSeq += 1;
+    this._send({ cmd: 'recording', recording: recordingForHud(this.recording), seq: this._recSeq });
+  }
+
+  /** The HUD's answer to a {"cmd":"recording"}: is the sign on screen now. */
+  _onRecordingShown(ev) {
+    const seq = Number(ev.seq);
+    if (!Number.isInteger(seq) || seq < 1 || seq > this._recSeq) return;
+    const shown = ev.shown === true;
+    const starting = this._settleRecordingWaiters(shown, seq);
+    // The latest sign could not be drawn while a recording runs (no screen): it must not go on unseen.
+    // (A start still waiting has its answer already: it refuses to record.)
+    if (!shown && seq === this._recSeq && this.recording) {
+      this.recording = null;
+      if (!starting) {
+        try { if (typeof this.onRecordingLost === 'function') this.onRecordingLost(); } catch { /* the recorder is optional */ }
+      }
+    }
   }
 
   // ── Events (ComputerManager._broadcast se) ───────────────────────────────
@@ -94,10 +195,19 @@ class ComputerOverlay {
         return;
       case 'pointer_clear':
         this.clearPointer();
+        this.clearRing();   // R4: the same stops end a walkthrough's ring
+        return;
+      case 'ring':
+        // R4: one walkthrough step (overlay-marks.js cleanRing output, from voice-beta's `guide`).
+        this.showRing(ev.ring);
+        return;
+      case 'ring_clear':
+        this.clearRing();
         return;
       case 'task_queued':
         // Agent ab khud chalayega: "show me how" ki ring us screen par nahi rehni jo badalne wali hai.
         this.clearPointer();
+        this.clearRing();   // R4: the engine draws its walkthrough ring again when it watches the next time
         this._clearTimers();
         this.state = {
           phase: 'starting', id: ev.id, task: ev.task, source: ev.source || 'unknown',
@@ -243,6 +353,36 @@ class ComputerOverlay {
     this.clearPointer();
   }
 
+  // ── R4 "Show me how" walkthrough: the ring mark ──────────────────────────
+
+  /** One walkthrough step: a ring round its control and its card (or the card alone). False when nothing is shown. */
+  showRing(ring) {
+    if (this._destroyed) return false;
+    if (!ring || this.isLocked()) { this.clearRing(); return false; }
+    const next = reduceMarks(this.marks, { event: 'ring', ring }, Date.now());
+    if (next === this.marks) return false;
+    this._armRing();
+    this._ensureProcess();
+    this._setMarks(next);
+    return true;
+  }
+
+  /** Take a walkthrough's ring down (its end, a stop, the lock). */
+  clearRing() {
+    if (this._ringTimer) { clearTimeout(this._ringTimer); this._ringTimer = null; }
+    if (!this.marks.ring) return;
+    this._setMarks(reduceMarks(this.marks, { event: 'ring_clear' }));
+    if (this.state.phase === 'idle' && !this.pointer) this._armIdle();
+  }
+
+  getRing() { return this.marks.ring ? marksForHud(this.marks).ring : null; }
+
+  _armRing() {
+    if (this._ringTimer) clearTimeout(this._ringTimer);
+    this._ringTimer = setTimeout(() => { this._ringTimer = null; this.clearRing(); }, RING_MAX_MS);
+    this._ringTimer.unref?.();
+  }
+
   /** Is this glow on every screen right now (a task is live and the HUD process is up)? */
   isSteady() {
     return ['starting', 'running', 'stopping'].includes(this.state.phase) && Boolean(this.child);
@@ -301,9 +441,13 @@ class ComputerOverlay {
         this._push();
         this._pushMarks();
         if (this.pointer) this._pushPointer();
+        if (this.recording) this._pushRecording();
         break;
       case 'pointer':
         this._onPointerAction(String(ev.action || ''));
+        break;
+      case 'recording':
+        this._onRecordingShown(ev);
         break;
       case 'layout':
         this.layout = { pill: ev.pill || null, stop: ev.stop || null, panel: ev.panel || null };
@@ -315,6 +459,13 @@ class ComputerOverlay {
         try { this.onStop(id, String(ev.via || 'hud')); } catch (err) { console.warn('[Overlay] stop fail:', err.message); }
         break;
       }
+      case 'guide_stop':
+        // R4: Esc while only a walkthrough's ring shows. The ring goes now; the engine ends its walkthrough
+        // (main.js -> voice-beta guide.js stopWalkthrough). Not the emergency stop: no task, job or ask is touched.
+        console.log(`[Overlay] Walkthrough ended (${ev.via || 'hud'})`);
+        this.clearRing();
+        try { this.onGuideStop(String(ev.via || 'hud')); } catch (err) { console.warn('[Overlay] guide stop fail:', err.message); }
+        break;
       case 'error':
         console.warn('[Overlay/py] error:', ev.message);
         break;
@@ -332,7 +483,18 @@ class ComputerOverlay {
     // Ring ab screen par nahi: state bhi jhoot na bole.
     if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
     this.pointer = null;
+    // R4: nor the walkthrough's ring.
+    if (this._ringTimer) { clearTimeout(this._ringTimer); this._ringTimer = null; }
+    if (this.marks.ring) this.marks = reduceMarks(this.marks, { event: 'ring_clear' });
     this._syncSign();
+    // R6: the recording sign went with the process; a recording nobody can see must not go on.
+    const starting = this._settleRecordingWaiters(false);
+    if (this.recording) {
+      this.recording = null;
+      if (!starting) {
+        try { if (typeof this.onRecordingLost === 'function') this.onRecordingLost(); } catch { /* the recorder is optional */ }
+      }
+    }
   }
 
   _send(msg) {
@@ -352,6 +514,8 @@ class ComputerOverlay {
     this.state = { phase: 'idle' };
     this.marks = reduceMarks(this.marks, { event: 'clear' });
     this._send({ cmd: 'hide' });
+    // R4: "hide" takes every mark down in the HUD; a walkthrough's ring outlives the screen run, so it comes back.
+    if (this.marks.ring) this._pushMarks();
     this._syncSign();
     this._armIdle();
   }
@@ -378,7 +542,7 @@ class ComputerOverlay {
     if (this._idle) clearTimeout(this._idle);
     this._idle = setTimeout(() => {
       this._idle = null;
-      if (this.state.phase === 'idle' && !this.pointer) this._kill('idle');
+      if (this.state.phase === 'idle' && !this.pointer && !this.recording && !this.marks.ring) this._kill('idle');
     }, IDLE_MS);
     this._idle.unref?.();
   }
@@ -408,9 +572,12 @@ class ComputerOverlay {
     this._destroyed = true;
     this._clearTimers();
     if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
+    if (this._ringTimer) { clearTimeout(this._ringTimer); this._ringTimer = null; }
     this.pointer = null;
     this.state = { phase: 'idle' };
     this.marks = emptyMarks();
+    this.recording = null;
+    this._settleRecordingWaiters(false);
     if (this.child) {
       const child = this.child;
       this.child = null;
@@ -423,4 +590,4 @@ class ComputerOverlay {
   }
 }
 
-module.exports = { ComputerOverlay, LINGER_MS, POINTER_MAX_MS };
+module.exports = { ComputerOverlay, LINGER_MS, POINTER_MAX_MS, RING_MAX_MS, SIGN_WAIT_MS };

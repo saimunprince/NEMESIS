@@ -18,6 +18,11 @@ Sirf "akela" Esc gina jata hai. Ctrl+Shift+Esc (Task Manager), Alt+Esc aur
 Ctrl+Alt+Esc (Electron ka purana emergency shortcut) jaise Windows ke apne
 shortcuts yahan se guzar jate hain.
 
+Roamies plan R4 ("Show me how" walkthrough): jab sirf walkthrough ki ring dikh rahi ho (koi task
+nahi chal raha), Esc ko NIGALA nahi jata (``EscGuard.take = False``): asli Esc user ki app tak
+pohnchta hai (menu / dialog band ho jata hai) aur saath hi ishara bhi deta hai, jo sirf walkthrough
+khatam karta hai.
+
 Hook sirf task ke dauran laga hota hai (arm/disarm) — baqi waqt keyboard par
 hamara koi asar nahi. Ye apne alag thread par chalta hai jis ka kaam sirf
 paigham sunna hai: hook ka callback jitni der le, poore system ki har key utni
@@ -65,10 +70,13 @@ class EscFilter:
     karte to agent ka apna dabaya hua Ctrl user ke Esc ko rad kar deta.
     """
 
-    def __init__(self, is_down: Optional[Callable[[int], bool]] = None) -> None:
+    def __init__(self, is_down: Optional[Callable[[int], bool]] = None, take: Optional[Callable[[], bool]] = None) -> None:
         self._is_down = is_down or (lambda _vk: True)
+        # R4: False = the user's Esc still signals, but it also reaches their app (a walkthrough's ring alone).
+        self._take = take or (lambda: True)
         self._mods: Set[int] = set()
         self._esc_ours = False
+        self._esc_taken = True    # whether the Esc now held was taken from the app (its repeats and key-up follow it)
 
     def _modifier_held(self) -> bool:
         self._mods = {vk for vk in self._mods if self._is_down(vk)}
@@ -88,15 +96,16 @@ class EscFilter:
             return False, False
         if down:
             if self._esc_ours:
-                return True, False      # key dabi hui hai — auto-repeat
+                return self._esc_taken, False      # key dabi hui hai — auto-repeat
             if self._modifier_held():
                 return False, False     # Windows ka apna shortcut, hamara nahi
             self._esc_ours = True
-            return True, True
+            self._esc_taken = bool(self._take())
+            return self._esc_taken, True
         if self._esc_ours:
-            # Jis ka "down" nigla tha us ka "up" bhi — app ko aadhi key na mile.
+            # Jis ka "down" nigla tha us ka "up" bhi — app ko aadhi key na mile (aur jo guzra us ka "up" bhi guzre).
             self._esc_ours = False
-            return True, False
+            return self._esc_taken, False
         return False, False
 
 
@@ -164,6 +173,9 @@ class EscGuard:
         self._on_escape = on_escape
         self._lock = threading.Lock()
         self._session: Optional[_Session] = None
+        # R4: True = the user's Esc is taken from the app (a task runs); False = it still signals but also
+        # reaches the app (only a walkthrough's ring shows). Read on every Esc press; set before arm().
+        self.take = True
 
     @property
     def armed(self) -> bool:
@@ -199,7 +211,7 @@ class EscGuard:
         session.thread.join(1.0)
 
     def _run(self, session: _Session) -> None:
-        flt = EscFilter(_key_is_down)
+        flt = EscFilter(_key_is_down, lambda: self.take)
 
         def proc(n_code: int, w_param: int, l_param: int) -> int:
             try:

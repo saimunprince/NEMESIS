@@ -138,6 +138,7 @@ const { IdentityPart, quickContext } = require('./voice-beta/identity');
 const { BridgesPart } = require('./voice-beta/bridges');
 const { ProvidersPart } = require('./voice-beta/providers');
 const { RunsPart } = require('./voice-beta/runs');
+const { GuidePart } = require('./voice-beta/guide');   // Roamies plan R4: the walkthrough's ring and switch
 const { FilesPart } = require('./voice-beta/files');
 
 const REQUEST_TIMEOUT_MS = 20 * 1000;
@@ -327,6 +328,8 @@ class VoiceBetaManager {
       fallback: cleanFallback(stored.fallback) || [],
       // Roamies plan R9 / R10 / R11 / R16 (voice-beta/config.js modelExtras): off / not set by default.
       ...this._modelExtras(stored),
+      // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
+      walkthrough: stored.walkthrough === true,
     };
   }
 
@@ -345,7 +348,8 @@ class VoiceBetaManager {
     const notes = this._notesPayload();
     if (notes) payload.notes = notes;
     // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
-    return this._modelExtrasPayload(payload, config);
+    // Roamies plan R4: the walkthrough switch (voice-beta/guide.js), after Lite mode (which turns the screen off).
+    return this._walkthroughPayload(this._modelExtrasPayload(payload, config), config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -736,6 +740,9 @@ class VoiceBetaManager {
           if (this.child === child) this._onScreen(message);
         } else if (message.event === 'pointer') {
           if (this.child === child) this._onPointer(message);
+        } else if (message.event === 'guide') {
+          // Roamies plan R4: a walkthrough step's ring (engine walkthrough.py; voice-beta/guide.js).
+          if (this.child === child) this._onGuide(message);
         } else if (message.event === 'work') {
           if (this.child === child) this._onWork(message);
         } else if (message.event === 'visual') {
@@ -1014,7 +1021,7 @@ class VoiceBetaManager {
 
 // The manager's methods by area live in voice-beta/*.js. They are copied onto the class here, as if
 // written in it (same `this`, not enumerable). A name defined twice is a mistake: fail at load.
-for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart]) {
+for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart]) {
   for (const name of Object.getOwnPropertyNames(Part.prototype)) {
     if (name === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(VoiceBetaManager.prototype, name)) throw new Error(`VoiceBetaManager.${name} is defined twice`);

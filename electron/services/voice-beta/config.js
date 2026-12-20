@@ -322,6 +322,8 @@ class ConfigPart {
       localVision: { ...(config.localVision || { ollama: 'unset' }) },
       replaceRetired: config.replaceRetired === true,
       tokensOnHome: config.tokensOnHome === true,
+      // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
+      walkthrough: config.walkthrough === true,
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -414,8 +416,8 @@ class ConfigPart {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
     }
-    // Roamies plan R9 / R10 / R11 / R16.
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome']) {
+    // Roamies plan R9 / R10 / R11 / R16, and R4 (walkthrough).
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];
