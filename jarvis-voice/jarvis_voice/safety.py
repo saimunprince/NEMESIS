@@ -550,6 +550,43 @@ def normalize_command(command: str, bash: bool = False) -> str:
     return _views(command, bash).norm
 
 
+_BASH_KEYWORD = re.compile(r"(^|[\s;&|({])(?:then|do|else|elif|!)\s+")
+# The word Bash runs as a command: at a line's start, after ; & | ( { or a backtick, or after a
+# wrapper that runs the next word (sudo rm, env X=1 rm, xargs rm). Arguments are left alone.
+_BASH_COMMAND_WORD = re.compile(
+    r"(^|[;&|({\n`]\s*|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid|xargs)\s+(?:-\S+\s+)*|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)([^\s;&|()<>]+)"
+)
+
+
+def _command_name(word: str) -> str:
+    word = re.sub(r"\\(?=[a-z0-9_./-])", "", word)  # \rm, r\m: a backslash only quotes the next letter
+    return re.sub(r"^(?:/usr)?(?:/local)?/s?bin/(?=[a-z])", "", word)  # /bin/rm, /usr/sbin/mkfs.ext4
+
+
+_BASH_ASSIGN = re.compile(r"(?:^|[\s;&|(])(?:export\s+|declare\s+(?:-\w+\s+)*|local\s+|readonly\s+)?([a-z_]\w*)=([^\s;&|'\"()]+|'[^']*'|\"[^\"]*\")")
+_TILDE_USER = re.compile(r"(?<![\w/~.-])~[a-z_][\w-]*")
+
+
+def _bash_plain(text: str) -> str:
+    """A Bash command as the rules should read it (live audit, 20 Dec 2026: these all got past the
+    never-run rules). The command name is what Bash runs, so:
+
+      /bin/rm, /usr/bin/rm, /sbin/mkfs.ext4   → rm, mkfs.ext4   (a path in front of the command)
+      \\rm, r\\m                              → rm              (a backslash only quotes the next letter)
+      if x; then rm …; for …; do rm …; ! rm  → ; rm …          (a keyword in front of a command)
+      H=~; rm -rf $H, export H=$HOME; rm $H  → rm -rf ~        (an unquoted variable holds the path)
+      ~otheruser                             → ~               (another person's home is a home too)
+    """
+    text = _BASH_KEYWORD.sub(lambda m: m.group(1) + "; ", text)
+    text = _BASH_COMMAND_WORD.sub(lambda m: m.group(1) + _command_name(m.group(2)), text)
+    text = _TILDE_USER.sub("~", text)
+    for name, value in {m.group(1): m.group(2).strip("'\"") for m in _BASH_ASSIGN.finditer(text)}.items():
+        if name in ("home",) or not value:
+            continue
+        text = re.sub(r"\$\{" + re.escape(name) + r"\}|\$" + re.escape(name) + r"\b(?!\s*=)", lambda _m, value=value: value, text)
+    return text
+
+
 def _views(command: str, bash: bool = False) -> _Views:
     raw = str(command or "").lower()
     bash = bash or bool(_BASH_CONTEXT.search(raw))
@@ -560,6 +597,8 @@ def _views(command: str, bash: bool = False) -> _Views:
     text = re.sub(r"`(.)", r"\1", text, flags=re.S)  # PowerShell escapes: i`ex → iex
     text = re.sub(r"(?<=\w)(?:''|\"\")(?=\w)", "", text)  # i''ex / p""owershell
     text = _CHAR_CODE.sub(_char, text)
+    if bash:
+        text = _bash_plain(text)
     text = _expand(_collapse(text), bash)
     # `$p = 'C:\Users\me'; Remove-Item $p` → the literal
     values = {m.group(1): (m.group(3) if m.group(3) is not None else m.group(4)) for m in _ASSIGNED.finditer(text)}
