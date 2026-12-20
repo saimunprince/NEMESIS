@@ -102,6 +102,20 @@ describe('which controls wait for the user', () => {
     expect(by('Safety').guard).toBe('open'); // going to a section changes nothing
   });
 
+  it('changes that give Jarvis more power ask first: skill permissions, its own personality, routines, startup commands, boards', () => {
+    mount(`<div class="nx-settings nx-page" role="dialog" aria-modal="true" aria-labelledby="sk" data-page="nx-skills"><h2 id="sk">Skills</h2>
+      <label><input type="checkbox"/>Run commands on this PC</label><label><input type="checkbox"/>Let me install skills from the internet</label>
+      <button>New skill</button><button>Close</button></div>`);
+    const guards = Object.fromEntries(look().controls.map((c) => [c.label, c.guard]));
+    expect(guards).toEqual({ 'Run commands on this PC': 'ask', 'Let me install skills from the internet': 'ask', 'New skill': 'ask', Close: 'open' });
+    mount(`<div class="nx-settings nx-page" role="dialog" aria-modal="true" aria-labelledby="ch" data-page="nx-character"><h2 id="ch">Character</h2><label>Personality prompt <textarea></textarea></label></div>`);
+    expect(look().controls[0].guard).toBe('ask');
+    for (const section of ['startup', 'devices', 'teach', 'brain']) {
+      mount(settings(section, '<label class="nx-switch"><input type="checkbox"/><span>Accept commands from a second start</span></label>').replace('data-section="voice"', `data-section="${section}" aria-current="page"`).replace('data-section="voice" aria-current="page"', `data-section="${section}" aria-current="page"`));
+      expect(look().controls.find((c) => c.label === 'Accept commands from a second start')!.guard, section).toBe('ask');
+    }
+  });
+
   it('everything in Safety asks first, in Bangla too', () => {
     mount(settings('safety', '<label class="nx-switch"><input type="checkbox" checked/><span>Ask before risky actions</span></label>'));
     expect(look().controls.find((c) => c.label === 'Ask before risky actions')!.guard).toBe('ask');
