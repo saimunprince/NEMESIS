@@ -1887,6 +1887,11 @@ def work_settings(payload: Any) -> Settings:
     settings.character = parsed.character
     settings.screen_aim = parsed.screen_aim
     settings.stay_quiet = False
+    # The user's "never run" phrases hold for the work desk too: a work task may come before any
+    # conversation sent them, or after the list changed.
+    from jarvis_voice import safety
+
+    safety.set_user_blocked(parsed.blocked_commands)
     # User ki skills: Classic ka kaam bhi wohi skills chalata hai jo New.
     settings.skills = parsed.skills
     raw_agent = payload.get("agent") if isinstance(payload.get("agent"), dict) else {}
