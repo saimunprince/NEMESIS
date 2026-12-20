@@ -142,9 +142,27 @@ const cidOf = (message) => (CID.test(String(message?.cid || '')) ? String(messag
 const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
 // Not finished and not parked by the user: what stops being true when the engine goes away.
 const TASK_OPEN = new Set(['queued', 'running', 'needs_input']);
-/** Only known fields, plain types and capped text reach the page. */
-function taskSummary(raw) {
+/**
+ * A summary kept from while self-awareness was on, as it goes out once it is off: without the two
+ * extra fields. The same object when it has neither.
+ */
+function plainTask(task) {
+  if (!task || typeof task !== 'object') return task;
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  if (!('workflow' in task) && !steps.some((st) => st && 'check' in st)) return task;
+  const { workflow: _workflow, ...rest } = task;
+  return { ...rest, steps: steps.map((st) => { const { check: _check, ...plain } = st || {}; return plain; }) };
+}
+
+/**
+ * Only known fields, plain types and capped text reach the page.
+ * `self: true` (self-awareness is switched on, services/self): a step's `check` and a workflow's
+ * `approved` are kept too. Without it the summary is exactly what it was before that feature, so
+ * the page and the phone receive nothing new while the switch is off.
+ */
+function taskSummary(raw, { self = false } = {}) {
   if (!raw || typeof raw !== 'object' || !TASK_ID.test(String(raw.id || ''))) return null;
+  const withSelf = self === true;
   const text = (v, n) => String(v ?? '').slice(0, n);
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
   return {
@@ -157,7 +175,10 @@ function taskSummary(raw) {
     deadline: text(raw.deadline, 40),
     rounds: num(raw.rounds), maxRounds: num(raw.max_rounds),
     minutes: num(raw.minutes), maxMinutes: num(raw.max_minutes),
-    steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20) })) : [],
+    // `check` (workflow.py: 'seen' when the step's effect was looked at afterwards) only where the engine sent one, and only with `self`.
+    steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20), ...(withSelf && typeof st?.check === 'string' && st.check ? { check: text(st.check, 20) } : null) })) : [],
+    // A workflow's plan: approved by the user or not yet (only where the engine sent it, and only with `self`).
+    ...(withSelf && raw.workflow && typeof raw.workflow === 'object' && typeof raw.workflow.approved === 'boolean' ? { workflow: { approved: raw.workflow.approved } } : null),
     evidence: num(raw.evidence) || 0,
     question: text(raw.question, 400),
     progress: text(raw.progress, 300),
@@ -416,6 +437,7 @@ module.exports = {
   TASK_STATES,
   TASK_OPEN,
   taskSummary,
+  plainTask,
   WORK_INTENTS,
   VISUAL_KINDS,
   MAX_MEETING_AUDIO_B64,

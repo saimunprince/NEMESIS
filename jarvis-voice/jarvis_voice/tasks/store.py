@@ -379,6 +379,24 @@ def summary(task: dict[str, Any]) -> dict[str, Any]:
     """The compact form the app shows (event payload and the list command)."""
     plan = task.get("plan") or []
     budget = task.get("budget") or {}
+    workflow = task.get("workflow")
+    out = _summary_fields(task, plan, budget)
+    if isinstance(workflow, dict):
+        # A workflow's plan: approved by the user, or still waiting (workflow.py). The app's view of
+        # the work in hand (electron/services/self/goals.js) tells a waiting plan from a question by it.
+        out["workflow"] = {"approved": workflow.get("approved") is True}
+    return out
+
+
+def _step_summary(step: dict[str, Any]) -> dict[str, Any]:
+    out = {"id": step.get("id"), "text": step.get("text"), "status": step.get("status")}
+    # workflow.py: "seen" when the step's effect was looked at after it ran. Left out when there is none.
+    if isinstance(step.get("check"), str) and step.get("check"):
+        out["check"] = step["check"]
+    return out
+
+
+def _summary_fields(task: dict[str, Any], plan: list[Any], budget: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": task.get("id"), "agent": task.get("agent"), "goal": str(task.get("goal") or "")[:200],
         "status": task.get("status"), "reason": task.get("stop_reason") or "",
@@ -386,7 +404,7 @@ def summary(task: dict[str, Any]) -> dict[str, Any]:
         "priority": task.get("priority") or "normal", "deadline": task.get("deadline") or "",
         "rounds": task.get("rounds_done", 0), "max_rounds": budget.get("rounds"),
         "minutes": round(float(task.get("elapsed") or 0) / 60, 1), "max_minutes": budget.get("minutes"),
-        "steps": [{"id": s.get("id"), "text": s.get("text"), "status": s.get("status")} for s in plan],
+        "steps": [_step_summary(s) for s in plan],
         "evidence": len(task.get("evidence") or []), "question": task.get("question") or "",
         "progress": str(task.get("last_text") or "")[:300], "result": str(task.get("result") or "")[:600],
         "created": task.get("created"), "updated": task.get("updated"),

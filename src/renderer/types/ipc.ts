@@ -1103,6 +1103,11 @@ export interface InvokeMap {
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
+  // Self-awareness (electron/main/ipc/self-handlers.js, docs/SELF_AWARENESS_PLAN.md): off by default. Owner and Admins only while People is on.
+  'self:get-state': [undefined, import('../services/selfAwareness').SelfState | Failure];
+  'self:set-enabled': [{ enabled: boolean }, import('../services/selfAwareness').SelfState | Failure];
+  'self:read': [{ part: import('../services/selfAwareness').SelfPart }, import('../services/selfAwareness').SelfRead | Failure];
+  'self:clear': [{ table?: import('../services/selfAwareness').SelfTable | 'all' } | undefined, import('../services/selfAwareness').SelfCleared | Failure];
   // Plan R5: answer cards (electron/services/answer-cards.js). show / settings from the main window; get / action from that card's own window.
   'cards:show': [import('../features/cards/types').Card, import('../features/cards/types').CardShowResult];
   'cards:get': [{ id: string }, import('../features/cards/types').CardState | Failure];

@@ -449,9 +449,13 @@ function createMemoryScope({
 
   // ── the voice engine's side (voice-beta-manager.js) ────────────────────────
 
-  /** The work desk's memory tools: the store of the person at the screen, or the sentence. */
-  function workMemory() {
-    const picked = pick('typed', 'private');
+  /**
+   * The work desk's memory tools: the store of the person at the screen, or the sentence.
+   * `channel` 'voice': the store of the person speaking instead (self-awareness asks for the
+   * person who asked, services/self/wiring.js). Any other value is the screen, as before.
+   */
+  function workMemory(channel = 'typed') {
+    const picked = pick(channel === 'voice' ? 'voice' : 'typed', 'private');
     if (!picked.ok) return { ok: false, code: picked.reason, message: picked.message };
     const store = memoryOf(picked);
     return store ? { ok: true, store } : { ok: false, code: 'unavailable', message: SENTENCES.unavailable };

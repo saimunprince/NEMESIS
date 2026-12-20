@@ -96,6 +96,9 @@ _MCP: dict[str, str] = {
     "mcp__images__edit_image": "web",
     # Plan R19: the user's own notes folder (notes.py): searched through the document index, written in its write folder.
     "mcp__notes__notes_search": "read_files",
+    # Self-awareness (jarvis_voice/self_state.py): read-only; the answer holds memory counts and the user's tasks.
+    "mcp__self__self_state": "memory",
+    "mcp__self__my_work": "memory",
     "mcp__notes__notes_write": "write_files",
 }
 

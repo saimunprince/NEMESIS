@@ -450,3 +450,20 @@ Written from each area's report and `src/renderer/types/ipc.ts`. R3's handlers a
 | `cards:get-settings`, `cards:set-settings` | invoke | none, `{ enabled: boolean }` | set from the main window only | settings (`<userData>/answer-cards.json`) |
 | `cli-commands:get-state` | invoke | none | none needed | settings (switch, the five commands, the program's path when packaged) |
 | `cli-commands:set-enabled` | invoke | `boolean` | boolean only | settings (`<userData>/cli-commands.json`); the commands themselves arrive through the single-instance lock, not over IPC |
+
+### Self-awareness (20 Dec 2026, branch `self-awareness`)
+
+Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 341, handled 341, owed 0, unreachable 0.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `self:get-state` | invoke | none | none needed; `locked` under Face Lock or signed out; while People is on only the Owner or an Admin at the screen gets an answer (`not_allowed`) | settings (the master switch, each part's switch, when the daily roll-up last ran in this app run; `null` when it has not) |
+| `self:set-enabled` | invoke | `{ enabled: boolean }` | boolean only (`bad_request`); `locked`; People's rules are asked for `system_settings` (the switch in Settings is the person's own yes), then only the Owner or an Admin may change it (`not_allowed`) | settings (`<userData>/self-awareness.json`); writes nothing else. Turning it on or off is written to `self_events` |
+| `self:read` | invoke | `{ part }`, one of `identity`, `environment`, `capabilities`, `memory`, `behaviour`, `goals` | fixed list (`bad_request`); `locked`; while the feature is on People's rules are asked for `own_memory`, and the service answers only the Owner and Admins | read-only. Answers `{ ok, part, data }`; a part that was not read is `{ at, ok: false, reason }` in `data` (`off`, `not_allowed`, `not_measured`, `error`, `timeout`, `local_only`), never an empty value or a zero. Texts pass the log redaction. `memory` can carry the words of stale and conflicting memories (not of sensitive ones, none while memory is paused); `goals` carries task and to-do titles |
+| `self:clear` | invoke | `{ table? }`, one of the six `self_*` tables or `all` (default) | fixed list (`bad_request`); `locked`; People's rules are asked for `system_settings` (pressing Clear is the person's own yes), then only the Owner or an Admin (`not_allowed`); `not_ready` when the memory database is not open | deletes the rows of the `self_*` tables only, never a memory. Works while the feature is off (it then creates no table and writes no audit row). Answers `{ ok, table, deleted, total, recorded }` |
+
+The six `self_*` tables are in the memory database but are not a memory migration: `services/self/store.js` creates them by name the first time it is used while the switch is on (`services/self/tables.js`). With the switch off the memory database is not touched and its version does not change.
+
+No channel here can write a record, run a command, or change a permission, a key, a rule or code.
+
+Engine side (not renderer channels): the engine event `self` (`{ id, action: 'state' | 'work', args }`, `jarvis_voice/self_state.py`) is answered by `voice-beta/bridges.js` `_onSelf` with `POST /self/result`; the switch is pushed to a running engine with `POST /self/config`.

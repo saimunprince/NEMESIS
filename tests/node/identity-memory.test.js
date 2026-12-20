@@ -1899,3 +1899,32 @@ test('real stores: a person\'s database and notes are their own files, apart fro
   assert.equal(fs.existsSync(folder), false);
   assert.equal(memory.status().stats.memories, 1, 'the Owner\'s is as it was');
 });
+
+test('the work memory of the person speaking: asked by voice it is the speaker\'s store, not the one at the screen (self-awareness)', async (t) => {
+  const ctx = people(world(t));
+  const { scope, owner, rina } = ctx;
+  ctx.state.talking = true;
+  hears(ctx, rina);
+  const spoken = scope.workMemory('voice');
+  assert.equal(spoken.ok, true);
+  assert.equal(ctx.opened.memory.length, 1);
+  assert.equal(spoken.store, ctx.opened.memory[0], 'the speaker\'s own store');
+  assert.notEqual(spoken.store, owner.memory);
+  // Nobody proved themselves at the screen: the screen has no memory, and any other word is the screen.
+  for (const channel of [undefined, 'typed', 'VOICE', null, 5]) {
+    const atScreen = channel === undefined ? scope.workMemory() : scope.workMemory(channel);
+    assert.equal(atScreen.ok, false, String(channel));
+    assert.ok(['unknown_person', 'not_private'].includes(atScreen.code), `${String(channel)}: ${atScreen.code}`);
+    assert.equal('store' in atScreen, false);
+  }
+  // The Owner proves himself at the screen while Rina is the voice: each channel keeps its own person
+  // (or the scope\'s own refusal), never the other one\'s store.
+  proves(ctx, ctx.ownerP, PIN);
+  const typedNow = scope.workMemory('typed');
+  const voiceNow = scope.workMemory('voice');
+  if (typedNow.ok) assert.equal(typedNow.store, owner.memory);
+  else assert.equal(typedNow.code, 'not_private');
+  if (voiceNow.ok) assert.equal(voiceNow.store, ctx.opened.memory[0]);
+  else assert.equal(voiceNow.code, 'not_private');
+  assert.deepEqual(owner.memory.calls, []);
+});

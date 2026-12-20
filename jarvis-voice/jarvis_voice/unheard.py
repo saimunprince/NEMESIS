@@ -112,7 +112,7 @@ _READ_BUILTIN = frozenset({
 })
 # Bare names (after the last "__") of our own and the app's read-only tools.
 _READ_SHORT = re.compile(
-    r"^(?:recall|memory_recall|web_search|past_research|notes_search|what_can_you_do|query_recent_chat|"
+    r"^(?:recall|memory_recall|web_search|past_research|notes_search|what_can_you_do|self_state|my_work|query_recent_chat|"
     r"search_\w+|list_\w+|read_\w+|get_\w+|find_\w+|query_\w+|\w+_status|"
     r"browse_read|browse_screenshot|take_screenshot|ask_user|load_skill|show_screen|"
     r"open_info_panel|close_panel|today_headline_print_tool)$"
