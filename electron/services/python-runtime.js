@@ -131,7 +131,9 @@ function standInVenv(venvRoot, home, { base = standInBase() } = {}) {
     if (!interpreter) throw new Error(`no interpreter in ${home}`);
     const lib = path.join(venvRoot, 'venv', 'lib');
     if (!fs.existsSync(lib)) throw new Error(`${lib} is missing`);
-    const dir = path.join(base, path.basename(path.resolve(venvRoot)));
+    // One folder per installed copy (a deb in /opt and a tar.gz in the home folder must not repoint each other's lib).
+    const where = path.resolve(venvRoot);
+    const dir = path.join(base, `${path.basename(where)}-${require('crypto').createHash('sha256').update(where).digest('hex').slice(0, 8)}`);
     fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
     pointAt(path.join(dir, 'bin', 'python'), interpreter);
     pointAt(path.join(dir, 'lib'), lib);

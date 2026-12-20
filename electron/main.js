@@ -1608,7 +1608,10 @@ function buildServices() {
     onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
-    isAllowed: () => true,
+    // Starting work from the window (a chat turn, a work-desk task, the Visual Hub, the world brief) is held
+    // while Face Lock is on or the account is signed out, like mail, docs and routines; stopping stays open.
+    // Smoke runs of a dev build that skip the sign-in screen are let through (signin-gate.js).
+    isAllowed: () => !isLocked() && (!signedOut() || require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env })),
     getCloudState: () => ({ signedIn: false, active: false }),
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
     // Each finished piece of work (counts and kind only, never what was said) goes to `events`.

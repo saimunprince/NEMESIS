@@ -931,6 +931,27 @@ class ComputerAgent:
 
         aci.generate_text_coords = to_screen
 
+    def _fit_portal(self) -> None:
+        """Wayland: clicks go to the portal, which counts in the desktop's own (logical) pixels.
+        pyautogui.size() is XWayland's root, in physical pixels on a scaled display (mutter's
+        xwayland-native-scaling), so at 200% every click landed twice as far out (audit, 20 Dec 2026).
+        The model's coordinates are mapped onto the portal's size instead."""
+        try:
+            w, h = self._gui.size()
+        except Exception:  # noqa: BLE001 - keep the size we have
+            return
+        if not (w and h) or (w, h) == (self.screen_w, self.screen_h):
+            return
+        log.info("Input portal desktop %dx%d (screen size was %dx%d): clicks follow the portal", w, h, self.screen_w, self.screen_h)
+        self.screen_w, self.screen_h = int(w), int(h)
+        self.scaled_w, self.scaled_h = _scaled_size(self.screen_w, self.screen_h, SCREENSHOT_MAX_DIM)
+        aci = getattr(self, "grounding_agent", None)
+        if aci is not None:
+            aci.width, aci.height = self.screen_w, self.screen_h
+            if not GROUNDING_W:
+                aci.engine_params_for_grounding["grounding_width"] = self.scaled_w
+                aci.engine_params_for_grounding["grounding_height"] = self.scaled_h
+
     # ── ek task ─────────────────────────────────────────────────────────────
     def run(self, t: Task) -> Dict[str, Any]:
         # fast = reflection band (har step par ek LLM call kam, ~30% tez).
@@ -964,6 +985,7 @@ class ComputerAgent:
             ready = getattr(self._gui, "ensure_ready", None)
             if ready is not None:
                 ready()
+                self._fit_portal()
             status = self._loop(t)
         except TaskStopped:
             status = "stopped"

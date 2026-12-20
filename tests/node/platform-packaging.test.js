@@ -30,9 +30,10 @@ function bashVar(name) {
 
 test('Ubuntu targets are unchanged: tar.gz and deb, x64, the same deb dependencies', () => {
   assert.deepEqual(builder.linux.target, [{ target: 'tar.gz', arch: ['x64'] }, { target: 'deb', arch: ['x64'] }]);
-  assert.deepEqual(builder.deb.depends, ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'python3', 'python3-gi', 'bubblewrap', 'socat']);
+  assert.deepEqual(builder.deb.depends, ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'python3', 'python3-gi', 'gir1.2-atspi-2.0', 'libgbm1', 'libasound2t64 | libasound2', 'bubblewrap', 'socat']);
   const known = new Set(NEEDS.flatMap((n) => n.debian));
-  for (const name of builder.deb.depends) assert.ok(known.has(name), `${name} is in linux-packages.js`);
+  // "a | b": either package is enough (Ubuntu 24.04 renamed some libraries with a t64 suffix).
+  for (const name of builder.deb.depends.flatMap((d) => d.split('|').map((x) => x.trim()))) assert.ok(known.has(name), `${name} is in linux-packages.js`);
   assert.deepEqual(builder.win.target, [{ target: 'nsis', arch: ['x64'] }]);
 });
 

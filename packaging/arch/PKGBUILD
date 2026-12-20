@@ -38,6 +38,8 @@ depends=(
   'xdg-desktop-portal'
 )
 optdepends=(
+  'mesa: GPU buffers for Electron (the app does not start without it)'
+  'at-spi2-core: the window list computer control checks for private windows'
   'xdg-desktop-portal-gnome: the portal backend for this desktop'
   'xdg-desktop-portal-kde: the portal backend for this desktop'
   'xdg-desktop-portal-hyprland: the portal backend for this desktop'
