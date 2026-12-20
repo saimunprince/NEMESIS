@@ -259,6 +259,8 @@ class VoiceBetaManager {
   setConnectors(service) { this.connectors = service && typeof service.forEngine === 'function' ? service : null; }
   /** The user's own notes folder (electron/services/notes-folder.js, plan R19): main.js hands the service in. */
   setNotes(service) { this.notesFolder = service && typeof service.forEngine === 'function' ? service : null; }
+  /** Boards on USB (electron/services/boards/service.js, Arduino plan A2/A3): main.js hands the service in. */
+  setBoards(service) { this._boards = service && typeof service.run === 'function' ? service : null; }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -639,6 +641,9 @@ class VoiceBetaManager {
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';
+      // Boards on USB (Arduino plan A3): the board_* tools only while the user has Boards switched on
+      // (Settings > Devices, off by default). A change reaches the engine at its next start.
+      try { if (this._boards?.isEnabled?.()) env.JARVIS_VOICE_BOARDS = '1'; } catch { /* off */ }
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
@@ -757,6 +762,8 @@ class VoiceBetaManager {
           if (this.child === child) void this._onMemory(message);
         } else if (message.event === 'notes') {
           if (this.child === child) void this._onNotes(message);
+        } else if (message.event === 'board') {
+          if (this.child === child) void this._onBoard(message);
         } else if (message.event === 'model_resolved') {
           // A retired model was swapped for the newest of its family (engine model_catalog.py).
           if (this.child === child) {

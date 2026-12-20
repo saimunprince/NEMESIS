@@ -8,7 +8,8 @@ const { named } = require('../../services/assistant-name');
  *   routines:update        { id, patch, source? }    → { ok, routine } | { ok:false, code }
  *   routines:delete        { id }                    → { ok } | { ok:false, code }
  *   routines:run-now       { id }                    → { ok, started } | { ok:false, code }
- *   routines:set-settings  { maxRunsPerDay }         → { ok, settings } | { ok:false, code }
+ *   routines:set-settings  { maxRunsPerDay?, sensorTriggers? } → { ok, settings } | { ok:false, code }
+ *                          (sensorTriggers: sensor routines, Arduino plan A4; off by default)
  *
  *   event 'routines:event' { type: 'changed' | 'running' | 'result', … } → the main window
  *
@@ -41,8 +42,9 @@ function sourceOf(args) {
  * @param {() => any} o.getWindow        the main BrowserWindow (or null)
  * @param {object} [o.dialog]            electron dialog (confirmation before phone delivery)
  * @param {() => string | null} [o.wakeTime]  learned wake time "HH:MM" for `afterWake` routines
+ * @param {() => any} [o.getBoards]      the boards service (boards/service.js `run`), for sensor routines (A4)
  */
-function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, gatherContext = null, wakeTime = () => null, ipcMain = electronIpcMain, log = console } = {}) {
+function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phoneReady, isLocked, getWindow, dialog, gatherContext = null, wakeTime = () => null, getBoards = () => null, ipcMain = electronIpcMain, log = console } = {}) {
   const emit = (type, payload) => {
     try {
       const win = getWindow?.();
@@ -65,7 +67,7 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
       noLink: true,
       title: named('Jarvis routine'),
       message: `Send this routine's results to your phone?`,
-      detail: `${named('Jarvis')} wants to set up the routine "${String(name).slice(0, 80)}" (${kind === 'watch' ? 'watch a page' : 'a scheduled request'}: ${String(what || '').slice(0, 200)}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.`,
+      detail: `${named('Jarvis')} wants to set up the routine "${String(name).slice(0, 80)}" (${kind === 'watch' ? 'watch a page' : kind === 'sensor' ? 'a sensor alert' : 'a scheduled request'}: ${String(what || '').slice(0, 200)}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.`,
     };
     const res = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     return res && res.response === 0;
@@ -87,6 +89,12 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
     confirmOffPc,
     gatherContext,
     wakeTime,
+    // A4: one read through the boards service, as a scheduled job (its rule-table note says so).
+    readSensor: (args) => {
+      const boards = getBoards?.();
+      if (!boards || typeof boards.run !== 'function') return Promise.resolve({ ok: false, code: 'unavailable' });
+      return boards.run('read', args, { origin: 'scheduled' });
+    },
     log,
   });
 

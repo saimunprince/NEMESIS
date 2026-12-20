@@ -8,7 +8,9 @@ The app's emergency stop (electron/services/emergency-stop.js) reaches here thro
   - open "Ask before irreversible actions" questions are answered no (approval.py);
   - background tasks that hold the screen stop (tasks/runner.py; none do today);
   - the live conversation's running work stops (pipeline.interrupt_work: brain and interpreter);
-  - every Classic work desk's running job stops (work.py).
+  - every Classic work desk's running job stops (work.py);
+  - every board call still waiting for the app ends (boards.py; a pin write the app has not sent yet is not
+    sent: the app's serial service drops a command it gets after the stop, docs/ARDUINO_SENSORS_PLAN.md section 4).
 
 Nothing here gives a permission or approves anything: it only stops and refuses.
 A stop that starts in the engine itself (for example a spoken stop) calls `stop_all(reason, tell_app=True)`,
@@ -64,6 +66,13 @@ def _stop_tasks() -> list[str]:
     return runner.stop_screen_work()
 
 
+def _stop_boards() -> int:
+    """Every board_* call still waiting for the app ends as stopped; returns how many."""
+    from jarvis_voice import boards
+
+    return boards.cancel_all("stopped")
+
+
 async def _interrupt_live() -> bool:
     from jarvis_voice import pipeline
 
@@ -90,7 +99,7 @@ async def stop_all(reason: Any = "app", *, tell_app: bool = False) -> dict[str, 
     Each part is guarded: one that fails never keeps the others from stopping.
     """
     why = _reason(reason)
-    result: dict[str, Any] = {"reason": why, "latched": True, "hands": False, "watches": 0, "approvals": 0, "tasks": [], "live": False, "desks": 0}
+    result: dict[str, Any] = {"reason": why, "latched": True, "hands": False, "watches": 0, "approvals": 0, "tasks": [], "live": False, "desks": 0, "boards": 0}
     try:
         result["hands"] = _stop_hands()
     except Exception as error:  # noqa: BLE001
@@ -106,6 +115,10 @@ async def stop_all(reason: Any = "app", *, tell_app: bool = False) -> dict[str, 
         result["approvals"] = _decline_approvals()
     except Exception as error:  # noqa: BLE001
         logger.warning(f"Stop all: open questions were not answered ({type(error).__name__}: {error})")
+    try:
+        result["boards"] = _stop_boards()
+    except Exception as error:  # noqa: BLE001
+        logger.warning(f"Stop all: board calls were not ended ({type(error).__name__}: {error})")
     try:
         result["tasks"] = _stop_tasks()
     except Exception as error:  # noqa: BLE001

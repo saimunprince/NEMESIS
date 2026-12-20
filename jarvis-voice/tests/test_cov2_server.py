@@ -200,7 +200,7 @@ STRICT_JSON_ROUTES = (
     ("/beta/interpreter", "bad_request"), ("/beta/turn", "bad_request"), ("/work/task", "bad_request"),
     ("/visual/run", "bad_request"), ("/visual/warm", "bad_request"), ("/world/run", "bad_request"),
     ("/world/search-result", "bad_request"), ("/browser/result", "bad_request"), ("/memory/result", "bad_request"),
-    ("/notes/result", "bad_request"), ("/notes/config", "bad_request"), ("/chrome/result", "bad_request"), ("/connector/result", "bad_request"), ("/soul/think", "bad_request"),
+    ("/notes/result", "bad_request"), ("/notes/config", "bad_request"), ("/chrome/result", "bad_request"), ("/board/result", "bad_request"), ("/connector/result", "bad_request"), ("/soul/think", "bad_request"),
     ("/meeting/transcribe", "bad_request"), ("/api/offer", "bad_offer"),
 )
 
@@ -674,7 +674,7 @@ class CollaboratorAnswerTests(ServerCase):
                 self.refused(self.post(path, content=BAD_JSON), 400, "bad_request")
 
     def test_results_for_calls_nobody_waits_for_are_not_delivered(self) -> None:
-        for path in ("/browser/result", "/memory/result", "/notes/result", "/chrome/result", "/connector/result"):
+        for path in ("/browser/result", "/memory/result", "/notes/result", "/chrome/result", "/board/result", "/connector/result"):
             with self.subTest(path=path):
                 self.assertEqual(self.post(path, {"id": "nobody", "result": {"ok": True}}).json(), {"ok": True, "delivered": False})
                 self.refused(self.post(path, ["id"]), 400, "bad_request")
@@ -696,7 +696,7 @@ class CollaboratorAnswerTests(ServerCase):
         self.refused(self.post("/notes/config", ["notes"]), 400, "bad_request")
 
     def test_a_result_wakes_the_call_that_waits_for_it(self) -> None:
-        from jarvis_voice import app_memory, browser, chrome, connectors, notes
+        from jarvis_voice import app_memory, boards, browser, chrome, connectors, notes
 
         async def wait_for(module, call_id: str):
             future = asyncio.get_running_loop().create_future()
@@ -708,7 +708,7 @@ class CollaboratorAnswerTests(ServerCase):
 
         for path, module in (
             ("/browser/result", browser), ("/memory/result", app_memory), ("/notes/result", notes), ("/chrome/result", chrome),
-            ("/connector/result", connectors),
+            ("/connector/result", connectors), ("/board/result", boards),
         ):
             with self.subTest(path=path):
                 future = self.client.portal.call(wait_for, module, "call-1")

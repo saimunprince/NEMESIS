@@ -1,8 +1,9 @@
 'use strict';
 /**
  * Native modules must load inside Electron (not plain Node). better-sqlite3 13 ships N-API
- * prebuilds and @jitsi/robotjs ships its own, so nothing is compiled here; this only checks
- * that both load under the installed Electron and says so clearly when one does not.
+ * prebuilds, @jitsi/robotjs ships its own and serialport (@serialport/bindings-cpp) ships N-API
+ * prebuilds too, so nothing is compiled here (no electron-rebuild); this only checks that all
+ * three load under the installed Electron and says so clearly when one does not.
  */
 const { spawnSync } = require('child_process');
 const path = require('path');

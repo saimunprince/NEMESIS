@@ -80,6 +80,7 @@ from jarvis_voice import lessons
 from jarvis_voice import images
 from jarvis_voice import connectors
 from jarvis_voice import hold_line
+from jarvis_voice import boards
 from jarvis_voice import chrome
 from jarvis_voice import verify_done
 from jarvis_voice import notes
@@ -116,6 +117,8 @@ from jarvis_voice import host  # noqa: E402
 from jarvis_voice.agent_words import (  # noqa: E402,F401  (moved; still reachable as agent.<name>)
     APP_MEMORY_PREFIX,
     APP_MEMORY_SERVER,
+    BOARDS_PREFIX,
+    BOARDS_SERVER,
     BROWSER_PREFIX,
     BROWSER_SERVER,
     CHROME_PREFIX,
@@ -625,6 +628,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if chrome.available() and config.lean is None:
             # The app asks the user itself before anything that commits them (chrome-control.js); page text is untrusted (taint "chrome").
             servers[CHROME_SERVER] = create_sdk_mcp_server(name=CHROME_SERVER, version="1.0.0", tools=chrome.sdk_tools())
+        if boards.available() and config.lean is None:
+            # Boards on USB (boards.py, plan A3): only when the app switched Boards on. Every pin write is asked on screen (_board_gate).
+            servers[BOARDS_SERVER] = create_sdk_mcp_server(name=BOARDS_SERVER, version="1.0.0", tools=boards.sdk_tools())
         if self._app_memory_on():
             servers[APP_MEMORY_SERVER] = create_sdk_mcp_server(name=APP_MEMORY_SERVER, version="1.0.0", tools=app_memory.sdk_tools())
         if notes.active() and config.lean is None:
@@ -1208,6 +1214,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if connectors.is_tool(name):
                 # User-added connector (connectors.py): its own permission (ask / reads / all), on the approval banner.
                 return await self._connector_gate(name, args)
+            if name == boards.SET_NAME:
+                # Plan A3: the app asks for every pin write; after untrusted content the engine asks first (agent_gate.py `_board_gate`).
+                return await self._board_gate(name, args)
             if name.startswith(BROWSER_PREFIX):
                 # Product rule (browser.py): buying, paying, signing up, deleting an account or sending on
                 # a website always asks on screen, whatever the "Ask before irreversible actions" setting.

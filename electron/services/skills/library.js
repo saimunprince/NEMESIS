@@ -78,10 +78,11 @@ const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 // All three are optional. A skill without `permissions` has "not declared" (empty list).
 // `none`: declared, but the skill needs no tools (the engine then allows only harmless ones).
 // Next to other words it is dropped: the other words win.
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none'];
 const PERMISSION_SET = new Set(PERMISSIONS);
 // A skill that declares one of these is shown as needing confirmation.
-const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files']);
+// `devices`: a skill may switch pins on a board on USB (each switch is still asked on screen).
+const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files', 'devices']);
 const PERMISSION_LABELS = {
   read_files: 'read your files',
   write_files: 'change or create files',
@@ -90,6 +91,7 @@ const PERMISSION_LABELS = {
   screen: 'see your screen',
   memory: 'use what it remembers about you',
   messages: 'read or send messages',
+  devices: 'read sensors and switch pins on boards on USB',
   none: 'use no tools',
 };
 const DEFAULT_VERSION = '0.0.0';

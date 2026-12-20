@@ -12,6 +12,7 @@ import {
   type Delivery,
   type Routine,
   type Schedule,
+  type SensorRule,
 } from '../routines';
 
 /**
@@ -68,14 +69,47 @@ function scheduleText(s: Schedule): string {
   if (s.type === 'once') return `once at ${new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
   if (s.type === 'hours') return `every ${s.every} hours`;
   if (s.type === 'weekly') return `every ${DAY_NAMES[s.day]} at ${s.time}`;
+  if (s.type === 'sensor') return 'when a sensor value crosses its limit';
   return `${s.type === 'daily' ? 'every day' : 'weekdays'} ${s.afterWake ? `after the user wakes up (${s.time} until that is learned)` : `at ${s.time}`}`;
 }
 
+/** Arduino plan A4: "temp above 30 for 10 min". */
+function sensorText(rule: SensorRule | undefined): string {
+  if (!rule) return 'a sensor';
+  const what = rule.op === 'outside' ? `outside ${rule.value} to ${rule.high}` : `${rule.op} ${rule.value}`;
+  return `${rule.sensor}${rule.board ? ` on board ${rule.board}` : ''} ${what}${rule.forMinutes ? ` for ${rule.forMinutes} min` : ''}`;
+}
+
+/** The sensor condition asked for, or the reason it cannot be used (main checks it again). */
+export function sensorFrom(args: Record<string, unknown>): { value: SensorRule } | { error: string } {
+  const sensor = String(args.sensor ?? '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(sensor)) return { error: 'sensor is needed: a sensor name from board_list (for example temp).' };
+  const op = String(args.condition ?? '');
+  if (op !== 'above' && op !== 'below' && op !== 'outside') return { error: 'condition must be above, below or outside.' };
+  const value = Number(args.value);
+  if (args.value === undefined || args.value === null || args.value === '' || !Number.isFinite(value)) return { error: 'value (the limit) is needed as a number.' };
+  const rule: SensorRule = { sensor, op, value, forMinutes: 0 };
+  if (op === 'outside') {
+    const high = Number(args.high);
+    if (args.high === undefined || args.high === null || args.high === '' || !Number.isFinite(high) || high <= value) return { error: 'for outside, value is the low limit and high the high limit (higher than value).' };
+    rule.high = high;
+  }
+  if (args.for_minutes !== undefined && args.for_minutes !== null && args.for_minutes !== '') {
+    const minutes = Number(args.for_minutes);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) return { error: 'for_minutes must be a whole number from 0 to 1440.' };
+    rule.forMinutes = minutes;
+  }
+  const board = String(args.board ?? '').trim();
+  if (board) rule.board = board;
+  return { value: rule };
+}
+
 function routineLine(r: Routine): string {
-  const what = r.kind === 'watch' ? `watches ${r.url}` : `asks: ${brief(r.prompt ?? '', 80)}`;
-  const state = r.paused ? 'paused' : r.done ? 'done' : r.nextAt ? `next ${new Date(r.nextAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : 'no next run';
+  const what = r.kind === 'watch' ? `watches ${r.url}` : r.kind === 'sensor' ? `alerts when ${sensorText(r.sensor)}` : `asks: ${brief(r.prompt ?? '', 80)}`;
+  const state = r.paused ? 'paused' : r.done ? 'done' : r.kind === 'sensor' ? 'watching' : r.nextAt ? `next ${new Date(r.nextAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : 'no next run';
   const last = r.lastRunAt ? `; last: ${r.lastStatus}${r.lastError ? ` (${brief(r.lastError, 80)})` : ''}` : '';
-  return `- [${r.id}] ${r.name}: ${what}; ${scheduleText(r.schedule)}; ${state}${r.delivery.phone ? '; to phone' : ''}${last}`;
+  const when = r.kind === 'sensor' ? 'checked about every 30 s' : scheduleText(r.schedule);
+  return `- [${r.id}] ${r.name}: ${what}; ${when}; ${state}${r.delivery.phone ? '; to phone' : ''}${last}`;
 }
 
 const REFUSALS: Record<string, string> = {
@@ -86,6 +120,7 @@ const REFUSALS: Record<string, string> = {
   busy: 'That routine is already running.',
   not_found: 'No routine with that id.',
   not_allowed: 'Routines are not connected in this version of the app.',
+  sensor_off: 'Sensor alerts are switched off. Only the user can turn them on (Routines page > Sensor alerts; the board itself is set up in Settings > Devices > Boards); nothing was set up.',
 };
 
 const refusal = (code: string) => REFUSALS[code] ?? `It did not work (${code}).`;
@@ -112,14 +147,22 @@ export const manageRoutines: ToolSpec = {
     '(it can read the user\'s memory and search the web; it can NOT use the screen, mouse, keyboard or any program) and the result ' +
     'comes as a desktop notification and a chat message (phone only if asked). action "create" sets one up (name, request, schedule fields), ' +
     '"list" shows them with their last result, "pause" / "resume" / "delete" / "run_now" act on one by id (or exact name). ' +
-    'Use watch_page instead to be told when a web page changes. Never create one the user did not ask for.',
+    'Use watch_page instead to be told when a web page changes. action "watch_sensor" alerts the user when a value from a board on USB ' +
+    'goes above, below or outside a limit, optionally only after it held for_minutes ("tell me when the room is above 30 degrees for 10 ' +
+    'minutes"); it only notifies, it never switches anything. Use board_list for sensor names. Never create one the user did not ask for.',
   parameters: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['create', 'list', 'pause', 'resume', 'delete', 'run_now'] },
+      action: { type: 'string', enum: ['create', 'watch_sensor', 'list', 'pause', 'resume', 'delete', 'run_now'] },
       id: { type: 'string', description: 'The routine id from "list".', maxLength: 40 },
       name: { type: 'string', description: 'A short name (create), or the exact name of an existing routine.', maxLength: 80 },
       request: { type: 'string', description: 'For create: what Jarvis should do each time, in the user\'s words.', maxLength: 1000 },
+      sensor: { type: 'string', description: 'For watch_sensor: the sensor name from board_list, e.g. temp.', maxLength: 120 },
+      board: { type: 'string', description: 'For watch_sensor: the board id from board_list (only when there are several boards).', maxLength: 40 },
+      condition: { type: 'string', enum: ['above', 'below', 'outside'], description: 'For watch_sensor.' },
+      value: { type: 'number', description: 'For watch_sensor: the limit (for outside: the low limit).' },
+      high: { type: 'number', description: 'For watch_sensor with outside: the high limit.' },
+      for_minutes: { type: 'integer', minimum: 0, maximum: 1440, description: 'For watch_sensor: alert only after the value stayed past the limit this long (default 0).' },
       ...SCHEDULE_PROPS,
     },
     required: ['action'],
@@ -141,6 +184,15 @@ export const manageRoutines: ToolSpec = {
       const res = await createRoutine(ipc, { kind: 'prompt', name, prompt: request, schedule: schedule.value, delivery: deliveryFrom(args) }, 'tool');
       if (!res.ok) return fail(refusal(res.code), res.code === 'declined' ? 'Phone not allowed' : 'Not created');
       return ok(`Routine created: ${routineLine(res.routine)}. It runs only while Jarvis is running on this PC; the user can change it on the Routines page.`, `Routine: ${brief(name, 50)}`);
+    }
+    if (action === 'watch_sensor') {
+      const name = String(args.name ?? '').trim();
+      if (!name) return fail('watch_sensor needs a short name.', 'Missing details');
+      const rule = sensorFrom(args);
+      if ('error' in rule) return fail(rule.error, 'Bad condition');
+      const res = await createRoutine(ipc, { kind: 'sensor', name, sensor: rule.value, schedule: { type: 'sensor' }, delivery: deliveryFrom(args) }, 'tool');
+      if (!res.ok) return fail(refusal(res.code), res.code === 'sensor_off' ? 'Sensor alerts off' : 'Not created');
+      return ok(`Sensor alert set up: ${routineLine(res.routine)}. It only notifies; it never switches anything. It works only while this PC is on and the board is plugged in.`, `Sensor alert: ${brief(name, 40)}`);
     }
     const found = await findRoutine(ipc, args);
     if ('error' in found) return fail(found.error, 'Routine not found');

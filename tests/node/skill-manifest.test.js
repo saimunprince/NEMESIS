@@ -144,7 +144,7 @@ test('permissionsFor is pure and works on skill objects and raw front matter', (
   const input = { permissions: ['web'] };
   permissionsFor(input);
   assert.deepStrictEqual(input, { permissions: ['web'] });
-  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none']);
+  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none']);
 });
 
 test('version helpers', () => {

@@ -962,6 +962,21 @@ async def chrome_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/board/result")
+async def board_result(request: Request):
+    """The app's answer to a `board` event (the serial service, docs/ARDUINO_SENSORS_PLAN.md A3): wakes the waiting board_* call."""
+    from jarvis_voice import boards
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": boards.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/connector/result")
 async def connector_result(request: Request):
     """The app's answer to a `connector` event (user-added MCP connectors, B1): wakes the waiting call."""

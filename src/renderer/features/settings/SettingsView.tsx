@@ -26,11 +26,12 @@ import { ConnectorsSection } from '../connectors/ConnectorsSection';
 import { cx } from '../connectors/strings';
 import { HomeSection } from '../smarthome/HomeSection';
 import { NotesFolderSection } from '../notesfolder/NotesFolderSection';
+import { BoardsSection } from '../boards/BoardsSection';
 import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
 import '../../styles/polish-design-settings.css';
 
-export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'devices' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
 
@@ -47,6 +48,7 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
   { id: 'notify', group: 'pc', icon: 'bell', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
   { id: 'startup', group: 'pc', icon: 'power', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
   { id: 'interface', group: 'pc', icon: 'sliders', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
+  { id: 'devices', group: 'pc', icon: 'pulse', label: () => t('settings.nav.devices'), note: () => t('settings.nav.devicesNote') },
   { id: 'profile', group: 'you', icon: 'person', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
   { id: 'account', group: 'you', icon: 'cloud', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
   { id: 'billing', group: 'you', icon: 'card', label: () => bt('bill.setTitle'), note: () => bt('bill.navNote') },
@@ -197,6 +199,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}
           {current === 'gesture' && <GestureSection ipc={ipc} />}
+          {current === 'devices' && <BoardsSection ipc={ipc} />}
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
           {current === 'mail' && <MailSection ipc={ipc} />}

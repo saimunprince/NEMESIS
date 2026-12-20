@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:7c020bb9-410f-5f57-8a71-c05b628f82af",
+  "serialNumber": "urn:uuid:d06c4b5d-585a-5f89-8858-607dcfc16b98",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,11 +27,11 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "68be6e8aa78185473d473da8495404f106345b38d0b5b7bf978c7745bf82dc02"
+        "value": "2751fe5005b21beec025a1b502b001321cab63c10ec56270877a36868265d6bd"
       },
       {
         "name": "jarvis:components-required",
-        "value": "228"
+        "value": "247"
       },
       {
         "name": "jarvis:components-excluded",
@@ -2321,6 +2321,422 @@
         {
           "alg": "SHA-512",
           "content": "625101c326d470e43f2a33070e6a1fd6fc307959c1b41c58950a7b0c4ddf39db56e29aaa7475939d39ed42ce158187f1ce325882d91df4b1e51ad83cab2f8955"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/binding-mock@10.2.2",
+      "group": "@serialport",
+      "name": "binding-mock",
+      "version": "10.2.2",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/binding-mock@10.2.2",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1c01731a193d3ae14ca6ea2beda4f91b50a13e09f9a92b2495314e4d45fbd9197aa74c7071256c46d1bfc5a1a9e9bc6937b7c8f43fd2f131cb0566c1812ea577"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/bindings-cpp@13.0.0",
+      "group": "@serialport",
+      "name": "bindings-cpp",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/bindings-cpp@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "af6e68e0193fbda3b52f251f63fba547a84283f69688de96a369635656f83e3e5ba9619c4910b856c7b86bd01c6a9b80bbf15e0731c26ca32f450782b8a8f321"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/bindings-interface@1.2.2",
+      "group": "@serialport",
+      "name": "bindings-interface",
+      "version": "1.2.2",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/bindings-interface@1.2.2",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0896947796cbbed33d7397663bdacf0473d74daf51d94c29909d30761f4909871bacf5ac2b3f84aef4748412dea3b34f7a215d8c53b8b289d19638b0e1dd9788"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-byte-length@13.0.0",
+      "group": "@serialport",
+      "name": "parser-byte-length",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-byte-length@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "df6cafa9e4c0a89cc012d5f9cc2acdd4c7a3e7a189e61fdc545b020cf6c5f52d59482f455a33aa34082d072b1e1df153493b3fe19050659719069a25b7cb149e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-cctalk@13.0.0",
+      "group": "@serialport",
+      "name": "parser-cctalk",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-cctalk@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "444ac07b9ee0f60be7962795606227d71ca66f56f33576f642d510775e05a666d041895cae6b919c9c0a6b50604c2ba3a02921b5a4ed80795b0563b19bc536b8"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-delimiter@12.0.0",
+      "group": "@serialport",
+      "name": "parser-delimiter",
+      "version": "12.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-delimiter@12.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "82edbab55b79950a326e1a2b2d33ec1f68f62e75f700e3f6c7fdf8f835124cd6944f3bb67c15f0fa2b158d0269501156bba69e411670e5b2689795fd1b18db97"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-delimiter@13.0.0",
+      "group": "@serialport",
+      "name": "parser-delimiter",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-delimiter@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "42ac9bd055f56afb375da6d0a8d6994a2bf255b97fca5d23cb0226a7b78fbdf64a2f0c7b8c1663bcbf876b0b7dc081bab5fabacdb14cdb8bf30822bb4443148a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-inter-byte-timeout@13.0.0",
+      "group": "@serialport",
+      "name": "parser-inter-byte-timeout",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-inter-byte-timeout@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6b4c3459e7135bb6c3d981d6ae94f3d6eca2580d9f0cdca6d248e63de352c19d9708ff896e2ad9b77d65e379b67b2eaa5c8b53615b9006d866ef9b0f55e1e718"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-packet-length@13.0.0",
+      "group": "@serialport",
+      "name": "parser-packet-length",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-packet-length@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "eb46430c8a98462d17b3648f654a3826be4b2c88ed6feaefccf28c242a21aceead02a483a689dc369701d4ee16db598a4f1623a889d2cfe78caed9342cb7d922"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-readline@12.0.0",
+      "group": "@serialport",
+      "name": "parser-readline",
+      "version": "12.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-readline@12.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3bb732c02582f0f88e32fa3f82094405f0242e3a7f48434430be3a0570f291f28fe664cf338e9731a5f52f4c1a594e835c9a4182368befec97e95ae254f6cde3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-readline@13.0.0",
+      "group": "@serialport",
+      "name": "parser-readline",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-readline@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "768bf7cd8a327f476dd52b9d775ab8d955584385a5962174318bc0300dcc3b2894d48786e2197427a6ee040db0e209770ce082d39b4680b0cdff7c882fcd60b0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-ready@13.0.0",
+      "group": "@serialport",
+      "name": "parser-ready",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-ready@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "24d51003ecb645fb386d4f9c19836a38f9cd30071aca1856f972598a148b417387719b059ce6b617d62d320f555d15887271e574762d8aca7ad84b63970db86f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-regex@13.0.0",
+      "group": "@serialport",
+      "name": "parser-regex",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-regex@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9bb1e921fe7a1b95dcb83740dc3077e19d29262c313516a44e11078d26b8986d393a7598bf4206f25da853261fb86328c1059a56743ef2bf9bae53f11951fe78"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-slip-encoder@13.0.0",
+      "group": "@serialport",
+      "name": "parser-slip-encoder",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-slip-encoder@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7d41d9104c66ea2cc9eeb834035ca35f0bb8b0ecde0643c08c364f7dbf97428aa0b4a024facf877c80a2627ecdd9053d83269e08ef152a05b08be6ff0e8c183a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/parser-spacepacket@13.0.0",
+      "group": "@serialport",
+      "name": "parser-spacepacket",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/parser-spacepacket@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0e85c9de61589b20fc5fff3ddf56a026fac13f1a936980ec3e8972f7f7304127a1feae048d0343f72497071a56cf959ca72094e233aebaca824803ec6c1df412"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40serialport/stream@13.0.0",
+      "group": "@serialport",
+      "name": "stream",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40serialport/stream@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "17bc4b24ab231a8d96b8458c4843b54a299170e03e5ad5880ac635debd1a871f2cd9279c3d01f4eb7dfc836f0e4fb716eee45723ba0440093adaa879807256de"
         }
       ]
     },
@@ -5407,6 +5823,31 @@
         {
           "alg": "SHA-512",
           "content": "25050208afbf08019b186c7ad7c3e51593171fcd49b63eedef7087bfd75dff3556bf18064f6ccb1518e729bf8d838e86230732f9fedff3ca9de1dbaa9652be59"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debug@4.4.0",
+      "name": "debug",
+      "version": "4.4.0",
+      "scope": "required",
+      "purl": "pkg:npm/debug@4.4.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e964d9fc8c4263f4fa0402e8647684e1cb69f719be679918fe9cd86821d115ec958688f196b9bee3acbaf0703a86bd1373012cb28c4d8831142508df3d9fd160"
         }
       ]
     },
@@ -10042,6 +10483,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/node-addon-api@8.3.0",
+      "name": "node-addon-api",
+      "version": "8.3.0",
+      "scope": "required",
+      "purl": "pkg:npm/node-addon-api@8.3.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f153a92c716b3909401fea80d19cee1919402d103afcb561f1026575bac2e03634857a0c3f497801cabc4f3142d35f07ced5a246ac82123d9a4d663652f9c952"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/node-addon-api@8.9.2",
       "name": "node-addon-api",
       "version": "8.9.2",
@@ -12162,6 +12628,31 @@
         {
           "alg": "SHA-512",
           "content": "f08f138d6e4a30e2ac6504efa318ee4886bb7e80303d618eb6cfbaa3bb208f3e35fea303f55407103c62e8f06f2b6974317526a99c8da542be4f6b5069a125bf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/serialport@13.0.0",
+      "name": "serialport",
+      "version": "13.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/serialport@13.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "app.asar node_modules"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3c7a674ddf22b0c18f7c54d9342cce669f66e2600948d5a57bd271bba04f4dc5aaed85e5e6a37bb69f12827d21f96206703e89173e500e08b10b6b38556eefce"
         }
       ]
     },
@@ -14359,6 +14850,7 @@
         "pkg:npm/qrcode@1.5.4",
         "pkg:npm/screenshot-desktop@1.15.8",
         "pkg:npm/selfsigned@5.5.0",
+        "pkg:npm/serialport@13.0.0",
         "pkg:npm/systeminformation@5.33.31",
         "pkg:npm/web-push@3.6.7",
         "pkg:npm/ws@8.23.1"
@@ -14946,6 +15438,86 @@
     {
       "ref": "pkg:npm/%40sentry/core@8.55.2",
       "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/binding-mock@10.2.2",
+      "dependsOn": [
+        "pkg:npm/%40serialport/bindings-interface@1.2.2",
+        "pkg:npm/debug@4.4.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40serialport/bindings-cpp@13.0.0",
+      "dependsOn": [
+        "pkg:npm/%40serialport/bindings-interface@1.2.2",
+        "pkg:npm/%40serialport/parser-readline@12.0.0",
+        "pkg:npm/debug@4.4.0",
+        "pkg:npm/node-addon-api@8.3.0",
+        "pkg:npm/node-gyp-build@4.8.4"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40serialport/bindings-interface@1.2.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-byte-length@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-cctalk@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-delimiter@12.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-delimiter@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-inter-byte-timeout@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-packet-length@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-readline@12.0.0",
+      "dependsOn": [
+        "pkg:npm/%40serialport/parser-delimiter@12.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-readline@13.0.0",
+      "dependsOn": [
+        "pkg:npm/%40serialport/parser-delimiter@13.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-ready@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-regex@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-slip-encoder@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/parser-spacepacket@13.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40serialport/stream@13.0.0",
+      "dependsOn": [
+        "pkg:npm/%40serialport/bindings-interface@1.2.2",
+        "pkg:npm/debug@4.4.0"
+      ]
     },
     {
       "ref": "pkg:npm/%40sindresorhus/is@4.6.0",
@@ -15668,6 +16240,12 @@
       "dependsOn": [
         "pkg:npm/whatwg-mimetype@5.0.0",
         "pkg:npm/whatwg-url@17.3.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/debug@4.4.0",
+      "dependsOn": [
+        "pkg:npm/ms@2.1.3"
       ]
     },
     {
@@ -16755,6 +17333,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/node-addon-api@8.3.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/node-addon-api@8.9.2",
       "dependsOn": []
     },
@@ -17252,6 +17834,25 @@
       "ref": "pkg:npm/serialize-error@7.0.1",
       "dependsOn": [
         "pkg:npm/type-fest@0.13.1"
+      ]
+    },
+    {
+      "ref": "pkg:npm/serialport@13.0.0",
+      "dependsOn": [
+        "pkg:npm/%40serialport/binding-mock@10.2.2",
+        "pkg:npm/%40serialport/bindings-cpp@13.0.0",
+        "pkg:npm/%40serialport/parser-byte-length@13.0.0",
+        "pkg:npm/%40serialport/parser-cctalk@13.0.0",
+        "pkg:npm/%40serialport/parser-delimiter@13.0.0",
+        "pkg:npm/%40serialport/parser-inter-byte-timeout@13.0.0",
+        "pkg:npm/%40serialport/parser-packet-length@13.0.0",
+        "pkg:npm/%40serialport/parser-readline@13.0.0",
+        "pkg:npm/%40serialport/parser-ready@13.0.0",
+        "pkg:npm/%40serialport/parser-regex@13.0.0",
+        "pkg:npm/%40serialport/parser-slip-encoder@13.0.0",
+        "pkg:npm/%40serialport/parser-spacepacket@13.0.0",
+        "pkg:npm/%40serialport/stream@13.0.0",
+        "pkg:npm/debug@4.4.0"
       ]
     },
     {

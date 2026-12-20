@@ -558,7 +558,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
  },
  {
   "name": "manage_routines",
-  "description": "Scheduled routines that run by themselves while Jarvis is running on this PC: at a time the user's own brain answers \`request\` (it can read the user's memory and search the web; it can NOT use the screen, mouse, keyboard or any program) and the result comes as a desktop notification and a chat message (phone only if asked). action \\"create\\" sets one up (name, request, schedule fields), \\"list\\" shows them with their last result, \\"pause\\" / \\"resume\\" / \\"delete\\" / \\"run_now\\" act on one by id (or exact name). Use watch_page instead to be told when a web page changes. Never create one the user did not ask for.",
+  "description": "Scheduled routines that run by themselves while Jarvis is running on this PC: at a time the user's own brain answers \`request\` (it can read the user's memory and search the web; it can NOT use the screen, mouse, keyboard or any program) and the result comes as a desktop notification and a chat message (phone only if asked). action \\"create\\" sets one up (name, request, schedule fields), \\"list\\" shows them with their last result, \\"pause\\" / \\"resume\\" / \\"delete\\" / \\"run_now\\" act on one by id (or exact name). Use watch_page instead to be told when a web page changes. action \\"watch_sensor\\" alerts the user when a value from a board on USB goes above, below or outside a limit, optionally only after it held for_minutes (\\"tell me when the room is above 30 degrees for 10 minutes\\"); it only notifies, it never switches anything. Use board_list for sensor names. Never create one the user did not ask for.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -566,6 +566,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "type": "string",
      "enum": [
       "create",
+      "watch_sensor",
       "list",
       "pause",
       "resume",
@@ -587,6 +588,39 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "type": "string",
      "description": "For create: what Jarvis should do each time, in the user's words.",
      "maxLength": 1000
+    },
+    "sensor": {
+     "type": "string",
+     "description": "For watch_sensor: the sensor name from board_list, e.g. temp.",
+     "maxLength": 120
+    },
+    "board": {
+     "type": "string",
+     "description": "For watch_sensor: the board id from board_list (only when there are several boards).",
+     "maxLength": 40
+    },
+    "condition": {
+     "type": "string",
+     "enum": [
+      "above",
+      "below",
+      "outside"
+     ],
+     "description": "For watch_sensor."
+    },
+    "value": {
+     "type": "number",
+     "description": "For watch_sensor: the limit (for outside: the low limit)."
+    },
+    "high": {
+     "type": "number",
+     "description": "For watch_sensor with outside: the high limit."
+    },
+    "for_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1440,
+     "description": "For watch_sensor: alert only after the value stayed past the limit this long (default 0)."
     },
     "schedule": {
      "type": "string",

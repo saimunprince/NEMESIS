@@ -262,6 +262,36 @@ class BridgesPart {
     } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 
+  /**
+   * Engine event `{"event":"board","id","action":"list"|"read"|"set","args"}` (docs/ARDUINO_SENSORS_PLAN.md
+   * A3): run it on the boards service (boards/service.js checks Off, the lock, the board's hello, the
+   * pins the user allowed, and asks on the approval banner before any pin write) and POST the result
+   * to `/board/result`. `args.origin` (spoken | typed | scheduled) only goes to the rule table's
+   * log-only note. Never throws; nothing from the board is logged here.
+   */
+  async _onBoard(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    const action = String(message.action || '');
+    let result;
+    if (!this._boards) {
+      result = { ok: false, code: 'unavailable' };
+    } else if (action !== 'list' && action !== 'read' && action !== 'set') {
+      result = { ok: false, code: 'bad_action' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        const origin = typeof args.origin === 'string' ? args.origin.slice(0, 20) : '';
+        result = await this._boards.run(action, args, { origin });
+      } catch {
+        result = { ok: false, code: 'failed' };
+      }
+    }
+    try {
+      await this._request('POST', '/board/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
   _closeBrowser(reason) {
     try { this._webAgent?.close(reason); } catch { /* ignore */ }
   }

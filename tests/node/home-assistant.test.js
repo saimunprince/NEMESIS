@@ -237,6 +237,25 @@ test('home_state shows only the allowlist (domains, areas, devices)', async () =
   } finally { await s.close(); }
 });
 
+test('readState times (boards A6): Home Assistant\'s own time of each value; home_state keeps its shape', async () => {
+  const s = await connected();
+  try {
+    const kitchen = s.fake.states.find((x) => x.entity_id === 'light.kitchen');
+    kitchen.last_updated = '2026-12-20T10:00:00+00:00';
+    kitchen.last_reported = '2026-12-20T10:05:00+00:00';
+    const bedroom = s.fake.states.find((x) => x.entity_id === 'light.bedroom');
+    bedroom.last_updated = '2026-12-20T09:00:00+00:00';
+    const plain = await s.svc.readState({ entity: 'light.kitchen' });
+    assert.equal('at' in plain.entities[0], false, 'home_state is unchanged');
+    const timed = await s.svc.readState({ domain: 'light', times: true });
+    const at = Object.fromEntries(timed.entities.map((e) => [e.id, e.at]));
+    assert.equal(at['light.kitchen'], Date.parse('2026-12-20T10:05:00Z'), 'last_reported first');
+    assert.equal(at['light.bedroom'], Date.parse('2026-12-20T09:00:00Z'), 'else last_updated');
+    const fan = await s.svc.readState({ entity: 'switch.fan_plug', times: true });
+    assert.equal(fan.entities[0].at, 0, 'no time given: 0');
+  } finally { await s.close(); }
+});
+
 test('areas chosen but Home Assistant cannot name them: nothing is shown (fail closed)', async () => {
   const s = await connected({ fake: { templateWorks: false } });
   try {

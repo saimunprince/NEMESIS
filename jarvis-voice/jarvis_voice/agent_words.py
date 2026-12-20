@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from jarvis_voice import app_memory, browser, chrome, documents, images
+from jarvis_voice import app_memory, boards, browser, chrome, documents, images
 
 MCP_SERVER = "jarvis"
 
@@ -70,6 +70,13 @@ CHROME_SERVER = chrome.SERVER
 
 
 CHROME_PREFIX = chrome.PREFIX
+
+
+# Boards on USB the user set up (boards.py / the app's serial service, docs/ARDUINO_SENSORS_PLAN.md A3).
+BOARDS_SERVER = boards.SERVER
+
+
+BOARDS_PREFIX = boards.PREFIX
 
 
 # Word / Excel / PowerPoint files in Documents\Jarvis (documents.py, B5).

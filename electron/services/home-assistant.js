@@ -572,8 +572,12 @@ function createHomeAssistant({
     };
   }
 
-  /** home_state: the allowed entities, optionally narrowed by a word, an area, a domain or one id. */
-  async function readState({ query = '', area = '', domain = '', entity = '', max = 30 } = {}) {
+  /**
+   * home_state: the allowed entities, optionally narrowed by a word, an area, a domain or one id.
+   * `times` (boards/service.js, A6) adds `at` to each: Home Assistant's own epoch ms for the value
+   * (last_reported, else last_updated; 0 when it gave none). Off for home_state, whose shape stays.
+   */
+  async function readState({ query = '', area = '', domain = '', entity = '', max = 30, times = false } = {}) {
     if (locked()) return fail('locked');
     const conn = connection();
     if (!conn) return fail('not_configured');
@@ -600,9 +604,16 @@ function createHomeAssistant({
       list = list.filter((e) => { const hay = `${e.name} ${e.id} ${e.area}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
     }
     const limit = Math.max(1, Math.min(MAX_LIST, Number(max) || 30));
+    const timeOf = new Map();
+    if (times === true) {
+      for (const st of Array.isArray(states) ? states : []) {
+        const t = Date.parse(String(st?.last_reported || st?.last_updated || ''));
+        if (Number.isFinite(t) && t > 0) timeOf.set(String(st.entity_id || ''), t);
+      }
+    }
     return {
       ok: true,
-      entities: list.slice(0, limit).map((e) => ({ ...e, mode: allow.domains[e.domain] })),
+      entities: list.slice(0, limit).map((e) => ({ ...e, mode: allow.domains[e.domain], ...(times === true ? { at: timeOf.get(e.id) || 0 } : null) })),
       matched: list.length,
       visible: visibleCount,
       areasKnown: areaMap !== null,

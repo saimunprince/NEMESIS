@@ -519,7 +519,7 @@ class Tools(unittest.TestCase):
 
     def test_every_kind_is_one_main_knows(self) -> None:
         roles = Path(__file__).resolve().parents[2] / "electron" / "services" / "identity" / "roles.js"
-        self.assertEqual(len(identity_gate.KINDS), 18)
+        self.assertEqual(len(identity_gate.KINDS), 19)
         if roles.exists():
             text = roles.read_text(encoding="utf-8")
             for kind in identity_gate.KINDS:
@@ -536,7 +536,7 @@ class EveryShippedTool(unittest.TestCase):
     KNOWN_SERVERS = {
         "lean.LEAN_SERVER", "MCP_SERVER", "SCREEN_SERVER", "LIFE_SERVER", "PHONE_SERVER", "SELF_SERVER", "UNDO_SERVER",
         "DOCS_SERVER", "IMAGES_SERVER", "RESEARCH_SERVER", "BROWSER_SERVER", "CHROME_SERVER", "APP_MEMORY_SERVER",
-        "TASKS_SERVER", "NOTES_SERVER",
+        "TASKS_SERVER", "NOTES_SERVER", "BOARDS_SERVER",
     }
 
     def test_the_engine_builds_no_server_this_test_does_not_read(self) -> None:
@@ -546,13 +546,14 @@ class EveryShippedTool(unittest.TestCase):
         self.assertEqual(servers - self.KNOWN_SERVERS, set(), "a new MCP server: give its tools a kind in identity_gate.TOOL_KINDS and list them here")
 
     def test_every_engine_tool_has_a_kind(self) -> None:
-        from jarvis_voice import agent_config, app_memory, browser, capabilities, chrome, config, documents, hostos, images, lean, notes, schedules, screen
+        from jarvis_voice import agent_config, app_memory, boards, browser, capabilities, chrome, config, documents, hostos, images, lean, notes, schedules, screen
         from jarvis_voice.agent_app_tools import AppToolsMixin
         from jarvis_voice.tasks import tools as task_tools
 
         names: set[str] = set()
         names |= {browser.PREFIX + spec[0] for spec in browser.TOOL_SPECS}
         names |= {chrome.PREFIX + spec[0] for spec in chrome.TOOL_SPECS}
+        names |= {boards.PREFIX + spec[0] for spec in boards.TOOL_SPECS}
         for aim in screen.AIMS:
             names |= {screen.PREFIX + spec[0] for spec in screen.tool_specs(aim)}
         names |= {documents.PREFIX + name for name in documents.TOOL_NAMES}

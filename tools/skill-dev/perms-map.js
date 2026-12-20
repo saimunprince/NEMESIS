@@ -13,7 +13,7 @@
  *     plus the harmless tools below. A tool the map does not know is denied (fail closed).
  */
 
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none'];
 const NONE = 'none';
 
 const HARMLESS = ['Skill', 'TodoWrite', 'ToolSearch', 'mcp__self__what_can_you_do'];
@@ -73,6 +73,10 @@ const MCP = {
   // The user's own notes folder (jarvis_voice/notes.py, plan R19).
   mcp__notes__notes_search: 'read_files',
   mcp__notes__notes_write: 'write_files',
+  // Boards on USB (jarvis_voice/boards.py, docs/ARDUINO_SENSORS_PLAN.md A3).
+  mcp__boards__board_list: 'devices',
+  mcp__boards__board_read: 'devices',
+  mcp__boards__board_set: 'devices',
 };
 
 // Whole MCP servers that belong to one permission.

@@ -1138,3 +1138,16 @@ Idea seen in Roamies (README only), no code or assets taken. Roamies (AGPL-3.0) 
 | R9 Lite mode: the size button named "Save size" | edited `src/renderer/features/settings/ModelExtras.tsx`, `modelExtras.test.tsx`, `src/renderer/i18n/en.ts`, `bn.ts` (`rmx.lite.sizeSave`) | idea seen in Roamies (README only), no code or assets taken |
 | R3 commitments: unlock and shutdown wiring | edited `electron/main.js` (`services.commitments.onUnlock()` beside `services.proactive.onUnlock()` twice; `services.commitments.stop()` in the shutdown list) | idea seen in Roamies (README only), no code or assets taken |
 | Not a Roamies item: pinned vendor bytes | new `.gitattributes` (`phone/vendor/** -text`), ORIGINAL | Jarvis's own; keeps the pinned Supabase client byte-exact on Windows checkouts |
+
+## Update, 20 Dec 2026: boards on USB, app side (Arduino plan A1, A2, A5, A6; branch `arduino`, not committed)
+
+Written for this project from `docs/ARDUINO_SENSORS_PLAN.md` and Jarvis's own services (the rule table, home-assistant.js, the engine bridge pattern of `voice-beta/bridges.js`, the emergency stop). No third-party sketch, library or reference app code was copied; the one new dependency, `serialport` (MIT), is used through its public API only and is recorded in `LICENSING_AND_ATTRIBUTION.md` and `THIRD_PARTY_NOTICES.md`. The engine side (`jarvis-voice/jarvis_voice/boards.py` and its gate) is another engineer's part and is not listed here.
+
+| Item | Files (new files are ORIGINAL; edited files keep their class) | Provenance |
+| --- | --- | --- |
+| A1 board sketch and protocol | new `hardware/arduino/jarvis_board/jarvis_board.ino` (its own DHT22 reader), `hardware/arduino/README.md`, `electron/services/boards/protocol.js` | ORIGINAL |
+| A2 serial service | new `electron/services/boards/service.js`, `electron/main/ipc/boards-handlers.js`; edited `electron/main.js` (registration, emergency stop target, lock, shutdown), `electron/services/emergency-stop.js` (`boards` target), `electron/services/voice-beta/bridges.js` (`_onBoard`), `electron/services/voice-beta-manager.js` (event branch, `setBoards`, `JARVIS_VOICE_BOARDS`), `electron/services/tool-availability.js`, `electron/services/safety/index.js` (`observeBoardSet`), `electron/preload.js`, `tools/native-probe.js`, `tools/check-native.js`, `package.json` / `pnpm-lock.yaml` (`serialport`) | ORIGINAL |
+| A5 Settings > Devices > Boards | new `src/renderer/features/boards/BoardsSection.tsx`, `src/renderer/services/boards.ts`, `src/renderer/styles/boards.css`; edited `src/renderer/features/settings/SettingsView.tsx`, `src/renderer/types/ipc.ts`, `src/renderer/i18n/en.ts`, `bn.ts`, `src/renderer/features/people/strings.ts` (`device_control` labels) | ORIGINAL |
+| A6 Home Assistant sensors | in `electron/services/boards/service.js` (`readHome`, through `home-assistant.js` `readState`) | ORIGINAL |
+
+Tests (new, ORIGINAL): `tests/node/boards-protocol.test.js`, `tests/node/boards-service.test.js`, `tests/node/boards-handlers.test.js`, `src/renderer/features/boards/boards.test.tsx`.

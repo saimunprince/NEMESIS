@@ -840,7 +840,7 @@ export type MemoryStatusResult = MemoryStatusOn | { ok: true; enabled: false; re
 
 // ── Skills page (electron/main/ipc/skills-handlers.js, services/skills/library.js) ──
 
-export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages' | 'none';
+export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages' | 'devices' | 'none';
 export type SkillPlatform = 'win32' | 'darwin' | 'linux';
 
 export interface SkillRequires {
@@ -1151,7 +1151,7 @@ export interface InvokeMap {
   'routines:update': [{ id: string; patch: Record<string, unknown>; source?: 'page' | 'tool' }, { ok: true; routine: import('../services/routines').Routine } | Failure];
   'routines:delete': [{ id: string }, { ok: true } | Failure];
   'routines:run-now': [{ id: string }, { ok: true; started: boolean } | Failure];
-  'routines:set-settings': [{ maxRunsPerDay: number }, { ok: true; settings: { maxRunsPerDay: number } } | Failure];
+  'routines:set-settings': [{ maxRunsPerDay?: number; sensorTriggers?: boolean }, { ok: true; settings: { maxRunsPerDay: number; sensorTriggers?: boolean } } | Failure];
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
   'cloud-account:sign-up': [{ email: string; password: string }, Loose & Partial<AccountState> & { needsConfirmation?: boolean }];
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
@@ -1330,6 +1330,15 @@ export interface InvokeMap {
   'home:test': [undefined, import('../services/homeAssistant').HomeTest | Failure];
   'home:state': [{ query?: string; area?: string; domain?: string; entity?: string; max?: number }, { ok: true; entities: import('../services/homeAssistant').HomeEntity[]; matched: number; visible: number; areasKnown: boolean } | Failure];
   'home:action': [{ entity: string; action: string; value?: number; option?: string }, { ok: true; done: true; entity: import('../services/homeAssistant').HomeEntity | null; approved: boolean } | Failure];
+  // Boards on USB (electron/main/ipc/boards-handlers.js, Arduino plan A5). No channel writes a pin.
+  'boards:status': [undefined, import('../services/boards').BoardsStatus | Failure];
+  'boards:ports': [undefined, { ok: true; ports: import('../services/boards').BoardPort[] } | Failure];
+  'boards:set-enabled': [{ enabled: boolean }, import('../services/boards').BoardsStatus | Failure];
+  'boards:set-home': [{ enabled: boolean }, import('../services/boards').BoardsStatus | Failure];
+  'boards:add': [{ port: string; name?: string }, import('../services/boards').BoardsStatus | Failure];
+  'boards:update': [{ id: string; name?: string; writable?: string[] }, import('../services/boards').BoardsStatus | Failure];
+  'boards:forget': [{ id: string }, import('../services/boards').BoardsStatus | Failure];
+  'boards:read-now': [{ id: string }, { ok: true; board: import('../services/boards').BoardView } | Failure];
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:kept': [undefined, { ok: true; items: Reminder[] } | Failure];
@@ -1409,6 +1418,7 @@ export interface EventMap {
   'notif-reader:event': import('../services/notifReader').NotifEvent;
   'meeting:event': import('../services/meeting').MeetingEvent;
   'home:event': import('../services/homeAssistant').HomeEvent;
+  'boards:event': import('../services/boards').BoardsEvent;
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };
