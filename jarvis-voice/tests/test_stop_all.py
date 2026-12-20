@@ -149,7 +149,7 @@ class StopAllTests(_Clean):
 
         answer, result = asyncio.run(run())
         self.assertFalse(answer, "the open question was answered no")
-        self.assertEqual(result, {"reason": "shortcut", "latched": True, "hands": True, "watches": 1, "approvals": 1, "tasks": ["t-1"], "live": True, "desks": 1})
+        self.assertEqual(result, {"reason": "shortcut", "latched": True, "hands": True, "watches": 1, "approvals": 1, "tasks": ["t-1"], "live": True, "desks": 1, "boards": 0})
         self.assertEqual(pair.cancels, 1)
         self.assertEqual((self.live_calls, self.tasks_calls, self.watch_calls, desks["a"].stops, desks["b"].stops), (1, 1, 1, 1, 1))
         self.assertTrue(hands.stop_latched())

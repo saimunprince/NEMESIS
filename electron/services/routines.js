@@ -9,6 +9,13 @@
  *                   no mouse or keyboard, no shell, no files outside the memory folder.
  *   kind 'watch'  — re-read a public page and tell the user only when its text really changed
  *                   (page-watch.js). No brain, no quota.
+ *   kind 'sensor' — "tell me when the temperature is above 30 for 10 minutes" (docs/ARDUINO_SENSORS_PLAN.md
+ *                   A4): a value from a board on USB (or Home Assistant through the boards service) is
+ *                   checked on every tick; when the condition has held long enough the user is told. No
+ *                   brain, no quota, no schedule. Behind its own setting (settings.sensorTriggers, off by
+ *                   default; the Routines page, Sensor alerts); while it is off sensor routines are kept but not checked, and none can be made.
+ *                   It only reads and notifies: it never writes a pin (a pin write is the brain's board_set,
+ *                   asked on screen every time) and never touches the screen.
  *
  * Schedules: once at a time, daily at HH:MM, weekdays at HH:MM, weekly on a day at HH:MM, every N
  * hours (N 1–24). Day / weekday / week slots go through cron.js (the reminders' own clock).
@@ -28,6 +35,24 @@
  *   - Delivery: desktop notification (notify-center: quiet hours apply), the chat (an event to the
  *     window), and the phone (phone-push) only when the routine asks for it. A routine created by
  *     the brain that would send to the phone needs the user's yes first (`confirmOffPc`).
+ *
+ * Sensor conditions (kind 'sensor'):
+ *   - op 'above' (value > threshold), 'below' (value < threshold), 'outside' (value < low or > high).
+ *   - `forMinutes` (0–1440): the condition must hold that long, without a break, before the alert. Any
+ *     reading that is not past the limit (even one just inside it) starts the count again.
+ *   - Hysteresis: after an alert the routine is armed again only once the value is back past the
+ *     threshold by SENSOR_HYSTERESIS of it (2 %), but by at least SENSOR_MIN_BAND (0.1 in the sensor's
+ *     unit, so a limit of 0 has a band too), and alerts of one routine are at least SENSOR_MIN_GAP_MS
+ *     apart (10 minutes). All three are first values, not measured.
+ *   - A reading that fails or is older than SENSOR_STALE_MS (30 s) is not a value: a condition that was
+ *     being counted starts again, and the routine shows the problem. While locked the boards service
+ *     reads nothing, so nothing is counted either.
+ *   - Phone: a sensor alert goes to the phone only when the routine asks for it (delivery.phone, false
+ *     unless set; the brain's request for it needs the user's yes, `confirmOffPc`). This is a deliberate
+ *     deviation from the plan's default for section 7 decision 3 ("also to the phone when it is
+ *     linked"): an alert leaving the PC is a data upload, and uploads need the user's approval
+ *     (security decision). A sensor routine is made by the brain (watch_sensor, send_to_phone) and the
+ *     phone is added only when the user asked for it and says yes to the question.
  *
  * Stored in <userData>/routines.json (atomic write; a broken file is kept as .bad).
  */
@@ -62,8 +87,20 @@ const BREAKER_BASE_MS = HOUR_MS;
 const BREAKER_MAX_MS = DAY_MS;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ID_RE = /^r-[a-z0-9]{6,32}$/;
-const KINDS = new Set(['prompt', 'watch']);
-const SCHEDULES = new Set(['once', 'daily', 'weekdays', 'weekly', 'hours']);
+const KINDS = new Set(['prompt', 'watch', 'sensor']);
+// 'sensor' is the stored "schedule" of a sensor routine only (it has no slots); never accepted from outside.
+const SCHEDULES = new Set(['once', 'daily', 'weekdays', 'weekly', 'hours', 'sensor']);
+// ── Sensor routines (A4). First values from docs/ARDUINO_SENSORS_PLAN.md, not measured. ──
+const SENSOR_OPS = new Set(['above', 'below', 'outside']);
+const SENSOR_HYSTERESIS = 0.02; // 2 % of the threshold
+const SENSOR_MIN_BAND = 0.1; // the band is never smaller than this, in the sensor's own unit (first value, not measured)
+const SENSOR_MIN_GAP_MS = 10 * MINUTE_MS; // between two alerts of one routine
+const SENSOR_STALE_MS = 30 * 1000; // a value older than this is not a current value (plan A3)
+const SENSOR_READ_TIMEOUT_MS = 10 * 1000;
+const SENSOR_MAX_FOR_MIN = 24 * 60;
+const SENSOR_MAX_ABS = 1e6;
+const SENSOR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
+const BOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
 
 const clip = (v, max) => {
   const s = String(v ?? '').trim();
@@ -90,7 +127,7 @@ function whenLabel(ms, nowMs) {
 
 /** A schedule from outside → a clean one, or { error }. */
 function cleanSchedule(raw, { kind = 'prompt', nowMs = Date.now() } = {}) {
-  if (!isObj(raw) || !SCHEDULES.has(raw.type)) return { error: 'schedule_type' };
+  if (!isObj(raw) || !SCHEDULES.has(raw.type) || raw.type === 'sensor') return { error: 'schedule_type' };
   const type = raw.type;
   if (type === 'once') {
     const at = typeof raw.at === 'string' ? Date.parse(raw.at) : Number(raw.at);
@@ -140,9 +177,112 @@ function cronOf(schedule) {
   return null;
 }
 
+/** A sensor condition from outside → a clean one, or { error }. */
+function cleanSensor(raw) {
+  if (!isObj(raw)) return { error: 'sensor' };
+  const sensor = typeof raw.sensor === 'string' ? raw.sensor.trim() : '';
+  if (!SENSOR_NAME_RE.test(sensor)) return { error: 'sensor_name' };
+  const board = typeof raw.board === 'string' ? raw.board.trim() : '';
+  if (board && !BOARD_ID_RE.test(board)) return { error: 'sensor_board' };
+  if (!SENSOR_OPS.has(raw.op)) return { error: 'sensor_op' };
+  const num = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
+  const value = num(raw.value);
+  if (!Number.isFinite(value) || Math.abs(value) > SENSOR_MAX_ABS) return { error: 'sensor_value' };
+  const out = { sensor, ...(board ? { board } : {}), op: raw.op, value };
+  if (raw.op === 'outside') {
+    const high = num(raw.high);
+    if (!Number.isFinite(high) || Math.abs(high) > SENSOR_MAX_ABS || high <= value) return { error: 'sensor_high' };
+    out.high = high;
+  }
+  const forMinutes = raw.forMinutes === undefined || raw.forMinutes === null || raw.forMinutes === '' ? 0 : Number(raw.forMinutes);
+  if (!Number.isInteger(forMinutes) || forMinutes < 0 || forMinutes > SENSOR_MAX_FOR_MIN) return { error: 'sensor_for' };
+  out.forMinutes = forMinutes;
+  return { value: out };
+}
+
+/** The re-arm band: SENSOR_HYSTERESIS of the threshold, never less than SENSOR_MIN_BAND (a limit of 0 still has one). */
+const band = (threshold) => Math.max(Math.abs(threshold) * SENSOR_HYSTERESIS, SENSOR_MIN_BAND);
+
+/** Is the value past the condition now? */
+function sensorPast(rule, v) {
+  if (rule.op === 'above') return v > rule.value;
+  if (rule.op === 'below') return v < rule.value;
+  return v < rule.value || v > rule.high;
+}
+
+/** Is the value back past the hysteresis band (the condition is over, the routine may fire again)? */
+function sensorClear(rule, v) {
+  if (rule.op === 'above') return v <= rule.value - band(rule.value);
+  if (rule.op === 'below') return v >= rule.value + band(rule.value);
+  const low = rule.value + band(rule.value);
+  const high = rule.high - band(rule.high);
+  return low <= high ? v >= low && v <= high : v >= rule.value && v <= rule.high;
+}
+
+/**
+ * One check of a sensor routine: its state, the rule and the reading → { state, fire }. Pure (tests).
+ * state: { phase: 'idle' | 'holding' | 'fired', since, lastAlertAt, lastValue, lastAt, problem }.
+ * reading: { ok: true, value, at } | { ok: false, code }.
+ */
+function sensorStep(state, rule, reading, nowMs) {
+  const s = { phase: 'idle', since: 0, lastAlertAt: 0, lastValue: null, lastAt: 0, problem: '', ...(isObj(state) ? state : {}) };
+  if (!reading || reading.ok !== true || typeof reading.value !== 'number' || !Number.isFinite(reading.value)) {
+    s.problem = line(reading?.code || 'no_value', 40);
+    // Not seen = not known to have held: a count in progress starts again. An alert already given stays
+    // given until a real value shows the condition is over (no second alert after an unplug).
+    if (s.phase === 'holding') { s.phase = 'idle'; s.since = 0; }
+    return { state: s, fire: false };
+  }
+  const v = reading.value;
+  s.problem = '';
+  s.lastValue = v;
+  s.lastAt = Number(reading.at) || nowMs;
+  if (s.phase === 'fired') {
+    if (sensorClear(rule, v)) { s.phase = 'idle'; s.since = 0; }
+    return { state: s, fire: false };
+  }
+  // "for N minutes" means N minutes without a break: any value not past the limit restarts the count, however
+  // close to the limit it is. The band is only for re-arming after an alert (above).
+  if (s.phase === 'holding' && !sensorPast(rule, v)) { s.phase = 'idle'; s.since = 0; }
+  if (s.phase === 'idle' && sensorPast(rule, v)) { s.phase = 'holding'; s.since = nowMs; }
+  if (s.phase !== 'holding') return { state: s, fire: false };
+  const heldEnough = nowMs - s.since >= rule.forMinutes * MINUTE_MS;
+  const gapOk = !s.lastAlertAt || nowMs - s.lastAlertAt >= SENSOR_MIN_GAP_MS;
+  if (heldEnough && gapOk && sensorPast(rule, v)) {
+    s.phase = 'fired';
+    s.lastAlertAt = nowMs;
+    return { state: s, fire: true };
+  }
+  return { state: s, fire: false };
+}
+
+/** "temp above 30", "hum outside 40–60" (plain words for history and notifications). */
+function sensorWords(rule) {
+  const what = rule.op === 'outside' ? `outside ${rule.value}–${rule.high}` : `${rule.op} ${rule.value}`;
+  return `${rule.sensor} ${what}${rule.forMinutes ? ` for ${rule.forMinutes} min` : ''}`;
+}
+
+/** The boards service's read answer → { ok, value, at } | { ok:false, code }. Old values are not values. */
+function sensorReading(res, sensor, nowMs) {
+  if (!res || res.ok !== true) return { ok: false, code: line(res?.code || 'no_answer', 40) };
+  const readings = isObj(res.readings) ? res.readings : {};
+  let raw = readings[sensor];
+  if (raw === undefined) {
+    const key = Object.keys(readings).find((k) => k.toLowerCase() === sensor.toLowerCase());
+    raw = key === undefined ? undefined : readings[key];
+  }
+  if (raw === undefined) return { ok: false, code: 'unknown_sensor' };
+  const value = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'no_value' };
+  const at = typeof res.at === 'string' ? Date.parse(res.at) : Number(res.at);
+  if (!Number.isFinite(at) || at <= 0 || nowMs - at > SENSOR_STALE_MS) return { ok: false, code: 'stale' };
+  return { ok: true, value, at };
+}
+
 /** The next slot strictly after `afterMs` (epoch ms), or null (a once-routine that has run). */
 function nextSlot(routine, afterMs, wake = null) {
   const s = effectiveSchedule(routine.schedule, wake);
+  if (s.type === 'sensor') return null;
   if (s.type === 'once') return routine.done || s.at <= afterMs ? null : s.at;
   if (s.type === 'hours') {
     const period = s.every * HOUR_MS;
@@ -158,6 +298,7 @@ function nextSlot(routine, afterMs, wake = null) {
 /** The latest slot in (routine.lastSlot, nowMs], or null when nothing is due. */
 function dueSlot(routine, nowMs, wake = null) {
   const s = effectiveSchedule(routine.schedule, wake);
+  if (s.type === 'sensor') return null; // checked by value, not by time (createRoutines `checkSensors`)
   const last = Number(routine.lastSlot) || 0;
   if (s.type === 'once') return !routine.done && s.at <= nowMs && s.at > last ? s.at : null;
   if (s.type === 'hours') {
@@ -208,7 +349,14 @@ function cleanInput(raw, { partial = false, current = null, nowMs = Date.now() }
     if (!url) return { error: 'url' };
     out.url = url;
   }
-  if (!partial || 'schedule' in raw) {
+  if (kind === 'sensor') {
+    if (!partial || 'sensor' in raw) {
+      const c = cleanSensor(raw.sensor);
+      if (c.error) return { error: c.error };
+      out.sensor = c.value;
+    }
+    if (!partial) out.schedule = { type: 'sensor' };
+  } else if (!partial || 'schedule' in raw) {
     const s = cleanSchedule(raw.schedule, { kind, nowMs });
     if (s.error) return { error: s.error };
     out.schedule = s.value;
@@ -231,7 +379,12 @@ function publicRoutine(r, nowMs, extra = {}, wake = null) {
     id: r.id,
     name: r.name,
     kind: r.kind,
-    ...(r.kind === 'prompt' ? { prompt: r.prompt, include: [...(r.include || [])] } : { url: r.url }),
+    ...(r.kind === 'prompt' ? { prompt: r.prompt, include: [...(r.include || [])] }
+      : r.kind === 'sensor' ? {
+        sensor: { ...r.sensor },
+        // What the check saw last ('idle' | 'holding' | 'fired'), and why there is no value when there is none.
+        watching: { phase: r.trigger?.phase || 'idle', since: r.trigger?.since || null, value: r.trigger?.lastValue ?? null, at: r.trigger?.lastAt || null, problem: r.trigger?.problem || '' },
+      } : { url: r.url }),
     schedule: { ...r.schedule },
     delivery: { ...r.delivery },
     paused: Boolean(r.paused),
@@ -266,6 +419,8 @@ function createRoutines({
   confirmOffPc = async () => false,
   gatherContext = null,
   wakeTime = () => null,
+  // A4: ({ board?, sensor }) → the boards service's read answer ({ ok, readings, at } | { ok:false, code }).
+  readSensor = null,
   now = () => Date.now(),
   log = console,
   tickMs = TICK_MS,
@@ -296,16 +451,17 @@ function createRoutines({
   }
 
   function load() {
-    const fresh = { version: 1, settings: { maxRunsPerDay: DEFAULT_MAX_RUNS }, day: { key: '', runs: 0 }, routines: [] };
+    const fresh = { version: 1, settings: { maxRunsPerDay: DEFAULT_MAX_RUNS, sensorTriggers: false }, day: { key: '', runs: 0 }, routines: [] };
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return fresh; }
     try {
       const raw = JSON.parse(text);
-      const routines = Array.isArray(raw?.routines) ? raw.routines.filter((r) => r && ID_RE.test(r.id) && KINDS.has(r.kind) && r.schedule && SCHEDULES.has(r.schedule.type)) : [];
+      const routines = Array.isArray(raw?.routines) ? raw.routines.filter((r) => r && ID_RE.test(r.id) && KINDS.has(r.kind) && r.schedule && SCHEDULES.has(r.schedule.type)
+        && (r.kind === 'sensor') === (r.schedule.type === 'sensor') && (r.kind !== 'sensor' || !cleanSensor(r.sensor).error)) : [];
       const max = Number(raw?.settings?.maxRunsPerDay);
       return {
         version: 1,
-        settings: { maxRunsPerDay: Number.isInteger(max) && max >= 1 && max <= MAX_RUNS_LIMIT ? max : DEFAULT_MAX_RUNS },
+        settings: { maxRunsPerDay: Number.isInteger(max) && max >= 1 && max <= MAX_RUNS_LIMIT ? max : DEFAULT_MAX_RUNS, sensorTriggers: raw?.settings?.sensorTriggers === true },
         day: isObj(raw?.day) ? { key: String(raw.day.key || ''), runs: Number(raw.day.runs) || 0 } : fresh.day,
         routines: routines.slice(0, MAX_ROUTINES),
       };
@@ -369,12 +525,14 @@ function createRoutines({
     const checked = cleanInput(raw, { nowMs });
     if (checked.error) return { ok: false, code: checked.error };
     const v = checked.value;
+    // A4: sensor routines only while their own setting is on (off by default).
+    if (v.kind === 'sensor' && !data.settings.sensorTriggers) return { ok: false, code: 'sensor_off' };
     // Plan D1: only the user, on the Routines page, can make a routine read their mail and calendar.
     if (source !== 'page') delete v.include;
     if (v.delivery.phone && source !== 'page') {
       // The brain asked for a routine that sends things to the phone: the user says yes first.
       let yes = false;
-      try { yes = Boolean(await confirmOffPc({ name: v.name, kind: v.kind, what: v.kind === 'watch' ? v.url : v.prompt })); } catch { yes = false; }
+      try { yes = Boolean(await confirmOffPc({ name: v.name, kind: v.kind, what: whatOf(v) })); } catch { yes = false; }
       if (!yes) return { ok: false, code: 'declined' };
       if (safeLocked()) return { ok: false, code: 'locked' };
     }
@@ -406,7 +564,7 @@ function createRoutines({
     if (source !== 'page') delete v.include;
     if (v.delivery?.phone && !routine.delivery.phone && source !== 'page') {
       let yes = false;
-      try { yes = Boolean(await confirmOffPc({ name: v.name || routine.name, kind: routine.kind, what: routine.kind === 'watch' ? routine.url : routine.prompt })); } catch { yes = false; }
+      try { yes = Boolean(await confirmOffPc({ name: v.name || routine.name, kind: routine.kind, what: whatOf({ ...routine, ...v }) })); } catch { yes = false; }
       if (!yes) return { ok: false, code: 'declined' };
       if (safeLocked()) return { ok: false, code: 'locked' };
     }
@@ -421,6 +579,7 @@ function createRoutines({
       routine.waitingLock = false;
     }
     if (v.url) routine.watch = null; // another page: a new baseline
+    if (v.sensor) routine.trigger = null; // another condition: counted from the start
     if (v.paused === false) {
       // Unpausing does not run everything that was skipped while paused.
       routine.lastSlot = Math.max(Number(routine.lastSlot) || 0, nowMs);
@@ -439,11 +598,22 @@ function createRoutines({
     return { ok: true };
   }
 
+  /** { maxRunsPerDay?, sensorTriggers? }: at least one of them. */
   function setSettings(raw) {
     if (!isObj(raw)) return { ok: false, code: 'bad_request' };
+    const hasMax = 'maxRunsPerDay' in raw;
+    const hasSensor = 'sensorTriggers' in raw;
+    if (!hasMax && !hasSensor) return { ok: false, code: 'max_runs' };
     const max = Number(raw.maxRunsPerDay);
-    if (!Number.isInteger(max) || max < 1 || max > MAX_RUNS_LIMIT) return { ok: false, code: 'max_runs' };
-    data.settings.maxRunsPerDay = max;
+    if (hasMax && (!Number.isInteger(max) || max < 1 || max > MAX_RUNS_LIMIT)) return { ok: false, code: 'max_runs' };
+    if (hasSensor && typeof raw.sensorTriggers !== 'boolean') return { ok: false, code: 'sensor_triggers' };
+    if (hasMax) data.settings.maxRunsPerDay = max;
+    if (hasSensor && data.settings.sensorTriggers !== raw.sensorTriggers) {
+      data.settings.sensorTriggers = raw.sensorTriggers;
+      // Off, then on again: nothing seen while off counts; every sensor routine starts from the beginning.
+      for (const r of data.routines) if (r.kind === 'sensor') r.trigger = r.trigger ? { lastAlertAt: r.trigger.lastAlertAt || 0 } : null;
+      log.log?.(`[Routines] sensor alerts ${raw.sensorTriggers ? 'on' : 'off'}`);
+    }
     changed(null);
     return { ok: true, settings: { ...data.settings } };
   }
@@ -519,6 +689,17 @@ function createRoutines({
           entry.text = clip(res.text, MAX_RESULT_CHARS);
           if (Array.isArray(res.sources) && res.sources.length) entry.sources = res.sources.slice(0, 5).map((s) => ({ uri: String(s.uri || '').slice(0, 500), title: line(s.title, 120) })).filter((s) => /^https:\/\//i.test(s.uri));
         }
+      } else if (routine.kind === 'sensor') {
+        // "Run now": one read, shown; the alert state is left as it is.
+        if (!data.settings.sensorTriggers) throw Object.assign(new Error('Sensor alerts are switched off.'), { code: 'sensor_off' });
+        const reading = await readOnce(routine.sensor);
+        if (!reading.ok) {
+          entry.status = 'error';
+          entry.error = reading.code;
+          entry.text = `No current value of ${routine.sensor.sensor} (${reading.code}).`;
+        } else {
+          entry.text = `${routine.sensor.sensor} is ${reading.value} now (alert when ${sensorWords(routine.sensor)}).`;
+        }
       } else {
         if (typeof checkPage !== 'function') throw Object.assign(new Error('Page watching is not available.'), { code: 'no_fetch' });
         const res = await checkPage(routine.url, routine.watch || null);
@@ -567,7 +748,7 @@ function createRoutines({
     addHistory(routine, entry);
     recordRisk('routine', { what: 'run', id: routine.id, routineKind: routine.kind, trigger: entry.trigger, outcome: entry.status, error: entry.error || undefined });
     // Something worth telling: a result, a change, or why it did not run.
-    const tell = (entry.status === 'ok' || entry.status === 'changed' || entry.status === 'error' || entry.status === 'skipped') && !quietFailure;
+    const tell = (entry.status === 'ok' || entry.status === 'changed' || entry.status === 'alert' || entry.status === 'error' || entry.status === 'skipped') && !quietFailure;
     if (tell) {
       if (safeLocked()) routine.pending = { at: entry.at, status: entry.status };
       else deliver(routine, routine.history[0]);
@@ -605,7 +786,8 @@ function createRoutines({
 
   function deliver(routine, entry) {
     const failed = entry.status === 'error' || entry.status === 'skipped';
-    const title = entry.breaker && failed ? `Routine paused for a while: ${routine.name}` : failed ? `Routine did not run: ${routine.name}` : `${routine.kind === 'watch' ? 'Page changed' : 'Routine'}: ${routine.name}`;
+    const title = entry.breaker && failed ? `Routine paused for a while: ${routine.name}` : failed ? `Routine did not run: ${routine.name}`
+      : entry.status === 'alert' ? `Sensor alert: ${routine.name}` : `${routine.kind === 'watch' ? 'Page changed' : 'Routine'}: ${routine.name}`;
     const body = clip(entry.text || entry.error || '', 480);
     const delivered = [];
     if (routine.delivery.desktop) {
@@ -665,9 +847,64 @@ function createRoutines({
     const routine = find(String(id || ''));
     if (!routine) return { ok: false, code: 'not_found' };
     if (running?.id === routine.id || queued.has(routine.id)) return { ok: false, code: 'busy' };
+    if (routine.kind === 'sensor' && !data.settings.sensorTriggers) return { ok: false, code: 'sensor_off' };
     if (routine.kind === 'prompt' && runsToday(now()) >= data.settings.maxRunsPerDay) return { ok: false, code: 'daily_limit' };
     void enqueue(routine, null, 'manual');
     return { ok: true, started: true };
+  }
+
+  // ── sensor routines (A4) ──
+
+  let sensorCheck = null;
+
+  /** One read through the boards service, with a timeout; never throws. */
+  async function readOnce(rule) {
+    if (typeof readSensor !== 'function') return { ok: false, code: 'unavailable' };
+    try {
+      const res = await withTimeout(Promise.resolve(readSensor({ ...(rule.board ? { board: rule.board } : {}), sensor: rule.sensor })), SENSOR_READ_TIMEOUT_MS, () => ({ ok: false, code: 'timeout' }));
+      return sensorReading(res, rule.sensor, now());
+    } catch {
+      return { ok: false, code: 'read_failed' };
+    }
+  }
+
+  function alertText(routine) {
+    const t = routine.trigger || {};
+    return `${routine.sensor.sensor} is ${t.lastValue} (${sensorWords(routine.sensor)}).`;
+  }
+
+  /**
+   * Every sensor routine that is not paused: read (one read per board + sensor), step, alert. Runs beside the
+   * scheduler (a brain run never makes it wait); one check at a time. Returns the check (tests await it).
+   */
+  function checkSensors() {
+    if (sensorCheck) return sensorCheck;
+    const due = data.routines.filter((r) => r.kind === 'sensor' && !r.paused);
+    if (!due.length || !data.settings.sensorTriggers || typeof readSensor !== 'function') return Promise.resolve();
+    sensorCheck = (async () => {
+      const reads = new Map();
+      let dirty = false;
+      for (const r of due) {
+        const key = `${r.sensor.board || ''}|${r.sensor.sensor}`;
+        if (!reads.has(key)) reads.set(key, readOnce(r.sensor));
+        // eslint-disable-next-line no-await-in-loop
+        const reading = await reads.get(key);
+        const live = find(r.id);
+        if (!live || live.paused || live.kind !== 'sensor' || !data.settings.sensorTriggers) continue; // changed meanwhile
+        const before = live.trigger || {};
+        const { state, fire } = sensorStep(before, live.sensor, reading, now());
+        live.trigger = state;
+        if (state.phase !== before.phase || state.problem !== (before.problem || '')) dirty = true;
+        if (fire) {
+          // Delivered at once (not queued behind a brain run); held while locked like any result (finish).
+          const at = now();
+          finish(live, { at, slot: null, trigger: 'sensor', status: 'alert', text: alertText(live), error: '', note: '', ms: 0, delivered: [] }, null);
+          dirty = false; // finish saved and told the window
+        }
+      }
+      if (dirty) changed(null);
+    })().catch((err) => warn(`sensor check: ${err?.message || err}`)).finally(() => { sensorCheck = null; });
+    return sensorCheck;
   }
 
   /** One scheduler pass. Exposed for tests. */
@@ -700,6 +937,7 @@ function createRoutines({
       void enqueue(routine, slot, trigger);
     }
     if (dirty) changed(null);
+    void checkSensors();
   }
 
   function start() {
@@ -723,10 +961,19 @@ function createRoutines({
   /** Wait for the queue (tests). */
   const idle = () => queue;
 
-  return { list, create, update, remove, runNow, setSettings, tick, start, stop, onUnlock, idle, isRunning: () => running ? { ...running } : null };
+  return { list, create, update, remove, runNow, setSettings, tick, checkSensors, start, stop, onUnlock, idle, isRunning: () => running ? { ...running } : null };
+}
+
+/** What a routine does, in a few words (the phone confirmation dialog). */
+function whatOf(r) {
+  if (r.kind === 'watch') return r.url;
+  if (r.kind === 'sensor') return r.sensor ? `when ${sensorWords(r.sensor)}` : 'a sensor';
+  return r.prompt;
 }
 
 module.exports = {
   createRoutines, cleanSchedule, effectiveSchedule, cleanInput, dueSlot, nextSlot, cronOf, publicRoutine,
+  cleanSensor, sensorStep, sensorReading, sensorWords,
   MAX_ROUTINES, MAX_PROMPT, DEFAULT_MAX_RUNS, MAX_RUNS_LIMIT, FILE_NAME, BREAKER_FAILS, BREAKER_BASE_MS, BREAKER_MAX_MS,
+  SENSOR_HYSTERESIS, SENSOR_MIN_BAND, SENSOR_MIN_GAP_MS, SENSOR_STALE_MS, SENSOR_MAX_FOR_MIN,
 };

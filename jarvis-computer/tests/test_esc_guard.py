@@ -35,6 +35,22 @@ class EscDecision(unittest.TestCase):
         # The next key-up with no swallowed key-down before it is not ours.
         self.assertEqual(self.flt.feed(ESC, False, False), PASS)
 
+    def test_not_taking_esc_still_signals_once_and_lets_the_key_reach_the_app(self):
+        # Roamies plan R4: only a walkthrough's ring shows (EscGuard.take False).
+        flt = eg.EscFilter(lambda vk: vk in self.down, lambda: False)
+        self.assertEqual(flt.feed(ESC, True, False), (False, True))     # the app gets it, the HUD hears it
+        self.assertEqual(flt.feed(ESC, True, False), PASS)              # auto-repeat: no second signal
+        self.assertEqual(flt.feed(ESC, False, False), PASS)             # its key-up reaches the app too
+        self.assertEqual(flt.feed(ESC, True, True), PASS)               # the agent's own Esc stays untouched
+
+    def test_whether_esc_is_taken_is_decided_on_its_key_down(self):
+        take = [True]
+        flt = eg.EscFilter(lambda vk: vk in self.down, lambda: take[0])
+        self.assertEqual(flt.feed(ESC, True, False), SWALLOW_AND_STOP)
+        take[0] = False                                                 # a task ended while Esc was held
+        self.assertEqual(flt.feed(ESC, False, False), SWALLOW)          # no half key reaches the app
+        self.assertEqual(flt.feed(ESC, True, False), (False, True))
+
     def test_the_agents_own_esc_is_left_alone(self):
         self.assertEqual(self.flt.feed(ESC, True, True), PASS)
         self.assertEqual(self.flt.feed(ESC, False, True), PASS)

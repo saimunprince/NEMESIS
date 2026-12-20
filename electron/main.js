@@ -1410,8 +1410,12 @@ function buildServices() {
       engine: (reason) => services.voiceBeta?.emergencyStop?.(reason) ?? { ok: true, engine: false },
       sidecar: () => (services.computer?.current ? services.computer.stop() : { ok: true, running: false }),
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
+      // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
+      boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
     },
     notify: (payload) => {
+      // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
+      if (payload?.phase === 'stopping') { try { void services.teach?.emergency('emergency'); } catch { /* */ } }
       // Self-awareness (services/self): its roll-up job stops with the emergency stop. Nothing happens while it is off.
       try { services.self?.emergencyStop?.(); } catch { /* self-awareness is optional */ }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emergency-stop:event', payload);
@@ -1419,8 +1423,42 @@ function buildServices() {
     globalShortcut: require('electron').globalShortcut,
   });
   services.computer.setEmergencyStop(services.emergencyStop);
-  services.overlay = new ComputerOverlay({ onStop: () => { void services.emergencyStop.stopAll('overlay'); }, isLocked });
+  services.overlay = new ComputerOverlay({
+    onStop: () => { void services.emergencyStop.stopAll('overlay'); },
+    // Roamies plan R4: Esc while only a walkthrough's ring shows ends that walkthrough, not everything.
+    onGuideStop: () => { void services.voiceBeta?.stopWalkthrough?.(); },
+    isLocked,
+  });
   services.computer.setOverlay(services.overlay);
+  // Plan R6 "Teach by showing" (services/teach/recorder.js): off by default. The recording sign is the
+  // overlay's (Windows only, so the recorder is too); Ctrl+Alt+Esc is held while it records; a skill is
+  // saved only after the user's yes in this dialog (main process), through the skills library's save.
+  services.teach = require('./services/teach/recorder').createTeachRecorder({
+    userDataDir,
+    available: () => require('./platform/supports').supports('computer.hud'),
+    overlay: services.overlay,
+    emergencyStop: services.emergencyStop,
+    getLibrary: () => require('./main/ipc/skills-handlers').getSkillsLibrary(),
+    isLocked,
+    notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('teach:event', payload); },
+    confirm: async ({ name, kept, textKept, workflows }) => {
+      const { named } = require('./services/assistant-name');
+      const options = {
+        type: 'question', buttons: ['Save skill', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+        title: 'Save taught skill',
+        message: named(`Save the taught skill "${name}"?`),
+        detail: named([
+          `${kept} step${kept === 1 ? '' : 's'}. Typed text kept in the skill: ${textKept ? `${textKept} step${textKept === 1 ? '' : 's'}` : 'none'}. Passwords are never kept.`,
+          `When you use it, Jarvis shows the plan and waits for your yes before doing anything${workflows > 1 ? ` (in ${workflows} parts)` : ''}. Ctrl+Alt+Esc stops it at any step.`,
+          'The recording is deleted from this PC once the skill is saved.',
+        ].join('\n\n')),
+      };
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      return response === 0;
+    },
+  });
+  services.teach.registerIpc(ipcMain);
 
   // Smoke runs do not start Awareness (its thoughts are real model calls) unless AXE_SMOKE_AWARENESS=1.
   const { smokeHoldsAwareness } = require('./services/smoke-gates');
@@ -1605,7 +1643,7 @@ function buildServices() {
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
   // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
   // Plan R5: show_card only while answer cards are on.
-  try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
+  try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home, boards: services.boards }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
   // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
@@ -1694,7 +1732,9 @@ function buildServices() {
   try {
     services.faceLock.onChange((state) => {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } }
+      // R6: no recording behind the lock (what was recorded is kept as a draft).
+      if (state?.type === 'locked') { try { void services.teach?.emergency('locked'); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
       // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
       if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } try { services.commitments?.onUnlock(); } catch { /* */ } }
@@ -1759,6 +1799,8 @@ function buildServices() {
       }).gather(args),
       // "After I wake up" routines: the learned end of quiet hours + 15 min (see learnedWake below).
       wakeTime: () => learnedWake.time,
+      // Arduino plan A4: sensor routines read through the boards service (its own Off, lock and stale rules).
+      getBoards: () => services.boards,
       log: console,
     });
     void refreshLearnedWake();
@@ -1810,6 +1852,24 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[Home] could not start:', err?.message || err); }
+  // Boards on USB (docs/ARDUINO_SENSORS_PLAN.md A2/A5/A6): Settings > Devices; off until switched on, and
+  // only a port the user picked is opened. The boards service asks the user on the approval banner
+  // (askUser) before EVERY pin write, whoever sent it (plan section 4, decision 2). The engine leaves that
+  // question to the app (agent_gate.py _board_gate only adds its own taint question after untrusted content),
+  // so it must never be switched off here; the engine's call waits 90 s (boards.py SET_TIMEOUT_SECS).
+  try {
+    services.boards = require('./main/ipc/boards-handlers').registerBoards({
+      userDataDir,
+      isLocked: heldOrLocked,
+      askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
+      getWindow: () => mainWindow,
+      getHome: () => services.home || null,
+      record: (area, fields) => require('./services/security-log').recordRisk(area, fields),
+      observe: (fields) => require('./services/safety').observeBoardSet(fields),
+      log: console,
+    });
+    services.voiceBeta?.setBoards?.(services.boards);
+  } catch (err) { console.warn('[Boards] could not start:', err?.message || err); }
   // My documents (P12): meaning search over folders the user picks in Settings → AI brain; off until switched on.
   try {
     services.docIndex = require('./main/ipc/doc-index-handlers').registerDocIndex({
@@ -2156,6 +2216,8 @@ async function shutdownServices() {
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
     ['computer', () => services.computer?.shutdown()],
     ['emergencyStop', () => services.emergencyStop?.shutdown()],
+    ['boards', () => services.boards?.shutdown()],
+    ['teach', () => services.teach?.shutdown()],
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],
     ['answerCards', () => services.answerCards?.shutdown()],

@@ -14,12 +14,13 @@ import {
   onRoutineEvent,
   runRoutineNow,
   setRoutineSettings,
+  setSensorTriggers,
   updateRoutine,
   type Routine,
   type RoutineList,
   type ScheduleType,
 } from '../../services/routines';
-import { deliveredLabel, emptyForm, formOf, inputOf, dayName, lastRunLine, scheduleLabel, stateLine, statusLabel, triggerLabel, whenText, type RoutineForm } from './logic';
+import { deliveredLabel, emptyForm, formOf, inputOf, dayName, lastRunLine, scheduleLabel, sensorLabel, stateLine, statusLabel, triggerLabel, whenText, type RoutineForm } from './logic';
 import { loadDailyBrief, saveDailyBrief, type DailyBriefSettings } from './dailyBrief';
 import { routineError, rx } from './strings';
 import '../../styles/routines.css';
@@ -119,6 +120,7 @@ export function RoutinesPage({ ipc, onClose }: { ipc: IpcClient; onClose: () => 
                 </ul>
               )}
               <LimitGroup data={data} onSet={(n) => void act(() => setRoutineSettings(ipc, n))} />
+              <SensorGroup data={data} onSet={(on) => void act(() => setSensorTriggers(ipc, on))} />
             </>
           )}
 
@@ -136,7 +138,7 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
   return (
     <li className="nx-routine" data-paused={r.paused ? 'true' : undefined} data-running={r.running ? 'true' : undefined}>
       <div className="nx-routine-head">
-        <Icon name={r.kind === 'watch' ? 'globe' : 'spark'} size={16} />
+        <Icon name={r.kind === 'watch' ? 'globe' : r.kind === 'sensor' ? 'chip' : 'spark'} size={16} />
         <div className="nx-routine-title">
           <h4>{r.name}</h4>
           <p className="nx-micro">
@@ -148,8 +150,8 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
           {r.running && <span className="nx-spinner" aria-hidden="true" />} {stateLine(r)}
         </span>
       </div>
-      <p className="nx-routine-what" title={r.kind === 'watch' ? r.url : r.prompt}>
-        {r.kind === 'watch' ? r.url : r.prompt}
+      <p className="nx-routine-what" title={r.kind === 'watch' ? r.url : r.kind === 'sensor' ? sensorLabel(r.sensor) : r.prompt}>
+        {r.kind === 'watch' ? r.url : r.kind === 'sensor' ? sensorLabel(r.sensor) : r.prompt}
       </p>
       <p className="nx-set-hint nx-routine-last">{lastRunLine(r)}</p>
       {r.lastResult && !failed && <p className="nx-routine-result">{r.lastResult}</p>}
@@ -165,9 +167,11 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
         <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onPause} disabled={locked || r.done}>
           {r.paused ? rx('routines.resume') : rx('routines.pause')}
         </button>
-        <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onEdit} disabled={locked}>
-          <Icon name="edit" size={12} /> {rx('routines.edit')}
-        </button>
+        {r.kind !== 'sensor' && (
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={onEdit} disabled={locked}>
+            <Icon name="edit" size={12} /> {rx('routines.edit')}
+          </button>
+        )}
         {sure ? (
           <span className="nx-routine-sure" role="group" aria-label={rx('routines.deleteSure', { name: r.name })} onKeyDown={cancelOnEscape(() => setSure(false))}>
             <span>{rx('routines.deleteSure', { name: r.name })}</span>
@@ -354,6 +358,15 @@ function LimitGroup({ data, onSet }: { data: RoutineList; onSet: (n: number) => 
           {rx('routines.today', { runs: data.today.runs, max: data.today.max })}
         </span>
       </div>
+    </Group>
+  );
+}
+
+/** Sensor routines (Arduino plan A4): their own switch, off by default (routines.json settings.sensorTriggers). */
+function SensorGroup({ data, onSet }: { data: RoutineList; onSet: (on: boolean) => void }) {
+  return (
+    <Group title={rx('routines.sensorTitle')}>
+      <Toggle label={rx('routines.sensorSwitch')} checked={data.settings.sensorTriggers === true} disabled={data.locked} onChange={onSet} hint={rx('routines.sensorHint')} />
     </Group>
   );
 }

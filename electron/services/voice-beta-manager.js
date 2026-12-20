@@ -138,6 +138,7 @@ const { IdentityPart, quickContext } = require('./voice-beta/identity');
 const { BridgesPart } = require('./voice-beta/bridges');
 const { ProvidersPart } = require('./voice-beta/providers');
 const { RunsPart } = require('./voice-beta/runs');
+const { GuidePart } = require('./voice-beta/guide');   // Roamies plan R4: the walkthrough's ring and switch
 const { FilesPart } = require('./voice-beta/files');
 
 const REQUEST_TIMEOUT_MS = 20 * 1000;
@@ -267,6 +268,8 @@ class VoiceBetaManager {
   modelResolved() { const r = this._modelResolved; return this.child && r && r.child === this.child ? { at: r.at, provider: r.provider, wanted: r.wanted, using: r.using } : null; }
   /** The character of the last conversation config sent to the engine: { id, name, description } or null. */
   lastCharacter() { return this._lastCharacter || null; }
+  /** Boards on USB (electron/services/boards/service.js, Arduino plan A2/A3): main.js hands the service in. */
+  setBoards(service) { this._boards = service && typeof service.run === 'function' ? service : null; }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -333,6 +336,8 @@ class VoiceBetaManager {
       fallback: cleanFallback(stored.fallback) || [],
       // Roamies plan R9 / R10 / R11 / R16 (voice-beta/config.js modelExtras): off / not set by default.
       ...this._modelExtras(stored),
+      // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
+      walkthrough: stored.walkthrough === true,
     };
   }
 
@@ -355,7 +360,8 @@ class VoiceBetaManager {
     if (this._selfOn()) payload.self = true;
     try { this._lastCharacter = payload.character && typeof payload.character === 'object' ? { id: clean(payload.character.id, 80), name: clean(payload.character.name, 60), description: clean(payload.character.prompt, 600) } : null; } catch { /* identity then says the character was not read */ }
     // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
-    return this._modelExtrasPayload(payload, config);
+    // Roamies plan R4: the walkthrough switch (voice-beta/guide.js), after Lite mode (which turns the screen off).
+    return this._walkthroughPayload(this._modelExtrasPayload(payload, config), config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -651,6 +657,9 @@ class VoiceBetaManager {
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';
+      // Boards on USB (Arduino plan A3): the board_* tools only while the user has Boards switched on
+      // (Settings > Devices, off by default). A change reaches the engine at its next start.
+      try { if (this._boards?.isEnabled?.()) env.JARVIS_VOICE_BOARDS = '1'; } catch { /* off */ }
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
@@ -743,6 +752,9 @@ class VoiceBetaManager {
           if (this.child === child) this._onScreen(message);
         } else if (message.event === 'pointer') {
           if (this.child === child) this._onPointer(message);
+        } else if (message.event === 'guide') {
+          // Roamies plan R4: a walkthrough step's ring (engine walkthrough.py; voice-beta/guide.js).
+          if (this.child === child) this._onGuide(message);
         } else if (message.event === 'work') {
           if (this.child === child) this._onWork(message);
         } else if (message.event === 'visual') {
@@ -772,6 +784,8 @@ class VoiceBetaManager {
         } else if (message.event === 'self') {
           // Self-awareness (engine self_state.py): a read-only question, answered by services/self.
           if (this.child === child) void this._onSelf(message);
+        } else if (message.event === 'board') {
+          if (this.child === child) void this._onBoard(message);
         } else if (message.event === 'model_resolved') {
           // A retired model was swapped for the newest of its family (engine model_catalog.py).
           if (this.child === child) {
@@ -1025,7 +1039,7 @@ class VoiceBetaManager {
 
 // The manager's methods by area live in voice-beta/*.js. They are copied onto the class here, as if
 // written in it (same `this`, not enumerable). A name defined twice is a mistake: fail at load.
-for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart]) {
+for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart]) {
   for (const name of Object.getOwnPropertyNames(Part.prototype)) {
     if (name === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(VoiceBetaManager.prototype, name)) throw new Error(`VoiceBetaManager.${name} is defined twice`);

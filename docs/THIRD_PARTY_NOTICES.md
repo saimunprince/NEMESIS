@@ -43,6 +43,22 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | @protobufjs/path | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
 | @protobufjs/pool | 1.1.0 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
 | @protobufjs/utf8 | 1.1.2 | BSD-3-Clause | https://github.com/protobufjs/protobuf.js#readme |
+| @serialport/binding-mock | 10.2.2 | MIT | https://github.com/serialport/binding-mock |
+| @serialport/bindings-cpp | 13.0.0 | MIT | https://github.com/serialport/bindings-cpp#readme |
+| @serialport/bindings-interface | 1.2.2 | MIT | https://github.com/serialport/bindings-interface |
+| @serialport/parser-byte-length | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-cctalk | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-delimiter | 12.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-delimiter | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-inter-byte-timeout | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-packet-length | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-readline | 12.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-readline | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-ready | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-regex | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-slip-encoder | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/parser-spacepacket | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
+| @serialport/stream | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | @types/node | 14.18.63 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node |
 | @types/node | 26.6.11 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node |
 | @types/retry | 0.12.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped#readme |
@@ -103,6 +119,7 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | data-view-byte-length | 1.0.2 | MIT | https://github.com/inspect-js/data-view-byte-length#readme |
 | data-view-byte-offset | 1.0.1 | MIT | https://github.com/inspect-js/data-view-byte-offset#readme |
 | dayjs | 1.11.23 | MIT | https://day.js.org |
+| debug | 4.4.0 | MIT | https://github.com/debug-js/debug#readme |
 | debug | 4.4.3 | MIT | https://github.com/debug-js/debug#readme |
 | decamelize | 1.2.0 | MIT | https://github.com/sindresorhus/decamelize#readme |
 | default-browser | 5.5.1 | MIT | https://github.com/sindresorhus/default-browser#readme |
@@ -238,6 +255,7 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | minimist | 1.2.8 | MIT | https://github.com/minimistjs/minimist |
 | mkdirp | 0.5.6 | MIT | https://github.com/substack/node-mkdirp#readme |
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms#readme |
+| node-addon-api | 8.3.0 | MIT | https://github.com/nodejs/node-addon-api |
 | node-addon-api | 8.9.2 | MIT | https://github.com/nodejs/node-addon-api |
 | node-domexception | 1.0.0 | MIT | https://github.com/jimmywarting/node-domexception#readme |
 | node-fetch | 3.3.2 | MIT | https://github.com/node-fetch/node-fetch |
@@ -291,6 +309,7 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | screenshot-desktop | 1.15.8 | MIT | https://github.com/bencevans/screenshot-desktop#readme |
 | selfsigned | 5.5.0 | MIT | https://github.com/jfromaniello/selfsigned#readme |
 | semver | 7.7.4 | ISC | https://github.com/npm/node-semver#readme |
+| serialport | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | set-blocking | 2.0.0 | ISC | https://github.com/yargs/set-blocking#readme |
 | set-function-length | 1.2.2 | MIT | https://github.com/ljharb/set-function-length#readme |
 | set-function-name | 2.0.2 | MIT | https://github.com/ljharb/set-function-name#readme |

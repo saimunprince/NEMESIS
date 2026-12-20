@@ -652,6 +652,17 @@ async def stop_all_route(request: Request):
     return {"ok": True, **await stop_all.stop_all(reason)}
 
 
+@app.post("/beta/walkthrough-stop")
+async def walkthrough_stop():
+    """Roamies plan R4: Esc while a "Show me how" ring shows ends the walkthrough only (walkthrough.py).
+
+    Not the emergency stop: no job, task, question or screen run is touched, and nothing is latched.
+    """
+    from jarvis_voice import walkthrough
+
+    return {"ok": True, "stopped": walkthrough.stop_all_guides("esc")}
+
+
 @app.post("/beta/interpreter")
 async def interpreter_mode(request: Request):
     """Live interpreter (Bangla <-> English) on / off for the running conversation (interpreter.py)."""
@@ -991,6 +1002,21 @@ async def chrome_result(request: Request):
         return refuse(400, "bad_request", "JSON could not be read")
     try:
         return {"ok": True, "delivered": chrome.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
+@app.post("/board/result")
+async def board_result(request: Request):
+    """The app's answer to a `board` event (the serial service, docs/ARDUINO_SENSORS_PLAN.md A3): wakes the waiting board_* call."""
+    from jarvis_voice import boards
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": boards.deliver(body)}
     except ValueError as error:
         return refuse(400, "bad_request", str(error))
 

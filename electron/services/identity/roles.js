@@ -38,6 +38,7 @@ const ACTIONS = [
   'change_files',        // create or change a file
   'control_screen',      // mouse, keyboard, the screen, the browser, Chrome control
   'personal_accounts',   // mail, calendar, connectors, other signed-in accounts
+  'device_control',      // write a pin of a board on USB (docs/ARDUINO_SENSORS_PLAN.md A3): asked every time
 ];
 
 /**
@@ -67,6 +68,7 @@ const ROLE_RULES = Object.freeze({
     other_user_data: 'deny',
     change_permissions: 'prove', manage_people: 'prove', credentials: 'prove', remote_control: 'prove', payments: 'prove',
     run_command: 'confirm', change_files: 'allow', control_screen: 'allow', personal_accounts: 'allow',
+    device_control: 'confirm',
   }),
   admin: table(ALL('confirm'), {
     talk: 'allow', everyday: 'allow', own_memory: 'allow',
@@ -74,6 +76,7 @@ const ROLE_RULES = Object.freeze({
     change_permissions: 'prove', manage_people: 'prove', remote_control: 'prove',
     credentials: 'deny', payments: 'deny',
     run_command: 'confirm', change_files: 'allow', control_screen: 'allow', personal_accounts: 'allow',
+    device_control: 'confirm',
   }),
   // Never more than an Admin on any kind (D8: an Admin makes Trusted people, and nobody gives more
   // than they have): private files are a proof and a yes on the banner, as for the Owner and Admin.

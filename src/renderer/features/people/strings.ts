@@ -246,6 +246,7 @@ export const PEOPLE_EN = {
   'people.act.change_files': 'Create or change files',
   'people.act.control_screen': 'Control the screen and browser',
   'people.act.personal_accounts': 'Mail, calendar and other accounts',
+  'people.act.device_control': 'Switch pins on boards on USB',
   'people.actHint.talk': 'Ask questions and chat. Nothing personal is read and nothing is changed.',
   'people.actHint.everyday': 'Open apps and pages, play media, search, and their own reminders.',
   'people.actHint.own_memory': 'Read and add to their own memory.',
@@ -264,6 +265,7 @@ export const PEOPLE_EN = {
   'people.actHint.change_files': 'Create a file or change one.',
   'people.actHint.control_screen': 'Move the mouse, type, read the screen, or work a browser or Chrome.',
   'people.actHint.personal_accounts': 'Mail, calendar, connected services and other accounts signed in on this PC.',
+  'people.actHint.device_control': 'Switch a relay, a light or another pin on a board plugged in by USB. Asked on screen every time.',
 
   // The rules at a tool call: only noted, or applied
   'people.rules': 'Rules',
@@ -665,6 +667,7 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.act.change_files': 'ফাইল তৈরি বা বদলানো',
   'people.act.control_screen': 'স্ক্রিন ও ব্রাউজার নিয়ন্ত্রণ',
   'people.act.personal_accounts': 'মেইল, ক্যালেন্ডার ও অন্য অ্যাকাউন্ট',
+  'people.act.device_control': 'ইউএসবি বোর্ডের পিন চালু-বন্ধ',
   'people.actHint.talk': 'প্রশ্ন করা ও কথা বলা। ব্যক্তিগত কিছু পড়া হয় না, কিছু বদলানোও হয় না।',
   'people.actHint.everyday': 'অ্যাপ ও পেজ খোলা, মিডিয়া চালানো, খোঁজা এবং নিজের রিমাইন্ডার।',
   'people.actHint.own_memory': 'নিজের মেমোরি পড়া ও তাতে যোগ করা।',
@@ -683,6 +686,7 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.actHint.change_files': 'ফাইল তৈরি করা বা বদলানো।',
   'people.actHint.control_screen': 'মাউস নাড়ানো, টাইপ করা, স্ক্রিন পড়া, অথবা ব্রাউজার বা Chrome চালানো।',
   'people.actHint.personal_accounts': 'মেইল, ক্যালেন্ডার, সংযুক্ত সেবা এবং এই পিসিতে সাইন-ইন করা অন্য অ্যাকাউন্ট।',
+  'people.actHint.device_control': 'ইউএসবি দিয়ে লাগানো বোর্ডের রিলে, বাতি বা অন্য কোনো পিন চালু-বন্ধ করা। প্রতিবার স্ক্রিনে জিজ্ঞেস করা হয়।',
 
   'people.rules': 'নিয়ম',
   'people.rulesLabel': 'Jarvis কোনো টুল ব্যবহার করার আগে',

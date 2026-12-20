@@ -307,6 +307,10 @@ class ScreenLimits:
     # action checks"); their thresholds are first values, not yet checked on a real desktop. `false` turns
     # only these two off; the focus, password and re-find checks stay on either way.
     strict_checks: bool = True
+    # Roamies plan R4, "Show me how" (walkthrough.py): the brain tool guide_walkthrough rings each step's
+    # control and waits for the user to do it; it never sends input. Set from the app's own switch
+    # (AppConfig.screen_walkthrough, Settings > Interface), off by default; only where screen control is on.
+    walkthrough: bool = False
 
 
 # ── app ka config ────────────────────────────────────────────────────────────
@@ -521,6 +525,8 @@ class AppConfig:
     cloud: Cloud
     agent: Agent = field(default_factory=Agent)
     screen_aim: str = "off"
+    # Roamies plan R4: the app's "Show me how" switch (payload `screen.walkthrough`); only an explicit true.
+    screen_walkthrough: bool = False
     # User ki "Stay quiet" setting (app ki Jarvis Voice Settings). Default band.
     stay_quiet: bool = False
     # Plan A4: the user's own "never run" phrases (the app's Settings > Safety); safety.py refuses them.
@@ -1027,6 +1033,7 @@ def _parse_app_config(payload: Any) -> AppConfig:
         screen_aim = "claude"
     return AppConfig(
         mode=mode, voice_engine=voice_engine, brain=brain, character=character, keys=keys, cloud=cloud, agent=agent, screen_aim=screen_aim,
+        screen_walkthrough=screen_aim != "off" and raw_screen.get("walkthrough") is True,
         # Sirf saaf `true` par chalu — field na aaye (purani app) ya kuch aur ho to band.
         stay_quiet=payload.get("stay_quiet") is True,
         blocked_commands=_blocked_commands(payload.get("blocked_commands")),
@@ -1108,6 +1115,8 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.brain, settings.character, settings.keys, settings.cloud = app.brain, app.character, app.keys, app.cloud
     settings.agent = app.agent
     settings.screen_aim = app.screen_aim
+    # Roamies plan R4: the app's switch is the one source (a settings.toml line does not turn it on).
+    settings.screen_limits = replace(settings.screen_limits, walkthrough=app.screen_walkthrough is True)
     settings.stay_quiet = app.stay_quiet
     from jarvis_voice import safety
 
@@ -1589,6 +1598,27 @@ _SCREEN_RULES = (
     "- When they ask you to show them how or where to do something themselves, use `point_at`: it draws a ring and a label where to click, "
     "step by step, and clicks nothing. Then tell them what to do; do the clicking only if they ask you to."
 )
+_SHOW_ME_HOW_POINT = (
+    "- When they ask you to show them how or where to do something themselves, use `point_at`: it draws a ring and a label where to click, "
+    "step by step, and clicks nothing. Then tell them what to do; do the clicking only if they ask you to."
+)
+# Roamies plan R4 (walkthrough.py): with the app's "Show me how" switch on, "show me how" goes to the
+# walkthrough, which also waits for each step to be done; `point_at` stays for "where is it" (one place).
+_SHOW_ME_HOW_GUIDE = (
+    "- When they ask you to show them how to do something themselves (\"show me how to add a column in Excel\"), use "
+    "`guide_walkthrough`: give the steps with action \"start\", tell them each step in a few words, and call action \"continue\" "
+    "to wait while they do it; it rings one control at a time, waits until they have done it and clicks nothing. When they only "
+    "ask where one thing is, `point_at` shows that place. Do the clicking only if they ask you to."
+)
+
+
+def screen_rules_for(settings: Settings) -> str:
+    """The screen hands' rules for the prompt; "show me how" names the walkthrough only while its switch is on."""
+    if getattr(settings.screen_limits, "walkthrough", False) is True:
+        return _SCREEN_RULES.replace(_SHOW_ME_HOW_POINT, _SHOW_ME_HOW_GUIDE)
+    return _SCREEN_RULES
+
+
 # App ka apna screenshot (Electron se) haathon ke saath nahi diya jata: screen
 # dekhne ka ek hi raasta ho, wohi jis ke pixel par click lagta hai.
 _SCREEN_REPLACES = frozenset({"take_screenshot"})
@@ -1704,7 +1734,7 @@ def agent_system_prompt(settings: Settings, with_history: bool = True) -> str:
     screen_hands = screen_rules = ""
     if settings.uses_screen:
         screen_hands = _SCREEN_HANDS.format(names=", ".join(f"`{name}`" for name in SCREEN_TOOL_NAMES), how=_SCREEN_HOW[settings.screen_pointing])
-        screen_rules = _SCREEN_RULES
+        screen_rules = screen_rules_for(settings)
     # Gaane / videos ka zikr sirf jab tool mila ho — prompt kabhi aisa kaam na bataye jo hai hi nahi.
     player = (
         ", and songs and videos: one they name opens and plays in their own browser, "
@@ -1846,7 +1876,7 @@ def work_system_prompt(settings: Settings) -> str:
     screen_hands = screen_rules = ""
     if settings.uses_screen:
         screen_hands = _SCREEN_HANDS.format(names=", ".join(f"`{name}`" for name in SCREEN_TOOL_NAMES), how=_SCREEN_HOW[settings.screen_pointing])
-        screen_rules = _SCREEN_RULES
+        screen_rules = screen_rules_for(settings)
     text = (
         WORK_PROMPT_FILE.read_text(encoding="utf-8")
         .replace("{{SCREEN_HANDS}}", screen_hands)

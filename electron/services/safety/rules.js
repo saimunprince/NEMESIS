@@ -96,6 +96,9 @@ const ROWS = Object.freeze({
   change_permissions: row('high', 'prove', 'deny', 'deny', 'deny'),
   manage_people: row('high', 'prove', 'deny', 'deny', 'deny'),
   other_user_data: row('high', 'deny', 'deny', 'deny', 'deny'),
+  // A pin write on a board on USB (docs/ARDUINO_SENSORS_PLAN.md A3, section 7 decision 2: it asks
+  // every time, from anywhere; a routine step that writes a pin still asks). First values.
+  device_control: row('high', 'confirm', 'confirm', 'confirm', 'confirm'),
 });
 
 /** Taint raises an effect to at least `atLeast`, except for the kinds in `unless` (SA-02; owner, 9 Dec 2026). */

@@ -82,6 +82,12 @@ _APP = {
 # on the screen (a page, a message, a document), handed to the brain as text. Treated like page text,
 # not like a screenshot: after it, screen typing and key presses ask too (gated_action).
 SCREEN_TEXT = "text read off the screen"
+# A board on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3): its name, sensor and pin names and error lines
+# come from a sketch anyone could have flashed, so they are someone else's text too.
+BOARD = "text from a board on USB"
+# A pin write on such a board (boards.py board_set): the app asks for every one; after other untrusted content
+# the engine asks first, saying why (agent_gate.py `_board_gate`).
+BOARD_SET_TOOL = "mcp__boards__board_set"
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {
     "mcp__research__deep_research": RESEARCH,
@@ -91,6 +97,8 @@ _MCP_TOOLS = {
     # The target resolver (vision/resolve.py): its results hold OCR text and control names off the screen.
     "mcp__computer__find_on_screen": SCREEN_TEXT,
     "mcp__computer__click_text": SCREEN_TEXT,
+    # Roamies plan R4 (walkthrough.py): its results name the controls it found on the screen.
+    "mcp__computer__guide_walkthrough": SCREEN_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).
@@ -99,6 +107,8 @@ _MCP_SERVERS = {
     "browser": WEB_PAGE,
     # Tabs of the user's own signed-in Chrome (chrome.py): someone else's text too.
     "chrome": WEB_PAGE,
+    # Boards on USB (boards.py): what a board reports.
+    "boards": BOARD,
 }
 # Messaging servers / tools (email, WhatsApp, chat): whatever they return was written by someone else.
 _MESSAGING_SERVER = re.compile(r"mail|gmail|outlook|inbox|whatsapp|telegram|signal|sms|slack|discord", re.I)
@@ -238,7 +248,7 @@ def gated_action(
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
     Every shell command, background task start or note to a running task, scheduled prompt,
-    and screen typing / key press is gated. A file change
+    pin write on a board (boards.py), and screen typing / key press is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
     and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
     A file change with no path fails closed.
@@ -270,6 +280,15 @@ def gated_action(
         when = _clip(args.get("cron"), 40)
         repeat = ", repeating" if args.get("recurring") is True else ""
         return f"schedule ({when}{repeat}): {_clip(args.get('prompt'), SUMMARY_LIMIT)}"
+    if name == BOARD_SET_TOOL:
+        if names and names <= {BOARD}:
+            # Only a board's own text this turn: the app's banner, asked for every pin write anyway, shows the
+            # board, the pin and the value, so no second question (the same idea as "screen alone" above).
+            return ""
+        board = _clip(args.get("board"), 40) or "the connected board"
+        value = args.get("value")
+        shown = _clip("(no value given)" if value is None else str(value), 16)
+        return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
     if name == NOTES_WRITE_TOOL:
         verb = "add to the note" if str(args.get("mode") or "").lower() == "append" else "write the note"
         return f"{verb} {_clip(args.get('path') or '(no name given)', SUMMARY_LIMIT)} in their notes folder"

@@ -1,5 +1,5 @@
 import { language } from '../../i18n';
-import { normaliseTime, parseLocalDateTime, type BriefPart, type Delivery, type Routine, type RoutineInput, type RunEntry, type Schedule, type ScheduleType } from '../../services/routines';
+import { normaliseTime, parseLocalDateTime, type BriefPart, type Delivery, type Routine, type RoutineInput, type RunEntry, type Schedule, type ScheduleType, type SensorRule } from '../../services/routines';
 import { ROUTINES_EN, rx, type RoutinesKey } from './strings';
 
 /** What the form holds (all strings, like the inputs). */
@@ -50,11 +50,12 @@ export function formOf(r: Routine, now = Date.now()): RoutineForm {
   const base = emptyForm(now);
   return {
     ...base,
-    kind: r.kind,
+    // A sensor routine (Arduino plan A4) is not edited with this form (the page hides Edit for it).
+    kind: r.kind === 'watch' ? 'watch' : 'prompt',
     name: r.name,
     prompt: r.prompt ?? '',
     url: r.url ?? '',
-    type: s.type,
+    type: s.type === 'sensor' ? base.type : s.type,
     time: 'time' in s ? s.time : base.time,
     at: s.type === 'once' ? localInputValue(s.at) : base.at,
     day: s.type === 'weekly' ? String(s.day) : base.day,
@@ -118,6 +119,8 @@ export function scheduleLabel(s: Schedule): string {
       return `${dayName(s.day)} · ${s.time}`;
     case 'hours':
       return `${rx('routines.sHours')} · ${s.every}h`;
+    case 'sensor':
+      return rx('routines.sSensor');
     default:
       return '';
   }
@@ -150,11 +153,30 @@ export function deliveredLabel(list: readonly string[]): string {
 }
 
 /** The routine's state line in the list. */
+/** Arduino plan A4: "temp above 30 for 10 min", "hum outside 40–60". */
+export function sensorLabel(rule: SensorRule | undefined): string {
+  if (!rule) return '';
+  const vars = { sensor: rule.sensor, value: rule.value, high: rule.high ?? '' };
+  const what = rule.op === 'outside' ? rx('routines.sensorOutside', vars) : rule.op === 'below' ? rx('routines.sensorBelow', vars) : rx('routines.sensorAbove', vars);
+  return rule.forMinutes > 0 ? `${what} ${rx('routines.sensorFor', { minutes: rule.forMinutes })}` : what;
+}
+
+/** What a sensor routine's last check saw. */
+function sensorState(r: Routine, now: number): string {
+  const w = r.watching;
+  if (!w) return rx('routines.sensorNoValue');
+  if (w.problem) return rx('routines.sensorProblem', { code: w.problem });
+  if (w.phase === 'fired') return rx('routines.sensorFired');
+  if (w.phase === 'holding' && w.since) return rx('routines.sensorHolding', { when: whenText(w.since, now) });
+  return w.value === null ? rx('routines.sensorNoValue') : rx('routines.sensorWatching', { value: w.value });
+}
+
 export function stateLine(r: Routine, now = Date.now()): string {
   if (r.running) return rx('routines.running');
   if (r.waiting === 'locked') return rx('routines.waitingLock');
   if (r.paused) return rx('routines.paused');
   if (r.done) return rx('routines.done');
+  if (r.kind === 'sensor') return sensorState(r, now);
   const next = r.nextAt ? rx('routines.next', { when: whenText(r.nextAt, now) }) : rx('routines.noNext');
   // Plan R15: resting after failures in a row (routines.js circuit breaker): say so, not just "Next".
   if (r.backoff && r.backoff.until > now) return `${rx('routines.resting', { failures: r.backoff.failures, until: whenText(r.backoff.until, now) })} · ${next}`;

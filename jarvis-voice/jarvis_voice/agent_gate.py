@@ -12,7 +12,7 @@ from typing import Any, TYPE_CHECKING
 
 from loguru import logger
 
-from jarvis_voice import app_memory, approval, connectors, honesty, lean, safety, schedules, skill_perms, taint, verify_done
+from jarvis_voice import app_memory, approval, boards, connectors, honesty, lean, safety, schedules, skill_perms, taint, verify_done
 from jarvis_voice.agent_config import in_memory_dir, SKILL_TOOL
 from jarvis_voice.agent_labels import _FILE_VERBS, describe_tool, tool_args, UNTRUSTED_APP_TOOLS, wrap_untrusted
 from jarvis_voice.agent_sdk import PermissionResultAllow, PermissionResultDeny, tool
@@ -283,6 +283,12 @@ class ToolGateMixin:
             _keep_schedule(name, args, answer)
             return ""
         if effect == "confirm":
+            if name == boards.SET_NAME:
+                # Plan A3: People's "confirm" for a pin write is the app's own banner (boards/service.js asks
+                # for every pin write, showing board, pin and value), so the same question is not asked twice.
+                # After untrusted content the engine still asks first (_board_gate). Both halves are checked
+                # together in tests/node/boards-cross-check.test.js.
+                return ""
             summary = safety.approval_summary(name, args, self._config.memory_dir) or f"{name}: {str(args.get('command') or args.get('file_path') or args.get('path') or '')[:200]}".strip(": ")
             if await approval.APPROVALS.ask(summary):
                 _keep_schedule(name, args, answer)
@@ -491,6 +497,44 @@ class ToolGateMixin:
             # mein (`durable`) — engine dobara chale to bhi bajta hai (schedules.py).
             output["updatedInput"] = {**args, "durable": True}
         return {"hookSpecificOutput": output}
+
+    # ── Boards on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3) ──
+
+    async def _board_gate(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        """board_set, before its event goes to the app.
+
+        The user's yes for every pin write is asked by the app's boards service on its approval banner (board,
+        pin, value), every time and whatever sent the event (plan section 7, decision 2); the engine does not ask
+        the same question twice. After untrusted content this turn (taint.py: a page, a mail, the clipboard, a
+        connector ...) the engine asks FIRST, saying why, and a no (or no answer, or no app) is the taint refusal:
+        the event is never sent. Only a board's own text in the turn does not add that question (taint.gated_action:
+        the app's banner already shows exactly which pin changes and how).
+
+        This split holds only while the app really asks for every write: tests/node/boards-cross-check.test.js runs
+        this gate and the app's boards service (built with main.js's own options) together and fails if a pin
+        write reaches the board with nobody asked. Change one side, run that test.
+
+        The rule table (rules_table.py, kind device_control) is consulted for the log only (log-only in the engine,
+        docs/SECURITY_AUDIT.md S05): nothing here depends on its answer."""
+        origin = _identity_turn(self)[0]
+        boards.note_origin(origin)
+        try:
+            from jarvis_voice import rules_table
+
+            where = {"spoken": "local_voice", "typed": "local_typed", "scheduled": "background"}.get(origin)
+            decision = rules_table.decide("device_control", origin=where, taint="untrusted" if self._taint else "none")
+            logger.info(f"Agent: board_set — rule table says {decision.effect} ({decision.origin}, taint {decision.taint}); the app asks on screen")
+        except Exception as error:  # noqa: BLE001 — the log line must never change what happens
+            logger.debug(f"Agent: rule table not read for board_set ({type(error).__name__})")
+        action = taint.gated_action(name, args, sources=self._taint) if self._taint else ""
+        if not action:
+            return True, ""
+        tainted = taint.audit_label(self._taint)
+        if not await approval.APPROVALS.ask(taint.summary(self._taint, action, "Board control"), taint=tainted):
+            boards.note_origin("")
+            logger.info(f"Agent: {name} refused — not approved after untrusted content (turn tainted: {tainted})")
+            return False, taint.REFUSED
+        return True, ""
 
     async def _connector_gate(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         """A connector tool: known in this session, and approved on screen when its permission asks."""

@@ -143,6 +143,10 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return browser.label_for(name)
     if name.startswith(CHROME_PREFIX):
         return chrome.label_for(name)
+    if name.startswith("mcp__boards__"):
+        from jarvis_voice import boards
+
+        return boards.label_for(name)
     if name.startswith(APP_MEMORY_PREFIX):
         return app_memory.label_for(name)
     if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:

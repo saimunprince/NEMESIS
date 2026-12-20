@@ -1,0 +1,33 @@
+/* Settings > Devices > Boards (features/boards/BoardsSection.tsx). Cards reuse settings/devices.css. */
+.nx-board .nx-set-current[data-tone='good'] {
+  color: var(--nx-good, #7fe0a8);
+}
+.nx-board .nx-set-current[data-tone='bad'] {
+  color: var(--nx-warn, #ffc478);
+}
+.nx-board h5.nx-set-group-title {
+  margin: 12px 0 4px;
+}
+.nx-board-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.nx-board-value {
+  padding: 6px 8px;
+  border: 1px solid rgba(160, 220, 255, 0.12);
+  border-radius: 8px;
+}
+.nx-board-value dt {
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+.nx-board-value dd {
+  margin: 0;
+  font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+.nx-board .nx-set-inline {
+  margin-top: 10px;
+}

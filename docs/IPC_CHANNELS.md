@@ -451,6 +451,23 @@ Written from each area's report and `src/renderer/types/ipc.ts`. R3's handlers a
 | `cli-commands:get-state` | invoke | none | none needed | settings (switch, the five commands, the program's path when packaged) |
 | `cli-commands:set-enabled` | invoke | `boolean` | boolean only | settings (`<userData>/cli-commands.json`); the commands themselves arrive through the single-instance lock, not over IPC |
 
+### Arduino A2, A5, A6: boards on USB (20 Dec 2026, branch `arduino`)
+
+Handled in `main/ipc/boards-handlers.js`; the service is `services/boards/service.js` (`docs/ARDUINO_SENSORS_PLAN.md`). Off by default (`<userData>/boards.json` `enabled: false`); the Home Assistant source (A6) has its own switch, also off. Every change is refused while locked or signed out (`locked`). No channel writes a pin: only the engine's `board` event can, after the user's yes on the engine's approval banner, and only for a pin the user allowed here.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `boards:status` | invoke | none | none needed | settings; live values (none while locked) |
+| `boards:ports` | invoke | none | none needed; `locked` while locked | the operating system's serial port list (names, maker, USB ids; serial numbers are not passed on). Nothing is opened |
+| `boards:set-enabled` | invoke | `{ enabled: boolean }` | boolean only | settings; on opens only the ports the user added, off closes them |
+| `boards:set-home` | invoke | `{ enabled: boolean }` | boolean only | settings (A6: Home Assistant sensors through `home-assistant.js` and its own allowlist) |
+| `boards:add` | invoke | `{ port: string, name?: string }` | port at most 200 characters, name at most 60; the service accepts only a port in the system's list at that moment, never a path outside `/dev/` or a `COMn` name, at most 4 boards | opens that one port at 115200 baud |
+| `boards:update` | invoke | `{ id, name?, writable?: string[] }` | id `b` + 8 hex; at most 16 pins, each `D0`–`D59` / `A0`–`A59` | settings: which pins may be written (all read-only by default) |
+| `boards:forget` | invoke | `{ id }` | as above | closes the port, removes the board |
+| `boards:read-now` | invoke | `{ id }` | as above | sends `{"read":1}` to that board |
+| `boards:event` | main → main window | `{ type: 'changed' }` or `{ type: 'reading', id, readings, at }` | at most one reading per board per second; none while locked | sensor values |
+| engine event `board` | engine stdout → main | `{ id, action: 'list' \| 'read' \| 'set', args }` | id `[A-Za-z0-9_-]{1,64}`; answered with POST `/board/result` `{ id, result }` (`voice-beta/bridges.js` `_onBoard`) | values; a pin write (pin declared by the board and allowed here, 0 or 1, at most 6 a minute per board) |
+
 ### Self-awareness (20 Dec 2026, branch `self-awareness`)
 
 Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 341, handled 341, owed 0, unreachable 0.

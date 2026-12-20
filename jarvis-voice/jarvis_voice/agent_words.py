@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from jarvis_voice import app_memory, browser, chrome, documents, images
+from jarvis_voice import app_memory, boards, browser, chrome, documents, images
 
 MCP_SERVER = "jarvis"
 
@@ -70,6 +70,13 @@ CHROME_SERVER = chrome.SERVER
 
 
 CHROME_PREFIX = chrome.PREFIX
+
+
+# Boards on USB the user set up (boards.py / the app's serial service, docs/ARDUINO_SENSORS_PLAN.md A3).
+BOARDS_SERVER = boards.SERVER
+
+
+BOARDS_PREFIX = boards.PREFIX
 
 
 # Word / Excel / PowerPoint files in Documents\Jarvis (documents.py, B5).
@@ -238,6 +245,14 @@ CUT_IN = (
     "[They said this while you were in the middle of the job, so the job is paused right where it was. Follow what they say now: "
     "if they changed what they want, carry on from where things stand with the new instruction; if they only asked something, "
     "answer in a sentence and pick the job back up. Look at the screen again before your next action.]"
+)
+
+# Roamies plan R4: the same cut-in while a "Show me how" walkthrough watches a step. The walkthrough
+# is NOT over (only "stop", Esc or the emergency stop end it): its ring stays on the current step.
+CUT_IN_GUIDE = (
+    "[They said this while you were waiting for them to do a step of the walkthrough. The walkthrough is still on and "
+    "the ring stays on the same step. Answer them in a sentence or two (if they cannot find it, describe where it is), then "
+    "call guide_walkthrough with action \"continue\" to keep watching. Only if they asked to stop, call action \"stop\".]"
 )
 
 

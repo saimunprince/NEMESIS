@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-PERMISSIONS = ("read_files", "write_files", "shell", "web", "screen", "memory", "messages", "none")
+PERMISSIONS = ("read_files", "write_files", "shell", "web", "screen", "memory", "messages", "devices", "none")
 NONE = "none"  # declared, but needs no tools: only HARMLESS / APP_HARMLESS ones
 PERMISSION_SET = frozenset(PERMISSIONS)
 
@@ -100,6 +100,10 @@ _MCP: dict[str, str] = {
     "mcp__self__self_state": "memory",
     "mcp__self__my_work": "memory",
     "mcp__notes__notes_write": "write_files",
+    # Boards on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3): reading a sensor and switching a pin (asked every time).
+    "mcp__boards__board_list": "devices",
+    "mcp__boards__board_read": "devices",
+    "mcp__boards__board_set": "devices",
 }
 
 # Whole MCP servers that belong to one permission.
