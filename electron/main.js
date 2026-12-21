@@ -2078,6 +2078,8 @@ function buildServices() {
     require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
     // Phase H: a crash restore and a restore failure are also kept in Status → Problems.
     require('./services/workspaces/recovery').watchWorkspaceRecovery({ controller: services.workspaces, problems });
+    // Task links (workspace_tasks) of finished tasks older than 30 days, or of engine tasks that are gone: dropped at start and daily.
+    require('./services/workspaces/task-prune').startWorkspaceTaskPrune({ controller: services.workspaces, listEngineTasks: () => (services.voiceBeta?.tasksCommand ? services.voiceBeta.tasksCommand({ action: 'list' }) : Promise.resolve({ ok: false })), log: console });
   } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
   // Jarvis Browser (Phase D, services/browser/*): visible tabs in the Visual Hub, the web agent's guards, tabs/history/bookmarks in workspaces.db.
   try {
