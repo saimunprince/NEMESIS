@@ -671,6 +671,17 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
+        if config.lean is None:
+            # Phase F (docs/JARVIS_WORKSPACE_PLAN.md): workspaces, the visible Jarvis Browser and the map, each only
+            # when the app said its side is running. Rules: safety.workspace_tool_verdict, taint, local_only, plan.py.
+            from jarvis_voice import browser_ui, geomap, workspaces
+
+            if workspaces.available():
+                servers[workspaces.SERVER] = create_sdk_mcp_server(name=workspaces.SERVER, version="1.0.0", tools=workspaces.sdk_tools())
+            if browser_ui.available():
+                servers[browser_ui.SERVER] = create_sdk_mcp_server(name=browser_ui.SERVER, version="1.0.0", tools=browser_ui.sdk_tools())
+            if geomap.available():
+                servers[geomap.SERVER] = create_sdk_mcp_server(name=geomap.SERVER, version="1.0.0", tools=geomap.sdk_tools())
         if chrome.available() and config.lean is None:
             # The app asks the user itself before anything that commits them (chrome-control.js); page text is untrusted (taint "chrome").
             servers[CHROME_SERVER] = create_sdk_mcp_server(name=CHROME_SERVER, version="1.0.0", tools=chrome.sdk_tools())

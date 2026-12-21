@@ -90,6 +90,13 @@ BOARD = "text from a board on USB"
 # A pin write on such a board (boards.py board_set): the app asks for every one; after other untrusted content
 # the engine asks first, saying why (agent_gate.py `_board_gate`).
 BOARD_SET_TOOL = "mcp__boards__board_set"
+# Phase F map (geomap.py): place names from the map provider and labels in a saved map are someone else's text.
+MAP_TEXT = "text from the map provider"
+# Phase F Jarvis Browser (browser_ui.py): acting on a page. After untrusted content each needs the user's yes,
+# in full trust too: the page (or a mail, a file ...) may be steering the click or what is typed.
+BROWSER_UI_CLICK_TOOL = "mcp__jarvis_browser__browser_click"
+BROWSER_UI_TYPE_TOOL = "mcp__jarvis_browser__browser_type"
+BROWSER_UI_PRESS_TOOL = "mcp__jarvis_browser__browser_press"
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {
     "mcp__research__deep_research": RESEARCH,
@@ -103,6 +110,12 @@ _MCP_TOOLS = {
     "mcp__computer__guide_walkthrough": SCREEN_TEXT,
     # Free drawing (draw.py): a shape placed by a control's name comes back with that name and its window.
     "mcp__computer__draw_on_screen": SCREEN_TEXT,
+    # Phase F map (geomap.py): results that carry provider text or saved labels.
+    "mcp__geomap__map_search_location": MAP_TEXT,
+    "mcp__geomap__map_geocode": MAP_TEXT,
+    "mcp__geomap__map_reverse_geocode": MAP_TEXT,
+    "mcp__geomap__map_find_route": MAP_TEXT,
+    "mcp__geomap__map_get_state": MAP_TEXT,
 }
 _MCP_SERVERS = {
     # Every screen tool can hand back a screenshot (screen.py `_ok` / `_fail`).
@@ -113,6 +126,8 @@ _MCP_SERVERS = {
     "chrome": WEB_PAGE,
     # Boards on USB (boards.py): what a board reports.
     "boards": BOARD,
+    # The visible Jarvis Browser (browser_ui.py): pages, tab titles, history and bookmark titles.
+    "jarvis_browser": WEB_PAGE,
 }
 # Messaging servers / tools (email, WhatsApp, chat): whatever they return was written by someone else.
 _MESSAGING_SERVER = re.compile(r"mail|gmail|outlook|inbox|whatsapp|telegram|signal|sms|slack|discord", re.I)
@@ -293,6 +308,12 @@ def gated_action(
         value = args.get("value")
         shown = _clip("(no value given)" if value is None else str(value), 16)
         return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
+    if name == BROWSER_UI_CLICK_TOOL:
+        return f"click item {_clip(str(args.get('index', '?')), 12)} on the web page in the Jarvis Browser"
+    if name == BROWSER_UI_TYPE_TOOL:
+        return f"type into the web page in the Jarvis Browser: {_clip(args.get('text'), SUMMARY_LIMIT)}"
+    if name == BROWSER_UI_PRESS_TOOL:
+        return f"press {_clip(args.get('key'), 20)} on the web page in the Jarvis Browser"
     if name == NOTES_WRITE_TOOL:
         verb = "add to the note" if str(args.get("mode") or "").lower() == "append" else "write the note"
         return f"{verb} {_clip(args.get('path') or '(no name given)', SUMMARY_LIMIT)} in their notes folder"

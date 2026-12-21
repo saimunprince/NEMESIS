@@ -91,6 +91,7 @@ EDIT_TOOLS = ("Edit", "MultiEdit", "NotebookEdit")
 # flag holds too (a click stays medium when the brain calls it "look"). First values, by the tools'
 # names in screen.py, windows_tools.py, vision/tools.py, chrome.py, browser.py and the app's tools.
 _C, _CH, _B, _J = "mcp__computer__", "mcp__chrome__", "mcp__browser__", "mcp__jarvis__"
+_W, _JB, _G = "mcp__workspace__", "mcp__jarvis_browser__", "mcp__geomap__"
 TOOL_STEP_KINDS: dict[str, str] = {
     **{_C + name: "look" for name in ("screenshot", "zoom", "read_screen_text", "find_on_screen", "find_elements", "point_at",
                                       "guide_walkthrough",    # R4: rings and watches, never sends input
@@ -111,6 +112,21 @@ TOOL_STEP_KINDS: dict[str, str] = {
     "WebFetch": "web_read", "WebSearch": "web_read", _J + "web_search": "web_read",
     "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file", "NotebookEdit": "edit_file",
     "Bash": "shell", "PowerShell": "shell",
+    # Phase F (workspaces.py, browser_ui.py, geomap.py): workspaces are the app's own layout ("setting"); the
+    # visible Jarvis Browser acts like the hidden one; map edits change the workspace's saved map.
+    **{_W + name: "look" for name in ("workspace_list", "workspace_get_state")},
+    **{_W + name: "setting" for name in ("workspace_create", "workspace_switch", "workspace_rename", "workspace_duplicate",
+                                         "workspace_reorder", "workspace_restore", "workspace_open_panel")},
+    **{_W + name: "close_window" for name in ("workspace_close", "workspace_close_panel")},
+    **{_JB + name: "navigate" for name in ("browser_open", "browser_search", "browser_new_tab", "browser_switch_tab",
+                                           "browser_back", "browser_forward", "browser_reload")},
+    **{_JB + name: "look" for name in ("browser_get_tabs", "browser_read_page", "browser_screenshot", "browser_get_history")},
+    _JB + "browser_click": "click", _JB + "browser_type": "type", _JB + "browser_press": "key", _JB + "browser_scroll": "scroll",
+    _JB + "browser_close_tab": "close_window", _JB + "browser_bookmark": "setting",
+    **{_G + name: "search" for name in ("map_search_location", "map_geocode", "map_reverse_geocode", "map_calculate_distance",
+                                        "map_find_route", "map_get_state")},
+    **{_G + name: "setting" for name in ("map_open", "map_add_marker", "map_remove_marker", "map_set_view", "map_draw_area",
+                                         "map_save_location")},
 }
 # A tool whose own name sends, deletes, pays or publishes is high whatever the brain called it
 # (whole name parts: send_mail, whatsapp_send, delete_event, ...).
@@ -129,6 +145,11 @@ RETRY_SAFE_TOOLS = frozenset({
                              "focus_window", "wait", "wait_for_screen_change")),
     _CH + "chrome_tabs", _CH + "chrome_read", _B + "browse_read", _B + "browse_screenshot",
     _J + "web_search", "mcp__docs__read_document", "mcp__research__past_research",
+    # Phase F: reading only (doing them twice changes nothing).
+    _W + "workspace_list", _W + "workspace_get_state",
+    _JB + "browser_get_tabs", _JB + "browser_read_page", _JB + "browser_screenshot", _JB + "browser_get_history",
+    _G + "map_search_location", _G + "map_geocode", _G + "map_reverse_geocode", _G + "map_calculate_distance",
+    _G + "map_find_route", _G + "map_get_state",
 })
 NEVER_RETRY_TABLE_KINDS = frozenset({
     "personal_accounts", "remote_control", "payments", "credentials", "delete_files", "privileged_command",

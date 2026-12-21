@@ -144,6 +144,11 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return browser.label_for(name)
     if name.startswith(CHROME_PREFIX):
         return chrome.label_for(name)
+    if name.startswith(("mcp__workspace__", "mcp__jarvis_browser__", "mcp__geomap__")):
+        from jarvis_voice import browser_ui, geomap, workspaces
+
+        module = {"workspace": workspaces, "jarvis_browser": browser_ui, "geomap": geomap}[name.split("__")[1]]
+        return module.label_for(name)
     if name.startswith("mcp__boards__"):
         from jarvis_voice import boards
 

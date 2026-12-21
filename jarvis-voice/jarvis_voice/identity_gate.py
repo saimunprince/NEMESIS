@@ -302,6 +302,21 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__boards__board_list": EVERYDAY,
     "mcp__boards__board_read": EVERYDAY,
     "mcp__boards__board_set": DEVICE_CONTROL,
+    # Phase F (workspaces.py, browser_ui.py, geomap.py): the Hub's own layout and the map are everyday; the visible
+    # Jarvis Browser is screen control like the hidden one (browser.py).
+    **{f"mcp__workspace__{name}": EVERYDAY for name in (
+        "workspace_list", "workspace_create", "workspace_close", "workspace_switch", "workspace_rename", "workspace_duplicate",
+        "workspace_reorder", "workspace_restore", "workspace_get_state", "workspace_open_panel", "workspace_close_panel",
+    )},
+    **{f"mcp__jarvis_browser__{name}": CONTROL_SCREEN for name in (
+        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab", "browser_get_tabs",
+        "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_screenshot",
+        "browser_back", "browser_forward", "browser_reload", "browser_bookmark", "browser_get_history",
+    )},
+    **{f"mcp__geomap__{name}": EVERYDAY for name in (
+        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker", "map_remove_marker",
+        "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route", "map_save_location", "map_get_state",
+    )},
 }
 
 # Tools that touch more than one kind every time they run (all of them are asked).

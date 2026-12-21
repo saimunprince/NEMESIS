@@ -2116,8 +2116,96 @@ def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir
     return verdict
 
 
+# ── Phase F: workspace, Jarvis Browser and map tools (workspaces.py, browser_ui.py, geomap.py) ──
+#
+# These do NOT rely on the "unknown tool runs" rule below: every tool on the three servers is named
+# here, and a name on those servers that is not is refused. The app checks everything again (the
+# browser's guards resolve DNS on every request; the controller checks ids and limits).
+WORKSPACE_TOOL_PREFIXES = {
+    "mcp__workspace__": frozenset({
+        "workspace_list", "workspace_create", "workspace_close", "workspace_switch", "workspace_rename",
+        "workspace_duplicate", "workspace_reorder", "workspace_restore", "workspace_get_state",
+        "workspace_open_panel", "workspace_close_panel",
+    }),
+    "mcp__jarvis_browser__": frozenset({
+        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab", "browser_get_tabs",
+        "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_screenshot",
+        "browser_back", "browser_forward", "browser_reload", "browser_bookmark", "browser_get_history",
+    }),
+    "mcp__geomap__": frozenset({
+        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker", "map_remove_marker",
+        "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route", "map_save_location", "map_get_state",
+    }),
+}
+_PRIVATE_HOST = re.compile(
+    r"^(?:localhost|.*\.localhost|.*\.local|.*\.internal|.*\.lan|.*\.home\.arpa|0\.0\.0\.0|0|"
+    r"127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|"
+    r"172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|"
+    r"\[?::1?\]?|\[?f[cd][0-9a-f:]*\]?|\[?fe80:[0-9a-f:]*\]?|\d+)$",
+    re.I,
+)
+_URL_PARTS = re.compile(r"^([a-z][a-z0-9+.-]*):(//)?([^/?#]*)", re.I)
+
+
+def web_address_refusal(url: Any) -> str:
+    """Why this address may never be opened in the Jarvis Browser ("" = it may go to the app's own checks)."""
+    text = str(url or "").strip()
+    if not text:
+        return ""
+    if _COMMAND_CONTROL.search(text) or any(ch in text for ch in "\r\n\t"):
+        return "the address hides control characters"
+    match = _URL_PARTS.match(text)
+    if not match:
+        return ""  # no scheme: the app reads it as an address or a search, through its own checks
+    scheme, slashes, authority = match.group(1).lower(), match.group(2), match.group(3)
+    if scheme not in ("http", "https") or not slashes:
+        return f"only public http(s) pages open in the Jarvis Browser, not {scheme}: addresses"
+    if "@" in authority:
+        return "an address with a user name or password in it is refused"
+    host = authority.rsplit(":", 1)[0] if authority.count(":") == 1 else authority
+    host = host.strip().rstrip(".").lower()
+    if not host or _PRIVATE_HOST.match(host):
+        return "this PC, the local network and private addresses never open in the Jarvis Browser"
+    return ""
+
+
+def _looks_secret(text: Any) -> bool:
+    from jarvis_voice.audit import redact
+
+    value = str(text or "")
+    return bool(value) and redact(value) != value
+
+
+def workspace_tool_verdict(tool_name: str, tool_input: Mapping[str, Any]) -> Verdict | None:
+    """The explicit rule for a Phase F tool; None when the tool is not on those servers."""
+    for prefix, names in WORKSPACE_TOOL_PREFIXES.items():
+        if not tool_name.startswith(prefix):
+            continue
+        short = tool_name[len(prefix):]
+        if short not in names:
+            return _deny(f"{short or 'that'} is not one of Jarvis's workspace, browser or map tools")
+        url = tool_input.get("url")
+        if short in ("browser_open", "browser_new_tab", "workspace_open_panel") and url not in (None, ""):
+            why = web_address_refusal(url)
+            if why:
+                return _deny(why)
+        if short == "browser_type":
+            text = tool_input.get("text")
+            if isinstance(text, str) and _COMMAND_CONTROL.search(text):
+                return _deny(HIDDEN_CHARS_WHY)
+            if _looks_secret(text):
+                return _deny("the text looks like a password, key or token, and Jarvis never types those into a web page")
+        if short == "browser_search" and _looks_secret(tool_input.get("query")):
+            return _deny("the search looks like it holds a password, key or token, and it would leave this PC")
+        return ALLOW
+    return None
+
+
 def _review_tool_text(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str, cwd: str) -> Verdict:
     """`review_tool` without the hidden-character pass."""
+    ours = workspace_tool_verdict(tool_name, tool_input)
+    if ours is not None:
+        return ours
     if tool_name in SHELL_TOOLS:
         return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash", cwd=cwd)
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:

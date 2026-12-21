@@ -122,6 +122,10 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
     if "show_visual" in app_tools:
         caps.append(Capability("visual_hub", "You can put a page on the Visual Hub panel.", True))
 
+    # Phase F (workspaces.py, browser_ui.py, geomap.py): only what the app said is running, and never in lean mode.
+    # Not in the prompt block (_BLOCK_ORDER): the tools describe themselves; what_can_you_do lists these.
+    caps += _workspace_caps(settings, agent, no_agent)
+
     # Screen control and aim mode.
     screen = bool(extras["screen"]) if "screen" in extras else bool(settings.uses_screen)
     if screen:
@@ -181,6 +185,40 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
     listen = "They talk to you with push-to-talk." if settings.push_to_talk else "You listen in open conversation and take turns by voice."
     caps.append(Capability("listen", listen, True))
     return caps
+
+
+def _workspace_caps(settings: Any, agent: bool, no_agent: str) -> list[Capability]:
+    from jarvis_voice import browser_ui, geomap, local_only, workspaces
+
+    offline = local_only.active()
+
+    def why(app_has: bool, network: bool, missing: str) -> str:
+        if not agent:
+            return no_agent
+        if not app_has:
+            return missing
+        if network and offline:
+            return "Local-only mode is on"
+        return ""
+
+    out: list[Capability] = []
+    reason = why(workspaces.available(), False, "the app's workspace store is not running")
+    out.append(Capability(
+        "workspaces", "You can list, make, switch, rename, copy, reorder, close and reopen workspaces in the Visual Hub, and open or close their panels.",
+        not reason, reason, tuple(workspaces.TOOL_NAMES) if not reason else (),
+    ))
+    reason = why(browser_ui.available(), True, "the app's Jarvis Browser is not running")
+    out.append(Capability(
+        "jarvis_browser", "You can browse public web pages in the Jarvis Browser the user sees in the Visual Hub (tabs, read, click, type, bookmarks, history).",
+        not reason, reason, tuple(browser_ui.TOOL_NAMES) if not reason else (),
+    ))
+    reason = why(geomap.available(), True, "the app's map service is not running")
+    out.append(Capability(
+        "map", "You can work the map in the Visual Hub: find places, markers, areas, views, distances and saved places "
+        "(places need a map provider set up in Settings > Map provider; routes only where the provider offers them).",
+        not reason, reason, tuple(geomap.TOOL_NAMES) if not reason else (),
+    ))
+    return out
 
 
 # Order of the prompt block: the most useful first (it is cut at MAX_BLOCK_ITEMS).

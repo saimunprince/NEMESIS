@@ -405,3 +405,21 @@ keeps the saved state unchanged, so a panel made before its real component arriv
 **Not done in Phase C:** moving a panel to another workspace (the controller has `move-panel`; the
 UI does not offer it yet), one hub run per visual panel (one run at a time, as before), and a
 pointer-free way to move a panel inside a workspace (dividers and maximise work from the keyboard).
+
+## 13. Phase F as built (and the panel wiring)
+
+| Part | Where |
+|---|---|
+| Real `browser` and `map` panels in the hub (`map` is the type; a saved `geomap` panel opens through a registry alias); app overlays move the browser page aside (`browser:overlay`) | `features/workspaces/panels/BrowserWorkspacePanel.tsx`, `MapWorkspacePanel.tsx`, `services/browser/overlay.ts` |
+| Engine tools: `workspace_*` (11), `browser_*` on the visible Jarvis Browser (17), `map_*` (12). Each: JSON-schema input check, output-shape check (an ok answer without the promised data is `bad_result`), a JSON status line, page / provider text in the untrusted envelope, timeout, `is_error` + `honesty.failure_note` on failure, one `workspace_tool` audit line | `jarvis_voice/workspaces.py` (shared round trip and handler), `browser_ui.py`, `geomap.py` |
+| Round trip: stdout `{"event":"workspace","id","action":"<area>.<verb>","args"}` → `bridges.js _onWorkspace` → `engine-bridge.js` → `POST /workspace/result` | `electron/services/workspaces/engine-bridge.js`, `voice-beta/bridges.js`, `server.py` |
+| Offered only when the app's side runs: `JARVIS_VOICE_WORKSPACES` / `JARVIS_VOICE_JBROWSER` / `JARVIS_VOICE_GEOMAP` at engine start; never in lean mode | `voice-beta-manager.js`, `agent.py _options()`, `main.js` |
+| Gates: explicit rules per tool in `safety.workspace_tool_verdict` (an unknown name on these servers is refused; non-public addresses and secret-looking typed text denied); taint (`jarvis_browser` = web page, map provider text = `MAP_TEXT`; `browser_click` / `browser_type` / `browser_press` asked after untrusted content, full trust too); Local-only drops `jarvis_browser` and `geomap`; plan kinds and retry-safe reads; People kinds; skill permissions; honesty kinds; capability list with reasons | `safety.py`, `taint.py`, `local_only.py`, `tasks/plan.py`, `identity_gate.py`, `skill_perms.py`, `honesty.py`, `capabilities.py` |
+| A map change made by Jarvis carries `origin: 'jarvis'` on `map-saved`; an open map panel loads it again | `workspaces/controller.js mapSave`, `GeoMapPanel.tsx` |
+| Tests: schema / output / envelope / gates (26), an end-to-end research run across engine and app with a local test site (1), the app-side bridge and wiring (4), the map panel reload (1) | `jarvis-voice/tests/test_workspace_tools.py`, `test_workspace_e2e.py`, `tests/node/workspace-engine-bridge.test.js` (+ `_workspace-fake-app.js`), `features/geomap/geomap.test.tsx` |
+
+**Limits and open points:**
+- `map_find_route` asks the provider; MapTiler has no routing, so it answers `not_supported`.
+- After untrusted content every click on a page asks, even on an ordinary link. That is the taint rule as written; a narrower rule (ask only for commit-looking targets) is a product decision.
+- The emergency stop ends the engine's waiting calls; the app's own `browser` stop target ends the running page action.
+- A map change by Jarvis while the user has an unsaved map edit pending can be overwritten by the panel's debounced save (last writer wins).

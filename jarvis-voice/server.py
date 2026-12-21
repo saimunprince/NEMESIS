@@ -910,6 +910,22 @@ async def browser_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/workspace/result")
+async def workspace_result(request: Request):
+    """The app's answer to a `workspace` event (Phase F: services/workspaces/engine-bridge.js): wakes the
+    waiting workspace_* / browser_* (Jarvis Browser) / map_* call."""
+    from jarvis_voice import workspaces
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": workspaces.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/memory/result")
 async def memory_result(request: Request):
     """The app's answer to a `memory` event (memory service, work desk): wakes the waiting memory_* call."""
