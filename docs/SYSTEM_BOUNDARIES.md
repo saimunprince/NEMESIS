@@ -29,7 +29,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 | Process isolation | `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webviewTag: false`, DevTools only in dev (F12 and Ctrl+Shift+I swallowed) | `main.js: baseWebPreferences`, `createMainWindow` |
 | IPC sender gate | Every `ipcMain.handle` / `ipcMain.on` registration is wrapped once: the sender must be a **top frame** whose origin equals the local page server | `main.js` top block (`trusted`, `refuse`); `services/url-guard.js: isAppUrl` |
 | Channel allowlist | `invoke` / `send` refuse names outside the generated set | `preload.js: isAllowed` |
-| Navigation | `will-navigate` and main-frame `will-redirect` to anything but the app origin are cancelled (https / mailto open outside); `window.open` denied; `<webview>` attach prevented | `main.js: app.on('web-contents-created')`, `openOutside` |
+| Navigation | `will-navigate` and main-frame `will-redirect` to anything but the app origin are cancelled (https / mailto open outside); `window.open` denied; `<webview>` attach prevented. Exempt: the web agent's page and the Jarvis Browser's tabs (no preload, own session), which follow their own guards instead (section 5) | `main/nav-guard.js: installAppNavigationGuard` (from `main.js: app.on('web-contents-created')`), `openOutside`; exemption `services/browser/guards.js: isGuarded` |
 | Visual Hub frames | A sandboxed srcdoc page may not navigate itself or a child frame | `services/frame-guard.js: shouldBlockFrameNavigation` |
 | CSP (app pages only) | `default-src 'self'`; `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'` | `main.js: setupSession` |
 | Permissions | media, camera, microphone, clipboard, notifications only for app pages; `getDisplayMedia` returns nothing | `main.js: setupSession` |
@@ -148,21 +148,36 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 
 ---
 
-## 5. Main ↔ web-agent session
+## 5. Main ↔ web-agent session and the Jarvis Browser
 
 **What crosses:** engine → main: `browser` events (`open`, `read`, `click`, `type`, `press`, `scroll`, `back`, `screenshot`). Main → engine: page text, link and control lists, a screenshot.
 
 | Control | What is checked | Where |
 |---|---|---|
+| Shared guards | The rules below live in one module used by the web agent and the Jarvis Browser (docs/DECISIONS.md 0006) | `services/browser/guards.js` (`precheckUrl`, `checkUrl`, `prepareSession`, `guardContents`, `classifyField`, `createImportantGate`, page actions) |
 | Separate session | Partition `jarvis-web-agent` (in memory): no cookies or logins from the app or the user's browser; nothing persisted | `services/web-agent.js: _ensureWindow, _prepareSession` |
 | No preload, sandboxed | The page has no bridge to main | `_ensureWindow` |
-| Public sites only | DNS resolved and every address public on `open`, every navigation, redirect, frame navigation and **every request**; a response from a private address closes the session | `_prepareSession`, `_noteBlocked`; `services/safe-fetch.js: isPublicAddress` |
+| Public sites only | DNS resolved and every address public on `open`, every navigation, redirect, frame navigation and **every request**; a response from a private address closes the session | `guards.js: prepareSession, guardContents`; `services/safe-fetch.js: isPublicAddress, isBlockedHostname` |
 | No capabilities | All permission requests denied, downloads cancelled, `window.open` denied, HTTP auth and client certificates refused, audio muted | `_prepareSession`, `_ensureWindow` |
 | DOM access | Read and indexed in an isolated world by our code; page strings are never evaluated in main | `_isolated`, `_read`, `_summary` |
 | Credentials | Typing into password, payment and one-time-code fields refused; the field is re-checked at typing time | `_type` |
 | Limits | One session, serial actions, 20 s per action, 60 actions, idle close after 5 min, text capped at 30 000 chars | constants at the top of `web-agent.js`; `run`, `_touch` |
 | Engine side | Page text wrapped as untrusted; counts as taint; needs skill permission `web`; commit clicks ask | `browser.py`; `taint.py: _MCP_SERVERS` |
 | Audit | Refused URLs and blocked requests logged | `web-agent.js: _security` → `security.log` |
+
+**Jarvis Browser (Phase D, `services/browser/*`).** The visible browser in the Visual Hub. What crosses: the main window's `browser:*` IPC calls (tab commands, the panel's rectangle, overlays) and `browser:event` back; the engine's automation actions (Phase F) through `automation.js`.
+
+| Control | What is checked | Where |
+|---|---|---|
+| One view per tab | `WebContentsView`, no preload, sandboxed, context-isolated, no Node, no `<webview>`, dialogs off; a page cannot reach app IPC (no bridge, and main serves IPC only to the app's top frame; `browser:*` also only to the main window) | `tabs.js: ensureView`; `guards.js: pagePreferences`; `main/ipc/browser-handlers.js: fromMainWindow` |
+| Separate session | Partition `jarvis-browser` (in memory) by default; `persist:jarvis-browser` only with the `persistProfile` setting; "clear browsing data" wipes both; the app never stores passwords | `settings.js`; `controller.js: sessionFor, clearData` |
+| Same address rules | As the web agent (shared guards); a response from a private address closes **that tab** only | `controller.js: sessionFor` (`onPrivateResponse`) |
+| Pop-ups | A new tab after the same URL checks, at most 3 per tab in 10 s; otherwise refused and logged | `controller.js: popup` |
+| Permissions | All denied (geolocation, camera, microphone, notifications ...) | `guards.js: prepareSession` |
+| Downloads | Never silent: the system save dialog every time, opening in the chosen folder; non-public sources cancelled; one dialog at a time | `downloads.js` |
+| Automation | Same actions and rules as the web agent (isolated-world reading, sensitive-field refusal, ask before important) on the visible tab; the user's own click, key or wheel in a tab pauses it until released; the emergency stop ends it | `automation.js`; `emergency-stop.js` target `browser` |
+| Placement | The page is drawn only over the rectangle the panel reports, hidden while an app overlay is open and while Jarvis is locked | `controller.js: setView, setOverlay`; `browser-handlers.js` |
+| History, bookmarks, tabs | Kept in `workspaces.db` (`browser_history`, `bookmarks`, `browser_tabs`); history can be turned off and cleared | `history.js`, `bookmarks.js`, `controller.js: saveTabs, restore` |
 
 **Not checked (known gaps)**
 
@@ -171,6 +186,8 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 - A form can be submitted with text the model typed into ordinary fields (name, address, a message), so data can leave through a web form.
 - The agent's Chromium is the app's Electron version; a browser exploit on a hostile page would run in a sandboxed renderer of the main app process tree.
 - Screenshots (up to ~1.2 MB base64) go to the engine and on to the model provider.
+- Jarvis Browser: with `persistProfile` on, the user's logins in that partition are on disk (Electron's cookie store); automation then acts as the signed-in user, which is why ask-before-important and the takeover pause matter. Per-site permission prompts are not built yet: everything is denied.
+- Jarvis Browser: user takeover is detected from input events the page receives; input that arrives within 0.6 s after automation's own click or key is not counted as the user's.
 
 ---
 

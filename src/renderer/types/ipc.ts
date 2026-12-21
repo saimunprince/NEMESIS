@@ -1103,6 +1103,72 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
+/** Jarvis Browser (electron/services/browser/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase D). */
+export interface BrowserTab {
+  id: string;
+  workspaceId: string | null;
+  url: string;
+  /** Page text: show as text only. */
+  title: string;
+  /** An http(s) icon address, or ''. */
+  favicon: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  zoom: number;
+  /** false: suspended or restored, the page loads when shown. */
+  live: boolean;
+  crashed: boolean;
+  /** The user took over this tab: Jarvis's actions wait until released. */
+  userControl: boolean;
+  automating: boolean;
+  position: number;
+  error: string;
+}
+export interface BrowserRect { x: number; y: number; width: number; height: number }
+export interface BrowserBookmark { id: string; workspaceId: string | null; url: string; title: string; folder: string; createdAt: number }
+export interface BrowserHistoryEntry { id: number; workspaceId: string | null; url: string; title: string; visitedAt: number }
+export interface BrowserDownload {
+  id: string | null;
+  tabId: string | null;
+  url: string;
+  fileName: string;
+  state: 'asking' | 'progressing' | 'paused' | 'interrupted' | 'completed' | 'cancelled' | 'failed' | 'refused';
+  received?: number;
+  total?: number;
+  savePath?: string;
+  reason?: string;
+}
+export interface BrowserSettings { persistProfile: boolean; recordHistory: boolean; downloadsDir: string; searchEngine: 'duckduckgo' | 'google' | 'bing' }
+/** Every browser:* refusal: bad_request, forbidden, locked, not_ready, not_found, not_loaded, no_history, limit, no_window, address_refused, protocol_refused, dns_failed, invalid_url, credentials_refused, load_failed, failed. */
+export type BrowserRefusal = { ok: false; code: string; message?: string; field?: string };
+type BrOk<T> = ({ ok: true } & T) | BrowserRefusal;
+export type BrowserTabList = BrOk<{ workspaceId: string | null; activeId: string | null; tabs: BrowserTab[] }>;
+export interface BrowserEvent {
+  type: 'tab-created' | 'tab-updated' | 'tab-closed' | 'tab-crashed' | 'active-changed' | 'reordered' | 'restored'
+    | 'blocked' | 'popup-refused' | 'takeover' | 'automation' | 'find' | 'download' | 'data-cleared';
+  at: number;
+  tab?: BrowserTab;
+  tabId?: string;
+  workspaceId?: string | null;
+  activeId?: string | null;
+  what?: string;
+  reason?: string;
+  url?: string;
+  code?: string;
+  message?: string;
+  userControl?: boolean;
+  active?: boolean;
+  action?: string;
+  activeMatch?: number;
+  matches?: number;
+  final?: boolean;
+  order?: string[];
+  tabs?: BrowserTab[];
+  download?: BrowserDownload;
+  history?: boolean;
+}
+
 /** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
 export type WorkspaceTemplate = 'general' | 'research' | 'coding' | 'map' | 'monitoring';
 export interface WorkspacePanel {
@@ -1527,6 +1593,37 @@ export interface InvokeMap {
   'close-window': [undefined, Loose];
   'minimize-window': [undefined, Loose];
 
+  // Jarvis Browser (electron/main/ipc/browser-handlers.js); every change also arrives as 'browser:event'
+  'browser:list': [{ workspaceId?: string } | undefined, BrowserTabList];
+  'browser:restore': [{ workspaceId: string }, BrowserTabList];
+  'browser:new-tab': [{ workspaceId?: string; url?: string; activate?: boolean } | undefined, BrOk<{ tab: BrowserTab; activeId: string | null }>];
+  'browser:close-tab': [{ tabId: string }, BrOk<{ tabId: string; activeId: string | null }>];
+  'browser:switch-tab': [{ tabId: string }, BrOk<{ activeId: string; tab: BrowserTab }>];
+  'browser:reorder-tabs': [{ workspaceId?: string; ids: string[] }, BrOk<{ order: string[] }>];
+  'browser:navigate': [{ tabId: string; input: string }, BrOk<{ tab: BrowserTab }>];
+  'browser:back': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:forward': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:reload': [{ tabId: string }, BrOk<{ tabId?: string; tab?: BrowserTab }>];
+  'browser:stop': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:find': [{ tabId: string; text: string; forward?: boolean; findNext?: boolean }, BrOk<{ tabId: string; requestId: number }>];
+  'browser:find-stop': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:zoom': [{ tabId: string; level?: number; delta?: number; reset?: boolean }, BrOk<{ tabId: string; zoom: number }>];
+  'browser:screenshot': [{ tabId: string }, BrOk<{ url: string; image: { data: string; mimeType: 'image/png' } }>];
+  'browser:set-view': [{ workspaceId?: string; rect: BrowserRect | null; visible?: boolean }, BrOk<{ shown: boolean }>];
+  'browser:overlay': [{ open: boolean; id?: string }, BrOk<{ hidden: boolean }>];
+  'browser:release': [{ tabId: string }, BrOk<{ tabId: string; userControl: false }>];
+  'browser:bookmarks': [{ folder?: string } | undefined, BrOk<{ bookmarks: BrowserBookmark[] }>];
+  'browser:bookmark-add': [{ url: string; title?: string; folder?: string; workspaceId?: string }, BrOk<{ bookmark: BrowserBookmark; existed: boolean }>];
+  'browser:bookmark-remove': [{ id: string }, BrOk<{ id: string }>];
+  'browser:history': [{ query?: string; limit?: number; before?: number; workspaceId?: string } | undefined, BrOk<{ entries: BrowserHistoryEntry[] }>];
+  'browser:history-clear': [{ since?: number } | undefined, BrOk<{ removed: number }>];
+  'browser:downloads': [undefined, BrOk<{ downloads: BrowserDownload[] }>];
+  'browser:download-cancel': [{ id: string }, BrOk<{ id: string }>];
+  'browser:settings-get': [undefined, BrOk<{ settings: BrowserSettings }>];
+  'browser:settings-set': [Partial<BrowserSettings>, BrOk<{ settings: BrowserSettings }>];
+  'browser:clear-data': [{ history?: boolean } | undefined, BrOk<{ history: boolean }>];
+  'browser:automation-status': [undefined, BrOk<{ running: boolean; tabId: string | null; queued: number }>];
+
   // Workspaces (electron/main/ipc/workspaces-handlers.js); every change also arrives as 'workspaces:event'
   'workspaces:list': [undefined, WsOk<{ activeId: string | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
   'workspaces:get': [{ id: string }, WsOk<{ workspace: Workspace }>];
@@ -1626,6 +1723,8 @@ export interface EventMap {
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
   /** One committed workspace change (electron/services/workspaces/events.js). */
   'workspaces:event': WorkspaceEvent;
+  /** One Jarvis Browser change (electron/services/browser/controller.js). */
+  'browser:event': BrowserEvent;
 }
 
 export type EventChannel = keyof EventMap;

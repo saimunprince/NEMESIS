@@ -1,0 +1,529 @@
+'use strict';
+/**
+ * Jarvis Browser controller (docs/JARVIS_WORKSPACE_PLAN.md Phase D, docs/DECISIONS.md 0006).
+ *
+ * The visible browser inside the Visual Hub: tabs (tabs.js, one WebContentsView each), placed by
+ * the main process over the rectangle the renderer's browser panel reports, hidden while an app
+ * overlay is open. Every page follows the shared guards (guards.js): public http(s) only with DNS
+ * checked on every request, permissions denied, no <webview>, no HTTP auth. A response that
+ * still came from a private address (DNS rebinding) closes that one tab.
+ *
+ * Pop-ups open as a new tab after the same URL checks (at most POPUPS_PER_WINDOW per tab in
+ * POPUP_WINDOW_MS), or are refused. Downloads always ask (downloads.js). History and bookmarks
+ * live in workspaces.db (history.js, bookmarks.js); a workspace's open tabs are saved to its
+ * `browser_tabs` rows and come back with restore().
+ *
+ * Answers are plain objects: { ok: true, ... } or { ok: false, code, message? }. Codes:
+ * bad_request, not_found, limit, address_refused / protocol_refused / dns_failed / invalid_url /
+ * credentials_refused (URL checks), no_window, unavailable, failed.
+ * Each change reaches listeners (on) as one event; main.js forwards them as 'browser:event'.
+ */
+const dns = require('dns');
+const guards = require('./guards');
+const { TabSet, tabInfo, PARTITION, PERSIST_PARTITION } = require('./tabs');
+const { createDownloads } = require('./downloads');
+const { createHistory } = require('./history');
+const { createBookmarks } = require('./bookmarks');
+const { SEARCH_ENGINES } = require('./settings');
+
+const POPUPS_PER_WINDOW = 3;
+const POPUP_WINDOW_MS = 10 * 1000;
+const SAVE_DELAY_MS = 600;
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 5;
+const MAX_FIND = 200;
+const TAB_ID = /^t_[0-9a-f]{16}$/;
+const WS_ID = /^w_[0-9a-f]{16}$/;
+
+const refuse = (code, message) => ({ ok: false, code, message });
+
+/**
+ * What the address bar's text means: an address (https:// added when missing) or a search.
+ * Returns the URL text to check; the guards decide if it may be opened.
+ */
+function toUrl(input, engine = 'duckduckgo') {
+  const text = String(input ?? '').trim();
+  if (!text) return '';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^\s/]+:\d+(\/|$)/.test(text)) return text; // has a scheme (not host:port)
+  const looksLikeHost = !/\s/.test(text) && /^[^\s/?#]+\.[^\s/?#]{2,}([/?#].*)?$/.test(text);
+  if (looksLikeHost || /^[^\s/]+:\d+(\/|$)/.test(text)) return `https://${text}`;
+  const base = SEARCH_ENGINES[engine] || SEARCH_ENGINES.duckduckgo;
+  return `${base}${encodeURIComponent(text)}`;
+}
+
+/** A rectangle from the renderer: finite, non-negative, not absurd. */
+function cleanRect(rect) {
+  if (!rect || typeof rect !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : NaN);
+  const r = { x: n(rect.x), y: n(rect.y), width: n(rect.width), height: n(rect.height) };
+  if (Object.values(r).some((v) => !Number.isFinite(v))) return null;
+  if (r.width < 0 || r.height < 0 || r.width > 20000 || r.height > 20000 || Math.abs(r.x) > 20000 || Math.abs(r.y) > 20000) return null;
+  return r;
+}
+
+/**
+ * @param {object} o
+ * @param {object} [o.electron]                       { WebContentsView, session } (tests pass fakes)
+ * @param {() => any} [o.getWindow]                   the main BrowserWindow (views go in its contentView)
+ * @param {(fn, opts) => any} [o.data]                 workspaces browserData (history, bookmarks, tabs)
+ * @param {{ get: () => object }} [o.settings]         settings.js
+ * @param {Function} [o.lookup]                       dns.lookup (tests)
+ * @param {(kind:string, fields:object) => void} [o.onSecurity]
+ * @param {Pick<Console,'log'|'warn'>} [o.log]
+ */
+function createBrowserController({ electron, getWindow = () => null, data = null, settings = null, lookup = dns.lookup, onSecurity = () => {}, log = console, now = () => Date.now(), idGen, maxTabs, maxLive, saveDelayMs = SAVE_DELAY_MS } = {}) {
+  const listeners = new Set();
+  const dnsCache = new Map();
+  const prepared = new Map();          // partition -> session
+  const active = new Map();            // workspaceId|'' -> tab id
+  const popups = new Map();            // tab id -> [times]
+  const saveTimers = new Map();        // workspaceId -> timer
+  const lastRecorded = new Map();      // tab id -> url last written to history
+  const overlays = new Set();
+  const shown = { workspaceId: null, rect: null, visible: false };
+  const attached = new Set();          // tab ids whose view is in the window
+  let closed = false;
+
+  const getSettings = () => { try { return settings?.get?.() || {}; } catch { return {}; } };
+  const e = () => electron || require('electron');
+  const security = (kind, fields) => { try { onSecurity(kind, { source: 'jarvis-browser', ...fields }); } catch { /* never break the browser */ } };
+
+  function emit(type, payload = {}) {
+    const event = Object.freeze({ type, at: now(), ...payload });
+    for (const fn of [...listeners]) {
+      try { fn(event); } catch (err) { log.warn?.(`[Browser] listener failed: ${err?.message || err}`); }
+    }
+    return event;
+  }
+  function on(fn) {
+    if (typeof fn !== 'function') return () => {};
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  const downloads = createDownloads({
+    getFolder: () => getSettings().downloadsDir || (() => { try { return e().app?.getPath?.('downloads') || ''; } catch { return ''; } })(),
+    onEvent: (ev) => emit(ev.type, ev),
+    onSecurity: security,
+    now,
+  });
+  const history = createHistory({ data, getSettings, now });
+  const bookmarks = createBookmarks({ data, now });
+
+  /** The session for a partition, prepared once with the shared guards. */
+  function sessionFor(persist) {
+    const partition = persist ? PERSIST_PARTITION : PARTITION;
+    if (prepared.has(partition)) return prepared.get(partition);
+    const ses = e().session.fromPartition(partition);
+    guards.prepareSession(ses, {
+      lookup,
+      cache: dnsCache,
+      onBlocked: (url, r, details) => {
+        security('browser_blocked', { reason: r.code, host: guards.safeHost(url) });
+        const tab = details && tabs.byWebContentsId(details.webContentsId);
+        if (tab && details.resourceType === 'mainFrame') emit('blocked', { tabId: tab.id, url: String(url).slice(0, 300), code: r.code, message: r.message });
+      },
+      onPrivateResponse: (details) => {
+        const tab = tabs.byWebContentsId(details.webContentsId ?? details.webContents?.id);
+        security('browser_blocked', { reason: 'private_address_after_check', host: guards.safeHost(details.url), closed: tab ? 'tab' : 'none' });
+        if (tab) setImmediate(() => { closeTab({ tabId: tab.id }, 'private_address'); });
+      },
+      onDownload: (event, item, wc) => {
+        const tab = wc ? tabs.byWebContentsId(wc.id) : null;
+        downloads.handle(event, item, { tabId: tab ? tab.id : null });
+      },
+    });
+    prepared.set(partition, ses);
+    return ses;
+  }
+
+  const tabs = new TabSet({
+    electron,
+    getSession: sessionFor,
+    persistProfile: () => getSettings().persistProfile === true,
+    idGen,
+    now,
+    ...(maxTabs ? { maxTabs } : {}),
+    ...(maxLive ? { maxLive } : {}),
+    hooks: {
+      onChange: (tab, what) => {
+        emit('tab-updated', { tab: tabInfo(tab), what });
+        if (what === 'url' || what === 'title') scheduleSave(tab.workspaceId);
+        if (what === 'title' && lastRecorded.get(tab.id) === tab.url) history.retitle({ url: tab.url, title: tab.title });
+      },
+      onNavigated: (tab) => {
+        if (tab.url && lastRecorded.get(tab.id) !== tab.url) {
+          lastRecorded.set(tab.id, tab.url);
+          history.record({ url: tab.url, title: tab.title, workspaceId: tab.workspaceId });
+        }
+      },
+      onBlocked: (tab, url, r) => {
+        security('browser_blocked', { reason: r.code, host: guards.safeHost(url) });
+        emit('blocked', { tabId: tab.id, url: String(url).slice(0, 300), code: r.code, message: r.message });
+      },
+      onPopup: (tab, details) => { void popup(tab, details); },
+      onUserInput: (tab) => emit('takeover', { tabId: tab.id, userControl: true }),
+      onGone: (tab, reason) => { detach(tab); emit('tab-crashed', { tabId: tab.id, reason }); },
+      onFound: (tab, result) => emit('find', {
+        tabId: tab.id, activeMatch: Number(result?.activeMatchOrdinal || 0), matches: Number(result?.matches || 0), final: Boolean(result?.finalUpdate),
+      }),
+    },
+  });
+
+  // ── helpers ──────────────────────────────────────────────────────────────
+
+  const wsKey = (workspaceId) => workspaceId || '';
+  function tabOr(tabId) {
+    if (!TAB_ID.test(String(tabId || ''))) return [null, refuse('bad_request', 'Unknown tab.')];
+    const tab = tabs.get(tabId);
+    return tab ? [tab, null] : [null, refuse('not_found', 'That tab is closed.')];
+  }
+  const activeTabOf = (workspaceId) => tabs.get(active.get(wsKey(workspaceId))) || null;
+
+  function win() {
+    try {
+      const w = getWindow();
+      return w && !w.isDestroyed?.() ? w : null;
+    } catch { return null; }
+  }
+
+  function detach(tab) {
+    const w = win();
+    if (tab.view && attached.has(tab.id) && w) {
+      try { w.contentView.removeChildView(tab.view); } catch { /* the window is gone */ }
+    }
+    attached.delete(tab.id);
+  }
+
+  /** Puts the shown workspace's active tab over the panel's rectangle; hides every other view. */
+  function layout() {
+    const w = win();
+    const target = shown.visible && overlays.size === 0 && shown.rect ? activeTabOf(shown.workspaceId) : null;
+    for (const tab of tabs.all()) {
+      if (tab !== target && tab.view && attached.has(tab.id)) {
+        try { tab.view.setVisible(false); } catch { /* ignore */ }
+      }
+    }
+    if (!target || !w) return;
+    tabs.ensureView(target);
+    if (!attached.has(target.id)) {
+      try { w.contentView.addChildView(target.view); attached.add(target.id); } catch (err) { log.warn?.(`[Browser] could not show the tab: ${err?.message || err}`); return; }
+      if (!target.loadedOnce && target.url) void load(target, target.url);
+    }
+    let zoom = 1;
+    try { zoom = Number(w.webContents?.getZoomFactor?.()) || 1; } catch { zoom = 1; }
+    const r = shown.rect;
+    try {
+      target.view.setBounds({ x: Math.round(r.x * zoom), y: Math.round(r.y * zoom), width: Math.round(r.width * zoom), height: Math.round(r.height * zoom) });
+      target.view.setVisible(true);
+    } catch { /* the view is gone */ }
+    target.lastUsed = now();
+    for (const t of tabs.enforceLiveLimit(new Set([target.id]))) { detach(t); tabs.suspend(t); }
+  }
+
+  /** Loads a checked URL into a tab (DNS checked here; every request again in the session). */
+  async function load(tab, raw) {
+    const checked = await guards.checkUrl(raw, { lookup, cache: dnsCache });
+    if (!checked.ok) {
+      security('browser_blocked', { reason: checked.code, host: guards.safeHost(raw) });
+      emit('blocked', { tabId: tab.id, url: String(raw).slice(0, 300), code: checked.code, message: checked.message });
+      return refuse(checked.code, checked.message);
+    }
+    if (!tabs.get(tab.id)) return refuse('not_found', 'That tab is closed.');
+    tabs.ensureView(tab);
+    tab.loadedOnce = true;
+    tab.url = checked.url.href;
+    tab.error = '';
+    try {
+      await tab.wc.loadURL(checked.url.href);
+    } catch (err) {
+      // ERR_ABORTED: a redirect or a new navigation replaced this one; the page events tell the rest.
+      if (!/ERR_ABORTED/.test(String(err?.message))) {
+        tab.error = String(err?.code || err?.message || 'error').slice(0, 120);
+        emit('tab-updated', { tab: tabInfo(tab), what: 'error' });
+        return refuse('load_failed', `The page did not load (${tab.error.slice(0, 80)}).`);
+      }
+    }
+    scheduleSave(tab.workspaceId);
+    return { ok: true, tab: tabInfo(tab) };
+  }
+
+  async function popup(tab, details) {
+    const url = String(details?.url || '');
+    const t = now();
+    const recent = (popups.get(tab.id) || []).filter((x) => t - x < POPUP_WINDOW_MS);
+    const pre = guards.precheckUrl(url);
+    if (!pre.ok || recent.length >= POPUPS_PER_WINDOW || tabs.size >= tabs.maxTabs) {
+      const reason = !pre.ok ? pre.code : recent.length >= POPUPS_PER_WINDOW ? 'too_many_popups' : 'limit';
+      security('browser_popup_refused', { reason, host: guards.safeHost(url) });
+      emit('popup-refused', { tabId: tab.id, url: url.slice(0, 300), reason });
+      return refuse(reason, 'The pop-up was refused.');
+    }
+    recent.push(t);
+    popups.set(tab.id, recent);
+    const background = details?.disposition === 'background-tab';
+    return newTab({ workspaceId: tab.workspaceId, url, activate: !background }, { opener: tab.id });
+  }
+
+  // ── persistence (workspaces.db browser_tabs) ─────────────────────────────
+
+  function scheduleSave(workspaceId) {
+    if (!workspaceId || typeof data !== 'function' || closed) return;
+    clearTimeout(saveTimers.get(workspaceId));
+    const timer = setTimeout(() => { saveTimers.delete(workspaceId); saveTabs(workspaceId); }, saveDelayMs);
+    timer.unref?.();
+    saveTimers.set(workspaceId, timer);
+  }
+
+  /** Writes one workspace's tabs (one transaction). */
+  function saveTabs(workspaceId) {
+    if (!workspaceId || typeof data !== 'function') return { ok: false, code: 'unavailable' };
+    const list = tabs.of(workspaceId);
+    const activeId = active.get(wsKey(workspaceId)) || null;
+    const r = data((db) => {
+      if (!db.prepare('select 1 from workspaces where id = ?').get(workspaceId)) return false;
+      db.prepare('delete from browser_tabs where workspace_id = ?').run(workspaceId);
+      const insert = db.prepare(`insert into browser_tabs(id, workspace_id, panel_id, url, title, position, active, created_at, updated_at)
+        values (?, ?, null, ?, ?, ?, ?, ?, ?)`);
+      list.forEach((tab, i) => {
+        // Only public http(s) addresses are kept; a blank or refused tab comes back blank.
+        const url = guards.precheckUrl(tab.url).ok ? tab.url : '';
+        insert.run(tab.id, workspaceId, url, tab.title, i, tab.id === activeId ? 1 : 0, tab.createdAt, now());
+      });
+      return true;
+    }, { write: true });
+    if (!r.ok) log.warn?.(`[Browser] tabs not saved: ${r.message || r.code}`);
+    return r;
+  }
+
+  /** Brings a workspace's saved tabs back (pages load when shown). */
+  function restore({ workspaceId } = {}) {
+    if (!WS_ID.test(String(workspaceId || ''))) return refuse('bad_request', 'Unknown workspace.');
+    if (tabs.of(workspaceId).length) return list({ workspaceId });
+    if (typeof data !== 'function') return list({ workspaceId });
+    const r = data((db) => db.prepare('select * from browser_tabs where workspace_id = ? order by position asc').all(workspaceId));
+    if (!r.ok) return r;
+    let activeId = null;
+    for (const row of r.value) {
+      if (!TAB_ID.test(row.id) || tabs.get(row.id)) continue;
+      const tab = tabs.create({ workspaceId, url: guards.precheckUrl(row.url).ok ? row.url : '', title: row.title, position: row.position, id: row.id });
+      if (!tab) break;
+      if (row.active) activeId = tab.id;
+    }
+    const first = tabs.of(workspaceId)[0];
+    if (activeId || first) active.set(wsKey(workspaceId), activeId || first.id);
+    emit('restored', { workspaceId, tabs: tabs.of(workspaceId).map(tabInfo), activeId: active.get(wsKey(workspaceId)) || null });
+    layout();
+    return list({ workspaceId });
+  }
+
+  // ── tab commands ─────────────────────────────────────────────────────────
+
+  function list({ workspaceId = null } = {}) {
+    return { ok: true, workspaceId: workspaceId || null, activeId: active.get(wsKey(workspaceId)) || null, tabs: tabs.of(workspaceId).map(tabInfo) };
+  }
+
+  async function newTab({ workspaceId = null, url = '', activate = true } = {}, { opener = null } = {}) {
+    if (closed) return refuse('unavailable', 'The browser is shut down.');
+    const tab = tabs.create({ workspaceId });
+    if (!tab) return refuse('limit', `At most ${tabs.maxTabs} tabs.`);
+    if (opener) tab.opener = opener;
+    if (activate || !active.get(wsKey(workspaceId))) active.set(wsKey(workspaceId), tab.id);
+    emit('tab-created', { tab: tabInfo(tab), activeId: active.get(wsKey(workspaceId)) });
+    scheduleSave(workspaceId);
+    if (url) {
+      const r = await load(tab, toUrl(url, getSettings().searchEngine));
+      layout();
+      if (!r.ok) return { ...r, tab: tabInfo(tab) };
+    } else {
+      layout();
+    }
+    return { ok: true, tab: tabInfo(tab), activeId: active.get(wsKey(workspaceId)) || null };
+  }
+
+  function closeTab({ tabId } = {}, reason = 'asked') {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    detach(tab);
+    tabs.close(tab.id);
+    popups.delete(tab.id);
+    lastRecorded.delete(tab.id);
+    const key = wsKey(tab.workspaceId);
+    if (active.get(key) === tab.id) {
+      const rest = tabs.of(tab.workspaceId);
+      const next = rest.find((t) => t.position > tab.position) || rest[rest.length - 1] || null;
+      if (next) active.set(key, next.id); else active.delete(key);
+    }
+    emit('tab-closed', { tabId: tab.id, workspaceId: tab.workspaceId, reason, activeId: active.get(key) || null });
+    scheduleSave(tab.workspaceId);
+    layout();
+    return { ok: true, tabId: tab.id, activeId: active.get(key) || null };
+  }
+
+  function switchTab({ tabId } = {}) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    active.set(wsKey(tab.workspaceId), tab.id);
+    tab.lastUsed = now();
+    emit('active-changed', { workspaceId: tab.workspaceId, activeId: tab.id });
+    scheduleSave(tab.workspaceId);
+    layout();
+    return { ok: true, activeId: tab.id, tab: tabInfo(tab) };
+  }
+
+  function reorderTabs({ workspaceId = null, ids = [] } = {}) {
+    const order = tabs.reorder(workspaceId, ids).map((t) => t.id);
+    emit('reordered', { workspaceId, order });
+    scheduleSave(workspaceId);
+    return { ok: true, order };
+  }
+
+  async function navigate({ tabId, input } = {}) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    const url = toUrl(input, getSettings().searchEngine);
+    if (!url) return refuse('bad_request', 'Type an address or something to search for.');
+    const r = await load(tab, url);
+    layout();
+    return r;
+  }
+
+  function withPage(tabId, fn) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    if (!tab.wc || tab.wc.isDestroyed()) return refuse('not_loaded', 'That tab has no page yet.');
+    try { return fn(tab, tab.wc); } catch (e2) { return refuse('failed', String(e2?.message || e2).slice(0, 200)); }
+  }
+
+  const back = ({ tabId } = {}) => withPage(tabId, (tab, wc) => {
+    const h = wc.navigationHistory;
+    if (!(h?.canGoBack?.() ?? wc.canGoBack?.())) return refuse('no_history', 'There is no earlier page.');
+    if (h?.goBack) h.goBack(); else wc.goBack();
+    return { ok: true, tabId: tab.id };
+  });
+  const forward = ({ tabId } = {}) => withPage(tabId, (tab, wc) => {
+    const h = wc.navigationHistory;
+    if (!(h?.canGoForward?.() ?? wc.canGoForward?.())) return refuse('no_history', 'There is no later page.');
+    if (h?.goForward) h.goForward(); else wc.goForward();
+    return { ok: true, tabId: tab.id };
+  });
+  function reload({ tabId } = {}) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    if (!tab.wc || tab.wc.isDestroyed() || tab.crashed) {
+      // A suspended or crashed tab loads its address again, through the checks.
+      if (tab.crashed) { detach(tab); tabs.suspend(tab); }
+      if (!tab.url) return refuse('not_loaded', 'That tab has no page yet.');
+      tab.loadedOnce = false;
+      return load(tab, tab.url).then((r) => { layout(); return r; });
+    }
+    tab.wc.reload();
+    return { ok: true, tabId: tab.id };
+  }
+  const stop = ({ tabId } = {}) => withPage(tabId, (tab, wc) => { wc.stop(); return { ok: true, tabId: tab.id }; });
+
+  const find = ({ tabId, text, forward: fwd = true, findNext = false } = {}) => withPage(tabId, (tab, wc) => {
+    const q = String(text || '').slice(0, MAX_FIND);
+    if (!q) { wc.stopFindInPage('clearSelection'); return { ok: true, tabId: tab.id, requestId: 0 }; }
+    const requestId = wc.findInPage(q, { forward: fwd !== false, findNext: Boolean(findNext) });
+    return { ok: true, tabId: tab.id, requestId };
+  });
+  const stopFind = ({ tabId } = {}) => withPage(tabId, (tab, wc) => { wc.stopFindInPage('clearSelection'); return { ok: true, tabId: tab.id }; });
+
+  const zoom = ({ tabId, level, delta, reset } = {}) => withPage(tabId, (tab, wc) => {
+    let next = tab.zoom || 1;
+    if (reset) next = 1;
+    else if (Number.isFinite(Number(level))) next = Number(level);
+    else if (Number.isFinite(Number(delta))) next = Math.round((next + Number(delta)) * 100) / 100;
+    next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
+    wc.setZoomFactor(next);
+    tab.zoom = next;
+    emit('tab-updated', { tab: tabInfo(tab), what: 'zoom' });
+    return { ok: true, tabId: tab.id, zoom: next };
+  });
+
+  async function screenshot({ tabId } = {}) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    if (!tab.wc || tab.wc.isDestroyed()) return refuse('not_loaded', 'That tab has no page yet.');
+    return guards.capturePng(tab.wc);
+  }
+
+  // ── placement ────────────────────────────────────────────────────────────
+
+  /** The browser panel's rectangle (CSS pixels of the main window) and whether it shows. */
+  function setView({ workspaceId = null, rect = null, visible = true } = {}) {
+    const r = rect === null ? null : cleanRect(rect);
+    if (rect !== null && !r) return refuse('bad_request', 'The rectangle is not valid.');
+    shown.workspaceId = workspaceId || null;
+    shown.rect = r;
+    shown.visible = Boolean(visible) && Boolean(r) && r.width > 0 && r.height > 0;
+    if (!win()) { layout(); return refuse('no_window', 'The app window is not open.'); }
+    layout();
+    return { ok: true, shown: Boolean(shown.visible && overlays.size === 0 && activeTabOf(shown.workspaceId)) };
+  }
+
+  /** An app overlay (menu, dialog, approval banner) opened or closed over the browser. */
+  function setOverlay({ open, id = 'default' } = {}) {
+    if (open) overlays.add(String(id).slice(0, 40)); else overlays.delete(String(id).slice(0, 40));
+    layout();
+    return { ok: true, hidden: overlays.size > 0 };
+  }
+
+  // ── takeover, data, settings ─────────────────────────────────────────────
+
+  function release({ tabId } = {}) {
+    const [tab, err] = tabOr(tabId);
+    if (err) return err;
+    tabs.release(tab);
+    emit('takeover', { tabId: tab.id, userControl: false });
+    return { ok: true, tabId: tab.id, userControl: false };
+  }
+
+  /** Cookies, storage and cache of both partitions; history too when asked. */
+  async function clearData({ history: alsoHistory = false } = {}) {
+    const { session } = e();
+    for (const partition of [PARTITION, PERSIST_PARTITION]) {
+      try {
+        const ses = prepared.get(partition) || session.fromPartition(partition);
+        await ses.clearStorageData();
+        await ses.clearCache();
+        if (typeof ses.clearAuthCache === 'function') await ses.clearAuthCache();
+      } catch (err) { log.warn?.(`[Browser] clear ${partition}: ${err?.message || err}`); }
+    }
+    const out = { ok: true, history: false };
+    if (alsoHistory) out.history = history.clear({}).ok;
+    emit('data-cleared', { history: out.history });
+    return out;
+  }
+
+  function status() {
+    return { tabs: tabs.size, live: tabs.all().filter((t) => t.view).length, shown: shown.visible, overlays: overlays.size };
+  }
+
+  /** App quit: every page goes, pending saves are written first. */
+  function shutdown() {
+    if (closed) return;
+    for (const [ws, timer] of saveTimers) { clearTimeout(timer); saveTabs(ws); }
+    saveTimers.clear();
+    closed = true;
+    downloads.cancelAll();
+    for (const tab of tabs.all()) { detach(tab); tabs.close(tab.id); }
+    listeners.clear();
+  }
+
+  return {
+    on, list, newTab, closeTab, switchTab, reorderTabs, navigate, back, forward, reload, stop,
+    find, stopFind, zoom, screenshot, setView, setOverlay, release, restore, saveTabs, clearData, status, shutdown,
+    history, bookmarks, downloads,
+    // For automation.js (same process only): the tab records and the one shown now.
+    _tabs: tabs,
+    _shownTab: () => activeTabOf(shown.workspaceId),
+    _shownWorkspace: () => shown.workspaceId,
+    _load: load,
+    _layout: layout,
+    _emit: emit,
+  };
+}
+
+module.exports = { createBrowserController, toUrl, cleanRect, POPUPS_PER_WINDOW };

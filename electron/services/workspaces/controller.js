@@ -522,6 +522,25 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     return res;
   }
 
+  /**
+   * The Jarvis Browser's own rows (browser_tabs, bookmarks, browser_history; Phase D,
+   * services/browser/*). `fn(db)` runs inside one transaction when `write` is set. These rows are
+   * not workspace layout: no workspace event and no change-counter bump (the browser sends its
+   * own 'browser:event'). Returns { ok: true, value } or the usual refusal.
+   */
+  function browserData(fn, { write = false } = {}) {
+    const d = ensure();
+    if (!d) return unavailable();
+    try {
+      const value = write ? d.transaction(() => fn(d))() : fn(d);
+      return { ok: true, value };
+    } catch (err) {
+      if (err instanceof Refusal) return { ok: false, code: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) };
+      log.warn?.(`[Workspaces] browser data failed: ${err && err.message ? err.message : err}`);
+      return { ok: false, code: 'failed', message: 'The browser data could not be saved.' };
+    }
+  }
+
   /** For diagnostics: facts only, never titles or panel contents. */
   function status() {
     if (!db) return { open: false, failure, file: path.join(dir, 'workspaces.db') };
@@ -545,6 +564,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
   return {
     list, get, create, rename, close, reopen, duplicate, reorder, pin, switchTo,
     openPanel, closePanel, movePanel, save, restore, status, shutdown,
+    browserData,
     on: bus.on,
   };
 }
