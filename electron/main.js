@@ -1621,7 +1621,7 @@ function buildServices() {
     memory: services.memory,
     userDataDir,
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
-    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } },
+    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } try { if (task?.workspaceId) services.workspaces?.taskSync(task); } catch { /* the workspace link is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
     // Starting work from the window (a chat turn, a work-desk task, the Visual Hub, the world brief) is held

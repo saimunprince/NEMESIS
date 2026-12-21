@@ -413,7 +413,7 @@ test('IPC: every channel is registered, allowlisted in the preload and typed for
   ipcSetup();
   const preload = fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8');
   const types = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'types', 'ipc.ts'), 'utf8');
-  assert.equal(CHANNELS.length, 15);
+  assert.equal(CHANNELS.length, 16);
   for (const ch of CHANNELS) {
     assert.ok(handlers.has(ch), ch);
     assert.match(preload, new RegExp(`^\\s+'${ch}',\\r?$`, 'm'), `preload: ${ch}`);

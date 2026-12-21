@@ -294,6 +294,30 @@ class WorkPart {
     }
   }
 
+  /**
+   * Phase G/H stop target (meant for emergency-stop.js `addStopHook('workspace-tasks', ...)`): every
+   * open workflow and every open task linked to a workspace is stopped in the engine, which lets go of
+   * their workspace / browser tab locks as they stop (jarvis_voice/tasks/coordinator.py). Background
+   * research tasks without a workspace are left alone. Never throws; answers { ok, stopped: [ids] }.
+   */
+  async stopWorkspaceTasks() {
+    const stopped = [];
+    const open = new Set(['queued', 'running', 'paused', 'needs_input', 'interrupted']);
+    let tasks = [...this._tasks.values()];
+    try {
+      const listed = await this.tasksCommand({ action: 'list' });
+      if (listed && Array.isArray(listed.tasks)) tasks = listed.tasks;
+    } catch { /* the copy kept here is used */ }
+    for (const task of tasks) {
+      if (!task || !open.has(task.status) || !(task.agent === 'workflow' || task.workspaceId)) continue;
+      try {
+        const res = await this.tasksCommand({ action: 'stop', id: task.id });
+        if (res && res.ok) stopped.push(task.id);
+      } catch { /* the next one is still stopped */ }
+    }
+    return { ok: true, stopped };
+  }
+
   /** The Task panel's commands: list / get / pause / resume / cancel / stop / wrap_up / steer / priority. */
   async tasksCommand(args = {}) {
     const action = String(args?.action || '').toLowerCase();

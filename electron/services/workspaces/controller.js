@@ -37,7 +37,7 @@ const MAX_LAYOUT_CHARS = 100_000;
 const TEMPLATES = Object.freeze(['general', 'research', 'coding', 'map', 'monitoring']);
 /** Panel types are registered in the renderer (decision 6); main only checks the name's shape. */
 const PANEL_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
-const ID = { workspace: /^w_[0-9a-f]{16}$/, panel: /^p_[0-9a-f]{16}$/, location: /^l_[0-9a-f]{16}$/, route: /^r_[0-9a-f]{16}$/ };
+const ID = { workspace: /^w_[0-9a-f]{16}$/, panel: /^p_[0-9a-f]{16}$/, location: /^l_[0-9a-f]{16}$/, route: /^r_[0-9a-f]{16}$/, task: /^k_[0-9a-f]{16}$/ };
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const DEFAULT_TITLE = 'General';
 // Phase E (map): sizes of what a workspace keeps of its map.
@@ -46,6 +46,11 @@ const MAX_SAVED = 1000;
 const MAX_ROUTE_POINTS = 1000;
 const MAP_NAME = /^[a-z0-9-]{0,40}$/;
 const ROUTE_MODES = Object.freeze(['', 'straight', 'driving', 'walking', 'cycling']);
+// Phase G: workspace_tasks / task_checkpoints (one row per engine task linked to a workspace).
+const ENGINE_TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
+const TASK_STATUS = /^[a-z_]{1,20}$/;
+const MAX_TASK_CHECKPOINTS = 50;
+const MAX_TASKS_LISTED = 100;
 
 class Refusal extends Error {
   constructor(code, message, field) {
@@ -681,6 +686,84 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     });
   }
 
+  // ── tasks (Phase G): which workspace an engine task belongs to, and its checkpoints ──
+  //
+  // The engine's own store stays the one task system (audit T5): these rows only link a task to a
+  // workspace (`engine_task_id`) and keep a checkpoint each time its steps move, so the tasks panel can
+  // say where an interrupted task stopped. Not workspace layout: no change-counter bump and no event
+  // (the task's own 'voice-beta:task' event already reaches the window).
+
+  const stepCheckpoint = (steps) => {
+    const list = Array.isArray(steps) ? steps.slice(0, 30) : [];
+    const done = list.filter((st) => st && (st.status === 'done' || st.status === 'skipped')).length;
+    const open = list.find((st) => st && (st.status === 'started' || st.status === 'needs_verify'))
+      || list.find((st) => st && st.status === 'pending');
+    const index = open ? list.indexOf(open) + 1 : 0;
+    return { done, total: list.length, step: index, text: open ? String(open.text || '').slice(0, 160) : '', stepStatus: open ? String(open.status || '').slice(0, 20) : '' };
+  };
+
+  /**
+   * One engine task summary (voice-beta shared.js taskSummary) → its workspace_tasks row and, when its
+   * steps moved, one task_checkpoints row. A task without a workspace, or with one that does not
+   * exist, is skipped ({ ok: true, skipped: true }).
+   */
+  function taskSync(raw) {
+    const a = arg(raw);
+    const d = ensure();
+    if (!d) return unavailable();
+    if (!ENGINE_TASK_ID.test(String(a.id || '')) || !ID.workspace.test(String(a.workspaceId || ''))) return { ok: true, skipped: true };
+    try {
+      return d.transaction(() => {
+        if (!rows.getWorkspace(d, a.workspaceId)) return { ok: true, skipped: true };
+        const status = TASK_STATUS.test(String(a.status || '')) ? a.status : 'queued';
+        const title = String(a.goal || '').replace(CONTROL, ' ').slice(0, MAX_TITLE * 2);
+        const role = String(a.role || a.agent || '').replace(CONTROL, '').slice(0, 40);
+        const at = now();
+        let row = d.prepare('select id from workspace_tasks where engine_task_id = ?').get(a.id);
+        if (row) {
+          d.prepare('update workspace_tasks set workspace_id = ?, title = ?, role = ?, status = ?, updated_at = ? where id = ?').run(a.workspaceId, title, role, status, at, row.id);
+        } else {
+          row = { id: checkId('task', idGen('k'), 'id') };
+          d.prepare('insert into workspace_tasks (id, workspace_id, engine_task_id, title, role, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run(row.id, a.workspaceId, a.id, title, role, status, at, at);
+        }
+        const point = { ...stepCheckpoint(a.steps), status };
+        const data = JSON.stringify(point);
+        const last = d.prepare('select data from task_checkpoints where task_id = ? order by id desc limit 1').get(row.id);
+        let checkpoint = false;
+        if (!last || last.data !== data) {
+          d.prepare('insert into task_checkpoints (task_id, step, data, created_at) values (?, ?, ?, ?)').run(row.id, point.text, data, at);
+          d.prepare('delete from task_checkpoints where task_id = ? and id not in (select id from task_checkpoints where task_id = ? order by id desc limit ?)').run(row.id, row.id, MAX_TASK_CHECKPOINTS);
+          checkpoint = true;
+        }
+        return { ok: true, id: row.id, checkpoint };
+      })();
+    } catch (err) {
+      if (err instanceof Refusal) return { ok: false, code: err.code, message: err.message };
+      log.warn?.(`[Workspaces] task link failed: ${err && err.message ? err.message : err}`);
+      return { ok: false, code: 'failed', message: 'The task link could not be saved.' };
+    }
+  }
+
+  /** The tasks linked to one workspace (or every workspace), newest first, each with its last checkpoint. */
+  function tasks(raw) {
+    const a = arg(raw);
+    return read((d) => {
+      if (a.workspaceId !== undefined) checkId('workspace', a.workspaceId, 'workspaceId');
+      const list = a.workspaceId === undefined
+        ? d.prepare('select * from workspace_tasks order by updated_at desc limit ?').all(MAX_TASKS_LISTED)
+        : d.prepare('select * from workspace_tasks where workspace_id = ? order by updated_at desc limit ?').all(a.workspaceId, MAX_TASKS_LISTED);
+      const lastOf = d.prepare('select data, created_at from task_checkpoints where task_id = ? order by id desc limit 1');
+      return {
+        tasks: list.map((t) => {
+          const cp = lastOf.get(t.id);
+          let checkpoint = null;
+          if (cp) { try { checkpoint = { ...JSON.parse(cp.data), at: cp.created_at }; } catch { checkpoint = null; } }
+          return { id: t.id, engineTaskId: t.engine_task_id, workspaceId: t.workspace_id, title: t.title, role: t.role, status: t.status, createdAt: t.created_at, updatedAt: t.updated_at, checkpoint };
+        }),
+      };
+    });
+  }
+
   /** For diagnostics: facts only, never titles or panel contents. */
   function status() {
     if (!db) return { open: false, failure, file: path.join(dir, 'workspaces.db') };
@@ -706,6 +789,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     openPanel, closePanel, movePanel, save, restore, status, shutdown,
     browserData,
     mapGet, mapSave, locationsList, locationSave, locationDelete, routesList, routeSave, routeDelete,
+    taskSync, tasks,
     on: bus.on,
   };
 }

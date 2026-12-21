@@ -18,6 +18,8 @@
  *   workspaces:move-panel   { panelId, workspaceId?, position? }    → { ok, panel }
  *   workspaces:save         { workspaceId, layout?, activePanelId?, panels? } → { ok, workspace }
  *   workspaces:restore      → { ok, activeId, recovered, healthy, problems[], workspaces[], closed[] }
+ *   workspaces:tasks        { workspaceId? }                        → { ok, tasks[] }  (Phase G: engine tasks linked to
+ *                                                                     a workspace, each with its last checkpoint)
  *
  * Every refusal is { ok: false, code, message?, field? }: bad_request (wrong type, shape or size,
  * checked here before the controller sees it, then again there), locked (Face Lock or signed
@@ -48,6 +50,7 @@ const json = (v, field, maxChars) => (v === undefined ? undefined : jsonValue(v,
 const CHECKS = Object.freeze({
   'workspaces:list': () => ({}),
   'workspaces:restore': () => ({}),
+  'workspaces:tasks': (a) => ({ workspaceId: optWsId(a.workspaceId, 'workspaceId') }),
   'workspaces:get': (a) => ({ id: wsId(a.id) }),
   'workspaces:create': (a) => ({
     title: title(a.title, true),
@@ -103,6 +106,7 @@ const METHODS = Object.freeze({
   'workspaces:move-panel': 'movePanel',
   'workspaces:save': 'save',
   'workspaces:restore': 'restore',
+  'workspaces:tasks': 'tasks',
 });
 const CHANNELS = Object.freeze(Object.keys(METHODS));
 
@@ -147,6 +151,7 @@ function registerWorkspaces({ getController, isLocked = () => false, getWindow =
   ipcMain.handle('workspaces:move-panel', run('workspaces:move-panel'));
   ipcMain.handle('workspaces:save', run('workspaces:save'));
   ipcMain.handle('workspaces:restore', run('workspaces:restore'));
+  ipcMain.handle('workspaces:tasks', run('workspaces:tasks'));
 
   // One event per committed change, to the main window only.
   let unsubscribe = () => {};

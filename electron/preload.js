@@ -443,6 +443,7 @@ const INVOKE_CHANNELS = new Set([
     'workspaces:restore',
     'workspaces:save',
     'workspaces:switch',
+    'workspaces:tasks',
     'world-feed:get',
     'world-feed:open',
 ]);

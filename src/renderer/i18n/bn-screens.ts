@@ -168,6 +168,7 @@ export const bnScreens: Record<keyof typeof enScreens, string> = {
   'task.done': 'শেষ',
   'task.failed': 'ব্যর্থ',
   'task.cancelled': 'থামানো',
+  'task.interrupted': 'মাঝপথে থেমেছে',
   'task.noGoal': 'পেছনের কাজ',
   'task.steps': 'ধাপ',
   'task.round': 'রাউন্ড {n}/{max}',
