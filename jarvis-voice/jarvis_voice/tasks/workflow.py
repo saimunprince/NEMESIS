@@ -559,6 +559,11 @@ class Workflows:
         `waiting` note is cleared); else the plain reason, saved as `waiting`, and no step goes out."""
         coordinator = getattr(self.runner, "coordinator", None)
         needed = coordinator_mod.resources_for(step.get("tool"), step.get("args"))
+        if coordinator is not None and needed:
+            # "active" → the real workspace / tab id the app names now (else every workspace: conservative).
+            from jarvis_voice import workspaces
+
+            needed = await coordinator_mod.resolve(needed, workspaces.resolve_active)
         if coordinator is None or not needed:
             if task.get("waiting"):
                 self.store.update(task["id"], waiting="")

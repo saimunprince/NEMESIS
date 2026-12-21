@@ -167,6 +167,33 @@ def cancel_all(code: str = "engine_stopped") -> int:
     return CHANNEL.cancel_all(code)
 
 
+RESOLVE_TIMEOUT_SECS = 3.0
+_TAB_ID_RE = re.compile(r"^t_[0-9a-f]{16}$")
+
+
+async def resolve_active(channel: "AppChannel | None" = None, timeout: float = RESOLVE_TIMEOUT_SECS) -> dict[str, str] | None:
+    """What "the active workspace / tab" is in the app now: {"workspace": "w_...", "tab": "t_..." or ""}.
+    None when the app cannot say (workspaces off, no answer, no workspace open). Read-only, one round trip
+    (engine-bridge.js `workspace.resolve_active`). Used by the task coordinator to lock real ids."""
+    chan = channel
+    if chan is None:
+        if not available():
+            return None
+        chan = CHANNEL
+    try:
+        result = await chan.call("workspace.resolve_active", {}, timeout)
+    except Exception as error:  # noqa: BLE001 — not knowing is answered by locking more, never by failing
+        logger.warning(f"Workspace: resolve_active failed — {type(error).__name__}: {error}")
+        return None
+    if not isinstance(result, dict) or not result.get("ok"):
+        return None
+    workspace = result.get("activeId")
+    if not isinstance(workspace, str) or not re.match(WORKSPACE_ID, workspace):
+        return None
+    tab = result.get("activeTabId")
+    return {"workspace": workspace, "tab": tab if isinstance(tab, str) and _TAB_ID_RE.match(tab) else ""}
+
+
 # ── Input schema check (the subset of JSON Schema the tools use) ─────────────
 
 
@@ -369,9 +396,9 @@ def make_handler(spec: ToolSpec, fmt: Formatter, local: Local | None = None, cha
             args = prepare(args)
         if not spec.read_only:
             # Phase G (tasks/coordinator.py): one writer per workspace, one actor per browser tab.
-            from jarvis_voice.tasks.coordinator import gate_call
+            from jarvis_voice.tasks.coordinator import gate_call_async
 
-            held = gate_call(spec.name, args)
+            held = await gate_call_async(spec.name, args, lambda: resolve_active(channel))
             if held:
                 _audit(spec.name, "busy", "busy")
                 return failure(spec.name, "busy", f"Not run: {held}", "busy")

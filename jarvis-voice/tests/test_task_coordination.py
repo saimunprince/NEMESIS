@@ -2,6 +2,7 @@
 
     LockTests          the coordinator: contention, timeout, release on stop, waiting for a release
     GateTests          a direct brain call to a locked workspace or tab is refused as busy
+    ActiveTests        "active" is resolved to the real id before a lock (else every workspace is locked)
     WorkflowLockTests  two workflows never drive the same tab; the blocked one says why, then goes on
     RoleTests          roles are workflow configurations: a step outside the role's tools refuses the plan
     DependencyTests    a task waits for others, starts after them, fails when one of them failed
@@ -226,6 +227,143 @@ class GateTests(Base):
         self.assertTrue(out.get("is_error"))
         self.assertIn('"status": "busy"', out["content"][0]["text"])
         self.assertEqual(sent, [], "nothing reached the app")
+
+
+# ── "active" resolved to the real id ────────────────────────────────────────
+
+CLICK_ACTIVE = {"say": "Click the first link", "kind": "click", "tool": "mcp__jarvis_browser__browser_click", "args": {"index": 0}}
+
+
+class ActiveTests(Base):
+    def _ask(self, answer):
+        calls: list = []
+
+        async def ask():
+            calls.append(1)
+            return answer
+        return ask, calls
+
+    def test_resolve_names_the_real_ids_and_asks_once(self) -> None:
+        ask, calls = self._ask({"workspace": WS, "tab": TAB})
+        got = self.run_async(coord.resolve(["tab:active", "workspace:active", f"tab:{TAB}"], ask))
+        self.assertEqual(got, [f"tab:{TAB}", f"workspace:{WS}"], "the explicit tab and active one are one resource")
+        self.assertEqual(calls, [1])
+
+    def test_explicit_ids_never_ask_the_app(self) -> None:
+        ask, calls = self._ask({"workspace": WS, "tab": TAB})
+        self.assertEqual(self.run_async(coord.resolve([f"tab:{TAB}"], ask)), [f"tab:{TAB}"])
+        self.assertEqual(calls, [])
+
+    def test_unresolved_locks_every_workspace(self) -> None:
+        for answer in (None, {}, {"workspace": WS, "tab": ""}):
+            ask, _ = self._ask(answer)
+            got = self.run_async(coord.resolve(["tab:active"], ask))
+            self.assertEqual(got, [coord.ALL], answer)
+
+        async def broken():
+            raise RuntimeError("app gone")
+        self.assertEqual(self.run_async(coord.resolve(["workspace:active"], broken)), [coord.ALL])
+        self.assertEqual(self.run_async(coord.resolve(["workspace:active"], None)), [coord.ALL])
+
+    def test_all_conflicts_with_every_workspace_and_tab(self) -> None:
+        c = self.coordinator
+        self.assertIsNone(c.try_acquire([coord.ALL], "t-aaaaaaaa", "browser"))
+        blocking = c.try_acquire([f"tab:{TAB}"], "t-bbbbbbbb")
+        self.assertEqual(blocking.owner, "t-aaaaaaaa")
+        self.assertIn("every workspace", coord.holder_text(blocking))
+        self.assertIsNotNone(c.try_acquire([f"workspace:{WS}"], "t-bbbbbbbb"))
+        self.assertIsNone(c.try_acquire([f"tab:{TAB}"], "t-aaaaaaaa"), "its own ALL does not block the owner")
+        c.release_owner("t-aaaaaaaa")
+        self.assertIsNone(c.try_acquire([f"tab:{TAB}"], "t-bbbbbbbb"))
+        self.assertIsNotNone(c.try_acquire([coord.ALL], "t-cccccccc"), "ALL waits for any held tab too")
+
+    def test_explicit_and_active_workflows_cannot_both_get_through(self) -> None:
+        async def resolve_active():
+            return {"workspace": WS, "tab": TAB}
+
+        async def go() -> tuple:
+            first, _ = self.flows.start("click by id", [CLICK], origin="typed", role="browser")
+            second, _ = self.flows.start("click the active tab", [CLICK_ACTIVE], origin="typed", role="browser")
+            with mock.patch.object(workspaces, "resolve_active", resolve_active):
+                a = await self.flows.next(first["id"], origin="typed")
+                b = await self.flows.next(second["id"], origin="typed")
+            return first, a, b
+
+        first, a, b = self.run_async(go())
+        self.assertIn("call mcp__jarvis_browser__browser_click", a)
+        self.assertIn(f"browser tab {TAB} is in use by workflow {first['id']}", b)
+        self.assertEqual(self.coordinator.held_by(first["id"]), [f"tab:{TAB}"])
+
+    def test_active_first_then_explicit_is_blocked_too(self) -> None:
+        async def resolve_active():
+            return {"workspace": WS, "tab": TAB}
+
+        async def go() -> tuple:
+            first, _ = self.flows.start("click the active tab", [CLICK_ACTIVE], origin="typed", role="browser")
+            second, _ = self.flows.start("click by id", [CLICK], origin="typed", role="browser")
+            with mock.patch.object(workspaces, "resolve_active", resolve_active):
+                await self.flows.next(first["id"], origin="typed")
+                b = await self.flows.next(second["id"], origin="typed")
+            return first, b
+
+        first, b = self.run_async(go())
+        self.assertEqual(self.coordinator.held_by(first["id"]), [f"tab:{TAB}"], "the real id is locked, not 'active'")
+        self.assertIn("waits", b)
+
+    def test_unresolved_workflow_locks_every_workspace(self) -> None:
+        async def resolve_active():
+            return None
+
+        async def go() -> tuple:
+            first, _ = self.flows.start("click the active tab", [CLICK_ACTIVE], origin="typed", role="browser")
+            second, _ = self.flows.start("click by id", [CLICK], origin="typed", role="browser")
+            with mock.patch.object(workspaces, "resolve_active", resolve_active):
+                await self.flows.next(first["id"], origin="typed")
+                b = await self.flows.next(second["id"], origin="typed")
+            return first, b
+
+        first, b = self.run_async(go())
+        self.assertEqual(self.coordinator.held_by(first["id"]), [coord.ALL])
+        self.assertIn("every workspace", b)
+
+    def test_a_direct_call_on_the_active_tab_is_refused_when_its_real_id_is_held(self) -> None:
+        spec = next(s for s in __import__("jarvis_voice.browser_ui", fromlist=["SPECS"]).SPECS if s.name == "browser_type")
+        sent: list = []
+
+        class Channel:
+            async def call(self, action, args, timeout):
+                sent.append(action)
+                if action == "workspace.resolve_active":
+                    return {"ok": True, "activeId": WS, "activeTabId": TAB}
+                return {"ok": True}
+
+        handler = workspaces.make_handler(spec, lambda s, a, r: workspaces.success(s.name, {}), channel=Channel())
+        with mock.patch.object(runner_mod, "_runner", self.runner):
+            free = self.run_async(handler({"index": 1, "text": "hello"}))
+            self.assertFalse(free.get("is_error"))
+            self.assertEqual(sent, ["browser.type"], "no lock held: the app is not asked what is active")
+            sent.clear()
+            self.coordinator.try_acquire([f"tab:{TAB}"], "t-aaaaaaaa", "browser", ["browser_click"])
+            out = self.run_async(handler({"index": 1, "text": "hello"}))
+        self.assertTrue(out.get("is_error"))
+        self.assertIn('"status": "busy"', out["content"][0]["text"])
+        self.assertEqual(sent, ["workspace.resolve_active"], "only the question reached the app")
+
+    def test_resolve_active_reads_the_app_answer(self) -> None:
+        class Channel:
+            def __init__(self, answer):
+                self.answer = answer
+
+            async def call(self, action, args, timeout):
+                return self.answer
+
+        ok = {"ok": True, "activeId": WS, "activeTabId": TAB}
+        self.assertEqual(self.run_async(workspaces.resolve_active(Channel(ok))), {"workspace": WS, "tab": TAB})
+        self.assertEqual(self.run_async(workspaces.resolve_active(Channel({**ok, "activeTabId": None}))), {"workspace": WS, "tab": ""})
+        for bad in ({"ok": False, "code": "timeout"}, {"ok": True, "activeId": "../x"}, {"ok": True, "activeId": None}, "x"):
+            self.assertIsNone(self.run_async(workspaces.resolve_active(Channel(bad))), bad)
+        with mock.patch.dict("os.environ", {workspaces.ENV_FLAG: ""}):
+            self.assertIsNone(self.run_async(workspaces.resolve_active()), "workspaces off: nothing is asked")
 
 
 # ── workflows and locks ──────────────────────────────────────────────────────

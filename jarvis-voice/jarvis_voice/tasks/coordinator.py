@@ -5,10 +5,13 @@ Two kinds of shared resource, one holder each:
     workspace:<w_...>   one writer per workspace (workspace_* changes and map_* edits)
     tab:<tab id>        one actor per Jarvis Browser tab (click, type, press, navigate, close ...)
 
-A call that names no workspace or tab acts on the active one, so it locks "workspace:active" /
-"tab:active". (The engine keeps no workspace state, so an explicit id and "active" are not known to
-be the same thing here; the app stays the trust anchor for what is really active.) Reads take no
-lock: reading a page while another workflow types into it is allowed.
+A call that names no workspace or tab acts on the active one ("workspace:active" / "tab:active" from
+resources_for). Before a lock is taken or checked, "active" is resolved to the real id by asking the
+app (`resolve`, workspaces.resolve_active → engine-bridge.js `workspace.resolve_active`), so an explicit
+id and "active" naming the same thing are one resource and never let two workflows through. When the
+app cannot say (no answer, no workspace or tab open), the lock is taken on every workspace at once
+(ALL, "workspace:*"): conservative, it conflicts with every other workspace and tab resource. Reads
+take no lock: reading a page while another workflow types into it is allowed.
 
 Who takes a lock: a workflow (workflow.py), right before it hands out a step that writes or acts.
 The owner is the workflow's task id, with its role. A lock is held while the workflow runs and is
@@ -34,7 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -56,6 +59,8 @@ TAB_ACTORS = frozenset({
     "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_close_tab", "browser_bookmark",
 })
 _SERVERS = ("mcp__workspace__", "mcp__jarvis_browser__", "mcp__geomap__")
+ALL = "workspace:*"       # every workspace and every tab: what "active" locks when the app cannot say what it is
+_ACTIVE = ("workspace:active", "tab:active")
 
 
 def short_name(tool: Any) -> str:
@@ -81,7 +86,43 @@ def resources_for(tool: Any, args: Any) -> list[str]:
     return []
 
 
+def conflicts(a: str, b: str) -> bool:
+    """Two resources that cannot have two holders: the same one, or either is every workspace (ALL)."""
+    return a == b or (a == ALL and b.startswith(("workspace:", "tab:"))) or (b == ALL and a.startswith(("workspace:", "tab:")))
+
+
+def needs_resolving(resources: Iterable[str]) -> bool:
+    return any(resource in _ACTIVE for resource in resources)
+
+
+async def resolve(resources: Iterable[str], ask: Callable[[], Awaitable[Any]] | None) -> list[str]:
+    """`resources` with "active" replaced by the real ids the app names now (`ask` → {"workspace", "tab"}
+    or None). What cannot be resolved becomes ALL. Asks the app once, and only when needed. Never raises."""
+    wanted = list(dict.fromkeys(str(r) for r in resources if r))
+    if not needs_resolving(wanted):
+        return wanted
+    answer: Any = None
+    if ask is not None:
+        try:
+            answer = await ask()
+        except Exception as error:  # noqa: BLE001 — not knowing locks more, it never fails the call
+            logger.warning(f"Coordinator: the active workspace could not be resolved — {type(error).__name__}: {error}")
+            answer = None
+    answer = answer if isinstance(answer, dict) else {}
+    out: list[str] = []
+    for resource in wanted:
+        if resource == "workspace:active":
+            resource = f"workspace:{answer['workspace']}" if answer.get("workspace") else ALL
+        elif resource == "tab:active":
+            resource = f"tab:{answer['tab']}" if answer.get("tab") else ALL
+        if resource not in out:
+            out.append(resource)
+    return out
+
+
 def describe_resource(resource: str) -> str:
+    if resource == ALL:
+        return "every workspace (the active one could not be told)"
     kind, _, ident = resource.partition(":")
     if kind == "workspace":
         return "the active workspace" if ident == "active" else f"workspace {ident}"
@@ -136,6 +177,21 @@ class Coordinator:
         self._expire()
         return self._locks.get(resource)
 
+    def _blocking(self, resource: str, *, owner: str | None = None, tool: str = "") -> Lock | None:
+        """A lock on this resource, or on one that conflicts with it (ALL), that is in the way: held by
+        someone other than `owner` (None: by anyone), and not handed out for `tool` (a direct call)."""
+        exact = self._locks.get(resource)
+        candidates = [exact] if exact is not None else []
+        candidates += [lock for name, lock in self._locks.items() if name != resource and conflicts(name, resource)]
+        for lock in candidates:
+            if (owner is None or lock.owner != owner) and not (tool and tool in lock.tools):
+                return lock
+        return None
+
+    def has_locks(self) -> bool:
+        self._expire()
+        return bool(self._locks)
+
     def held_by(self, owner: str) -> list[str]:
         self._expire()
         return sorted(resource for resource, lock in self._locks.items() if lock.owner == owner)
@@ -153,8 +209,8 @@ class Coordinator:
         wanted = list(dict.fromkeys(str(r) for r in resources if r))
         self._expire()
         for resource in wanted:
-            lock = self._locks.get(resource)
-            if lock is not None and lock.owner != owner:
+            lock = self._blocking(resource, owner=owner)
+            if lock is not None:
                 return lock
         expires = self.clock() + self.ttl
         names = {short_name(tool) or str(tool) for tool in tools}
@@ -218,13 +274,15 @@ class Coordinator:
 
     # ── a direct call ──────────────────────────────────────────────────────
 
-    def gate(self, tool: Any, args: Any) -> str:
+    def gate(self, tool: Any, args: Any, resources: Iterable[str] | None = None) -> str:
         """'' when the call may go ahead; else why not. A write to a resource another owner holds is
-        refused unless it is the tool that owner's current step was handed out for."""
+        refused unless it is the tool that owner's current step was handed out for. `resources`: the
+        call's resources already resolved (`resolve`); default resources_for(tool, args)."""
         name = short_name(tool)
-        for resource in resources_for(tool, args):
-            lock = self.holder(resource)
-            if lock is not None and name not in lock.tools:
+        self._expire()
+        for resource in resources_for(tool, args) if resources is None else resources:
+            lock = self._blocking(resource, tool=name)
+            if lock is not None:
                 return f"{holder_text(lock)}. Wait for it to finish, or stop it first."
         return ""
 
@@ -242,6 +300,22 @@ def gate_call(tool: Any, args: Any) -> str:
     try:
         coordinator = current()
         return coordinator.gate(tool, args) if coordinator is not None else ""
+    except Exception as error:  # noqa: BLE001 — a broken check never blocks the brain; logged
+        logger.warning(f"Coordinator: check skipped — {type(error).__name__}: {error}")
+        return ""
+
+
+async def gate_call_async(tool: Any, args: Any, ask: Callable[[], Awaitable[Any]] | None = None) -> str:
+    """gate_call with "active" resolved to the real ids first (`ask`: workspaces.resolve_active). The app
+    is asked only when some lock is held and the call names no id. Never raises."""
+    try:
+        coordinator = current()
+        if coordinator is None:
+            return ""
+        needed = resources_for(tool, args)
+        if not needed or not coordinator.has_locks():
+            return ""
+        return coordinator.gate(tool, args, await resolve(needed, ask))
     except Exception as error:  # noqa: BLE001 — a broken check never blocks the brain; logged
         logger.warning(f"Coordinator: check skipped — {type(error).__name__}: {error}")
         return ""

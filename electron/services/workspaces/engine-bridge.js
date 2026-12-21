@@ -148,6 +148,23 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
       case 'close_panel':
         if (typeof a.panel_id !== 'string' || !PANEL_ID.test(a.panel_id)) return bad('panel_id is not a panel id');
         return c.closePanel({ panelId: a.panel_id });
+      case 'resolve_active': {
+        // What "the active one" is right now: the engine's task coordinator (tasks/coordinator.py) locks the
+        // real ids, so an explicit id and "active" naming the same thing never let two workflows through.
+        // Read-only and cheap: the workspace list and the active workspace's tab list.
+        const l = c.list();
+        if (!l.ok) return l;
+        const activeId = typeof l.activeId === 'string' && WS_ID.test(l.activeId) ? l.activeId : null;
+        let activeTabId = null;
+        const b = getBrowser && getBrowser();
+        if (b && activeId) {
+          try {
+            const t = b.list({ workspaceId: activeId });
+            if (t && t.ok !== false && typeof t.activeId === 'string' && TAB_ID.test(t.activeId)) activeTabId = t.activeId;
+          } catch { /* no tab known: the engine locks the workspace as a whole */ }
+        }
+        return { ok: true, activeId, activeTabId };
+      }
       default: return refuse('bad_action', 'Unknown workspace action.');
     }
   }

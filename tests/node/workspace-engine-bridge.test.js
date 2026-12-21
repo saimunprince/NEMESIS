@@ -103,6 +103,20 @@ test('workspace lifecycle through the bridge', async () => {
   assert.equal((await run('workspace.restore', { workspace_id: two })).workspace.id, two);
 });
 
+test('resolve_active names the real active workspace and tab (for the engine\'s task locks)', async () => {
+  const a = app();
+  const run = (action, args = {}) => a.bridge.run(action, args);
+  assert.deepEqual(await run('workspace.resolve_active'), { ok: true, activeId: (await run('workspace.list')).activeId, activeTabId: null });
+  const wsId = (await run('workspace.create', { title: 'One' })).workspace.id;
+  assert.deepEqual(await run('workspace.resolve_active'), { ok: true, activeId: wsId, activeTabId: null }, 'no tab yet');
+  const tab = (await run('browser.search', { query: 'ev' })).tabId;
+  assert.deepEqual(await run('workspace.resolve_active'), { ok: true, activeId: wsId, activeTabId: tab });
+  const noBrowser = createWorkspaceEngineBridge({ getWorkspaces: () => a.workspaces });
+  assert.deepEqual(await noBrowser.run('workspace.resolve_active', {}), { ok: true, activeId: wsId, activeTabId: null });
+  const lockedBridge = createWorkspaceEngineBridge({ getWorkspaces: () => a.workspaces, isLocked: () => true });
+  assert.equal((await lockedBridge.run('workspace.resolve_active', {})).code, 'locked');
+});
+
 test('invalid input, unknown actions, approval and lock are refused', async () => {
   const a = app();
   const run = (action, args = {}) => a.bridge.run(action, args);
