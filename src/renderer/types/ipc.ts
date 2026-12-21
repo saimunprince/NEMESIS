@@ -366,6 +366,37 @@ export interface TaskSummary {
   maxRounds?: number | null;
   minutes?: number | null;
   steps?: TaskStep[];
+  /** Phase G (jarvis_voice/tasks/coordinator.py, roles.py); each only when the engine sent one. */
+  role?: TaskRole;
+  workspaceId?: string;
+  dependsOn?: string[];
+  /** Why it is not going on now: a task it waits for, or a workspace / tab another one holds. */
+  waiting?: string;
+  /** What it holds now: `workspace:<id|active>` or `tab:<id|active>`. */
+  locks?: string[];
+  /** Status changes, oldest first; `at` in seconds since the epoch. */
+  history?: TaskHistoryItem[];
+}
+
+export type TaskRole = 'research' | 'browser' | 'map' | 'coding' | 'file' | 'monitoring';
+export interface TaskHistoryItem {
+  at: number | null;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+/** workspaces:tasks — an engine task linked to a workspace (workspace_tasks) with its last checkpoint. */
+export interface WorkspaceTaskLink {
+  id: string;
+  engineTaskId: string | null;
+  workspaceId: string;
+  title: string;
+  role: string;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
+  checkpoint: { done: number; total: number; step: number; text: string; stepStatus: string; status: string; at: number } | null;
 }
 
 /** voice-beta:tasks { action: 'list' } */
@@ -1653,6 +1684,7 @@ export interface InvokeMap extends GeoInvokeMap {
   // Visual Hub: save as a picture (electron/main/ipc/system-handlers.js); the answer is { success, path?, error? }
   'visual-hub-capture': [{ x: number; y: number; width: number; height: number }, VisualCaptureAnswer];
   'visual-hub-capture-page': [{ html: string; width?: number; height?: number; title?: string }, VisualCaptureAnswer];
+  'workspaces:tasks': [{ workspaceId?: string } | undefined, WsOk<{ tasks: WorkspaceTaskLink[] }>];
   'workspaces:restore': [undefined, WsOk<{ activeId: string; recovered: boolean; healthy: boolean; problems: string[]; migrated: { from: number; to: number; applied: number } | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
 }
 

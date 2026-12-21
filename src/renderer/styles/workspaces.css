@@ -569,6 +569,31 @@
   margin-top: 4px;
 }
 
+/* Tasks panel (Phase G/H): why a task waits, what it holds, where a restart stopped it, its history. */
+.nx-ws-rowline[data-kind='waiting'],
+.nx-ws-rowline[data-kind='checkpoint'] {
+  color: var(--nx-warn, var(--nx-dim));
+}
+
+.nx-ws-note[data-kind='interrupted'] {
+  margin-bottom: 6px;
+}
+
+.nx-ws-history {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--nx-dim);
+}
+
+.nx-ws-history summary {
+  cursor: pointer;
+}
+
+.nx-ws-history ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
 .nx-ws-research,
 .nx-ws-files,
 .nx-ws-tasks,

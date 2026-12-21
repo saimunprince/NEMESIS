@@ -367,6 +367,14 @@ def make_handler(spec: ToolSpec, fmt: Formatter, local: Local | None = None, cha
             return failure(spec.name, "invalid_input", f"Not run: {problem}.")
         if prepare is not None:
             args = prepare(args)
+        if not spec.read_only:
+            # Phase G (tasks/coordinator.py): one writer per workspace, one actor per browser tab.
+            from jarvis_voice.tasks.coordinator import gate_call
+
+            held = gate_call(spec.name, args)
+            if held:
+                _audit(spec.name, "busy", "busy")
+                return failure(spec.name, "busy", f"Not run: {held}", "busy")
         try:
             if local is not None:
                 result = local(args)
