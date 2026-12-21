@@ -105,6 +105,27 @@ test('the workspaces folder is made owner-only (it holds browsing history and pl
   c.shutdown();
 });
 
+test('a workspaces folder made before Phase H (0755) is tightened to owner-only at start', { skip: process.platform === 'win32' && 'POSIX modes only' }, () => {
+  const dir = path.join(tmpDir(), 'workspaces');
+  fs.mkdirSync(dir, { mode: 0o755 });
+  fs.chmodSync(dir, 0o755);
+  const { c } = make({ dir });
+  c.restore();
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  c.shutdown();
+});
+
+test('ownerOnlyDir: skipped on Windows, unchanged when already 0700, never throws', () => {
+  const { ownerOnlyDir } = require('../../electron/platform/paths');
+  let chmods = 0;
+  const chmod = () => { chmods += 1; };
+  assert.equal(ownerOnlyDir('/x', { platform: 'win32', stat: () => { throw new Error('no'); }, chmod }), 'skipped');
+  assert.equal(ownerOnlyDir('/x', { platform: 'linux', stat: () => ({ mode: 0o40700 }), chmod }), 'unchanged');
+  assert.equal(ownerOnlyDir('/x', { platform: 'darwin', stat: () => ({ mode: 0o40755 }), chmod }), 'tightened');
+  assert.equal(chmods, 1);
+  assert.equal(ownerOnlyDir('/x', { platform: 'linux', stat: () => { throw new Error('gone'); }, chmod }), 'failed');
+});
+
 // ── one browser panel per workspace ─────────────────────────────────────────
 
 test('one browser panel per workspace: a second open answers the first; moving one into a workspace with one is refused', () => {

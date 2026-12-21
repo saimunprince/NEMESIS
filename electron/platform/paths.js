@@ -65,4 +65,22 @@ function findBundledChromium(searchDirs, { platform = process.platform, exists =
   return null;
 }
 
-module.exports = { foldsCase, pathKey, venvPython, chromiumCandidateSubpaths, findBundledChromium };
+/**
+ * Makes a folder owner-only (0700) where the file system has POSIX modes, including a folder made
+ * by an older build with the default mode. Windows ignores modes (the profile folder's ACL
+ * protects it), so nothing is done there. Never throws.
+ * @returns {'tightened'|'unchanged'|'skipped'|'failed'}
+ */
+function ownerOnlyDir(dir, { platform = process.platform, stat = fs.statSync, chmod = fs.chmodSync } = {}) {
+  if (osName(platform) === 'windows') return 'skipped';
+  try {
+    const mode = stat(dir).mode & 0o777;
+    if (mode === 0o700) return 'unchanged';
+    chmod(dir, 0o700);
+    return 'tightened';
+  } catch {
+    return 'failed';
+  }
+}
+
+module.exports = { foldsCase, pathKey, venvPython, chromiumCandidateSubpaths, findBundledChromium, ownerOnlyDir };
