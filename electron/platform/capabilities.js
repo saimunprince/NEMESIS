@@ -98,7 +98,7 @@ const RULES = {
     if (desc.environment === 'linux-wayland-portal') {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'Wayland input runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
       if (probe && !probe.success) return lowered(probe, 'The input probe found no RemoteDesktop portal route on this machine.');
-      return entry(PERMISSION, 'The RemoteDesktop portal (wayland-robot.js); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
+      return entry(PERMISSION, 'The RemoteDesktop portal, one session shared by the app, the engine and the computer sidecar (linux_screen_helper.py); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
     }
     if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'No input backend for wlroots compositors yet (virtual pointer or ydotool).');
     return entry(PENDING, 'No input backend for this session.');

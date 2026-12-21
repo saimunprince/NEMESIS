@@ -139,12 +139,29 @@ from PIL import Image  # noqa: E402
 import desktop_layout  # noqa: E402
 
 
+# Wayland: the one shared screen session (screen_link.py, the engine's screen helper). Set by the
+# agent when it starts on a Wayland desktop; None elsewhere (Windows, X11, macOS keep their paths).
+_screen_link: Any = None
+
+
 def _linux_screen():
-    """Linux: the whole screen through the desktop portal (portal_screenshot.py). An X11 grab on
-    Wayland shows only XWayland windows on black, and the planner would click blind. If the portal
-    is not there (a bare X11 session), the X11 grab is the right one."""
+    """Linux: the whole screen.
+
+    Wayland: the live frames of the one shared screen session (screen_link.py), the session the input
+    goes through too. If that session has no frames (the PipeWire GStreamer plugin is missing), the
+    Screenshot portal (portal_screenshot.py) is used instead. An X11 grab on Wayland shows only
+    XWayland windows on black, and the planner would click blind, so it is never used there.
+    X11: the Screenshot portal, then the X11 grab (a bare X11 session has no portal)."""
     import io
 
+    link = _screen_link
+    if link is not None:
+        try:
+            return link.grab()
+        except Exception as err:  # noqa: BLE001 - refused, no session, no frames
+            if not (link.alive() and not link.frames):
+                raise RuntimeError(f"The screen could not be read on this Wayland session: {err}") from err
+            log.info("The screen session has no live frames (%s): the Screenshot portal is used", err)
     try:
         import portal_screenshot
 
@@ -182,9 +199,18 @@ class PrivateWindowShowing(RuntimeError):
 
 
 def _linux_window_list() -> Optional[List[Dict[str, Any]]]:
-    """The open windows (linux_windows.py), or None when the list cannot be read."""
+    """The open windows, or None when the list cannot be read. Wayland: the shared screen session's
+    AT-SPI reader (screen_link.py); X11: linux_windows.py."""
     import json
     import subprocess
+
+    link = _screen_link
+    if link is not None:
+        try:
+            return link.windows()
+        except Exception as err:  # noqa: BLE001 - not checked: the caller fails closed
+            log.warning("Private-window check: the window list could not be read (%s)", err)
+            return None
 
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linux_windows.py")
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
@@ -846,9 +872,14 @@ class ComputerAgent:
             self._grab = _linux_grab
             if os.environ.get("WAYLAND_DISPLAY"):
                 # pyautogui's XTEST input reaches XWayland windows only; the portal reaches every window.
+                # One session (the engine's screen helper, shared) gives the input, the pictures and
+                # the window list: one consent, one restore token, one pointer for all of Jarvis.
+                import screen_link
                 import wayland_input
 
-                self._gui = wayland_input.PortalGui(pyautogui)
+                global _screen_link
+                _screen_link = screen_link.ScreenLink()
+                self._gui = wayland_input.PortalGui(pyautogui, session=_screen_link)
         elif sys.platform == "win32":
             self._grab = self._grab_desktop
             self._sync_desktop = self._sync_layout
