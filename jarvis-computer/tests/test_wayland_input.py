@@ -8,8 +8,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import portal_input  # noqa: E402
+import screen_link  # noqa: E402
 import wayland_input  # noqa: E402
+from _screen_helper import load as load_helper  # noqa: E402
 
 
 class FakeSession:
@@ -21,7 +22,7 @@ class FakeSession:
 
     def start(self):
         if self.fail:
-            raise portal_input.PortalError(self.fail)
+            raise wayland_input.PortalError(self.fail)
         self.started += 1
 
     def send(self, **cmd):
@@ -136,7 +137,7 @@ class Pointer(unittest.TestCase):
 
     def test_a_refused_session_raises_its_reason(self):
         g, _ = gui(fail="remote control was not allowed")
-        with self.assertRaisesRegex(portal_input.PortalError, "not allowed"):
+        with self.assertRaisesRegex(wayland_input.PortalError, "not allowed"):
             g.ensure_ready()
 
 
@@ -159,22 +160,25 @@ class FakeProc:
 class Session(unittest.TestCase):
     def test_start_reads_the_streams_and_send_checks_each_answer(self):
         proc = FakeProc([{"ready": True, "streams": [{"node": 7, "x": 0, "y": 0, "width": 1920, "height": 1080}, {"node": 8, "x": 1920, "y": 0, "width": 1280, "height": 1024}]}, {"ok": True}, {"ok": False, "error": "nope"}])
-        s = portal_input.PortalSession(spawn=lambda: proc)
+        s = screen_link.ScreenLink(spawn=lambda: proc)
         s.start()
         self.assertEqual(s.size(), (3200, 1080))
         s.send(op="ping")
-        with self.assertRaisesRegex(portal_input.PortalError, "nope"):
+        with self.assertRaisesRegex(screen_link.ScreenLinkError, "nope"):
             s.send(op="move", x=1, y=2)
         self.assertEqual([json.loads(x)["op"] for x in proc.stdin.getvalue().splitlines()], ["ping", "move"])
 
+    def test_the_portal_error_is_the_shared_sessions_error(self):
+        self.assertIs(wayland_input.PortalError, screen_link.ScreenLinkError)
+
     def test_a_denied_session_gives_the_reason(self):
-        s = portal_input.PortalSession(spawn=lambda: FakeProc([{"ready": False, "error": "remote control was not allowed", "denied": True}]))
-        with self.assertRaisesRegex(portal_input.PortalError, "not allowed"):
+        s = screen_link.ScreenLink(spawn=lambda: FakeProc([{"ready": False, "error": "remote control was not allowed", "denied": True}]))
+        with self.assertRaisesRegex(screen_link.ScreenLinkError, "not allowed"):
             s.start()
 
     def test_a_helper_that_dies_is_reported(self):
-        s = portal_input.PortalSession(spawn=lambda: FakeProc([]))
-        with self.assertRaisesRegex(portal_input.PortalError, "stopped"):
+        s = screen_link.ScreenLink(spawn=lambda: FakeProc([]))
+        with self.assertRaisesRegex(screen_link.ScreenLinkError, "stopped"):
             s.start()
 
     def test_token_file_is_private(self):
@@ -182,11 +186,12 @@ class Session(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "sub", "t.token")
-            portal_input._write_token(path, "abc")
-            self.assertEqual(portal_input._read_token(path), "abc")
+            helper = load_helper()
+            helper.write_token(path, "abc")
+            self.assertEqual(helper.read_token(path), "abc")
             if os.name == "posix":
                 self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        self.assertEqual(portal_input._read_token(os.path.join(d, "gone")), "")
+        self.assertEqual(helper.read_token(os.path.join(d, "gone")), "")
 
 
 if __name__ == "__main__":

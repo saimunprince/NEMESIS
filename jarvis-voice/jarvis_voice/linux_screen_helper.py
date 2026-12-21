@@ -42,6 +42,20 @@ Protocol: one JSON object per line on stdin, one answer per line on stdout.
   {"op": "ping"}
 An unsolicited {"event": "closed"} line means the desktop ended the session.
 
+One session for every part of Jarvis (the engine's hands, the computer sidecar, the app's robot):
+`--serve` first looks for a session that is already open. The first helper takes the owner lock
+(`owner.lock`, flock) in `$XDG_RUNTIME_DIR/jarvis-screen-u<uid>/` (0700) and opens the portal session;
+once it is ready it listens on `screen.sock` (0600) in that folder. Every later `--serve` (while the
+owner lives, or while it waits for the user's answer) does not open a session of its own: it joins,
+relaying its stdin and stdout to the owner's socket, so its caller speaks the same protocol and
+gets the same hello (with "shared": true). A client is let in only when the peer is the same user
+(SO_PEERCRED) and its first line carries the key in `screen.key` (0600, new for every owner):
+  {"op": "hello", "key": "..."}          -> the owner's hello, or {"ready": false, "error"}
+Commands of all callers run one at a time. When a caller leaves (or is killed: the emergency stop
+kills the computer sidecar) the buttons and keys it still held are let go. The owner ends with its
+own caller (its stdin); joined callers then read end-of-file, and their next action starts a new
+owner with the same restore token (no question). `--no-share` opens a private session.
+
 `--serve --reads` starts the same helper WITHOUT a screen-sharing session (no portal, no question to
 the user): only "front", "focus", "windows" and "ping" are answered, through AT-SPI. The engine reads
 what is in front and which windows are open this way even while the screen hands are not in use.
@@ -50,12 +64,17 @@ First line out: {"ready": true, "streams": [], "frames": false, "controls": true
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
+import socket
+import stat
+import struct
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -297,9 +316,12 @@ class Session:
             raise RuntimeError("no picture of that screen yet")
         width, height, data = got
         path = os.path.join(self._dir, f"screen-{index}.raw")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Written aside, then put in place in one step: a caller still reading the last picture keeps it whole.
+        part = f"{path}.{threading.get_ident()}.part"
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
+        os.replace(part, path)
         return {"path": path, "width": int(width), "height": int(height), "age_ms": int((time.monotonic() - at) * 1000)}
 
     # ── input ───────────────────────────────────────────────────────────────
@@ -668,7 +690,355 @@ def _read_op(controls: Optional["Controls"], op: str) -> Dict[str, Any]:
     return {"windows": controls.windows()}
 
 
-def serve(token_file: str) -> int:
+class Ops:
+    """Every command of the session, for the owner's own caller and every joined one: one at a time.
+
+    `held` is one caller's buttons and keys that are down; `release` lets them go when that caller
+    leaves, so a caller that is stopped or killed mid-drag leaves no button pressed."""
+
+    def __init__(self, session: Any, controls: Optional[Controls], frames_why: Optional[str]) -> None:
+        self.session, self.controls, self.frames_why = session, controls, frames_why
+        self._lock = threading.Lock()
+
+    def run(self, cmd: Dict[str, Any], held: Set[Tuple[str, Any]]) -> Dict[str, Any]:
+        session, controls = self.session, self.controls
+        op = cmd.get("op")
+        answer: Dict[str, Any] = {"ok": True}
+        with self._lock:
+            if op == "frame":
+                if self.frames_why:
+                    raise RuntimeError(self.frames_why)
+                answer.update(session.frame(int(cmd.get("stream", 0))))
+            elif op == "move":
+                session.move(float(cmd["x"]), float(cmd["y"]))
+            elif op == "button":
+                name, down = str(cmd["button"]), bool(cmd["down"])
+                session.button(name, down)
+                (held.add if down else held.discard)(("button", name))
+            elif op == "scroll":
+                session.scroll(int(cmd.get("dx", 0)), int(cmd.get("dy", 0)))
+            elif op == "key":
+                keysym, down = int(cmd["keysym"]), bool(cmd["down"])
+                session.key(keysym, down)
+                (held.add if down else held.discard)(("key", keysym))
+            elif op in ("front", "focus", "windows"):
+                answer.update(_read_op(controls, op))
+            elif op == "controls":
+                if controls is None:
+                    raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                answer.update(controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS))))
+            elif op == "insert":
+                if controls is None:
+                    raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                answer["done"] = controls.insert(str(cmd.get("text") or ""))
+            elif op == "act":
+                if controls is None:
+                    raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                answer["done"] = controls.act(int(cmd["id"]), str(cmd.get("do") or "press"), str(cmd.get("text") or ""))
+            elif op != "ping":
+                raise ValueError(f"unknown op {op!r}")
+        return answer
+
+    def answer(self, line: str, held: Set[Tuple[str, Any]]) -> Optional[Dict[str, Any]]:
+        """One line in, its answer out (None for a blank line). A bad command is answered, never raised."""
+        line = line.strip()
+        if not line:
+            return None
+        try:
+            return self.run(json.loads(line), held)
+        except Exception as err:  # noqa: BLE001 - one bad command must not end the session
+            return {"ok": False, "error": str(err)[:300], "kind": type(err).__name__}
+
+    def release(self, held: Set[Tuple[str, Any]]) -> None:
+        with self._lock:
+            for kind, what in sorted(held, key=repr):
+                try:
+                    if kind == "button":
+                        self.session.button(what, False)
+                    else:
+                        self.session.key(what, False)
+                except Exception:  # noqa: BLE001 - keep letting go of the rest
+                    pass
+            held.clear()
+
+
+# ── one session for every caller ────────────────────────────────────────────
+
+SHARE_SOCKET = "screen.sock"
+SHARE_KEY = "screen.key"
+SHARE_LOCK = "owner.lock"
+# A joining caller waits this long for an owner that is still waiting for the user's answer.
+JOIN_WAIT_S = CONSENT_TIMEOUT_S + 5
+JOIN_POLL_S = 0.25
+HELLO_WAIT_S = 5.0
+
+
+def share_dir() -> str:
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return os.path.join(base, f"jarvis-screen-u{os.getuid()}")
+
+
+def private_dir(path: str) -> str:
+    """The share folder, this user's own and closed to others (0700). Raises PermissionError otherwise."""
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise PermissionError(f"{path} is not this user's own folder")
+    if info.st_mode & 0o077:
+        os.chmod(path, 0o700)
+    return path
+
+
+def take_owner_lock(folder: str) -> Optional[int]:
+    """The owner lock (held for the owner's whole life), or None when another helper holds it."""
+    import fcntl
+
+    fd = os.open(os.path.join(folder, SHARE_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _peer_uid(conn: socket.socket) -> Optional[int]:
+    if not hasattr(socket, "SO_PEERCRED"):
+        return None
+    raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    return struct.unpack("3i", raw)[1]
+
+
+def _send(conn: socket.socket, obj: Dict[str, Any], lock: threading.Lock) -> None:
+    with lock:
+        conn.sendall((json.dumps(obj) + "\n").encode("utf-8"))
+
+
+class Share:
+    """The owner's socket: joined callers send commands like the owner's own caller."""
+
+    def __init__(self, folder: str, ops: Ops, hello: Dict[str, Any]) -> None:
+        self.folder, self.ops = folder, ops
+        self.hello = dict(hello, shared=True)
+        self.path = os.path.join(folder, SHARE_SOCKET)
+        self.key_path = os.path.join(folder, SHARE_KEY)
+        self.key = ""
+        self._server: Optional[socket.socket] = None
+        self._clients: Dict[socket.socket, threading.Lock] = {}
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def open(self) -> "Share":
+        self.key = secrets.token_hex(32)
+        for path in (self.path, self.key_path):
+            try:
+                os.remove(path)   # a crashed owner's leftovers (this owner holds the lock)
+            except OSError:
+                pass
+        fd = os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(self.key)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o177)
+        try:
+            server.bind(self.path)
+        finally:
+            os.umask(old)
+        os.chmod(self.path, 0o600)
+        server.listen(8)
+        self._server = server
+        threading.Thread(target=self._accept, name="share-accept", daemon=True).start()
+        return self
+
+    def _accept(self) -> None:
+        while not self._closed and self._server is not None:
+            try:
+                conn, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(conn,), name="share-client", daemon=True).start()
+
+    def _client(self, conn: socket.socket) -> None:
+        held: Set[Tuple[str, Any]] = set()
+        lock = threading.Lock()
+        with conn:
+            try:
+                uid = _peer_uid(conn)
+                if uid is not None and uid != os.getuid():
+                    return
+                conn.settimeout(HELLO_WAIT_S)
+                reader = conn.makefile("r", encoding="utf-8", newline="\n")
+                try:
+                    first = json.loads(reader.readline() or "{}")
+                except ValueError:
+                    first = {}
+                given = str(first.get("key") or "") if isinstance(first, dict) and first.get("op") == "hello" else ""
+                if not given or not hmac.compare_digest(given, self.key):
+                    _send(conn, {"ready": False, "error": "not allowed to join the screen session"}, lock)
+                    return
+                conn.settimeout(None)
+                with self._lock:
+                    if self._closed:
+                        return
+                    self._clients[conn] = lock
+                _send(conn, self.hello, lock)
+                for line in reader:
+                    answer = self.ops.answer(line, held)
+                    if answer is not None:
+                        _send(conn, answer, lock)
+            except (OSError, ValueError):
+                pass   # the caller went away
+            finally:
+                self.ops.release(held)
+                with self._lock:
+                    self._clients.pop(conn, None)
+
+    def broadcast(self, obj: Dict[str, Any]) -> None:
+        with self._lock:
+            clients = list(self._clients.items())
+        for conn, lock in clients:
+            try:
+                _send(conn, obj, lock)
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            clients = list(self._clients)
+        if self._server is not None:
+            try:
+                self._server.close()
+            except OSError:
+                pass
+            self._server = None
+        for path in (self.path, self.key_path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        for conn in clients:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def connect(folder: str) -> Optional[Tuple[socket.socket, Any, Dict[str, Any]]]:
+    """Join the owner in `folder`: (socket, its line reader, the owner's hello), or None when no owner
+    listens. Raises PermissionError when the owner turned this caller away."""
+    path = os.path.join(folder, SHARE_SOCKET)
+    try:
+        with open(os.path.join(folder, SHARE_KEY), "r", encoding="utf-8") as handle:
+            key = handle.read().strip()
+    except OSError:
+        return None
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        conn.settimeout(HELLO_WAIT_S)
+        conn.connect(path)
+        conn.sendall((json.dumps({"op": "hello", "key": key}) + "\n").encode("utf-8"))
+        reader = conn.makefile("r", encoding="utf-8", newline="\n")
+        hello = json.loads(reader.readline() or "{}")
+    except (OSError, ValueError):
+        conn.close()
+        return None
+    if not isinstance(hello, dict) or not hello.get("ready"):
+        conn.close()
+        raise PermissionError(str((hello or {}).get("error") if isinstance(hello, dict) else "") or "the screen session refused to share")
+    conn.settimeout(None)
+    return conn, reader, hello
+
+
+def claim(folder: str, wait_s: float = JOIN_WAIT_S, clock: Any = time.monotonic, sleep: Any = time.sleep) -> Tuple[str, Any]:
+    """Own the session or join it:
+      ("owner", lock_fd)              nobody has one: open it (the lock is held)
+      ("joined", (conn, reader, hello)) one is open: use it
+      ("failed", reason)              one was starting and did not open (or did not in time)."""
+    end = clock() + wait_s
+    waited = False
+    while True:
+        got = connect(folder)
+        if got is not None:
+            return "joined", got
+        fd = take_owner_lock(folder)
+        if fd is not None:
+            if not waited:
+                return "owner", fd
+            os.close(fd)   # the owner we waited for ended without a session: do not ask the user again here
+            return "failed", "the screen session that was starting did not open"
+        if clock() >= end:
+            return "failed", "the screen session that is starting did not open in time"
+        waited = True
+        sleep(JOIN_POLL_S)
+
+
+def relay(conn: socket.socket, reader: Any, hello: Dict[str, Any], stdin: Any = None) -> int:
+    """This caller's stdin and stdout, joined to the owner's socket. Ends when the owner does."""
+    stdin = stdin if stdin is not None else sys.stdin
+    say(hello)
+
+    def upstream() -> None:
+        try:
+            for line in stdin:
+                conn.sendall(line.encode("utf-8") if line.endswith("\n") else (line + "\n").encode("utf-8"))
+        except OSError:
+            pass
+        finally:
+            try:
+                conn.shutdown(socket.SHUT_WR)   # the owner lets go of what this caller held
+            except OSError:
+                pass
+
+    threading.Thread(target=upstream, name="relay-up", daemon=True).start()
+    try:
+        for line in reader:
+            with _out_lock:
+                sys.stdout.write(line if line.endswith("\n") else line + "\n")
+                sys.stdout.flush()
+    except OSError:
+        pass
+    finally:
+        for part in (reader, conn):
+            try:
+                part.close()
+            except OSError:
+                pass
+    return 0
+
+
+def _main_loop(GLib: Any) -> Any:
+    return GLib.MainLoop()
+
+
+def serve(token_file: str, folder: Optional[str] = None, share: bool = True) -> int:
+    lock_fd: Optional[int] = None
+    if share:
+        try:
+            folder = private_dir(folder or share_dir())
+            kind, got = claim(folder)
+        except PermissionError as err:  # the owner turned this caller away: never a second session beside it
+            kind, got = "failed", str(err)
+        except Exception:  # noqa: BLE001 - no private folder for sharing: a session of its own, as before
+            kind, got = "alone", None
+        if kind == "joined":
+            return relay(*got)
+        if kind == "failed":
+            say({"ready": False, "error": str(got)})
+            return 1
+        if kind == "owner":
+            lock_fd = got
+    try:
+        return _serve_owner(token_file, folder if lock_fd is not None else None)
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
+
+
+def _serve_owner(token_file: str, folder: Optional[str]) -> int:
     try:
         session = Session()
     except Exception as err:  # noqa: BLE001
@@ -699,63 +1069,40 @@ def serve(token_file: str) -> int:
         controls = None
     from gi.repository import GLib
 
-    loop = GLib.MainLoop()
+    loop = _main_loop(GLib)
     done = threading.Event()
+    ops = Ops(session, controls, frames_why)
+    hello = {"ready": True, "streams": session.streams, "frames": frames_why is None, "frames_error": frames_why or "",
+             "controls": controls is not None}
+    shared: Optional[Share] = None
+    if folder:
+        try:
+            shared = Share(folder, ops, hello).open()
+        except Exception:  # noqa: BLE001 - this caller still has its session; others open their own
+            shared = None
 
     def ended() -> None:
         if not done.is_set():
             done.set()
             say({"event": "closed"})
+            if shared is not None:
+                shared.broadcast({"event": "closed"})
             loop.quit()
 
     session.on_closed(ended)
-    say({"ready": True, "streams": session.streams, "frames": frames_why is None, "frames_error": frames_why or "",
-         "controls": controls is not None})
+    say(hello)
 
     def commands() -> None:
+        held: Set[Tuple[str, Any]] = set()
         try:
             for line in sys.stdin:
                 if done.is_set():
                     break
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    cmd = json.loads(line)
-                    op = cmd.get("op")
-                    answer: Dict[str, Any] = {"ok": True}
-                    if op == "frame":
-                        if frames_why:
-                            raise RuntimeError(frames_why)
-                        answer.update(session.frame(int(cmd.get("stream", 0))))
-                    elif op == "move":
-                        session.move(float(cmd["x"]), float(cmd["y"]))
-                    elif op == "button":
-                        session.button(str(cmd["button"]), bool(cmd["down"]))
-                    elif op == "scroll":
-                        session.scroll(int(cmd.get("dx", 0)), int(cmd.get("dy", 0)))
-                    elif op == "key":
-                        session.key(int(cmd["keysym"]), bool(cmd["down"]))
-                    elif op in ("front", "focus", "windows"):
-                        answer.update(_read_op(controls, op))
-                    elif op == "controls":
-                        if controls is None:
-                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
-                        answer.update(controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS))))
-                    elif op == "insert":
-                        if controls is None:
-                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
-                        answer["done"] = controls.insert(str(cmd.get("text") or ""))
-                    elif op == "act":
-                        if controls is None:
-                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
-                        answer["done"] = controls.act(int(cmd["id"]), str(cmd.get("do") or "press"), str(cmd.get("text") or ""))
-                    elif op != "ping":
-                        raise ValueError(f"unknown op {op!r}")
+                answer = ops.answer(line, held)
+                if answer is not None:
                     say(answer)
-                except Exception as err:  # noqa: BLE001 - one bad command must not end the session
-                    say({"ok": False, "error": str(err)[:300], "kind": type(err).__name__})
         finally:
+            ops.release(held)
             done.set()
             loop.quit()
 
@@ -763,13 +1110,15 @@ def serve(token_file: str) -> int:
     try:
         loop.run()
     finally:
+        if shared is not None:
+            shared.close()
         session.close()
     return 0
 
 
 def main(argv: List[str]) -> int:
     if "--serve" not in argv:
-        print("usage: linux_screen_helper.py --serve [--reads] [--token-file PATH]", file=sys.stderr)
+        print("usage: linux_screen_helper.py --serve [--reads] [--no-share] [--token-file PATH]", file=sys.stderr)
         return 2
     if "--reads" in argv:
         return serve_reads()
@@ -779,7 +1128,7 @@ def main(argv: List[str]) -> int:
             token_file = argv[argv.index("--token-file") + 1]
         except IndexError:
             pass
-    return serve(token_file)
+    return serve(token_file, share="--no-share" not in argv)
 
 
 if __name__ == "__main__":

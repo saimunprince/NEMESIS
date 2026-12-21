@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('events');
-const { createWaylandRobot, loadRobot, keysymForKey } = require('../../electron/services/wayland-robot');
+const path = require('path');
+const { createWaylandRobot, loadRobot, keysymForKey, helperPath } = require('../../electron/services/wayland-robot');
 
 function fakeHelper(hello) {
   const child = new EventEmitter();
@@ -76,4 +77,27 @@ test('wayland robot: unknown keys and buttons are refused; a helper that cannot 
 
 test('wayland robot: only a Linux Wayland session gets the portal robot', () => {
   assert.strictEqual(loadRobot({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0' } }).isWaylandPortal, true);
+});
+
+test('wayland robot: it runs the engine\'s one shared screen helper, not a session of its own', () => {
+  assert.strictEqual(path.basename(helperPath()), 'linux_screen_helper.py');
+  assert.ok(helperPath().includes(path.join('jarvis-voice', 'jarvis_voice')));
+  const seen = [];
+  const { start } = fakeHelper(READY);
+  createWaylandRobot({ start: (python, args) => { seen.push([python, ...args]); return start(); }, helper: '/x/linux_screen_helper.py' }).whenReady();
+  assert.deepStrictEqual(seen, [['/usr/bin/python3', '-I', '/x/linux_screen_helper.py', '--serve']]);
+});
+
+test('wayland robot: after the shared session ends, the next call starts the helper again', async () => {
+  const first = fakeHelper(READY);
+  const second = fakeHelper(READY);
+  const starts = [first.start, second.start];
+  const robot = createWaylandRobot({ start: () => starts.shift()() });
+  await robot.whenReady();
+  robot.moveMouse(1, 2);
+  first.child.emit('exit', 0);   // the owner left, or the desktop closed the sharing
+  robot.moveMouse(3, 4);
+  await robot.whenReady();
+  assert.deepStrictEqual(first.child.sent, [{ op: 'move', x: 1, y: 2 }]);
+  assert.deepStrictEqual(second.child.sent, [{ op: 'move', x: 3, y: 4 }]);
 });

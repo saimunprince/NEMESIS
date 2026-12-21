@@ -175,3 +175,45 @@ test('one app catalog: the platform layer findApp is what linux-desktop and quic
   assert.strictEqual(apps.findApp('notepad', { os: 'windows', entries: ENTRIES }), null);
   assert.strictEqual(apps.findApp('notepad', { os: 'macos', entries: ENTRIES }), null);
 });
+
+// ── The window list: the engine's screen helper in its read-only mode ──────────────────────────
+
+function fakeReader(answers, seen) {
+  const { EventEmitter } = require('events');
+  return (python, args) => {
+    seen.push([python, ...args]);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stdin = new EventEmitter();
+    child.stdin.write = (line) => { seen.push(JSON.parse(line)); setImmediate(() => child.stdout.emit('data', `${JSON.stringify(answers[1])}\n`)); };
+    child.stdin.end = () => {};
+    child.kill = () => {};
+    setImmediate(() => child.stdout.emit('data', `${JSON.stringify(answers[0])}\n`));
+    return child;
+  };
+}
+
+test('listWindows reads through the screen helper\'s read-only mode (no screen sharing)', async () => {
+  assert.strictEqual(path.basename(linux.screenHelperScript()), 'linux_screen_helper.py');
+  const seen = [];
+  const windows = [
+    { pid: 7, index: 0, title: 'Notes', app: 'gnome-text-editor', active: true, iconified: false, showing: true },
+    { pid: 3, index: 0, title: 'Main stage', app: 'gnome-shell', active: false, iconified: false, showing: true },
+    { pid: 9, index: 1, title: '', app: 'firefox', active: false, iconified: false, showing: null },
+    { pid: 9, index: 0, title: 'Bank', app: 'firefox', active: false, iconified: true, showing: false },
+  ];
+  const got = await linux.listWindows({ start: fakeReader([{ ready: true, reads: true }, { ok: true, windows }], seen), script: '/x/linux_screen_helper.py', exists: () => true });
+  assert.deepStrictEqual(seen, [['/usr/bin/python3', '-I', '/x/linux_screen_helper.py', '--serve', '--reads'], { op: 'windows' }]);
+  assert.deepStrictEqual(got, [
+    { title: 'Notes', processName: 'gnome-text-editor', pid: 7, active: true, minimized: false, x: 0, y: 0, width: 0, height: 0 },
+    { title: 'Bank', processName: 'firefox', pid: 9, active: false, minimized: true, x: 0, y: 0, width: 0, height: 0 },
+  ]);
+  assert.strictEqual(linux.pickActive(got).title, 'Notes');
+});
+
+test('listWindows gives the reader\'s reason when AT-SPI is not there', async () => {
+  const start = fakeReader([{ ready: false, error: 'the accessibility service (AT-SPI) is not available' }], []);
+  await assert.rejects(linux.listWindows({ start, script: '/x/h.py', exists: () => true }), /AT-SPI/);
+  await assert.rejects(linux.listWindows({ start, script: null }), /missing/);
+  await assert.rejects(linux.listWindows({ start, script: '/x/h.py', exists: () => false }), /not found/);
+});

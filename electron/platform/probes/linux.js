@@ -21,7 +21,7 @@
 const { ok, fail } = require('../contract');
 const { PORTAL_DEST, PORTAL_PATH, ASK, busTool, parsePortalIntrospection, classifyBusError } = require('./dbus');
 
-// The helpers (linux-desktop.js, wayland-robot.js) start this exact interpreter today.
+// The helpers (linux-desktop.js, wayland-robot.js, the engine's linux_screen_helper.py) start this exact interpreter today.
 const HELPER_PYTHON = '/usr/bin/python3';
 
 const FIX = {

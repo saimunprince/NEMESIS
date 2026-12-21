@@ -1,9 +1,12 @@
-"""pyautogui's input calls on a Wayland session, sent through the RemoteDesktop portal.
+"""pyautogui's input calls on a Wayland session, sent through the one shared screen session.
 
 `PortalGui` stands where the pyautogui module stands in the runner (`Runner._gui`): the action
 code the agent writes calls `pyautogui.click(...)`, `pyautogui.write(...)` and so on, and
 `GuardedGui` wraps whichever object is given. Only the calls that send input are replaced; every
 other name (constants, `FailSafeException`, `screenshot`) falls through to the real module.
+
+The input goes through `screen_link.ScreenLink`: the RemoteDesktop portal session of the engine's
+screen helper, which the whole app shares (one consent, one restore token, one pointer).
 
 Limits, stated so nobody assumes otherwise:
   - The pointer cannot be read back on Wayland. `position()` is the last place this object put
@@ -18,7 +21,10 @@ from __future__ import annotations
 import time
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
-from portal_input import PortalError, PortalSession
+from screen_link import ScreenLink, ScreenLinkError
+
+# The name the runner and older callers use for "the session refused or failed".
+PortalError = ScreenLinkError
 
 __all__ = ["PortalGui", "PortalError", "keysym_for_key", "keysym_for_char"]
 
@@ -70,11 +76,11 @@ def keysym_for_key(key: Any) -> Optional[int]:
 
 
 class PortalGui:
-    """The input half of pyautogui, over a `PortalSession`."""
+    """The input half of pyautogui, over the shared screen session (`ScreenLink`)."""
 
-    def __init__(self, fallback: Any, session: Optional[PortalSession] = None, sleep: Any = time.sleep) -> None:
+    def __init__(self, fallback: Any, session: Optional[ScreenLink] = None, sleep: Any = time.sleep) -> None:
         self._fallback = fallback
-        self._session = session or PortalSession()
+        self._session = session or ScreenLink()
         self._sleep = sleep
         self._pos: Optional[Tuple[int, int]] = None
 
@@ -83,8 +89,8 @@ class PortalGui:
 
     # -- session --
     def ensure_ready(self) -> None:
-        """Open the portal session now, so the desktop's question comes before the first action.
-        Raises PortalError with a plain reason."""
+        """Open (or join) the screen session now, so the desktop's question comes before the first
+        action. Raises PortalError with a plain reason."""
         self._session.start()
 
     def close(self) -> None:
