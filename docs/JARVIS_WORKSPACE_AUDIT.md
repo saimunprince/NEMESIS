@@ -422,4 +422,21 @@ pointer-free way to move a panel inside a workspace (dividers and maximise work 
 - `map_find_route` asks the provider; MapTiler has no routing, so it answers `not_supported`.
 - After untrusted content every click on a page asks, even on an ordinary link. That is the taint rule as written; a narrower rule (ask only for commit-looking targets) is a product decision.
 - The emergency stop ends the engine's waiting calls; the app's own `browser` stop target ends the running page action.
-- A map change by Jarvis while the user has an unsaved map edit pending can be overwritten by the panel's debounced save (last writer wins).
+- ~~A map change by Jarvis while the user has an unsaved map edit pending can be overwritten by the panel's debounced save (last writer wins).~~ Fixed in Phase H (section 14).
+
+## 14. Phase H as built (recovery, emergency stop, limits, security)
+
+Task checkpoints and the interrupted-task offer (Phase G/H, `jarvis_voice/tasks/*`) are a separate change.
+
+| Part | Where |
+|---|---|
+| Crash restore shown (hub notice) and kept in Problems as a warning; a restore failure answered, sent as `restore-failed`, shown with Try again and kept in Problems as `failed`; the `restored` event carries the restore problems (quick check) | `electron/services/workspaces/recovery.js`, `controller.js: restore`, `main.js`, `WorkspaceHub.tsx` |
+| Overlay ids and the panel rectangle dropped when the main window's page reloads (`did-navigate`) or its renderer dies (`render-process-gone`) | `services/browser/controller.js: resetWindow`, `main.js` |
+| Browser tabs restored per workspace (`browser_tabs`, `browser:restore`), unchanged from Phase D | `services/browser/controller.js: restore` |
+| Emergency stop: `browser` (automation), new `workspaces` (engine calls in flight answer `stopped`), new `tasks` (hooks: `services.emergencyStop.addStopHook(name, fn)`; task coordination registers its stop there) | `emergency-stop.js`, `workspaces/engine-bridge.js: stopAll`, `main.js` |
+| Limits: 6 live pages (was 8), background tabs suspended after 10 min unseen (not while automated or audible), tile cache 64 MB / 5000 entries in memory | `browser/tabs.js`, `browser/controller.js: sweepIdle`, `geo/cache.js` |
+| One browser panel per workspace (a second open answers the first; a move into a workspace with one is refused; an older workspace with two shows the browser in the first only) | `workspaces/controller.js: SINGLE_PANEL_TYPES`, `panels/BrowserWorkspacePanel.tsx`, `WorkspaceHub.tsx: addPanel` |
+| Engine-made tabs through the automation queue (`new_tab` with the workspace) | `workspaces/engine-bridge.js`, `browser/automation.js` |
+| Map saves: `baseUpdatedAt` → `conflict` with the current map; `updatedAt` only goes up; the panel merges (three-way, by item id) a conflict or a Jarvis change that arrives during an unsaved edit, says so, and saves the merge | `workspaces/controller.js: mapSave`, `geo-handlers.js`, `features/geomap/state.ts: mergeGeoMap`, `GeoMapPanel.tsx` |
+| Security review (H-01…H-20) and the `workspaces/` folder made owner-only | `docs/SECURITY_REVIEW_ELECTRON.md`, `docs/SYSTEM_BOUNDARIES.md` section 5, `workspaces/store.js` |
+| Tests | `tests/node/workspace-phase-h.test.js` (11), `tests/node/jarvis-browser.test.js` (4 new), `features/geomap/geomap.test.tsx` (3 new), `features/workspaces/workspaces.test.tsx` (3 new), `panels/wiring.test.tsx` (2 new) |

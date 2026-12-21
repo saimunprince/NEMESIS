@@ -1,6 +1,6 @@
 # System Boundaries
 
-Where trust changes hands in Jarvis, what crosses each line, what is checked, where the check lives, and what is **not** checked. Written 3 Dec 2026 from the code; corrected 14 Dec 2026 for the removal of the classic interface and of the main-process handlers only it called (commits `6d56822`, `bf2a054`). Citations are `file: function`.
+Where trust changes hands in Jarvis, what crosses each line, what is checked, where the check lives, and what is **not** checked. Written 3 Dec 2026 from the code; corrected 14 Dec 2026 for the removal of the classic interface and of the main-process handlers only it called (commits `6d56822`, `bf2a054`); section 5 extended 21 Dec 2026 for the workspace plan's Phase H (map tiles, workspaces store, engine bridge, browser limits). Citations are `file: function`.
 
 Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks are rated in [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -175,9 +175,30 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 | Pop-ups | A new tab after the same URL checks, at most 3 per tab in 10 s; otherwise refused and logged | `controller.js: popup` |
 | Permissions | All denied (geolocation, camera, microphone, notifications ...) | `guards.js: prepareSession` |
 | Downloads | Never silent: the system save dialog every time, opening in the chosen folder; non-public sources cancelled; one dialog at a time | `downloads.js` |
-| Automation | Same actions and rules as the web agent (isolated-world reading, sensitive-field refusal, ask before important) on the visible tab; the user's own click, key or wheel in a tab pauses it until released; the emergency stop ends it | `automation.js`; `emergency-stop.js` target `browser` |
-| Placement | The page is drawn only over the rectangle the panel reports, hidden while an app overlay is open and while Jarvis is locked | `controller.js: setView, setOverlay`; `browser-handlers.js` |
-| History, bookmarks, tabs | Kept in `workspaces.db` (`browser_history`, `bookmarks`, `browser_tabs`); history can be turned off and cleared | `history.js`, `bookmarks.js`, `controller.js: saveTabs, restore` |
+| Automation | Same actions and rules as the web agent (isolated-world reading, sensitive-field refusal, ask before important) on the visible tab; the user's own click, key or wheel in a tab pauses it until released; the emergency stop ends it. Every engine action, new tabs included, goes through the one queue | `automation.js`; `workspaces/engine-bridge.js`; `emergency-stop.js` targets `browser`, `workspaces` |
+| Placement | The page is drawn only over the rectangle the panel reports, hidden while an app overlay is open and while Jarvis is locked; a reload or crash of the main window's page drops its overlay ids and rectangle (the page is off screen until the new page reports again) | `controller.js: setView, setOverlay, resetWindow`; `browser-handlers.js`; `main.js` (`did-navigate`, `render-process-gone`) |
+| One panel per workspace | One page position per window, so one browser panel per workspace: a second open answers the first, a move into a workspace with one is refused | `workspaces/controller.js: SINGLE_PANEL_TYPES`; `panels/BrowserWorkspacePanel.tsx` |
+| Limits | At most 40 tabs and 6 live pages (least recently used suspended); a background tab not shown for 10 min is suspended (not while automation drives it or it plays sound) and reloads its address through the checks when shown | `tabs.js: MAX_TABS, MAX_LIVE, idle`; `controller.js: layout, sweepIdle` |
+| History, bookmarks, tabs | Kept in `workspaces.db` (`browser_history`, `bookmarks`, `browser_tabs`); history can be turned off and cleared; each workspace's tabs come back with it (`browser:restore`) | `history.js`, `bookmarks.js`, `controller.js: saveTabs, restore` |
+
+**Map tiles (`jarvis-tiles://`, Phase E).** What crosses: MapLibre's style, tile, sprite and glyph requests from the app page; main answers from the provider with the key added.
+
+| Control | What is checked | Where |
+|---|---|---|
+| Key stays in main | Added to the upstream URL in main; a `key=` from the page is dropped; JSON answers rewritten, and refused if the key still appears | `geo/maptiler.js: upstreamUrl, rewriteJson`; `geo/service.js: tile` |
+| Paths | GET/HEAD only; 2–8 safe segments under a known top folder; `..`, `.`, encoded `/`, `\` and `..` refused; the host must be the provider's | `geo/tile-protocol.js`; `geo/maptiler.js: upstreamUrl` |
+| Who can ask | Handled on the app's default session only; browser tabs and the web agent have their own partitions (no handler, and their guard refuses non-http(s)); Visual Hub pages have `default-src 'none'` | `main.js: registerTileProtocol(protocol, …)`; `browser/guards.js`; `services/visual/html.ts` |
+| Limits | 60 requests/s (burst 150); in-memory LRU cache of 64 MB / 5000 entries, nothing on disk; Local-only mode and Face Lock refuse | `geo/rate-limit.js`; `geo/cache.js`; `geo/service.js` |
+
+**Workspaces store and the engine bridge (Phases B, F, H).** What crosses: the window's `workspaces:*` / `geo:*` IPC and the engine's `workspace` events (`workspace.*`, `browser.*`, `map.*`) into the one writer, `workspaces.db`.
+
+| Control | What is checked | Where |
+|---|---|---|
+| One writer | Only the Workspace Controller writes; ids made in main; one transaction and one event per change | `workspaces/controller.js` |
+| File | `<userData>/workspaces/workspaces.db`, folder owner-only (0700 on creation); quick check; copy before an upgrade; a newer file refused | `workspaces/store.js` |
+| Recovery | A crash restore is reported (`recovered`, a notice in the hub, a Problems warning); a store that cannot be opened is answered, sent as `restore-failed`, shown with Try again and kept in Problems | `controller.js: restore`; `workspaces/recovery.js`; `WorkspaceHub.tsx` |
+| Engine input | Checked like IPC (id patterns, prototype keys refused, sizes capped), refused while locked; `approved` from the engine is deleted; the emergency stop answers calls in flight with `stopped` | `workspaces/engine-bridge.js` |
+| Map writes | `origin: 'jarvis'` only from the bridge (the IPC check drops it); a save from an older row answers `conflict` (`baseUpdatedAt`) and the panel merges | `geo-handlers.js`; `controller.js: mapSave`; `features/geomap/state.ts: mergeGeoMap` |
 
 **Not checked (known gaps)**
 
@@ -188,6 +209,9 @@ This is the boundary that matters most: the brain has PowerShell, Write / Edit, 
 - Screenshots (up to ~1.2 MB base64) go to the engine and on to the model provider.
 - Jarvis Browser: with `persistProfile` on, the user's logins in that partition are on disk (Electron's cookie store); automation then acts as the signed-in user, which is why ask-before-important and the takeover pause matter. Per-site permission prompts are not built yet: everything is denied.
 - Jarvis Browser: user takeover is detected from input events the page receives; input that arrives within 0.6 s after automation's own click or key is not counted as the user's.
+- Jarvis Browser: a suspended tab loses its in-page state (form text, scroll position).
+- Map tiles: any script in the app page can use the tile route (MapLibre runs there); the rate limit bounds how much quota it can spend.
+- `workspaces/`: a folder made before Phase H keeps its old mode; browsing history in `workspaces.db` is not encrypted (any process running as the user can read it, as with boundary 7).
 
 ---
 
