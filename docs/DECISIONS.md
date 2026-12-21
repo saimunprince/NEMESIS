@@ -2,10 +2,37 @@
 
 Newest first.
 
-The entries 0006 to 0013 come from the Phase A audit of the Jarvis Operating Environment plan.
+The entries 0006 to 0014 come from the Phase A audit of the Jarvis Operating Environment plan.
 That audit is in [JARVIS_WORKSPACE_AUDIT.md](JARVIS_WORKSPACE_AUDIT.md), and its finding ids
 (W1, T4, ...) are used below. All of them were written on 21 December 2026, and the Linux session
 owns every phase of that plan.
+
+## 0014 — A task a restart cut off: read-only work re-queues, acting work waits for Resume (2026-12-21)
+
+**Decision.** When the engine starts, a task still marked `running` was cut off by a crash or an
+app close. `store.requeue_interrupted` sorts it by what is left of its plan:
+
+- A workflow with a step not yet finished that writes, sends or clicks (`plan.acting_step`, via
+  `acts_on_resume`) becomes **`interrupted`**. It never goes on by itself. It is offered for Resume
+  in the tasks panel (with the step it stopped at, from the workspace's checkpoints), said once in a
+  conversation, and waits for the user's Resume or Cancel. An irreversible step left `started`
+  becomes `needs_verify`, so the brain checks its outcome before anything is done again.
+- Everything else is read-only (background task agents are read-only by their guard, and a
+  workflow whose remaining steps only read) and is **queued again**, as before, until
+  `MAX_ATTEMPTS`; then it fails with its last progress.
+
+`interrupted` may move to `queued` (Resume), `paused`, `needs_input`, `failed`, `cancelled` or
+`stopped`; it is an open status, and it holds no lock (locks are released whenever a task stops
+running).
+
+**Why.** Repeating a read costs a little time. Repeating a send, a payment, a form submit or a
+click that commits the user could do it twice, and after a restart the user may not remember that
+the task was running. Asking once is cheaper than undoing a duplicate. The owner chose this in
+Phase H.
+
+**Consequence.** Recovery is automatic only for work that cannot change anything. The engine's
+store, the task summary (`status: 'interrupted'`) and the tasks panel all carry the state; tests in
+`jarvis-voice/tests/test_task_coordination.py` cover both paths, the single announcement and Cancel.
 
 ## 0013 — Jarvis Browser profile: in memory by default (2026-12-21)
 
