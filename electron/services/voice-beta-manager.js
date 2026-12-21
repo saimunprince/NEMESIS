@@ -219,7 +219,60 @@ class VoiceBetaManager {
       name: 'voice-engine',
       start: () => this._restartEngine(),
       log: (msg) => console.warn(msg),
+      // It stopped trying (a crash loop, or a start that can never work): Status → Problems says so.
+      onChange: (status) => {
+        if (status.state !== 'failed') return;
+        this._problem({
+          kind: 'failed', source: 'engine',
+          title: 'The engine kept stopping, so it was not restarted again',
+          detail: `Last exit: ${status.lastError || `code ${status.lastExitCode}`}. Restarts tried: ${status.restarts}. ${this._tail()}`.trim(),
+          where: 'voice-beta-manager.js (engine supervisor)',
+        });
+      },
     });
+    // The app's one notice for something the user must do (main.js wires it to the notify center).
+    this.onNotice = null;
+  }
+
+  /**
+   * A running engine exited on its own: the supervisor brings it back (backoff 1 s, 2 s, 4 s … 30 s;
+   * gives up on a crash loop), and Status → Problems records it.
+   */
+  _engineDied(code) {
+    const decision = this._supervisor.exited({ code });
+    if (decision?.action !== 'restart') return decision;
+    this._problem({
+      kind: 'failed', source: 'engine',
+      title: 'The engine stopped unexpectedly and is being restarted',
+      detail: `Exit code ${code}; restart in ${Math.round((decision.delayMs || 0) / 1000)} s. ${this._tail()}`.trim(),
+      where: 'voice-beta-manager.js (engine process)',
+    });
+    return decision;
+  }
+
+  /** One entry in Status → Problems (services/problems.js). Never throws. */
+  _problem(entry) {
+    try { require('./problems').current()?.record(entry); } catch { /* the list never breaks the engine */ }
+  }
+
+  /**
+   * The engine's screen hands lost the desktop's screen sharing (engine linux_hands.py, event "screen_share"):
+   * it was stopped or not allowed again. The engine already rate-limits this to one notice per stop; here it
+   * becomes a Problems entry and one notification. Nothing ever answers the desktop's question for the user.
+   */
+  _onScreenShare(message) {
+    const text = clean(message.message, 300) || 'Screen sharing was stopped. Ask again and allow it when the desktop asks.';
+    const reason = clean(message.reason, 40);
+    console.warn(`[VoiceBeta] screen sharing ${clean(message.state, 20) || 'stopped'} (${reason || 'unknown'})`);
+    this._problem({
+      kind: 'failed', source: 'tool',
+      title: `Screen sharing stopped: ${text}`,
+      detail: `reason: ${reason || 'unknown'}${message.detail ? `; the desktop said: ${clean(message.detail, 200)}` : ''}`,
+      where: 'linux_hands.py (screen sharing portal)',
+    });
+    if (typeof this.onNotice === 'function') {
+      try { this.onNotice({ key: 'screen-share-stopped', title: 'Screen sharing stopped', body: text }); } catch { /* the Problems entry is enough */ }
+    }
   }
 
   /** Supervisor status of the engine process (for `sidecars:status`). */
@@ -804,6 +857,8 @@ class VoiceBetaManager {
         } else if (message.event === 'model_missing') {
           // Roamies plan R11: the provider said "model not found" (engine brain_ladder.note_missing).
           if (this.child === child) { try { this._onModelMissing(message); } catch (err) { console.warn('[VoiceBeta] retired model:', err?.message || err); } }
+        } else if (message.event === 'screen_share') {
+          if (this.child === child) this._onScreenShare(message);
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._brainHealth = { at: Date.now(), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} };
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
@@ -857,8 +912,7 @@ class VoiceBetaManager {
         if (this.state === 'ready') {
           console.warn(`[VoiceBeta] engine stopped unexpectedly (code ${code ?? signal}). ${this._tail()}`);
           this._setState('error', { code: 'engine_exited', message: `Engine stopped (code ${code ?? signal}). ${this._tail()}`.trim() });
-          // Unexpected exit of a running engine: the supervisor brings it back (backoff, gives up on a crash loop).
-          this._supervisor.exited({ code: code ?? signal });
+          this._engineDied(code ?? signal);
         }
       });
     });

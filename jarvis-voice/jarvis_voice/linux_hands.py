@@ -12,7 +12,13 @@ and covers the asked region of the desktop.
 The helper runs on the system Python (PyGObject, GStreamer and AT-SPI come with the desktop). It is
 started on first use; the desktop asks the user once (its own dialog), later sessions reuse the
 answer. When the user ends the sharing from the desktop's indicator, the helper says so and ends;
-the next action starts a new session.
+the next action starts a new session (with the restore token: no question).
+
+Self-healing without a popup storm: when a new session cannot start (the token no longer works and
+the user did not allow it again, or the portal refused), or the desktop closed the sharing twice in
+a short time, the link does not ask again for REASK_GAP_S. Every action in that time fails at once
+with a plain reason for the brain, and the app gets ONE notice (event "screen_share") saying why and
+what to do. The engine never answers the desktop's question by script: only the user does.
 
 What Wayland does not allow, stated so nobody assumes otherwise: the pointer cannot be read back, so
 "the user took the mouse" and the screen-corner stop are not seen here. The Stop button, "ruk jao"
@@ -26,7 +32,8 @@ import os
 import queue
 import subprocess
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 from jarvis_voice import desktop
 from jarvis_voice.desktop import Screen
@@ -49,6 +56,26 @@ def window_id(pid: Any, index: Any) -> int:
     except (TypeError, ValueError):
         return 0
     return pid * ID_STRIDE + index + 1 if pid > 0 and index >= 0 else 0
+
+
+# After a session could not start again (or the desktop closed it twice inside this time): no new
+# session, so no new question from the desktop, for this long.
+REASK_GAP_S = 90.0
+# The app's notice about it: at most once per this time (the same stop is one notice).
+NOTICE_GAP_S = 600.0
+
+# What the brain is told while screen control is held back (English, plain).
+STOPPED_FOR_BRAIN = (
+    "Screen sharing was stopped on this desktop and it was not allowed again, so the screen cannot be seen or "
+    "used right now. Do not try the screen again in this turn and never try to answer the desktop's sharing "
+    "question yourself. Tell the user in one short line: screen sharing was stopped; to let you use the screen, "
+    "they should ask again and allow it when the desktop asks."
+)
+CLOSED_TWICE_FOR_BRAIN = (
+    "The user stopped screen sharing from the desktop again, so the screen is not used for now. Do not try the "
+    "screen again in this turn. Tell the user in one short line that you stopped using the screen, and that "
+    "they can ask again when they want you to."
+)
 
 # Windows virtual-key codes (hands._VK) -> X keysyms. Letters and digits are their lower-case ASCII.
 _VK_KEYSYM: dict[int, int] = {
@@ -114,21 +141,44 @@ def supported() -> bool:
     """Can this desktop give the hands a session? A Wayland session with the system Python and the helper."""
     return reads_supported() and (os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
 
+# The app's notice, by reason (plain words for the user).
+_NOTICES = {
+    "revoked": "Screen sharing was stopped. To let Jarvis use the screen, ask again and allow it when the desktop asks.",
+    "restart_failed": "Screen sharing was stopped and could not start again. Ask again in a moment and allow it when the desktop asks.",
+    "denied": "Screen sharing was not allowed. To let Jarvis use the screen, ask again and allow it when the desktop asks.",
+    "no_answer": "The desktop's screen-sharing question was not answered. Ask again and allow it when the desktop asks.",
+    "closed_twice": "You stopped screen sharing, so Jarvis stopped using the screen. Ask again when you want it to.",
+}
+
+
+def _tell_app(fields: dict[str, Any]) -> None:
+    """The app's one notice (electron voice-beta-manager.js, event "screen_share")."""
+    from jarvis_voice import host
+
+    host.emit("screen_share", **fields)
+
 
 class HelperLink:
     """The helper process and its line protocol. Thread-safe; starts it again after it ended."""
 
-    def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None, reads: bool = False) -> None:
+    def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None, reads: bool = False,
+                 notify: Callable[[dict[str, Any]], None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self._python, self._helper = python, helper
         self._spawn = spawn or self._spawn_helper
         # reads: the helper without a screen-sharing session (AT-SPI reads only, no question to the user).
         self._reads = bool(reads)
         self._start_timeout = READS_START_TIMEOUT_S if reads else START_TIMEOUT_S
+        self._notify = notify or _tell_app
+        self._clock = clock
         self._proc: Any = None
         self._answers: "queue.Queue[dict[str, Any]]" = queue.Queue()
         self._lock = threading.Lock()
         self.hello: dict[str, Any] = {}
         self.closed_by_desktop = 0
+        self._closed_at: list[float] = []   # when the desktop ended a session (recent ones only)
+        self._held_until = 0.0              # no new session (no new question) before this
+        self._held_why = ""
+        self._noticed_at: float | None = None
 
     def _spawn_helper(self) -> Any:
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
@@ -145,6 +195,7 @@ class HelperLink:
                 continue
             if msg.get("event") == "closed":
                 self.closed_by_desktop += 1
+                self._closed_at = [*self._closed_at[-3:], self._clock()]
                 continue
             answers.put(msg)
         answers.put({"ok": False, "error": "the screen helper stopped", "gone": True})
@@ -152,20 +203,63 @@ class HelperLink:
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    @property
+    def held(self) -> bool:
+        """Screen control is held back for now (no new session, no new question from the desktop)."""
+        return self._clock() < self._held_until
+
+    def _hold(self, why: str, reason: str, detail: str = "") -> None:
+        """No new session for REASK_GAP_S; the app hears it once (NOTICE_GAP_S)."""
+        now = self._clock()
+        self._held_until = now + REASK_GAP_S
+        self._held_why = why
+        if self._noticed_at is not None and now - self._noticed_at < NOTICE_GAP_S:
+            return
+        self._noticed_at = now
+        message = _NOTICES.get(reason, _NOTICES["revoked"])
+        try:
+            self._notify({"state": "stopped", "reason": reason, "message": message, "detail": str(detail)[:200],
+                          "retry_secs": round(REASK_GAP_S)})
+        except Exception:  # noqa: BLE001 — a notice never breaks the hands
+            pass
+
     def _start_locked(self) -> None:
         if self.alive():
             return
         self._stop_locked()
+        if self.held:
+            raise DeskError(self._held_why)
+        recent = [at for at in self._closed_at if self._clock() - at < REASK_GAP_S]
+        if len(recent) >= 2:
+            # The user keeps ending the sharing: respect it instead of starting it again and again.
+            self._closed_at = []
+            self._hold(CLOSED_TWICE_FOR_BRAIN, "closed_twice")
+            raise DeskError(CLOSED_TWICE_FOR_BRAIN)
+        after_close = bool(recent)
         try:
             self._proc = self._spawn()
         except OSError as err:
             raise DeskError(f"The screen helper did not start ({err}).") from err
         self._answers = queue.Queue()
         threading.Thread(target=self._reader, args=(self._proc, self._answers), name="jarvis-screen-link", daemon=True).start()
-        hello = self._get(self._start_timeout)
+        try:
+            hello = self._get(self._start_timeout)
+        except DeskError:
+            if self._reads:
+                raise  # the reads helper asks the user nothing: no hold on screen sharing
+            # Nobody answered the desktop's question: asking again at once would only pop it up again.
+            self._hold(STOPPED_FOR_BRAIN, "no_answer", "the desktop's question was not answered in time")
+            raise DeskError(STOPPED_FOR_BRAIN) from None
         if not hello.get("ready"):
             self._stop_locked()
             why = str(hello.get("error") or "screen control is not available")
+            if hello.get("denied") or after_close:
+                # The restore token no longer works and sharing was not allowed again (or the portal
+                # refused right after the desktop ended the sharing): no re-ask storm, one notice.
+                reason = ("revoked" if after_close else "denied") if hello.get("denied") else "restart_failed"
+                self._hold(STOPPED_FOR_BRAIN, reason, why)
+            if after_close and not hello.get("denied"):
+                raise DeskError(f"{STOPPED_FOR_BRAIN} (The desktop said: {why}.)")
             if hello.get("no_pointer"):
                 raise DeskError("The desktop shared the screen but not the mouse and keyboard. Ask the user to try again and, "
                                 "in the desktop's question, keep \"Allow remote interaction\" on.")

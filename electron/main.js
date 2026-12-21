@@ -1677,6 +1677,10 @@ function buildServices() {
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
     try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }
   };
+  // Something the user must do (the desktop's screen sharing was stopped): told once, by the notify center.
+  services.voiceBeta.onNotice = ({ key, title, body }) => {
+    try { services.notifyCenter?.notify?.({ key, title, body, priority: 'normal' }); } catch { /* the Problems entry is enough */ }
+  };
   // People: the engine's speaker prints go to the identity service, which answers "who is speaking".
   // Every stretch goes (CORE-01): one too short or too quiet to print names nobody, and the service
   // judges a spoken request by all the stretches behind it.

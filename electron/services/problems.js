@@ -54,6 +54,8 @@ function clean(text, max) {
  * wins, so the narrow ones come first. These are the known causes; anything else says so.
  */
 const CAUSES = [
+  [/screen sharing/i, "The desktop's screen sharing was stopped or not allowed, so Jarvis could not see or use the screen.", 'Ask Jarvis again and allow screen sharing when the desktop asks (Jarvis never answers that question itself).'],
+  [/engine (?:stopped unexpectedly|kept stopping)/i, 'The engine process ended on its own (a crash or a killed process).', 'It restarts by itself with a growing wait; if it keeps happening, copy this report and look at the engine log lines in the details.'],
   [/local[_ -]?only/i, 'Local-only mode is on, so cloud services are blocked.', 'Turn Local-only off in Settings, or use a local brain (Ollama).'],
   [/\b429\b|quota|rate[ -]?limit|RESOURCE_EXHAUSTED|too many requests|কোটা|লিমিট|limit sesh|limit shesh/i, 'The AI provider refused: the free quota or rate limit is used up.', 'Wait a minute, add a backup key (Settings → Keys) or set a spare brain (Ollama or OpenRouter).'],
   [/\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|API key not valid|PERMISSION_DENIED/i, 'The provider rejected the key: it is wrong, expired or not allowed for this service.', 'Check or replace the key in Settings → Keys.'],

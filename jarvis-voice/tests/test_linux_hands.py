@@ -244,6 +244,105 @@ class HelperLinkTest(unittest.TestCase):
         self.assertIn("when the desktop asks", str(caught.exception))
 
 
+class HelperLinkSelfHealingTest(unittest.TestCase):
+    """The portal session ends or is revoked: one restart, then a plain reason and one notice, never a popup storm."""
+
+    def setUp(self):
+        self.now = [1000.0]
+        self.notices: list = []
+        self.spawned: list = []
+
+    def link(self, answers):
+        """`answers`: one list of helper lines per spawn, in order."""
+        def spawn():
+            proc = HelperLinkTest.Proc(answers[min(len(self.spawned), len(answers) - 1)])
+            self.spawned.append(proc)
+            return proc
+
+        return linux_hands.HelperLink(spawn=spawn, notify=self.notices.append, clock=lambda: self.now[0])
+
+    def wait_closed(self, link, count):
+        for _ in range(100):
+            if link.closed_by_desktop >= count:
+                return
+            threading.Event().wait(0.01)
+        self.fail("the helper's closed line was not read")
+
+    READY = {"ready": True, "streams": []}
+
+    def test_revoked_token_after_a_close_tells_the_brain_and_notifies_once(self):
+        link = self.link([
+            [self.READY, {"ok": True}, {"event": "closed"}],
+            # The restore token no longer works and the user did not allow it again.
+            [{"ready": False, "error": "the user did not allow screen control", "denied": True}],
+        ])
+        self.assertTrue(link.call("ping")["ok"])
+        self.wait_closed(link, 1)
+        self.spawned[0].returncode = 0
+        with self.assertRaises(linux_hands.DeskError) as caught:
+            link.call("ping")
+        self.assertIn("not allowed", str(caught.exception))
+        self.assertEqual(len(self.notices), 1)
+        self.assertEqual(self.notices[0]["state"], "stopped")
+        self.assertEqual(self.notices[0]["reason"], "revoked")
+        self.assertIn("Screen sharing was stopped", self.notices[0]["message"])
+        self.assertIn("allow it", self.notices[0]["message"])
+        # Every action now fails at once: no new session, so no new question from the desktop.
+        for _ in range(5):
+            with self.assertRaises(linux_hands.DeskError) as again:
+                link.call("ping")
+            self.assertIn("Screen sharing was stopped", str(again.exception))
+            self.assertIn("never try to answer", str(again.exception))
+        self.assertEqual(len(self.spawned), 2)
+        self.assertEqual(len(self.notices), 1, "one notice, not a storm")
+        # After the gap the desktop may be asked again — and a stop soon after is still one notice.
+        self.now[0] += linux_hands.REASK_GAP_S + 1
+        with self.assertRaises(linux_hands.DeskError):
+            link.call("ping")
+        self.assertEqual(len(self.spawned), 3)
+        self.assertEqual(len(self.notices), 1)
+
+    def test_portal_failure_right_after_a_close_is_held_with_the_reason(self):
+        link = self.link([
+            [self.READY, {"ok": True}, {"event": "closed"}],
+            [{"ready": False, "error": "the desktop's remote-control portal could not be used (Response 2)"}],
+        ])
+        link.call("ping")
+        self.wait_closed(link, 1)
+        self.spawned[0].returncode = 0
+        with self.assertRaises(linux_hands.DeskError) as caught:
+            link.call("ping")
+        self.assertIn("Screen sharing was stopped", str(caught.exception))
+        self.assertIn("Response 2", str(caught.exception))
+        self.assertEqual([n["reason"] for n in self.notices], ["restart_failed"])
+
+    def test_closed_twice_in_a_short_time_is_respected(self):
+        link = self.link([[self.READY, {"ok": True}, {"event": "closed"}]])
+        link.call("ping")
+        self.wait_closed(link, 1)
+        self.spawned[0].returncode = 0
+        link.call("ping")  # one restart after a close: the token brings it back without a question
+        self.wait_closed(link, 2)
+        self.spawned[1].returncode = 0
+        with self.assertRaises(linux_hands.DeskError) as caught:
+            link.call("ping")
+        self.assertIn("stopped screen sharing", str(caught.exception))
+        self.assertEqual(len(self.spawned), 2)
+        self.assertEqual([n["reason"] for n in self.notices], ["closed_twice"])
+
+    def test_unanswered_question_is_not_asked_again_at_once(self):
+        with mock.patch.object(linux_hands, "START_TIMEOUT_S", 0.05):
+            link = self.link([[]])
+            # The fake ends at once; a real helper would wait on the desktop's question.
+            link._reader = lambda proc, answers: None
+            with self.assertRaises(linux_hands.DeskError):
+                link.call("ping")
+            with self.assertRaises(linux_hands.DeskError):
+                link.call("ping")
+        self.assertEqual(len(self.spawned), 1)
+        self.assertEqual([n["reason"] for n in self.notices], ["no_answer"])
+
+
 class HelperLinkNoPointerTest(unittest.TestCase):
     def test_screen_shared_without_control_says_how_to_answer(self):
         proc = HelperLinkTest.Proc([{"ready": False, "error": "the desktop shared the screen but not the pointer and keyboard",
