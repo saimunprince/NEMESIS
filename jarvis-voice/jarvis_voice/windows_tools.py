@@ -61,10 +61,20 @@ from typing import Any, Protocol
 
 from loguru import logger
 
-from jarvis_voice import approval, desktop, taint
+from jarvis_voice import approval, apps, desktop, taint
 from jarvis_voice.audit import audit
 
 from jarvis_voice import hostos  # noqa: E402 - the OS is read in the platform layer only
+# The app list, the matcher and the refusals: one catalog for the whole engine (apps.py).
+from jarvis_voice.apps import (  # noqa: E402,F401 - re-exported for callers of this module
+    SHELL_PACKAGES, SHELL_PROGRAMS, App, Shortcut, WindowsApps, inside, is_shell_program, is_uninstaller,
+    pick_app, program_dirs, shell_by_name, shortcut_refusal, start_menu_dirs, store_refusal, system_apps,
+    windows_apps_dirs,
+)
+from jarvis_voice.apps import Catalog as AppCatalog  # noqa: E402
+from jarvis_voice.apps import leaf as _leaf  # noqa: E402
+from jarvis_voice.apps import normalise  # noqa: E402,F401
+from jarvis_voice.apps import stem as _stem  # noqa: E402
 IS_WINDOWS = hostos.on_windows()
 
 # Same server as screen.py's tools (screen.SERVER): one review path, one taint source, one permission.
@@ -205,20 +215,6 @@ def _clip(text: Any, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def _leaf(path: str) -> str:
-    return re.split(r"[\\/]", str(path or ""))[-1]
-
-
-def _stem(path: str) -> str:
-    leaf = _leaf(path).lower()
-    return leaf[:-4] if leaf.endswith(".exe") else leaf
-
-
-def normalise(text: Any) -> str:
-    """Lower case, letters and digits only, single spaces: "Google  Chrome!" -> "google chrome"."""
-    return " ".join(re.sub(r"[^\w]+", " ", str(text or "").casefold()).replace("_", " ").split())
-
-
 def screen_of(monitors: Iterable[Monitor], corner: tuple[int, int] | None) -> Monitor | None:
     if corner is None:
         return None
@@ -327,61 +323,8 @@ def on_some_screen(rect: Rect, monitors: Iterable[Monitor], strip: int) -> bool:
 
 
 # ── Apps: the allowlist ──────────────────────────────────────────────────────
-
-# Programs launch_app never starts: command shells, script hosts, installers and registry editors.
-# They run whatever command line they are given; the brain has the reviewed shell tool for that.
-# A first list, not exhaustive.
-SHELL_PROGRAMS = frozenset({
-    "cmd", "powershell", "powershell_ise", "pwsh", "wt", "windowsterminal", "openconsole", "conhost",
-    "bash", "sh", "wsl", "wslhost", "ubuntu", "debian", "kali", "python", "pythonw", "py", "pyw", "node",
-    "wscript", "cscript", "mshta", "rundll32", "regsvr32", "msiexec", "regedit", "reg", "schtasks", "certutil",
-    "bitsadmin", "forfiles", "hh", "msbuild", "installutil", "cmstp",
-    # Terminals and shells that come with other software (Git for Windows, Cygwin / MSYS2, ConEmu …).
-    "git-bash", "git-cmd", "mintty", "conemu", "conemu64", "cmder", "alacritty", "wezterm", "wezterm-gui", "kitty",
-    "tabby", "hyper", "fluentterminal", "far", "busybox", "zsh", "fish", "nu", "tcc", "tcmd", "clink",
-    # Remote shells and database command lines: a window that runs what is typed into it.
-    "ssh", "putty", "kitty_portable", "plink", "telnet", "mysql", "mysqlsh", "psql", "sqlite3", "sqlcmd", "mongo", "mongosh",
-    "redis-cli",
-    # Script and language hosts that open a prompt when started bare.
-    "perl", "ruby", "irb", "php", "lua", "deno", "bun", "jshell", "rterm", "rscript", "ipython", "jupyter",
-})
-# Program-name patterns of the same kinds (versions and variants: python3.12, pythonw3, pwsh-preview,
-# powershell_ise, git-bash, msys2-cmd, node18 …). A first list, not exhaustive.
-_SHELL_STEM = re.compile(
-    r"^(?:pythonw?\d*(?:\.\d+)*w?|pwsh(?:-preview)?|powershell.*|node\d*|perl\d*(?:\.\d+)*|ruby\d*|php\d*|"
-    r"lua\d*(?:\.\d+)*|bash|.*-bash|.*-cmd|.*-shell|.*-terminal)$"
-)
-# Words in an app's own name that mark a shell, terminal or command line ("Git Bash", "Git CMD",
-# "MySQL 8.4 Command Line Client", "Developer Command Prompt", "Ubuntu on Windows Terminal").
-_SHELL_NAME = re.compile(r"\b(?:cmd|bash|shell|powershell|terminal|console|command (?:line|prompt))\b")
-# Store packages that are shells or script hosts (matched in the package name). A first list.
-SHELL_PACKAGES = ("windowsterminal", "powershell", "python", "ubuntu", "debian", "kali", "opensuse", "wsl", "nodejs")
-
-
-def is_shell_program(program: str) -> bool:
-    """A command shell, terminal, remote shell or script host, by its program file's name."""
-    stem = _stem(program)
-    return stem in SHELL_PROGRAMS or bool(_SHELL_STEM.match(stem))
-
-
-def shell_by_name(name: str) -> bool:
-    """An app whose own name says it is a shell, terminal or command line."""
-    return bool(_SHELL_NAME.search(" ".join(str(name or "").casefold().replace("_", " ").replace("-", " ").split())))
-
-
-@dataclass(frozen=True)
-class App:
-    name: str            # what it is called in the Start menu / app list
-    kind: str            # "shortcut" | "store" | "path"
-    target: str          # what is started: the .lnk file, "shell:AppsFolder\\<id>", or the .exe
-    aliases: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class Shortcut:
-    target: str          # the program it starts ("" when the file does not say)
-    arguments: str
-    advertised: bool     # an installer-managed (Windows Installer "advertised") shortcut
+# The app list, the matcher and the refusals live in apps.py (one catalog for the whole engine);
+# the names are imported at the top so callers and tests that read them from this module still find them.
 
 
 _LNK_CLSID = bytes.fromhex("0114020000000000c000000000000046")
@@ -478,87 +421,6 @@ def read_shortcut(path: str) -> Shortcut | None:
     return found
 
 
-def start_menu_dirs() -> list[str]:
-    """The all-users Start menu first, then the user's own."""
-    out = []
-    for base in (os.environ.get("ProgramData", ""), os.environ.get("APPDATA", "")):
-        if base:
-            out.append(os.path.join(base, "Microsoft", "Windows", "Start Menu", "Programs"))
-    return out
-
-
-def program_dirs() -> list[str]:
-    """Program Files (both) — the Windows apps folder (WindowsApps) lies inside it."""
-    found = []
-    for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
-        value = os.environ.get(key, "")
-        if value and os.path.normcase(value) not in {os.path.normcase(v) for v in found}:
-            found.append(value)
-    return found
-
-
-def windows_apps_dirs() -> list[str]:
-    return [os.path.join(folder, "WindowsApps") for folder in program_dirs()]
-
-
-def inside(path: str, folders: Iterable[str]) -> bool:
-    """`path` is inside one of `folders`, by its name and by where it really leads (links followed)."""
-    if not path:
-        return False
-    for folder in folders:
-        if not folder:
-            continue
-        try:
-            ok = True
-            for resolve in (os.path.abspath, os.path.realpath):
-                target, root = os.path.normcase(resolve(path)), os.path.normcase(resolve(folder))
-                if os.path.commonpath([target, root]) != root:
-                    ok = False
-                    break
-            if ok:
-                return True
-        except (ValueError, OSError):
-            continue
-    return False
-
-
-def is_uninstaller(name: str, program: str = "") -> bool:
-    words = normalise(name)
-    stem = _stem(program)
-    return "uninstall" in words.replace(" ", "") or stem.startswith("unins") or stem.startswith("uninstall")
-
-
-_DOWNLOADS = re.compile(r"[\\/](?:downloads|inetcache|temporary internet files|content\.outlook)(?:[\\/]|$)", re.I)
-
-
-def _from_risky_folder(path: str) -> bool:
-    """A program in Downloads, a browser / mail cache or the temp folder: not an installed app."""
-    temp = os.environ.get("TEMP", "") or os.environ.get("TMP", "")
-    return bool(_DOWNLOADS.search(str(path or ""))) or (bool(temp) and inside(path, [temp]))
-
-
-def shortcut_refusal(app: App, shortcut: Shortcut | None) -> str:
-    """Why a Start menu shortcut is not started — "" when it may be."""
-    if shortcut is None:
-        return f'"{app.name}" is not a shortcut Jarvis can read'
-    if shell_by_name(app.name):
-        return f'"{app.name}" is a command shell, terminal or command line by its name; launch_app does not start those'
-    target = shortcut.target
-    if not target:
-        if shortcut.advertised:
-            return ""  # installer-managed (Office and the like): Windows itself finds the program
-        return f'Jarvis cannot tell what the shortcut "{app.name}" starts'
-    if is_shell_program(target):
-        return f'"{app.name}" starts {_leaf(target)}, a command shell or script host; launch_app does not start those'
-    if is_uninstaller(app.name, target):
-        return "launch_app does not start uninstallers"
-    if not target.lower().endswith(".exe"):
-        return f'"{app.name}" does not start a program (it opens {_leaf(target) or "something else"})'
-    if _from_risky_folder(target):
-        return f'"{app.name}" starts a program from a download or temporary folder'
-    return ""
-
-
 def path_refusal(path: str, *, exists: Callable[[str], bool] = os.path.isfile) -> str:
     """Why a program path is not started — "" when it may be. Only .exe files inside Program Files."""
     if not path or any(ch in path for ch in '"<>|*?\0\n\r'):
@@ -576,145 +438,6 @@ def path_refusal(path: str, *, exists: Callable[[str], bool] = os.path.isfile) -
     if not exists(path):
         return "there is no such program"
     return ""
-
-
-def store_refusal(app: App) -> str:
-    folded = app.target.casefold()
-    if any(word in folded for word in SHELL_PACKAGES) or shell_by_name(app.name) or any(shell_by_name(a) for a in app.aliases):
-        return f'"{app.name}" is a command shell or script host; launch_app does not start those'
-    return ""
-
-
-def pick_app(apps: Iterable[App], query: Any) -> tuple[App | None, list[App]]:
-    """(the one app the name means, or None; the candidates when it is not one)."""
-    wanted = normalise(query)
-    if not wanted:
-        return None, []
-    tiers: dict[int, list[App]] = {4: [], 3: [], 2: [], 1: []}
-    for app in apps:
-        best = 0
-        for name in (app.name, *app.aliases):
-            text = normalise(name)
-            if not text:
-                continue
-            if text == wanted:
-                # The app's own name beats another app's alias ("Text Editor" vs an editor whose kind is "Text Editor").
-                best = max(best, 4 if name == app.name else 3)
-            elif f" {wanted} " in f" {text} ":
-                best = max(best, 2)
-            elif wanted in text:
-                best = max(best, 1)
-        if best:
-            tiers[best].append(app)
-    for score in (4, 3, 2, 1):
-        found = tiers[score]
-        if found:
-            # One name in two places (the all-users and the user's Start menu): the first one.
-            unique: dict[str, App] = {}
-            for app in found:
-                unique.setdefault(normalise(app.name), app)
-            choices = list(unique.values())
-            return (choices[0], choices) if len(choices) == 1 else (None, choices)
-    return None, []
-
-
-def system_apps() -> list[App]:
-    """Windows' own apps whose Start menu entry names no program file (a shell item): a fixed list."""
-    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or ""
-    if not windir:
-        return []
-    return [App(name="File Explorer", kind="system", target=os.path.join(windir, "explorer.exe"), aliases=("Explorer",))]
-
-
-def _camel_words(text: str) -> str:
-    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text)
-
-
-class AppCatalog(Protocol):
-    def apps(self) -> list[App]: ...
-    def shortcut(self, path: str) -> Shortcut | None: ...
-    def exists(self, path: str) -> bool: ...
-
-
-class WindowsApps:
-    """The installed apps: Start menu shortcuts and Store apps. Read from disk and the registry; kept a minute."""
-
-    _PACKAGES = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
-
-    def __init__(self, keep_secs: float = WindowLimits.catalog_secs, clock: Callable[[], float] = time.monotonic) -> None:
-        self._keep = keep_secs
-        self._clock = clock
-        self._cached: list[App] = []
-        self._at = -1.0
-
-    def apps(self) -> list[App]:
-        now = self._clock()
-        if self._at < 0 or now - self._at > self._keep:
-            self._cached = [*system_apps(), *self._shortcuts(), *self._store()]
-            self._at = now
-        return list(self._cached)
-
-    def shortcut(self, path: str) -> Shortcut | None:
-        return read_shortcut(path)
-
-    def exists(self, path: str) -> bool:
-        return os.path.isfile(path)
-
-    @staticmethod
-    def _shortcuts() -> list[App]:
-        found: list[App] = []
-        for root in start_menu_dirs():
-            for folder, _dirs, files in os.walk(root):
-                for name in files:
-                    if not name.lower().endswith(".lnk"):
-                        continue
-                    title = name[:-4]
-                    if is_uninstaller(title):
-                        continue
-                    found.append(App(name=title, kind="shortcut", target=os.path.join(folder, name)))
-        return found
-
-    def _store(self) -> list[App]:
-        if not IS_WINDOWS:
-            return []
-        import winreg
-
-        found: dict[str, App] = {}
-        allowed = windows_apps_dirs()
-        try:
-            packages = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._PACKAGES)
-        except OSError:
-            return []
-        with packages:
-            for index in range(winreg.QueryInfoKey(packages)[0]):
-                try:
-                    full = winreg.EnumKey(packages, index)
-                    with winreg.OpenKey(packages, full) as package:
-                        app_ids = [winreg.EnumKey(package, i) for i in range(winreg.QueryInfoKey(package)[0])]
-                        if not app_ids:
-                            continue
-                        root = str(winreg.QueryValueEx(package, "PackageRootFolder")[0])
-                        try:
-                            shown = str(winreg.QueryValueEx(package, "DisplayName")[0])
-                        except OSError:
-                            shown = ""
-                except OSError:
-                    continue
-                if not inside(root, allowed):
-                    continue
-                parts = full.split("_")
-                if len(parts) < 2:
-                    continue
-                family = f"{parts[0]}_{parts[-1]}"
-                app_id = "App" if "App" in app_ids else app_ids[0]
-                words = _camel_words(parts[0].split(".")[-1])
-                plain = "" if shown.startswith(("ms-resource:", "@")) else shown
-                name = plain or words
-                found.setdefault(family, App(
-                    name=name, kind="store", target=f"shell:AppsFolder\\{family}!{app_id}",
-                    aliases=tuple(dict.fromkeys(a for a in (words, words.removeprefix("Windows ").strip()) if a and a != name)),
-                ))
-        return list(found.values())
 
 
 # ── The Win32 layer (call on the hands' thread) ──────────────────────────────
@@ -1476,8 +1199,8 @@ class WindowTools:
                 why = shortcut_refusal(app, await self._run(self._catalog.shortcut, app.target))
             elif app.kind == "store":
                 why = store_refusal(app)
-            elif app.kind == "desktop":   # a Linux launcher entry (linux_windows.py)
-                why = self._catalog.refusal(app)  # type: ignore[attr-defined]
+            elif app.kind in ("desktop", "mac"):   # a Linux launcher entry / a macOS app bundle (apps.py)
+                why = self._catalog.refusal(app)
             else:  # "system": the fixed list in system_apps()
                 why = ""
             if why:
@@ -1622,12 +1345,13 @@ def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = 
     on_windows = IS_WINDOWS and bool(getattr(hands, "available", IS_WINDOWS))
     desk = None if IS_WINDOWS else getattr(hands, "_desk", None)
     backend: Any = Win32Backend() if on_windows else None
-    catalog: Any = WindowsApps() if on_windows else None
+    # The engine's one app list for this OS (apps.py), shared with lean mode's `open`.
+    catalog: Any = apps.catalog() if on_windows else None
     if desk is not None:
         # A Linux Wayland desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
         from jarvis_voice import linux_windows
 
-        catalog = linux_windows.LinuxApps()
+        catalog = apps.catalog()
         backend = linux_windows.LinuxBackend(hands, desk, catalog)
     # The emergency stop's latch (hands.stop_latched), where this build has it.
     latch = getattr(hands_module, "stop_latched", None)

@@ -75,7 +75,7 @@ const APPS = Object.freeze({
 
 /**
  * Linux: the desktop's own app for each id, found by these fixed names in the installed apps
- * (linux-desktop.js: "text editor" is COSMIC Text Editor on COSMIC, Text Editor on GNOME, Kate's
+ * (electron/platform/apps.js findApp, the one app catalog: "text editor" is COSMIC Text Editor on COSMIC, Text Editor on GNOME, Kate's
  * kind on KDE). The GNOME programs in APPS.linux are the fallback when no app of that kind is found.
  */
 const LINUX_LOOKUP = Object.freeze({

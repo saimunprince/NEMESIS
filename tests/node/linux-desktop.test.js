@@ -165,3 +165,13 @@ test('media keys on Linux go through playerctl', async () => {
   assert.strictEqual((await runMediaControlLinux('pause', '', fake({ calls: [], players: [], missing: true }))).reason, 'unsupported');
   assert.strictEqual((await runMediaControlLinux('explode', '', fake({ calls: [], players: [] }))).reason, 'error');
 });
+
+test('one app catalog: the platform layer findApp is what linux-desktop and quick actions read', () => {
+  const apps = require('../../electron/platform/apps');
+  assert.strictEqual(linux.findDesktopApp, apps.findDesktopApp);
+  assert.strictEqual(linux.ALIASES, apps.ALIASES);
+  assert.strictEqual(apps.findApp('notepad', { os: 'linux', entries: ENTRIES }).name, 'Text Editor');
+  // No catalog on this side for the other OSes yet: the caller keeps its fixed list.
+  assert.strictEqual(apps.findApp('notepad', { os: 'windows', entries: ENTRIES }), null);
+  assert.strictEqual(apps.findApp('notepad', { os: 'macos', entries: ENTRIES }), null);
+});

@@ -1,7 +1,8 @@
 """The window and app tools (windows_tools.py) on a Linux Wayland desktop.
 
-`LinuxApps` is the app list: the desktop's own launcher entries (.desktop files: system, user,
-Flatpak and Snap), as the app grid shows them. `LinuxBackend` stands where Win32Backend stands:
+`LinuxApps` (apps.py, the engine's one app catalog) is the app list: the desktop's own launcher
+entries (.desktop files: system, user, Flatpak and Snap), as the app grid shows them.
+`LinuxBackend` stands where Win32Backend stands:
 
   - windows      AT-SPI's top-level windows (title, app, in front, minimised). Wayland gives no window
                  position, so frames are empty and a window's screen is not known.
@@ -21,161 +22,29 @@ refused exactly like their Windows shortcuts.
 
 from __future__ import annotations
 
-import configparser
 import os
-import shlex
 import subprocess
 import time
 from typing import Any, Callable
 
-from jarvis_voice.windows_tools import App, Monitor, RawWindow, Shortcut, is_shell_program, is_uninstaller, shell_by_name
+# The app list (launcher entries) and its refusals are the engine's one catalog (apps.py); the
+# names are kept here for the callers and tests that read them from this module.
+from jarvis_voice.apps import (  # noqa: F401
+    App, LinuxApps, Shortcut, application_dirs, entry_refusal, exec_program, is_shell_program, is_uninstaller,
+    read_entry, shell_by_name,
+)
+from jarvis_voice.windows_tools import Monitor, RawWindow
 
 EMPTY = (0, 0, 0, 0)
 ID_STRIDE = 100     # window id = pid * ID_STRIDE + its place in the app (+1)
 OVERVIEW_WAIT_S = 0.6
 FRONT_WAIT_S = 1.5
-KEEP_SECS = 60.0
-
-
-def application_dirs() -> list[str]:
-    """Where launcher entries live, the user's first (they hide or replace the system's)."""
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    dirs = [data_home] + [d for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
-    extra = ["/var/lib/flatpak/exports/share", os.path.join(data_home, "flatpak", "exports", "share"), "/var/lib/snapd/desktop"]
-    out: list[str] = []
-    for base in dirs + extra:
-        path = os.path.join(base, "applications")
-        if path not in out:
-            out.append(path)
-    return out
-
-
-def read_entry(path: str) -> dict[str, str] | None:
-    """The [Desktop Entry] group of a launcher file, or None when it is not one."""
-    parser = configparser.RawConfigParser(interpolation=None, strict=False)
-    parser.optionxform = str  # type: ignore[assignment]  # keys are case-sensitive (Name[bn])
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            parser.read_string(handle.read(200_000))
-    except (OSError, configparser.Error, UnicodeDecodeError):
-        return None
-    if not parser.has_section("Desktop Entry"):
-        return None
-    return dict(parser.items("Desktop Entry"))
-
-
-def exec_program(exec_line: str) -> str:
-    """The program a launcher's Exec line starts (env and flatpak/snap wrappers looked through)."""
-    try:
-        words = shlex.split(exec_line.replace("%%", "%"))
-    except ValueError:
-        return ""
-    words = [w for w in words if not (w.startswith("%") and len(w) == 2)]
-    while words and (words[0] == "env" or "=" in words[0].split("/")[-1]):
-        words = words[1:]
-    if not words:
-        return ""
-    program = os.path.basename(words[0])
-    if program == "flatpak" and "run" in words:
-        rest = [w for w in words[words.index("run") + 1:] if not w.startswith("-")]
-        return rest[0] if rest else program
-    return program
 
 
 def shell_surface(win: dict[str, Any]) -> bool:
     """The desktop's own surfaces, not app windows: GNOME Shell's stage, the desktop-icons extension."""
     app, title = str(win.get("app") or ""), str(win.get("title") or "")
     return app in ("gnome-shell", "plasmashell", "xdg-desktop-portal-gnome") or (app == "gjs" and title.startswith("Desktop Icons"))
-
-
-def entry_refusal(name: str, entry: dict[str, str]) -> str:
-    """Why a launcher entry is not started — "" when it may be."""
-    if shell_by_name(name):
-        return f'"{name}" is a command shell, terminal or command line by its name; launch_app does not start those'
-    if entry.get("Terminal", "").strip().lower() == "true":
-        return f'"{name}" runs in a terminal; launch_app does not start those'
-    categories = entry.get("Categories", "")
-    if "TerminalEmulator" in categories.split(";"):
-        return f'"{name}" is a terminal; launch_app does not start those'
-    program = exec_program(entry.get("Exec", ""))
-    if not program:
-        return f'Jarvis cannot tell what "{name}" starts'
-    if is_shell_program(program):
-        return f'"{name}" starts {program}, a command shell or script host; launch_app does not start those'
-    if is_uninstaller(name, program):
-        return "launch_app does not start uninstallers"
-    return ""
-
-
-class LinuxApps:
-    """The installed apps, as the desktop's app grid lists them. Read from disk; kept a minute."""
-
-    def __init__(self, dirs: list[str] | None = None, keep_secs: float = KEEP_SECS, clock: Callable[[], float] = time.monotonic) -> None:
-        self._dirs = dirs
-        self._keep = keep_secs
-        self._clock = clock
-        self._cached: list[App] = []
-        self._entries: dict[str, dict[str, str]] = {}
-        self._at = -1.0
-
-    def apps(self) -> list[App]:
-        now = self._clock()
-        if self._at < 0 or now - self._at > self._keep:
-            self._load()
-            self._at = now
-        return list(self._cached)
-
-    def _load(self) -> None:
-        seen: set[str] = set()
-        apps: list[App] = []
-        entries: dict[str, dict[str, str]] = {}
-        language = (os.environ.get("LANG") or "").split(".")[0]
-        for folder in self._dirs if self._dirs is not None else application_dirs():
-            try:
-                names = sorted(os.listdir(folder))
-            except OSError:
-                continue
-            for file_name in names:
-                if not file_name.endswith(".desktop") or file_name in seen:
-                    continue
-                seen.add(file_name)   # the first folder wins: the user's copy hides the system's
-                path = os.path.join(folder, file_name)
-                entry = read_entry(path)
-                if not entry or entry.get("Type", "Application") != "Application":
-                    continue
-                if entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true":
-                    continue
-                name = entry.get("Name", "").strip()
-                if not name:
-                    continue
-                aliases = [entry.get(f"Name[{language}]", ""), entry.get(f"Name[{language.split('_')[0]}]", ""),
-                           entry.get("GenericName", ""), *entry.get("Keywords", "").split(";"),
-                           file_name[: -len(".desktop")].split(".")[-1], exec_program(entry.get("Exec", ""))]
-                apps.append(App(name=name, kind="desktop", target=path,
-                                aliases=tuple(a.strip() for a in aliases if a and a.strip() and a.strip() != name)))
-                entries[path] = entry
-        self._cached = apps
-        self._entries = entries
-
-    def entry(self, path: str) -> dict[str, str] | None:
-        if path not in self._entries:
-            got = read_entry(path)
-            if got is not None:
-                self._entries[path] = got
-        return self._entries.get(path)
-
-    def refusal(self, app: App) -> str:
-        entry = self.entry(app.target)
-        if entry is None:
-            return f'"{app.name}" is not a launcher entry Jarvis can read'
-        return entry_refusal(app.name, entry)
-
-    # AppCatalog's other two (used for Windows paths and shortcuts only)
-    def shortcut(self, path: str) -> Shortcut | None:
-        return None
-
-    def exists(self, path: str) -> bool:
-        return os.path.isfile(path)
 
 
 class LinuxBackend:

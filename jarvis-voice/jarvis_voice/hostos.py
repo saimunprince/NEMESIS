@@ -62,6 +62,11 @@ def on_linux() -> bool:
     return IS_LINUX
 
 
+def on_mac() -> bool:
+    """macOS: apps are .app bundles and `open` starts them and links."""
+    return IS_MAC
+
+
 def detach_prefix() -> list[str]:
     """What goes in front of a command so the app it starts outlives Jarvis.
 

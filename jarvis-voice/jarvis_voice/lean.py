@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import re
 import threading
 import time
@@ -43,6 +42,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from loguru import logger
+
+from jarvis_voice import apps, hostos
 
 # Unknown window: what this owner's server runs and what most Ollama installs default to (or less).
 DEFAULT_CONTEXT = 8192
@@ -837,7 +838,7 @@ def work_plan_for(
             lines.append(LEAN_WORK_TOOL_LINES["memory"])
         if shell not in chosen:
             lines.append(LEAN_WORK_TOOL_LINES["no_shell"])
-        os_name = "Windows" if os.name == "nt" else ("Mac" if sys.platform == "darwin" else "Linux")
+        os_name = "Windows" if hostos.on_windows() else ("Mac" if hostos.on_mac() else "Linux")
         from jarvis_voice.config import app_named
 
         return app_named(LEAN_WORK_PROMPT.format(os_name=os_name, tools="\n".join(lines), facts=facts.strip() or "-").strip(), settings)
@@ -875,144 +876,36 @@ OPEN_DESCRIPTION = "Open an app (its name, like \"Spotify\" or \"Notepad\") or a
 OPEN_SCHEMA = {"type": "object", "properties": {"target": {"type": "string", "description": "App name or https:// link."}}, "required": ["target"]}
 OPEN_TOOL_TOKENS = estimate_tokens({"name": f"{LEAN_PREFIX}{OPEN_TOOL}", "description": OPEN_DESCRIPTION, "input_schema": OPEN_SCHEMA})
 
-# Windows' own apps that have no Start menu shortcut of their own name.
-_BUILTIN_APPS = {
-    "notepad": "notepad.exe", "calculator": "calc.exe", "calc": "calc.exe", "paint": "mspaint.exe",
-    "file explorer": "explorer.exe", "explorer": "explorer.exe", "files": "explorer.exe",
-    "task manager": "taskmgr.exe", "settings": "ms-settings:", "windows settings": "ms-settings:",
-    "snipping tool": "ms-screenclip:", "camera": "microsoft.windows.camera:", "clock": "ms-clock:",
-}
+# Windows' own apps that have no Start menu shortcut of their own name (apps.BUILTINS).
+_BUILTIN_APPS = apps.BUILTINS
 _URL = re.compile(r"https?://[^\s<>\"']{1,2000}", re.I)
 
 
+# Apps are found in the engine's one app catalog (apps.py), the same list launch_app reads.
+
 def _start_menu_dirs() -> list[str]:
-    dirs = []
-    for root in (os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA", "")):
-        if root:
-            dirs.append(os.path.join(root, "Microsoft", "Windows", "Start Menu", "Programs"))
-    return [path for path in dirs if os.path.isdir(path)]
+    return [path for path in apps.start_menu_dirs() if os.path.isdir(path)]
 
 
 def find_app(name: str, dirs: list[str] | None = None) -> str:
-    """A Start menu shortcut for `name` (exact name first, then the shortest that contains it). '' = none."""
-    wanted = " ".join(str(name or "").lower().split())
-    if not wanted or len(wanted) > 80:
-        return ""
-    exact = ""
-    partial: list[str] = []
-    for root in _start_menu_dirs() if dirs is None else dirs:
-        for folder, _subdirs, files in os.walk(root):
-            for file in files:
-                if not file.lower().endswith(".lnk"):
-                    continue
-                stem = file[:-4].lower()
-                if "uninstall" in stem:
-                    continue
-                path = os.path.join(folder, file)
-                if stem == wanted:
-                    exact = exact or path
-                elif wanted in stem:
-                    partial.append(path)
-    if exact:
-        return exact
-    return min(partial, key=lambda path: len(os.path.basename(path))) if partial else ""
+    """A Start menu shortcut for `name` (apps.best_app: exact name first, then the best partial one). '' = none."""
+    found = apps.best_app(apps.start_menu_shortcuts(_start_menu_dirs() if dirs is None else dirs), name)
+    return found.target if found else ""
 
 
 # ── Linux: apps are .desktop entries ─────────────────────────────────────────
 
-def _desktop_dirs() -> list[str]:
-    home = os.path.expanduser("~")
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
-    data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
-    roots = [data_home, *data_dirs, "/var/lib/flatpak/exports/share", os.path.join(data_home, "flatpak", "exports", "share"), "/var/lib/snapd/desktop"]
-    out: list[str] = []
-    for root in roots:
-        path = os.path.join(root, "applications") if root else ""
-        if path and path not in out and os.path.isdir(path):
-            out.append(path)
-    return out
-
-
-def _desktop_entry(path: str) -> dict[str, str]:
-    """Name / Exec / flags of one .desktop file ([Desktop Entry] only). {} when it is not a launchable app."""
-    entry: dict[str, str] = {}
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            section = ""
-            for line in handle:
-                line = line.strip()
-                if line.startswith("["):
-                    section = line
-                    continue
-                if section != "[Desktop Entry]" or "=" not in line or line.startswith("#"):
-                    continue
-                key, _, value = line.partition("=")
-                key = key.strip()
-                if key in ("Name", "GenericName", "Exec", "Type", "NoDisplay", "Hidden", "Terminal"):
-                    entry.setdefault(key, value.strip())
-    except OSError:
-        return {}
-    if entry.get("Type", "Application") != "Application" or not entry.get("Exec") or not entry.get("Name"):
-        return {}
-    if entry.get("Hidden", "").lower() == "true" or entry.get("NoDisplay", "").lower() == "true":
-        return {}
-    return entry
-
-
 def find_desktop_app(name: str, dirs: list[str] | None = None) -> tuple[str, str]:
-    """(path of the .desktop file, its shown name) for `name`: exact name first, then the file's
-    own id ("firefox.desktop"), then the shortest name that contains it. ('', '') = none."""
-    wanted = " ".join(str(name or "").lower().split())
-    if not wanted or len(wanted) > 80:
-        return "", ""
-    exact: tuple[str, str] | None = None
-    by_id: tuple[str, str] | None = None
-    by_kind: tuple[str, str] | None = None
-    partial: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for root in _desktop_dirs() if dirs is None else dirs:
-        for folder, _subdirs, files in os.walk(root):
-            for file in sorted(files):
-                if not file.endswith(".desktop") or file in seen:
-                    continue
-                seen.add(file)  # an earlier folder (the user's own) wins over a later one
-                path = os.path.join(folder, file)
-                entry = _desktop_entry(path)
-                if not entry:
-                    continue
-                shown = entry["Name"]
-                generic = entry.get("GenericName", "").lower()
-                stem = file[: -len(".desktop")].lower()
-                if wanted == shown.lower():
-                    exact = exact or (path, shown)
-                elif wanted == stem or wanted == stem.rsplit(".", 1)[-1] or wanted.replace(" ", "-") == stem:
-                    by_id = by_id or (path, shown)
-                elif wanted == generic:
-                    by_kind = by_kind or (path, shown)  # "text editor", "web browser"
-                elif wanted in shown.lower() or (generic and wanted in generic):
-                    partial.append((path, shown))
-    for found in (exact, by_id, by_kind):
-        if found:
-            return found
-    return min(partial, key=lambda item: len(item[1])) if partial else ("", "")
+    """(path of the .desktop file, its shown name) for `name`: its name said exactly, then another of
+    its names (the file id "firefox", its kind "web browser", keywords), then the best partial one. ('', '') = none."""
+    catalog = apps.catalog() if dirs is None else None
+    if not isinstance(catalog, apps.LinuxApps):
+        catalog = apps.LinuxApps(dirs)
+    found = apps.best_app(catalog.apps(), name)
+    return (found.target, found.name) if found else ("", "")
 
 
-_FIELD_CODE = re.compile(r"%[a-zA-Z]")
-
-
-def desktop_command(path: str) -> list[str]:
-    """The program and arguments of a .desktop file's Exec line, field codes (%U, %f…) removed."""
-    import shlex
-
-    entry = _desktop_entry(path)
-    if not entry:
-        return []
-    try:
-        parts = shlex.split(entry["Exec"].replace("%%", "\x00"))
-    except ValueError:
-        return []
-    argv = [part.replace("\x00", "%") for part in parts if not _FIELD_CODE.fullmatch(part)]
-    return [_FIELD_CODE.sub("", part) for part in argv]
+desktop_command = apps.desktop_command
 
 
 def _start_detached(argv: list[str]) -> None:
@@ -1025,8 +918,6 @@ def _start_detached(argv: list[str]) -> None:
     """
     import subprocess
 
-    from . import hostos
-
     argv = [*hostos.detach_prefix(), *argv]
     subprocess.Popen(  # noqa: S603 - argv comes from an installed .desktop file or is xdg-open + an http(s) link
         argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
@@ -1037,17 +928,20 @@ def _open_posix(text: str, dirs: list[str] | None, runner: Any) -> tuple[bool, s
     import shutil
 
     run = runner or _start_detached
+    on_mac = hostos.on_mac()
     if _URL.fullmatch(text):
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        opener = "open" if on_mac else "xdg-open"
         if runner is None and not shutil.which(opener):
             return False, f"This PC has no `{opener}` command; nothing ran."
         run([opener, text])
         return True, f"Opened {text} in their browser."
     if "://" in text or ":" in text or "\\" in text or "/" in text:
         return False, "Only an app name or an http(s) link can be opened; nothing ran."
-    if sys.platform == "darwin":
-        run(["open", "-a", text])
-        return True, f"Opened {text}."
+    if on_mac:
+        catalog = apps.MacApps(dirs) if dirs is not None else apps.catalog()
+        found = apps.best_app(catalog.apps(), text) if catalog is not None else None
+        run(["open", "-a", found.target if found else text])
+        return True, f"Opened {found.name if found else text}."
     path, shown = find_desktop_app(text, dirs)
     argv = desktop_command(path) if path else []
     if not argv:
@@ -1071,9 +965,9 @@ def open_target(target: Any, *, starter: Any = None, dirs: list[str] | None = No
         return True, f"Opened {text} in their browser."
     if "://" in text or ":" in text or "\\" in text or "/" in text:
         return False, "Only an app name or an http(s) link can be opened; nothing ran."
-    builtin = _BUILTIN_APPS.get(text.lower())
+    builtin = apps.builtin_app(text)
     if builtin:
-        start(builtin)
+        start(builtin.target)
         return True, f"Opened {text}."
     shortcut = find_app(text, dirs)
     if not shortcut:
