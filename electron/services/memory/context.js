@@ -111,7 +111,12 @@ class MemoryContext {
     const now = input.now || this.store.now();
     const budget = BUDGETS[mind];
     const blank = { text: '', chars: 0, counts: { pinned: 0, profile: 0, intentions: 0 }, overflow: [], memoryIds: [] };
-    if (this.store.isPaused()) return blank;
+    if (this.store.isPaused()) {
+      // Paused by the user: the brain is told, so it does not try to save, remember or note a
+      // follow-up and then report a failure. Nothing from memory is read either.
+      const text = 'MEMORY IS PAUSED (the user turned it off): nothing is saved or recalled. Do not save, remember or note follow-ups; if they ask, say memory is paused and they can turn it back on in Memory.';
+      return { ...blank, text, chars: text.length };
+    }
 
     const scopes = mind === 'hermes' ? ['user'] : scopesFor(input.characterId);
     const overflow = [];
