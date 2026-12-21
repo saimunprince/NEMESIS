@@ -13,6 +13,7 @@ interface Rule {
 
 const compile = (list: readonly Rule[]): [RegExp, string][] => list.map(({ pattern, flags, to }) => [new RegExp(pattern, flags), to]);
 const RULES = [...compile(shared.secrets), ...compile(shared.personal)];
+const OPAQUE = compile(shared.opaque);
 
 /** The text with secrets and personal names replaced by short placeholders (`<openai-key>`, `<user>`, `<email>`). Never throws. */
 export function mask(input: unknown): string {
@@ -23,5 +24,15 @@ export function mask(input: unknown): string {
     return '';
   }
   for (const [re, to] of RULES) text = text.replace(re, to);
+  return text;
+}
+
+/**
+ * `mask`, then any long unbroken run of key-like characters (`<redacted>`), for text that should
+ * never quote an id or a hash either: Status → Logs (services/logs.ts). Never throws.
+ */
+export function maskStrict(input: unknown): string {
+  let text = mask(input);
+  for (const [re, to] of OPAQUE) text = text.replace(re, to);
   return text;
 }
