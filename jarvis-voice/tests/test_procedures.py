@@ -193,7 +193,7 @@ class Recall(Case):
         self.assertEqual(len(rows), 2)
         volume = next(r for r in rows if r["steps"] == [f"Bash: {VOLUME}"])
         self.assertEqual(volume["uses"], 2)
-        self.assertIn("down", volume["words"])
+        self.assertIn("lower", volume["words"])  # "down" is said as "lower" (one word per thing)
         with mock.patch.object(P, "MAX_PROCEDURES", 3):
             for index in range(4):
                 self.learn(turn(f"thing{index} task", ("Bash", {"command": f"echo {index}"}, True, "")), now=T0 + 10 + index)
@@ -233,6 +233,16 @@ class Hermetic(unittest.TestCase):
         if "JARVIS_LEARN" in os.environ and os.environ["JARVIS_LEARN"] == "off":
             self.assertFalse(P.enabled())
             self.assertEqual(P.note_for("set the volume"), "")
+
+
+class SameThingAnyLanguageTest(unittest.TestCase):
+    def test_roman_bangla_and_bangla_find_what_english_taught(self):
+        from jarvis_voice import procedures
+
+        taught = set(procedures.words("lower the volume please"))
+        self.assertTrue(taught & set(procedures.words("awaj komao")) >= {"volume", "lower"})
+        self.assertIn("volume", procedures.words("আওয়াজ কমাও"))
+        self.assertIn("wifi", procedures.words("kon wifi te connected"))
 
 
 if __name__ == "__main__":

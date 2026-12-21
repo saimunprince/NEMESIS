@@ -192,9 +192,32 @@ _GENERIC = {
 }
 
 
+# One word for one thing, whichever way it was said (English, Roman Bangla, Bangla script), so
+# "awaj komao" finds what "lower the volume" taught. Both storing and matching go through it.
+_SAME: dict[str, tuple[str, ...]] = {
+    "volume": ("volume", "sound", "awaj", "awaz", "aoaj", "shobdo", "sobdo", "audio", "আওয়াজ", "শব্দ", "ভলিউম", "সাউন্ড"),
+    "lower": ("lower", "decrease", "reduce", "down", "komao", "komiye", "kom", "কমাও", "কমিয়ে"),
+    "raise": ("raise", "increase", "louder", "barao", "bariye", "baro", "বাড়াও", "বাড়িয়ে"),
+    "mute": ("mute", "silent", "silence", "chup", "চুপ", "মিউট"),
+    "wifi": ("wifi", "wi-fi", "wireless", "internet", "net", "network", "ওয়াইফাই", "নেট", "ইন্টারনেট"),
+    "bluetooth": ("bluetooth", "bt", "ব্লুটুথ"),
+    "brightness": ("brightness", "alo", "aalo", "উজ্জ্বলতা", "আলো", "ব্রাইটনেস"),
+    "screenshot": ("screenshot", "screen-shot", "স্ক্রিনশট"),
+    "battery": ("battery", "charge", "charj", "ব্যাটারি", "চার্জ"),
+    "close": ("close", "bondho", "bandho", "বন্ধ"),
+    "start": ("start", "chalu", "chalao", "চালু", "চালাও"),
+    "install": ("install", "instal", "ইনস্টল"),
+    "dark": ("dark", "andhar", "অন্ধকার", "ডার্ক"),
+    "music": ("music", "song", "gaan", "gan", "গান", "মিউজিক"),
+    "settings": ("settings", "setting", "setings", "সেটিংস"),
+}
+_CANON: dict[str, str] = {said: canon for canon, forms in _SAME.items() for said in forms}
+
+
 def words(text: Any) -> list[str]:
     seen: list[str] = []
-    for word in _WORD.findall(str(text or "").lower()):
+    for found in _WORD.findall(str(text or "").lower()):
+        word = _CANON.get(found, found)
         if word not in lessons._STOP and word not in _GENERIC and word not in seen:  # noqa: SLF001 — one stop list
             seen.append(word)
     return seen
