@@ -1502,10 +1502,11 @@ def _jarvis_data_file(path: str, memory_dir: str = "", writing: bool = False) ->
     return False
 
 
-# ── Sending files or data off this PC: always asked (SA-04, owner 9 Dec 2026) ──
+# ── Sending files or data off this PC: asked (SA-04, owner 9 Dec 2026) ──
 #
 # Not a deny: the user may really want to upload something. agent.py asks on the approval
-# banner before any of these runs, in every turn, whatever "Ask before irreversible" says.
+# banner before any of these runs: in every turn while approvals ask, and in full trust (the
+# default, approval.py) after untrusted content this turn (the taint gate).
 # No answer in time = no. Same list for text typed on the screen (SA-03).
 
 SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে ফাইল বা ডেটা বাইরে পাঠানো)"

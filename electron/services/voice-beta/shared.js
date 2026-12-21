@@ -50,6 +50,9 @@ const MODES = ['cloud', 'custom'];
 const VOICES = ['live', 'tts'];
 // Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
 const SPEECH = ['cloud', 'offline', 'auto'];
+// Approvals (Settings > Safety, engine approval.py): 'full-trust' (default) = Jarvis's own on-screen questions
+// are off, the hard-deny list and the after-untrusted-content questions stay; 'ask' = the earlier questions.
+const APPROVALS = ['full-trust', 'ask'];
 const EARS = ['base', 'small']; // offline Whisper: base (fast) / small (more accurate, slower)
 // Pictures (engine images.py): the user's chosen picture model id; '' = the engine catalogue's default
 // (jarvis_voice/model_catalog.py IMAGE_MODELS). Only the id's shape is checked here: the list lives in the engine.
@@ -401,6 +404,7 @@ module.exports = {
   MODES,
   VOICES,
   SPEECH,
+  APPROVALS,
   EARS,
   IMAGE_MODEL_ID,
   GATEWAY_TIMEOUT_MS,

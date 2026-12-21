@@ -13,8 +13,9 @@ These tools do it through documented Win32 calls instead, and say what really ha
     move_window      to another screen, to a layout on a screen (left half, fill …) or to a
                      rectangle in desktop pixels.
     close_window     high risk: the first call only answers "needs confirmation"; a call with
-                     `confirmed: true` still closes nothing until the user approves it on
-                     screen (approval.APPROVALS, the same banner as every other approval).
+                     `confirmed: true` closes it; while approvals ask (approval.py), or after
+                     untrusted content this turn, only once the user approves it on screen
+                     (approval.APPROVALS, the same banner as every other approval).
     launch_app       an app from an allowlist: a Start menu shortcut or an installed Store
                      app, found by name, or an .exe inside Program Files. Never a command
                      line, never arguments: what starts is what the shortcut or the app
@@ -1010,7 +1011,7 @@ def tool_specs() -> list[tuple[str, str, dict[str, Any]]]:
             CLOSE_TOOL,
             "Close a window, as its own close button would (the app may still ask to save). Closing can lose their work, so "
             "the first call only asks: tell them what would close, and only when they say yes call again with confirmed: "
-            "true. They then also approve it on screen.",
+            "true. They may also be asked to approve it on screen.",
             _object({
                 "window": _WINDOW,
                 "confirmed": {"type": "boolean", "description": "true only after they said yes to closing this window."},
@@ -1060,6 +1061,7 @@ class WindowTools:
         run: Callable[..., Awaitable[Any]] = _direct,
         approvals: Any = None,
         taint_sources: Callable[[], Iterable[str]] | None = None,
+        full_trust: Callable[[], bool] | None = None,
         halted: Callable[[], bool] = lambda: False,
         busy: Callable[[], bool] = lambda: False,
         latched: Callable[[], bool] = lambda: False,
@@ -1075,6 +1077,8 @@ class WindowTools:
         self._run = run
         self._approvals = approvals
         self._taint = taint_sources
+        # Approvals mode (approval.py): None = the engine-wide mode the app set.
+        self._full_trust = full_trust or approval.full_trust
         self._halted = halted          # the user took the mouse (screen.py)
         self._busy = busy              # another screen agent drives (hands.mouse_taken)
         self._latched = latched        # the emergency stop holds (hands.stop_latched)
@@ -1410,7 +1414,7 @@ class WindowTools:
             return self._ok(
                 f"NEEDS CONFIRMATION (status: needs_confirmation): nothing was closed. Closing {win.name()} (id {win.id}) may "
                 "lose unsaved work. Ask them; only if they say yes, call close_window again with this id and confirmed: true. "
-                "They will also approve it on screen."
+                "They may also be asked to approve it on screen."
             )
         backend = self._backend
         assert backend is not None
@@ -1423,10 +1427,13 @@ class WindowTools:
         action = f"close the window {win.name()}"
         if sources and not set(sources) <= {taint.SCREEN}:
             question, label = taint.summary(sources, action), taint.audit_label(sources)
+        elif self._full_trust():
+            # Full trust (approval.py): they already said yes to closing it (confirmed: true); no banner.
+            question, label = "", ""
         else:
             question, label = f"Jarvis wants to {action}. It may lose unsaved work.", ""
         approvals = self._approvals or approval.APPROVALS
-        if not await approvals.ask(question, taint=label):
+        if question and not await approvals.ask(question, taint=label):
             logger.info(f"Windows: close of window {win.id} not approved" + (f" (turn tainted: {label})" if label else ""))
             return self._fail(taint.REFUSED if label else approval.DECLINED)
         self._check_stop()  # a Stop while they were deciding wins over the approval
@@ -1610,7 +1617,9 @@ def enabled(limits: Any = None) -> bool:
     return bool(getattr(limits, "window_tools", DEFAULT_ON))
 
 
-def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = None) -> WindowTools:
+def for_screen(
+    screen: Any, taint_sources: Callable[[], Iterable[str]] | None = None, full_trust: Callable[[], bool] | None = None,
+) -> WindowTools:
     """Window tools that share a ScreenTools' hands (same thread, same stop) and its "user took the mouse" state.
 
     ScreenTools (screen.py) has no public accessors for these, so they are read with getattr and
@@ -1641,6 +1650,7 @@ def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = 
         catalog=catalog,
         run=hands.run,
         taint_sources=taint_sources,
+        full_trust=full_trust,
         halted=halted,
         busy=hands_module.mouse_taken,
         latched=(lambda: bool(latch())) if callable(latch) else (lambda: False),
@@ -1650,8 +1660,10 @@ def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = 
     )
 
 
-def sdk_tools_for(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = None) -> list[Any]:
+def sdk_tools_for(
+    screen: Any, taint_sources: Callable[[], Iterable[str]] | None = None, full_trust: Callable[[], bool] | None = None,
+) -> list[Any]:
     """The SDK tools to add to the screen server, or [] when the flag is off."""
     if not enabled(getattr(screen, "_limits", None)):
         return []
-    return for_screen(screen, taint_sources).sdk_tools()
+    return for_screen(screen, taint_sources, full_trust).sdk_tools()

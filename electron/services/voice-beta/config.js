@@ -26,6 +26,7 @@ const {
   PROVIDERS,
   SESSION_ID,
   SPEECH,
+  APPROVALS,
   THINKING,
   TOOL_NAME,
   VOICES,
@@ -308,6 +309,7 @@ class ConfigPart {
       captions: config.captions,
       stayQuiet: config.stayQuiet,
       askBeforeIrreversible: config.askBeforeIrreversible,
+      approvals: config.approvals,
       speech: config.speech,
       offlineEars: config.offlineEars,
       imageModel: config.imageModel,
@@ -409,6 +411,10 @@ class ConfigPart {
     if (patch.speech !== undefined) {
       if (!SPEECH.includes(patch.speech)) return { ok: false, code: 'bad_speech' };
       config.speech = patch.speech;
+    }
+    if (patch.approvals !== undefined) {
+      if (!APPROVALS.includes(patch.approvals)) return { ok: false, code: 'bad_approvals' };
+      config.approvals = patch.approvals;
     }
     if (patch.askBeforeIrreversible !== undefined) {
       if (typeof patch.askBeforeIrreversible !== 'boolean') return { ok: false, code: 'bad_ask_before_irreversible' };

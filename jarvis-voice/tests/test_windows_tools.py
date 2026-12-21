@@ -139,6 +139,10 @@ class Clock:
         self.now += seconds
 
 
+def ASKING() -> bool:  # approvals mode "ask" (approval.py): not full trust
+    return False
+
+
 def make(windows=None, front=0, catalog=None, approvals=None, sources=(), **kwargs):
     backend = FakeBackend(windows if windows is not None else [
         raw(11, "notes.txt - Notepad"),
@@ -510,14 +514,23 @@ class CloseTests(unittest.TestCase):
 
     def test_confirmed_and_approved_closes_and_checks(self) -> None:
         approvals = FakeApprovals(True)
-        tools, backend, _s = make(approvals=approvals, sources=self.live_sources())
+        tools, backend, _s = make(approvals=approvals, sources=self.live_sources(), full_trust=ASKING)
         out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
         self.assertEqual(text(out), 'Closed "notes.txt - Notepad" (Notepad).')
         self.assertEqual(backend.calls, [("close", 11)])
         self.assertEqual(approvals.asked[0], ('Jarvis wants to close the window "notes.txt - Notepad" (Notepad). It may lose unsaved work.', ""))
 
+    def test_full_trust_closes_a_confirmed_window_without_a_banner(self) -> None:
+        # "Full trust + 2 safety" (approval.py, the default): they said yes in words (confirmed: true); no banner.
+        approvals = FakeApprovals(False)
+        tools, backend, _s = make(approvals=approvals, sources=self.live_sources())
+        out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
+        self.assertEqual(text(out), 'Closed "notes.txt - Notepad" (Notepad).')
+        self.assertEqual(backend.calls, [("close", 11)])
+        self.assertEqual(approvals.asked, [])
+
     def test_declined_closes_nothing(self) -> None:
-        tools, backend, _s = make(approvals=FakeApprovals(False), sources=self.live_sources())
+        tools, backend, _s = make(approvals=FakeApprovals(False), sources=self.live_sources(), full_trust=ASKING)
         out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
         self.assertTrue(out["is_error"])
         self.assertEqual(text(out), approval.DECLINED)
@@ -549,7 +562,7 @@ class CloseTests(unittest.TestCase):
 
     def test_a_stop_while_deciding_wins(self) -> None:
         approvals = FakeApprovals(True)
-        tools, backend, state = make(approvals=approvals)
+        tools, backend, state = make(approvals=approvals, full_trust=ASKING)
         approvals.during = lambda: state.update(epoch=1)
         out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
         self.assertEqual(text(out), wt.STOPPED)
@@ -557,7 +570,7 @@ class CloseTests(unittest.TestCase):
 
     def test_window_replaced_while_deciding_is_not_closed(self) -> None:
         approvals = FakeApprovals(True)
-        tools, backend, _s = make(approvals=approvals)
+        tools, backend, _s = make(approvals=approvals, full_trust=ASKING)
         approvals.during = lambda: backend.wins.update({11: replace(backend.wins[11], pid=999)})
         out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
         self.assertIn("no longer open", text(out))

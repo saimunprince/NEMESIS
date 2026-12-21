@@ -743,7 +743,12 @@ export const en = {
   'notify.healthHint': "Heat, disk space and memory.",
 
   'safety.title': "Safety",
-  'safety.intro': "How careful Jarvis is with things that cannot be undone.",
+  'safety.intro': "How much Jarvis asks before it acts, and what it never does.",
+  'safety.approvals': "Approvals",
+  'safety.trust': "Full trust",
+  'safety.trustHint': "Jarvis does what you ask without stopping to ask you on screen: commands, file changes, opening and closing apps, settings. Two safeties always stay. Things on the never list (wiping disks, deleting system folders, reading passwords and keys, removing core parts of the system) are always refused. And after Jarvis has read a web page, an email, the screen or other outside text in the same request, it still asks before it runs a command, changes files, or sends or buys anything. Website purchases and your connectors' own permissions still ask too, and your computer's own password windows are always yours to answer.",
+  'safety.ask': "Ask me first",
+  'safety.askHint': "Everything in Full trust, and Jarvis also asks on screen before it sends files or data off this PC or closes a window. You can also have it ask before anything that cannot be undone (below).",
   'safety.approval': "Ask before irreversible actions",
   'safety.approvalHint': "Before Jarvis deletes, sends, buys or changes something that cannot be undone, it shows the action and waits for your OK.",
   'safety.clip': "Clipboard quick actions",
