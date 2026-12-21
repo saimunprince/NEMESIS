@@ -307,7 +307,12 @@ class ToolGateMixin:
         refusal = await self._identity_refusal(name, args)
         if refusal:
             return False, refusal
-        allowed, message = await self._review(name, args)
+        # While the gate waits (an approval question on screen), the turn watch does not count the silence.
+        self._deciding = getattr(self, "_deciding", 0) + 1
+        try:
+            allowed, message = await self._review(name, args)
+        finally:
+            self._deciding -= 1
         if allowed and name == SKILL_TOOL:
             self._skill_opened(args)
         if allowed:
