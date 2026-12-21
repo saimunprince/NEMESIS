@@ -809,24 +809,11 @@ function setupSession() {
 }
 
 app.on('web-contents-created', (_e, contents) => {
-  contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
-  // Electron 45: the positional url / isMainFrame arguments are deprecated; read them from the
-  // event object (they are still passed today, so they stay as the fallback).
-  contents.on('will-navigate', (event, legacyUrl) => {
-    const url = String(event?.url ?? legacyUrl ?? '');
-    if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); securityLog?.record('nav_blocked', { how: 'navigate', url: String(url || '').split('?')[0] }); openOutside(url); }
+  // App windows stay on the app's pages; the web agent's and the Jarvis Browser's pages follow
+  // their own guards instead (main/nav-guard.js, services/browser/guards.js).
+  require('./main/nav-guard').installAppNavigationGuard(contents, {
+    isLocalAppUrl, openOutside, shouldBlockFrameNavigation, isGuarded: require('./services/browser/guards').isGuarded, getSecurityLog: () => securityLog,
   });
-  // A server redirect must not carry an app window (and its preload) to another site either.
-  contents.on('will-redirect', (event, legacyUrl, _inPlace, legacyMainFrame) => {
-    const url = String(event?.url ?? legacyUrl ?? '');
-    const isMainFrame = event?.isMainFrame ?? legacyMainFrame;
-    if (isMainFrame && !isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked redirect to', String(url).split('?')[0]); securityLog?.record('nav_blocked', { how: 'redirect', url: String(url || '').split('?')[0] }); }
-  });
-  // A Visual Hub page (sandboxed) may not send itself, or a frame inside it, to another site.
-  contents.on('will-frame-navigate', (event) => {
-    try { if (shouldBlockFrameNavigation(event)) { event.preventDefault(); console.log('[Main][nav] blocked a Visual Hub page navigating to', String(event.url || '').split('?')[0].slice(0, 120)); } } catch { /* never break navigation */ }
-  });
-  contents.on('will-attach-webview', (e) => e.preventDefault());
   contents.on('context-menu', (_ev, params) => {
     if (!params.isEditable) return;
     const { Menu } = require('electron');
@@ -1435,6 +1422,8 @@ function buildServices() {
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
       // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
+      // Jarvis Browser automation: the running action ends, queued ones are dropped (services/browser/automation.js).
+      browser: (reason) => services.browserAutomation?.stopAll?.(reason) ?? { ok: true, running: false },
     },
     notify: (payload) => {
       // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
@@ -2076,6 +2065,20 @@ function buildServices() {
     services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
     require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
+  // Jarvis Browser (Phase D, services/browser/*): visible tabs in the Visual Hub, the web agent's guards, tabs/history/bookmarks in workspaces.db.
+  try {
+    const browserSettings = require('./services/browser/settings').createBrowserSettings({ userDataDir });
+    const onSecurity = (kind, fields) => securityLog?.record(kind, fields);
+    services.browser = require('./services/browser/controller').createBrowserController({
+      getWindow: () => mainWindow, settings: browserSettings, onSecurity, log: console,
+      data: (fn, o) => (services.workspaces ? services.workspaces.browserData(fn, o) : { ok: false, code: 'unavailable' }),
+    });
+    services.browserAutomation = require('./services/browser/automation').createBrowserAutomation({
+      controller: services.browser, onSecurity, getSettings: () => services.webSafety?.get(),
+      askUser: (q) => (heldOrLocked() || !services.voiceBeta?.askUser ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
+    });
+    require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, getAutomation: () => services.browserAutomation, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+  } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -2272,6 +2275,7 @@ async function shutdownServices() {
     // People: each person's own open stores are closed, and no chat waits for a speaker any more.
     ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
     ['memory', () => services.memory?.shutdown()],
+    ['browser', () => services.browser?.shutdown()],
     ['workspaces', () => services.workspaces?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],

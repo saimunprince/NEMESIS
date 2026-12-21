@@ -1,0 +1,265 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { ipc as sharedIpc } from '../../services/ipc';
+import type { IpcClient } from '../../services/ipc';
+import { browserError, browserText } from './strings';
+import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserTab } from '../../types/ipc';
+
+/**
+ * Jarvis Browser panel (docs/JARVIS_WORKSPACE_PLAN.md Phase D). The page itself is NOT in this
+ * DOM: it is a WebContentsView the main process places over the `stage` rectangle this component
+ * reports (browser:set-view). Anything drawn over the stage (the menu below) tells the main
+ * process first (browser:overlay), because a native view covers the DOM.
+ *
+ * Not registered in the hub here: the panel registry (Phase C) imports it.
+ */
+export interface BrowserPanelProps {
+  /** The workspace whose tabs this panel shows; null = tabs not tied to one. */
+  workspaceId?: string | null;
+  /** false while the panel is hidden (another workspace, minimised): the page is taken off screen. */
+  visible?: boolean;
+  /** The address the first tab opens with, when the workspace has no tabs. */
+  initialUrl?: string;
+  /** Tests pass a fake client. */
+  ipc?: IpcClient;
+}
+
+const message = browserError;
+
+export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = '', ipc: client }: BrowserPanelProps) {
+  const api = client ?? sharedIpc();
+  const ws = workspaceId ?? undefined;
+  const [tabs, setTabs] = useState<BrowserTab[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [address, setAddress] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [findResult, setFindResult] = useState<{ active: number; matches: number } | null>(null);
+  const [menu, setMenu] = useState<null | 'bookmarks' | 'history'>(null);
+  const [bookmarks, setBookmarks] = useState<BrowserBookmark[]>([]);
+  const [history, setHistory] = useState<BrowserHistoryEntry[]>([]);
+  const [downloading, setDownloading] = useState(0);
+  const stage = useRef<HTMLDivElement | null>(null);
+  const started = useRef(false);
+
+  const active = tabs.find((t) => t.id === activeId) || null;
+
+  const refresh = useCallback(async () => {
+    const r = await api.invoke('browser:list', ws ? { workspaceId: ws } : undefined);
+    if (r.ok) { setTabs(r.tabs); setActiveId(r.activeId); }
+  }, [api, ws]);
+
+  // First load: the workspace's saved tabs, or one new tab.
+  useEffect(() => {
+    let gone = false;
+    (async () => {
+      const r = ws ? await api.invoke('browser:restore', { workspaceId: ws }) : await api.invoke('browser:list', undefined);
+      if (gone) return;
+      if (r.ok && r.tabs.length) { setTabs(r.tabs); setActiveId(r.activeId); return; }
+      if (!started.current) {
+        started.current = true;
+        const made = await api.invoke('browser:new-tab', { ...(ws ? { workspaceId: ws } : {}), ...(initialUrl ? { url: initialUrl } : {}), activate: true });
+        if (!made.ok) setNotice(message(made.code, made.message));
+        if (!gone) await refresh();
+      }
+    })();
+    return () => { gone = true; };
+  }, [api, ws, initialUrl, refresh]);
+
+  // Events from the main process.
+  useEffect(() => api.on('browser:event', (e: BrowserEvent) => {
+    if (e.workspaceId !== undefined && (e.workspaceId || null) !== (workspaceId || null) && e.type !== 'download') return;
+    switch (e.type) {
+      case 'tab-created': case 'tab-updated':
+        if (e.tab && (e.tab.workspaceId || null) === (workspaceId || null)) {
+          const tab = e.tab;
+          setTabs((list) => (list.some((t) => t.id === tab.id) ? list.map((t) => (t.id === tab.id ? tab : t)) : [...list, tab]));
+          if (e.type === 'tab-created' && e.activeId) setActiveId(e.activeId);
+        }
+        break;
+      case 'tab-closed':
+        setTabs((list) => list.filter((t) => t.id !== e.tabId));
+        if (e.activeId !== undefined) setActiveId(e.activeId ?? null);
+        if (e.reason === 'private_address') setNotice('A tab was closed: the site answered from a private network address.');
+        break;
+      case 'active-changed':
+        setActiveId(e.activeId ?? null);
+        break;
+      case 'blocked': case 'popup-refused':
+        setNotice(message(e.code || e.reason, e.message));
+        break;
+      case 'takeover': case 'automation': case 'restored': case 'reordered':
+        void refresh();
+        break;
+      case 'find':
+        setFindResult({ active: e.activeMatch ?? 0, matches: e.matches ?? 0 });
+        break;
+      case 'download':
+        if (e.download) setDownloading((n) => Math.max(0, n + (e.download!.state === 'asking' && e.download!.id ? 1 : ['completed', 'cancelled', 'failed'].includes(e.download!.state) ? -1 : 0)));
+        break;
+      default:
+        break;
+    }
+  }), [api, workspaceId, refresh]);
+
+  useEffect(() => { if (!editing) setAddress(active?.url || ''); }, [active?.url, editing]);
+
+  // Placement: report the stage rectangle; hide when not visible, on unmount, or while the menu is open.
+  const report = useCallback(() => {
+    const el = stage.current;
+    if (!el || !visible) {
+      void api.invoke('browser:set-view', { ...(ws ? { workspaceId: ws } : {}), rect: null, visible: false });
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    void api.invoke('browser:set-view', { ...(ws ? { workspaceId: ws } : {}), rect: { x: r.left, y: r.top, width: r.width, height: r.height }, visible: true });
+  }, [api, ws, visible]);
+
+  useLayoutEffect(() => {
+    report();
+    const el = stage.current;
+    const RO = typeof ResizeObserver !== 'undefined' ? ResizeObserver : null;
+    const observer = RO && el ? new RO(() => report()) : null;
+    if (observer && el) observer.observe(el);
+    window.addEventListener('resize', report);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', report);
+      void api.invoke('browser:set-view', { ...(ws ? { workspaceId: ws } : {}), rect: null, visible: false });
+    };
+  }, [api, ws, report, activeId]);
+
+  useEffect(() => {
+    void api.invoke('browser:overlay', { open: menu !== null, id: 'browser-menu' });
+    if (menu === 'bookmarks') void api.invoke('browser:bookmarks', undefined).then((r) => { if (r.ok) setBookmarks(r.bookmarks); });
+    if (menu === 'history') void api.invoke('browser:history', { limit: 50 }).then((r) => { if (r.ok) setHistory(r.entries); });
+  }, [api, menu]);
+  useEffect(() => () => { void api.invoke('browser:overlay', { open: false, id: 'browser-menu' }); }, [api]);
+
+  const go = async (event: FormEvent) => {
+    event.preventDefault();
+    setEditing(false);
+    const input = address.trim();
+    if (!input) return;
+    setNotice('');
+    const r = active
+      ? await api.invoke('browser:navigate', { tabId: active.id, input })
+      : await api.invoke('browser:new-tab', { ...(ws ? { workspaceId: ws } : {}), url: input, activate: true });
+    if (!r.ok) setNotice(message(r.code, r.message));
+  };
+  const openUrl = async (url: string) => {
+    setMenu(null);
+    if (active) await api.invoke('browser:navigate', { tabId: active.id, input: url });
+  };
+  const tabCmd = (channel: 'browser:back' | 'browser:forward' | 'browser:reload' | 'browser:stop' | 'browser:release') => {
+    if (active) void api.invoke(channel, { tabId: active.id });
+  };
+  const newTab = async () => {
+    const r = await api.invoke('browser:new-tab', { ...(ws ? { workspaceId: ws } : {}), activate: true });
+    if (!r.ok) setNotice(message(r.code, r.message));
+  };
+  const find = (next: boolean, forward = true) => {
+    if (active) void api.invoke('browser:find', { tabId: active.id, text: findText, findNext: next, forward });
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    setFindResult(null);
+    if (active) void api.invoke('browser:find-stop', { tabId: active.id });
+  };
+  const onKey = (e: ReactKeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setFindOpen(true); }
+  };
+
+  return (
+    <div className="browser-panel" data-testid="browser-panel" onKeyDown={onKey} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <div className="browser-tabs" role="tablist" aria-label="Browser tabs" style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+        {tabs.map((t) => (
+          <div key={t.id} role="tab" aria-selected={t.id === activeId} className={t.id === activeId ? 'browser-tab active' : 'browser-tab'} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button type="button" onClick={() => void api.invoke('browser:switch-tab', { tabId: t.id })} title={t.url}>
+              {t.loading ? '… ' : ''}{t.userControl ? '✋ ' : ''}{t.title || t.url || 'New tab'}
+            </button>
+            <button type="button" aria-label={`Close ${t.title || 'tab'}`} onClick={() => void api.invoke('browser:close-tab', { tabId: t.id })}>×</button>
+          </div>
+        ))}
+        <button type="button" aria-label="New tab" onClick={() => void newTab()}>+</button>
+      </div>
+
+      <div className="browser-toolbar" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <button type="button" aria-label="Back" disabled={!active?.canGoBack} onClick={() => tabCmd('browser:back')}>←</button>
+        <button type="button" aria-label="Forward" disabled={!active?.canGoForward} onClick={() => tabCmd('browser:forward')}>→</button>
+        {active?.loading
+          ? <button type="button" aria-label="Stop" onClick={() => tabCmd('browser:stop')}>✕</button>
+          : <button type="button" aria-label="Reload" disabled={!active} onClick={() => tabCmd('browser:reload')}>↻</button>}
+        <form onSubmit={(e) => void go(e)} style={{ flex: 1, display: 'flex' }}>
+          <input
+            aria-label="Address or search"
+            value={address}
+            onFocus={() => setEditing(true)}
+            onBlur={() => setEditing(false)}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="Search or type an address"
+            spellCheck={false}
+            style={{ flex: 1 }}
+          />
+        </form>
+        <button type="button" aria-label="Zoom out" disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: -0.1 })}>−</button>
+        <span aria-label="Zoom level">{Math.round((active?.zoom ?? 1) * 100)}%</span>
+        <button type="button" aria-label="Zoom in" disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: 0.1 })}>+</button>
+        <button type="button" aria-label="Bookmark this page" disabled={!active?.url} onClick={() => active && void api.invoke('browser:bookmark-add', { url: active.url, title: active.title, ...(ws ? { workspaceId: ws } : {}) }).then((r) => setNotice(r.ok ? (r.existed ? 'Already bookmarked.' : 'Bookmarked.') : message(r.code, r.message)))}>☆</button>
+        <button type="button" aria-label="Bookmarks" aria-expanded={menu === 'bookmarks'} onClick={() => setMenu(menu === 'bookmarks' ? null : 'bookmarks')}>Bookmarks</button>
+        <button type="button" aria-label="History" aria-expanded={menu === 'history'} onClick={() => setMenu(menu === 'history' ? null : 'history')}>History</button>
+        {downloading > 0 && <span aria-label="Downloads in progress">↓ {downloading}</span>}
+      </div>
+
+      {active?.userControl && (
+        <div role="status" className="browser-takeover">
+          {browserText('takeover')}
+          <button type="button" onClick={() => tabCmd('browser:release')}>{browserText('release')}</button>
+        </div>
+      )}
+      {active?.automating && !active.userControl && <div role="status" className="browser-automating">{browserText('automating')}</div>}
+      {findOpen && (
+        <div className="browser-find" role="search">
+          <input aria-label="Find in page" value={findText} autoFocus onChange={(e) => setFindText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') find(Boolean(findResult), !e.shiftKey); if (e.key === 'Escape') closeFind(); }} />
+          <span>{findResult ? `${findResult.active}/${findResult.matches}` : ''}</span>
+          <button type="button" aria-label="Close find" onClick={closeFind}>×</button>
+        </div>
+      )}
+      {notice && <div role="alert" className="browser-notice">{notice} <button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
+      {active?.error && !active.loading && <div role="alert" className="browser-error">{active.error}</div>}
+      {active?.crashed && <div role="alert" className="browser-error">This page stopped working. <button type="button" onClick={() => tabCmd('browser:reload')}>Reload</button></div>}
+
+      {menu && (
+        <div className="browser-menu" role="dialog" aria-label={menu === 'bookmarks' ? 'Bookmarks' : 'History'}>
+          <button type="button" aria-label="Close" onClick={() => setMenu(null)}>×</button>
+          {menu === 'bookmarks' && (bookmarks.length
+            ? <ul>{bookmarks.map((b) => (
+              <li key={b.id}>
+                <button type="button" onClick={() => void openUrl(b.url)} title={b.url}>{b.title || b.url}</button>
+                <button type="button" aria-label={`Remove ${b.title || b.url}`} onClick={() => void api.invoke('browser:bookmark-remove', { id: b.id }).then(() => setBookmarks((l) => l.filter((x) => x.id !== b.id)))}>×</button>
+              </li>
+            ))}</ul>
+            : <p>No bookmarks yet.</p>)}
+          {menu === 'history' && (
+            <>
+              <button type="button" onClick={() => void api.invoke('browser:history-clear', undefined).then(() => setHistory([]))}>Clear history</button>
+              <button type="button" onClick={() => void api.invoke('browser:clear-data', { history: false }).then(() => setNotice('Cookies and site data cleared.'))}>Clear cookies and site data</button>
+              {history.length
+                ? <ul>{history.map((h) => <li key={h.id}><button type="button" onClick={() => void openUrl(h.url)} title={h.url}>{h.title || h.url}</button></li>)}</ul>
+                : <p>No history.</p>}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* The page goes here (a native view placed by the main process). */}
+      <div ref={stage} className="browser-stage" data-testid="browser-stage" style={{ flex: 1, minHeight: 0, display: menu ? 'none' : 'block' }}>
+        {!active && <p className="browser-empty">No tab open.</p>}
+      </div>
+    </div>
+  );
+}
+
+export default BrowserPanel;

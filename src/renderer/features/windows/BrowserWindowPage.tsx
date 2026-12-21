@@ -20,9 +20,13 @@ export function cleanAddress(raw: string): string | null {
 }
 
 /**
- * The browser window (main.js open-neural-browser → `#mode=browser&url=…`). This app does not
- * load websites inside its own windows (no remote pages, no webview), so this window shows the
- * address and opens it in the user's own browser.
+ * The browser window (main.js open-neural-browser → `#mode=browser&url=…`). This window shows the
+ * address and opens it in the user's own browser; it never loads the site itself.
+ *
+ * App windows still never load websites (no remote pages in a window with the preload, no
+ * webview). Since Phase D (docs/DECISIONS.md 0006) the one exception is the Jarvis Browser panel
+ * (features/browser/BrowserPanel.tsx): each tab is a WebContentsView with no preload, its own
+ * session and the web agent's guards (electron/services/browser/), placed over the panel by main.
  */
 export function BrowserWindowPage({ ipc, url }: { ipc: IpcClient; url: string }) {
   const first = cleanAddress(url) ?? '';

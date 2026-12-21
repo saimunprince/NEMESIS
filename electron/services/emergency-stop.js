@@ -18,13 +18,15 @@
 //    asks     the app's own approval questions on the banner, answered no
 //    boards   a pin write on a board on USB that waits for the board's answer is dropped
 //             (boards/service.js stopAll; docs/ARDUINO_SENSORS_PLAN.md section 4)
+//    browser  the Jarvis Browser's automation: the running action ends, queued ones are dropped
+//             (browser/automation.js stopAll; docs/JARVIS_WORKSPACE_PLAN.md Phase D)
 //  then writes one security-log entry and tells the page ('emergency-stop:event').
 //
 //  Nothing here approves, allows or starts anything: it only stops.
 // ═══════════════════════════════════════════════════════════════
 
 const ACCELERATOR = 'Control+Alt+Escape';
-const TARGETS = ['engine', 'sidecar', 'asks', 'boards'];
+const TARGETS = ['engine', 'sidecar', 'asks', 'boards', 'browser'];
 const REASONS = new Set(['shortcut', 'overlay', 'floating', 'voice', 'app']);
 // Presses that land this close together (the shortcut and the HUD's Esc at once, a key that
 // repeats) are one stop. First value, not measured.
@@ -45,7 +47,7 @@ function short(err) {
 
 /**
  * @param {object} o
- * @param {{ engine?: (reason: string) => any, sidecar?: (reason: string) => any, asks?: (reason: string) => any, boards?: (reason: string) => any }} o.targets
+ * @param {{ engine?: (reason: string) => any, sidecar?: (reason: string) => any, asks?: (reason: string) => any, boards?: (reason: string) => any, browser?: (reason: string) => any }} o.targets
  *   each target is called at most once per stop; a missing one counts as "nothing to stop"
  * @param {(fields: object) => void} [o.record]   one security-log entry per stop (default: recordRisk)
  * @param {(payload: object) => void} [o.notify]  the page's 'emergency-stop:event'
