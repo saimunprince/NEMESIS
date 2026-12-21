@@ -10,7 +10,8 @@
 // ends the trial once the app has been up and well for a while. Only the newest KEEP copies stay.
 //
 // What is copied: the top-level settings files (*.json), the memory folder, the engine's agent
-// folder (its settings, skills state, receipts) and the awareness folder. Not copied: the
+// folder (its settings, skills state, receipts), the awareness folder and the workspaces folder
+// (workspaces.db, docs/JARVIS_WORKSPACE_PLAN.md Phase B). Not copied: the
 // browser caches, logs, attachments and the engine's Python cache, which the app rebuilds.
 // The copy stays inside userData, so it has the same protection as the data itself.
 //
@@ -24,7 +25,7 @@ const STATE_FILE = 'version-state.json';
 const BACKUP_DIR = 'backups';
 const PREFIX = 'before-';
 const KEEP = 2;
-const FOLDERS = ['memory', 'voice-beta-agent', 'awareness'];
+const FOLDERS = ['memory', 'voice-beta-agent', 'awareness', 'workspaces'];
 /** Signs that a version without this file ran here before (an upgrade, not a first install). */
 const OLD_DATA = ['memory', 'chats.json', 'voice_beta.json', 'app-config.json'];
 const SKIP_JSON = new Set([STATE_FILE]);

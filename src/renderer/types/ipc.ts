@@ -1103,6 +1103,49 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
+/** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
+export type WorkspaceTemplate = 'general' | 'research' | 'coding' | 'map' | 'monitoring';
+export interface WorkspacePanel {
+  id: string;
+  workspaceId: string;
+  type: string;
+  title: string;
+  position: number;
+  state: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface Workspace {
+  id: string;
+  title: string;
+  position: number;
+  pinned: boolean;
+  state: 'open' | 'closed';
+  template: WorkspaceTemplate;
+  layout: Record<string, unknown>;
+  activePanelId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  closedAt: number | null;
+  panels?: WorkspacePanel[];
+  panelCount?: number;
+}
+export type WorkspaceClosed = { id: string; title: string; closedAt: number | null };
+/** Every workspaces:* refusal: bad_request, not_found, not_open, limit, locked, not_ready, unavailable, too_new, failed. */
+export type WorkspaceRefusal = { ok: false; code: string; message?: string; field?: string };
+type WsOk<T> = ({ ok: true; revision: number; unchanged?: boolean } & T) | WorkspaceRefusal;
+export interface WorkspaceEvent {
+  type: 'created' | 'renamed' | 'closed' | 'reopened' | 'duplicated' | 'reordered' | 'pinned' | 'switched'
+    | 'panel-opened' | 'panel-closed' | 'panel-moved' | 'saved' | 'restored' | 'restore-failed';
+  revision: number;
+  at: number;
+  workspaceId?: string;
+  panelId?: string;
+  activeId?: string | null;
+  order?: string[];
+  [key: string]: unknown;
+}
+
 export interface InvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
@@ -1483,6 +1526,23 @@ export interface InvokeMap {
   'close-info-panel': [{ panelId: string }, Loose];
   'close-window': [undefined, Loose];
   'minimize-window': [undefined, Loose];
+
+  // Workspaces (electron/main/ipc/workspaces-handlers.js); every change also arrives as 'workspaces:event'
+  'workspaces:list': [undefined, WsOk<{ activeId: string | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
+  'workspaces:get': [{ id: string }, WsOk<{ workspace: Workspace }>];
+  'workspaces:create': [{ title?: string; template?: WorkspaceTemplate; pinned?: boolean; activate?: boolean } | undefined, WsOk<{ workspace: Workspace; activeId: string | null }>];
+  'workspaces:rename': [{ id: string; title: string }, WsOk<{ workspace: Workspace }>];
+  'workspaces:close': [{ id: string }, WsOk<{ activeId: string | null; pruned: string[] }>];
+  'workspaces:reopen': [{ id?: string } | undefined, WsOk<{ workspace: Workspace; activeId: string }>];
+  'workspaces:duplicate': [{ id: string; title?: string }, WsOk<{ workspace: Workspace; activeId: string }>];
+  'workspaces:reorder': [{ ids: string[] }, WsOk<{ order: string[] }>];
+  'workspaces:pin': [{ id: string; pinned: boolean }, WsOk<{ order: string[] }>];
+  'workspaces:switch': [{ id: string }, WsOk<{ activeId: string }>];
+  'workspaces:open-panel': [{ workspaceId: string; type: string; title?: string; state?: Record<string, unknown>; position?: number }, WsOk<{ panel: WorkspacePanel }>];
+  'workspaces:close-panel': [{ panelId: string }, WsOk<{ workspaceId: string }>];
+  'workspaces:move-panel': [{ panelId: string; workspaceId?: string; position?: number }, WsOk<{ panel: WorkspacePanel }>];
+  'workspaces:save': [{ workspaceId: string; layout?: Record<string, unknown>; activePanelId?: string | null; panels?: { id: string; title?: string; state?: Record<string, unknown> }[] }, WsOk<{ workspace: Workspace }>];
+  'workspaces:restore': [undefined, WsOk<{ activeId: string; recovered: boolean; healthy: boolean; problems: string[]; migrated: { from: number; to: number; applied: number } | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
 }
 
 export type InvokeChannel = keyof InvokeMap;
@@ -1564,6 +1624,8 @@ export interface EventMap {
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
+  /** One committed workspace change (electron/services/workspaces/events.js). */
+  'workspaces:event': WorkspaceEvent;
 }
 
 export type EventChannel = keyof EventMap;

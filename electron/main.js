@@ -2071,6 +2071,11 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[MeetingNotes] could not start:', err?.message || err); }
+  // Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
+  try {
+    services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
+    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+  } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -2267,6 +2272,7 @@ async function shutdownServices() {
     // People: each person's own open stores are closed, and no chat waits for a speaker any more.
     ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
     ['memory', () => services.memory?.shutdown()],
+    ['workspaces', () => services.workspaces?.shutdown()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
     ['tool-stats', () => { services.toolStats?.flush?.(); }],
