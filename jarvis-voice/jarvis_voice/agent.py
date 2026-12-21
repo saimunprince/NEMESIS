@@ -925,6 +925,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # User waqai bola (raasta khulne ka ishara nahi): ye asli baat-cheet hai.
             self._user_lines += 1
             self._first_line_at = self._first_line_at or time.time()
+            if hostos.on_linux():
+                # They asked for the screen again themselves: the screen-sharing re-ask hold is lifted
+                # once so the desktop's question can appear (linux_hands.user_asked_again). Never scripted.
+                from jarvis_voice import linux_hands
+
+                linux_hands.user_asked_again(text)
         query = text
         if self._unheard:
             # Model ki yaad mein wo line "kahi ja chuki" hai; user ne suni nahi.

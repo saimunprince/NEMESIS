@@ -343,6 +343,80 @@ class HelperLinkSelfHealingTest(unittest.TestCase):
         self.assertEqual([n["reason"] for n in self.notices], ["no_answer"])
 
 
+class UserAsksAgainTest(unittest.TestCase):
+    """The hold is against the brain asking again; the USER asking again lifts it once."""
+
+    setUp = HelperLinkSelfHealingTest.setUp
+    link = HelperLinkSelfHealingTest.link
+    wait_closed = HelperLinkSelfHealingTest.wait_closed
+    READY = HelperLinkSelfHealingTest.READY
+    DENIED = [{"ready": False, "error": "the user did not allow screen control", "denied": True}]
+
+    def held_link(self):
+        link = self.link([[self.READY, {"ok": True}, {"event": "closed"}], self.DENIED, [self.READY, {"ok": True}]])
+        link.call("ping")
+        self.wait_closed(link, 1)
+        self.spawned[0].returncode = 0
+        with self.assertRaises(linux_hands.DeskError):
+            link.call("ping")
+        self.assertTrue(link.held)
+        return link
+
+    def test_a_brain_retry_stays_held(self):
+        link = self.held_link()
+        for _ in range(3):
+            with self.assertRaises(linux_hands.DeskError):
+                link.call("ping")
+        self.assertEqual(len(self.spawned), 2, "no new session, no new question")
+
+    def test_the_users_new_ask_lifts_the_hold_once(self):
+        link = self.held_link()
+        self.assertTrue(link.lift_hold())
+        self.assertFalse(link.held)
+        self.assertTrue(link.call("ping")["ok"], "the desktop may ask again: a new session started")
+        self.assertEqual(len(self.spawned), 3)
+        self.assertFalse(link.lift_hold(), "nothing to lift any more")
+
+    def test_a_refusal_after_the_lift_holds_again(self):
+        link = self.link([[self.READY, {"ok": True}, {"event": "closed"}], self.DENIED])
+        link.call("ping")
+        self.wait_closed(link, 1)
+        self.spawned[0].returncode = 0
+        with self.assertRaises(linux_hands.DeskError):
+            link.call("ping")
+        self.assertTrue(link.lift_hold())
+        with self.assertRaises(linux_hands.DeskError):
+            link.call("ping")  # asked once; the user said no again
+        self.assertTrue(link.held, "held again: one question per ask, never a storm")
+        with self.assertRaises(linux_hands.DeskError):
+            link.call("ping")
+        self.assertEqual(len(self.spawned), 3)
+
+    def test_only_a_line_that_asks_for_the_screen_lifts_it(self):
+        link = self.held_link()
+        desk = linux_hands.LinuxDesk(link=link)
+        with mock.patch.object(linux_hands, "_shared", desk):
+            self.assertFalse(linux_hands.user_asked_again("what's the weather"))
+            self.assertTrue(link.held)
+            self.assertTrue(linux_hands.user_asked_again("ok, use my screen again"))
+            self.assertFalse(link.held)
+        with mock.patch.object(linux_hands, "_shared", None):
+            self.assertFalse(linux_hands.user_asked_again("use the screen"), "no desk yet: nothing to lift")
+        for line in ("screen ta dekho", "স্ক্রিন শেয়ার করো", "click the blue button", "share the desktop"):
+            self.assertTrue(linux_hands.asks_for_screen(line), line)
+        for line in ("hello", "remind me at five", "screenplay ideas"):
+            self.assertFalse(linux_hands.asks_for_screen(line), line)
+
+    def test_the_agent_lifts_it_for_a_user_line_only(self):
+        import inspect
+
+        from jarvis_voice import agent
+
+        source = inspect.getsource(agent.AgentBrain.say)
+        self.assertIn("linux_hands.user_asked_again(text)", source)
+        self.assertNotIn("user_asked_again", inspect.getsource(agent.AgentBrain.retry), "a brain retry never lifts it")
+
+
 class HelperLinkNoPointerTest(unittest.TestCase):
     def test_screen_shared_without_control_says_how_to_answer(self):
         proc = HelperLinkTest.Proc([{"ready": False, "error": "the desktop shared the screen but not the pointer and keyboard",

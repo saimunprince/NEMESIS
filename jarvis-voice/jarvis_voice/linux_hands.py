@@ -20,6 +20,11 @@ a short time, the link does not ask again for REASK_GAP_S. Every action in that 
 with a plain reason for the brain, and the app gets ONE notice (event "screen_share") saying why and
 what to do. The engine never answers the desktop's question by script: only the user does.
 
+The hold is only against the brain asking again by itself. When the USER asks again for screen work
+(a new line of theirs that names the screen: `user_asked_again`, called from agent.py `say`), the hold
+is lifted once, so the next action may start a session and the desktop's own question can appear for
+the user to answer. A brain retry in the same turn never lifts it.
+
 What Wayland does not allow, stated so nobody assumes otherwise: the pointer cannot be read back, so
 "the user took the mouse" and the screen-corner stop are not seen here. The Stop button, "ruk jao"
 and the emergency stop still stop the hands.
@@ -30,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -222,6 +228,18 @@ class HelperLink:
                           "retry_secs": round(REASK_GAP_S)})
         except Exception:  # noqa: BLE001 — a notice never breaks the hands
             pass
+
+    def lift_hold(self) -> bool:
+        """The user asked again to use the screen: the next action may start a session (and so the
+        desktop may ask its question again). Once: a failure after it holds again. True = a hold was lifted.
+        Takes no lock (a start may be waiting on the desktop's question); plain assignments only."""
+        if not self.held and not self._closed_at:
+            return False
+        was_held = self.held
+        self._held_until = 0.0
+        self._held_why = ""
+        self._closed_at = []   # the user's own ask: earlier closes no longer count as "closed twice"
+        return was_held
 
     def _start_locked(self) -> None:
         if self.alive():
@@ -558,6 +576,39 @@ class LinuxFinder:
 
 _shared: LinuxDesk | None = None
 _shared_lock = threading.Lock()
+
+# Words in the user's own line that ask for the screen (English, Banglish, Bengali, Hindi/Urdu).
+_SCREEN_ASK = re.compile(
+    r"\b(?:screen|screens|desktop|screen ?shar\w*|share|sharing|display|monitor|mouse|cursor|click|"
+    r"dekho|dekhte|dekhen|dekh)\b|স্ক্রিন|স্ক্রীন|ডেস্কটপ|শেয়ার|শেয়ার|स्क्रीन|डेस्कटॉप|اسکرین",
+    re.I,
+)
+
+
+def asks_for_screen(line: Any) -> bool:
+    """The user's line asks for screen work (it names the screen, the desktop, sharing or a click)."""
+    return bool(_SCREEN_ASK.search(str(line or "")))
+
+
+def user_asked_again(line: Any) -> bool:
+    """A new line from the USER that asks for the screen: lift the re-ask hold once, so the desktop's
+    question can appear. Never answers that question. The brain's own retries never come here.
+    True = a hold was lifted. Never raises; nothing happens before the desk exists."""
+    desk = _shared
+    if desk is None or not asks_for_screen(line):
+        return False
+    try:
+        lifted = desk.link.lift_hold()
+    except Exception:  # noqa: BLE001 — a lift never breaks the turn
+        return False
+    if lifted:
+        try:
+            from loguru import logger
+
+            logger.info("Screen: the user asked again for the screen — the re-ask hold is lifted once")
+        except Exception:  # noqa: BLE001
+            pass
+    return lifted
 
 
 def shared_desk() -> LinuxDesk:
