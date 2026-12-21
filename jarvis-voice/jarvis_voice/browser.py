@@ -478,11 +478,31 @@ def make_handler(action: str, timeout: float) -> Any:
     return handler
 
 
-def sdk_tools() -> list[Any]:
-    """The `browse_*` tools for create_sdk_mcp_server (agent.py)."""
+def sdk_tools(only: Any = None, descriptions: dict[str, str] | None = None, fit: Any = None) -> list[Any]:
+    """The `browse_*` tools for create_sdk_mcp_server (agent.py).
+
+    Lean mode: `only` the named tools, with shorter `descriptions`, and every text answer cut by `fit`
+    (agent._fit_result: what is left of a small local model's window)."""
     from claude_agent_sdk import tool
 
-    return [tool(name, description, schema)(make_handler(action, timeout)) for name, action, description, schema, timeout in TOOL_SPECS]
+    def fitted(handler: Any) -> Any:
+        if fit is None:
+            return handler
+
+        async def cut(args: dict[str, Any]) -> dict[str, Any]:
+            answer = await handler(args)
+            for part in answer.get("content") or []:
+                if part.get("type") == "text":
+                    part["text"] = fit(part["text"])
+            return answer
+
+        return cut
+
+    return [
+        tool(name, (descriptions or {}).get(name, description), schema)(fitted(make_handler(action, timeout)))
+        for name, action, description, schema, timeout in TOOL_SPECS
+        if only is None or name in only
+    ]
 
 
 def label_for(name: str) -> str:

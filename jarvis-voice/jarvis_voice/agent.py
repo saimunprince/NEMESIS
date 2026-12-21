@@ -671,6 +671,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
+        elif browser.available() and config.lean is not None and getattr(config.lean, "browse", False):
+            # Lean mode: only reading a page (open + read), with short descriptions and the answer cut to the window.
+            servers[BROWSER_SERVER] = create_sdk_mcp_server(
+                name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools(only=lean.LEAN_BROWSE_TOOLS, descriptions=lean.LEAN_BROWSE_DESCRIPTIONS, fit=self._fit_result),
+            )
         if config.lean is None:
             # Phase F (docs/JARVIS_WORKSPACE_PLAN.md): workspaces, the visible Jarvis Browser and the map, each only
             # when the app said its side is running. Rules: safety.workspace_tool_verdict, taint, local_only, plan.py.

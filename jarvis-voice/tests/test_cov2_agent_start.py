@@ -822,6 +822,16 @@ class Options(BrainCase):
         settings.pop("sandbox", None)  # Linux: the desktop reach (hostos.desktop_reach), tested on its own
         self.assertEqual(settings, {"autoMemoryDirectory": memory})
 
+    def test_lean_mode_reads_web_pages_when_its_plan_offers_it(self) -> None:
+        from jarvis_voice import lean
+
+        plan = lean.LeanPlan(context=8192, source="default", budget=7000, base_prompt="p", prompt="p", browse=True)
+        with mock.patch.dict(os.environ, {"JARVIS_VOICE_BROWSER": "1"}):
+            offered = self.options(lean=plan).mcp_servers
+            plain = self.options(lean=lean.LeanPlan(context=8192, source="default", budget=7000, base_prompt="p", prompt="p")).mcp_servers
+        self.assertIn("browser", offered)
+        self.assertNotIn("browser", plain)
+
     def test_linux_commands_reach_the_desktop_session_only_with_a_shell(self) -> None:
         reach = ({"PIPEWIRE_RUNTIME_DIR": "/run/user/7"}, {"sandbox": {"filesystem": {"allowRead": ["/run/user/7"]}}})
         with mock.patch.object(agent.hostos, "desktop_reach", return_value=reach):
