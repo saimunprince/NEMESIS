@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { IpcClient } from '../../services/ipc';
+import {
+  deleteLocation, deleteRoute, geoReverse, geoSearch, geoStatus, listLocations, listRoutes, mapGet, mapSave, onGeoEvent, saveLocation, saveRoute,
+  type GeoFail, type GeoPlace, type GeoStatus, type SavedLocation, type SavedRoute,
+} from '../../services/geo';
+import { dateLocale, t, type MessageKey } from '../../i18n';
+import { formatArea, formatDistance, pathLength, ringArea, type LatLng } from './distance';
+import { createMapView, type MapView } from './mapView';
+import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
+import './geomap.css';
+
+export type GeoTool = 'pan' | 'marker' | 'area' | 'route';
+
+export interface GeoMapPanelProps {
+  ipc: IpcClient;
+  /** When given, the map is read from and saved to this workspace (geo:map-get / geo:map-save). */
+  workspaceId?: string | null;
+  /** A state to start from when there is no workspace (e.g. the hub's panel state); restoreGeoMap checks it. */
+  initialState?: unknown;
+  /** Every change of the map's state (after it was loaded), e.g. for the hub to keep as panel state. */
+  onStateChange?: (state: GeoMapState) => void;
+  /** "Open Settings" in the not-configured state. Without it the button is not shown. */
+  onOpenSettings?: () => void;
+  /** Tests: the geolocation API (default navigator.geolocation). null: this PC cannot tell. */
+  geolocation?: Pick<Geolocation, 'getCurrentPosition'> | null;
+  /** Wait after the last change before saving (ms). */
+  saveDelayMs?: number;
+}
+
+const errText = (res: GeoFail): string => {
+  if (res.code === 'not_configured' && res.reason) return t(`geo.reason.${res.reason}` as MessageKey);
+  const key = `geo.err.${res.code}` as MessageKey;
+  const s = t(key);
+  return s === key ? t('geo.err.failed') : s;
+};
+let seq = 0;
+const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(seq += 1).toString(36)}`;
+
+/**
+ * The geographic map panel (docs/JARVIS_WORKSPACE_PLAN.md Phase E). Standalone: the hub registers
+ * it as a panel and passes the workspace id. Without a provider and key, or with Local-only mode
+ * on, it shows a "not configured" state (never a blank map). Distances and areas are computed here.
+ */
+export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChange, onOpenSettings, geolocation, saveDelayMs = 800 }: GeoMapPanelProps) {
+  const [status, setStatus] = useState<GeoStatus | null>(null);
+  const [statusError, setStatusError] = useState('');
+  const [state, setState] = useState<GeoMapState | null>(null);
+  const [tool, setTool] = useState<GeoTool>('pan');
+  const [draft, setDraft] = useState<LatLng[]>([]);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<GeoPlace[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [askLocation, setAskLocation] = useState(false);
+  const [places, setPlaces] = useState<SavedLocation[]>([]);
+  const [routes, setRoutes] = useState<SavedRoute[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
+  const view = useRef<MapView | null>(null);
+  const toolRef = useRef<GeoTool>('pan');
+  const changed = useRef(false);
+  toolRef.current = tool;
+  const locale = dateLocale();
+
+  // ── status (provider, key, Local-only) ───────────────────────────────────
+  const loadStatus = useCallback(async () => {
+    const res = await geoStatus(ipc);
+    if (res.ok) { setStatus(res); setStatusError(''); } else setStatusError(errText(res));
+  }, [ipc]);
+  useEffect(() => {
+    void loadStatus();
+    return onGeoEvent(ipc, (e) => { if (e.type === 'changed') void loadStatus(); });
+  }, [ipc, loadStatus]);
+
+  // ── the saved state of this workspace ────────────────────────────────────
+  useEffect(() => {
+    let live = true;
+    changed.current = false;
+    (async () => {
+      if (workspaceId) {
+        const res = await mapGet(ipc, workspaceId);
+        if (!live) return;
+        setState(res.ok ? (res.map ? stateFromRow(res.map) : restoreGeoMap(initialState ?? {})) : restoreGeoMap(initialState ?? {}));
+      } else setState(initialState === undefined ? emptyGeoMapState() : restoreGeoMap(initialState));
+    })();
+    return () => { live = false; };
+    // initialState is read once per workspace on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ipc, workspaceId]);
+
+  const loadSaved = useCallback(async () => {
+    const [l, r] = await Promise.all([listLocations(ipc, workspaceId || undefined), listRoutes(ipc, workspaceId || undefined)]);
+    if (l.ok) setPlaces(l.locations);
+    if (r.ok) setRoutes(r.routes);
+  }, [ipc, workspaceId]);
+  useEffect(() => { void loadSaved(); }, [loadSaved]);
+
+  const update = useCallback((fn: (s: GeoMapState) => GeoMapState) => {
+    changed.current = true;
+    setState((s) => (s ? fn(s) : s));
+  }, []);
+
+  // Save after the last change (and tell the hub).
+  useEffect(() => {
+    if (!state || !changed.current) return;
+    onStateChange?.(state);
+    if (!workspaceId) return;
+    const timer = setTimeout(() => { void mapSave(ipc, { workspaceId, ...serializeGeoMap(state) }); }, saveDelayMs);
+    return () => clearTimeout(timer);
+  }, [state, workspaceId, ipc, saveDelayMs, onStateChange]);
+
+  const configured = Boolean(status?.configured && !status.locked);
+  const styleUrl = useMemo(() => {
+    if (!status || !state) return '';
+    return (status.styles.find((s) => s.id === state.style) || status.styles[0])?.url || '';
+  }, [status, state?.style]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── the map itself ───────────────────────────────────────────────────────
+  const ready = configured && Boolean(state) && Boolean(styleUrl);
+  useEffect(() => {
+    if (!ready || !box.current || !state || view.current) return undefined;
+    let v: MapView;
+    try {
+      v = createMapView(box.current, { styleUrl, center: state.center, zoom: state.zoom, bearing: state.bearing, pitch: state.pitch, attribution: status?.attribution || '' });
+    } catch {
+      setNote(t('geo.mapError'));
+      return undefined;
+    }
+    view.current = v;
+    v.onMoveEnd((mv) => update((s) => ({ ...s, center: mv.center, zoom: mv.zoom, bearing: mv.bearing, pitch: mv.pitch })));
+    v.onError(() => setNote(t('geo.mapError')));
+    v.onClick((p) => {
+      const kind = toolRef.current;
+      if (kind === 'marker') {
+        update((s) => (s.markers.length >= MAX_MARKERS ? s : { ...s, markers: [...s.markers, { id: newId('m'), lat: p.lat, lng: p.lng, label: t('geo.markerLabel', { n: s.markers.length + 1 }) }] }));
+      } else if (kind === 'area' || kind === 'route') {
+        setDraft((d) => (d.length >= MAX_POINTS ? d : [...d, p]));
+      }
+    });
+    return () => { v.destroy(); view.current = null; };
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (view.current && styleUrl) view.current.setStyle(styleUrl); }, [styleUrl]);
+  useEffect(() => { if (view.current && state) view.current.setMarkers(state.markers); }, [state?.markers, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (view.current && state) view.current.setShapes({ areas: state.areas, routes: state.routes, draft, draftKind: tool === 'area' ? 'area' : tool === 'route' ? 'route' : null });
+  }, [state?.areas, state?.routes, draft, tool, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── actions ──────────────────────────────────────────────────────────────
+  const goTo = (p: { lat: number; lng: number; bbox?: [number, number, number, number] }, zoom = 14) => {
+    if (!view.current) return;
+    if (p.bbox) view.current.fitBounds(p.bbox); else view.current.flyTo({ lat: p.lat, lng: p.lng }, zoom);
+  };
+
+  const search = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const q = query.trim();
+    if (!q || !state) return;
+    setBusy(true);
+    setNote('');
+    const res = await geoSearch(ipc, { query: q, near: state.center, language: locale?.startsWith('bn') ? 'bn' : undefined });
+    setBusy(false);
+    if (!res.ok) { setResults(null); setNote(errText(res)); return; }
+    setResults(res.results);
+    const first = res.results[0];
+    update((s) => ({ ...s, history: pushHistory(s.history, { query: q, at: Date.now(), ...(first ? { lat: first.lat, lng: first.lng, label: first.label } : {}) }) }));
+  };
+
+  const pick = (p: GeoPlace) => {
+    update((s) => (s.markers.length >= MAX_MARKERS ? s : { ...s, markers: [...s.markers, { id: newId('m'), lat: p.lat, lng: p.lng, label: p.name || p.label }] }));
+    goTo(p);
+    setResults(null);
+  };
+
+  const finish = () => {
+    if (tool === 'area' && draft.length >= 3) {
+      update((s) => (s.areas.length >= MAX_AREAS ? s : { ...s, areas: [...s.areas, { id: newId('a'), label: t('geo.areaLabel', { n: s.areas.length + 1 }), points: draft, areaM2: ringArea(draft) }] }));
+    } else if (tool === 'route' && draft.length >= 2) {
+      update((s) => (s.routes.length >= MAX_ROUTES ? s : { ...s, routes: [...s.routes, { id: newId('r'), label: t('geo.routeLabel', { n: s.routes.length + 1 }), points: draft, mode: 'straight', distanceM: pathLength(draft) }] }));
+    }
+    setDraft([]);
+    setTool('pan');
+  };
+
+  const chooseTool = (next: GeoTool) => { setDraft([]); setTool(next); };
+
+  const locate = () => {
+    setAskLocation(false);
+    const geo = geolocation === undefined ? (typeof navigator !== 'undefined' ? navigator.geolocation : null) : geolocation;
+    if (!geo) { setNote(t('geo.locationUnavailable')); return; }
+    // One reading, only now that the user allowed it; nothing keeps watching.
+    geo.getCurrentPosition(
+      (pos) => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        update((s) => ({ ...s, markers: [...s.markers.filter((m) => m.id !== 'me'), { id: 'me', ...p, label: t('geo.myLocationLabel') }] }));
+        goTo(p, 15);
+      },
+      () => setNote(t('geo.locationFailed')),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 },
+    );
+  };
+
+  const savePlace = async (m: { lat: number; lng: number; label: string }) => {
+    const res = await saveLocation(ipc, { ...(workspaceId ? { workspaceId } : {}), name: m.label.slice(0, 120) || t('geo.markerLabel', { n: 1 }), lat: m.lat, lng: m.lng });
+    setNote(res.ok ? t('geo.savedOk') : errText(res));
+    if (res.ok) void loadSaved();
+  };
+  const saveRouteLine = async (r: GeoMapState['routes'][number]) => {
+    const res = await saveRoute(ipc, { ...(workspaceId ? { workspaceId } : {}), name: r.label.slice(0, 120) || t('geo.routeLabel', { n: 1 }), points: r.points.map((p) => [p.lat, p.lng] as [number, number]), mode: r.mode, distanceM: Math.round(r.distanceM) });
+    setNote(res.ok ? t('geo.savedOk') : errText(res));
+    if (res.ok) void loadSaved();
+  };
+  const nameMarker = async (id: string) => {
+    const m = state?.markers.find((x) => x.id === id);
+    if (!m || !status?.features.reverse) return;
+    const res = await geoReverse(ipc, { lat: m.lat, lng: m.lng });
+    if (res.ok && res.results[0]) update((s) => ({ ...s, markers: s.markers.map((x) => (x.id === id ? { ...x, note: res.results[0].label } : x)) }));
+    else if (!res.ok) setNote(errText(res));
+  };
+
+  // ── what is shown ────────────────────────────────────────────────────────
+  if (statusError && !status) return <div className="nx-geo nx-geo-empty" role="alert">{statusError}</div>;
+  if (!status || !state) return <div className="nx-geo nx-geo-empty" role="status">{t('geo.loading')}</div>;
+  if (status.locked) return <div className="nx-geo nx-geo-empty" role="status">{t('geo.locked')}</div>;
+  if (!status.configured) {
+    return (
+      <div className="nx-geo nx-geo-empty" data-reason={status.reason} role="status">
+        <h3 className="nx-geo-title">{t('geo.notConfiguredTitle')}</h3>
+        <p>{t(`geo.reason.${status.reason || 'no_provider'}` as MessageKey)}</p>
+        {onOpenSettings && <button type="button" className="nx-btn" onClick={onOpenSettings}>{t('geo.openSettings')}</button>}
+      </div>
+    );
+  }
+
+  const draftLen = tool === 'route' ? pathLength(draft) : 0;
+  const draftArea = tool === 'area' ? ringArea(draft) : 0;
+  const providerName = status.providers.find((p) => p.id === status.provider)?.name || status.provider;
+
+  return (
+    <div className="nx-geo" data-tool={tool}>
+      <div className="nx-geo-bar">
+        <form className="nx-geo-search" role="search" onSubmit={search}>
+          <input aria-label={t('geo.search')} placeholder={t('geo.searchPlaceholder')} value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} />
+          <button type="submit" className="nx-btn" disabled={busy || !query.trim()}>{busy ? t('geo.searching') : t('geo.searchGo')}</button>
+        </form>
+        <label className="nx-geo-style">
+          <span className="nx-micro">{t('geo.style')}</span>
+          <select value={state.style || status.styles[0]?.id || ''} onChange={(e) => update((s) => ({ ...s, style: e.target.value, provider: status.provider }))}>
+            {status.styles.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </label>
+        <div className="nx-geo-tools" role="toolbar" aria-label={t('geo.tools')}>
+          {(['pan', 'marker', 'area', 'route'] as const).map((k) => (
+            <button key={k} type="button" className="nx-btn" aria-pressed={tool === k} onClick={() => chooseTool(k)}>{t(`geo.tool.${k}`)}</button>
+          ))}
+          <button type="button" className="nx-btn" onClick={() => setAskLocation(true)}>{t('geo.myLocation')}</button>
+        </div>
+      </div>
+
+      {askLocation && (
+        <div className="nx-geo-ask" role="alertdialog" aria-label={t('geo.myLocation')}>
+          <p>{t('geo.locationAsk')}</p>
+          <button type="button" className="nx-btn" onClick={locate}>{t('geo.allowOnce')}</button>
+          <button type="button" className="nx-btn" onClick={() => setAskLocation(false)}>{t('geo.notNow')}</button>
+        </div>
+      )}
+
+      {tool !== 'pan' && (
+        <div className="nx-geo-hint" role="status">
+          <span>{t(`geo.hint.${tool}`)}</span>
+          {tool === 'route' && draft.length >= 2 && <span> {t('geo.distance', { d: formatDistance(draftLen, locale) })}</span>}
+          {tool === 'area' && draft.length >= 3 && <span> {t('geo.areaSize', { a: formatArea(draftArea, locale) })}</span>}
+          {tool !== 'marker' && <button type="button" className="nx-btn" disabled={tool === 'area' ? draft.length < 3 : draft.length < 2} onClick={finish}>{t('geo.finish')}</button>}
+          <button type="button" className="nx-btn" onClick={() => chooseTool('pan')}>{t('geo.cancel')}</button>
+        </div>
+      )}
+
+      {results && (
+        <div className="nx-geo-results">
+          <p className="nx-micro">{t('geo.fromProvider', { provider: providerName })}</p>
+          {results.length === 0 ? <p>{t('geo.noResults')}</p> : (
+            <ul>{results.map((r) => <li key={`${r.id}-${r.lat}-${r.lng}`}><button type="button" className="nx-geo-link" onClick={() => pick(r)}>{r.label}</button></li>)}</ul>
+          )}
+        </div>
+      )}
+
+      {note && <p className="nx-geo-note" role="status">{note}</p>}
+
+      <div className="nx-geo-body">
+        <div className="nx-geo-map" ref={box} data-testid="geomap-canvas" />
+        <aside className="nx-geo-side">
+          <section>
+            <h4 className="nx-micro">{t('geo.markers')}</h4>
+            {state.markers.length + state.areas.length + state.routes.length === 0 ? <p className="nx-geo-none">{t('geo.none')}</p> : (
+              <ul>
+                {state.markers.map((m) => (
+                  <li key={m.id} data-selected={selected === m.id}>
+                    <button type="button" className="nx-geo-link" onClick={() => { setSelected(m.id); goTo(m); void nameMarker(m.id); }}>{m.label}</button>
+                    {m.note && <span className="nx-geo-sub">{m.note}</span>}
+                    <button type="button" className="nx-btn" onClick={() => void savePlace(m)}>{t('geo.savePlace')}</button>
+                    <button type="button" className="nx-btn" aria-label={`${t('geo.remove')} ${m.label}`} onClick={() => update((s) => ({ ...s, markers: s.markers.filter((x) => x.id !== m.id) }))}>{t('geo.remove')}</button>
+                  </li>
+                ))}
+                {state.areas.map((a) => (
+                  <li key={a.id}>
+                    <span>{a.label}</span> <span className="nx-geo-sub">{t('geo.areaSize', { a: formatArea(a.areaM2, locale) })}</span>
+                    <button type="button" className="nx-btn" aria-label={`${t('geo.remove')} ${a.label}`} onClick={() => update((s) => ({ ...s, areas: s.areas.filter((x) => x.id !== a.id) }))}>{t('geo.remove')}</button>
+                  </li>
+                ))}
+                {state.routes.map((r) => (
+                  <li key={r.id}>
+                    <span>{r.label}</span> <span className="nx-geo-sub">{t('geo.distance', { d: formatDistance(r.distanceM, locale) })}</span>
+                    {!status.features.route && <span className="nx-geo-sub">{t('geo.straightLine')}</span>}
+                    <button type="button" className="nx-btn" onClick={() => void saveRouteLine(r)}>{t('geo.saveRoute')}</button>
+                    <button type="button" className="nx-btn" aria-label={`${t('geo.remove')} ${r.label}`} onClick={() => update((s) => ({ ...s, routes: s.routes.filter((x) => x.id !== r.id) }))}>{t('geo.remove')}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(state.markers.length > 0 || state.areas.length > 0 || state.routes.length > 0) && (
+              <button type="button" className="nx-btn" onClick={() => update((s) => ({ ...s, markers: [], areas: [], routes: [] }))}>{t('geo.clear')}</button>
+            )}
+          </section>
+          <section>
+            <h4 className="nx-micro">{t('geo.places')}</h4>
+            {places.length === 0 ? <p className="nx-geo-none">{t('geo.none')}</p> : (
+              <ul>{places.map((p) => (
+                <li key={p.id}>
+                  <button type="button" className="nx-geo-link" onClick={() => goTo(p, 15)}>{p.name}</button>
+                  <button type="button" className="nx-btn" aria-label={`${t('geo.delete')} ${p.name}`} onClick={async () => { const r = await deleteLocation(ipc, p.id); if (r.ok) void loadSaved(); else setNote(errText(r)); }}>{t('geo.delete')}</button>
+                </li>
+              ))}</ul>
+            )}
+          </section>
+          <section>
+            <h4 className="nx-micro">{t('geo.routes')}</h4>
+            {routes.length === 0 ? <p className="nx-geo-none">{t('geo.none')}</p> : (
+              <ul>{routes.map((r) => (
+                <li key={r.id}>
+                  <button type="button" className="nx-geo-link" onClick={() => {
+                    const pts = r.points.map(([lat, lng]) => ({ lat, lng }));
+                    update((s) => (s.routes.some((x) => x.id === r.id) ? s : { ...s, routes: [...s.routes, { id: r.id, label: r.name, points: pts, mode: 'straight', distanceM: pathLength(pts) }] }));
+                    if (pts[0]) goTo(pts[0], 12);
+                  }}>{r.name}</button>
+                  {r.distanceM !== null && <span className="nx-geo-sub">{formatDistance(r.distanceM, locale)}</span>}
+                  <button type="button" className="nx-btn" aria-label={`${t('geo.delete')} ${r.name}`} onClick={async () => { const x = await deleteRoute(ipc, r.id); if (x.ok) void loadSaved(); else setNote(errText(x)); }}>{t('geo.delete')}</button>
+                </li>
+              ))}</ul>
+            )}
+          </section>
+          <section>
+            <h4 className="nx-micro">{t('geo.history')}</h4>
+            {state.history.length === 0 ? <p className="nx-geo-none">{t('geo.none')}</p> : (
+              <ul>{state.history.map((h) => (
+                <li key={`${h.query}-${h.at}`}>
+                  <button type="button" className="nx-geo-link" onClick={() => { setQuery(h.query); if (h.lat !== undefined && h.lng !== undefined) goTo({ lat: h.lat, lng: h.lng }); }}>{h.query}</button>
+                </li>
+              ))}</ul>
+            )}
+          </section>
+        </aside>
+      </div>
+      {/* Shown always, also when the map itself failed to draw (the provider's terms ask for it). */}
+      <p className="nx-geo-attribution" data-testid="geomap-attribution">{t('geo.attribution', { text: status.attribution })}</p>
+    </div>
+  );
+}

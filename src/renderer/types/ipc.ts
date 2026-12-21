@@ -6,6 +6,7 @@
  * channel here must also be in the preload allowlist (electron/preload.js INVOKE_CHANNELS);
  * `tools/check-ipc.js` keeps the two in step.
  */
+import type { GeoInvokeMap } from '../services/geo';
 
 /** Every failed main-process answer has this shape. `code` is machine-readable, `message` may be empty. */
 export interface Failure {
@@ -1136,7 +1137,8 @@ export type WorkspaceRefusal = { ok: false; code: string; message?: string; fiel
 type WsOk<T> = ({ ok: true; revision: number; unchanged?: boolean } & T) | WorkspaceRefusal;
 export interface WorkspaceEvent {
   type: 'created' | 'renamed' | 'closed' | 'reopened' | 'duplicated' | 'reordered' | 'pinned' | 'switched'
-    | 'panel-opened' | 'panel-closed' | 'panel-moved' | 'saved' | 'restored' | 'restore-failed';
+    | 'panel-opened' | 'panel-closed' | 'panel-moved' | 'saved' | 'restored' | 'restore-failed'
+    | 'map-saved' | 'location-saved' | 'location-deleted' | 'route-saved' | 'route-deleted';
   revision: number;
   at: number;
   workspaceId?: string;
@@ -1146,7 +1148,8 @@ export interface WorkspaceEvent {
   [key: string]: unknown;
 }
 
-export interface InvokeMap {
+/** The geo:* rows (Phase E map) live with their service: services/geo.ts. */
+export interface InvokeMap extends GeoInvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
   'voice-beta:hangup': [undefined, OkResult];
@@ -1552,6 +1555,7 @@ export type InvokeChannel = keyof InvokeMap;
 export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
 
 export interface EventMap {
+  'geo:event': import('../services/geo').GeoEvent;
   'docindex:event': import('../services/docIndex').DocIndexEvent;
   'notes:event': import('../services/notesFolder').NotesEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;

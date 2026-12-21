@@ -2,6 +2,8 @@ import { en } from './en';
 import { enScreens } from './en-screens';
 import { bn } from './bn';
 import { bnScreens } from './bn-screens';
+import { enGeo } from './en-geo';
+import { bnGeo } from './bn-geo';
 import { OTHER_SYSTEM, onWindows } from './otherSystems';
 import { withName } from './name';
 
@@ -16,12 +18,12 @@ export { assistantName } from './name';
  * code runs (`window.jarvisConfig.language`), so strings read while modules load are already right.
  * Changing the language reloads the window.
  */
-export const english = { ...en, ...enScreens };
+export const english = { ...en, ...enScreens, ...enGeo };
 export type MessageKey = keyof typeof english;
 export type Table = Record<MessageKey, string>;
 export type UiLanguage = 'en' | 'bn';
 
-export const bangla: Table = { ...bn, ...bnScreens };
+export const bangla: Table = { ...bn, ...bnScreens, ...bnGeo };
 
 const TABLES: Record<UiLanguage, Table> = { en: english, bn: bangla };
 
