@@ -12,7 +12,9 @@
  *   either. A response that still came from a private address (DNS rebinding between our check
  *   and Chromium's own lookup) is reported with the webContents it belongs to, so the caller
  *   closes that one tab, not every page of the session.
- * - Every permission request is denied; HTTP auth and client certificates are refused;
+ * - Every permission request is denied, except the few a caller asks the user about per site
+ *   (ASKABLE_PERMISSIONS through onPermission / checkPermission: the Jarvis Browser only); HTTP
+ *   auth and client certificates are refused;
  *   <webview> cannot be attached. Downloads are cancelled unless the caller handles them
  *   (browser/downloads.js asks the user every time).
  * - The DOM is read and indexed in an isolated world with code written here; page-provided
@@ -346,6 +348,33 @@ function isolated(wc, fn, opts) {
 
 // ── Session and page rules ───────────────────────────────────────────────────
 
+/** The permissions a person may be asked about, per site. Everything else is always denied. */
+const ASKABLE_PERMISSIONS = Object.freeze(['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read']);
+
+/**
+ * Electron's permission name (+ details) → the askable names it means; [] when it is not one.
+ * 'media' is the camera and / or the microphone (details.mediaTypes on a request,
+ * details.mediaType on a check); a media request that names neither is not askable.
+ */
+function askablePermissions(permission, details = {}) {
+  if (permission === 'media') {
+    const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : details?.mediaType ? [details.mediaType] : [];
+    const out = [];
+    if (types.includes('video')) out.push('camera');
+    if (types.includes('audio')) out.push('microphone');
+    return out.length === types.length ? out : [];
+  }
+  return ASKABLE_PERMISSIONS.includes(permission) && permission !== 'camera' && permission !== 'microphone' ? [permission] : [];
+}
+
+/** The origin of a public http(s) page address ('https://example.com'), or ''. */
+function permissionOrigin(url) {
+  try {
+    const u = new URL(String(url || ''));
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : '';
+  } catch { return ''; }
+}
+
 /**
  * Session rules, set once per session: no permissions, downloads cancelled (or handed to
  * `onDownload`), every request checked.
@@ -357,10 +386,26 @@ function isolated(wc, fn, opts) {
  * @param {(details:object) => void} [o.onPrivateResponse]  a response came from a private address
  *        (details.webContentsId names the page: close that one)
  * @param {(event, item, wc) => void} [o.onDownload]  downloads; default: cancelled
+ * @param {(wc, names: string[], origin: string, answer: (allow: boolean) => void) => void} [o.onPermission]
+ *        an askable permission was requested (names from askablePermissions); default: denied
+ * @param {(wc, names: string[], origin: string) => boolean} [o.checkPermission]  a page asks
+ *        whether it has one; default: no
  */
-function prepareSession(ses, { lookup = dns.lookup, cache = new Map(), onBlocked, onPrivateResponse, onDownload } = {}) {
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
+function prepareSession(ses, { lookup = dns.lookup, cache = new Map(), onBlocked, onPrivateResponse, onDownload, onPermission, checkPermission } = {}) {
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    let answered = false;
+    const answer = (allow) => { if (answered) return; answered = true; try { callback(Boolean(allow)); } catch { /* the page is gone */ } };
+    const names = askablePermissions(permission, details);
+    const origin = permissionOrigin(details?.requestingUrl || (wc && typeof wc.getURL === 'function' ? wc.getURL() : ''));
+    if (typeof onPermission !== 'function' || !names.length || !origin) return answer(false);
+    try { onPermission(wc, names, origin, answer); } catch { answer(false); }
+  });
+  ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+    const names = askablePermissions(permission, details);
+    const origin = permissionOrigin(requestingOrigin || details?.requestingUrl);
+    if (typeof checkPermission !== 'function' || !names.length || !origin) return false;
+    try { return checkPermission(wc, names, origin) === true; } catch { return false; }
+  });
   if (typeof ses.setDevicePermissionHandler === 'function') ses.setDevicePermissionHandler(() => false);
   if (typeof ses.setDisplayMediaRequestHandler === 'function') ses.setDisplayMediaRequestHandler((_req, callback) => callback({}));
   ses.on('will-download', (event, item, wc) => {
@@ -647,6 +692,9 @@ async function capturePng(wc) {
 }
 
 module.exports = {
+  ASKABLE_PERMISSIONS,
+  askablePermissions,
+  permissionOrigin,
   GuardError,
   markGuarded,
   isGuarded,

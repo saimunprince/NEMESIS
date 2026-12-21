@@ -5,7 +5,10 @@
  * The visible browser inside the Visual Hub: tabs (tabs.js, one WebContentsView each), placed by
  * the main process over the rectangle the renderer's browser panel reports, hidden while an app
  * overlay is open. Every page follows the shared guards (guards.js): public http(s) only with DNS
- * checked on every request, permissions denied, no <webview>, no HTTP auth. A response that
+ * checked on every request, permissions denied except the askable ones (camera, microphone,
+ * geolocation, notifications, clipboard-read), which are asked per site in the panel and
+ * remembered per origin (settings.js sitePermissions); never asked while automation drives the
+ * tab (denied then), no <webview>, no HTTP auth. A response that
  * still came from a private address (DNS rebinding) closes that one tab.
  *
  * Pop-ups open as a new tab after the same URL checks (at most POPUPS_PER_WINDOW per tab in
@@ -18,6 +21,7 @@
  * credentials_refused (URL checks), no_window, unavailable, failed.
  * Each change reaches listeners (on) as one event; main.js forwards them as 'browser:event'.
  */
+const crypto = require('crypto');
 const dns = require('dns');
 const guards = require('./guards');
 const { TabSet, tabInfo, PARTITION, PERSIST_PARTITION } = require('./tabs');
@@ -37,6 +41,10 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
 const MAX_FIND = 200;
 const TAB_ID = /^t_[0-9a-f]{16}$/;
+// A permission question waits this long for the person, then counts as a "no" (not remembered).
+const PERMISSION_WAIT_MS = 60 * 1000;
+const MAX_ASKS_PER_TAB = 3;
+const ASK_ID = /^q_[0-9a-f]{12}$/;
 const WS_ID = /^w_[0-9a-f]{16}$/;
 
 const refuse = (code, message) => ({ ok: false, code, message });
@@ -93,6 +101,8 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   const security = (kind, fields) => { try { onSecurity(kind, { source: 'jarvis-browser', ...fields }); } catch { /* never break the browser */ } };
 
   function emit(type, payload = {}) {
+    // Automation took a tab: its open permission questions are answered "no" first.
+    if (type === 'automation' && payload.active && payload.tabId) dropAsks(payload.tabId, 'automation');
     const event = Object.freeze({ type, at: now(), ...payload });
     for (const fn of [...listeners]) {
       try { fn(event); } catch (err) { log.warn?.(`[Browser] listener failed: ${err?.message || err}`); }
@@ -136,10 +146,74 @@ function createBrowserController({ electron, getWindow = () => null, data = null
         const tab = wc ? tabs.byWebContentsId(wc.id) : null;
         downloads.handle(event, item, { tabId: tab ? tab.id : null });
       },
+      onPermission: (wc, names, origin, answer) => askPermission(wc, names, origin, answer),
+      checkPermission: (wc, names, origin) => Boolean(wc && tabs.byWebContentsId(wc.id)) && names.every((n) => permissionOf(origin, n) === 'allow'),
     });
     prepared.set(partition, ses);
     return ses;
   }
+
+  // ── per-site permissions ─────────────────────────────────────────────────
+
+  const asks = new Map();               // ask id -> { tabId, workspaceId, origin, names, answer, timer }
+  const permissionOf = (origin, name) => { try { return settings?.permissionOf?.(origin, name) ?? null; } catch { return null; } };
+
+  /** A page asked for camera / microphone / location / notifications / clipboard reading. */
+  function askPermission(wc, names, origin, answer) {
+    const tab = wc ? tabs.byWebContentsId(wc.id) : null;
+    if (!tab || closed) return answer(false);
+    if (tab.automating > 0) {
+      // Never asked while Jarvis drives the page: the person could not tell who wanted it.
+      security('browser_permission', { permission: names.join('+'), host: guards.safeHost(origin), answer: 'denied_automation' });
+      return answer(false);
+    }
+    const known = names.map((n) => permissionOf(origin, n));
+    if (known.includes('deny')) return answer(false);
+    if (known.every((k) => k === 'allow')) return answer(true);
+    if ([...asks.values()].filter((q) => q.tabId === tab.id).length >= MAX_ASKS_PER_TAB) return answer(false);
+    const id = `q_${crypto.randomBytes(6).toString('hex')}`;
+    const timer = setTimeout(() => settlePermission(id, false, { remember: false, reason: 'timeout' }), PERMISSION_WAIT_MS);
+    timer.unref?.();
+    asks.set(id, { tabId: tab.id, workspaceId: tab.workspaceId, origin, names, answer, timer });
+    emit('permission', { tabId: tab.id, workspaceId: tab.workspaceId, ask: { id, origin, permissions: [...names] } });
+  }
+
+  function settlePermission(id, allow, { remember = true, reason = 'answered' } = {}) {
+    const q = asks.get(id);
+    if (!q) return false;
+    asks.delete(id);
+    clearTimeout(q.timer);
+    if (remember) for (const n of q.names) { try { settings?.rememberPermission?.(q.origin, n, allow, now()); } catch { /* answered anyway */ } }
+    security('browser_permission', { permission: q.names.join('+'), host: guards.safeHost(q.origin), answer: allow ? 'allowed' : reason === 'answered' ? 'denied' : `denied_${reason}` });
+    try { q.answer(Boolean(allow)); } catch { /* the page is gone */ }
+    emit('permission-done', { tabId: q.tabId, workspaceId: q.workspaceId, id, allow: Boolean(allow), reason });
+    return true;
+  }
+
+  /** Every open question of a tab is answered "no" (tab closed, left the site, automation took it). */
+  function dropAsks(tabId, reason, keepOrigin = null) {
+    for (const [id, q] of [...asks]) if (q.tabId === tabId && q.origin !== keepOrigin) settlePermission(id, false, { remember: false, reason });
+  }
+
+  /** The person's answer from the panel's banner; remembered for the site. */
+  function answerPermission({ id, allow } = {}) {
+    if (!ASK_ID.test(String(id || '')) || typeof allow !== 'boolean') return refuse('bad_request', 'Unknown question.');
+    const q = asks.get(id);
+    if (!q) return refuse('not_found', 'That question was already answered or has expired.');
+    const tab = tabs.get(q.tabId);
+    if (tab && tab.automating > 0 && allow) {
+      settlePermission(id, false, { remember: false, reason: 'automation' });
+      return refuse('automation', 'Jarvis is using this page; asked again later.');
+    }
+    settlePermission(id, allow);
+    return { ok: true, id, allow };
+  }
+
+  const permissions = {
+    list: () => ({ ok: true, permissions: settings?.listPermissions ? settings.listPermissions() : [] }),
+    revoke: ({ origin, permission } = {}) => (settings?.revokePermission ? settings.revokePermission(origin, permission) : refuse('unavailable', 'No settings.')),
+    pending: ({ workspaceId = null } = {}) => ({ ok: true, asks: [...asks.entries()].filter(([, q]) => (q.workspaceId || null) === (workspaceId || null)).map(([id, q]) => ({ id, tabId: q.tabId, origin: q.origin, permissions: [...q.names] })) }),
+  };
 
   const tabs = new TabSet({
     electron,
@@ -156,6 +230,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
         if (what === 'title' && lastRecorded.get(tab.id) === tab.url) history.retitle({ url: tab.url, title: tab.title });
       },
       onNavigated: (tab) => {
+        dropAsks(tab.id, 'navigated', guards.permissionOrigin(tab.url) || null);
         if (tab.url && lastRecorded.get(tab.id) !== tab.url) {
           lastRecorded.set(tab.id, tab.url);
           history.record({ url: tab.url, title: tab.title, workspaceId: tab.workspaceId });
@@ -373,6 +448,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     const [tab, err] = tabOr(tabId);
     if (err) return err;
     detach(tab);
+    dropAsks(tab.id, 'closed');
     tabs.close(tab.id);
     popups.delete(tab.id);
     lastRecorded.delete(tab.id);
@@ -568,6 +644,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     if (sweepTimer) clearInterval(sweepTimer);
     for (const [ws, timer] of saveTimers) { clearTimeout(timer); saveTabs(ws); }
     saveTimers.clear();
+    for (const id of [...asks.keys()]) settlePermission(id, false, { remember: false, reason: 'closed' });
     closed = true;
     downloads.cancelAll();
     for (const tab of tabs.all()) { detach(tab); tabs.close(tab.id); }
@@ -576,7 +653,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
 
   return {
     on, list, newTab, closeTab, switchTab, reorderTabs, navigate, back, forward, reload, stop,
-    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, moveWorkspace, saveTabs, clearData, status, shutdown,
+    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, moveWorkspace, saveTabs, clearData, answerPermission, permissions, status, shutdown,
     history, bookmarks, downloads,
     // For automation.js (same process only): the tab records and the one shown now.
     _tabs: tabs,
@@ -588,4 +665,4 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   };
 }
 
-module.exports = { createBrowserController, toUrl, cleanRect, POPUPS_PER_WINDOW, SUSPEND_AFTER_MS };
+module.exports = { createBrowserController, toUrl, cleanRect, POPUPS_PER_WINDOW, SUSPEND_AFTER_MS, PERMISSION_WAIT_MS };

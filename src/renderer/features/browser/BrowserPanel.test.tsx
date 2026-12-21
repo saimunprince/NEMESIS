@@ -66,4 +66,25 @@ describe('BrowserPanel', () => {
     expect(fake.invoke).toHaveBeenCalledWith('browser:overlay', { open: true, id: 'browser-menu' });
     expect(await screen.findByText('No bookmarks yet.')).toBeTruthy();
   });
+
+  it('asks a site\'s permission in a banner, with the page moved aside, and sends the answer', async () => {
+    const fake = setup({ 'browser:permission-answer': { ok: true, id: 'q_000000000001', allow: true }, 'browser:permission-pending': { ok: true, asks: [] } });
+    await screen.findByRole('tab', { selected: true });
+    act(() => { fake.emit('browser:event', { type: 'permission', at: 1, workspaceId: WS, tabId: 't_0000000000000001', ask: { id: 'q_000000000001', origin: 'https://meet.example', permissions: ['camera', 'microphone'] } }); });
+    const banner = await screen.findByRole('alertdialog', { name: 'Site permissions (Jarvis Browser)' });
+    expect(banner.textContent).toMatch(/https:\/\/meet\.example wants to use your camera and use your microphone/);
+    await waitFor(() => expect(fake.invoke.mock.calls.some(([ch, a]) => ch === 'browser:overlay' && (a as { open: boolean; id: string }).open && /^browser-permission/.test((a as { id: string }).id))).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(fake.invoke).toHaveBeenCalledWith('browser:permission-answer', { id: 'q_000000000001', allow: true });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(fake.invoke.mock.calls.some(([ch, a]) => ch === 'browser:overlay' && !(a as { open: boolean }).open && /^browser-permission/.test((a as { id: string }).id))).toBe(true);
+  });
+
+  it('shows a question asked before it mounted; another workspace\'s question and a dropped one go away', async () => {
+    const fake = setup({ 'browser:permission-pending': { ok: true, asks: [{ id: 'q_000000000002', tabId: 't_0000000000000001', origin: 'https://maps.example', permissions: ['geolocation'] }] } });
+    expect(await screen.findByText(/https:\/\/maps\.example wants to know your location/)).toBeTruthy();
+    act(() => { fake.emit('browser:event', { type: 'permission', at: 1, workspaceId: 'w_ffffffffffffffff', ask: { id: 'q_000000000003', origin: 'https://x.example', permissions: ['notifications'] } }); });
+    act(() => { fake.emit('browser:event', { type: 'permission-done', at: 2, workspaceId: WS, id: 'q_000000000002', allow: false, reason: 'automation' }); });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
 });

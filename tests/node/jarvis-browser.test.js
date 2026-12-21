@@ -706,3 +706,141 @@ test('a browser panel moved to another workspace takes its tabs (memory and work
   const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
   assert.match(main, /ev\.type === 'panel-moved' && ev\.panelType === 'browser'.*services\.browser\?\.moveWorkspace/);
 });
+
+// ── per-site permissions ─────────────────────────────────────────────────────
+
+test('permissions: only camera, microphone, location, notifications and clipboard reading are askable', () => {
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: ['video'] }), ['camera']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: ['video', 'audio'] }), ['camera', 'microphone']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaType: 'audio' }), ['microphone']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: [] }), []);
+  for (const p of ['geolocation', 'notifications', 'clipboard-read']) assert.deepEqual(guards.askablePermissions(p), [p]);
+  for (const p of ['midi', 'midiSysex', 'pointerLock', 'fullscreen', 'openExternal', 'clipboard-sanitized-write', 'hid', 'serial', 'camera', 'unknown']) assert.deepEqual(guards.askablePermissions(p), [], p);
+  assert.equal(guards.permissionOrigin('https://example.com/a?b'), 'https://example.com');
+  assert.equal(guards.permissionOrigin('file:///etc/passwd'), '');
+  assert.equal(guards.permissionOrigin('not a url'), '');
+});
+
+test('permissions: remembered per origin in the browser settings file, listed and revoked; get() leaves them out', () => {
+  const dir = tmpDir();
+  const s = createBrowserSettings({ userDataDir: dir });
+  assert.equal(s.permissionOf('https://example.com', 'camera'), null);
+  assert.equal(s.rememberPermission('https://example.com', 'camera', true, 5).ok, true);
+  assert.equal(s.rememberPermission('https://example.com', 'geolocation', false, 6).ok, true);
+  assert.equal(s.rememberPermission('https://example.com', 'midi', true).code, 'bad_request');
+  assert.equal(s.rememberPermission('javascript:alert(1)', 'camera', true).code, 'bad_request');
+  assert.equal(s.permissionOf('https://example.com', 'camera'), 'allow');
+  assert.equal(s.permissionOf('https://example.com', 'geolocation'), 'deny');
+  assert.equal(s.permissionOf('https://other.example', 'camera'), null, 'per origin');
+  assert.equal('sitePermissions' in s.get(), false);
+  assert.equal(s.set({ recordHistory: false }).ok, true);
+  const again = createBrowserSettings({ userDataDir: dir });
+  assert.deepEqual(again.listPermissions(), [
+    { origin: 'https://example.com', permission: 'geolocation', allow: false, at: 6 },
+    { origin: 'https://example.com', permission: 'camera', allow: true, at: 5 },
+  ], 'kept across a restart, and a settings change does not lose them');
+  assert.equal(again.revokePermission('https://example.com', 'camera').removed, 1);
+  assert.equal(again.permissionOf('https://example.com', 'camera'), null);
+  assert.equal(again.revokePermission('https://example.com').removed, 1);
+  assert.deepEqual(again.listPermissions(), []);
+});
+
+function permissionRig() {
+  const settings = createBrowserSettings({});
+  const rig = makeBrowser({ settings });
+  return { ...rig, settings };
+}
+const askPage = (fake, view, permission, details = {}) => new Promise((resolve) => {
+  view.opts.webPreferences.session.perm(view.webContents, permission, resolve, { requestingUrl: view.webContents.url, ...details });
+});
+
+test('permissions: a site asks once in the panel; the answer is remembered for that origin and used for checks', async () => {
+  const { c, fake, events, settings, security } = permissionRig();
+  await c.newTab({ url: 'https://example.com/' });
+  const view = fake.views[0];
+  const pending = askPage(fake, view, 'media', { mediaTypes: ['video', 'audio'] });
+  await tick();
+  const ask = events.find((e) => e.type === 'permission');
+  assert.ok(ask, 'the panel is asked');
+  assert.deepEqual(ask.ask.permissions, ['camera', 'microphone']);
+  assert.equal(ask.ask.origin, 'https://example.com');
+  assert.deepEqual(c.permissions.pending({}).asks.map((q) => q.id), [ask.ask.id]);
+  assert.equal(c.answerPermission({ id: ask.ask.id, allow: true }).ok, true);
+  assert.equal(await pending, true);
+  assert.ok(events.some((e) => e.type === 'permission-done' && e.id === ask.ask.id && e.allow === true));
+  assert.equal(settings.permissionOf('https://example.com', 'camera'), 'allow');
+  assert.equal(settings.permissionOf('https://example.com', 'microphone'), 'allow');
+  // Asked again: answered from memory, no new question; the check handler agrees.
+  const before = events.filter((e) => e.type === 'permission').length;
+  assert.equal(await askPage(fake, view, 'media', { mediaTypes: ['audio'] }), true);
+  assert.equal(events.filter((e) => e.type === 'permission').length, before);
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'media', 'https://example.com', { mediaType: 'video' }), true);
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'geolocation', 'https://example.com', {}), false, 'not asked yet: no');
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'midi', 'https://example.com', {}), false);
+  // A block is remembered too.
+  const geo = askPage(fake, view, 'geolocation');
+  await tick();
+  const geoAsk = events.filter((e) => e.type === 'permission').at(-1);
+  c.answerPermission({ id: geoAsk.ask.id, allow: false });
+  assert.equal(await geo, false);
+  assert.equal(await askPage(fake, view, 'geolocation'), false);
+  assert.equal(c.answerPermission({ id: geoAsk.ask.id, allow: true }).code, 'not_found', 'an answered question cannot be answered again');
+  assert.equal(c.answerPermission({ id: 'nope', allow: true }).code, 'bad_request');
+  // Never-askable permissions are denied without a question.
+  assert.equal(await askPage(fake, view, 'midiSysex'), false);
+  assert.ok(security.some((s) => s.kind === 'browser_permission' && s.answer === 'allowed'));
+  // Revoked in Settings: the site asks again.
+  c.permissions.revoke({ origin: 'https://example.com', permission: 'microphone' });
+  const mic = askPage(fake, view, 'media', { mediaTypes: ['audio'] });
+  await tick();
+  assert.equal(events.filter((e) => e.type === 'permission').at(-1).ask.permissions[0], 'microphone');
+  c.shutdown();
+  assert.equal(await mic, false, 'closing the app answers open questions with no');
+});
+
+test('permissions: never asked while automation drives the tab; automation taking over drops an open question', async () => {
+  const { c, fake, events, settings, security } = permissionRig();
+  const tab = (await c.newTab({ url: 'https://example.com/' })).tab;
+  const view = fake.views[0];
+  c._tabs.get(tab.id).automating = 1;
+  assert.equal(await askPage(fake, view, 'notifications'), false);
+  assert.equal(events.some((e) => e.type === 'permission'), false, 'no question while Jarvis drives the page');
+  assert.ok(security.some((s) => s.kind === 'browser_permission' && s.answer === 'denied_automation'));
+  assert.equal(settings.permissionOf('https://example.com', 'notifications'), null, 'and nothing is remembered');
+  c._tabs.get(tab.id).automating = 0;
+  const open = askPage(fake, view, 'clipboard-read');
+  await tick();
+  assert.equal(c.permissions.pending({}).asks.length, 1);
+  c._emit('automation', { tabId: tab.id, active: true, action: 'click' });
+  assert.equal(await open, false);
+  assert.equal(c.permissions.pending({}).asks.length, 0);
+  assert.equal(settings.permissionOf('https://example.com', 'clipboard-read'), null);
+  // Closing the tab drops its question too.
+  const again = askPage(fake, view, 'clipboard-read');
+  await tick();
+  c.closeTab({ tabId: tab.id });
+  assert.equal(await again, false);
+  c.shutdown();
+});
+
+test('permissions IPC: answer, pending, list, revoke; checked; wired in preload and types', async () => {
+  const settings = createBrowserSettings({});
+  const { c, fake } = makeBrowser({ settings });
+  registerBrowser({ getController: () => c, settings, isLocked: () => false, getWindow: () => fake.win, log: quiet });
+  const main = fake.win.webContents;
+  await c.newTab({ url: 'https://example.com/' });
+  const answer = askPage(fake, fake.views[0], 'geolocation');
+  await tick();
+  const [ask] = (await invoke('browser:permission-pending', {}, main)).asks;
+  assert.equal(ask.origin, 'https://example.com');
+  assert.equal((await invoke('browser:permission-answer', { id: ask.id, allow: 'yes' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-answer', { id: ask.id, allow: true }, main)).ok, true);
+  assert.equal(await answer, true);
+  assert.deepEqual((await invoke('browser:permissions', {}, main)).permissions.map((p) => [p.origin, p.permission, p.allow]), [['https://example.com', 'geolocation', true]]);
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'file:///x' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'https://example.com', permission: 'midi' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'https://example.com' }, main)).removed, 1);
+  assert.deepEqual((await invoke('browser:permissions', {}, main)).permissions, []);
+  for (const ch of ['browser:permission-answer', 'browser:permission-pending', 'browser:permissions', 'browser:permission-revoke']) assert.ok(CHANNELS.includes(ch), ch);
+  c.shutdown();
+});

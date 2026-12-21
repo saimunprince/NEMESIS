@@ -31,6 +31,10 @@
  *   browser:settings-set   { persistProfile?, recordHistory?, downloadsDir?, searchEngine? } → { ok, settings }
  *   browser:clear-data     { history? }                             → { ok, history }
  *   browser:automation-status → { ok, running, tabId, queued }
+ *   browser:permission-answer { id, allow }                         → { ok, id, allow } (remembered for the site)
+ *   browser:permission-pending { workspaceId? }                     → { ok, asks[] } (questions still open)
+ *   browser:permissions    → { ok, permissions: [{ origin, permission, allow, at }] }
+ *   browser:permission-revoke { origin, permission? }               → { ok, removed }
  *
  * Every refusal is { ok: false, code, message?, field? }: bad_request (checked here), locked (Face
  * Lock or signed out; the view is hidden too), forbidden (not the main window), not_ready, and the
@@ -45,6 +49,9 @@ const TAB_ID = /^t_[0-9a-f]{16}$/;
 const BOOKMARK_ID = /^b_[0-9a-f]{16}$/;
 const DOWNLOAD_ID = /^d_[0-9a-f]{12}$/;
 const OVERLAY_ID = /^[a-z0-9:_-]{1,40}$/i;
+const ASK_ID = /^q_[0-9a-f]{12}$/;
+const ORIGIN = /^https?:\/\/[a-z0-9.[\]:-]{1,260}$/i;
+const PERMISSIONS = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read'];
 
 const wsId = (v, optional = true) => V.stringArg(v, { field: 'workspaceId', max: 18, pattern: WORKSPACE_ID, optional });
 const tabId = (v, field = 'tabId') => V.stringArg(v, { field, max: 18, pattern: TAB_ID });
@@ -102,6 +109,10 @@ const CHECKS = Object.freeze({
   }),
   'browser:clear-data': (a) => ({ history: V.boolArg(a.history, { field: 'history' }) }),
   'browser:automation-status': () => ({}),
+  'browser:permission-answer': (a) => ({ id: V.stringArg(a.id, { field: 'id', max: 14, pattern: ASK_ID }), allow: V.boolArg(a.allow, { field: 'allow', optional: false }) }),
+  'browser:permission-pending': (a) => ({ workspaceId: wsId(a.workspaceId) }),
+  'browser:permissions': () => ({}),
+  'browser:permission-revoke': (a) => ({ origin: V.stringArg(a.origin, { field: 'origin', max: 270, pattern: ORIGIN }), permission: V.enumArg(a.permission, PERMISSIONS, { field: 'permission', optional: true }) }),
 });
 const CHANNELS = Object.freeze(Object.keys(CHECKS));
 
@@ -139,6 +150,10 @@ function act(channel, c, a, { settings, automation }) {
     case 'browser:settings-get': return settings ? { ok: true, settings: settings.get() } : { ok: false, code: 'not_ready' };
     case 'browser:settings-set': return settings ? settings.set(a) : { ok: false, code: 'not_ready' };
     case 'browser:clear-data': return c.clearData(a);
+    case 'browser:permission-answer': return c.answerPermission(a);
+    case 'browser:permission-pending': return c.permissions.pending(a);
+    case 'browser:permissions': return c.permissions.list();
+    case 'browser:permission-revoke': return c.permissions.revoke(a);
     case 'browser:automation-status': return { ok: true, ...(automation ? automation.status() : { running: false, tabId: null, queued: 0 }) };
     default: return { ok: false, code: 'bad_request' };
   }
@@ -211,6 +226,10 @@ function registerBrowser({ getController, settings = null, getAutomation = () =>
   ipcMain.handle('browser:settings-set', run('browser:settings-set'));
   ipcMain.handle('browser:clear-data', run('browser:clear-data'));
   ipcMain.handle('browser:automation-status', run('browser:automation-status'));
+  ipcMain.handle('browser:permission-answer', run('browser:permission-answer'));
+  ipcMain.handle('browser:permission-pending', run('browser:permission-pending'));
+  ipcMain.handle('browser:permissions', run('browser:permissions'));
+  ipcMain.handle('browser:permission-revoke', run('browser:permission-revoke'));
 
   // Every browser event, to the main window only.
   let unsubscribe = () => {};
