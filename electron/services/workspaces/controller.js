@@ -37,9 +37,15 @@ const MAX_LAYOUT_CHARS = 100_000;
 const TEMPLATES = Object.freeze(['general', 'research', 'coding', 'map', 'monitoring']);
 /** Panel types are registered in the renderer (decision 6); main only checks the name's shape. */
 const PANEL_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
-const ID = { workspace: /^w_[0-9a-f]{16}$/, panel: /^p_[0-9a-f]{16}$/ };
+const ID = { workspace: /^w_[0-9a-f]{16}$/, panel: /^p_[0-9a-f]{16}$/, location: /^l_[0-9a-f]{16}$/, route: /^r_[0-9a-f]{16}$/ };
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const DEFAULT_TITLE = 'General';
+// Phase E (map): sizes of what a workspace keeps of its map.
+const MAX_MAP_LAYERS_CHARS = 200_000;
+const MAX_SAVED = 1000;
+const MAX_ROUTE_POINTS = 1000;
+const MAP_NAME = /^[a-z0-9-]{0,40}$/;
+const ROUTE_MODES = Object.freeze(['', 'straight', 'driving', 'walking', 'cycling']);
 
 class Refusal extends Error {
   constructor(code, message, field) {
@@ -522,6 +528,139 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     return res;
   }
 
+  // ── the map (Phase E): one view per workspace, saved places and routes ──────
+
+  const num = (v, field, min, max) => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) refuse('bad_request', `${field} must be a number from ${min} to ${max}`, field);
+    return v;
+  };
+  const mapRow = (m) => (m ? {
+    workspaceId: m.workspace_id,
+    provider: m.provider,
+    style: m.style,
+    center: m.center_lat === null || m.center_lng === null ? null : { lat: m.center_lat, lng: m.center_lng },
+    zoom: m.zoom,
+    bearing: m.bearing,
+    pitch: m.pitch,
+    layers: (() => { try { return JSON.parse(m.layers || '{}'); } catch { return {}; } })(),
+    updatedAt: m.updated_at,
+  } : null);
+  const locationRow = (l) => ({ id: l.id, workspaceId: l.workspace_id, name: l.name, lat: l.lat, lng: l.lng, note: l.note, createdAt: l.created_at });
+  const routeRow = (r) => ({
+    id: r.id, workspaceId: r.workspace_id, name: r.name, mode: r.mode, distanceM: r.distance_m, createdAt: r.created_at,
+    points: (() => { try { return JSON.parse(r.points || '[]'); } catch { return []; } })(),
+  });
+  const optWorkspace = (d, v) => (v === undefined || v === null ? null : openWorkspace(d, v, 'workspaceId').id);
+
+  /** The saved map view of one workspace, or `map: null` when it has none yet. */
+  function mapGet(raw) {
+    const a = arg(raw);
+    return read((d) => {
+      checkId('workspace', a.workspaceId, 'workspaceId');
+      if (!rows.getWorkspace(d, a.workspaceId)) refuse('not_found', 'no such workspace', 'workspaceId');
+      return { map: mapRow(rows.mapStateOf(d, a.workspaceId)) };
+    });
+  }
+
+  /** Writes the map view of a workspace whole: center, zoom, style, and markers / areas / routes / history as `layers`. */
+  function mapSave(raw) {
+    const a = arg(raw);
+    return change('map-saved', (d) => {
+      const w = openWorkspace(d, a.workspaceId, 'workspaceId');
+      const provider = a.provider === undefined ? '' : a.provider;
+      const style = a.style === undefined ? '' : a.style;
+      if (typeof provider !== 'string' || !MAP_NAME.test(provider)) refuse('bad_request', 'provider is not a provider name', 'provider');
+      if (typeof style !== 'string' || !MAP_NAME.test(style)) refuse('bad_request', 'style is not a style name', 'style');
+      let lat = null;
+      let lng = null;
+      if (a.center !== undefined && a.center !== null) {
+        const c = arg(a.center);
+        lat = num(c.lat, 'center.lat', -90, 90);
+        lng = num(c.lng, 'center.lng', -180, 180);
+      }
+      const zoom = a.zoom === undefined || a.zoom === null ? null : num(a.zoom, 'zoom', 0, 24);
+      const bearing = a.bearing === undefined ? 0 : num(a.bearing, 'bearing', -360, 360);
+      const pitch = a.pitch === undefined ? 0 : num(a.pitch, 'pitch', 0, 85);
+      const layers = jsonText(a.layers, MAX_MAP_LAYERS_CHARS, 'layers');
+      rows.upsertMapState(d, { workspace_id: w.id, provider, style, center_lat: lat, center_lng: lng, zoom, bearing, pitch, layers: JSON.stringify(layers), updated_at: now() });
+      return { value: { map: mapRow(rows.mapStateOf(d, w.id)) }, event: { workspaceId: w.id } };
+    });
+  }
+
+  /** Saved places: a workspace's own and the ones kept for every workspace (no workspace). */
+  function locationsList(raw) {
+    const a = arg(raw);
+    return read((d) => {
+      if (a.workspaceId !== undefined) checkId('workspace', a.workspaceId, 'workspaceId');
+      return { locations: rows.savedLocationsOf(d, a.workspaceId).map(locationRow) };
+    });
+  }
+
+  function locationSave(raw) {
+    const a = arg(raw);
+    return change('location-saved', (d) => {
+      const workspaceId = optWorkspace(d, a.workspaceId);
+      const name = cleanTitle(a.name, { field: 'name' });
+      const lat = num(a.lat, 'lat', -90, 90);
+      const lng = num(a.lng, 'lng', -180, 180);
+      const note = a.note === undefined || a.note === '' ? '' : cleanTitle(a.note, { field: 'note' });
+      if (rows.countSavedLocations(d) >= MAX_SAVED) refuse('limit', `at most ${MAX_SAVED} saved places`);
+      const id = checkId('location', idGen('l'), 'id');
+      rows.insertSavedLocation(d, { id, workspace_id: workspaceId, name, lat, lng, note, created_at: now() });
+      return { value: { location: locationRow(rows.getSavedLocation(d, id)) }, event: { workspaceId, locationId: id } };
+    });
+  }
+
+  function locationDelete(raw) {
+    const a = arg(raw);
+    return change('location-deleted', (d) => {
+      checkId('location', a.id, 'id');
+      const l = rows.getSavedLocation(d, a.id);
+      if (!l) refuse('not_found', 'no such saved place', 'id');
+      rows.deleteSavedLocation(d, l.id);
+      return { value: { id: l.id }, event: { workspaceId: l.workspace_id, locationId: l.id } };
+    });
+  }
+
+  function routesList(raw) {
+    const a = arg(raw);
+    return read((d) => {
+      if (a.workspaceId !== undefined) checkId('workspace', a.workspaceId, 'workspaceId');
+      return { routes: rows.savedRoutesOf(d, a.workspaceId).map(routeRow) };
+    });
+  }
+
+  function routeSave(raw) {
+    const a = arg(raw);
+    return change('route-saved', (d) => {
+      const workspaceId = optWorkspace(d, a.workspaceId);
+      const name = cleanTitle(a.name, { field: 'name' });
+      if (!Array.isArray(a.points) || a.points.length < 2 || a.points.length > MAX_ROUTE_POINTS) refuse('bad_request', `points must be 2 to ${MAX_ROUTE_POINTS} [lat, lng] pairs`, 'points');
+      const points = a.points.map((p, i) => {
+        if (!Array.isArray(p) || p.length !== 2) refuse('bad_request', 'each point is [lat, lng]', `points[${i}]`);
+        return [num(p[0], `points[${i}][0]`, -90, 90), num(p[1], `points[${i}][1]`, -180, 180)];
+      });
+      const mode = a.mode === undefined ? '' : a.mode;
+      if (!ROUTE_MODES.includes(mode)) refuse('bad_request', 'unknown route mode', 'mode');
+      const distance = a.distanceM === undefined || a.distanceM === null ? null : num(a.distanceM, 'distanceM', 0, 1e8);
+      if (rows.countSavedRoutes(d) >= MAX_SAVED) refuse('limit', `at most ${MAX_SAVED} saved routes`);
+      const id = checkId('route', idGen('r'), 'id');
+      rows.insertSavedRoute(d, { id, workspace_id: workspaceId, name, points: JSON.stringify(points), mode, distance_m: distance, created_at: now() });
+      return { value: { route: routeRow(rows.getSavedRoute(d, id)) }, event: { workspaceId, routeId: id } };
+    });
+  }
+
+  function routeDelete(raw) {
+    const a = arg(raw);
+    return change('route-deleted', (d) => {
+      checkId('route', a.id, 'id');
+      const r = rows.getSavedRoute(d, a.id);
+      if (!r) refuse('not_found', 'no such saved route', 'id');
+      rows.deleteSavedRoute(d, r.id);
+      return { value: { id: r.id }, event: { workspaceId: r.workspace_id, routeId: r.id } };
+    });
+  }
+
   /** For diagnostics: facts only, never titles or panel contents. */
   function status() {
     if (!db) return { open: false, failure, file: path.join(dir, 'workspaces.db') };
@@ -545,11 +684,12 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
   return {
     list, get, create, rename, close, reopen, duplicate, reorder, pin, switchTo,
     openPanel, closePanel, movePanel, save, restore, status, shutdown,
+    mapGet, mapSave, locationsList, locationSave, locationDelete, routesList, routeSave, routeDelete,
     on: bus.on,
   };
 }
 
 module.exports = {
   createWorkspaceController, MAX_OPEN, MAX_PANELS, KEEP_CLOSED, MAX_TITLE, TEMPLATES, PANEL_TYPE, ID,
-  MAX_PANEL_STATE_CHARS, MAX_LAYOUT_CHARS,
+  MAX_PANEL_STATE_CHARS, MAX_LAYOUT_CHARS, MAX_MAP_LAYERS_CHARS, ROUTE_MODES,
 };

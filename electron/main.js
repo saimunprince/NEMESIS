@@ -118,6 +118,8 @@ if (process.platform === 'linux') { try { app.setDesktopName('jarvis.desktop'); 
 // Must precede app.ready.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'jarvis-media', privileges: { secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+  // The map's tiles through main, so the provider key never reaches the page (services/geo/tile-protocol.js).
+  require('./services/geo/tile-protocol').TILE_SCHEME_PRIVILEGES,
 ]);
 
 const USER_DATA = app.getPath('userData');
@@ -714,9 +716,9 @@ function setupSession() {
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
     "worker-src 'self' blob:",
-    "connect-src * ws: wss: data: blob:",
+    "connect-src * ws: wss: data: blob: jarvis-tiles:",
     'media-src * data: blob:',
-    'img-src * data: blob:',
+    'img-src * data: blob: jarvis-tiles:',
     "style-src 'self' 'unsafe-inline' https:",
     "font-src 'self' data: https:",
     "frame-src 'self' https: http: blob: data:",
@@ -2076,6 +2078,10 @@ function buildServices() {
     services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
     require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
+  // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.
+  try {
+    services.geo = require('./main/ipc/geo-handlers').registerGeo({ userDataDir, keyStore, getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+  } catch (err) { console.warn('[Geo] could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -2273,6 +2279,7 @@ async function shutdownServices() {
     ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
     ['memory', () => services.memory?.shutdown()],
     ['workspaces', () => services.workspaces?.shutdown()],
+    ['geo', () => services.geo?.stop()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
     ['tool-stats', () => { services.toolStats?.flush?.(); }],
@@ -2431,6 +2438,7 @@ app.whenReady().then(async () => {
   });
   setupSession();
   registerMediaProtocol();
+  try { require('./services/geo/tile-protocol').registerTileProtocol(protocol, () => services.geo || null); } catch (err) { console.warn('[Geo] tile route not registered:', err?.message || err); }
   ensureJarvisDirectories(app);
 
   registerMainHandlers();
