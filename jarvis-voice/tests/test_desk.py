@@ -287,11 +287,12 @@ class FloorOnLinuxTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the non-Windows reader")
     def test_read_signals_off_windows_uses_the_desk(self):
         _h, d = linux(DeskLink(front={"ok": True, "title": "x" * 500, "app": "code", "pid": 50, "index": 0, "password": None}))
-        with mock.patch.object(desk, "current", return_value=d):
+        quiet = mock.patch.object(floor, "linux_signals", lambda pid: ([], False, False))  # no real desktop tools here
+        with quiet, mock.patch.object(desk, "current", return_value=d):
             got = floor.read_signals(0)
         self.assertEqual(got.app, "code")
         self.assertEqual(len(got.title), floor.TITLE_LIMIT)
-        with mock.patch.object(desk, "current", side_effect=RuntimeError("boom")):
+        with quiet, mock.patch.object(desk, "current", side_effect=RuntimeError("boom")):
             self.assertEqual(floor.read_signals(0), floor.Signals())
 
 
