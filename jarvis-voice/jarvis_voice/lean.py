@@ -906,7 +906,7 @@ def work_plan_for(
 LEAN_SERVER = "lean"
 LEAN_PREFIX = f"mcp__{LEAN_SERVER}__"
 OPEN_TOOL = "open"
-OPEN_DESCRIPTION = "Open an app (its name, like \"Spotify\" or \"Notepad\") or a web page (an https:// link) on this PC."
+OPEN_DESCRIPTION = "Open an app (its name, like \"Spotify\" or \"Notepad\") or a web page (https:// link). A web search: https://www.google.com/search?q=<words>."
 OPEN_SCHEMA = {"type": "object", "properties": {"target": {"type": "string", "description": "App name or https:// link."}}, "required": ["target"]}
 OPEN_TOOL_TOKENS = estimate_tokens({"name": f"{LEAN_PREFIX}{OPEN_TOOL}", "description": OPEN_DESCRIPTION, "input_schema": OPEN_SCHEMA})
 
