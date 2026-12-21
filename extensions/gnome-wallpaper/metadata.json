@@ -1,0 +1,18 @@
+{
+  "uuid": "jarvis-wallpaper@nemesis.local",
+  "name": "Jarvis Living Wallpaper",
+  "description": "Shows the Jarvis living wallpaper behind the desktop icons. Installed and used by the Jarvis app; it does nothing while Jarvis's wallpaper is off. No network, no settings.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "version": 1
+}

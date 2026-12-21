@@ -43,6 +43,10 @@ extraResources:
   # Chrome control (B9): the unpacked extension the user loads once in chrome://extensions.
   - from: extensions/jarvis-chrome
     to: jarvis-chrome
+  # Living wallpaper on GNOME: the shell extension the app copies into the user's
+  # ~/.local/share/gnome-shell/extensions (electron/platform/gnome-wallpaper.js).
+  - from: extensions/gnome-wallpaper
+    to: gnome-wallpaper
   - from: wake_word_bg.py
     to: wake_word_bg.py
   - from: videos

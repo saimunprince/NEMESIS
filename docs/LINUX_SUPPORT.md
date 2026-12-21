@@ -32,7 +32,18 @@ What an engineer needs on top of that is where the Linux code lives:
 | Tests | `tests/node/linux-desktop.test.js`, `tests/node/command-policy-posix.test.js`, `jarvis-voice/tests/test_safety_posix.py`, `test_hostos.py`, `test_lean_open_linux.py` | the POSIX ones are skipped on Windows |
 | CI | `.github/workflows/ci.yml`, job `linux` (`ubuntu-latest`) | Node tests, IPC contract, Python runtimes, voice tests; computer tests under `xvfb-run` with `continue-on-error` |
 
-Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper, the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+
+### Living wallpaper on GNOME (December 2026, not manually verified)
+
+On GNOME an app cannot place its own window behind the desktop icons, so Jarvis ships a small GNOME Shell extension, `extensions/gnome-wallpaper` (uuid `jarvis-wallpaper@nemesis.local`, GNOME 45 to 50). The app side is `electron/platform/gnome-wallpaper.js`; `electron/services/desktop-presence.js` uses it where the Windows helper is not available.
+
+- Offered on Linux when the desktop is GNOME, the session is Wayland or X11 and `gnome-extensions` is on PATH. Elsewhere the switch is off with the reason (not GNOME, tool missing, no graphical session).
+- Turning the wallpaper on copies the extension into `~/.local/share/gnome-shell/extensions/<uuid>/` (or under `XDG_DATA_HOME`) and runs `gnome-extensions enable`; a shell that has not loaded the extension yet refuses that, so the uuid is added to `org.gnome.shell enabled-extensions` with `gsettings`. All user level, no sudo.
+- GNOME loads a newly installed extension only at the next login. The switch stays on and its status line says "Log out and back in once to finish turning on the living wallpaper"; Jarvis never logs out or restarts the shell. At the next start it finds the extension active and opens the wallpaper.
+- The wallpaper window is titled "Jarvis Living Wallpaper" and sized to all screens. The extension shows a live copy of it on every monitor's desktop background (above the picture, under Desktop Icons NG and every window), keeps the real window invisible, below everything, on all workspaces and out of Alt+Tab, the dash and the overview, and writes `$XDG_RUNTIME_DIR/jarvis-wallpaper/state.json` so the app knows it took the window. Turning the extension off restores and minimises the window; the app then closes it.
+- On Linux there is no full-screen or covered-desktop pause (no occlusion watch); the page pauses on battery as on Windows.
+- Tests: `tests/node/gnome-wallpaper.test.js`, `tests/node/presence-gnome-wallpaper.test.js` (temporary HOME and fake programs only).
 
 ### What that one run does and does not prove
 
