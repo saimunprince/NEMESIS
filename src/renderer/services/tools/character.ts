@@ -1,5 +1,5 @@
-import { activate, activeCharacter, listCharacters, shownName, touchFor, type CharacterEntry, type Store } from '../persona';
-import { RECAST_FOLD_MS, recastDone, releaseSpeaker, requestRecast } from '../recast';
+import { activeCharacter, listCharacters, shownName, touchFor, type CharacterEntry, type Store } from '../persona';
+import { switchCharacter as putInCharge } from '../characterSwitch';
 import { brief, fail, ok, type ToolSpec } from './types';
 
 /** Short words people use for the ready-made roles. */
@@ -92,23 +92,12 @@ export const switchCharacter: ToolSpec = {
     const next = found.entry;
     const nextName = shownName(next, touchFor(next.id));
     if (next.id === current.id) return ok(`${nextName} is already in use: nothing changed. Tell them in a few words, in character.`, `Already ${nextName}`);
-    const detail = {
-      fromName: shownName(current, touchFor(current.id)),
-      fromGender: current.gender,
-      toId: next.id,
-      toName: nextName,
-      toGender: next.gender,
-    };
-    // The orb folds in first; the new look is put in while it is folded (services/recast.ts).
-    requestRecast(detail);
-    await new Promise((resolve) => setTimeout(resolve, RECAST_FOLD_MS));
-    const res = await activate(ipc, next);
+    // The orb folds, the character goes in while it is folded, the call opens again (services/characterSwitch.ts).
+    const res = await putInCharge(ipc, next);
     if (!res.ok) {
-      releaseSpeaker();
       const why = res.code === 'locked' ? 'Jarvis is locked or signed out' : res.message || 'it could not be saved';
       return fail(`The character was not switched: ${why}. Tell them briefly.`, 'Not switched');
     }
-    recastDone(detail);
     return ok(
       `Switched to ${nextName}. Answer with one or two words only, in their language ("Okay.", "Thik ache."), nothing else: ` +
         `the conversation restarts in a moment and ${nextName} greets them in their own voice.`,

@@ -185,7 +185,7 @@ export const en = {
   'character.needPersonality': "Describe the personality in a sentence or two (at least 20 characters).",
   'character.readError': "Could not read the voice settings.",
   'character.keepError': "Could not keep the name and personality on this PC.",
-  'character.savedLive': "Saved. {name} takes over from the next conversation; this one keeps its voice.",
+  'character.savedLive': "Saved. {name} takes over now, in this conversation.",
   'character.savedIdle': "Saved. {name} answers from the next conversation.",
   'recast.caption': "Switching to {name}",
   'character.theNew': "The new character",

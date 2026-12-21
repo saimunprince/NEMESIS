@@ -153,6 +153,11 @@ export function useJarvis(): Jarvis {
           await pause(Math.round(RECAST_OPEN_MS / 2));
           if (!current()) return;
           const voice = session.isVoiceOn;
+          // No conversation going (a switch on the Character page): the next one starts with the new character.
+          if (!session.isOnline && !voice) {
+            releaseSpeaker();
+            return;
+          }
           await session.hangup();
           // The old character's call is over: from here the replies are the new one's.
           releaseSpeaker();

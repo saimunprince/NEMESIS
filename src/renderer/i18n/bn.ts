@@ -171,7 +171,7 @@ export const bn: Record<keyof typeof en, string> = {
   'character.needPersonality': "এক-দুই বাক্যে ব্যক্তিত্বটা লিখুন (অন্তত ২০ অক্ষর)।",
   'character.readError': "ভয়েস সেটিংস পড়া গেল না।",
   'character.keepError': "নাম আর ব্যক্তিত্ব এই পিসিতে রাখা গেল না।",
-  'character.savedLive': "সেভ হয়েছে। পরের কথোপকথন থেকে {name} দায়িত্ব নেবে; এখনকারটা আগের ভয়েসেই চলবে।",
+  'character.savedLive': "সেভ হয়েছে। {name} এখনই, এই কথোপকথনেই দায়িত্ব নিচ্ছে।",
   'character.savedIdle': "সেভ হয়েছে। পরের কথোপকথন থেকে {name} উত্তর দেবে।",
   'recast.caption': "{name}-এ বদলানো হচ্ছে",
   'character.theNew': "নতুন চরিত্র",
