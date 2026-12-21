@@ -567,6 +567,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if config.thinking is not None:
             kwargs["thinking"] = config.thinking
         flag_settings: dict[str, Any] = json.loads(memory_settings) if memory_settings else {}
+        if "Bash" in kwargs["tools"]:
+            # Linux: the sandboxed commands reach the desktop session (sound, network, settings, D-Bus).
+            reach_env, reach_settings = hostos.desktop_reach()
+            kwargs["env"] = {**reach_env, **kwargs["env"]}
+            flag_settings.update(reach_settings)
         if config.lean is not None:
             # Lean mode: a command's inline output stays short (the rest goes to a file).
             flag_settings.update(lean.CLI_SETTINGS)

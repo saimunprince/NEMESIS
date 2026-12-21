@@ -90,7 +90,7 @@ const ENGINE_REASONS = Object.freeze([
   [/no command or file tools are given/i, REASONS.NOT_PROVIDED],
   [/the app gave no tools/i, REASONS.NOT_PROVIDED],
   [/reminder tools are not given/i, REASONS.NOT_PROVIDED],
-  [/works only on Windows/i, REASONS.NOT_ON_THIS_OS],
+  [/works only on Windows|gives no way in for/i, REASONS.NOT_ON_THIS_OS],
   [/account sign-in/i, REASONS.NEEDS_SIGN_IN],
   [/turned off in Settings/i, REASONS.SWITCHED_OFF],
   [/is off in Settings/i, REASONS.SWITCHED_OFF],

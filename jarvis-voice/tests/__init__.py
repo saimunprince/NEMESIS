@@ -10,3 +10,5 @@ if not _os.environ.get("JARVIS_DATA_DIR"):
 # The Linux screen hands (linux_hands.supported) depend on the desktop the tests run on: off, so the
 # prompts and tool lists are the same everywhere. Tests of the Linux hands turn it on themselves.
 _os.environ.setdefault("JARVIS_SCREEN_HANDS", "off")
+# The machine profile (machine.py) reads the machine the tests run on: off for the same reason.
+_os.environ.setdefault("JARVIS_MACHINE_PROFILE", "off")

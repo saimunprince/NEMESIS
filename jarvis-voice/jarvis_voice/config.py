@@ -1554,6 +1554,15 @@ def pc_facts(settings: Settings) -> str:
     ]
     if settings.agent.user_name:
         lines.insert(0, f"- The person you are talking with is {settings.agent.user_name}.")
+    # What this machine really has (machine.py): the brain does tasks with it instead of fixed features.
+    try:
+        from jarvis_voice import machine
+
+        about = machine.about()
+    except Exception:  # noqa: BLE001 — never costs the prompt
+        about = ""
+    if about:
+        lines.append(about)
     return "\n".join(lines)
 
 

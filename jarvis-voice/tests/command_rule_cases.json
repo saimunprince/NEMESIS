@@ -257,6 +257,16 @@
    "bash": false
   },
   {
+   "rule": "posix-secrets",
+   "command": "gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SearchItems {}",
+   "bash": true
+  },
+  {
+   "rule": "posix-secrets",
+   "command": "qdbus org.kde.kwalletd6 /modules/kwalletd6 readPassword 1 Passwords x jarvis",
+   "bash": true
+  },
+  {
    "rule": "posix-ownership",
    "command": "chgrp -R x /home",
    "bash": false
@@ -389,6 +399,10 @@
   },
   {
    "command": "cat /proc/cpuinfo",
+   "bash": true
+  },
+  {
+   "command": "gsettings get org.gnome.desktop.interface color-scheme",
    "bash": true
   }
  ]

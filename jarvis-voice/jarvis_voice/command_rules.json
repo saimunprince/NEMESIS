@@ -132,7 +132,7 @@
    "id": "posix-secrets",
    "flags": "i",
    "why": "it reads saved passwords, cookies, keys or other secrets",
-   "pattern": "/etc/(?:shadow|gshadow|sudoers(?:\\.d)?)\\b|\\bsecret-tool\\s+(?:lookup|search)\\b|\\.local/share/(?:keyrings|kwalletd)\\b|\\bkwallet-query\\b|\\bsecurity\\s+(?:find|dump)-\\w*(?:password|keychain)\\b|\\bgnome-keyring-daemon\\b[^\\n;|]*--unlock"
+   "pattern": "/etc/(?:shadow|gshadow|sudoers(?:\\.d)?)\\b|\\bsecret-tool\\s+(?:lookup|search)\\b|\\.local/share/(?:keyrings|kwalletd)\\b|\\bkwallet-query\\b|\\bsecurity\\s+(?:find|dump)-\\w*(?:password|keychain)\\b|\\bgnome-keyring-daemon\\b[^\\n;|]*--unlock|\\borg[./]freedesktop[./]secrets\\b|\\borg\\.kde\\.kwalletd\\d*\\b|/modules/kwalletd\\d*\\b"
   },
   {
    "id": "posix-ownership",

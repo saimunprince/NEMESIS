@@ -20,6 +20,34 @@ IS_LINUX = sys.platform.startswith("linux")
 COMMANDS_ARE_SANDBOXED = IS_LINUX
 
 
+def desktop_reach(environ: dict[str, str] | None = None, exists=os.path.exists) -> tuple[dict[str, str], dict]:
+    """Linux: what the brain's sandboxed commands need to reach the desktop session.
+
+    The CLI runs each command in bubblewrap (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), which hides
+    /run/user/<uid> and /run/dbus and drops XDG_RUNTIME_DIR. Without them nmcli, wpctl, pactl,
+    gsettings, playerctl and busctl cannot reach NetworkManager, PipeWire or the session bus.
+    Returns (environment for the CLI, flag settings): the two folders readable in the sandbox, and
+    where PipeWire, Pulse and the session bus live. The password stores reached over D-Bus stay
+    refused by the hard-deny list (command_rules.json, posix-secrets). Elsewhere: nothing.
+    """
+    if not IS_LINUX:
+        return {}, {}
+    env = os.environ if environ is None else environ
+    runtime = str(env.get("XDG_RUNTIME_DIR") or "")
+    readable = [path for path in (runtime, "/run/dbus") if path and exists(path)]
+    if not readable:
+        return {}, {}
+    extra: dict[str, str] = {}
+    if runtime in readable:
+        if exists(os.path.join(runtime, "pipewire-0")):
+            extra["PIPEWIRE_RUNTIME_DIR"] = runtime
+        if exists(os.path.join(runtime, "pulse", "native")):
+            extra["PULSE_SERVER"] = "unix:" + os.path.join(runtime, "pulse", "native")
+        if not env.get("DBUS_SESSION_BUS_ADDRESS") and exists(os.path.join(runtime, "bus")):
+            extra["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + os.path.join(runtime, "bus")
+    return extra, {"sandbox": {"filesystem": {"allowRead": readable}}}
+
+
 def on_windows() -> bool:
     """Win32 calls (ctypes.windll, UI Automation, Windows OCR) can be used here.
 
@@ -27,6 +55,11 @@ def on_windows() -> bool:
     themselves (docs/PLATFORM_ARCHITECTURE.md 8.2, tests/node/platform-guard.test.js).
     """
     return IS_WINDOWS
+
+
+def on_linux() -> bool:
+    """Linux: the desktop is reached through D-Bus, the freedesktop files and the CLI tools found on PATH."""
+    return IS_LINUX
 
 
 def detach_prefix() -> list[str]:

@@ -134,7 +134,7 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
         elif settings.screen_aim == "off":
             reason = "screen control is turned off in Settings"
         else:
-            reason = "screen control works only on Windows"
+            reason = "this desktop gives no way in for screen control (it works on Windows, and on a Linux Wayland desktop with screen sharing)"
         caps.append(Capability("screen", "You can see the screen and use the mouse and keyboard.", False, reason))
 
     # Phone messaging.
