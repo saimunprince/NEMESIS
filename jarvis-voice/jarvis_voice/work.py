@@ -127,6 +127,7 @@ def _route_key(settings: Settings) -> tuple[str, ...]:
         ",".join(settings.skills.qualified), settings.skills.version,
         # The approval setting is fixed per brain (agent.py hook timeout): toggling it = new brain.
         str(getattr(settings, "approve_irreversible", False)),
+        str(getattr(settings, "approvals_mode", "full-trust")),
     )
 
 
@@ -324,6 +325,7 @@ class Desk:
             persona_tools=list(settings.character.tools),
             # Optional on-screen approval before irreversible actions (off by default).
             approve_irreversible=getattr(settings, "approve_irreversible", False),
+            approvals_mode=getattr(settings, "approvals_mode", "full-trust"),
             lean=plan,
             # User-added MCP connectors (connectors.py): the same ones the New lane has.
             connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],

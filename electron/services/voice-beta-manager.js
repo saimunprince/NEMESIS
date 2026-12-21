@@ -106,6 +106,7 @@ const {
   MODES,
   VOICES,
   SPEECH,
+  APPROVALS,
   EARS,
   IMAGE_MODEL_ID,
   GATEWAY_TIMEOUT_MS,
@@ -379,6 +380,8 @@ class VoiceBetaManager {
       stayQuiet: stored.stayQuiet === true,
       // "Ask before irreversible actions" (W9): OFF unless the user turned it on.
       askBeforeIrreversible: stored.askBeforeIrreversible === true,
+      // Approvals mode: full trust unless the user chose "ask" (or turned the irreversible question on before it existed).
+      approvals: APPROVALS.includes(stored.approvals) ? stored.approvals : (stored.askBeforeIrreversible === true ? 'ask' : 'full-trust'),
       speech: SPEECH.includes(stored.speech) ? stored.speech : 'cloud',
       offlineEars: EARS.includes(stored.offlineEars) ? stored.offlineEars : 'base',
       imageModel: IMAGE_MODEL_ID.test(String(stored.imageModel || '')) ? stored.imageModel : '',
@@ -439,8 +442,9 @@ class VoiceBetaManager {
         blocked_commands: this._blockedPhrases(),
         language: this._language(),
         phone: this._phoneOn(),
-        // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
-        approve_irreversible: config.askBeforeIrreversible === true,
+        // Approvals mode (engine approval.py) and the optional irreversible question, which only counts while asking.
+        approvals_mode: config.approvals,
+        approve_irreversible: config.approvals === 'ask' && config.askBeforeIrreversible === true,
         speech: config.speech || 'cloud',
         offline_ears: config.offlineEars || 'base',
         // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.
@@ -487,7 +491,8 @@ class VoiceBetaManager {
       blocked_commands: this._blockedPhrases(),
       language: this._language(),
       phone: this._phoneOn(),
-      approve_irreversible: config.askBeforeIrreversible === true,
+      approvals_mode: config.approvals,
+      approve_irreversible: config.approvals === 'ask' && config.askBeforeIrreversible === true,
       speech: config.speech || 'cloud',
       offline_ears: config.offlineEars || 'base',
       // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.

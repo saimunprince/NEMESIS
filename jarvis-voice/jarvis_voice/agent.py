@@ -637,7 +637,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
             servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
                 *self._screen.sdk_tools(), *vision.sdk_tools(self._screen), *vision_tools.resolver_sdk_tools(self._screen),
-                *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
+                *windows_tools.sdk_tools_for(
+                    self._screen, lambda: list(self._taint),
+                    full_trust=lambda: approval.full_trust(getattr(self._config, "approvals_mode", approval.FULL_TRUST)),
+                ),
                 *walkthrough.sdk_tools(self._screen),
                 *draw.sdk_tools(self._screen),
             ])
@@ -1330,7 +1333,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 return await self._board_gate(name, args)
             if name.startswith(BROWSER_PREFIX):
                 # Product rule (browser.py): buying, paying, signing up, deleting an account or sending on
-                # a website always asks on screen, whatever the "Ask before irreversible actions" setting.
+                # a website always asks on screen, whatever the "Ask before irreversible actions" setting,
+                # in both approvals modes (approval.py): it spends money or speaks for the user off the PC.
                 question = browser.confirm_needed(name, args)
                 if question:
                     tainted = taint.audit_label(self._taint)
@@ -1338,15 +1342,23 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                         logger.info(f"Agent: {name} refused — the user did not confirm the purchase / sign-up / send")
                         return False, browser.CONFIRM_DECLINED
                     return True, ""
-            # "Ask before irreversible actions" (optional, off by default): the irreversible kinds ask.
+            # Approvals mode (approval.py, owner decision "Full trust + 2 safety"): in full trust (the default)
+            # Jarvis's own questions are off; the hard-deny list above and the taint gate below still hold.
+            full_trust = approval.full_trust(getattr(self._config, "approvals_mode", approval.FULL_TRUST))
+            # "Ask before irreversible actions" (optional, off by default; only while approvals ask).
             summary = (
-                safety.approval_summary(name, args, self._config.memory_dir) if self._config.approve_irreversible else ""
+                safety.approval_summary(name, args, self._config.memory_dir)
+                if self._config.approve_irreversible and not full_trust else ""
             )
-            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC always asks, in every turn.
+            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC asks — in every turn while approvals
+            # ask; in full trust only after untrusted content this turn (the taint gate's "sending").
             sends = safety.sends_off_pc(name, checked)
-            if sends and not summary:
+            if sends and not summary and (not full_trust or self._taint):
                 summary = safety.send_summary(name, checked)
             tainted = ""
+            if sends and full_trust and self._taint:
+                tainted = taint.audit_label(self._taint)
+                summary = taint.summary(self._taint, "send files or data off this PC", sends)
             if self._taint:
                 # Taint gate (E-06; SA-02, owner 9 Dec 2026: whatever the setting says): after untrusted
                 # content this turn, every shell command, file change outside Jarvis's own folders,

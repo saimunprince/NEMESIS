@@ -192,6 +192,10 @@ describe('the profile panel', () => {
     expect(invoke).toHaveBeenCalledWith('clipboard-actions:set', { enabled: true });
     expect((screen.getByRole('checkbox', { name: 'Clipboard quick actions' }) as HTMLInputElement).checked).toBe(true);
 
+    expect((screen.getByRole('radio', { name: 'Full trust' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Ask me first' }));
+    await act(async () => {});
+    expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { approvals: 'ask' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ask before irreversible actions' }));
     await act(async () => {});
     expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { askBeforeIrreversible: true });

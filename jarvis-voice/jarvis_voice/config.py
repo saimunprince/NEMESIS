@@ -578,8 +578,10 @@ class AppConfig:
     language: str = "auto"
     # The user is signed in to a Jarvis account: the `message_phone` tool can reach their phone.
     phone: bool = False
-    # "Ask before irreversible actions" (W9): OFF unless the app sends exactly `true`.
+    # "Ask before irreversible actions" (W9): OFF unless the app sends exactly `true` AND approvals ask.
     approve_irreversible: bool = False
+    # Approvals mode (approval.py): "full-trust" (default: only the hard-deny list and the taint gate) or "ask".
+    approvals_mode: str = "full-trust"
     # Cross-provider fallback ladder (agent brains only), tried in order when the main brain
     # fails before saying anything (quota, 5xx, unreachable). Empty = no ladder (as before).
     fallback: list["Brain"] = field(default_factory=list)
@@ -632,6 +634,8 @@ class Settings:
     phone: bool = False
     # Optional on-screen approval before irreversible actions (approval.py). Default off.
     approve_irreversible: bool = False
+    # Approvals mode (approval.py): full-trust by default, "ask" = the earlier questions.
+    approvals_mode: str = "full-trust"
     # App ne clip kaan maange (AppConfig.clip) — asal faisla `clip_ears` mein.
     clip: bool = False
     # Cross-provider fallback ladder (AppConfig.fallback).
@@ -1080,8 +1084,10 @@ def _parse_app_config(payload: Any) -> AppConfig:
         clip=payload.get("clip") is True,
         language=payload.get("language") if payload.get("language") in LANGUAGE_RULES else "auto",
         phone=payload.get("phone") is True,
-        # Only an explicit `true` turns it on — missing (older app) or anything else = off.
-        approve_irreversible=payload.get("approve_irreversible") is True,
+        # Only an explicit `true` turns it on, and only while approvals ask — missing (older app) or anything else = off.
+        approve_irreversible=payload.get("approve_irreversible") is True
+        and _approvals_mode(payload) == "ask",
+        approvals_mode=_approvals_mode(payload),
         fallback=_parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else [],
         speech=speech,
         offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
@@ -1143,6 +1149,13 @@ def _parse_fallback(raw: Any, main: Brain, keys: Keys) -> list[Brain]:
     return rungs
 
 
+def _approvals_mode(payload: dict[str, Any]) -> str:
+    """Settings > Safety > Approvals (approval.py): "ask" only when the app says so; full trust otherwise."""
+    from jarvis_voice import approval
+
+    return approval.parse_mode(payload.get("approvals_mode"), payload.get("approve_irreversible") is True)
+
+
 _app_config: AppConfig | None = None
 
 
@@ -1165,6 +1178,10 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.language = app.language
     settings.phone = app.phone
     settings.approve_irreversible = app.approve_irreversible
+    settings.approvals_mode = app.approvals_mode
+    from jarvis_voice import approval
+
+    approval.set_mode(app.approvals_mode)
     settings.fallback = app.fallback
     _resolve_models(settings)
     settings.speech = app.speech

@@ -129,6 +129,8 @@ export interface VoiceConfig {
   thinking?: string;
   stayQuiet?: boolean;
   askBeforeIrreversible?: boolean;
+  /** Settings > Safety > Approvals (engine approval.py): full trust (default) or ask first. */
+  approvals?: ApprovalsMode;
   speech?: SpeechMode;
   offlineEars?: 'base' | 'small';
   ollama?: { url: string; set: boolean };
@@ -175,6 +177,9 @@ export type TokenUseResult =
 export type ConfigResult = VoiceConfig | Failure;
 
 /** The fields voice-beta:save-config accepts (voice-beta-manager `saveConfig`). */
+/** Full trust: no on-screen questions of Jarvis's own; the never list and the after-outside-text questions stay. */
+export type ApprovalsMode = 'full-trust' | 'ask';
+
 export interface ConfigPatch {
   imageModel?: string;
   speechLanguages?: string[];
@@ -188,6 +193,8 @@ export interface ConfigPatch {
   speech?: SpeechMode;
   offlineEars?: 'base' | 'small';
   askBeforeIrreversible?: boolean;
+  /** Settings > Safety > Approvals (engine approval.py): full trust (default) or ask first. */
+  approvals?: ApprovalsMode;
   stayQuiet?: boolean;
   thinking?: 'low' | 'medium' | 'high';
   characterId?: string | null;

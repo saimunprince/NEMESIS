@@ -1,8 +1,22 @@
-"""Optional on-screen approval for irreversible actions (W9).
+"""On-screen approval: the "may I?" banner (W9).
 
-OFF by default. When the user turns on "Ask before irreversible actions", the
-PreToolUse path (agent.py) asks here before a command that safety.irreversible
-flags:
+Approvals mode (owner decision "Full trust + 2 safety", Dec 2026), the app's Settings > Safety:
+
+  full-trust (default)  Jarvis's own questions are off: ordinary commands, file changes, app launches,
+                        closing a window and sending off the PC run without a banner. Two safeties stay:
+                        (1) the hard-deny list (command_rules.json and safety.py's file / secret rules)
+                        is always refused, and (2) the taint gate (taint.py): after the turn read web,
+                        mail, screen text or other untrusted content, a shell command, file change,
+                        send, task start or screen typing still asks here.
+  ask                   the earlier behaviour: sends off the PC and closing a window always ask, and
+                        "Ask before irreversible actions" can be turned on as well.
+
+Questions the user set up themselves (a connector's "ask" permission, People's "confirm"), a
+purchase / sign-up in the browser, a pin write on a board, and Jarvis changing its own
+important settings ask in both modes. OS consent dialogs (polkit, the portal, UAC) are the
+system's, never answered by Jarvis.
+
+When a question is due, the PreToolUse path (agent.py) asks here:
 
     engine ──stdout {"event": "approve", "id", "summary", "timeout"}──> app (banner)
     app    ──POST /beta/approve {id, approved} (engine token)────────> engine
@@ -31,6 +45,32 @@ DECLINED = (
 )
 
 Send = Callable[[dict[str, Any]], Any]
+
+FULL_TRUST = "full-trust"
+ASK = "ask"
+MODES = (FULL_TRUST, ASK)
+
+
+def parse_mode(value: Any, approve_irreversible: bool = False) -> str:
+    """The app's approvals mode. Only an exact "ask" asks; an older app that sends no mode but turned
+    "Ask before irreversible actions" on keeps asking. Anything else is full trust (the default)."""
+    if value == ASK or (value is None and approve_irreversible is True):
+        return ASK
+    return FULL_TRUST
+
+
+_mode = FULL_TRUST
+
+
+def set_mode(mode: Any) -> None:
+    """The engine-wide mode, set from the app's config (config.py) for tools that have no brain config."""
+    global _mode
+    _mode = ASK if mode == ASK else FULL_TRUST
+
+
+def full_trust(mode: Any = None) -> bool:
+    """True unless the mode (given, or the engine-wide one) is "ask"."""
+    return (mode if mode is not None else _mode) != ASK
 
 
 def _emit_to_app(message: dict[str, Any]) -> bool:

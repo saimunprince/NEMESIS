@@ -8,7 +8,9 @@ key press, in the SAME turn needs the user's approval on screen (approval.APPROV
 
 Active in every turn that read untrusted content, whatever "Ask before irreversible
 actions" (`approve_irreversible`) says (owner decision 9 Dec 2026, SECURITY_AUDIT.md
-SA-02); a turn that read nothing untrusted gets no extra question. The hard-deny list
+SA-02), and in both approvals modes: in "full-trust" (the default, approval.py) this gate and
+the hard-deny list are the two safeties left; a send off the PC is asked here too (agent.py).
+A turn that read nothing untrusted gets no extra question. The hard-deny list
 in safety.py is applied first and is never relaxed by an approval here.
 
 This module is pure (no I/O): which tools taint, which calls are gated, and the
