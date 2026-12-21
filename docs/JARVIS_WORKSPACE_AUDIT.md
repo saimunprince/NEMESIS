@@ -1,0 +1,378 @@
+# Jarvis Operating Environment: Phase A audit
+
+> Written 21 December 2026 on the Linux machine, against commit `570ca52` plus the Phase B work on
+> the same branch. It covers Phase A of [JARVIS_WORKSPACE_PLAN.md](JARVIS_WORKSPACE_PLAN.md):
+> the files that section lists were read in full, every *(to confirm)* item is settled, and each of
+> the eight proposed decisions is checked against the code. The decisions are recorded in
+> [DECISIONS.md](DECISIONS.md), entries 0006 to 0013.
+>
+> The plan file is outside the repository (it is untracked in the main checkout), so the link above
+> may not resolve in every checkout.
+>
+> Line numbers were correct on the date above. Expect them to drift.
+
+## Summary
+
+- **Most of the plan stands.** Electron 45.6.0 has `WebContentsView`, and nothing in the app uses
+  it yet. The web agent's guards can mostly be lifted out as they are. The storage pattern copies
+  cleanly into a separate `workspaces.db`. Phase B is built on that pattern.
+- **Five findings change the plan for the later phases:**
+  1. The app-wide navigation guard in `main.js` would stop a visible browser. It probably also
+     stops the hidden web agent today (finding W1).
+  2. The project has a written rule that the app does not load websites inside its own windows.
+     A visible Jarvis Browser reverses that rule (W2).
+  3. Engine tools are registered in `agent.py`, not in `agent_sdk.py`. The safety review lets
+     through any tool it does not recognise, so new tools need explicit rules (E1, E2).
+  4. `jarvis_voice/tasks/` already does much of what Phase G and Phase H ask for. The roles the
+     plan wants are forbidden there on purpose (T1 to T6).
+  5. The Visual Hub is one object per window, drawn over the orb. It keeps nothing across a
+     restart (V1 to V4).
+
+## 1. The *(to confirm)* items
+
+| Item in the plan | Answer | Evidence |
+|---|---|---|
+| What `jarvis_voice/tasks/` already covers | Background tasks are stored as JSON on disk. They have a state machine, plans and steps with evidence, budgets, a retry limit, pause, resume, cancel and steer, checkpoints and resume after a restart, plus workflows that ask before risky steps. There are **no** dependencies between tasks, no coordinator, no delegation, no locks on shared resources, and no browser, map or file-writing roles. | Section 5 (T1 to T6) |
+| Saved Visual Hub pages across restarts | **None.** The history holds the last 6 pages, in memory only, in a module-level `WeakMap` keyed by the IPC client. "Save" writes a PNG to Downloads. Nothing else is written. | `src/renderer/services/visual/hub.ts:43`, `:71`, `:246-256`; `electron/main/ipc/system-handlers.js:60`, `:89` |
+| `WebContentsView` / `<webview>` use | **None.** `webviewTag: false` is set at `main.js:431` and `web-agent.js:633`. `will-attach-webview` is blocked app-wide (`main.js:829`) and in the agent (`web-agent.js:661`). There is no `BrowserView` anywhere. | grep over `electron/` and `src/` |
+| Map library | **None.** The only graphics dependency is `three` 0.170.0, which is not a map. | `package.json` |
+| Workspace concept | **None** before Phase B. The engine's task record has a field named `workspace`, but it means a read-only folder path, not this feature (T6). | `jarvis_voice/tasks/store.py:179` |
+| Stack versions | As the plan says: Electron 45.6.0, React 18.3.1, TypeScript 7.0.2, Vite 8.4.1, Vitest 5.1.2, better-sqlite3 13.2.0. | `package.json` |
+| `App.tsx` | The file is `src/renderer/app/App.tsx`. It holds the `visualOpen` state (`:123`). The hub itself is drawn in `features/stage/Stage.tsx:218-222`, as `.nx-home-hub`. | — |
+| Size of the IPC surface | The allowlist has 377 channels once Phase B is in (`node tools/check-ipc.js`: "allowlist 377 · handled 377 · owed 0 · unreachable 0"). There are 235 test files in `tests/node/`. | — |
+
+## 2. Main process (`main.js`, `preload.js`, `main/ipc/index.js`)
+
+- **M1. IPC sender gate.** `ipcMain.handle` and `ipcMain.on` are wrapped once, before anything
+  registers (`main.js:44-72`). A message is served only from the top frame of an app page
+  (`url-guard.js` `isAppUrl`).
+  - This is the boundary the plan's Phase D test ("a page cannot reach app IPC") relies on.
+  - A `WebContentsView` with no preload has no way into IPC.
+- **M2. Preload.** The allowlist (`preload.js:25-...`) is one shared set for `invoke` and `send`.
+  `on()` is not filtered (`:401-406`).
+  - Workspace events therefore go out as one channel, `workspaces:event`. A page can listen to it
+    but cannot send on it.
+- **M3. Where handlers are registered.** The handlers in `main/ipc/index.js` are built from
+  getters, because they are registered before the services exist (`index.js:26-73`).
+  - Newer features are registered from `buildServices()` in `main.js` instead (commitments,
+    routines, boards and others, `main.js:1788-2068`). Each one is a single
+    `register*({ ... })` call inside a try/catch.
+  - Phase B follows that newer pattern: one try/catch at the end of `buildServices()` and one
+    shutdown step.
+- **M4. Session hardening.** The page's CSP allows `connect-src *`, `img-src *` and
+  `worker-src 'self' blob:` (`main.js:713-726`). MapLibre can therefore run in the renderer
+  without a CSP change.
+  - Local-only mode cancels any remote request from the default session (`main.js:758-760`). A
+    remote tile source will show nothing in local-only mode. The map's "not configured" state
+    must also cover "local-only is on".
+- **M5. Quit order.** `shutdownServices()` closes each step with a 2.5 s cap (`main.js:2236-2282`).
+  The workspaces store closes right after the memory store. Its clean-shutdown mark is the last
+  thing it writes.
+- **M6. Update guard.** `update-guard.js` copies the folders listed in `FOLDERS` before a new
+  version runs (`update-guard.js:27`, `:56-74`). Phase B adds `workspaces` to that list.
+
+## 3. Web agent, web safety, Chrome control
+
+- **W1. The app-wide navigation guard will stop a visible browser, and probably stops the web
+  agent today.**
+  - `app.on('web-contents-created')` (`main.js:811-835`) runs on **every** webContents, the
+    agent's hidden window included. Its `will-navigate` handler cancels any navigation to a URL
+    that is not the app's, and passes https links to `openOutside()`.
+  - The agent adds its own guards on top (`web-agent.js:644-660`). It cannot remove this one.
+  - The likely effect today: clicking a normal link inside the agent's page cancels the
+    navigation and opens the link in the user's own browser. `will-redirect` on the main frame
+    is cancelled as well. The agent's own `loadURL` calls are not affected, because `loadURL`
+    does not fire `will-navigate`.
+  - **This has not been tried in the running app.** Phase D should start with one smoke run that
+    clicks a link in the web agent.
+  - The fix belongs in Phase D: main keeps a set of webContents ids that belong to the
+    browser/agent and skips its app-page rule for them. The agent's and the browser's own
+    guards then decide.
+- **W2. Written product rule against in-app websites.**
+  - `features/windows/BrowserWindowPage.tsx:22-25` says the app "does not load websites inside its
+    own windows (no remote pages, no webview)". `open-neural-browser` (`main.js:633-644`, `:1042`)
+    only shows the address and opens it outside.
+  - `docs/SYSTEM_BOUNDARIES.md:29-32` and `docs/SECURITY_REVIEW_ELECTRON.md:95` state the same rule.
+  - Decision 0006 records that the Jarvis Browser reverses this rule, and under which limits.
+    Phase D must update those documents.
+- **W3. Which guards can be shared.**
+  - **Pure functions, easy to move into `browser/guards.js`:**
+    - `isBlockedHostname` (`web-agent.js:70`), which is a hand-kept copy of the list in
+      `safe-fetch.js`; `safe-fetch.js` should export it instead
+    - `precheckUrl` (`:80`)
+    - `checkUrl` (`:115`, DNS resolved with `all: true`; definite answers cached for 60 s)
+    - `isInlineScheme` (`:131`)
+    - `classifyField` (`:142`)
+    - `validateAction`
+    - the isolated-world page functions (`pageSnapshot :211`, `pageTarget :274`,
+      `pageInspect :328`, `pageScript :400`, world id 1977)
+    - the permission-deny body of `_prepareSession` (`:576-607`)
+    - the decision logic of `_gate` (`:531-573`)
+  - **Tied to the one hidden window:**
+    - `_prepareSession` closes the whole session on a DNS-rebinding hit (`:601-606`). A browser
+      with several tabs needs to close one tab instead.
+    - `webRequest.onBeforeRequest` allows one listener per session. The visible browser therefore
+      needs **its own partition**. It cannot share `jarvis-web-agent`.
+    - `MAX_ACTIONS = 60` (`:47`) and the 5-minute idle close (`:44`) suit a hidden helper. They do
+      not suit a browser the user is looking at.
+    - The action queue and counter live on the instance (`:466-478`).
+- **W4. Chrome control imports from the web agent.** `chrome-control.js:46` imports `classifyField`
+  from `./web-agent` (it is used at `:690`).
+  - Moving that function into `guards.js` needs a re-export in `web-agent.js`, or a change to this
+    import.
+  - Otherwise Chrome control stays a separate capability: the user's own Chrome, driven through
+    an extension, with a 127.0.0.1 server, a bearer secret and a pinned origin.
+- **W5. `web-safety.js` is already shared.** It is pure, with no Electron. Its exports
+  (`:313-328`) are used by the web agent, Chrome control and `web-safety-handlers.js`. The visible
+  browser uses it as it is.
+- **W6. The partition is already in memory.** `PARTITION = 'jarvis-web-agent'` (`:42`) has no
+  `persist:` prefix, and `close()` clears storage and cache (`:803-807`). Decision 8 follows this
+  pattern.
+
+## 4. Visual Hub (`features/visual/*`, `services/visual/hub.ts`, `App.tsx`)
+
+- **V1. How a page arrives.**
+  - `show_visual` is a **renderer** app tool (`services/tools/visual.ts:9-34`, registered in
+    `tools/registry.ts:23`). The brain reaches it as `mcp__jarvis__show_visual` through the
+    tool bridge (`agent_gate.py:560-594`, `bridge.py`).
+  - The hub sends `voice-beta:visual-run` (`hub.ts:173`, handler `voice-beta-handlers.js:82`) to
+    the engine's tool-less drawer (`visual.py`, started by `POST /visual/run`).
+  - The page streams back on `voice-beta:visual` with started, delta and done.
+  - One run at a time: a new request stops the old one (`hub.ts:168-169`). There is an app-side
+    timeout of 180 s.
+- **V2. One hub per window.** The hub is one object per IPC client (`hub.ts:246-256`) showing one
+  page.
+  - Phase C needs either one hub per `visual` panel, or `show_visual` routed to the active
+    workspace's visual panel. The second keeps today's single-run model and keeps
+    `visual.py` unchanged.
+- **V3. An overlay, not a page.** `App.tsx` opens the hub on every new request (`:211-214`), on
+  `openPage('visual')` (`:229-232`) and on a `screen: 'visual'` command (`:254-256`). It is drawn
+  over the orb in `Stage.tsx`.
+  - The panel layout of Phase C either replaces `.nx-home-hub` or sits inside it. Opening itself
+    on a new request must keep working.
+- **V4. The frame.** `<iframe sandbox="allow-scripts" srcDoc referrerPolicy="no-referrer">`
+  (`VisualFrame.tsx:55`), with a policy from `guardHtml` (`html.ts`). `frame-guard.js` stops the
+  frame from navigating away.
+  - The `visual` panel keeps this frame unchanged. Saving a page in the panel's state
+    (`workspaces.save`) stores model-written HTML. That HTML is only ever shown again through the
+    same sandboxed frame.
+- **V5. Tests that must stay green:** `VisualHub.test.tsx`, `tools.test.tsx`, `guide.test.tsx`,
+  `gesture.test.tsx`, `services/visual/visual.test.ts`, `features/accessibility.test.tsx`.
+- **V6. Channels missing from the typed IPC table.** `types/ipc.ts` has no entry for
+  `visual-hub-capture`, `visual-hub-capture-page` (used in `tools.ts:79`) or `gesture:telemetry`
+  (`HandPanel.tsx:33`). Phase C should add them when it touches those files.
+
+## 5. Tasks and agents (`jarvis_voice/tasks/*`)
+
+- **T1. What already exists.**
+  - **Storage:** one folder per task, `Documents/Jarvis Data/tasks/t-xxxxxxxx/`, holding
+    `task.json` (written atomically), `transcript.jsonl` (appended and fsync'd), `files/` and
+    `result.md` (`store.py:1-10`, `:110-126`, `:248-256`).
+  - **States:** queued, running, paused, needs_input, done, failed, cancelled and stopped, with a
+    strict transition table (`store.py:24-36`, `:76-82`).
+  - **Events:** every save emits one `task` event (`runner.py:483-500`). The app forwards it as
+    `voice-beta:task` (`voice-beta/work.js:269-281`).
+  - **Plans:** up to 30 steps, each with a status and evidence (`store.py:38-44`, `:319-375`).
+  - **Runner:** each task gets its own Agent SDK session (`runner.py:932-1092`).
+    - At most 2 tasks run at once and at most 20 are open (`:71`, `:80`).
+    - The queue is ordered by priority, then age.
+    - Budgets: minutes, rounds, tool calls and a deadline.
+    - If a brain fails, the runner falls over to the next one.
+    - Up to 3 attempts (`store.py:44`).
+  - **Agents:** six Markdown definitions in `jarvis-voice/agents/` (`agents.py`).
+  - **Brain tools:** start_task, task_status, stop_task, steer_task, pause_task and resume_task.
+    With workflows on, also start_workflow, workflow_next and workflow_report (`tools.py:114-174`,
+    `workflow.py:759-795`).
+  - **The Task panel's channel:** `POST /tasks/command` (`tools.py:275-310`).
+- **T2. Already there for Phase G and Phase H:**
+  - cancel, stop and wrap-up
+  - emergency stop of screen tasks (`runner.py:667-696`)
+  - approval pass-through for workflows
+  - retries with limits (3 per task, 2 per workflow step)
+  - checkpoints: the session id plus the transcript, so a resume reopens the session or restarts
+    from a summary (`runner.py:868-890`)
+  - restart recovery: `requeue_interrupted` (`store.py:276-295`). An irreversible step left
+    "started" becomes `needs_verify`, and workflows come back paused (`runner.py:504-526`).
+  - history, which stays on disk
+- **T3. Missing:**
+  - dependencies between tasks
+  - a coordinator, and locks on shared resources such as a workspace or a browser tab
+  - delegation
+  - roles beyond read-only research and reading code
+  - an "interrupted" status
+- **T4. The roles the plan wants are forbidden on purpose.**
+  - Task agents are hard-capped to Read, Glob, Grep, WebSearch, WebFetch and write_file
+    (`agents.py:44-48`).
+  - `guard.py` blocks Bash, Write, Edit, Task, Agent and Cron (`:55-58`).
+  - A task can never start another task (`guard.py:230`, `runner.py:612`).
+  - So "browser, map, coding, file, monitoring roles as configurations of the existing runner"
+    (Phase G) is **not** possible as configuration. Two ways forward:
+    - (a) run those roles as **workflows**, which the main brain drives through the full gate,
+      step by step;
+    - (b) widen `guard.py`, which is a security decision that needs its own ADR.
+  - Decision 0012 picks (a) as the starting point.
+- **T5. One task system, not two** (decision 0008). Phase B's `workspace_tasks` and `task_checkpoints` tables do
+  **not** copy the engine's task records.
+  - A `workspace_tasks` row links a task to a workspace through `engine_task_id` (unique). Its
+    checkpoints are what the `tasks` panel shows.
+  - The engine's JSON store stays the source of truth for the task itself. `workflow.py:7-9`
+    states the same rule.
+- **T6. Name clash.** `task["workspace"]` already means "an extra folder the agent may read"
+  (`store.py:179`, `guard.py:183-214`, the `start_task` schema). The engine side of Phase F/G must
+  call the new field `workspace_id`.
+- **T7. Interrupted tasks.** Phase H's "mark running tasks interrupted and offer resume" changes
+  how things work today: today they are re-queued automatically.
+  - The change needs a new state in `TRANSITIONS`, plus a product decision on whether
+    re-queueing stays the default for non-workflow tasks.
+  - Phase H records that decision. It is not settled here.
+
+## 6. Engine tools, gate and transport (`agent_sdk.py`, `agent_gate.py`, `browser.py`, `visual.py`)
+
+- **E1. Registration.** `agent_sdk.py` is a 44-line shim. It removes `ANTHROPIC_`/`CLAUDE_`
+  variables from the environment and re-exports `tool` and `create_sdk_mcp_server`
+  (`agent_sdk.py:16-44`).
+  - Tools are registered in `agent.py` `_options()` (`:511`), with one
+    `create_sdk_mcp_server(name=..., tools=module.sdk_tools())` per feature (browser at `:643`,
+    tasks at `:662`). Feature flags, `local_only.local_servers` and lite mode then trim the list.
+  - A new `workspaces.py` therefore needs four things: a server name constant in
+    `agent_words.py`, a branch in `_options()`, an entry in `capabilities.py`, and its own
+    `sdk_tools()`.
+- **E2. The gate is one path, but it lets unknown tools through.**
+  - Every SDK tool goes through `_pre_tool_use` → `_decide` → `agent._review` (`agent_gate.py:302-319`,
+    `:471-499`; `agent.py:1201-1301`), and `can_use_tool` repeats the check. There is no second
+    approval path, and none is needed.
+  - However, `safety.review_tool` **allows any tool it does not recognise** ("Jo tool yahan
+    pehchana na jaye ... wo chalta hai", `safety.py:2091`).
+  - So `workspace_*`, `browser_*` and `map_*` tools would run without a question unless they get
+    explicit rules. They also need entries in:
+    - `taint.py` `_MCP_SERVERS` (`:105-114`), so that page and map text taints the turn;
+    - `local_only` `NETWORK_SERVERS` (for the map);
+    - `plan.py` `TOOL_STEP_KINDS` and `RETRY_SAFE_TOOLS` (`:303-341`);
+    - `honesty` `kinds_for_tool`.
+  - Ordinary allowed calls are not audited. Only approvals and denials are.
+- **E3. Result shape.** Results use the MCP shape `{"content": [...], "is_error": bool}`. It has
+  no structured status field. Phase F's "structured result with a status" has to put that status
+  inside the text, as JSON, the way the browser tools do.
+- **E4. How the engine reaches main.**
+  - Engine → main: JSON lines on stdout (`host.emit`, `host.py:38-46`), read by
+    `voice-beta-manager.js:702-820` and `voice-beta/bridges.js`.
+  - Main → engine: HTTP to the engine's local server, with a token (`/browser/result`,
+    `/board/result`, `/tasks/command`, ...).
+  - A Phase F `workspace_*` tool should copy `browser.py`:
+    - emit `{"event": "workspace", id, action, args}`;
+    - add a handler in `bridges.js` that calls the Workspace Controller directly (the controller
+      already checks its own input, because the engine is a second caller);
+    - send the answer back with `POST /workspace/result` into a pending future with a timeout.
+- **E5. One page per browser.** `browser.py` keeps a single global `PAGE` (`:397-398`), and the
+  `browse_*` tools take no tab argument.
+  - Phase D's "same action set on the visible tab" needs a tab id on the new `browser_*` tools.
+  - `confirm_needed` / `take_approval` (`:332-373`, `:460-467`) also need to work per tab.
+- **E6. Nothing in the engine stores visuals.** `visual.py` runs with `--no-session-persistence`
+  (`:147`). Saving Visual Hub pages is therefore a renderer and main concern. It is done through
+  `workspaces.save`.
+
+## 7. Storage (`memory/schema.js`, `self/tables.js`, `update-guard.js`)
+
+- **S1. Memory database migrations.** Numbered, additive steps, each run in one transaction
+  together with its `user_version` bump (`memory/schema.js:370-418`). A file from a newer build is
+  refused before anything is written (`SchemaTooNewError`).
+  - `db.js` copies the file with `VACUUM INTO` before an upgrade. It uses WAL, `synchronous=NORMAL`
+    and foreign keys.
+  - The file is `<userData>/memory/<account>/memory.db`, one per account (`db.js:11-20`).
+- **S2. The self-awareness tables.** They are made by name (`create ... if not exists`) and are
+  deliberately not migration steps. The reason given is that two branches each adding "step N"
+  would skip each other's step (`self/tables.js:7-19`).
+  - A separate `workspaces.db` with its own sequence avoids that problem for this feature, and it
+    still gets the safety of real migrations (decision 0009).
+- **S3. Driver and tests.** `better-sqlite3` is built for Electron's ABI and does not load under
+  plain `node --test`. Tests use the `node:sqlite` stand-in in `tests/node/_memory-sqlite-shim.js`.
+  The workspaces tests do the same.
+- **S4. What the update guard copies.** It copies `memory/`, `voice-beta-agent/` and `awareness/`,
+  plus the top-level JSON files. `workspaces/` is added in Phase B.
+
+## 8. Emergency stop (`emergency-stop.js`)
+
+- **X1.** `stopAll(reason)` reaches four fixed targets: engine, sidecar, asks and boards
+  (`emergency-stop.js:25`, wired at `main.js:1430-1446`). Each target is called once, with an
+  8-second cap.
+- Phase H adds two targets: browser automation and workspace tasks. `TARGETS` is a fixed list, so
+  each addition is a code change, with a test, in `emergency-stop.js` and in `main.js`.
+- The engine already stops tasks and workflows that hold the screen (`stop_screen_work`,
+  `runner.py:667-693`). The new workspace-tasks target should go through that same path.
+
+## 9. The eight decisions, checked
+
+| # | Proposal | Result | ADR |
+|---|---|---|---|
+| 1 | Browser view: `WebContentsView` | **Confirmed, with conditions.** It is available in Electron 45 and unused today. It needs: an exemption from the app-wide navigation guard (W1); its own partition (W3); the written "no websites in app windows" rule replaced (W2); and the view hidden while app overlays show (a plan risk). | 0006 |
+| 2 | One browser core, two faces | **Confirmed, with changes.** The guards move to a shared module. The visible browser gets its own session, and a rebinding hit closes one tab, not the session. `classifyField` keeps working for Chrome control (W4). `isBlockedHostname` is exported from `safe-fetch.js`. | 0006 |
+| 3 | Workspace Controller in the main process, the only writer | **Confirmed and built** (Phase B). | 0007 |
+| 4 | `workspaces.db` next to the memory database | **Confirmed.** The file is `<userData>/workspaces/workspaces.db` (its own folder, which holds the WAL files and pre-upgrade copies). It is per device, not per account (open question in the ADR). The update guard copies it. | 0009 |
+| 5 | Map: MapLibre behind a provider interface | **Confirmed. The user decided: MapTiler first when a key is given, and a "not configured" state otherwise.** New finding: MapLibre's workers fetch tiles from the page, so keeping the key out of the page needs a main-process tile route, not only geocode and route calls through main (M4). Local-only mode must show "not configured", not a blank map. | 0010 |
+| 6 | Panels are a registry | **Confirmed.** Main only checks a panel type's shape (`^[a-z][a-z0-9-]{0,31}$`). The registry itself lives in the renderer. `show_visual` must be routed to the active workspace's `visual` panel (V2, V3). | 0011 |
+| 7 | Tools go through the existing registry and gate | **Confirmed, with corrections.** Registration happens in `agent.py` `_options()`, not in `agent_sdk.py` (E1). Each new tool needs explicit safety, taint, local-only, plan and honesty entries, or it runs without a question (E2). | 0012 |
+| 8 | Browser profile in memory by default | **Confirmed. The user decided: in memory by default; a persistent profile only by an explicit setting**, as a separate `persist:` partition with "clear browsing data" beside it. | 0013 |
+
+## 10. What changes in the plan for Phases C to I
+
+- **C:**
+  - Route `show_visual` to the active workspace's `visual` panel (V2).
+  - Keep the hub opening itself on a new request (V3).
+  - Add the missing IPC types (V6).
+  - The layout tree must tolerate panel ids that no longer exist: `closePanel` does not rewrite
+    the saved layout, because the layout belongs to the renderer.
+- **D:**
+  - First, exempt browser and agent webContents from the app-wide navigation guard, and check W1
+    with a smoke run.
+  - Give the browser its own partition.
+  - Handle DNS rebinding per tab.
+  - Keep a re-export of `classifyField` for Chrome control.
+  - Update `SYSTEM_BOUNDARIES.md` and `SECURITY_REVIEW_ELECTRON.md` (W2).
+- **E:**
+  - Add a tile route through main (a privileged custom scheme, registered before `app.ready`,
+    `main.js:119`).
+  - Show the "not configured" state in local-only mode too.
+- **F:**
+  - Register tools in `agent.py` `_options()`.
+  - Add rules to `safety`, `taint`, `local_only`, `plan.py` and `honesty`.
+  - Transport as in `browser.py` (E4).
+  - Add a tab id to the browser tools (E5).
+  - The engine field is named `workspace_id`, not `workspace` (T6).
+- **G:**
+  - Roles are workflows driven by the main brain, not new runner configurations (T4).
+  - The coordinator lives in the main brain or in the runner, never inside a task.
+  - Extend the existing `task` event and `/tasks/command` instead of adding channels.
+  - Link tasks to workspaces through `workspace_tasks.engine_task_id` (T5).
+- **H:**
+  - "Interrupted, offer resume" needs a new task state and a product decision (T7).
+  - Workspace crash restore is already in Phase B: `restore()` reports `recovered` and
+    `problems`, and a `restore-failed` event when the store cannot be opened.
+- **I:** No change.
+
+## 11. Phase B as built
+
+| Part | Where |
+|---|---|
+| Migrations (V1: `meta`, `workspaces`, `panels`, `browser_tabs`, `bookmarks`, `browser_history`, `map_state`, `saved_locations`, `saved_routes`, `workspace_tasks`, `task_checkpoints`) | `electron/services/workspaces/schema.js` |
+| File: open, WAL, quick check, copy before an upgrade, refusal of a newer file; plain row access | `electron/services/workspaces/store.js` |
+| The only writer: list, get, create, rename, close, reopen, duplicate, reorder, pin, switch, open, close and move a panel, save, restore. Stable ids, one transaction and one event per change, a clean-shutdown mark, crash recovery | `electron/services/workspaces/controller.js` |
+| Event types and the listener bus | `electron/services/workspaces/events.js` |
+| 15 IPC channels, validated (`validate.js` + `channel-checks.js` `jsonValue`), refused while locked | `electron/main/ipc/workspaces-handlers.js` |
+| Preload allowlist, the typed IPC table, `workspaces:event` | `electron/preload.js`, `src/renderer/types/ipc.ts` |
+| Copied before a new version opens it | `electron/services/update-guard.js` (`FOLDERS`) |
+| Wiring only (one try/catch, one shutdown step) | `electron/main.js` |
+| Tests: migrations from empty and from v1, a failed step, a newer file, lifecycle, ordering and pins, duplicate, a failure half-way (rollback, no event), panels, limits, restore after a simulated crash, repair of a dangling active id, invalid input (controller and IPC), locked, the wiring | `tests/node/workspaces.test.js` (23 tests) |
+
+**Limits:**
+- 50 open workspaces.
+- 24 panels in one workspace.
+- The 20 most recently closed workspaces are kept for reopening.
+- A title is at most 120 characters.
+- A panel's state is at most 200,000 characters of JSON; a layout at most 100,000.
+
+**Security notes:**
+- Every channel is refused while Face Lock is on or the user is signed out.
+- Prototype keys are refused at the IPC layer and again in the controller.
+- Panel state is stored as JSON text and is never run. Saved HTML is shown only through the
+  sandboxed `visual` frame (V4).
+- Diagnostics (`status()`) report counts only, never titles or contents.
