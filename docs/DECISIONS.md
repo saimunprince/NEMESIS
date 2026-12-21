@@ -2,7 +2,7 @@
 
 Newest first.
 
-The entries 0006 to 0014 come from the Phase A audit of the Jarvis Operating Environment plan.
+The entries 0006 to 0013 come from the Phase A audit of the Jarvis Operating Environment plan.
 That audit is in [JARVIS_WORKSPACE_AUDIT.md](JARVIS_WORKSPACE_AUDIT.md), and its finding ids
 (W1, T4, ...) are used below. All of them were written on 21 December 2026, and the Linux session
 owns every phase of that plan.
