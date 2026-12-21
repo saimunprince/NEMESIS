@@ -570,6 +570,54 @@ def _with_attachments(messages: list[Any]) -> list[Any]:
     return out
 
 
+# ── What the CLI adds for a coding session, trimmed for the voice brain (prompt size) ──
+# Measured 21 Dec 2026 on a "hello" with no app tools: ~13,500 tokens went to Gemini, and on the free
+# tier its per-minute input allowance ran out (429). Each piece below is the CLI's, says nothing a voice
+# assistant on this PC uses, and is sent again with every request of a conversation.
+
+# The git commit / pull request attribution reminder: Jarvis does not write commits for itself.
+_ATTRIBUTION = re.compile(r"^\s*<system-reminder>\s*Attribution for git commits\b.*?</system-reminder>\s*$", re.DOTALL)
+# The sandbox note's allow / deny path lists (thousands of characters of the CLI's own folders). The
+# sandbox itself is enforced by the OS whatever the note says; the rest of the note is kept word for word.
+_SANDBOX_LISTS = re.compile(r"^(Filesystem|Network): \{.*$", re.MULTILINE)
+_SANDBOX_SUMMARY = {
+    "Filesystem": "Filesystem: commands may write inside the working folder and $TMPDIR; the CLI's own settings and data folders are off limits (the sandbox enforces the full lists).",
+    "Network": "Network: only the hosts the sandbox allows (it enforces the full list).",
+}
+# Tool description sections about things this setup does not have (the Monitor tool, a fleet of users).
+_DROPPED_SECTIONS = {
+    "CronCreate": ("## Avoid the :00 and :30 minute marks", "## Not for live watching"),
+}
+# Single bullet lines of a coding session (GitHub mentions, the commit attribution removed above). The
+# rule "commit or push only when the user asks" stays.
+_DROPPED_LINES = {
+    "Bash": ("- GitHub notifies the owner of any `@name`", "- End git commit messages and PR bodies with the attribution lines"),
+}
+
+
+def trim_cli_text(text: str) -> str:
+    """A user-side text block with the CLI's coding-session notes trimmed ('' = drop the block)."""
+    if _ATTRIBUTION.match(text):
+        return ""
+    if "## Bash command sandbox" in text:
+        text = _SANDBOX_LISTS.sub(lambda m: _SANDBOX_SUMMARY[m.group(1)], text)
+    return text
+
+
+def trim_description(name: str, description: str) -> str:
+    """A built-in tool's description without the sections that do not apply here."""
+    for heading in _DROPPED_SECTIONS.get(name, ()):
+        start = description.find(heading)
+        if start < 0:
+            continue
+        end = description.find("\n## ", start + len(heading))
+        description = description[:start] + (description[end + 1:] if end >= 0 else "")
+    starts = _DROPPED_LINES.get(name, ())
+    if starts:
+        description = "\n".join(line for line in description.split("\n") if not line.startswith(starts))
+    return description.rstrip()
+
+
 def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> list[dict[str, Any]]:
     """Anthropic `messages` -> Gemini `contents` (user / model, baari baari).
 
@@ -595,7 +643,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
         answers: list[dict[str, Any]] = []
         parts: list[dict[str, Any]] = []
         if isinstance(content, str):
-            text = _clean_model_text(content) if role == "model" else content
+            text = _clean_model_text(content) if role == "model" else trim_cli_text(content)
             if text:
                 parts.append({"text": text})
         else:
@@ -606,7 +654,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
                 kind = block.get("type")
                 if kind == "text":
                     text = str(block.get("text") or "")
-                    text = _clean_model_text(text) if role == "model" else text
+                    text = _clean_model_text(text) if role == "model" else trim_cli_text(text)
                     if text:
                         parts.append({"text": text})
                 elif kind == "image":
@@ -680,7 +728,7 @@ def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
             continue  # Anthropic ke server tools (web search waghera) Gemini par nahi
         declarations.append({
             "name": gemini_name(str(tool["name"])),
-            "description": str(tool.get("description") or "")[:8000],
+            "description": trim_description(str(tool["name"]), str(tool.get("description") or ""))[:8000],
             "parametersJsonSchema": _tool_schema(tool.get("input_schema")),
         })
     if declarations:
