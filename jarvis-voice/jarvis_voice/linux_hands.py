@@ -145,6 +145,9 @@ class HelperLink:
         if not hello.get("ready"):
             self._stop_locked()
             why = str(hello.get("error") or "screen control is not available")
+            if hello.get("no_pointer"):
+                raise DeskError("The desktop shared the screen but not the mouse and keyboard. Ask the user to try again and, "
+                                "in the desktop's question, keep \"Allow remote interaction\" on.")
             if hello.get("denied"):
                 raise DeskError(f"Screen control was not allowed ({why}). Ask the user to allow it when the desktop asks, then try again.")
             raise DeskError(f"Screen control could not start: {why}.")
@@ -299,6 +302,9 @@ class LinuxDesk:
             return self.link.call("front")
         except DeskError:
             return None
+
+    def windows(self) -> list[dict[str, Any]]:
+        return list(self.link.call("windows").get("windows") or [])
 
     def controls(self, limit: int) -> dict[str, Any]:
         return self.link.call("controls", max=int(limit))

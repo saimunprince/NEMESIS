@@ -34,6 +34,7 @@ Protocol: one JSON object per line on stdin, one answer per line on stdout.
   {"op": "controls", "max": n}           -> {"ok", "title", "app", "controls": [{"id", "role", "name",
                                             "enabled", "password", "actions", "rect"}]}
   {"op": "act", "id", "do": "press|focus|text", "text"?}
+  {"op": "windows"}                      -> {"ok", "windows": [{"pid", "index", "title", "app", "active", "iconified"}]}
   {"op": "insert", "text"}               text at the caret of the focused box (no key on the layout)
   {"op": "ping"}
 An unsolicited {"event": "closed"} line means the desktop ended the session.
@@ -110,6 +111,13 @@ def read_token(path: str) -> str:
             return handle.read().strip()
     except OSError:
         return ""
+
+
+def forget_token(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def write_token(path: str, token: str) -> None:
@@ -189,7 +197,7 @@ class Session:
         self._request(SCREENCAST, "SelectSources", "(oa{sv})", (self.session,), sources, 10)
         started = self._request(REMOTE, "Start", "(osa{sv})", (self.session, ""), {}, CONSENT_TIMEOUT_S)
         if not int(started.get("devices", 0)) & DEVICE_POINTER:
-            raise PermissionError("the desktop did not grant pointer control")
+            raise PermissionError("the desktop shared the screen but not the pointer and keyboard")
         self.streams = []
         for node, props in started.get("streams", []):
             pos = props.get("position", (0, 0))
@@ -401,6 +409,34 @@ class Controls:
                 continue
         return None
 
+    def windows(self) -> List[Dict[str, Any]]:
+        """Every top-level window AT-SPI knows: app, pid, title, in front, minimised. No position (Wayland)."""
+        A = self.A
+        out: List[Dict[str, Any]] = []
+        desktop = A.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None:
+                continue
+            try:
+                app_name = app.get_name() or ""
+                pid = int(app.get_process_id() or 0)
+            except Exception:  # noqa: BLE001
+                continue
+            for j in range(min(app.get_child_count(), 50)):
+                win = app.get_child_at_index(j)
+                if win is None:
+                    continue
+                try:
+                    if win.get_role() not in (A.Role.FRAME, A.Role.WINDOW, A.Role.DIALOG):
+                        continue
+                    states = win.get_state_set()
+                    out.append({"pid": pid, "index": j, "title": (win.get_name() or "")[:200], "app": app_name[:80],
+                                "active": states.contains(A.StateType.ACTIVE), "iconified": states.contains(A.StateType.ICONIFIED)})
+                except Exception:  # noqa: BLE001
+                    continue
+        return out
+
     def describe_front(self) -> Dict[str, Any]:
         win = self.front()
         if win is None:
@@ -552,12 +588,19 @@ def serve(token_file: str) -> int:
     except Exception as err:  # noqa: BLE001
         say({"ready": False, "error": f"PyGObject or the session bus is not available ({err})"})
         return 1
+    restore = read_token(token_file)
     try:
-        token = session.start(read_token(token_file))
+        token = session.start(restore)
     except PermissionError as err:
-        say({"ready": False, "error": str(err), "denied": True})
+        # A token is used once and belongs to one app: whatever it was, it is no use now.
+        forget_token(token_file)
+        session.close()
+        say({"ready": False, "error": str(err), "denied": True, "no_pointer": "pointer" in str(err)})
         return 1
     except Exception as err:  # noqa: BLE001
+        if restore:
+            forget_token(token_file)
+        session.close()
         say({"ready": False, "error": f"the desktop's remote-control portal could not be used ({err})"})
         return 1
     if token:
@@ -615,6 +658,10 @@ def serve(token_file: str) -> int:
                         if controls is None:
                             raise RuntimeError("the accessibility service (AT-SPI) is not available")
                         answer.update(controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS))))
+                    elif op == "windows":
+                        if controls is None:
+                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                        answer["windows"] = controls.windows()
                     elif op == "insert":
                         if controls is None:
                             raise RuntimeError("the accessibility service (AT-SPI) is not available")

@@ -88,7 +88,7 @@ LAYOUTS = ("keep", "fill", "left_half", "right_half", "top_half", "bottom_half",
 # hands are on (screen.aim, itself off by default).
 DEFAULT_ON = True
 
-NOT_HERE = "NOT DONE: window and app tools work on Windows only; they are not supported on this system yet."
+NOT_HERE = "NOT DONE: window and app tools work on Windows and on a Linux Wayland desktop; they are not supported on this system yet."
 TOOK_MOUSE = (
     "NOT DONE: screen work is paused (they took the mouse themselves, or the last screen actions changed nothing). "
     "Leave the screen alone now; carry on only when they ask."
@@ -590,7 +590,7 @@ def pick_app(apps: Iterable[App], query: Any) -> tuple[App | None, list[App]]:
     wanted = normalise(query)
     if not wanted:
         return None, []
-    tiers: dict[int, list[App]] = {3: [], 2: [], 1: []}
+    tiers: dict[int, list[App]] = {4: [], 3: [], 2: [], 1: []}
     for app in apps:
         best = 0
         for name in (app.name, *app.aliases):
@@ -598,14 +598,15 @@ def pick_app(apps: Iterable[App], query: Any) -> tuple[App | None, list[App]]:
             if not text:
                 continue
             if text == wanted:
-                best = max(best, 3)
+                # The app's own name beats another app's alias ("Text Editor" vs an editor whose kind is "Text Editor").
+                best = max(best, 4 if name == app.name else 3)
             elif f" {wanted} " in f" {text} ":
                 best = max(best, 2)
             elif wanted in text:
                 best = max(best, 1)
         if best:
             tiers[best].append(app)
-    for score in (3, 2, 1):
+    for score in (4, 3, 2, 1):
         found = tiers[score]
         if found:
             # One name in two places (the all-users and the user's Start menu): the first one.
@@ -1324,6 +1325,17 @@ class WindowTools:
         win, monitors, why = await self._one(args)
         if win is None:
             return self._fail(why)
+        backend = self._backend
+        if not getattr(backend, "can_place", True):
+            # Wayland: no app may place a window; the desktop's own snap keys do the halves and "fill".
+            if layout in ("fill", "left_half", "right_half") and region is None and screen_no is None:
+                await self._acting(f"Move: {win.name()}", win)
+                if await self._run(backend.snap, win.id, layout):  # type: ignore[union-attr]
+                    return self._ok(f"{win.name()} now fills {'the screen' if layout == 'fill' else 'the ' + layout.replace('_', ' ')}.")
+                self._unsure = True
+                return self._fail(f"NOT DONE: {win.name()} could not be brought to the front to move it.")
+            return self._fail("NOT DONE: this desktop (Wayland) lets no app place a window; only the layouts fill, left_half "
+                              "and right_half work here.")
         limits = self._limits
         if region is not None:
             if (not isinstance(region, (list, tuple)) or len(region) != 4
@@ -1459,11 +1471,13 @@ class WindowTools:
                 words = set(normalise(name).split())
                 near = [a.name for a in apps if words & set(normalise(a.name).split())][:8]
                 hint = f" Close names: {', '.join(repr(n) for n in near)}." if near else ""
-                return self._fail(f"NOT DONE: no installed app called {_clip(name, 60)!r} in the Start menu or the app list.{hint}")
+                return self._fail(f"NOT DONE: no installed app called {_clip(name, 60)!r} in the app list.{hint}")
             if app.kind == "shortcut":
                 why = shortcut_refusal(app, await self._run(self._catalog.shortcut, app.target))
             elif app.kind == "store":
                 why = store_refusal(app)
+            elif app.kind == "desktop":   # a Linux launcher entry (linux_windows.py)
+                why = self._catalog.refusal(app)  # type: ignore[attr-defined]
             else:  # "system": the fixed list in system_apps()
                 why = ""
             if why:
@@ -1485,7 +1499,7 @@ class WindowTools:
         try:
             await self._run(backend.start, app.target)
         except OSError as error:
-            return self._fail(f"NOT DONE: Windows could not start {app.name} ({error.strerror or error}).")
+            return self._fail(f"NOT DONE: the system could not start {app.name} ({error.strerror or error}).")
         logger.info(f"Windows: started {app.kind} app {app.name}")
         found: list[Window] = []
 
@@ -1606,6 +1620,15 @@ def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = 
 
     hands = getattr(screen, "_hands", None) or hands_module.shared_hands()
     on_windows = IS_WINDOWS and bool(getattr(hands, "available", IS_WINDOWS))
+    desk = None if IS_WINDOWS else getattr(hands, "_desk", None)
+    backend: Any = Win32Backend() if on_windows else None
+    catalog: Any = WindowsApps() if on_windows else None
+    if desk is not None:
+        # A Linux Wayland desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
+        from jarvis_voice import linux_windows
+
+        catalog = linux_windows.LinuxApps()
+        backend = linux_windows.LinuxBackend(hands, desk, catalog)
     # The emergency stop's latch (hands.stop_latched), where this build has it.
     latch = getattr(hands_module, "stop_latched", None)
 
@@ -1614,8 +1637,8 @@ def for_screen(screen: Any, taint_sources: Callable[[], Iterable[str]] | None = 
         return bool(getattr(screen, "_halt", False)) or bool(getattr(screen, "_stuck", 0))
 
     return WindowTools(
-        backend=Win32Backend() if on_windows else None,
-        catalog=WindowsApps() if on_windows else None,
+        backend=backend,
+        catalog=catalog,
         run=hands.run,
         taint_sources=taint_sources,
         halted=halted,

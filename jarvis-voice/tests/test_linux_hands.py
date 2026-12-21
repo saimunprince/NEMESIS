@@ -244,6 +244,16 @@ class HelperLinkTest(unittest.TestCase):
         self.assertIn("when the desktop asks", str(caught.exception))
 
 
+class HelperLinkNoPointerTest(unittest.TestCase):
+    def test_screen_shared_without_control_says_how_to_answer(self):
+        proc = HelperLinkTest.Proc([{"ready": False, "error": "the desktop shared the screen but not the pointer and keyboard",
+                                     "denied": True, "no_pointer": True}])
+        link = linux_hands.HelperLink(spawn=lambda: proc)
+        with self.assertRaises(linux_hands.DeskError) as caught:
+            link.call("ping")
+        self.assertIn("Allow remote interaction", str(caught.exception))
+
+
 class FinderTest(unittest.TestCase):
     def controls(self, title="Calculator", app="gnome-calculator"):
         return {"ok": True, "title": title, "app": app, "controls": [
