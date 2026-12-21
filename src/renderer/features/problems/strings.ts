@@ -1,0 +1,88 @@
+import { language } from '../../i18n';
+import { withName } from '../../i18n/name';
+
+/** Words of Status → Problems. English and Bangla. `{n}` and `{when}` are filled in. */
+export const PROBLEMS_EN = {
+  'pr.tab': 'Problems',
+  'pr.title': 'Problems',
+  'pr.hint':
+    'Everything that went wrong, in one place: errors, failed steps, warnings, and times Jarvis could not do what you asked. Kept across restarts. Copy or download the report and give it to a coding agent to fix or improve Jarvis.',
+  'pr.private': 'Keys, tokens and your user folder name are hidden. For "could not do it" the report includes what you asked; read it before you share it.',
+  'pr.allGood': 'No problems recorded. Everything is running as expected.',
+  'pr.noneHere': 'Nothing of this kind.',
+  'pr.range': 'Show',
+  'pr.r.day': 'Last 24 hours',
+  'pr.r.week': 'Last 7 days',
+  'pr.r.all': 'Everything kept',
+  'pr.kind': 'Kind',
+  'pr.k.all': 'All',
+  'pr.k.error': 'Errors',
+  'pr.k.failed': 'Failed',
+  'pr.k.unmet': 'Could not do it',
+  'pr.k.warning': 'Warnings',
+  'pr.one.error': 'Error',
+  'pr.one.failed': 'Failed',
+  'pr.one.unmet': 'Could not do it',
+  'pr.one.warning': 'Warning',
+  'pr.copy': 'Copy report',
+  'pr.copied': 'Copied',
+  'pr.copyFailed': 'The report could not be copied.',
+  'pr.save': 'Download report',
+  'pr.saved': 'Saved to {path}',
+  'pr.saveFailed': 'The report could not be saved.',
+  'pr.clear': 'Clear',
+  'pr.clearAsk': 'Clear every problem on the list?',
+  'pr.clearYes': 'Clear all',
+  'pr.cancel': 'Cancel',
+  'pr.times': '×{n}',
+  'pr.asked': 'You asked',
+  'pr.details': 'Details',
+  'pr.last': 'Last {when}',
+  'pr.counts': '{error} errors · {failed} failed · {unmet} could not do · {warning} warnings',
+  'pr.loadFailed': 'The list of problems could not be read.',
+};
+type ProblemsKey = keyof typeof PROBLEMS_EN;
+
+export const PROBLEMS_BN: Record<ProblemsKey, string> = {
+  'pr.tab': 'সমস্যা',
+  'pr.title': 'সমস্যা',
+  'pr.hint':
+    'যা কিছু ঠিকমতো হয়নি, সব এক জায়গায়: এরর, ব্যর্থ ধাপ, সতর্কতা, আর যখন Jarvis আপনার চাওয়া কাজটা করতে পারেনি। রিস্টার্টের পরেও থাকে। রিপোর্ট কপি বা ডাউনলোড করে কোডিং এজেন্টকে দিন, সে ঠিক বা উন্নত করবে।',
+  'pr.private': 'কি, টোকেন আর আপনার ইউজার ফোল্ডারের নাম লুকানো থাকে। "করতে পারেনি"-তে আপনি কী চেয়েছিলেন সেটাও থাকে; শেয়ার করার আগে পড়ে নিন।',
+  'pr.allGood': 'কোনো সমস্যা নেই। সব ঠিকঠাক চলছে।',
+  'pr.noneHere': 'এই ধরনের কিছু নেই।',
+  'pr.range': 'দেখাও',
+  'pr.r.day': 'গত ২৪ ঘণ্টা',
+  'pr.r.week': 'গত ৭ দিন',
+  'pr.r.all': 'যা রাখা আছে সব',
+  'pr.kind': 'ধরন',
+  'pr.k.all': 'সব',
+  'pr.k.error': 'এরর',
+  'pr.k.failed': 'ব্যর্থ',
+  'pr.k.unmet': 'করতে পারেনি',
+  'pr.k.warning': 'সতর্কতা',
+  'pr.one.error': 'এরর',
+  'pr.one.failed': 'ব্যর্থ',
+  'pr.one.unmet': 'করতে পারেনি',
+  'pr.one.warning': 'সতর্কতা',
+  'pr.copy': 'রিপোর্ট কপি',
+  'pr.copied': 'কপি হয়েছে',
+  'pr.copyFailed': 'রিপোর্ট কপি করা যায়নি।',
+  'pr.save': 'রিপোর্ট ডাউনলোড',
+  'pr.saved': '{path}-এ সেভ হয়েছে',
+  'pr.saveFailed': 'রিপোর্ট সেভ করা যায়নি।',
+  'pr.clear': 'মুছুন',
+  'pr.clearAsk': 'তালিকার সব সমস্যা মুছে ফেলবেন?',
+  'pr.clearYes': 'সব মুছুন',
+  'pr.cancel': 'বাতিল',
+  'pr.times': '×{n}',
+  'pr.asked': 'আপনি চেয়েছিলেন',
+  'pr.details': 'বিস্তারিত',
+  'pr.last': 'শেষ {when}',
+  'pr.counts': '{error} এরর · {failed} ব্যর্থ · {unmet} করতে পারেনি · {warning} সতর্কতা',
+  'pr.loadFailed': 'সমস্যার তালিকা পড়া যায়নি।',
+};
+
+export function px(key: ProblemsKey, vars: Record<string, string | number> = {}): string {
+  return withName((language() === 'bn' ? PROBLEMS_BN : PROBLEMS_EN)[key] ?? PROBLEMS_EN[key]).replace(/\{(\w+)\}/g, (_, name: string) => (name in vars ? String(vars[name]) : `{${name}}`));
+}

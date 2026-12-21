@@ -819,7 +819,10 @@ class VoiceBetaManager {
           }
         }
       });
+      // ERROR lines and tracebacks of the engine also go to Status → Problems (services/problems.js).
+      const toProblems = require('./problems').createEngineLineReader((entry) => require('./problems').current()?.record(entry));
       readline.createInterface({ input: child.stderr }).on('line', (line) => {
+        try { toProblems(line); } catch { /* the list never breaks the reader */ }
         if (!line.trim()) return;
         this._stderrTail.push(line);
         if (this._stderrTail.length > STDERR_TAIL_LINES) this._stderrTail.shift();

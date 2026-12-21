@@ -152,6 +152,12 @@ const LOG_DIR = path.join(USER_DATA, 'logs');
 // JARVIS_V8_DEFAULT_HEAP=1 leaves V8 as it is, to compare.
 if (process.env.JARVIS_V8_DEFAULT_HEAP !== '1') app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 securityLog = createSecurityLog({ dir: LOG_DIR });
+// Status → Problems: every error, failure, warning and request Jarvis could not do, in one list (services/problems.js).
+const problems = require('./services/problems').createProblems({
+  dir: LOG_DIR,
+  appInfo: () => ({ name: APP_NAME, version: app.getVersion(), packaged: app.isPackaged }),
+});
+require('./services/problems').setCurrent(problems);
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
 
@@ -166,7 +172,15 @@ function setupFileLogging() {
   // Keys and tokens never reach the log file: consoleLine runs log-redact.js on every line
   // (Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
   const { consoleLine } = require('./services/log');
+  // Errors and warnings also go to Status → Problems; the first line is the title, the whole message the detail.
+  const toProblem = (level, args) => {
+    if (level !== 'ERROR' && level !== 'WARN') return;
+    const text = args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === 'object' && a !== null ? safeJson(a) : String(a))).join(' ');
+    const lines = text.split('\n');
+    problems.record({ kind: level === 'ERROR' ? 'error' : 'warning', source: 'main', title: lines[0], detail: lines.length > 1 ? text : '' });
+  };
   const wrap = (level, orig) => (...args) => {
+    try { toProblem(level, args); } catch { /* the list never breaks logging */ }
     const line = `${consoleLine(level, args)}\n`;
     try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
     try { orig.apply(console, args); } catch { /* EPIPE */ }
@@ -1589,6 +1603,8 @@ function buildServices() {
     getSettings: () => services.webSafety.get(),
     askUser: (q) => (heldOrLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
   });
+  // Status → Problems: the list, the report for a coding agent, saving and clearing it, the page's own reports.
+  require('./main/ipc/problems-handlers').registerProblems({ problems });
   // Jarvis working its own interface (operate_app): important controls wait for the user's Approve.
   require('./main/ipc/app-control-handlers').registerAppControl({
     isLocked: heldOrLocked,
@@ -2543,6 +2559,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
+  try { problems.flush(); } catch { /* disk */ }
   try { services.localData?.stop(); } catch { /* ignore */ }
   try { services.phone?.stop(); } catch { /* ignore */ }
   try { void services.keyReveal?.clearNow(); } catch { /* ignore */ }

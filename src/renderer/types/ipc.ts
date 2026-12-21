@@ -1391,6 +1391,12 @@ export interface InvokeMap {
   'meeting:finish': [{ id: string; summary?: boolean }, import('../services/meeting').MeetingResult | import('../services/meeting').MeetingFail];
   'meeting:close': [{ id: string; deleteAudio?: boolean }, { ok: true } | import('../services/meeting').MeetingFail];
   'meeting:reveal': [{ file: string }, { ok: true } | import('../services/meeting').MeetingFail];
+  // Status → Problems (electron/services/problems.js).
+  'problems:list': [{ since?: number } | undefined, { ok: true; items: ProblemItem[]; summary: ProblemSummary; file: string } | Failure];
+  'problems:report': [{ since?: number; kinds?: ProblemKind[] } | undefined, { ok: true; text: string } | Failure];
+  'problems:save': [{ since?: number } | undefined, { ok: true; path: string } | Failure];
+  'problems:clear': [undefined, OkResult];
+  'problems:add': [{ kind: ProblemKind; source: 'page' | 'tool' | 'conversation' | 'work'; title: string; detail?: string; ask?: string; where?: string }, OkResult | Failure];
   'app-control:ask': [{ action: 'press' | 'set'; label: string; where?: string; value?: string }, { ok: true; approved: boolean } | Failure];
   'home:status': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
   'home:set-connection': [{ url: string; token?: string }, import('../services/homeAssistant').HomeStatus | Failure];
@@ -1567,3 +1573,19 @@ declare global {
     electronAPI?: ElectronBridge;
   }
 }
+
+/** Status → Problems (electron/services/problems.js). */
+export type ProblemKind = 'error' | 'failed' | 'unmet' | 'warning';
+export interface ProblemItem {
+  id: number;
+  kind: ProblemKind;
+  source: 'main' | 'engine' | 'page' | 'tool' | 'conversation' | 'work';
+  title: string;
+  detail: string;
+  where: string;
+  asks: string[];
+  count: number;
+  firstAt: number;
+  lastAt: number;
+}
+export type ProblemSummary = Record<ProblemKind, number>;

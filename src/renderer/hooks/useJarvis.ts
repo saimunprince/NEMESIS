@@ -14,6 +14,7 @@ import { attachRoutineChat } from '../features/routines/chat';
 import { useDailyBrief } from '../features/routines/dailyBrief';
 import { RECAST_OPEN_MS, greetCue, onRecastDone, releaseSpeaker } from '../services/recast';
 import { speakerName } from '../services/persona';
+import { sendProblems, turnProblems, watchPageErrors } from '../services/problemWatch';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -132,6 +133,16 @@ export function useJarvis(): Jarvis {
     void session.init();
     return () => session.dispose();
   }, [session]);
+
+  // Status → Problems (services/problemWatch.ts): when a turn settles, its errors, failed tools and
+  // "could not do it" replies are recorded once; so are the page's own uncaught errors.
+  const problemSeen = useRef(new Set<string>());
+  const problemSince = useRef(Date.now());
+  useEffect(() => watchPageErrors(deps.ipc ?? sharedIpc()), [deps.ipc]);
+  useEffect(() => {
+    if (state.turn !== 'idle') return;
+    sendProblems(deps.ipc ?? sharedIpc(), turnProblems(state.messages, problemSeen.current, problemSince.current));
+  }, [state.turn, state.messages, deps.ipc]);
 
   // A character switch asked for in the conversation (tools/character.ts, services/recast.ts): the reply
   // under way finishes, then the call is opened again so the new character answers in its own voice and
