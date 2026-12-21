@@ -228,6 +228,8 @@ QUICK_APP_TOOLS = frozenset({
     "clipboard_read", "clipboard_write",
     # Recolouring the interface (change_look): done in a moment, and they see it happen.
     "change_look",
+    # Another saved character: done in a moment, and the new one greets them right after.
+    "switch_character",
 })
 
 

@@ -173,6 +173,7 @@ export const bn: Record<keyof typeof en, string> = {
   'character.keepError': "নাম আর ব্যক্তিত্ব এই পিসিতে রাখা গেল না।",
   'character.savedLive': "সেভ হয়েছে। পরের কথোপকথন থেকে {name} দায়িত্ব নেবে; এখনকারটা আগের ভয়েসেই চলবে।",
   'character.savedIdle': "সেভ হয়েছে। পরের কথোপকথন থেকে {name} উত্তর দেবে।",
+  'recast.caption': "{name}-এ বদলানো হচ্ছে",
   'character.theNew': "নতুন চরিত্র",
   'character.intro': "কে আপনাকে উত্তর দেবে: তার ব্যক্তিত্ব, নাম আর ভয়েস। পছন্দটা পরের কথোপকথন থেকে কাজ করবে।",
   'character.companion': "সঙ্গী",

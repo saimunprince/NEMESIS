@@ -196,6 +196,7 @@ _APP_KINDS: dict[str, str] = {
     "end_session": EVERYDAY,
     "load_skill": EVERYDAY,
     "change_look": EVERYDAY,
+    "switch_character": EVERYDAY,  # another of the owner's saved characters; nothing is made or edited
     "interpreter_mode": EVERYDAY,
     "quiet_mode": EVERYDAY,
     "quick_command": EVERYDAY,  # volume, media keys, one of a few fixed sites or apps

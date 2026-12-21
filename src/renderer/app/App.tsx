@@ -1,4 +1,5 @@
 import { Tour } from '../features/tour/Tour';
+import { CharacterSwitchFx } from '../features/character/CharacterSwitchFx';
 import { useDoubleClap } from '../hooks/useDoubleClap';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
@@ -416,6 +417,7 @@ function Shell({ account }: { account: GateAccount }) {
 
   return (
     <>
+    <CharacterSwitchFx />
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />

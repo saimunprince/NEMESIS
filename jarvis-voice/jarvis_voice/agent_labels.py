@@ -34,6 +34,7 @@ _LABELS = {
     "show_card": "Showing a card",
     "show_screen": "Opening a screen",
     "operate_app": "Working the app",
+    "switch_character": "Switching character",
     "remember_photo": "Saving a photo memory",
     "remember_face": "Learning your face",
     # Mail and calendar (the app's mail-calendar service; send / add wait for the user's Approve).

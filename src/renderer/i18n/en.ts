@@ -187,6 +187,7 @@ export const en = {
   'character.keepError': "Could not keep the name and personality on this PC.",
   'character.savedLive': "Saved. {name} takes over from the next conversation; this one keeps its voice.",
   'character.savedIdle': "Saved. {name} answers from the next conversation.",
+  'recast.caption': "Switching to {name}",
   'character.theNew': "The new character",
   'character.intro': "Who answers you: their personality, name and voice. The choice applies from the next conversation.",
   'character.companion': "Companion",

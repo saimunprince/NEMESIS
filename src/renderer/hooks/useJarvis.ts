@@ -12,6 +12,7 @@ import { createDeskChat } from '../features/lane/deskChat';
 import { lx } from '../features/lane/strings';
 import { attachRoutineChat } from '../features/routines/chat';
 import { useDailyBrief } from '../features/routines/dailyBrief';
+import { RECAST_OPEN_MS, greetCue, onRecastDone } from '../services/recast';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -130,6 +131,36 @@ export function useJarvis(): Jarvis {
     void session.init();
     return () => session.dispose();
   }, [session]);
+
+  // A character switch asked for in the conversation (tools/character.ts, services/recast.ts): the reply
+  // under way finishes, then the call is opened again so the new character answers in its own voice and
+  // says hello. The microphone comes back if it was on. A newer switch takes over from an older one.
+  const recasts = useRef(0);
+  useEffect(
+    () =>
+      onRecastDone((detail) => {
+        const mine = ++recasts.current;
+        const current = () => mine === recasts.current;
+        void (async () => {
+          const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+          const settled = () => stateRef.current.turn === 'idle' && !stateRef.current.botSpeaking;
+          // Let the tool's answer reach the brain and its last words end (at most 15 s).
+          await pause(400);
+          for (let waited = 0; !settled() && waited < 15_000 && current(); waited += 200) await pause(200);
+          if (!current()) return;
+          // The orb is still opening out in the new look: the call changes under it.
+          await pause(Math.round(RECAST_OPEN_MS / 2));
+          if (!current()) return;
+          const voice = session.isVoiceOn;
+          await session.hangup();
+          if (!current()) return;
+          if (voice) await session.startVoice(undefined, false);
+          if (!current()) return;
+          await session.cue(greetCue(detail.toName));
+        })();
+      }),
+    [session],
+  );
 
   // The classic lane (services/lane.ts): typed jobs go to the background work desk instead of the voice line.
   const lane = useLane();
