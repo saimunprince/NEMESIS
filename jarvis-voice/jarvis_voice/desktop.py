@@ -9,7 +9,7 @@ aware (hands._thread_init), so Windows reports real pixels at any scaling.
 Pure helpers (order, bounds, corners, wording, privacy) have no Windows call
 and are tested alone (tests/test_screens.py). The two readers at the bottom
 (`read_screens`, `private_windows`) call Windows and must run on the hands'
-thread.
+thread; the rest of the engine reaches them through desk.WindowsDesk (desk.py).
 
 The privacy rule is the same as awareness-timeline.js (PRIVATE_TITLE,
 PRIVATE_APPS) and jarvis-computer/desktop_layout.py; tests keep them equal.
@@ -145,6 +145,46 @@ def is_private(title: str, exe: str = "") -> bool:
     if name.endswith(".exe"):
         name = name[:-4]
     return bool(PRIVATE_TITLE.search(str(title or ""))) or name in PRIVATE_APPS
+
+
+class Hidden(int):
+    """How many private windows a picture has blacked out. `whole`: the whole picture is black, because
+    a private window is open and the desktop does not say where it is (Wayland), so it cannot be
+    blacked out alone. An int everywhere else (a count of 0 is falsy as before)."""
+
+    whole: bool
+
+    def __new__(cls, count: int, whole: bool = False) -> "Hidden":
+        made = super().__new__(cls, int(count))
+        made.whole = bool(whole)
+        return made
+
+
+WHOLE_BLANK_NOTE = (
+    " The whole picture is black: {n} private window{s} (private browsing or a password manager) {verb} open and this "
+    "desktop does not say where {pron} {verb}, so nothing of the screen can be shown safely. Ask the user to minimise "
+    "or close {it} if you need to see the screen."
+)
+
+
+def whole_note(hidden: Any) -> str:
+    """The sentence for a picture blacked out whole (`Hidden.whole`); "" otherwise."""
+    if not getattr(hidden, "whole", False):
+        return ""
+    n = max(int(hidden), 1)
+    many = n > 1
+    return WHOLE_BLANK_NOTE.format(n=n, s="s" if many else "", verb="are" if many else "is",
+                                   pron="they" if many else "it", it="them" if many else "it")
+
+
+def cover(image: Any, private: Any, origin: tuple[int, int]) -> Hidden:
+    """Black out the private windows (`desk.PrivateWindows`) on `image`, whose top-left is `origin`.
+
+    A private window that cannot be placed blacks out the whole picture (fail closed)."""
+    if getattr(private, "unplaced", 0):
+        blank(image, [(origin[0], origin[1], origin[0] + image.width, origin[1] + image.height)], origin)
+        return Hidden(private.count, whole=True)
+    return Hidden(blank(image, getattr(private, "rects", ()) or (), origin))
 
 
 def blank(image: Any, rects: Iterable[tuple[int, int, int, int]], origin: tuple[int, int]) -> int:

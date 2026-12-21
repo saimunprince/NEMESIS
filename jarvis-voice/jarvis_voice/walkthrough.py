@@ -47,7 +47,6 @@ idea comes from its README only, as recorded in docs/SOURCE_PROVENANCE.md.
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import time
 import weakref
 from dataclasses import dataclass
@@ -55,7 +54,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from jarvis_voice import hostos, uia
+from jarvis_voice import desk, uia
 from jarvis_voice.hands import HandsError, HandsStopped, stop_latched
 from jarvis_voice.vision import frames
 from jarvis_voice.vision import resolve as rs
@@ -215,11 +214,12 @@ def change_counts(change: frames.Change, rect: Rect | None, expect: str = OPENS)
 
 @dataclass(frozen=True)
 class Focus:
-    """The control with the keyboard focus: its kind, name and box. Never its value."""
+    """The control with the keyboard focus: its kind, name and box (None when the desktop does not
+    say where it is: Wayland). Never its value."""
 
     role: str
     name: str
-    rect: Rect
+    rect: Rect | None
 
 
 def _center(rect: Rect) -> tuple[int, int]:
@@ -239,6 +239,10 @@ def focus_counts(before: Focus | None, now: Focus | None, rect: Rect | None, reg
     (they looked at the app to read the step)."""
     if before is None or now is None or now == before:
         return False
+    if now.rect is None:
+        # No place for the focus (Wayland): it cannot be on the control or in its area, and it cannot be
+        # told apart from one of the assistant's own windows by place. It counts only in the window watch.
+        return rect is None
     middle = _center(now.rect)
     if any(_inside(middle, r) for r in own):
         return False
@@ -252,32 +256,18 @@ def focus_counts(before: Focus | None, now: Focus | None, rect: Rect | None, reg
     return False
 
 
-# ── Reading the focused control (Windows UI Automation, time-boxed) ─────────
-
-_A_GET_FOCUSED_ELEMENT = 8   # IUIAutomation::GetFocusedElement (the same slot action_checks.py uses)
+# ── Reading the focused control (the desk: UI Automation or AT-SPI, time-boxed) ─
 
 
-def read_focus(timeout_s: float = FOCUS_TIMEOUT_SECS) -> Focus | None:
-    """The focused control, or None (not Windows, nothing focused, too slow). Never raises."""
-    if not hostos.on_windows():
-        return None
-
-    def work() -> Focus | None:
-        with uia._Uia() as reader:  # noqa: SLF001 - same package: one IUIAutomation, released on exit
-            out = ctypes.c_void_p()
-            method = uia._method(reader._uia, _A_GET_FOCUSED_ELEMENT, ctypes.POINTER(ctypes.c_void_p))  # noqa: SLF001
-            if method(ctypes.byref(out)) < 0 or not out.value:
-                return None
-            node = reader._keep(out.value)  # noqa: SLF001
-            if node is None:
-                return None
-            return Focus(str(node.role or ""), uia.clean(node.name, 80), tuple(int(v) for v in node.rect))
-
+def read_focus(timeout_s: float = FOCUS_TIMEOUT_SECS, reads: Any = None) -> Focus | None:
+    """The focused control, or None (nothing focused, too slow, nothing to read it with). Never raises."""
     try:
-        finished, result = uia._timed(work, timeout_s, "jarvis-walkthrough-focus")  # noqa: SLF001
+        got = (reads if reads is not None else desk.current()).focused(timeout_s)
     except Exception:  # noqa: BLE001 - unknown focus = the focus rule does not count
         return None
-    return result if finished else None
+    if got is None:
+        return None
+    return Focus(str(got.role or ""), uia.clean(got.name, 80), tuple(int(v) for v in got.rect) if got.rect is not None else None)
 
 
 # ── The walkthrough of one conversation ─────────────────────────────────────

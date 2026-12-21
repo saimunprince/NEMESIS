@@ -22,8 +22,8 @@ Per input, the worker reads, with the desktop agent's own pieces:
     windows (its process is the app's: JARVIS_TEACH_APP_PID). Private and own windows are skipped.
   - the control: UI Automation's element at the click point (walked up to a control worth naming,
     uia.ACTIONABLE_ROLES), or the focused element for a key. Only names and roles, never a value.
-  - for a key that types: whether the focused control is a password box, through
-    action_checks.focused_is_password (the check the screen hands run before typing). The box read
+  - for a key that types: whether the focused control is a password box, read through the desk
+    (desk.py, `focused_place`) in the same read as its name (the screen hands' desk). The box read
     is trusted for that key only when it is sure to be the box the key went to (`read_too_late`):
       - the reads FINISHED (timed after them, not before) within STALE_MS of the key press, and
       - no later key or click (a modifier alone does not count) was pressed before they finished:
@@ -230,24 +230,20 @@ def _control_at(x: int, y: int) -> tuple[str, str]:
     return result if finished and result else ("", "")
 
 
-def _focused_control() -> tuple[str, str]:
-    """(name, role) of the control with the keyboard focus."""
-    from jarvis_voice import action_checks, uia
-
-    def work() -> tuple[str, str]:
-        with uia._Uia() as reader:  # noqa: SLF001
-            out = ctypes.c_void_p()
-            method = uia._method(reader._uia, action_checks._A_GET_FOCUSED_ELEMENT, ctypes.POINTER(ctypes.c_void_p))  # noqa: SLF001
-            if method(ctypes.byref(out)) < 0 or not out.value:
-                return "", ""
-            node = reader._keep(out.value)  # noqa: SLF001
-            return (node.name, node.role) if node is not None else ("", "")
+def focused_place(reads: Any = None, typing_maybe: bool = True) -> tuple[str, str, bool | None]:
+    """(name, role, password box) of the control with the keyboard focus, read through the desk (desk.py:
+    UI Automation on Windows, AT-SPI on Linux) in one read, so the password flag is that control's.
+    Password is False when no character can be typed, None when it could not be told (the key's
+    character is then not kept). Never raises."""
+    from jarvis_voice import desk
 
     try:
-        finished, result = uia._timed(work, READ_TIMEOUT_S, "jarvis-teach-focus")  # noqa: SLF001
+        got = (reads if reads is not None else desk.current()).focused(READ_TIMEOUT_S)
     except Exception:  # noqa: BLE001
-        return "", ""
-    return result if finished and result else ("", "")
+        got = None
+    name, role = (got.name, got.role) if got is not None else ("", "")
+    password = (got.password if got is not None else None) if typing_maybe else False
+    return name, role, password
 
 
 class Recorder:
@@ -286,15 +282,12 @@ class Recorder:
         return steps_mod.Place(hwnd=int(hwnd or 0), app=app, window=title, name=name, role=role)
 
     def place_for_key(self, typing_maybe: bool) -> steps_mod.Place:
-        from jarvis_voice import action_checks
-
         hwnd = _user32.GetForegroundWindow()
         app, title, private, own = self._window(hwnd)
         if private or own:
             return steps_mod.Place(hwnd=int(hwnd or 0), private=private, own=own)
-        name, role = _focused_control()
         # The desktop agent's own password check; None = could not tell (nothing typed is kept then).
-        password = action_checks.focused_is_password(READ_TIMEOUT_S) if typing_maybe else False
+        name, role, password = focused_place(typing_maybe=typing_maybe)
         return steps_mod.Place(hwnd=int(hwnd or 0), app=app, window=title, name=name, role=role, password=password)
 
     # ── the worker ──────────────────────────────────────────────────────
@@ -432,7 +425,11 @@ def main() -> int:
             sys.stdout.flush()
 
     if not IS_WINDOWS:
-        emit({"event": "fatal", "code": "not_windows", "message": "Teach by showing records on Windows only."})
+        # The recorder needs the user's own clicks and keys as they happen (global input hooks). A Linux
+        # Wayland desktop gives no app those, by design; what lies under an input would be read through the
+        # desk (focused_place) like on Windows.
+        emit({"event": "fatal", "code": "not_windows",
+              "message": "Teach by showing records on Windows only: this desktop does not let an app watch the user's own clicks and keys."})
         return 2
     try:
         app_pid = int(os.environ.get("JARVIS_TEACH_APP_PID") or 0)

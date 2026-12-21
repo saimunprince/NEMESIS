@@ -108,6 +108,8 @@ PRIVATE_NOTE = (
 def private_note(hidden: int) -> str:
     if hidden <= 0:
         return ""
+    if getattr(hidden, "whole", False):
+        return desktop.whole_note(hidden)   # a private window with no known place (Wayland): all of it is black
     many = hidden > 1
     return PRIVATE_NOTE.format(n=hidden, s="s" if many else "", verb="are" if many else "is", it="them" if many else "it")
 

@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from jarvis_voice import action_checks, desktop
+from jarvis_voice import desk as desk_mod
 from jarvis_voice.desktop import Screen
 
 IS_WINDOWS = os.name == "nt"
@@ -313,6 +314,8 @@ class Hands:
     def __init__(self, desk: Any = None) -> None:
         # `desk`: a desktop other than Windows' own (linux_hands.LinuxDesk on a Wayland session).
         self._desk = desk
+        # What is in front, the focus, the private windows (desk.py): that desktop's, else Windows' own readers.
+        self.reads = desk if desk is not None else desk_mod.windows_desk()
         self.available = IS_WINDOWS or desk is not None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-hands", initializer=_thread_init if IS_WINDOWS else None)
         self._cancel = threading.Event()
@@ -398,8 +401,7 @@ class Hands:
 
         left, top, width, height = region
         image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
-        hidden = desktop.blank(image, desktop.private_windows(), (left, top))
-        return image, hidden
+        return image, desktop.cover(image, self.reads.private_windows(), (left, top))
 
     def _region(self, region: tuple[int, int, int, int] | None) -> tuple[int, int, int, int]:
         if region is not None and region[2] > 0 and region[3] > 0:
@@ -489,12 +491,7 @@ class Hands:
 
     def foreground(self) -> Any:
         """The window in front (action_checks.WindowInfo), or None."""
-        if self._desk is not None:
-            front = self._desk.front()
-            if not front or not (front.get("title") or front.get("app")):
-                return None
-            return action_checks.WindowInfo(hwnd=int(front.get("pid") or 0), title=str(front.get("title") or ""), exe=str(front.get("app") or ""))
-        return action_checks.foreground_window()
+        return self.reads.front_window()
 
     def own_rects(self) -> list[tuple[int, int, int, int]]:
         """The parts of Jarvis's own windows that can be seen (not under another app's window): their changes are not the screen changing."""
@@ -504,10 +501,7 @@ class Hands:
 
     def focused_password(self) -> bool | None:
         """Is the focused control a password box? None = unknown. Runs its own time-boxed thread: call it off the hands' thread."""
-        if self._desk is not None:
-            front = self._desk.front()
-            return None if not front else front.get("password")
-        return action_checks.focused_is_password()
+        return self.reads.focused_password()
 
     def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
         """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""

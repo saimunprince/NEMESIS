@@ -208,6 +208,22 @@ def asks(line: str) -> bool:
     return "?" in tail or "؟" in tail
 
 
+def _desk_foreground(parent_pid: int, reads: object = None) -> tuple[str, str, bool]:
+    """(app, title, Jarvis's own window) of the window in front, read through the desk (desk.py:
+    AT-SPI on Linux). Nothing in front or nothing readable: ("", "", False)."""
+    from jarvis_voice import desk, hostos
+
+    front = (reads if reads is not None else desk.current()).front_window()
+    if front is None:
+        return "", "", False
+    if parent_pid and front.pid == parent_pid:
+        return "", "", True
+    app = hostos.leaf(front.exe)
+    if app.lower().endswith(".exe"):
+        app = app[:-4]
+    return app, front.title, False
+
+
 if os.name == "nt":
     import ctypes
     import winreg
@@ -326,9 +342,16 @@ if os.name == "nt":
         return Signals(app=app, title=_clip(title, TITLE_LIMIT), own_window=own, mic_apps=mic, video=video)
 
 else:
+    _foreground = _desk_foreground
 
-    def read_signals(parent_pid: int) -> Signals:  # noqa: ARG001 — macOS / Linux: abhi koi signal nahi
-        return Signals()
+    def read_signals(parent_pid: int) -> Signals:
+        """The window in front through the desk (Linux: AT-SPI). Which apps use the microphone and whether
+        one keeps the screen awake have no reader here yet: those stay empty. Never raises."""
+        try:
+            app, title, own = _foreground(parent_pid)
+        except Exception:  # noqa: BLE001
+            app, title, own = "", "", False
+        return Signals(app=app, title=_clip(title, TITLE_LIMIT), own_window=own)
 
 
 # ── Moqe ki hidayat (dimagh ko user ki jagah jati hain, qaus mein) ───────────

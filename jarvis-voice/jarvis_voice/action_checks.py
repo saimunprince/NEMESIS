@@ -637,10 +637,11 @@ class ProgressCounter:
 class WindowInfo:
     """The foreground window. `title` is screen text (untrusted): it goes to the brain cleaned, never to logs."""
 
-    hwnd: int
+    hwnd: int            # the window's handle (Windows) or id (Linux: linux_hands.window_id)
     title: str = ""
     cls: str = ""
-    exe: str = ""
+    exe: str = ""        # the program: a full path on Windows, the app's name on Linux (AT-SPI)
+    pid: int = 0
 
     @property
     def exe_name(self) -> str:
@@ -655,6 +656,12 @@ SHELL_EXES: dict[str, str] = {
     "mintty.exe": "terminal", "alacritty.exe": "terminal", "wezterm-gui.exe": "terminal", "putty.exe": "terminal",
     "kitty.exe": "terminal", "hyper.exe": "terminal", "tabby.exe": "terminal", "conemu.exe": "terminal",
     "conemu64.exe": "terminal", "mobaxterm.exe": "terminal", "termius.exe": "terminal",
+    # Linux: the app names AT-SPI gives (desk.py, linux_hands.LinuxDesk.front_window).
+    "gnome-terminal-server": "terminal", "gnome-terminal": "terminal", "kgx": "terminal", "gnome-console": "terminal",
+    "ptyxis": "terminal", "konsole": "terminal", "xterm": "terminal", "uxterm": "terminal", "xfce4-terminal": "terminal",
+    "mate-terminal": "terminal", "lxterminal": "terminal", "tilix": "terminal", "terminator": "terminal", "guake": "terminal",
+    "kitty": "terminal", "alacritty": "terminal", "wezterm-gui": "terminal", "foot": "terminal", "blackbox": "terminal",
+    "qterminal": "terminal", "terminology": "terminal", "yakuake": "terminal",
 }
 SHELL_CLASSES: dict[str, str] = {
     "ConsoleWindowClass": "terminal",                 # classic console (cmd, PowerShell)
@@ -772,8 +779,10 @@ def foreground_window() -> WindowInfo | None:
         return None
     cls = ctypes.create_unicode_buffer(256)
     _user32.GetClassNameW(hwnd, cls, 256)
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     return WindowInfo(hwnd=int(hwnd), title=_text_of(hwnd), cls=cls.value,
-                      exe=desktop._exe_of(hwnd))  # noqa: SLF001 — same package: the privacy rule's own reader
+                      exe=desktop._exe_of(hwnd), pid=int(pid.value))  # noqa: SLF001 — same package: the privacy rule's own reader
 
 
 def _process_table() -> dict[int, tuple[int, str]]:
