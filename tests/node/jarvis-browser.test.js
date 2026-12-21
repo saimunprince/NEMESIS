@@ -303,6 +303,7 @@ test('tabs: past the live limit, the least recently used page is suspended (and 
   const a = await c.newTab({ url: 'https://example.com/' });
   await c.newTab({ url: 'https://news.example/' });
   await c.newTab({ url: 'https://example.com/3' });
+  await tick();
   assert.equal(c.list({}).tabs.filter((t) => t.live).length, 2);
   assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, false);
   c.switchTab({ tabId: a.tab.id });
@@ -632,6 +633,7 @@ test('Phase H: at most 6 live pages by default; the least recently used ones are
   const { c } = makeBrowser();
   c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
   for (let i = 0; i < 9; i += 1) await c.newTab({ url: `https://example.com/${i}` });
+  await tick();
   assert.equal(c.status().live, 6);
   assert.equal(c.status().maxLive, 6);
   const tabs = c.list({}).tabs;
@@ -648,9 +650,9 @@ test('Phase H: a background tab not shown for 10 minutes gives its page back and
   const b = await c.newTab({ url: 'https://news.example/b' });
   assert.equal(c.status().live, 2);
   clock.t += 5 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, [], 'not yet');
+  assert.deepEqual((await c.sweepIdle()).suspended, [], 'not yet');
   clock.t += 6 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, [a.tab.id], 'the hidden tab goes; the shown one stays');
+  assert.deepEqual((await c.sweepIdle()).suspended, [a.tab.id], 'the hidden tab goes; the shown one stays');
   assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, false);
   assert.equal(c.list({}).tabs.find((t) => t.id === b.tab.id).live, true);
   c.switchTab({ tabId: a.tab.id });
@@ -660,7 +662,7 @@ test('Phase H: a background tab not shown for 10 minutes gives its page back and
   // With the hub shut nothing is shown, so after the wait every page goes.
   c.setView({ rect: null, visible: false });
   clock.t += 11 * 60 * 1000;
-  assert.equal(c.sweepIdle().suspended.length, 2);
+  assert.equal((await c.sweepIdle()).suspended.length, 2);
   assert.equal(c.status().live, 0);
   c.shutdown();
 });
@@ -674,7 +676,7 @@ test('Phase H: a tab that automation drives or that plays sound is not suspended
   c._tabs.get(a.tab.id).automating = 1;
   c._tabs.get(b.tab.id).wc.isCurrentlyAudible = () => true;
   clock.t += 60 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, []);
+  assert.deepEqual((await c.sweepIdle()).suspended, []);
   c.shutdown();
 });
 
@@ -843,4 +845,64 @@ test('permissions IPC: answer, pending, list, revoke; checked; wired in preload 
   assert.deepEqual((await invoke('browser:permissions', {}, main)).permissions, []);
   for (const ch of ['browser:permission-answer', 'browser:permission-pending', 'browser:permissions', 'browser:permission-revoke']) assert.ok(CHANNELS.includes(ch), ch);
   c.shutdown();
+});
+
+// ── suspension keeps in-page state ───────────────────────────────────────────
+
+test('suspension: a busy page (focused field or unsent text) stays live; others keep their scroll and get it back', async () => {
+  const pages = new Map(); // url -> what the page answers
+  const scrolled = [];
+  const isolatedFn = (code, wc) => {
+    if (code.includes('function pageSuspendState')) return pages.get(wc.url) || { busy: false, reason: '', x: 0, y: 0 };
+    if (code.includes('function pageScrollRestore')) { scrolled.push({ url: wc.url, opts: JSON.parse(code.slice(code.lastIndexOf('({') + 1, -1)) }); return { x: 0, y: 0 }; }
+    return null;
+  };
+  const fake = fakeElectron({ isolated: isolatedFn });
+  const clock = { t: 1_000_000 };
+  const events = [];
+  const warnings = [];
+  const c = createBrowserController({ electron: fake.electron, getWindow: () => fake.win, lookup, log: { log() {}, warn: (m) => warnings.push(m) }, idGen: counterIds(), now: () => clock.t, sweepMs: 0 });
+  c.on((e) => events.push(e));
+  const typing = await c.newTab({ url: 'https://example.com/form' });
+  const focused = await c.newTab({ url: 'https://example.com/search' });
+  const reading = await c.newTab({ url: 'https://news.example/long' });
+  const shownTab = await c.newTab({ url: 'https://example.com/shown' });
+  c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
+  pages.set('https://example.com/form', { busy: true, reason: 'unsent', x: 0, y: 0 });
+  pages.set('https://example.com/search', { busy: true, reason: 'focused', x: 0, y: 0 });
+  pages.set('https://news.example/long', { busy: false, reason: '', x: 0, y: 1800 });
+  clock.t += 11 * 60 * 1000;
+  const swept = await c.sweepIdle();
+  assert.deepEqual(swept.suspended, [reading.tab.id]);
+  assert.deepEqual(swept.kept.sort(), [typing.tab.id, focused.tab.id].sort());
+  assert.equal(c.list({}).tabs.find((t) => t.id === typing.tab.id).live, true, 'typed text is not thrown away');
+  assert.equal(c.list({}).tabs.find((t) => t.id === shownTab.tab.id).live, true);
+  assert.ok(warnings.some((w) => /typed text not sent yet/.test(w)) && warnings.some((w) => /a field has the focus/.test(w)), 'a warning says why');
+  assert.ok(!warnings.some((w) => /form|search/.test(w.replace(/example\.com/g, ''))), 'the warning names the site only');
+  assert.ok(events.some((e) => e.type === 'tab-updated' && e.what === 'kept' && e.tab.id === typing.tab.id));
+  // Back on screen: the page loads again and is scrolled to where it was.
+  c.switchTab({ tabId: reading.tab.id });
+  await tick();
+  await tick();
+  assert.deepEqual(scrolled, [{ url: 'https://news.example/long', opts: { x: 0, y: 1800 } }]);
+  // Only once: a later navigation of that tab starts at the top.
+  await c.navigate({ tabId: reading.tab.id, input: 'https://news.example/other' });
+  assert.equal(scrolled.length, 1);
+  c.shutdown();
+});
+
+test('suspension: the page check reports busy fields and scroll, never values', () => {
+  const field = (o) => ({ tagName: 'INPUT', type: 'text', value: '', defaultValue: '', disabled: false, ...o });
+  const run = (doc, scroll = { x: 0, y: 0 }) => JSON.parse(JSON.stringify(vm.runInNewContext(guards.pageScript(guards.pageSuspendState), { document: doc, scrollX: scroll.x, scrollY: scroll.y })));
+  const body = { tagName: 'BODY' };
+  const doc = (els, active = body) => ({ body, activeElement: active, querySelectorAll: () => els });
+  assert.deepEqual(run(doc([field({ value: 'a', defaultValue: 'a' })]), { x: 0, y: 250 }), { busy: false, reason: '', x: 0, y: 250 });
+  assert.deepEqual(run(doc([field({ value: 'secret words' })])), { busy: true, reason: 'unsent', x: 0, y: 0 });
+  assert.equal(run(doc([], field({}))).reason, 'focused');
+  assert.equal(run(doc([], { tagName: 'DIV', isContentEditable: true })).reason, 'focused');
+  assert.equal(run(doc([], field({ type: 'checkbox' }))).busy, false, 'a focused checkbox is not a text field');
+  assert.equal(run(doc([field({ type: 'checkbox', checked: true, defaultChecked: false })])).reason, 'unsent');
+  assert.equal(run(doc([{ tagName: 'SELECT', type: 'select-one', options: [{ selected: true, defaultSelected: false }] }])).reason, 'unsent');
+  assert.equal(run(doc([field({ type: 'hidden', value: 'x' })])).busy, false);
+  assert.equal(JSON.stringify(run(doc([field({ value: 'secret words' })]))).includes('secret'), false);
 });

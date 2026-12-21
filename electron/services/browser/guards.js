@@ -334,6 +334,45 @@ function pageScroll(opts) {
   else scrollBy(0, opts.direction === 'up' ? -h : h);
   return { y: Math.round(scrollY), max: Math.max(0, document.documentElement.scrollHeight - innerHeight) };
 }
+
+/**
+ * Before a tab gives its page back (suspension): is the person in the middle of something here,
+ * and where is the page scrolled? Busy = a focused editable field, or a field whose value differs
+ * from the one the page loaded with (typed but not sent). Only these facts leave the page, never a
+ * value.
+ */
+function pageSuspendState() {
+  const editable = (el) => {
+    if (!el || el === document.body) return false;
+    if (el.isContentEditable) return true;
+    const tag = String(el.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'select') return true;
+    if (tag !== 'input') return false;
+    return !['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'range', 'color', 'file', 'hidden'].includes(String(el.type || '').toLowerCase());
+  };
+  let reason = '';
+  try {
+    if (editable(document.activeElement)) reason = 'focused';
+    if (!reason) {
+      for (const el of document.querySelectorAll('input, textarea, select')) {
+        const type = String(el.type || '').toLowerCase();
+        if (type === 'hidden' || el.disabled) continue;
+        if (el.tagName === 'SELECT') {
+          if ([...el.options].some((o) => o.selected !== o.defaultSelected)) { reason = 'unsent'; break; }
+        } else if (type === 'checkbox' || type === 'radio') {
+          if (el.checked !== el.defaultChecked) { reason = 'unsent'; break; }
+        } else if (type !== 'button' && type !== 'submit' && type !== 'reset' && type !== 'image' && el.value !== el.defaultValue) { reason = 'unsent'; break; }
+      }
+    }
+  } catch { reason = ''; }
+  return { busy: Boolean(reason), reason, x: Math.round(scrollX || 0), y: Math.round(scrollY || 0) };
+}
+
+/** After a suspended tab loaded again: back to where it was scrolled. */
+function pageScrollRestore(opts) {
+  scrollTo(Number(opts.x) || 0, Number(opts.y) || 0);
+  return { x: Math.round(scrollX), y: Math.round(scrollY) };
+}
 /* eslint-enable no-undef */
 /** The isolated-world script for one of the page functions above, with its options. */
 function pageScript(fn, opts) {
@@ -692,6 +731,8 @@ async function capturePng(wc) {
 }
 
 module.exports = {
+  pageSuspendState,
+  pageScrollRestore,
   ASKABLE_PERMISSIONS,
   askablePermissions,
   permissionOrigin,
