@@ -48,6 +48,60 @@ function clean(text, max) {
   return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }
 
+/**
+ * Why it went wrong and what to do, read from the title and details. The first rule that matches
+ * wins, so the narrow ones come first. These are the known causes; anything else says so.
+ */
+const CAUSES = [
+  [/local[_ -]?only/i, 'Local-only mode is on, so cloud services are blocked.', 'Turn Local-only off in Settings, or use a local brain (Ollama).'],
+  [/\b429\b|quota|rate[ -]?limit|RESOURCE_EXHAUSTED|too many requests|কোটা|লিমিট|limit sesh|limit shesh/i, 'The AI provider refused: the free quota or rate limit is used up.', 'Wait a minute, add a backup key (Settings → Keys) or set a spare brain (Ollama or OpenRouter).'],
+  [/\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|API key not valid|PERMISSION_DENIED/i, 'The provider rejected the key: it is wrong, expired or not allowed for this service.', 'Check or replace the key in Settings → Keys.'],
+  [/\b5\d\d\b.*(?:server|unavailable|gateway)|UNAVAILABLE|overloaded|service unavailable|bad gateway/i, 'The service was down or overloaded on its side.', 'Usually passes by itself; try again shortly.'],
+  [/\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH)\b|fetch failed|\bnetwork\b|getaddrinfo|socket hang up|\boffline\b/i, 'Could not reach the service: no internet, a blocked port, or the service is not running.', 'Check the internet connection; if it is a local service (engine, Ollama), see that it is running.'],
+  [/\btime(?:d)?[ -]?out|\bETIMEDOUT\b|did not finish in time|deadline exceeded|took too long/i, 'It took too long and was stopped.', 'Try again; if it keeps happening, the service or the step is too slow and the code should wait or split the work.'],
+  [/ModuleNotFoundError|ImportError|No module named/i, 'A Python package the engine needs is missing.', 'Run `node tools/setup-runtimes.js voice` to install the engine packages.'],
+  [/Cannot find module|MODULE_NOT_FOUND/i, 'A program file or package of the app is missing.', 'Reinstall the dependencies (`pnpm install`) or the app.'],
+  [/\b(?:EACCES|EPERM)\b|permission denied|access is denied|not permitted/i, 'The system did not allow it: no permission for that file, device or action.', 'Grant the permission (file, microphone, screen) or run the action somewhere Jarvis may write.'],
+  [/\bENOENT\b|no such file|not found|does not exist|command not found/i, 'Something it needed was not there: a file, folder, program or item.', 'Check that the file or program exists (and is installed on this system).'],
+  [/\blocked\b|signed out|face lock|safe mode/i, 'The app was locked or signed out, so the action was held back on purpose.', 'Unlock or sign in, then try again.'],
+  [/not available in this interface|not supported|unsupported|not implemented/i, 'This is not built for this system or this screen yet.', 'A missing feature: add support for it in the code.'],
+  [/TypeError|ReferenceError|SyntaxError|RangeError|Cannot read propert|is not a function|is not defined|undefined is not|AttributeError|KeyError|IndexError|NameError|ValueError/i, 'A bug in the code: it used something that was missing or of the wrong kind.', 'Fix it in the code at the place shown under Where, and add a test.'],
+  [/MemoryError|ENOMEM|out of memory|heap/i, 'The computer ran out of memory.', 'Close other programs; the code may be holding too much.'],
+  [/ENOSPC|no space left|disk full/i, 'The disk is full.', 'Free some disk space.'],
+  [/could not|couldn'?t|unable|can'?t|পারিনি|পারছি না|parini|parchi na/i, 'Jarvis did not have a way to do this, or the step it chose did not work.', 'See what was asked: give Jarvis a tool or skill for it, or fix the step that failed.'],
+];
+const UNKNOWN = ['The cause is not one of the known ones; the details below show what happened.', ''];
+
+function explain(kind, title, detail) {
+  const text = `${title}\n${String(detail || '').slice(0, 1500)}`;
+  for (const [re, why, fix] of CAUSES) if (re.test(text)) return { why, fix };
+  if (kind === 'unmet') return { why: CAUSES[CAUSES.length - 1][1], fix: CAUSES[CAUSES.length - 1][2] };
+  return { why: UNKNOWN[0], fix: UNKNOWN[1] };
+}
+
+/** Where in the code: the first frame of the app's own in a JS stack, the last one of a Python traceback. */
+function whereFrom(title, detail) {
+  const text = String(detail || '');
+  const py = [...text.matchAll(/File "([^"]+)", line (\d+)(?:, in (\S+))?/g)];
+  if (py.length) {
+    const [, file, line, fn] = py[py.length - 1];
+    return `${shortPath(file)}:${line}${fn ? ` (${fn})` : ''}`;
+  }
+  for (const m of text.matchAll(/at (?:(\S+) \()?((?:file:\/\/)?[^\s()]+?):(\d+):\d+\)?/g)) {
+    const file = m[2];
+    if (/node_modules|node:|internal\//.test(file)) continue;
+    return `${shortPath(file)}:${m[3]}${m[1] ? ` (${m[1]})` : ''}`;
+  }
+  const tag = /^\[([A-Za-z][\w .:-]{1,40})\]/.exec(String(title || ''));
+  return tag ? tag[1] : '';
+}
+
+function shortPath(file) {
+  const f = String(file).replace(/^file:\/\//, '').replace(/\\/g, '/');
+  const m = /(?:\/NEMESIS\/|app\.asar\/|\/resources\/app\/)(.+)$/.exec(f) || /((?:jarvis_voice|jarvis-voice|electron|src)\/.+)$/.exec(f);
+  return m ? m[1] : f.split('/').slice(-2).join('/');
+}
+
 /** Numbers, ids and times differ between repeats of one problem: the key leaves them out. */
 /** "linux 7.0.0 x64, wayland, GNOME" — through the platform layer. */
 function system() {
@@ -122,7 +176,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
       }
       const detail = clean(input?.detail, MAX_DETAIL);
       const ask = clean(input?.ask, MAX_ASK);
-      const where = clean(input?.where, 120) || echoWhere;
+      const where = clean(input?.where, 120) || echoWhere || clean(whereFrom(input?.title, input?.detail), 120);
       const at = now();
       const key = keyOf(kind, source, title);
       const same = list.findLast?.((p) => p.key === key) ?? [...list].reverse().find((p) => p.key === key);
@@ -137,6 +191,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
         same.count += 1;
         same.lastAt = at;
         if (detail) same.detail = detail;
+        if (where && !same.where) same.where = where;
         if (ask && !same.asks.includes(ask)) same.asks = [...same.asks, ask].slice(-5);
         later();
         return same;
@@ -151,7 +206,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
   }
 
   function items({ since = 0 } = {}) {
-    return list.filter((p) => p.lastAt >= since).map(({ key, echo, ...rest }) => ({ ...rest, asks: [...rest.asks] }));
+    return list.filter((p) => p.lastAt >= since).map(({ key, echo, ...rest }) => ({ ...rest, ...explain(rest.kind, rest.title, rest.detail), asks: [...rest.asks] }));
   }
 
   function clear() {
@@ -185,6 +240,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
       `- Counts: ${counts.error} errors, ${counts.failed} failures, ${counts.unmet} times Jarvis could not do what was asked, ${counts.warning} warnings`,
       '',
       'For the coding agent: each entry below is one problem the app recorded by itself, with how often and when it happened.',
+      '"Where" is the place it happened, "Why" the likely cause read from the message, "Fix" a first step.',
       '"Asked" is what the user wanted when Jarvis could not do it. Find the root cause in the code, fix it, and add a test;',
       'where Jarvis could not do something reasonable, improve it. Keys, tokens and the user folder name are masked.',
     ];
@@ -197,8 +253,11 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
       out.push('', `## ${titles[kind]} (${group.length})`);
       group.forEach((p, i) => {
         out.push('', `### ${i + 1}. [${p.source}] ${p.title}`);
-        out.push(`- Times: ${p.count}; first ${iso(p.firstAt)}, last ${iso(p.lastAt)} UTC${p.where ? `; where: ${p.where}` : ''}`);
+        out.push(`- Times: ${p.count}; first ${iso(p.firstAt)}, last ${iso(p.lastAt)} UTC`);
+        out.push(`- Where: ${p.where || `${p.source} (no place in the code was given)`}`);
         for (const ask of p.asks) out.push(`- Asked: "${ask.replace(/\n/g, ' ')}"`);
+        out.push(`- Why: ${p.why}`);
+        if (p.fix) out.push(`- Fix: ${p.fix}`);
         if (p.detail) out.push('', '```', p.detail.replace(/```/g, "'''"), '```');
       });
     }
@@ -257,4 +316,4 @@ function current() {
   return shared;
 }
 
-module.exports = { createProblems, createEngineLineReader, setCurrent, current, KINDS, SOURCES, MAX, keyOf };
+module.exports = { createProblems, createEngineLineReader, setCurrent, current, KINDS, SOURCES, MAX, keyOf, explain, whereFrom };

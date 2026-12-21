@@ -73,6 +73,13 @@
 .nx-problems-body {
   margin-top: 8px;
 }
+.nx-problems-cause {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.nx-problems-fix,
 .nx-problems-asked {
   margin: 0 0 6px;
   font-size: 13px;

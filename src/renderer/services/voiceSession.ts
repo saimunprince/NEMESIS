@@ -680,6 +680,7 @@ export class VoiceSession {
       summary: result.summary || (result.ok ? t('chat.toolDone') : t('chat.toolFailed')),
       at: this.opts.now(),
       ...(result.ok && result.memories?.length ? { memories: result.memories } : null),
+      ...(!result.ok && result.text ? { reason: result.text.slice(0, 1500) } : null),
     });
   }
 

@@ -54,7 +54,7 @@ export function turnProblems(messages: readonly Message[], seen: Set<string>, si
       out.push({ kind: 'failed', source: 'conversation', title: m.text, detail: m.detail, ask: clip(ask, 400) });
     } else if (m.role === 'tool' && m.failed) {
       turnFailed = true;
-      out.push({ kind: 'failed', source: 'tool', title: `${m.tool || 'tool'}: ${m.text}`, detail: m.detail, ask: clip(ask, 400), where: m.tool || '' });
+      out.push({ kind: 'failed', source: 'tool', title: `${m.tool || 'tool'}: ${m.text}`, detail: [m.detail, m.reason].filter(Boolean).join('\n'), ask: clip(ask, 400), where: m.tool ? `tool ${m.tool}` : '' });
     } else if (m.role === 'assistant' && m.text.trim() && !m.interp) {
       lastReply = m;
     }
@@ -66,7 +66,7 @@ export function turnProblems(messages: readonly Message[], seen: Set<string>, si
       title: turnFailed ? 'Jarvis could not do what was asked (a step failed)' : 'Jarvis said it could not do what was asked',
       detail: clip(lastReply.text, 1500),
       ask: clip(ask, 400),
-      where: lastReply.by || '',
+      where: `reply of ${lastReply.by || 'Jarvis'}`,
     });
   }
   return fresh.length ? out : [];

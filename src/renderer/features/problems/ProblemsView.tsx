@@ -133,7 +133,7 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
         <ol className="nx-problems-list" aria-label={px('pr.title')}>
           {shown.map((p) => {
             const expanded = open === p.id;
-            const more = Boolean(p.detail || p.asks.length);
+            const more = Boolean(p.detail || p.asks.length || p.fix);
             return (
               <li key={p.id} className="nx-problems-row" data-kind={p.kind}>
                 <div className="nx-problems-head">
@@ -150,8 +150,22 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
                     </button>
                   )}
                 </div>
+                <p className="nx-problems-cause">
+                  <span className="nx-micro">{px('pr.where')}</span> {p.where || p.source}
+                  {p.why && (
+                    <>
+                      {' · '}
+                      <span className="nx-micro">{px('pr.why')}</span> {p.why}
+                    </>
+                  )}
+                </p>
                 {expanded && (
                   <div className="nx-problems-body">
+                    {p.fix && (
+                      <p className="nx-problems-fix">
+                        <span className="nx-micro">{px('pr.fix')}</span> {p.fix}
+                      </p>
+                    )}
                     {p.asks.map((a, i) => (
                       <p key={i} className="nx-problems-asked">
                         <span className="nx-micro">{px('pr.asked')}</span> “{a}”

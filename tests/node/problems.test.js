@@ -124,3 +124,26 @@ test("Chromium's harmless notes are not problems; main's copy of a page error is
   p.record({ kind: 'error', source: 'main', title: '[Renderer] (app.js:9) x is not defined' });
   assert.deepEqual(p.items().map((i) => [i.source, i.title, i.where]).at(-1), ['page', 'x is not defined', 'app.js:9']);
 });
+
+test('each entry says where it happened, why, and a first step to fix it; so does the report', (t) => {
+  const { p } = fresh(t);
+  p.record({ kind: 'error', source: 'main', title: "TypeError: Cannot read properties of undefined (reading 'x')", detail: "TypeError: x\n    at f (node:internal/a:1:1)\n    at load (/home/prince/ai-agent/NEMESIS/electron/services/skills.js:42:7)" });
+  p.record({ kind: 'error', source: 'engine', title: 'ModuleNotFoundError: No module named kokoro', detail: 'Traceback (most recent call last):\n  File "/opt/x/jarvis_voice/tts.py", line 9, in load\nModuleNotFoundError: No module named kokoro' });
+  p.record({ kind: 'failed', source: 'tool', title: 'web_search: Web search failed', detail: 'HTTP 429 RESOURCE_EXHAUSTED', where: 'tool web_search' });
+  p.record({ kind: 'warning', source: 'main', title: '[Voice] something odd' });
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', detail: 'I cannot do that.' });
+  const [js, py, tool, tag, unmet] = p.items();
+  assert.equal(js.where, 'electron/services/skills.js:42 (load)');
+  assert.match(js.why, /bug in the code/);
+  assert.equal(py.where, 'jarvis_voice/tts.py:9 (load)');
+  assert.match(py.fix, /setup-runtimes\.js voice/);
+  assert.equal(tool.where, 'tool web_search');
+  assert.match(tool.why, /quota or rate limit/);
+  assert.equal(tag.where, 'Voice');
+  assert.match(tag.why, /not one of the known/);
+  assert.match(unmet.why, /did not have a way/);
+  const md = p.report();
+  assert.match(md, /- Where: electron\/services\/skills\.js:42 \(load\)/);
+  assert.match(md, /- Why: The AI provider refused/);
+  assert.match(md, /- Fix: Run `node tools\/setup-runtimes\.js voice`/);
+});

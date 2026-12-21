@@ -22,12 +22,12 @@ describe('what counts as a problem in a turn', () => {
     const seen = new Set<string>();
     const turn: Message[] = [
       m({ id: 'u1', role: 'user', text: 'Dhaka weather?' }),
-      m({ id: 't1', role: 'tool', text: 'Searching the web', failed: true, tool: 'web_search', detail: 'quota' }),
+      m({ id: 't1', role: 'tool', text: 'Searching the web', failed: true, tool: 'web_search', detail: 'quota', reason: 'HTTP 429 from the search provider' }),
       m({ id: 'a1', role: 'assistant', text: 'Sorry, the web search quota has been exceeded.', by: 'Jarvis' }),
     ];
     const first = turnProblems(turn, seen);
     expect(first.map((r) => r.kind)).toEqual(['failed', 'unmet']);
-    expect(first[0]).toMatchObject({ source: 'tool', ask: 'Dhaka weather?', where: 'web_search' });
+    expect(first[0]).toMatchObject({ source: 'tool', ask: 'Dhaka weather?', where: 'tool web_search', detail: 'quota\nHTTP 429 from the search provider' });
     expect(first[1]).toMatchObject({ title: 'Jarvis could not do what was asked (a step failed)', ask: 'Dhaka weather?' });
     expect(turnProblems(turn, seen)).toEqual([]);
   });
@@ -44,8 +44,8 @@ describe('what counts as a problem in a turn', () => {
 
 describe('Status → Problems', () => {
   const items = [
-    { id: 1, kind: 'error', source: 'engine', title: 'KeyError: model', detail: 'Traceback', where: '', asks: [], count: 3, firstAt: 1, lastAt: 2 },
-    { id: 2, kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', detail: 'quota', where: '', asks: ['Dhaka weather?'], count: 1, firstAt: 1, lastAt: 3 },
+    { id: 1, kind: 'error', source: 'engine', title: 'KeyError: model', detail: 'Traceback', where: 'jarvis_voice/brain.py:40', why: 'A bug in the code.', fix: 'Fix it in the code.', asks: [], count: 3, firstAt: 1, lastAt: 2 },
+    { id: 2, kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', detail: 'quota', where: '', why: 'The AI provider refused.', fix: '', asks: ['Dhaka weather?'], count: 1, firstAt: 1, lastAt: 3 },
   ];
   const ipcWith = () => {
     const invoke = vi.fn(async (ch: string) => {
@@ -63,6 +63,10 @@ describe('Status → Problems', () => {
     render(<ProblemsView ipc={ipc} />);
     expect(await screen.findByText('KeyError: model')).toBeTruthy();
     expect(screen.getByText('×3')).toBeTruthy();
+    // Where and why are on every row without opening it.
+    expect(screen.getByText(/jarvis_voice\/brain\.py:40/)).toBeTruthy();
+    expect(screen.getByText(/A bug in the code\./)).toBeTruthy();
+    expect(screen.getByText(/conversation/, { selector: '.nx-problems-cause' })).toBeTruthy();
     expect(screen.getByText(/3 errors · 0 failed · 1 could not do/)).toBeTruthy();
     const user = userEvent.setup();
     // Newest first: the "could not do it" entry is on top.

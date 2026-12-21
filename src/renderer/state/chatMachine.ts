@@ -29,6 +29,8 @@ export interface Message {
   live?: boolean;
   /** tool: finished without success. */
   failed?: boolean;
+  /** Why a tool failed, as the tool told the brain (for Status → Problems; not shown in the chat). */
+  reason?: string;
   /** assistant: the user stopped it. */
   stopped?: boolean;
   /** assistant: the character who said it (its name then). Every character sees who said what. */
@@ -134,7 +136,7 @@ export type ChatAction =
   | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
-  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[] }
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }
@@ -361,10 +363,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       if (index >= 0) {
         const messages = state.messages.slice();
-        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null) };
+        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null) };
         return { ...state, messages };
       }
-      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null), at: action.at };
+      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null), at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
 

@@ -1583,6 +1583,10 @@ export interface ProblemItem {
   title: string;
   detail: string;
   where: string;
+  /** The likely cause, read from the message by the main process. */
+  why: string;
+  /** A first step to fix it ('' when unknown). */
+  fix: string;
   asks: string[];
   count: number;
   firstAt: number;
