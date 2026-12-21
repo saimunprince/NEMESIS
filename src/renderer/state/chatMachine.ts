@@ -132,11 +132,13 @@ export type ChatAction =
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
-  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean }
-  | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
+  /** `args`: the command or arguments sent, shortened and masked (services/consoleLog.ts `argsLine`), for the Console only. */
+  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean; args?: string }
+  /** `result`: the engine's short output or failure reason, for the Console only. */
+  | { type: 'tool-done'; id: string; ok: boolean; ms?: number; result?: string }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
-  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string }
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string; args?: string }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }

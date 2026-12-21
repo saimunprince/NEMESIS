@@ -17,7 +17,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { redact } = require('./log-redact');
+const { mask } = require('./log-redact');
 
 const KINDS = Object.freeze(['error', 'failed', 'unmet', 'warning']);
 const SOURCES = Object.freeze(['main', 'engine', 'page', 'tool', 'conversation', 'work']);
@@ -43,11 +43,8 @@ const RENDERER_LINE = /^\[Renderer\]\s*(?:\(([^)]*)\)\s*)?/;
 const ECHO_MS = 5000;
 
 function clean(text, max) {
-  let out = redact(String(text ?? ''));
-  out = out
-    .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"']+/gi, '$1<user>')
-    .replace(/(\/(?:Users|home)\/)[^/\s"']+/g, '$1<user>')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>');
+  // Keys, tokens, the user folder name and e-mail addresses (log-redact.js, rules shared with the page).
+  let out = mask(String(text ?? ''));
   out = out.replace(/\r\n?/g, '\n').trim();
   return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }

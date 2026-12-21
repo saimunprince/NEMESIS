@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { chatReducer, historyOf, initialChatState, type ChatAction, type ChatState } from '../state/chatMachine';
 import { logs } from '../services/logs';
+import { consoleLog } from '../services/consoleLog';
 import { loadChats, saveChats, upsertChat, type Chat } from '../state/chats';
 import { ipc as sharedIpc, type IpcClient } from '../services/ipc';
 import { VoiceSession, type ClientFactory, type VoiceDiagnostics } from '../services/voiceSession';
@@ -73,9 +74,10 @@ export interface Jarvis {
 export function useJarvis(): Jarvis {
   const deps = useContext(SessionDepsContext);
   const [state, rawDispatch] = useReducer(chatReducer, initialChatState);
-  // Every action also leaves a line in the window's log (Status → Logs); what was said is not in it.
+  // Every action also leaves a line in the window's log (Status → Logs) and the side panel's Console; what was said is not in either.
   const dispatch = useCallback((action: ChatAction) => {
     logs().recordAction(action);
+    consoleLog().recordAction(action);
     rawDispatch(action);
   }, []);
   const [chats, setChats] = useState<Chat[]>(() => loadChats());

@@ -28,6 +28,7 @@ import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
 import { isScreenTool, stepTarget } from '../state/turnSteps';
+import { argsLine, shorten } from './consoleLog';
 import { attachInterpreter, reportInterpreter, type InterpreterProblem } from './interpreter';
 import { readLane } from './lane';
 import { interpText } from '../features/assist/strings';
@@ -671,6 +672,8 @@ export class VoiceSession {
     if (generation !== this.generation || this.disposed) return;
     // The engine asks quick_command about every short line; "not a quick command" is no event for the chat.
     if (toolName === 'quick_command' && !result.ok) return;
+    // What it was sent, shortened and masked, for the side panel's Console.
+    const sent = argsLine(toolName, args);
     this.opts.dispatch({
       type: 'tool-summary',
       id: `app-tool-${callId}`,
@@ -681,6 +684,7 @@ export class VoiceSession {
       at: this.opts.now(),
       ...(result.ok && result.memories?.length ? { memories: result.memories } : null),
       ...(!result.ok && result.text ? { reason: result.text.slice(0, 1500) } : null),
+      ...(sent ? { args: sent } : null),
     });
   }
 
@@ -693,8 +697,8 @@ export class VoiceSession {
         if (message.state === 'working' && IMAGE_TOOLS.has(shortToolName(message.tool))) imageStarted(String(message.id));
         else if (message.state === 'step_done') imageEnded(String(message.id));
         else if (message.state === 'idle') imagesIdle();
-        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), at: now, ...(isScreenTool(message.tool) ? { screen: true } : null) });
-        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined });
+        if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), args: argsLine(shortToolName(message.tool), message.args) || undefined, at: now, ...(isScreenTool(message.tool) ? { screen: true } : null) });
+        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined, ...(message.output ? { result: shorten(message.output, 160) } : null) });
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
         else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });
         break;

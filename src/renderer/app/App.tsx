@@ -66,6 +66,7 @@ import { useSystemMetrics } from '../hooks/useSystemMetrics';
 import { SystemAwareness } from '../features/command/SystemAwareness';
 import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness';
 import { ActionTrail } from '../features/command/ActionTrail';
+import { ConsolePanel } from '../features/console/ConsolePanel';
 import { Icon } from '../components/Icon';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
 import { VoiceDiagnostics } from '../features/status/VoiceDiagnostics';
@@ -89,9 +90,9 @@ const pageStorage = (): Storage | null => {
 /** How long the home stays hidden on opening before it fades in (the orb has drawn its first frames by then). */
 const OPEN_DELAY_MS = 350;
 const DRAWER_KEY = 'jarvis-next:drawer';
-const DRAWER_TABS = ['chat', 'system', 'work'] as const;
+const DRAWER_TABS = ['chat', 'system', 'work', 'console'] as const;
 type DrawerTab = (typeof DRAWER_TABS)[number];
-const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.work' } as const;
+const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.work', console: 'drawer.console' } as const;
 
 /**
  * The app shell:
@@ -99,7 +100,7 @@ const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.
  *   home    the orb with this PC's and Jarvis's readings round it, the words of the turn, and
  *           one bar for speech and typing — or the Visual Hub over the orb
  *   drawer  on the right, closed until asked for: the conversation, the system readouts, and
- *           the work lists (to-dos, background work, chats)
+ *           the work lists (to-dos, background work, chats), and the Console (what Jarvis is doing, live)
  */
 export function App() {
   const deps = useContext(SessionDepsContext);
@@ -511,6 +512,9 @@ function Shell({ account }: { account: GateAccount }) {
                 }}
               />
             </Panel>
+          </div>
+          <div id="nx-drawer-console" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-console" data-active={drawer === 'console' ? 'true' : undefined}>
+            <ConsolePanel ipc={ipc} active={drawer === 'console'} />
           </div>
         </aside>
       </div>
