@@ -1146,6 +1146,15 @@ export interface WorkspaceEvent {
   [key: string]: unknown;
 }
 
+/** visual-hub-capture / visual-hub-capture-page: a PNG written to Downloads. */
+export interface VisualCaptureAnswer {
+  success?: boolean;
+  path?: string;
+  error?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface InvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
@@ -1542,6 +1551,9 @@ export interface InvokeMap {
   'workspaces:close-panel': [{ panelId: string }, WsOk<{ workspaceId: string }>];
   'workspaces:move-panel': [{ panelId: string; workspaceId?: string; position?: number }, WsOk<{ panel: WorkspacePanel }>];
   'workspaces:save': [{ workspaceId: string; layout?: Record<string, unknown>; activePanelId?: string | null; panels?: { id: string; title?: string; state?: Record<string, unknown> }[] }, WsOk<{ workspace: Workspace }>];
+  // Visual Hub: save as a picture (electron/main/ipc/system-handlers.js); the answer is { success, path?, error? }
+  'visual-hub-capture': [{ x: number; y: number; width: number; height: number }, VisualCaptureAnswer];
+  'visual-hub-capture-page': [{ html: string; width?: number; height?: number; title?: string }, VisualCaptureAnswer];
   'workspaces:restore': [undefined, WsOk<{ activeId: string; recovered: boolean; healthy: boolean; problems: string[]; migrated: { from: number; to: number; applied: number } | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
 }
 
@@ -1624,6 +1636,8 @@ export interface EventMap {
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
+  /** What the hand tracker sees (electron/services/gesture-control.js sanitizeTelemetry); null when it stops. Read by HandPanel.tsx readTelemetry. */
+  'gesture:telemetry': unknown;
   /** One committed workspace change (electron/services/workspaces/events.js). */
   'workspaces:event': WorkspaceEvent;
 }

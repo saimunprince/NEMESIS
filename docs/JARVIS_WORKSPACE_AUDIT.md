@@ -376,3 +376,32 @@
 - Panel state is stored as JSON text and is never run. Saved HTML is shown only through the
   sandboxed `visual` frame (V4).
 - Diagnostics (`status()`) report counts only, never titles or contents.
+
+## 12. Phase C as built
+
+| Part | Where |
+|---|---|
+| The window's view of the workspaces: restore once, then `workspaces:event` → list + get(active) again; a refused command kept as a short note. No truth of its own | `src/renderer/services/workspaces/store.ts` |
+| The Visual Hub with a workspace tab strip over the active workspace's panels; the plain hub (with a note and Try again) when the workspaces cannot be read | `src/renderer/features/workspaces/WorkspaceHub.tsx` (drawn by `features/stage/Stage.tsx`) |
+| Tab strip: switch, create from a template, rename (double-click, F2, menu), duplicate, pin, close, reopen the last closed, drag to reorder, Alt+Shift+←/→ | `features/workspaces/TabStrip.tsx` |
+| Split-tree layout, pure reducer (add, remove, move to a side or swap, resize, maximise, restore, reconcile with the panels that exist) | `features/workspaces/layout.ts` |
+| Resizable dividers (pointer and arrow keys), drag a panel header onto another panel's edge or middle, maximise/restore | `features/workspaces/PanelLayout.tsx` |
+| Panel registry `{ type, title, icon, component, serialize, restore, placeholder? }`; registering a type again replaces it | `features/workspaces/registry.ts` |
+| Panels: `visual`, `tasks`, `files`, `research`, `monitoring`; `browser` and `map` slots (placeholders until Phases D and E register theirs) | `features/workspaces/panels/*` |
+| Templates General, Research, Coding, Map, Monitoring (opened and laid out once, right after the workspace is made) | `features/workspaces/templates.ts` |
+| Keyboard shortcuts (Ctrl+Alt+T/W/P/M/X, Ctrl+Alt+1…9, Ctrl+Tab, Ctrl+Shift+Tab), listed in the hub's key menu | `features/workspaces/shortcuts.ts` |
+| `show_visual`, the prompt box and gestures: each new hub run is bound to a `visual` panel of the active workspace (the one last used, the focused one, the first one, or a new one); a finished page is saved in that panel's state and shown again after a restart through the same sandboxed frame | `features/workspaces/visualRouter.ts`, `panels/VisualPanel.tsx` |
+| Typed IPC for `visual-hub-capture`, `visual-hub-capture-page`, `gesture:telemetry` (V6) | `src/renderer/types/ipc.ts` |
+| Tests: layout reducer, templates, shortcuts and routing (17); tab strip, panels, the old entry points, panel states (14) | `features/workspaces/layout.test.ts`, `features/workspaces/workspaces.test.tsx` |
+
+**For the panels of Phases D and E:** call `registerPanel({ type: 'browser' | 'map', title, icon,
+component, serialize, restore })` once the module loads (after `features/workspaces/panels` has
+registered the built-ins, or before: the slot does not replace a real panel). The component gets
+`{ panel, state, save, active, ctx }`; `ctx` has `ipc`, `workspaceId`, `hub`, `hubState`, `router`,
+`cue`, `metrics` and `madeFiles`. `save(next)` is debounced (400 ms) and goes through
+`workspaces:save`. `restore` must never throw and must accept old or damaged JSON. A placeholder
+keeps the saved state unchanged, so a panel made before its real component arrived keeps its data.
+
+**Not done in Phase C:** moving a panel to another workspace (the controller has `move-panel`; the
+UI does not offer it yet), one hub run per visual panel (one run at a time, as before), and a
+pointer-free way to move a panel inside a workspace (dividers and maximise work from the keyboard).
