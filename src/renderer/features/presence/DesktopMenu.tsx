@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
 import { Select } from '../../components/Select';
 import type { PresencePlacement, PresenceState } from './protocol';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 type Patch = { enabled?: boolean; wallpaper?: boolean; placement?: PresencePlacement; hideFromCapture?: boolean; showReplies?: boolean; keepReplies?: boolean };
 const PLACE_LABELS: Record<PresencePlacement, 'desk.placeTop' | 'desk.placeCorner' | 'desk.placeMouse'> = { top: 'desk.placeTop', corner: 'desk.placeCorner', mouse: 'desk.placeMouse' };
@@ -39,6 +40,7 @@ export function wallStatusText(state: PresenceState): string | null {
  */
 export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
   const [open, setOpen] = useState(false);
+  useBrowserOverlay(open, 'desktop-menu');
   // null until the main process has answered; 'none' when it cannot.
   const [state, setState] = useState<PresenceState | 'none' | null>(null);
   const [busy, setBusy] = useState(false);

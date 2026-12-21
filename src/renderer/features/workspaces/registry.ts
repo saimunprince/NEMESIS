@@ -75,8 +75,22 @@ export function registerPanel<S>(def: PanelDefinition<S>): void {
   for (const fn of [...listeners]) fn();
 }
 
+const aliases = new Map<string, string>();
+
+/**
+ * An old type name that now opens as another type (a saved panel is never dropped or rewritten:
+ * it keeps its stored type, and its state goes through the new type's restore). Not listed in
+ * panelTypes(), so the "add panel" menu offers only the current name.
+ */
+export function aliasPanel(oldType: string, type: string): void {
+  if (!PANEL_TYPE.test(oldType) || !PANEL_TYPE.test(type)) throw new Error(`bad panel alias: ${oldType} → ${type}`);
+  aliases.set(oldType, type);
+  version += 1;
+  for (const fn of [...listeners]) fn();
+}
+
 export function panelDefinition(type: string): PanelDefinition<unknown> | null {
-  return registry.get(type) ?? null;
+  return registry.get(type) ?? (aliases.has(type) ? registry.get(aliases.get(type)!) ?? null : null);
 }
 
 /** Every registered type, in the order they were first registered. */

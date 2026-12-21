@@ -5,5 +5,4 @@
 export { GeoMapPanel, type GeoMapPanelProps, type GeoTool } from './GeoMapPanel';
 export { serializeGeoMap, restoreGeoMap, emptyGeoMapState, stateFromRow, GEOMAP_STATE_VERSION, type GeoMapState, type GeoMarker, type GeoArea, type GeoRouteLine, type GeoHistoryItem } from './state';
 export { haversine, pathLength, ringArea, formatDistance, formatArea, type LatLng } from './distance';
-/** The panel type name for the workspaces registry (main checks only its shape). */
-export const GEOMAP_PANEL_TYPE = 'geomap';
+export { GEOMAP_PANEL_TYPE, LEGACY_GEOMAP_PANEL_TYPE } from './panelType';

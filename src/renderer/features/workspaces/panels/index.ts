@@ -1,14 +1,16 @@
 /**
- * The built-in panel types. Imported once (WorkspaceHub.tsx); Phase D / E replace the `browser` and
- * `map` slots by calling registerPanel with their own definition after this module has loaded.
+ * The built-in panel types. Imported once (WorkspaceHub.tsx). `browser` (Phase D) and `map`
+ * (Phase E, lazy-loaded) are real panels now; the placeholder slots in PendingPanel.tsx stay for
+ * tests and for a build that leaves one out. A saved `geomap` panel opens as `map` (alias).
  */
-import { panelDefinition, registerPanel } from '../registry';
+import { aliasPanel, panelDefinition, registerPanel } from '../registry';
 import { visualPanel } from './VisualPanel';
 import { tasksPanel } from './TasksPanel';
 import { filesPanel } from './FilesPanel';
 import { researchPanel } from './ResearchPanel';
 import { monitoringPanel } from './MonitoringPanel';
-import { browserSlot, mapSlot } from './PendingPanel';
+import { browserPanel } from './BrowserWorkspacePanel';
+import { mapPanel, LEGACY_GEOMAP_PANEL_TYPE } from './MapWorkspacePanel';
 
 let done = false;
 
@@ -20,7 +22,8 @@ export function registerBuiltInPanels(): void {
   registerPanel(filesPanel);
   registerPanel(researchPanel);
   registerPanel(monitoringPanel);
-  // Slots: a real panel registered earlier (or later) wins over the placeholder.
-  if (!panelDefinition('browser')) registerPanel(browserSlot);
-  if (!panelDefinition('map')) registerPanel(mapSlot);
+  // A panel registered earlier (a test, another build) is kept.
+  if (!panelDefinition('browser')) registerPanel(browserPanel);
+  if (!panelDefinition('map')) registerPanel(mapPanel);
+  aliasPanel(LEGACY_GEOMAP_PANEL_TYPE, mapPanel.type);
 }

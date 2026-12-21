@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import type { Workspace, WorkspaceClosed, WorkspaceTemplate } from '../../types/ipc';
 import { TEMPLATES } from './templates';
 import { movedTo, shifted } from './shortcuts';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 /**
  * The workspace tab strip: one tab per open workspace (pinned first), in the controller's order.
@@ -54,6 +55,7 @@ export function TabStrip(p: TabStripProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  useBrowserOverlay(menuFor !== null, 'ws-tab-menu');
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const newMenu = useMenu();

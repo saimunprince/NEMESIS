@@ -50,6 +50,7 @@ import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
+import { useBrowserOverlay } from '../services/browser/overlay';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
@@ -322,6 +323,9 @@ function Shell({ account }: { account: GateAccount }) {
   const [explore, setExplore] = useState(false);
   // Opened from the profile panel; lives here because that panel closes on a click outside it.
   const [billingOpen, setBillingOpen] = useState(false);
+  // Anything the shell draws over the Visual Hub (a page, Settings, the drawer, the launcher, a tour)
+  // takes the Jarvis Browser page off screen while it is there: the page is a native view on top.
+  useBrowserOverlay(settingsOpen || page !== null || pastOpen !== null || drawer !== null || launcher || tour || explore || billingOpen, 'app-cover');
   // Awareness: while it looks at the screen the privacy strip shows the screen flag.
   const aware = useAwarenessView();
   // Gesture control holds the camera while it is on: the privacy strip says so.

@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { tabFromApprovals } from '../../components/focusTrap';
 import { addAsk, dropAsk, expired, readAsk, secondsLeft, type OpenAsk } from './logic';
 import '../../styles/mail-calendar.css';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 /**
  * The engine's questions before an irreversible action, one card each at the top of the window.
@@ -20,6 +21,8 @@ const realNow = () => Date.now();
 
 export function ApprovalBanner({ ipc, now = realNow, onCount }: { ipc: IpcClient; now?: () => number; onCount?: (open: number) => void }) {
   const [asks, setAsks] = useState<OpenAsk[]>([]);
+  // The approval question must never sit under the browser page (a native view).
+  useBrowserOverlay(asks.length > 0, 'approval');
   const [, tick] = useState(0);
   const answered = useRef(new Set<string>());
   const stack = useRef<HTMLDivElement>(null);

@@ -20,6 +20,7 @@ import { UnknownPanel } from './panels/PendingPanel';
 import { restoreVisual, serializeVisual, withPage } from './panels/VisualPanel';
 import { VisualRouter, pickVisualPanel } from './visualRouter';
 import '../../styles/workspaces.css';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 registerBuiltInPanels();
 
@@ -81,6 +82,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
   const [focused, setFocused] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  useBrowserOverlay(addOpen || keysOpen, 'ws-menu');
   const [renameRequest, setRenameRequest] = useState<{ id: string; n: number } | null>(null);
   const [newRequest, setNewRequest] = useState(0);
   const [recoveredSeen, setRecoveredSeen] = useState(false);

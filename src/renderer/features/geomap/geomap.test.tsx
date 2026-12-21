@@ -199,7 +199,7 @@ describe('GeoMapPanel', () => {
     setup({ 'geo:status': status({ configured: false, reason: 'local_only', localOnly: true }) });
     expect(await screen.findByText(enGeo['geo.reason.local_only'])).toBeTruthy();
     expect(fake.maps).toHaveLength(0);
-    expect(GEOMAP_PANEL_TYPE).toBe('geomap');
+    expect(GEOMAP_PANEL_TYPE).toBe('map');
   });
 
   it('configured: the map loads its style over jarvis-tiles, attribution always shown', async () => {

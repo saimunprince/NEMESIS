@@ -3,6 +3,9 @@ import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ipc as sharedIpc } from '../../services/ipc';
 import type { IpcClient } from '../../services/ipc';
 import { browserError, browserText } from './strings';
+import { t as tr } from '../../i18n';
+import { browserPanelMounted } from '../../services/browser/overlay';
+import './browser.css';
 import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserTab } from '../../types/ipc';
 
 /**
@@ -11,7 +14,7 @@ import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserTab } f
  * reports (browser:set-view). Anything drawn over the stage (the menu below) tells the main
  * process first (browser:overlay), because a native view covers the DOM.
  *
- * Not registered in the hub here: the panel registry (Phase C) imports it.
+ * Registered in the hub by features/workspaces/panels/BrowserWorkspacePanel.tsx.
  */
 export interface BrowserPanelProps {
   /** The workspace whose tabs this panel shows; null = tabs not tied to one. */
@@ -82,7 +85,7 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
       case 'tab-closed':
         setTabs((list) => list.filter((t) => t.id !== e.tabId));
         if (e.activeId !== undefined) setActiveId(e.activeId ?? null);
-        if (e.reason === 'private_address') setNotice('A tab was closed: the site answered from a private network address.');
+        if (e.reason === 'private_address') setNotice(tr('br.privateClosed'));
         break;
       case 'active-changed':
         setActiveId(e.activeId ?? null);
@@ -137,6 +140,8 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
     if (menu === 'history') void api.invoke('browser:history', { limit: 50 }).then((r) => { if (r.ok) setHistory(r.entries); });
   }, [api, menu]);
   useEffect(() => () => { void api.invoke('browser:overlay', { open: false, id: 'browser-menu' }); }, [api]);
+  // App overlays (menus, dialogs, the approval banner) reach the main process only while a browser panel is mounted.
+  useEffect(() => browserPanelMounted(api), [api]);
 
   const go = async (event: FormEvent) => {
     event.preventDefault();
@@ -174,43 +179,43 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
 
   return (
     <div className="browser-panel" data-testid="browser-panel" onKeyDown={onKey} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div className="browser-tabs" role="tablist" aria-label="Browser tabs" style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+      <div className="browser-tabs" role="tablist" aria-label={tr('br.tabs')} style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
         {tabs.map((t) => (
           <div key={t.id} role="tab" aria-selected={t.id === activeId} className={t.id === activeId ? 'browser-tab active' : 'browser-tab'} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <button type="button" onClick={() => void api.invoke('browser:switch-tab', { tabId: t.id })} title={t.url}>
-              {t.loading ? '… ' : ''}{t.userControl ? '✋ ' : ''}{t.title || t.url || 'New tab'}
+              {t.loading ? '… ' : ''}{t.userControl ? '✋ ' : ''}{t.title || t.url || tr('br.newTab')}
             </button>
-            <button type="button" aria-label={`Close ${t.title || 'tab'}`} onClick={() => void api.invoke('browser:close-tab', { tabId: t.id })}>×</button>
+            <button type="button" aria-label={tr('br.closeTab', { title: t.title || tr('br.tabFallback') })} onClick={() => void api.invoke('browser:close-tab', { tabId: t.id })}>×</button>
           </div>
         ))}
-        <button type="button" aria-label="New tab" onClick={() => void newTab()}>+</button>
+        <button type="button" aria-label={tr('br.newTab')} onClick={() => void newTab()}>+</button>
       </div>
 
       <div className="browser-toolbar" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        <button type="button" aria-label="Back" disabled={!active?.canGoBack} onClick={() => tabCmd('browser:back')}>←</button>
-        <button type="button" aria-label="Forward" disabled={!active?.canGoForward} onClick={() => tabCmd('browser:forward')}>→</button>
+        <button type="button" aria-label={tr('br.back')} disabled={!active?.canGoBack} onClick={() => tabCmd('browser:back')}>←</button>
+        <button type="button" aria-label={tr('br.forward')} disabled={!active?.canGoForward} onClick={() => tabCmd('browser:forward')}>→</button>
         {active?.loading
-          ? <button type="button" aria-label="Stop" onClick={() => tabCmd('browser:stop')}>✕</button>
-          : <button type="button" aria-label="Reload" disabled={!active} onClick={() => tabCmd('browser:reload')}>↻</button>}
+          ? <button type="button" aria-label={tr('br.stop')} onClick={() => tabCmd('browser:stop')}>✕</button>
+          : <button type="button" aria-label={tr('br.reload')} disabled={!active} onClick={() => tabCmd('browser:reload')}>↻</button>}
         <form onSubmit={(e) => void go(e)} style={{ flex: 1, display: 'flex' }}>
           <input
-            aria-label="Address or search"
+            aria-label={tr('br.address')}
             value={address}
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
             onChange={(e) => setAddress(e.target.value)}
-            placeholder="Search or type an address"
+            placeholder={tr('br.addressPlaceholder')}
             spellCheck={false}
             style={{ flex: 1 }}
           />
         </form>
-        <button type="button" aria-label="Zoom out" disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: -0.1 })}>−</button>
-        <span aria-label="Zoom level">{Math.round((active?.zoom ?? 1) * 100)}%</span>
-        <button type="button" aria-label="Zoom in" disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: 0.1 })}>+</button>
-        <button type="button" aria-label="Bookmark this page" disabled={!active?.url} onClick={() => active && void api.invoke('browser:bookmark-add', { url: active.url, title: active.title, ...(ws ? { workspaceId: ws } : {}) }).then((r) => setNotice(r.ok ? (r.existed ? 'Already bookmarked.' : 'Bookmarked.') : message(r.code, r.message)))}>☆</button>
-        <button type="button" aria-label="Bookmarks" aria-expanded={menu === 'bookmarks'} onClick={() => setMenu(menu === 'bookmarks' ? null : 'bookmarks')}>Bookmarks</button>
-        <button type="button" aria-label="History" aria-expanded={menu === 'history'} onClick={() => setMenu(menu === 'history' ? null : 'history')}>History</button>
-        {downloading > 0 && <span aria-label="Downloads in progress">↓ {downloading}</span>}
+        <button type="button" aria-label={tr('br.zoomOut')} disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: -0.1 })}>−</button>
+        <span aria-label={tr('br.zoomLevel')}>{Math.round((active?.zoom ?? 1) * 100)}%</span>
+        <button type="button" aria-label={tr('br.zoomIn')} disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: 0.1 })}>+</button>
+        <button type="button" aria-label={tr('br.bookmarkThis')} disabled={!active?.url} onClick={() => active && void api.invoke('browser:bookmark-add', { url: active.url, title: active.title, ...(ws ? { workspaceId: ws } : {}) }).then((r) => setNotice(r.ok ? (r.existed ? tr('br.alreadyBookmarked') : tr('br.bookmarked')) : message(r.code, r.message)))}>☆</button>
+        <button type="button" aria-label={tr('br.bookmarks')} aria-expanded={menu === 'bookmarks'} onClick={() => setMenu(menu === 'bookmarks' ? null : 'bookmarks')}>{tr('br.bookmarks')}</button>
+        <button type="button" aria-label={tr('br.history')} aria-expanded={menu === 'history'} onClick={() => setMenu(menu === 'history' ? null : 'history')}>{tr('br.history')}</button>
+        {downloading > 0 && <span aria-label={tr('br.downloading')}>↓ {downloading}</span>}
       </div>
 
       {active?.userControl && (
@@ -222,33 +227,33 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
       {active?.automating && !active.userControl && <div role="status" className="browser-automating">{browserText('automating')}</div>}
       {findOpen && (
         <div className="browser-find" role="search">
-          <input aria-label="Find in page" value={findText} autoFocus onChange={(e) => setFindText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') find(Boolean(findResult), !e.shiftKey); if (e.key === 'Escape') closeFind(); }} />
+          <input aria-label={tr('br.find')} value={findText} autoFocus onChange={(e) => setFindText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') find(Boolean(findResult), !e.shiftKey); if (e.key === 'Escape') closeFind(); }} />
           <span>{findResult ? `${findResult.active}/${findResult.matches}` : ''}</span>
-          <button type="button" aria-label="Close find" onClick={closeFind}>×</button>
+          <button type="button" aria-label={tr('br.closeFind')} onClick={closeFind}>×</button>
         </div>
       )}
-      {notice && <div role="alert" className="browser-notice">{notice} <button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
+      {notice && <div role="alert" className="browser-notice">{notice} <button type="button" aria-label={tr('br.dismiss')} onClick={() => setNotice('')}>×</button></div>}
       {active?.error && !active.loading && <div role="alert" className="browser-error">{active.error}</div>}
-      {active?.crashed && <div role="alert" className="browser-error">This page stopped working. <button type="button" onClick={() => tabCmd('browser:reload')}>Reload</button></div>}
+      {active?.crashed && <div role="alert" className="browser-error">{tr('br.crashed')} <button type="button" onClick={() => tabCmd('browser:reload')}>{tr('br.reload')}</button></div>}
 
       {menu && (
-        <div className="browser-menu" role="dialog" aria-label={menu === 'bookmarks' ? 'Bookmarks' : 'History'}>
-          <button type="button" aria-label="Close" onClick={() => setMenu(null)}>×</button>
+        <div className="browser-menu" role="dialog" aria-label={menu === 'bookmarks' ? tr('br.bookmarks') : tr('br.history')}>
+          <button type="button" className="browser-menu-close" aria-label={tr('br.close')} onClick={() => setMenu(null)}>×</button>
           {menu === 'bookmarks' && (bookmarks.length
             ? <ul>{bookmarks.map((b) => (
               <li key={b.id}>
                 <button type="button" onClick={() => void openUrl(b.url)} title={b.url}>{b.title || b.url}</button>
-                <button type="button" aria-label={`Remove ${b.title || b.url}`} onClick={() => void api.invoke('browser:bookmark-remove', { id: b.id }).then(() => setBookmarks((l) => l.filter((x) => x.id !== b.id)))}>×</button>
+                <button type="button" aria-label={tr('br.remove', { title: b.title || b.url })} onClick={() => void api.invoke('browser:bookmark-remove', { id: b.id }).then(() => setBookmarks((l) => l.filter((x) => x.id !== b.id)))}>×</button>
               </li>
             ))}</ul>
-            : <p>No bookmarks yet.</p>)}
+            : <p>{tr('br.noBookmarks')}</p>)}
           {menu === 'history' && (
             <>
-              <button type="button" onClick={() => void api.invoke('browser:history-clear', undefined).then(() => setHistory([]))}>Clear history</button>
-              <button type="button" onClick={() => void api.invoke('browser:clear-data', { history: false }).then(() => setNotice('Cookies and site data cleared.'))}>Clear cookies and site data</button>
+              <button type="button" onClick={() => void api.invoke('browser:history-clear', undefined).then(() => setHistory([]))}>{tr('br.clearHistory')}</button>
+              <button type="button" onClick={() => void api.invoke('browser:clear-data', { history: false }).then(() => setNotice(tr('br.dataCleared')))}>{tr('br.clearData')}</button>
               {history.length
                 ? <ul>{history.map((h) => <li key={h.id}><button type="button" onClick={() => void openUrl(h.url)} title={h.url}>{h.title || h.url}</button></li>)}</ul>
-                : <p>No history.</p>}
+                : <p>{tr('br.noHistory')}</p>}
             </>
           )}
         </div>
@@ -256,7 +261,7 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
 
       {/* The page goes here (a native view placed by the main process). */}
       <div ref={stage} className="browser-stage" data-testid="browser-stage" style={{ flex: 1, minHeight: 0, display: menu ? 'none' : 'block' }}>
-        {!active && <p className="browser-empty">No tab open.</p>}
+        {!active && <p className="browser-empty">{tr('br.noTab')}</p>}
       </div>
     </div>
   );

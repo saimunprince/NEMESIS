@@ -14,6 +14,7 @@ import { Group, LoadError, Loading } from '../settings/ui';
 import { useVoiceConfig } from '../settings/useVoiceConfig';
 import { PROFILE_EVENT, accountLine, initialOf, photoUrl, profileFailed, savedName, type AccountLine } from './logic';
 import '../../styles/profile.css';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 /** What one read gave: still asking, no usable answer, or the value. */
 type Read<T> = { kind: 'asking' } | { kind: 'none' } | { kind: 'ready'; value: T };
@@ -48,6 +49,7 @@ export interface ProfileMenuProps {
  */
 export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, settingsOpen = false, billing }: ProfileMenuProps) {
   const [open, setOpen] = useState(false);
+  useBrowserOverlay(open, 'profile-menu');
   const [name, setName] = useState<Read<string>>(ASKING);
   const [photo, setPhoto] = useState('');
   const [account, setAccount] = useState<Read<AccountLine>>(ASKING);
