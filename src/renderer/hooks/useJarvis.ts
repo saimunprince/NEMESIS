@@ -12,7 +12,8 @@ import { createDeskChat } from '../features/lane/deskChat';
 import { lx } from '../features/lane/strings';
 import { attachRoutineChat } from '../features/routines/chat';
 import { useDailyBrief } from '../features/routines/dailyBrief';
-import { RECAST_OPEN_MS, greetCue, onRecastDone } from '../services/recast';
+import { RECAST_OPEN_MS, greetCue, onRecastDone, releaseSpeaker } from '../services/recast';
+import { speakerName } from '../services/persona';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -94,7 +95,7 @@ export function useJarvis(): Jarvis {
       new VoiceSession({
         ipc: deps.ipc ?? sharedIpc(),
         dispatch,
-        history: () => historyOf(stateRef.current.messages),
+        history: () => historyOf(stateRef.current.messages, speakerName()),
         createClient: deps.createClient,
         fetchImpl: deps.fetchImpl,
         speakReplies: () => speakRef.current,
@@ -153,6 +154,8 @@ export function useJarvis(): Jarvis {
           if (!current()) return;
           const voice = session.isVoiceOn;
           await session.hangup();
+          // The old character's call is over: from here the replies are the new one's.
+          releaseSpeaker();
           if (!current()) return;
           if (voice) await session.startVoice(undefined, false);
           if (!current()) return;

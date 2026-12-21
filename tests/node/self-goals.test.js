@@ -234,7 +234,11 @@ test('totals, order and the shape of every item', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(view)), view);
 });
 
-test('a source that is missing, fails, throws or hangs is named, and the totals say they are partial', async () => {
+test('a source that is missing, fails, throws or hangs is named, and the totals say they are partial', async (t) => {
+  // Something here never answers and the code's wait timers are unref'd: keep the event loop alive, or
+  // node:test cancels the rest of the file.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const { goals } = setup({
     tasks: undefined,
     todos: () => { throw new Error('boom'); },

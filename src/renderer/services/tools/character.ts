@@ -1,5 +1,5 @@
 import { activate, activeCharacter, listCharacters, shownName, touchFor, type CharacterEntry, type Store } from '../persona';
-import { RECAST_FOLD_MS, recastDone, requestRecast } from '../recast';
+import { RECAST_FOLD_MS, recastDone, releaseSpeaker, requestRecast } from '../recast';
 import { brief, fail, ok, type ToolSpec } from './types';
 
 /** Short words people use for the ready-made roles. */
@@ -104,6 +104,7 @@ export const switchCharacter: ToolSpec = {
     await new Promise((resolve) => setTimeout(resolve, RECAST_FOLD_MS));
     const res = await activate(ipc, next);
     if (!res.ok) {
+      releaseSpeaker();
       const why = res.code === 'locked' ? 'Jarvis is locked or signed out' : res.message || 'it could not be saved';
       return fail(`The character was not switched: ${why}. Tell them briefly.`, 'Not switched');
     }

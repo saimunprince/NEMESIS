@@ -21,7 +21,8 @@ import { asEngineMessage, type EngineMessage } from '../types/engine';
 import type { IpcClient } from './ipc';
 import { createEngineClient, type EngineClient, type FetchLike } from './engine';
 import { MicManager } from './micManager';
-import { currentCharacter } from './persona';
+import { currentCharacter, speakerName } from './persona';
+import { speakingAs } from './recast';
 import { describeEngineError, describeStartFailure, describeConnectError, describeMicError } from './errors';
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
@@ -581,7 +582,7 @@ export class VoiceSession {
         if (!live()) return;
         this.replyId = id();
         this.diag.replies += 1;
-        dispatch({ type: 'reply-start', id: this.replyId, at: now() });
+        dispatch({ type: 'reply-start', id: this.replyId, at: now(), by: speakingAs() ?? speakerName() });
       },
       // The reply as the LLM streams it (RTVI 2.2 `llm-raw-text`; the engine turns it on in pipeline.py).
       onLlmRawText: (data) => {

@@ -31,7 +31,20 @@ export interface RecastDetail {
   toGender: 'male' | 'female';
 }
 
+/**
+ * While a switch is under way the old character is still the one talking (its "Okay." after the tool):
+ * its replies keep its name until the call is opened again (useJarvis calls releaseSpeaker).
+ */
+let heldSpeaker: string | null = null;
+export function speakingAs(): string | null {
+  return heldSpeaker;
+}
+export function releaseSpeaker(): void {
+  heldSpeaker = null;
+}
+
 export function requestRecast(detail: RecastDetail): void {
+  heldSpeaker = detail.fromName || null;
   try {
     window.dispatchEvent(new CustomEvent<RecastDetail>(RECAST_EVENT, { detail }));
   } catch {
@@ -66,6 +79,8 @@ export function greetCue(toName: string): string {
   const name = toName.trim() || 'the new character';
   return (
     `The user just switched the character to you, ${name}. You are now ${name}, with your own personality and voice. ` +
-    'Greet them in one short line, fully in character, in the language they were using. Do not talk about tools, settings or switching.'
+    'Greet them in one short line, fully in character, in the language they were using. Do not talk about tools, settings or switching. ' +
+    'All the characters share what they know: lines marked "[Name said:]" were said by that character, and you know them too. ' +
+    'Do not bring those up by habit; only now and then, when something there is really interesting or useful right now, or when they ask.'
   );
 }

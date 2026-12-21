@@ -38,6 +38,7 @@ import asyncio
 import hashlib
 import math
 import re
+import unicodedata
 import time
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
@@ -66,7 +67,16 @@ SOUNDS = frozenset(
     "throat-clearing, tsk, whimper, whispers, yawn, short pause, long pause".split(", ")
 )
 # Andaaz chand saade lafz hota hai. "[1, 2, 3]" ya "[x + y]" andaaz nahi, asli text hai.
-_DIRECTION = re.compile(r"[A-Za-z][A-Za-z ,'\-]{0,80}")
+# In any language: the brain also writes them in Bangla ("[কণ্ঠ শান্ত এবং মার্জিত]"), which were
+# spoken aloud and shown under the orb. Letters (with their vowel signs), spaces, commas, ' and - only.
+_DIRECTION_PUNCT = frozenset(" ,'-")
+
+
+def _is_direction(inner: str) -> bool:
+    if not inner or len(inner) > 81 or not inner[0].isalpha():
+        return False
+    return all(c.isalpha() or unicodedata.category(c).startswith("M") or c in _DIRECTION_PUNCT for c in inner)
+
 # Ye koi andaaz nahi, "wapas aam awaaz" ka ishara hai.
 _BACK_TO_BASE = {"", "neutral", "normal"}
 _PARAGRAPH_START = re.compile(r"[ \t]*\n\s*\n")
@@ -146,7 +156,7 @@ def split_directions(text: str, style: str, base: str = "") -> tuple[list[tuple[
         sound = _sound(inner)
         if sound:
             spoken += f"<{sound}>"
-        elif not inner or _DIRECTION.fullmatch(inner):
+        elif not inner or _is_direction(inner):
             flush()
             style = base if inner.lower() in _BACK_TO_BASE else inner
         else:

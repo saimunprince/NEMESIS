@@ -451,6 +451,8 @@ class ConfigPart {
   }
 
   _characterPayload(character) {
+    // The memory labels each character's conversations with its name (memory/character-names.js).
+    try { require('../memory/character-names').noteCharacterName(character?.id, character?.name); } catch { /* labels only */ }
     return {
       id: CHARACTER_ID.test(String(character?.id || '')) ? String(character.id).toLowerCase() : 'custom',
       name: clean(character?.name, 60),

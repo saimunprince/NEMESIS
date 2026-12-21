@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { activeCharacter, saveTouch, findCharacter } from '../persona';
-import { RECAST_DONE_EVENT, RECAST_EVENT, RECAST_FOLD_MS, RECAST_OPEN_MS, type RecastDetail } from '../recast';
+import { RECAST_DONE_EVENT, RECAST_EVENT, RECAST_FOLD_MS, RECAST_OPEN_MS, releaseSpeaker, speakingAs, type RecastDetail } from '../recast';
 import { CharacterSwitchFx } from '../../features/character/CharacterSwitchFx';
 import { findByWords, switchCharacter } from './character';
 import type { ToolContext } from './types';
@@ -52,6 +52,10 @@ describe('switch_character', () => {
     expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { characterId: 'female_girlfriend' });
     expect(activeCharacter().id).toBe('female_girlfriend');
     expect(ear.got).toEqual([{ fromName: 'Jarvis', fromGender: 'male', toId: 'female_girlfriend', toName: 'Girlfriend', toGender: 'female' }]);
+    // Until the call opens again, the old character's last words keep its name.
+    expect(speakingAs()).toBe('Jarvis');
+    releaseSpeaker();
+    expect(speakingAs()).toBeNull();
   });
 
   it('back again, the same way', async () => {
@@ -86,6 +90,7 @@ describe('switch_character', () => {
     ear.off();
     expect(refused.ok).toBe(false);
     expect(refused.text).toContain('locked');
+    expect(speakingAs()).toBeNull();
     expect(activeCharacter().id).toBe('male_jarvis');
     expect(ear.got).toEqual([]);
     started.off();

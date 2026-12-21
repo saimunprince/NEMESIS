@@ -110,7 +110,7 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
       return (
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
-            {t('chat.jarvis')}
+            {message.by || t('chat.jarvis')}
             {message.stopped && <span className="nx-msg-flag"> · {t('chat.stopped')}</span>}
             <MsgTime at={message.at} />
           </span>

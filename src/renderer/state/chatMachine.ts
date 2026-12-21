@@ -31,6 +31,8 @@ export interface Message {
   failed?: boolean;
   /** assistant: the user stopped it. */
   stopped?: boolean;
+  /** assistant: the character who said it (its name then). Every character sees who said what. */
+  by?: string;
   /** notice / error: a longer technical line under the message · tool: the result in one line. */
   detail?: string;
   /** tool: the app tool's name (memory, notes…), so its result can find its line. */
@@ -124,7 +126,7 @@ export type ChatAction =
   | { type: 'disconnected'; reason?: string }
   | { type: 'user-typed'; id: string; text: string; at: number }
   | { type: 'queue-flushed' }
-  | { type: 'reply-start'; id: string; at: number }
+  | { type: 'reply-start'; id: string; at: number; by?: string }
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
@@ -274,7 +276,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'reply-start': {
       if (state.muted) return state;
       // Agent brains open several replies per turn; each gets its own bubble.
-      const message: Message = { id: action.id, role: 'assistant', text: '', live: true, at: action.at };
+      const message: Message = { id: action.id, role: 'assistant', text: '', live: true, at: action.at, ...(action.by ? { by: action.by } : null) };
       return { ...state, turn: 'replying', streamingId: action.id, messages: [...settle(state.messages.filter((m) => !(m.role === 'assistant' && m.live && !m.text))), message] };
     }
 
@@ -496,10 +498,17 @@ export function presenceOf(state: ChatState): Presence {
 }
 
 /** The turns worth handing to a new session as history (the engine keeps at most the last 40). */
-export function historyOf(messages: Message[]): { role: 'user' | 'assistant'; text: string }[] {
+export function historyOf(messages: Message[], speaker = ''): { role: 'user' | 'assistant'; text: string }[] {
+  const now = speaker.trim().toLowerCase();
   return messages
     // Interpreter lines were never the brain's conversation: they are not handed back to it.
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.interp && m.text.trim())
-    .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
+    // The characters share one conversation: a line another character said is marked with its name,
+    // so the one in use knows who said it (and does not take it for its own words). It brings them up
+    // only now and then (memory/context.js RULES, recast.ts greetCue).
+    .map((m) => ({
+      role: m.role as 'user' | 'assistant',
+      text: m.role === 'assistant' && m.by && now && m.by.trim().toLowerCase() !== now ? `[${m.by} said:] ${m.text}` : m.text,
+    }))
     .slice(-40);
 }

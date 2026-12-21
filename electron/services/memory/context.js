@@ -29,6 +29,7 @@
 
 const { BUDGETS, DAY, HOUR, TURN_FLAGS } = require('./config');
 const { scopesFor, parseJson, isTentative, validity } = require('./store');
+const { characterName } = require('./character-names');
 const { whenText, relativeTime, absoluteDate } = require('./timefmt');
 
 const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
@@ -52,7 +53,7 @@ const sourceLabel = (m) => {
 const TYPE_ORDER = ['identity', 'instruction', 'preference', 'relationship', 'project', 'routine', 'opinion', 'event', 'other'];
 
 const RULES = {
-  voice: 'MEMORY RULES: This is only part of what you know. If they ask about something that is not here, ask recall — in full sentences — before you say you do not know. If recall finds nothing, say you do not remember and ask — never invent a memory or a shared moment. A line marked (maybe) is your guess: never state it as fact. When they tell you something lasting about themselves, or ask you to remember something, call remember. When they ask to be reminded of something later, call follow_up.',
+  voice: 'MEMORY RULES: This is only part of what you know. If they ask about something that is not here, ask recall — in full sentences — before you say you do not know. If recall finds nothing, say you do not remember and ask — never invent a memory or a shared moment. A line marked (maybe) is your guess: never state it as fact. When they tell you something lasting about themselves, or ask you to remember something, call remember. When they ask to be reminded of something later, call follow_up. You are one of several characters who share this memory: you know what they said with the others. Do not bring that up by habit; only now and then, when something from it is really interesting or useful right now, or when they ask.',
   // Andar ka nazariya (config.js BUDGETS) — is ke paas koi tool nahi, is liye koi qaida nahi.
   hermes: '',
   awareness: '',
@@ -200,12 +201,13 @@ class MemoryContext {
     const sessions = this.store.listSessions({ limit: 12 })
       .filter((s) => s.id !== excludeSession)
       .filter((s) => s.channel !== 'awareness')
-      // Voice ka har character sirf apni baat-cheet yaad karta hai.
-      .filter((s) => mind === 'hermes' || !s.character_id || !characterId || s.character_id === characterId);
+      // All the characters share one memory: the last conversation is the last one, whoever was talking.
+      ;
     const session = sessions[0];
     if (!session) return null;
 
-    const title = `LAST TIME YOU TALKED (${whenText(session.last_turn_at, now)})`;
+    const other = session.character_id && session.character_id !== characterId ? characterName(session.character_id) : '';
+    const title = `LAST TIME YOU TALKED (${whenText(session.last_turn_at, now)}${other ? `; you were ${other} then` : ''})`;
     const episodes = this.store.q('select * from episodes where session_id = ? order by end_ts desc limit 3').all(session.id);
     if (episodes.length) {
       const lines = this._fit(episodes.map((e) => `- ${oneLine(e.title)}${e.summary_en ? `: ${oneLine(e.summary_en)}` : ''}`)
@@ -266,8 +268,10 @@ class MemoryContext {
         const maybe = it.tentative || isTentative(it) ? '(maybe) ' : '';
         line = `- [${tags.join(', ')}] ${maybe}${oneLine(it.text)}${said}`;
       } else if (it.kind === 'turn') {
-        const talk = it.context.map((c) => `${c.speaker === 'user' ? them : you}: "${clip(oneLine(c.text), 220)}"`).join(' / ');
-        line = `- [conversation, ${it.whenText}] ${talk}`;
+        // Another character's conversation: shared, and said as theirs (character-names.js).
+        const other = it.characterId && opts.characterId && it.characterId !== opts.characterId ? characterName(it.characterId) : '';
+        const talk = it.context.map((c) => `${c.speaker === 'user' ? them : other ? `${you} as ${other}` : you}: "${clip(oneLine(c.text), 220)}"`).join(' / ');
+        line = `- [conversation, ${it.whenText}${other ? `, with ${other}` : ''}] ${talk}`;
       } else {
         line = `- [earlier conversation, ${it.whenText}] ${oneLine(it.text)}${it.summary ? `: ${clip(oneLine(it.summary), 260)}` : ''}`;
       }
