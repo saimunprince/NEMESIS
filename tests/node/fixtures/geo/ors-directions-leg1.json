@@ -1,0 +1,35 @@
+{
+  "type": "FeatureCollection",
+  "bbox": [90.4078, 23.7808, 90.4125, 23.7925],
+  "features": [
+    {
+      "bbox": [90.4078, 23.7808, 90.4125, 23.7925],
+      "type": "Feature",
+      "properties": {
+        "segments": [
+          {
+            "distance": 1834.6,
+            "duration": 291.2,
+            "steps": [
+              { "distance": 640.1, "duration": 98.4, "type": 11, "instruction": "Head south on Gulshan Avenue", "name": "Gulshan Avenue", "way_points": [0, 2] },
+              { "distance": 1194.5, "duration": 192.8, "type": 10, "instruction": "Arrive at your destination, on the left", "name": "-", "way_points": [2, 4] }
+            ]
+          }
+        ],
+        "way_points": [0, 4],
+        "summary": { "distance": 1834.6, "duration": 291.2 }
+      },
+      "geometry": {
+        "coordinates": [[90.4078, 23.7925], [90.4091, 23.7889], [90.4103, 23.7861], [90.4118, 23.7832], [90.4125, 23.7808]],
+        "type": "LineString"
+      }
+    }
+  ],
+  "metadata": {
+    "attribution": "openrouteservice.org | OpenStreetMap contributors",
+    "service": "routing",
+    "timestamp": 1766300000000,
+    "query": { "coordinates": [[90.4078, 23.7925], [90.4125, 23.7808]], "profile": "driving-car", "format": "json" },
+    "engine": { "version": "9.0.0", "build_date": "2026-11-01T00:00:00Z", "graph_date": "2026-12-01T00:00:00Z" }
+  }
+}

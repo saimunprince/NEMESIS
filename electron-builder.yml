@@ -87,6 +87,9 @@ linux:
   icon: build/icon.png
   category: Utility
   synopsis: Voice-first desktop assistant
+  # The .desktop file is named after package.json desktopName (jarvis.desktop) and StartupWMClass is
+  # "jarvis", the app_id Electron takes from desktopName, so GNOME links the running window to it.
+  syncDesktopName: true
   maintainer: Jarvis  # not macro-expanded by electron-builder: change it with productName (plan R9)
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
 deb:

@@ -9,8 +9,10 @@ The round trip and the result shape are workspaces.py's.
 
 Honest answers:
     - no provider or key, or Local-only mode: `not_configured` with the reason, never a made-up place;
-    - map_find_route: routing is asked of the provider; a provider without routing answers
-      `not_supported` (the MapTiler adapter today), never a straight line called a route;
+    - map_find_route: a road route from the user's routing provider (OpenRouteService with the
+      user's own key, Settings > Map provider > Routing provider): distance and travel time. With no
+      routing provider it answers `not_supported` (MapTiler has no routing), never a straight line
+      called a route;
     - map_calculate_distance is computed here (great-circle), from the points given.
 
 Place names from the provider and marker labels in the saved state are third-party text: they come
@@ -72,8 +74,9 @@ SPECS: tuple[ws.ToolSpec, ...] = (
       ws.obj({"points": {"type": "array", "items": POINT, "minItems": 2, "maxItems": 500}}, ("points",)),
       {"meters": (int, float)}, 5.0, "Measuring a distance", True),
     S("map_find_route", "map.find_route",
-      "Ask the map provider for a route between 2 or more [lat, lng] points. If the provider has no routing the answer "
-      "is not_supported: say so; map_calculate_distance gives only the straight-line distance.",
+      "Ask the routing provider for a road route between 2 or more [lat, lng] points: road distance and travel time. "
+      "If no routing provider is set up the answer is not_supported: say so (Settings > Map provider > Routing provider); "
+      "map_calculate_distance gives only the straight-line distance.",
       ws.obj({"points": {"type": "array", "items": POINT, "minItems": 2, "maxItems": 25},
               "mode": {"type": "string", "enum": ["driving", "walking", "cycling"]}}, ("points",)),
       {"routes": list}, PROVIDER_TIMEOUT_SECS, "Finding a route", True),
@@ -164,7 +167,14 @@ def _format(spec: ws.ToolSpec, args: dict[str, Any], result: dict[str, Any]) -> 
         routes = []
         for item in (result.get("routes") or [])[:3]:
             if isinstance(item, dict):
-                routes.append({key: item[key] for key in ("distanceM", "durationS") if isinstance(item.get(key), (int, float))})
+                row = {key: item[key] for key in ("distanceM", "durationS") if isinstance(item.get(key), (int, float)) and not isinstance(item.get(key), bool)}
+                if "distanceM" in row:
+                    row["km"] = round(float(row["distanceM"]) / 1000, 2)
+                if "durationS" in row:
+                    row["minutes"] = round(float(row["durationS"]) / 60, 1)
+                if row:
+                    row["kind"] = "road"
+                routes.append(row)
         return ws.success(name, {"routes": routes})
     if name == "map_add_marker":
         marker = result.get("marker") or {}

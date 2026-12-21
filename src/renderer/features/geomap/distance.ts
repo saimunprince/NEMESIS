@@ -47,6 +47,18 @@ export function formatDistance(m: number, locale?: string): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: km < 100 ? 1 : 0 }).format(km)} km`;
 }
 
+/** A travel time: "45 s", "12 min", "2 h 5 min" (numbers in the locale's digits). */
+export function formatDuration(seconds: number, locale?: string): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const n = (v: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(v);
+  if (seconds < 60) return `${n(Math.round(seconds))} s`;
+  const min = Math.round(seconds / 60);
+  if (min < 60) return `${n(min)} min`;
+  const h = Math.floor(min / 60);
+  const rest = min % 60;
+  return rest ? `${n(h)} h ${n(rest)} min` : `${n(h)} h`;
+}
+
 /** "3,200 m²", "4.5 km²". */
 export function formatArea(m2: number, locale?: string): string {
   if (!Number.isFinite(m2) || m2 < 0) return '';

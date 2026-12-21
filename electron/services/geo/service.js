@@ -13,16 +13,22 @@
  *   - Without a provider or key, and while Local-only mode is on, every call answers
  *     { ok:false, code:'not_configured', reason } and status() says why, so the panel shows a
  *     "not configured" state instead of a blank map.
+ *   - Road routing is a second, separate choice (Settings → Map provider → Routing provider), with
+ *     its own user-entered key in the same geo.json: MapTiler has no routing. With a routing
+ *     provider set, route() asks it (same safe-fetch, cache, rate limit and Local-only rules);
+ *     without one it still answers not_supported, never a straight line called a route.
  */
 const path = require('path');
 const { saveObject } = require('../durable-save');
 const { checkAdapter, validLat, validLng } = require('./provider');
 const { maptiler } = require('./maptiler');
+const { openrouteservice, checkRoutingAdapter } = require('./openrouteservice');
 const { createGeoCache } = require('./cache');
 const { createRateLimiter } = require('./rate-limit');
 
 const FILE = 'geo.json';
 const PROVIDERS = Object.freeze({ maptiler: checkAdapter(maptiler) });
+const ROUTERS = Object.freeze({ openrouteservice: checkRoutingAdapter(openrouteservice) });
 const TTL = { tile: 24 * 3600 * 1000, json: 3600 * 1000, answer: 10 * 60 * 1000 };
 const MAX_TILE_BYTES = 4 * 1024 * 1024;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -32,6 +38,8 @@ const MESSAGES = {
   no_key: 'The map provider needs your key. Enter it in Settings → Map provider.',
   local_only: 'Local-only mode is on, so the map provider on the internet is not contacted.',
   locked: 'Unlock Jarvis to use the map.',
+  routing_no_key: 'The routing provider needs your key. Enter it in Settings → Map provider → Routing provider.',
+  no_routing: 'No routing provider is set up, so there is no road route. Choose one in Settings → Map provider → Routing provider.',
 };
 
 function defaultFetch() {
@@ -48,7 +56,7 @@ function defaultFetch() {
  * @param {() => boolean} [o.isLocked]
  * @param {() => number} [o.now]
  */
-function createGeoService({ userDataDir, keyStore, localOnly = require('../local-only'), fetchImpl, isLocked = () => false, now = () => Date.now(), providers = PROVIDERS, log = console } = {}) {
+function createGeoService({ userDataDir, keyStore, localOnly = require('../local-only'), fetchImpl, isLocked = () => false, now = () => Date.now(), providers = PROVIDERS, routers = ROUTERS, log = console } = {}) {
   if (!keyStore) throw new Error('geo: keyStore is required');
   const file = userDataDir ? path.join(String(userDataDir), FILE) : FILE;
   const fetcher = fetchImpl || defaultFetch();
@@ -56,6 +64,8 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
   const limits = {
     tile: createRateLimiter({ perSecond: 60, burst: 150, now }),
     api: createRateLimiter({ perSecond: 4, burst: 8, now }),
+    // One token per leg; OpenRouteService's free plan allows 40 directions a minute.
+    route: createRateLimiter({ perSecond: 40 / 60, burst: 25, now }),
   };
   const counts = { requests: 0, failed: 0, refused: 0 };
   const listeners = new Set();
@@ -84,12 +94,40 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
 
   const notConfigured = (reason) => ({ ok: false, code: 'not_configured', reason, message: MESSAGES[reason] || MESSAGES.no_provider });
 
+  /** The record's routing part: { provider, key } (both '' when none). */
+  const routingRec = (rec) => {
+    const r = rec && rec.routing && typeof rec.routing === 'object' ? rec.routing : {};
+    return { provider: typeof r.provider === 'string' ? r.provider : '', key: typeof r.key === 'string' ? r.key : '' };
+  };
+  /** The usable routing provider and key, the reason there is none, or null when none is chosen. */
+  function activeRouting() {
+    const r = routingRec(load());
+    const adapter = routers[r.provider] || null;
+    if (!adapter) return null;
+    if (adapter.needsKey && !r.key) return { reason: 'no_key', adapter };
+    if (localOn()) return { reason: 'local_only', adapter };
+    return { adapter, key: r.key };
+  }
+  /** The record as stored, with the map part and the routing part each kept unless replaced. */
+  const record = (rec, { provider, key, routing } = {}) => ({
+    provider: provider !== undefined ? provider : (typeof rec.provider === 'string' ? rec.provider : ''),
+    key: key !== undefined ? key : (typeof rec.key === 'string' ? rec.key : ''),
+    routing: routing !== undefined ? routing : routingRec(rec),
+    updatedAt: now(),
+  });
+
   function status() {
     const rec = load();
     const a = active();
     let secure = true;
     try { secure = keyStore.encryptionAvailable ? Boolean(keyStore.encryptionAvailable()) : true; } catch { secure = false; }
     const adapter = providers[rec.provider] || null;
+    const rr = routingRec(rec);
+    const router = routers[rr.provider] || null;
+    const ra = activeRouting();
+    const routingReady = Boolean(ra && !ra.reason);
+    const features = adapter ? { ...adapter.features } : { tiles: false, geocode: false, reverse: false, search: false, route: false };
+    if (routingReady) features.route = true;
     return {
       ok: true,
       locked: locked(),
@@ -100,9 +138,18 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
       provider: adapter ? adapter.id : '',
       hasKey: Boolean(rec.key),
       providers: Object.values(providers).map((p) => ({ id: p.id, name: p.name, needsKey: p.needsKey, features: { ...p.features }, termsUrl: p.termsUrl || '' })),
-      features: adapter ? { ...adapter.features } : { tiles: false, geocode: false, reverse: false, search: false, route: false },
+      features,
       styles: adapter ? adapter.styles.map((s) => ({ id: s.id, label: s.label, url: adapter.styleUrl(s.id) })) : [],
       attribution: adapter ? adapter.attribution : '',
+      routing: {
+        provider: router ? router.id : '',
+        hasKey: Boolean(rr.key),
+        configured: routingReady,
+        reason: ra ? ra.reason || '' : router ? '' : 'no_provider',
+        attribution: router ? router.attribution : '',
+        modes: router ? [...router.modes] : [],
+        providers: Object.values(routers).map((p) => ({ id: p.id, name: p.name, needsKey: p.needsKey, termsUrl: p.termsUrl || '', modes: [...p.modes] })),
+      },
     };
   }
 
@@ -111,7 +158,7 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
     if (locked()) return { ok: false, code: 'locked', message: MESSAGES.locked };
     const rec = load();
     if (provider === '' || provider === 'none') {
-      const out = await saveObject(keyStore, file, { provider: '', key: '', updatedAt: now() }, { ifUnreadable: 'replace' });
+      const out = await saveObject(keyStore, file, record(rec, { provider: '', key: '' }), { ifUnreadable: 'replace' });
       if (!out.ok) return out;
       cache.clear();
       emit({ type: 'changed' });
@@ -125,16 +172,44 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
       if (adapter.keyPattern && !adapter.keyPattern.test(k)) return { ok: false, code: 'bad_key', message: 'That does not look like a key for this provider.' };
       nextKey = k;
     }
-    const out = await saveObject(keyStore, file, { provider, key: nextKey, updatedAt: now() }, { ifUnreadable: typeof key === 'string' && key.trim() ? 'replace' : 'refuse' });
+    const out = await saveObject(keyStore, file, record(rec, { provider, key: nextKey }), { ifUnreadable: typeof key === 'string' && key.trim() ? 'replace' : 'refuse' });
     if (!out.ok) return out;
     cache.clear();
     emit({ type: 'changed' });
     return status();
   }
 
+  /** Forgets the map provider and its key; the routing provider is its own (setRouting). */
   async function forget() {
     if (locked()) return { ok: false, code: 'locked', message: MESSAGES.locked };
-    const out = await saveObject(keyStore, file, { provider: '', key: '', updatedAt: now() }, { ifUnreadable: 'replace' });
+    const out = await saveObject(keyStore, file, record(load(), { provider: '', key: '' }), { ifUnreadable: 'replace' });
+    if (!out.ok) return out;
+    cache.clear();
+    emit({ type: 'changed' });
+    return status();
+  }
+
+  /** Settings: choose a routing provider and (optionally) a new key. '' or 'none' removes it and its key. */
+  async function setRouting({ provider, key } = {}) {
+    if (locked()) return { ok: false, code: 'locked', message: MESSAGES.locked };
+    const rec = load();
+    if (provider === '' || provider === 'none' || provider === undefined) {
+      const out = await saveObject(keyStore, file, record(rec, { routing: { provider: '', key: '' } }), { ifUnreadable: 'replace' });
+      if (!out.ok) return out;
+      cache.clear();
+      emit({ type: 'changed' });
+      return status();
+    }
+    const adapter = routers[provider];
+    if (!adapter) return { ok: false, code: 'bad_request', message: 'Unknown routing provider.' };
+    const was = routingRec(rec);
+    let nextKey = was.provider === provider ? was.key : '';
+    const typed = typeof key === 'string' && key.trim() ? key.trim() : '';
+    if (typed) {
+      if (adapter.keyPattern && !adapter.keyPattern.test(typed)) return { ok: false, code: 'bad_key', message: 'That does not look like a key for this provider.' };
+      nextKey = typed;
+    }
+    const out = await saveObject(keyStore, file, record(rec, { routing: { provider, key: nextKey } }), { ifUnreadable: typed ? 'replace' : 'refuse' });
     if (!out.ok) return out;
     cache.clear();
     emit({ type: 'changed' });
@@ -183,7 +258,48 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
 
   const geocode = (args) => ask('geocode', args);
   const search = (args) => ask('search', args);
-  const route = (args) => ask('route', args);
+
+  /**
+   * A road route. With a routing provider: asked leg by leg (one token each, all or none), joined
+   * into one route with distance and duration, cached. Without one: the map provider's own routing
+   * (none today), so not_supported or not_configured, said honestly.
+   */
+  async function route(args = {}) {
+    if (locked()) return { ok: false, code: 'locked', message: MESSAGES.locked };
+    const r = activeRouting();
+    if (!r) {
+      const a = active();
+      if (!a.reason && !a.adapter.features.route) return { ok: false, code: 'not_supported', reason: 'no_routing', message: `${a.adapter.name} has no road routing. ${MESSAGES.no_routing}` };
+      return ask('route', args);
+    }
+    if (r.reason) return { ...notConfigured(r.reason), ...(r.reason === 'no_key' ? { message: MESSAGES.routing_no_key } : {}) };
+    const { adapter, key } = r;
+    const mode = args.mode && args.mode !== '' ? args.mode : 'driving';
+    if (!adapter.modes.includes(mode)) return { ok: false, code: 'not_supported', message: `${adapter.name} gives driving, walking or cycling routes only.` };
+    const urls = adapter.routeUrl({ points: args.points, mode }, key);
+    if (!urls || !urls.length) return { ok: false, code: 'bad_request', message: 'These points cannot be routed.' };
+    const cacheKey = `${adapter.id}:route:${urls.map((u) => (key ? u.split(encodeURIComponent(key)).join('').split(key).join('') : u)).join('|')}`;
+    const hit = cache.get(cacheKey);
+    if (hit) return { ...hit, cached: true };
+    if (!limits.route.take(urls.length)) { counts.refused += 1; return { ok: false, code: 'rate_limited', message: 'Too many route requests at once. Try again in a moment.' }; }
+    const answers = [];
+    for (const url of urls) {
+      const res = await get(url);
+      if (!res.ok) {
+        if (res.code === 'key_rejected') return { ...res, message: 'The routing provider refused the key.' };
+        if (res.code === 'not_found') return { ok: false, code: 'no_route', message: 'No road route was found between these points.' };
+        return res;
+      }
+      answers.push(res.data);
+    }
+    let results;
+    try { results = adapter.parseRoute(answers, { mode }); } catch (err) { warn(`route answer could not be read: ${err && err.message}`); results = null; }
+    if (!Array.isArray(results)) return { ok: false, code: 'bad_answer', message: 'The routing provider sent an answer that could not be read.' };
+    if (!results.length) return { ok: false, code: 'no_route', message: 'No road route was found between these points.' };
+    const out = { ok: true, provider: adapter.id, attribution: adapter.attribution, untrusted: true, results };
+    cache.set(cacheKey, out, TTL.answer);
+    return out;
+  }
   function reverse(args = {}) {
     if (!validLat(args.lat) || !validLng(args.lng)) return Promise.resolve({ ok: false, code: 'bad_request', message: 'Not a point on the map.' });
     return ask('reverse', args);
@@ -197,6 +313,18 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
     if (typeof a.adapter.testUrl !== 'function') return { ok: true, provider: a.adapter.id };
     const res = await get(a.adapter.testUrl(a.key));
     return res.ok ? { ok: true, provider: a.adapter.id } : res;
+  }
+
+  /** The routing key check for Settings: one short route that needs a valid key. */
+  async function testRouting() {
+    if (locked()) return { ok: false, code: 'locked', message: MESSAGES.locked };
+    const r = activeRouting();
+    if (!r) return notConfigured('no_provider');
+    if (r.reason) return notConfigured(r.reason);
+    if (!limits.route.take()) { counts.refused += 1; return { ok: false, code: 'rate_limited', message: 'Too many route requests at once. Try again in a moment.' }; }
+    const res = await get(r.adapter.testUrl(r.key));
+    if (res.ok) return { ok: true, provider: r.adapter.id };
+    return res.code === 'key_rejected' ? { ...res, message: 'The routing provider refused the key.' } : res;
   }
 
   /**
@@ -247,11 +375,11 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
   try { if (localOnly && typeof localOnly.onChange === 'function') offLocal = localOnly.onChange(() => { cache.clear(); emit({ type: 'changed' }); }) || (() => {}); } catch { /* no hook */ }
 
   return {
-    status, setProvider, forget, test, geocode, reverse, search, route, tile,
+    status, setProvider, forget, test, setRouting, testRouting, geocode, reverse, search, route, tile,
     on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
-    stats: () => ({ ...counts, cache: cache.stats(), tileLimit: limits.tile.stats(), apiLimit: limits.api.stats() }),
+    stats: () => ({ ...counts, cache: cache.stats(), tileLimit: limits.tile.stats(), apiLimit: limits.api.stats(), routeLimit: limits.route.stats() }),
     stop: () => { offLocal(); listeners.clear(); cache.clear(); },
   };
 }
 
-module.exports = { createGeoService, PROVIDERS, FILE, MESSAGES };
+module.exports = { createGeoService, PROVIDERS, ROUTERS, FILE, MESSAGES };

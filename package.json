@@ -1,6 +1,7 @@
 {
   "name": "jarvis",
   "productName": "Jarvis",
+  "desktopName": "jarvis.desktop",
   "version": "1.0.0",
   "private": true,
   "description": "Jarvis desktop assistant",
@@ -50,7 +51,9 @@
       "protobufjs"
     ],
     "overrides": {
-      "semver@>=7.0.0 <7.8.6": "^7.8.6"
+      "semver@>=7.0.0 <7.8.6": "^7.8.6",
+      "tar@<8.0.2": "^8.0.2",
+      "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
     }
   },
   "dependencies": {

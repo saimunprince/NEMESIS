@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "bbox": [90.4125, 23.7461, 90.4125, 23.7808],
+  "features": [
+    {
+      "bbox": [90.3786, 23.7461, 90.4125, 23.7808],
+      "type": "Feature",
+      "properties": {
+        "segments": [{ "distance": 5120.0, "duration": 702.5, "steps": [] }],
+        "way_points": [0, 3],
+        "summary": { "distance": 5120.0, "duration": 702.5 }
+      },
+      "geometry": {
+        "coordinates": [[90.4125, 23.7808], [90.4002, 23.7703], [90.3891, 23.7577], [90.3786, 23.7461]],
+        "type": "LineString"
+      }
+    }
+  ],
+  "metadata": { "attribution": "openrouteservice.org | OpenStreetMap contributors", "service": "routing" }
+}

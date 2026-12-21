@@ -17,7 +17,8 @@ const MAX_LABEL = 120;
 
 export interface GeoMarker { id: string; lat: number; lng: number; label: string; note?: string }
 export interface GeoArea { id: string; label: string; points: LatLng[]; areaM2: number }
-export interface GeoRouteLine { id: string; label: string; points: LatLng[]; mode: 'straight' | 'driving' | 'walking' | 'cycling'; distanceM: number }
+/** A route on the map: 'straight' is drawn by hand; the others are road routes from the routing provider (with durationS). */
+export interface GeoRouteLine { id: string; label: string; points: LatLng[]; mode: 'straight' | 'driving' | 'walking' | 'cycling'; distanceM: number; durationS?: number }
 export interface GeoHistoryItem { query: string; lat?: number; lng?: number; label?: string; at: number }
 
 export interface GeoMapState {
@@ -89,8 +90,19 @@ export function restoreGeoMap(raw: unknown): GeoMapState {
     const ro = obj(r);
     const pts = points(ro.points);
     const mode = typeof ro.mode === 'string' && MODES.has(ro.mode) ? (ro.mode as GeoRouteLine['mode']) : 'straight';
-    // Distance is computed here again, never trusted from what was saved.
-    return pts.length >= 2 ? [{ id: id(ro.id, i, 'r'), label: text(ro.label), points: pts, mode, distanceM: pathLength(pts) }] : [];
+    if (pts.length < 2) return [];
+    // Distance is computed here again from the points. A road route keeps the provider's distance
+    // only when it is no shorter than its own line (the line is thinned, so it can only be shorter)
+    // and its travel time when it is a sane number.
+    const line = pathLength(pts);
+    const route: GeoRouteLine = { id: id(ro.id, i, 'r'), label: text(ro.label), points: pts, mode, distanceM: line };
+    if (mode !== 'straight') {
+      const road = num(ro.distanceM, 0, 1e8);
+      if (road !== null && road >= line * 0.99) route.distanceM = road;
+      const dur = num(ro.durationS, 0, 1e7);
+      if (dur !== null) route.durationS = dur;
+    }
+    return [route];
   });
   const history = list(layers.history, MAX_HISTORY).flatMap((h) => {
     const ho = obj(h);
@@ -134,7 +146,10 @@ export function serializeGeoMap(state: GeoMapState): Omit<GeoMapSave, 'workspace
       version: GEOMAP_STATE_VERSION,
       markers: s.markers.map((m) => ({ ...m, ...pt(m) })),
       areas: s.areas.map((a) => ({ id: a.id, label: a.label, points: a.points.map(pt) })),
-      routes: s.routes.map((r) => ({ id: r.id, label: r.label, mode: r.mode, points: r.points.map(pt) })),
+      routes: s.routes.map((r) => ({
+        id: r.id, label: r.label, mode: r.mode, points: r.points.map(pt),
+        ...(r.mode !== 'straight' ? { distanceM: Math.round(r.distanceM), ...(r.durationS !== undefined ? { durationS: Math.round(r.durationS) } : {}) } : {}),
+      })),
       history: s.history,
     },
   };

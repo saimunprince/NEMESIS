@@ -16,11 +16,12 @@ function createRateLimiter({ perSecond, burst, now = () => Date.now() }) {
   let last = now();
   let refused = 0;
 
-  function take() {
+  /** Takes `n` tokens (default 1) all at once, or none. */
+  function take(n = 1) {
     const t = now();
     tokens = Math.min(burst, tokens + ((t - last) / 1000) * perSecond);
     last = t;
-    if (tokens >= 1) { tokens -= 1; return true; }
+    if (tokens >= n) { tokens -= n; return true; }
     refused += 1;
     return false;
   }
