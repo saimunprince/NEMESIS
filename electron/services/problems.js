@@ -32,6 +32,10 @@ const SAVE_DELAY_MS = 1500;
 const NOT_PROBLEMS = [
   /ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i,
   /net::ERR_CACHE_MISS/,
+  // Local-only mode refusing a cloud address is the switch the user turned on, working; the
+  // request it cancelled then shows as ERR_BLOCKED_BY_CLIENT.
+  /^\[LocalOnly\] refused /,
+  /net::ERR_BLOCKED_BY_CLIENT/,
 ];
 /** The page's console lines that main also logs ("[Renderer] (file:line) …") are the page's. */
 const RENDERER_LINE = /^\[Renderer\]\s*(?:\(([^)]*)\)\s*)?/;

@@ -147,3 +147,10 @@ test('each entry says where it happened, why, and a first step to fix it; so doe
   assert.match(md, /- Why: The AI provider refused/);
   assert.match(md, /- Fix: Run `node tools\/setup-runtimes\.js voice`/);
 });
+
+test('Local-only mode refusing a cloud address is the switch working, not a problem', (t) => {
+  const { p } = fresh(t);
+  assert.equal(p.record({ kind: 'warning', source: 'main', title: '[LocalOnly] refused fetch to x.supabase.co' }), null);
+  assert.equal(p.record({ kind: 'warning', source: 'main', title: '[Main][net] error net::ERR_BLOCKED_BY_CLIENT https://x.supabase.co/rest/v1/tasks' }), null);
+  assert.equal(p.items().length, 0);
+});

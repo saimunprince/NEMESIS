@@ -213,3 +213,19 @@ test('async: a failed background write drops the stale cache entry and flush(fil
   assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaNEW' });
   await store.init(dir, { log: console });
 });
+
+test('async: init never asks the deprecated sync isEncryptionAvailable, even while it re-encrypts', async () => {
+  const f = path.join(tmpDir(), 'secret_key.json');
+  store._setSafeStorageForTest(fake());
+  store.writeKeys(f, { geminiKey: 'AIzaOLD' });
+  const s = asyncFake({ reEncrypt: true });
+  let syncAsked = 0;
+  s.isEncryptionAvailable = () => { syncAsked += 1; return true; };
+  s.getSelectedStorageBackend = () => 'gnome_libsecret';
+  store._setSafeStorageForTest(s, { os: 'linux' });
+  const r = await store.init(path.dirname(f), { log: { log() {}, warn() {} } });
+  assert.equal(r.loaded, 1);
+  assert.equal(syncAsked, 0);
+  assert.deepEqual(store.readKey(f, ['geminiKey']), { saved: true, value: 'AIzaOLD' });
+  assert.equal(syncAsked, 0);
+});
