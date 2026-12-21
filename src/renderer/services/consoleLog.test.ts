@@ -52,6 +52,16 @@ describe('console store', () => {
     expect(lines[3].excerpt).toBeFalsy();
   });
 
+  it('reports an app tool once: its summary line, not a second end line for the same call', () => {
+    const store = createConsoleStore(10, () => 0);
+    store.recordAction({ type: 'tool-start', id: 'e1', label: 'Noting a follow-up', tool: 'follow_up', at: 1 });
+    store.recordAction({ type: 'tool-summary', id: 'p1', tool: 'follow_up', label: 'Noting a follow-up', ok: false, summary: '', reason: 'Memory is paused', at: 2 });
+    store.recordAction({ type: 'tool-done', id: 'e1', ok: false, ms: 31, result: 'Memory is paused' }, 3);
+    const lines = store.entries();
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatchObject({ level: 'error', text: '✗ Noting a follow-up · follow_up', detail: 'Memory is paused' });
+  });
+
   it('records turns, engine changes and errors such as a 429, without what was said', () => {
     const store = createConsoleStore(20, () => 0);
     store.recordAction({ type: 'engine', state: 'ready' }, 1);

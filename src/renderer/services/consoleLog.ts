@@ -202,8 +202,11 @@ export function createConsoleStore(max = MAX_CONSOLE, now: () => number = () => 
           at,
         });
       }
-      case 'tool-summary':
-        // An app tool this page ran: one line with what it was sent and how it ended.
+      case 'tool-summary': {
+        // An app tool this page ran: one line with what it was sent and how it ended. Its engine
+        // step (tool-start) then ends without a second line: the same call is not reported twice.
+        if (tools.has(action.id)) tools.delete(action.id);
+        else for (const [id, known] of tools) if (known.tool === action.tool) { tools.delete(id); break; }
         return add({
           level: action.ok ? 'ok' : 'error',
           kind: 'tool',
@@ -213,6 +216,7 @@ export function createConsoleStore(max = MAX_CONSOLE, now: () => number = () => 
           excerpt: action.ok,
           at: at ?? action.at,
         });
+      }
       case 'file-made':
         return add({ level: 'ok', kind: 'tool', text: action.label, detail: action.file.name, at: at ?? action.at });
       case 'local-turn':
