@@ -52,7 +52,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
-from jarvis_voice import pseudo_calls
+from jarvis_voice import pseudo_calls, tool_picker
 
 # Pul ka raasta engine ke server par: CLI isay ANTHROPIC_BASE_URL samajhta hai aur
 # aage khud "/v1/messages" lagata hai.
@@ -86,6 +86,8 @@ WAIT_STEP_CAP_SECS = 30.0
 SERVER_RETRIES = (2.0, 5.0)
 # Model ne toti phooti function call di (MALFORMED_FUNCTION_CALL) ya khali jawab: itni dafa dobara.
 BAD_REPLY_RETRIES = 2
+# `load_tools` steps answered inside one request (tool_picker.py).
+MAX_LOADS = 2
 # Har call ki yaad (tool_use id -> Gemini ki call id + thought signature). Ek kaam ~40 qadam.
 MAX_CALLS = 4096
 REQUEST_TIMEOUT = httpx.Timeout(connect=15.0, read=180.0, write=60.0, pool=15.0)
@@ -716,10 +718,8 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
     return contents
 
 
-def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
-    """Poori Anthropic request -> Gemini `generateContent` ki body."""
-    payload: dict[str, Any] = {"contents": build_contents(list(body.get("messages") or []))}
-    system = _system_text(body.get("system"))
+def all_declarations(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every tool of the request, Gemini-shaped (tool_picker chooses which are sent)."""
     declarations = []
     for tool in body.get("tools") or []:
         if not isinstance(tool, dict) or not tool.get("name"):
@@ -731,12 +731,33 @@ def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
             "description": trim_description(str(tool["name"]), str(tool.get("description") or ""))[:8000],
             "parametersJsonSchema": _tool_schema(tool.get("input_schema")),
         })
+    return declarations
+
+
+def make_picker(body: dict[str, Any]) -> tool_picker.Picker:
+    return tool_picker.Picker(body, all_declarations(body), name_map(body))
+
+
+def set_tools(payload: dict[str, Any], picker: tool_picker.Picker) -> None:
+    """The picker's declarations into the payload (again after `load_tools`)."""
+    declarations = picker.declarations()
+    if declarations:
+        payload["tools"] = [{"functionDeclarations": declarations}]
+
+
+def build_request(body: dict[str, Any], route: Route, *, picker: tool_picker.Picker | None = None) -> dict[str, Any]:
+    """Poori Anthropic request -> Gemini `generateContent` ki body."""
+    payload: dict[str, Any] = {"contents": build_contents(list(body.get("messages") or []))}
+    system = _system_text(body.get("system"))
+    if picker is None:
+        picker = make_picker(body)
+    declarations = picker.all
     if declarations:
         system = f"{system}\n\n{TOOL_RULE}" if system else TOOL_RULE
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
     if declarations:
-        payload["tools"] = [{"functionDeclarations": declarations}]
+        set_tools(payload, picker)
         choice = body.get("tool_choice") if isinstance(body.get("tool_choice"), dict) else {}
         mode = {"any": "ANY", "tool": "ANY", "none": "NONE"}.get(str(choice.get("type") or ""), "AUTO")
         calling: dict[str, Any] = {"mode": mode}
@@ -1148,7 +1169,31 @@ def _nudged(payload: dict[str, Any], said: str) -> dict[str, Any]:
     return {**payload, "contents": contents}
 
 
-async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -> AsyncIterator[Event]:
+def _load_args(part: dict[str, Any]) -> list[str]:
+    args = part["functionCall"].get("args") if isinstance(part["functionCall"].get("args"), dict) else {}
+    groups = args.get("groups")
+    if isinstance(groups, str):
+        return [groups]
+    return [str(g) for g in groups] if isinstance(groups, list) else []
+
+
+def _after_load(payload: dict[str, Any], picker: tool_picker.Picker, load_parts: list[dict[str, Any]], said: str, added: list[str]) -> dict[str, Any]:
+    """The request again with the loaded tools, the `load_tools` call and its answer."""
+    model_parts: list[dict[str, Any]] = [{"text": said}] if said.strip() else []
+    answers = []
+    for part in load_parts:
+        call = part["functionCall"]
+        model_parts.append({key: value for key, value in part.items() if key in ("functionCall", "thoughtSignature")})
+        response: dict[str, Any] = {"name": tool_picker.LOAD_TOOL, "response": {"output": picker.loaded_note(added)}}
+        if call.get("id"):
+            response["id"] = call["id"]
+        answers.append({"functionResponse": response})
+    out = {**payload, "contents": [*payload.get("contents", []), {"role": "model", "parts": model_parts}, {"role": "user", "parts": answers}]}
+    set_tools(out, picker)
+    return out
+
+
+async def events(route: Route, payload: dict[str, Any], names: dict[str, str], picker: tool_picker.Picker | None = None) -> AsyncIterator[Event]:
     """Gemini ka jawab, Anthropic ke tukron mein: text, tool calls, aakhir.
 
     Toti function call ya khali jawab par dobara (BAD_REPLY_RETRIES). Agar pehli
@@ -1158,11 +1203,21 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
     Text mein likhi hui call ("<default_api:Read …/>", pseudo_calls.py) na dikhai jati
     hai na boli: declared tool ki poori call asli call ban jati hai; warna ek dafa
     dobara, PSEUDO_NUDGE ke saath.
+
+    Tools on demand (tool_picker.py): a `load_tools` call is answered here — the groups are
+    added and Gemini is asked again in the same request (MAX_LOADS times; not a retry).
     """
     said_text = False
     said = ""
-    declarations = [decl for tool in payload.get("tools") or [] for decl in (tool.get("functionDeclarations") or [])]
-    for attempt in range(BAD_REPLY_RETRIES + 1):
+    if picker is not None:
+        declarations = picker.all  # a call written as text may name a tool that was not sent
+    else:
+        declarations = [decl for tool in payload.get("tools") or [] for decl in (tool.get("functionDeclarations") or [])]
+    loads = 0
+    just_loaded = False
+    attempt = -1
+    while attempt < BAD_REPLY_RETRIES:
+        attempt += 1
         response = await _open(route, payload)
         finish = ""
         usage: dict[str, int] = {}
@@ -1170,7 +1225,10 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
         produced = False
         blocked = ""
         filt = pseudo_calls.PseudoCalls()
-        quiet = said_text and attempt > 0
+        quiet = said_text and attempt > 0 and not just_loaded
+        just_loaded = False
+        load_parts: list[dict[str, Any]] = []
+        text_now = ""
         async for chunk in _chunks(response):
             usage = _usage(chunk.get("usageMetadata")) or usage
             feedback = chunk.get("promptFeedback") if isinstance(chunk.get("promptFeedback"), dict) else {}
@@ -1185,6 +1243,9 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                     if not isinstance(part, dict) or part.get("thought"):
                         continue
                     call = part.get("functionCall")
+                    if isinstance(call, dict) and call.get("name") == tool_picker.LOAD_TOOL and picker is not None and picker.active:
+                        load_parts.append(part)
+                        continue
                     if isinstance(call, dict) and call.get("name"):
                         calls += 1
                         produced = True
@@ -1200,6 +1261,7 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                             produced = True
                             said_text = True
                             said += clean
+                            text_now += clean
                             yield Event("text", text=clean)
         tail, fake = filt.finish()
         if tail and not quiet:
@@ -1207,6 +1269,20 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             said_text = True
             said += tail
             yield Event("text", text=tail)
+        if load_parts and picker is not None:
+            wanted = [g for part in load_parts for g in _load_args(part)]
+            added = picker.load(wanted)
+            logger.info(f"Gemini relay: load_tools {wanted} -> added {added}")
+            if not calls and not fake and loads < MAX_LOADS:
+                loads += 1
+                payload = _after_load(payload, picker, load_parts, text_now, added)
+                attempt -= 1  # not a retry
+                just_loaded = True
+                continue
+            if not calls and not fake:
+                yield Event("text", text=notice("bad_call", payload, said_text))
+                yield Event("end", stop="end_turn", usage=usage)
+                return
         if fake:
             logger.info(f"Gemini relay: extracted {len(fake)} call(s) written as text — {', '.join(c.name or '?' for c in fake)[:120]}")
         is_blocked = bool(blocked or finish in _BLOCKED)
@@ -1233,6 +1309,11 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             yield Event("end", stop="tool_use" if calls else "end_turn", usage=usage)
             return
         if finish in _BAD_CALL and not calls and attempt < BAD_REPLY_RETRIES:
+            if finish == "UNEXPECTED_TOOL_CALL" and picker is not None and picker.active and picker.closed():
+                # It called a tool that was not sent: send them all for the retry.
+                picker.load_all()
+                payload = {**payload}
+                set_tools(payload, picker)
             logger.info(f"Gemini relay: {finish} — retrying ({attempt + 1})")
             continue
         if not produced and finish not in _BAD_CALL and attempt == 0:
@@ -1368,8 +1449,9 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
     """
     started = time.monotonic()
     # In a thread: an attached picture is read from disk and resized here (`_attached_image`).
-    payload = await asyncio.to_thread(build_request, body, route)
-    stream = events(route, payload, name_map(body))
+    picker = make_picker(body)
+    payload = await asyncio.to_thread(lambda: build_request(body, route, picker=picker))
+    stream = events(route, payload, name_map(body), picker)
     try:
         first: Event | None = await stream.__anext__()
     except StopAsyncIteration:
