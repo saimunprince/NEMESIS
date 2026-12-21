@@ -1661,7 +1661,7 @@ function buildServices() {
   } catch (err) { console.warn('[Main] memory embeddings:', err?.message || err); }
   services.voiceBeta.setOverlay(services.overlay);
   // Emergency stop: one that began in the engine (its stop_all.py) is followed by the app's parts; Ctrl+Alt+Esc
-  // is held while the engine has screen hands (Windows, screen setting on). Taken by another app: status says so.
+  // is held while the engine has screen hands (Windows or a Wayland portal desktop, screen setting on). Taken by another app: status says so.
   services.voiceBeta.onEmergencyStop = () => { void services.emergencyStop.stopAll('voice', { skip: ['engine'] }); };
   try { services.emergencyStop.setHeld('engine-screen', services.voiceBeta.screenHandsOn()); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); }
   services.voiceBeta.setFileMemory(services.fileMemory);

@@ -385,6 +385,19 @@ def brain_access(brain: "Brain", keys: Keys) -> str:
     return keys.for_brain(brain.provider)
 
 
+def screen_hands_here() -> bool:
+    """Does this desktop give the screen hands a way in? Windows always; Linux on a Wayland
+    session through the desktop's screen-sharing portal (linux_hands.py)."""
+    if os.name == "nt":
+        return True
+    try:
+        from jarvis_voice import linux_hands
+
+        return linux_hands.supported()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def agent_capable(brain: "Brain") -> bool:
     """Can the Claude Agent SDK drive this brain (and so do work, not only talk)?"""
     if brain.provider == "openrouter":
@@ -685,7 +698,7 @@ class Settings:
     def uses_screen(self) -> bool:
         """Dimagh ko screen ke haath milenge? Sirf agent ko (Claude — apni key par, ya
         Jarvis Cloud par jab gateway Claude de), Windows par, aur jab user ne band na kiye hon."""
-        return self.uses_agent and self.screen_aim != "off" and os.name == "nt"
+        return self.uses_agent and self.screen_aim != "off" and screen_hands_here()
 
     @property
     def uses_floor(self) -> bool:
@@ -1619,7 +1632,7 @@ _SCREEN_RULES = (
     "- Passwords, card numbers and one-time codes are theirs to type: when a screen asks for one, tell them and wait.\n"
     "- When a screen tool says they took the mouse, the controls are theirs again: stop there, tell them where you are, and carry on when they ask.\n"
     "- A control with a clear name (a button, a menu item, a tab, a box) is surer to hit with `click_element` by its name than by position; "
-    "`find_elements` lists the names Windows knows for the window in front. When no name fits, click by position as usual.\n"
+    "`find_elements` lists the names the desktop knows for the window in front (its accessibility tree). When no name fits, click by position as usual.\n"
     "- When they ask you to show them how or where to do something themselves, use `point_at`: it draws a ring and a label where to click, "
     "step by step, and clicks nothing. Then tell them what to do; do the clicking only if they ask you to."
 )

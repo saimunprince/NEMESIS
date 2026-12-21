@@ -197,9 +197,10 @@ test('open approval questions on the banner are answered no and the banner close
   assert.ok(sent.some(([ch, p]) => ch === 'voice-beta:approve-closed' && p.id === null));
 });
 
-test('screen hands are on only where the engine has them (the HUD platforms, screen setting on)', (t) => {
+test('screen hands are on only where the engine has them (Windows, a Wayland portal desktop; screen setting on)', (t) => {
   const { mgr } = engineManager(t);
-  assert.equal(mgr.screenHandsOn(), supports('computer.hud'));
+  assert.equal(mgr.screenHandsOn(), supports('screen.hands'));
+  assert.equal(supports('screen.hands', { platform: 'win32' }), true);
   mgr._aim = () => 'off';
   assert.equal(mgr.screenHandsOn(), false);
 });

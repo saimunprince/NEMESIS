@@ -60,11 +60,11 @@ class ScreenPart {
 
   /**
    * Does the engine get screen hands? The app's screen setting is `_aim()` (config.js), and the hands
-   * work only where the screen HUD does (both Windows only today: engine hands.py, platform layer
-   * 'computer.hud'). main.js holds Ctrl+Alt+Esc while this is true.
+   * work where the platform layer says 'screen.hands' (Windows; a Linux Wayland desktop through the
+   * screen-sharing portal). main.js holds Ctrl+Alt+Esc while this is true.
    */
   screenHandsOn() {
-    return supports('computer.hud') && this._aim() !== 'off';
+    return supports('screen.hands') && this._aim() !== 'off';
   }
 
   /**

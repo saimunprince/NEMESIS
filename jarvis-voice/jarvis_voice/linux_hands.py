@@ -1,0 +1,377 @@
+"""The screen hands on a Linux Wayland desktop (the engine's side of linux_screen_helper.py).
+
+`hands.Hands` keeps every rule (stop, pauses, limits, the checks' fingerprints); on Linux it hands the
+few things that touch the desktop to `LinuxDesk`: the screens, a grab of a region, pointer, buttons,
+wheel, keys and characters, the window in front, and the controls of that window (AT-SPI).
+
+Coordinates are the desktop's own (the portal's stream positions and sizes, "logical" pixels on a
+scaled screen). Input goes to the same coordinates, so a place read off a picture is the place
+clicked, at any scaling. A grab is made at the screens' real resolution (sharper on a HiDPI screen)
+and covers the asked region of the desktop.
+
+The helper runs on the system Python (PyGObject, GStreamer and AT-SPI come with the desktop). It is
+started on first use; the desktop asks the user once (its own dialog), later sessions reuse the
+answer. When the user ends the sharing from the desktop's indicator, the helper says so and ends;
+the next action starts a new session.
+
+What Wayland does not allow, stated so nobody assumes otherwise: the pointer cannot be read back, so
+"the user took the mouse" and the screen-corner stop are not seen here. The Stop button, "ruk jao"
+and the emergency stop still stop the hands.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+from typing import Any
+
+from jarvis_voice import desktop
+from jarvis_voice.desktop import Screen
+
+SYSTEM_PYTHON = "/usr/bin/python3"
+HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linux_screen_helper.py")
+# The first start may wait for the user to answer the desktop's question.
+START_TIMEOUT_S = 130.0
+CALL_TIMEOUT_S = 10.0
+
+# Windows virtual-key codes (hands._VK) -> X keysyms. Letters and digits are their lower-case ASCII.
+_VK_KEYSYM: dict[int, int] = {
+    0x11: 0xFFE3, 0xA2: 0xFFE3, 0xA3: 0xFFE4, 0x10: 0xFFE1, 0xA0: 0xFFE1, 0xA1: 0xFFE2,
+    0x12: 0xFFE9, 0xA4: 0xFFE9, 0xA5: 0xFFEA, 0x5B: 0xFFEB, 0x5C: 0xFFEC,
+    0x0D: 0xFF0D, 0x1B: 0xFF1B, 0x09: 0xFF09, 0x20: 0x0020, 0x08: 0xFF08,
+    0x2E: 0xFFFF, 0x2D: 0xFF63, 0x24: 0xFF50, 0x23: 0xFF57, 0x21: 0xFF55, 0x22: 0xFF56,
+    0x26: 0xFF52, 0x28: 0xFF54, 0x25: 0xFF51, 0x27: 0xFF53,
+    0x14: 0xFFE5, 0x90: 0xFF7F, 0x91: 0xFF14, 0x2C: 0xFF61, 0x13: 0xFF13, 0x5D: 0xFF67,
+    0x6B: 0xFFAB, 0x6D: 0xFFAD, 0x6A: 0xFFAA, 0x6F: 0xFFAF, 0x6E: 0xFFAE,
+    0xAF: 0x1008FF13, 0xAE: 0x1008FF11, 0xAD: 0x1008FF12, 0xB3: 0x1008FF14, 0xB0: 0x1008FF17, 0xB1: 0x1008FF16,
+    0xBB: 0x003D, 0xBD: 0x002D, 0xBC: 0x002C, 0xBE: 0x002E, 0xBF: 0x002F, 0xBA: 0x003B, 0xDE: 0x0027,
+    0xC0: 0x0060, 0xDC: 0x005C, 0xDB: 0x005B, 0xDD: 0x005D,
+}
+_VK_KEYSYM.update({0x6F + n: 0xFFBE + n - 1 for n in range(1, 25)})   # F1..F24
+_VK_KEYSYM.update({0x60 + n: 0xFFB0 + n for n in range(10)})          # keypad digits
+_VK_KEYSYM.update({code: code + 0x20 for code in range(0x41, 0x5B)})  # A..Z -> a..z
+_VK_KEYSYM.update({code: code for code in range(0x30, 0x3A)})         # 0..9
+
+
+def keysym_for_vk(code: int) -> int:
+    try:
+        return _VK_KEYSYM[int(code)]
+    except KeyError:
+        raise DeskError(f"That key cannot be pressed on this desktop (code {code}).") from None
+
+
+def keyable(ch: str) -> bool:
+    """Typed as a key press: printable ASCII, new line and tab (on every layout the desktop has these)."""
+    return ch in "\n\t" or 0x20 <= ord(ch) <= 0x7E
+
+
+def keysym_for_char(ch: str) -> int:
+    """The keysym that types one character: Latin-1 keysyms are their code points, the rest Unicode keysyms."""
+    if ch == "\n":
+        return 0xFF0D
+    if ch == "\t":
+        return 0xFF09
+    cp = ord(ch)
+    return cp if 0x20 <= cp <= 0x7E or 0xA0 <= cp <= 0xFF else 0x01000000 + cp
+
+
+class DeskError(Exception):
+    """The desktop could not do it. The text goes to the brain (English)."""
+
+
+def supported() -> bool:
+    """Can this desktop give the hands a session? A Wayland session with the system Python and the helper."""
+    if os.environ.get("JARVIS_SCREEN_HANDS", "").lower() == "off":
+        return False   # the tests (tests/__init__.py): what the brain gets must not depend on the desktop they run on
+    try:
+        from jarvis_voice import hostos
+
+        if hostos.on_windows():
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    return (os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))) \
+        and os.path.exists(SYSTEM_PYTHON) and os.path.exists(HELPER)
+
+
+class HelperLink:
+    """The helper process and its line protocol. Thread-safe; starts it again after it ended."""
+
+    def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None) -> None:
+        self._python, self._helper = python, helper
+        self._spawn = spawn or self._spawn_helper
+        self._proc: Any = None
+        self._answers: "queue.Queue[dict[str, Any]]" = queue.Queue()
+        self._lock = threading.Lock()
+        self.hello: dict[str, Any] = {}
+        self.closed_by_desktop = 0
+
+    def _spawn_helper(self) -> Any:
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
+        return subprocess.Popen(  # noqa: S603 - the fixed system interpreter and our own helper file
+            [self._python, "-I", self._helper, "--serve"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env,
+        )
+
+    def _reader(self, proc: Any, answers: "queue.Queue[dict[str, Any]]") -> None:
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("event") == "closed":
+                self.closed_by_desktop += 1
+                continue
+            answers.put(msg)
+        answers.put({"ok": False, "error": "the screen helper stopped", "gone": True})
+
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _start_locked(self) -> None:
+        if self.alive():
+            return
+        self._stop_locked()
+        try:
+            self._proc = self._spawn()
+        except OSError as err:
+            raise DeskError(f"The screen helper did not start ({err}).") from err
+        self._answers = queue.Queue()
+        threading.Thread(target=self._reader, args=(self._proc, self._answers), name="jarvis-screen-link", daemon=True).start()
+        hello = self._get(START_TIMEOUT_S)
+        if not hello.get("ready"):
+            self._stop_locked()
+            why = str(hello.get("error") or "screen control is not available")
+            if hello.get("denied"):
+                raise DeskError(f"Screen control was not allowed ({why}). Ask the user to allow it when the desktop asks, then try again.")
+            raise DeskError(f"Screen control could not start: {why}.")
+        self.hello = hello
+
+    def _get(self, timeout: float) -> dict[str, Any]:
+        try:
+            return self._answers.get(timeout=timeout)
+        except queue.Empty:
+            self._stop_locked()
+            raise DeskError("The screen helper did not answer in time.") from None
+
+    def call(self, op: str, **args: Any) -> dict[str, Any]:
+        with self._lock:
+            for attempt in (1, 2):
+                self._start_locked()
+                try:
+                    self._proc.stdin.write(json.dumps({"op": op, **args}) + "\n")
+                    self._proc.stdin.flush()
+                except (OSError, ValueError):
+                    self._stop_locked()
+                    if attempt == 2:
+                        raise DeskError("The screen helper stopped.") from None
+                    continue
+                answer = self._get(CALL_TIMEOUT_S)
+                if answer.get("gone"):
+                    # The desktop ended the sharing (or the helper died) under this call: once more, new session.
+                    self._stop_locked()
+                    if attempt == 2:
+                        raise DeskError("The desktop ended screen control.")
+                    continue
+                if not answer.get("ok"):
+                    raise DeskError(str(answer.get("error") or "the desktop refused it"))
+                return answer
+        raise DeskError("The screen helper stopped.")
+
+    def _stop_locked(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            proc.stdin.close()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+
+class LinuxDesk:
+    """What `hands.Hands` needs from a Linux desktop."""
+
+    def __init__(self, link: HelperLink | None = None) -> None:
+        self.link = link or HelperLink()
+        self._pos: tuple[int, int] | None = None
+
+    # ── screens and pictures ───────────────────────────────────────────────
+
+    def _streams(self) -> list[dict[str, int]]:
+        if not self.link.alive():
+            self.link.call("ping")
+        return list(self.link.hello.get("streams") or [])
+
+    def screens(self) -> list[Screen]:
+        streams = self._streams()
+        return desktop.order((s["x"], s["y"], s["width"], s["height"], i == 0) for i, s in enumerate(streams))
+
+    def grab(self, area: tuple[int, int, int, int]) -> tuple[Any, int]:
+        """The desktop region (left, top, width, height in desktop coordinates) as a picture at the screens'
+        real resolution, and how many private windows were blacked out (the window in front, when private)."""
+        from PIL import Image
+
+        if not self.link.hello.get("frames", True) and self.link.alive():
+            raise DeskError(f"Pictures of the screen are not available: {self.link.hello.get('frames_error') or 'no stream'}.")
+        left, top, width, height = area
+        streams = self._streams()
+        parts: list[tuple[dict[str, int], Any]] = []
+        scale = 1.0
+        for index, s in enumerate(streams):
+            if s["x"] >= left + width or s["x"] + s["width"] <= left or s["y"] >= top + height or s["y"] + s["height"] <= top:
+                continue
+            got = self.link.call("frame", stream=index)
+            with open(got["path"], "rb") as handle:
+                raw = handle.read()
+            image = Image.frombytes("RGBX", (int(got["width"]), int(got["height"])), raw).convert("RGB")
+            scale = max(scale, image.width / max(s["width"], 1))
+            parts.append((s, image))
+        if not parts:
+            raise DeskError("No screen covers that part of the desktop.")
+        out = Image.new("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
+        for s, image in parts:
+            if image.width != round(s["width"] * scale):
+                image = image.resize((max(1, round(s["width"] * scale)), max(1, round(s["height"] * scale))), Image.LANCZOS)
+            out.paste(image, (round((s["x"] - left) * scale), round((s["y"] - top) * scale)))
+        hidden = 0
+        front = self.front()
+        if front and desktop.is_private(front.get("title", ""), front.get("app", "")):
+            out.paste((0, 0, 0), (0, 0, out.width, out.height))
+            hidden = 1
+        return out, hidden
+
+    # ── input ──────────────────────────────────────────────────────────────
+
+    def move(self, x: int, y: int) -> None:
+        self.link.call("move", x=int(x), y=int(y))
+        self._pos = (int(x), int(y))
+
+    def cursor(self) -> tuple[int, int]:
+        """Where these hands last put the pointer (Wayland does not tell where it is)."""
+        if self._pos is not None:
+            return self._pos
+        screens = self.screens()
+        main = screens[0] if screens else None
+        return (main.left + main.width // 2, main.top + main.height // 2) if main else (0, 0)
+
+    def button(self, name: str, down: bool) -> None:
+        self.link.call("button", button=name, down=bool(down))
+
+    def wheel(self, direction: str) -> None:
+        dx, dy = {"up": (0, 1), "down": (0, -1), "right": (1, 0), "left": (-1, 0)}[direction]
+        self.link.call("scroll", dx=dx, dy=dy)
+
+    def key(self, code: int, down: bool) -> None:
+        self.link.call("key", keysym=keysym_for_vk(code), down=bool(down))
+
+    def char(self, ch: str) -> None:
+        sym = keysym_for_char(ch)
+        self.link.call("key", keysym=sym, down=True)
+        self.link.call("key", keysym=sym, down=False)
+
+    def insert(self, text: str) -> None:
+        """Text with no key on the keyboard layout (Bangla, emoji...): put in the focused box through AT-SPI.
+        The desktop drops a key press it has no key for, so these are never sent as keys."""
+        try:
+            self.link.call("insert", text=text)
+        except DeskError as error:
+            raise DeskError(f"These characters have no key on this keyboard layout and the box in front did not take "
+                            f"them directly ({error}). Write them another way (a file, or the app's own paste).") from error
+
+    # ── the window in front and its controls (AT-SPI) ──────────────────────
+
+    def front(self) -> dict[str, Any] | None:
+        try:
+            return self.link.call("front")
+        except DeskError:
+            return None
+
+    def controls(self, limit: int) -> dict[str, Any]:
+        return self.link.call("controls", max=int(limit))
+
+    def act(self, ident: int, do: str = "press", text: str = "") -> str:
+        return str(self.link.call("act", id=int(ident), do=do, text=text).get("done") or "")
+
+    def close(self) -> None:
+        self.link.close()
+
+
+class LinuxFinder:
+    """uia.Finder for a Wayland desktop: the window in front through AT-SPI.
+
+    Wayland does not say where a window is on the screen, so a control has no desktop position
+    (`positions` is False, rects are empty): a control is used through its own action instead
+    (`press`), which needs no pointer and works at any scaling, on any screen."""
+
+    positions = False
+
+    def __init__(self, desk: LinuxDesk) -> None:
+        self._desk = desk
+
+    def snapshot(self) -> Any:
+        from jarvis_voice import uia
+
+        try:
+            got = self._desk.controls(uia.MAX_ELEMENTS)
+        except Exception as error:  # noqa: BLE001 — never an exception: the brain works by position instead
+            return uia.Snapshot(error=f"The controls could not be read ({error}).")
+        title, app = str(got.get("title") or ""), str(got.get("app") or "")
+        if desktop.is_private(title, app):
+            return uia.Snapshot(window_title=title, window_exe=app, error=uia.PRIVATE)
+        elements = [
+            uia.Element(role=str(c.get("role") or ""), name=uia.clean(c.get("name") or "", 200), automation_id=str(c.get("id") or ""),
+                        enabled=bool(c.get("enabled", True)), rect=(0, 0, 0, 0), is_password=bool(c.get("password")))
+            for c in got.get("controls") or []
+            if str(c.get("role") or "") in uia.ACTIONABLE_ROLES
+        ]
+        note = str(got.get("note") or "")
+        if not elements and not note:
+            note = ("This app shows no controls to the accessibility service (many Electron apps and games do not); "
+                    "work by position from a screenshot instead.")
+        return uia.Snapshot(window_title=title, window_exe=app, window=1, elements=elements, truncated=bool(got.get("cut")), error=note or None)
+
+    def reachable(self, snap: Any, el: Any) -> bool:
+        return True
+
+    def private_rects(self) -> list[tuple[int, int, int, int]]:
+        return []
+
+    def press(self, element: Any, action: str = "left_click") -> str:
+        """Use the control: its own press / click action; a box without one takes the focus (then type)."""
+        ident = int(element.automation_id or 0)
+        if action != "left_click":
+            raise DeskError(f"A {action.replace('_', ' ')} on a named control is not possible on this desktop; "
+                            "take a screenshot and do it by position.")
+        try:
+            return self._desk.act(ident, "press")
+        except DeskError as error:
+            if "no action" not in str(error):
+                raise
+        return self._desk.act(ident, "focus")
+
+
+_shared: LinuxDesk | None = None
+_shared_lock = threading.Lock()
+
+
+def shared_desk() -> LinuxDesk:
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = LinuxDesk()
+        return _shared
+

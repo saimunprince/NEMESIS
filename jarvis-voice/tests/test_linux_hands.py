@@ -1,0 +1,314 @@
+"""The screen hands on a Linux Wayland desktop (linux_hands.py, hands.Hands with a desk, screen.py's
+named controls through AT-SPI). The helper process is faked: no desktop, no portal, no dialog."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from jarvis_voice import hands as hands_mod
+from jarvis_voice import linux_hands, uia
+from jarvis_voice.hands import Hands, HandsError
+
+
+class FakeLink:
+    """Stands where HelperLink stands: records every call and answers like the helper."""
+
+    def __init__(self, streams=None, front=None, controls=None, scale=1):
+        self.hello = {"ready": True, "streams": streams or [{"node": 40, "x": 0, "y": 0, "width": 200, "height": 100}], "frames": True}
+        self.calls: list[tuple[str, dict]] = []
+        self._front = front or {"ok": True, "title": "Notes", "app": "gnome-text-editor", "pid": 7, "password": False}
+        self._controls = controls
+        self._dir = tempfile.mkdtemp(prefix="jv-linux-hands-")
+        self.scale = scale
+        self.acted: list[tuple[int, str]] = []
+        self.no_action: set[int] = set()
+
+    def alive(self):
+        return True
+
+    def call(self, op, **args):
+        self.calls.append((op, args))
+        if op == "frame":
+            s = self.hello["streams"][args["stream"]]
+            w, h = s["width"] * self.scale, s["height"] * self.scale
+            shade = 60 * (args["stream"] + 1)
+            path = os.path.join(self._dir, f"f{args['stream']}.raw")
+            with open(path, "wb") as handle:
+                handle.write(bytes([shade, shade, shade, 0]) * (w * h))
+            return {"ok": True, "path": path, "width": w, "height": h, "age_ms": 5}
+        if op == "front":
+            return dict(self._front)
+        if op == "controls":
+            return dict(self._controls or {"ok": True, "title": "Notes", "app": "gnome-text-editor", "controls": []})
+        if op == "act":
+            if args["do"] == "press" and args["id"] in self.no_action:
+                raise linux_hands.DeskError("that control has no action of its own")
+            self.acted.append((args["id"], args["do"]))
+            return {"ok": True, "done": "click" if args["do"] == "press" else "focused"}
+        return {"ok": True}
+
+    def close(self):
+        pass
+
+    def ops(self, name):
+        return [a for op, a in self.calls if op == name]
+
+
+def make(link=None):
+    link = link or FakeLink()
+    desk = linux_hands.LinuxDesk(link)
+    h = Hands(desk)
+    h._pause = lambda seconds: None   # noqa: SLF001 — no waiting in tests
+    return h, desk, link
+
+
+class KeysTest(unittest.TestCase):
+    def test_keys_and_characters_map_to_keysyms(self):
+        self.assertEqual(linux_hands.keysym_for_vk(0x0D), 0xFF0D)          # Return
+        self.assertEqual(linux_hands.keysym_for_vk(0x41), ord("a"))        # A -> a (Shift is its own key)
+        self.assertEqual(linux_hands.keysym_for_vk(0x70), 0xFFBE)          # F1
+        self.assertEqual(linux_hands.keysym_for_vk(0x11), 0xFFE3)          # ctrl
+        self.assertEqual(linux_hands.keysym_for_char("é"), 0xE9)           # Latin-1 is its code point
+        self.assertEqual(linux_hands.keysym_for_char("আ"), 0x01000000 + ord("আ"))
+        self.assertEqual(linux_hands.keysym_for_char("\n"), 0xFF0D)
+        with self.assertRaises(linux_hands.DeskError):
+            linux_hands.keysym_for_vk(0x07)
+
+    def test_every_key_name_the_brain_may_use_can_be_pressed(self):
+        for name, code in hands_mod._VK.items():  # noqa: SLF001
+            with self.subTest(name=name):
+                linux_hands.keysym_for_vk(code)
+
+    def test_supported_needs_wayland_and_can_be_switched_off(self):
+        with mock.patch.dict(os.environ, {"JARVIS_SCREEN_HANDS": "", "XDG_SESSION_TYPE": "wayland"}), \
+                mock.patch("jarvis_voice.hostos.on_windows", return_value=False), mock.patch("os.path.exists", return_value=True):
+            self.assertTrue(linux_hands.supported())
+        with mock.patch.dict(os.environ, {"JARVIS_SCREEN_HANDS": "off", "XDG_SESSION_TYPE": "wayland"}):
+            self.assertFalse(linux_hands.supported())
+        with mock.patch.dict(os.environ, {"JARVIS_SCREEN_HANDS": "", "XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": ""}), \
+                mock.patch("jarvis_voice.hostos.on_windows", return_value=False):
+            self.assertFalse(linux_hands.supported())
+
+
+class HandsOnLinuxTest(unittest.TestCase):
+    def test_available_and_screens_from_the_shared_streams(self):
+        link = FakeLink(streams=[{"node": 1, "x": 0, "y": 0, "width": 200, "height": 100},
+                                 {"node": 2, "x": 200, "y": 0, "width": 100, "height": 100}])
+        h, _desk, _ = make(link)
+        self.assertTrue(h.available)
+        screens = h.screens()
+        self.assertEqual([s.region for s in screens], [(0, 0, 200, 100), (200, 0, 100, 100)])
+        self.assertTrue(screens[0].primary)
+
+    def test_a_grab_joins_the_screens_at_their_real_resolution(self):
+        link = FakeLink(streams=[{"node": 1, "x": 0, "y": 0, "width": 20, "height": 10},
+                                 {"node": 2, "x": 20, "y": 0, "width": 10, "height": 10}], scale=2)
+        h, _desk, _ = make(link)
+        image, hidden = h._grab((0, 0, 30, 10))  # noqa: SLF001
+        self.assertEqual(image.size, (60, 20))   # HiDPI: twice the desktop's numbers, sharper
+        self.assertEqual(hidden, 0)
+        self.assertEqual(image.getpixel((5, 5)), (60, 60, 60))
+        self.assertEqual(image.getpixel((50, 5)), (120, 120, 120))
+        shot = h.capture(1366, 85)
+        self.assertEqual(shot.region, (0, 0, 30, 10))   # the picture still maps to desktop coordinates
+
+    def test_a_private_window_in_front_is_black_in_the_picture(self):
+        link = FakeLink(front={"ok": True, "title": "Private Browsing — Mozilla Firefox", "app": "firefox", "pid": 9, "password": False})
+        h, _desk, _ = make(link)
+        image, hidden = h._grab((0, 0, 200, 100))  # noqa: SLF001
+        self.assertEqual(hidden, 1)
+        self.assertEqual(image.getextrema(), ((0, 0), (0, 0), (0, 0)))
+
+    def test_click_moves_then_presses_and_releases(self):
+        h, _desk, link = make()
+        h.click(50, 40, "right", 2)
+        moves = link.ops("move")
+        self.assertEqual(moves[0], {"x": 50, "y": 40})
+        self.assertEqual(link.ops("button"), [{"button": "right", "down": True}, {"button": "right", "down": False}] * 2)
+        self.assertEqual(h.cursor(), (50, 40))
+        self.assertFalse(h.user_moved())   # Wayland cannot tell: never a false "took the mouse"
+
+    def test_click_with_a_held_key_releases_it_even_when_the_click_fails(self):
+        h, desk, link = make()
+        original = link.call
+
+        def failing(op, **args):
+            if op == "button":
+                raise linux_hands.DeskError("the desktop ended screen control")
+            return original(op, **args)
+
+        link.call = failing
+        with self.assertRaises(HandsError):
+            h.click(5, 5, "left", 1, [0x11])
+        keys = link.ops("key")
+        self.assertEqual(keys, [{"keysym": 0xFFE3, "down": True}, {"keysym": 0xFFE3, "down": False}])
+
+    def test_drag_scroll_type_and_keys(self):
+        h, _desk, link = make()
+        h.drag((0, 0), (14, 0))
+        self.assertEqual(link.ops("button"), [{"button": "left", "down": True}, {"button": "left", "down": False}])
+        self.assertEqual(link.ops("move")[-1], {"x": 14, "y": 0})
+        h.scroll("down", 3, (10, 10))
+        self.assertEqual(link.ops("scroll"), [{"dx": 0, "dy": -1}] * 3)
+        link.calls.clear()
+        h.type_text("Hi\nআমি ok é")
+        typed = [a["keysym"] for a in link.ops("key") if a["down"]]
+        # Keys for ASCII; a run the layout has no keys for goes in through the focused box, in one go.
+        self.assertEqual(typed, [ord("H"), ord("i"), 0xFF0D, ord(" "), ord("o"), ord("k"), ord(" ")])
+        self.assertEqual(link.ops("insert"), [{"text": "আমি"}, {"text": "é"}])
+        link.calls.clear()
+        h.press(hands_mod.parse_keys("ctrl+s"))
+        self.assertEqual(link.ops("key"), [{"keysym": 0xFFE3, "down": True}, {"keysym": ord("s"), "down": True},
+                                           {"keysym": ord("s"), "down": False}, {"keysym": 0xFFE3, "down": False}])
+
+    def test_stop_ends_typing_before_more_is_sent(self):
+        h, _desk, link = make()
+        h.cancel()
+        with self.assertRaises(HandsError):
+            h.type_text("hello")
+        self.assertEqual(link.ops("key"), [])
+
+    def test_window_in_front_and_password_box(self):
+        link = FakeLink(front={"ok": True, "title": "Login", "app": "firefox", "pid": 9, "password": True})
+        h, _desk, _ = make(link)
+        info = h.foreground()
+        self.assertEqual((info.title, info.exe), ("Login", "firefox"))
+        self.assertTrue(h.focused_password())
+        self.assertEqual(h.own_rects(), [])
+        self.assertFalse(h.thrown_to_corner())
+
+    def test_desk_failure_is_a_hands_error_for_the_brain(self):
+        h, _desk, link = make()
+        link.call = mock.Mock(side_effect=linux_hands.DeskError("Screen control was not allowed"))
+        with self.assertRaises(HandsError) as caught:
+            h.move(1, 1)
+        self.assertIn("not allowed", str(caught.exception))
+
+
+class HelperLinkTest(unittest.TestCase):
+    """The line protocol, with a fake process."""
+
+    class Proc:
+        def __init__(self, lines, answer=None):
+            self.stdout = io.StringIO("".join(json.dumps(x) + "\n" for x in lines))
+            self.stdin = io.StringIO()
+            self.returncode = None
+            self.answer = answer
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+
+        def kill(self):
+            self.returncode = -9
+
+    def test_hello_answer_and_closed_desktop_starts_a_new_session(self):
+        spawned: list = []
+
+        def spawn():
+            # The first helper: ready, one answer, then the desktop closes the session and it ends.
+            if not spawned:
+                proc = self.Proc([{"ready": True, "streams": [{"node": 1, "x": 0, "y": 0, "width": 10, "height": 10}]},
+                                  {"ok": True}, {"event": "closed"}])
+            else:
+                proc = self.Proc([{"ready": True, "streams": []}, {"ok": True}])
+            spawned.append(proc)
+            return proc
+
+        link = linux_hands.HelperLink(spawn=spawn)
+        self.assertTrue(link.call("ping")["ok"])
+        # The fake's stdout ran dry: the reader thread says "gone"; mark the process ended like the real one.
+        for _ in range(50):
+            if link.closed_by_desktop:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(link.closed_by_desktop, 1)
+        spawned[0].returncode = 0
+        self.assertTrue(link.call("ping")["ok"])
+        self.assertEqual(len(spawned), 2)
+
+    def test_refused_dialog_is_a_plain_reason(self):
+        link = linux_hands.HelperLink(spawn=lambda: self.Proc([{"ready": False, "error": "the user did not allow screen control", "denied": True}]))
+        with self.assertRaises(linux_hands.DeskError) as caught:
+            link.call("ping")
+        self.assertIn("not allowed", str(caught.exception))
+        self.assertIn("when the desktop asks", str(caught.exception))
+
+
+class FinderTest(unittest.TestCase):
+    def controls(self, title="Calculator", app="gnome-calculator"):
+        return {"ok": True, "title": title, "app": app, "controls": [
+            {"id": 1, "role": "Button", "name": "7", "enabled": True, "password": False},
+            {"id": 2, "role": "Edit", "name": "Search", "enabled": True, "password": False},
+            {"id": 3, "role": "Edit", "name": "Password", "enabled": True, "password": True},
+            {"id": 4, "role": "Text", "name": "label only", "enabled": True, "password": False},
+        ]}
+
+    def test_snapshot_offers_actionable_controls_without_positions(self):
+        link = FakeLink(controls=self.controls())
+        finder = linux_hands.LinuxFinder(linux_hands.LinuxDesk(link))
+        self.assertFalse(finder.positions)
+        snap = finder.snapshot()
+        self.assertEqual([e.name for e in snap.elements], ["7", "Search", "Password"])
+        self.assertTrue(snap.elements[2].is_password)
+        self.assertIn('button "7"', uia.listing(snap))
+        self.assertNotIn(" at ", uia.listing(snap))
+
+    def test_private_window_controls_are_not_read(self):
+        link = FakeLink(controls=self.controls(title="KeePassXC", app="keepassxc"))
+        snap = linux_hands.LinuxFinder(linux_hands.LinuxDesk(link)).snapshot()
+        self.assertEqual(snap.error, uia.PRIVATE)
+        self.assertEqual(snap.elements, [])
+
+    def test_press_uses_the_controls_action_and_a_box_takes_the_focus(self):
+        link = FakeLink(controls=self.controls())
+        link.no_action = {2}
+        finder = linux_hands.LinuxFinder(linux_hands.LinuxDesk(link))
+        snap = finder.snapshot()
+        self.assertEqual(finder.press(snap.elements[0]), "click")
+        self.assertEqual(finder.press(snap.elements[1]), "focused")
+        self.assertEqual(link.acted, [(1, "press"), (2, "focus")])
+        with self.assertRaises(linux_hands.DeskError):
+            finder.press(snap.elements[0], "right_click")
+
+
+class ScreenToolsOnLinuxTest(unittest.TestCase):
+    """screen.py's click_element and find_elements through a Linux desk."""
+
+    def tools(self, link):
+        from jarvis_voice.config import ScreenLimits
+        from jarvis_voice.screen import ScreenTools
+
+        h, _desk, _ = make(link)
+        return ScreenTools(aim="claude", hands=h, limits=ScreenLimits(max_dim=1366, settle_ms=0, between_ms=0, hold_after_ms=0))
+
+    def test_click_element_uses_the_control_and_never_the_pointer(self):
+        link = FakeLink(controls=FinderTest().controls())
+        tools = self.tools(link)
+        self.assertIsInstance(tools._finder, linux_hands.LinuxFinder)  # noqa: SLF001
+        out = asyncio.run(tools.call("click_element", {"name": "7", "role": "button"}))
+        text = json.dumps(out)
+        self.assertIn("Used the button", text)
+        self.assertEqual(link.acted, [(1, "press")])
+        self.assertEqual(link.ops("move"), [])
+        self.assertEqual(link.ops("button"), [])
+
+    def test_find_elements_lists_names_without_positions(self):
+        link = FakeLink(controls=FinderTest().controls())
+        out = asyncio.run(self.tools(link).call("find_elements", {}))
+        text = json.dumps(out)
+        self.assertIn('button \\"7\\"', text)
+        self.assertIn("password box", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

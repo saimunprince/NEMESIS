@@ -1,0 +1,657 @@
+"""The screen hands' helper on a Linux Wayland desktop: live frames, input and controls by name.
+
+Runs on the SYSTEM Python (`/usr/bin/python3 -I linux_screen_helper.py --serve`), because PyGObject,
+GStreamer and AT-SPI come with the desktop and do not install into the engine's runtime. It imports
+nothing of jarvis_voice. The engine's side is `linux_hands.py`.
+
+One RemoteDesktop portal session with the monitors as its ScreenCast source:
+
+  - frames   every monitor is a PipeWire stream, read by GStreamer while the session lives; the
+             newest frame of each is kept in memory. A look costs no new process, no file in the
+             user's Pictures and no wait: the picture is the screen as it is now (the desktop sends a
+             frame whenever something changes on it).
+  - input    NotifyPointerMotionAbsolute / Button / AxisDiscrete / KeyboardKeysym.
+  - closing  the user can end the sharing from the desktop's own indicator at any time. The
+             session's Closed signal ends this helper with {"event": "closed"}; the engine opens a
+             new one on its next action (with the restore token, without a question).
+  - controls the window in front through AT-SPI (the accessibility tree): names and roles of its
+             buttons, fields, links, menu items...; a control's own action ("press", "click") runs
+             without the pointer. Values are never read; password fields are only flagged.
+
+The desktop asks the user once (its own dialog, answered by the user). The answer is kept as a
+restore token (0600, in the user's state folder), so later sessions start without a question.
+
+Protocol: one JSON object per line on stdin, one answer per line on stdout.
+  first line out  {"ready": true, "streams": [{"node", "x", "y", "width", "height"}]}
+             or   {"ready": false, "error": "...", "denied": bool}
+  {"op": "frame", "stream": i}           -> {"ok", "path", "width", "height", "age_ms"} raw RGBx bytes
+                                            in a private file (0600, in the user's runtime folder)
+  {"op": "move", "x", "y"}               desktop (stream) coordinates
+  {"op": "button", "button", "down"}
+  {"op": "scroll", "dx", "dy"}           wheel notches; dy > 0 scrolls up, dx > 0 right
+  {"op": "key", "keysym", "down"}
+  {"op": "front"}                        -> {"ok", "title", "app", "pid", "password": bool|null}
+  {"op": "controls", "max": n}           -> {"ok", "title", "app", "controls": [{"id", "role", "name",
+                                            "enabled", "password", "actions", "rect"}]}
+  {"op": "act", "id", "do": "press|focus|text", "text"?}
+  {"op": "insert", "text"}               text at the caret of the focused box (no key on the layout)
+  {"op": "ping"}
+An unsolicited {"event": "closed"} line means the desktop ended the session.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from typing import Any, Dict, List, Optional
+
+PORTAL = "org.freedesktop.portal.Desktop"
+PORTAL_PATH = "/org/freedesktop/portal/desktop"
+REMOTE = "org.freedesktop.portal.RemoteDesktop"
+SCREENCAST = "org.freedesktop.portal.ScreenCast"
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+DEVICE_KEYBOARD, DEVICE_POINTER = 1, 2
+SOURCE_MONITOR = 1
+CURSOR_HIDDEN = 1
+PERSIST_UNTIL_REVOKED = 2
+CONSENT_TIMEOUT_S = 120
+FIRST_FRAME_S = 3.0
+MAX_CONTROLS = 200
+CONTROLS_TIME_S = 1.5
+MAX_NODES = 4000
+NAME_MAX = 80
+
+# AT-SPI roles worth offering -> the engine's role names (uia.py's words).
+ROLES = {
+    "push button": "Button", "button": "Button", "toggle button": "Button",
+    "split button": "SplitButton",
+    "entry": "Edit", "text": "Edit", "password text": "Edit", "spin button": "Edit", "search bar": "Edit",
+    "document text": "Document", "document web": "Document",
+    "combo box": "ComboBox",
+    "list item": "ListItem",
+    "menu item": "MenuItem", "check menu item": "MenuItem", "radio menu item": "MenuItem",
+    "link": "Hyperlink",
+    "check box": "CheckBox",
+    "radio button": "RadioButton",
+    "page tab": "TabItem",
+    "tree item": "TreeItem",
+    "table cell": "DataItem",
+}
+PRESS_ACTIONS = ("click", "press", "activate", "jump", "toggle", "open", "select")
+
+_out_lock = threading.Lock()
+
+
+def say(obj: Dict[str, Any]) -> None:
+    with _out_lock:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+
+def default_token_file() -> str:
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "jarvis", "screen-hands.token")
+
+
+def frame_dir() -> str:
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    path = os.path.join(base, f"jarvis-screen-{os.getpid()}")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+
+def read_token(path: str) -> str:
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def write_token(path: str, token: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(token)
+    except OSError:
+        pass  # not kept: the desktop asks again next time
+
+
+class Session:
+    """One RemoteDesktop + ScreenCast session and its PipeWire streams."""
+
+    def __init__(self) -> None:
+        import gi
+
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+
+        self.Gio, self.GLib = Gio, GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
+        self.session = ""
+        self.streams: List[Dict[str, int]] = []
+        self._n = 0
+        self._frames: List[Optional[Any]] = []
+        self._frame_at: List[float] = []
+        self._pipelines: List[Any] = []
+        self._lock = threading.Lock()
+        self._dir = ""
+
+    def _token(self) -> str:
+        self._n += 1
+        return "jarvisscreen%d_%d" % (os.getpid(), self._n)
+
+    def _request(self, iface: str, method: str, signature: str, args: tuple, options: Dict[str, Any], timeout: int) -> Dict[str, Any]:
+        GLib, Gio = self.GLib, self.Gio
+        token = self._token()
+        path = f"{PORTAL_PATH}/request/{self.sender}/{token}"
+        loop = GLib.MainLoop()
+        out: Dict[str, Any] = {"code": None, "results": {}}
+
+        def on_response(_c, _s, _p, _i, _sig, params, _d):
+            out["code"], out["results"] = params.unpack()
+            loop.quit()
+
+        sub = self.bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Request", "Response", path, None, Gio.DBusSignalFlags.NONE, on_response, None)
+        try:
+            options = dict(options, handle_token=GLib.Variant("s", token))
+            self.bus.call_sync(PORTAL, PORTAL_PATH, iface, method, GLib.Variant(signature, args + (options,)), None, Gio.DBusCallFlags.NONE, 5000, None)
+            timer = GLib.timeout_add_seconds(max(1, timeout), loop.quit)
+            loop.run()
+            if out["code"] is None:
+                raise RuntimeError(f"the desktop did not answer {method} in time")
+            GLib.source_remove(timer)
+        finally:
+            self.bus.signal_unsubscribe(sub)
+        if out["code"] == 1:
+            raise PermissionError("the user did not allow screen control")
+        if out["code"] != 0:
+            raise RuntimeError(f"{method} failed (code {out['code']})")
+        return out["results"]
+
+    def start(self, restore_token: str) -> str:
+        v = self.GLib.Variant
+        made = self._request(REMOTE, "CreateSession", "(a{sv})", (), {"session_handle_token": v("s", self._token())}, 10)
+        self.session = str(made["session_handle"])
+        devices: Dict[str, Any] = {"types": v("u", DEVICE_KEYBOARD | DEVICE_POINTER), "persist_mode": v("u", PERSIST_UNTIL_REVOKED)}
+        if restore_token:
+            devices["restore_token"] = v("s", restore_token)
+        self._request(REMOTE, "SelectDevices", "(oa{sv})", (self.session,), devices, 10)
+        sources: Dict[str, Any] = {"types": v("u", SOURCE_MONITOR), "multiple": v("b", True)}
+        if self._cursor_modes() & CURSOR_HIDDEN:
+            sources["cursor_mode"] = v("u", CURSOR_HIDDEN)   # like a Windows screenshot: no pointer in the picture
+        self._request(SCREENCAST, "SelectSources", "(oa{sv})", (self.session,), sources, 10)
+        started = self._request(REMOTE, "Start", "(osa{sv})", (self.session, ""), {}, CONSENT_TIMEOUT_S)
+        if not int(started.get("devices", 0)) & DEVICE_POINTER:
+            raise PermissionError("the desktop did not grant pointer control")
+        self.streams = []
+        for node, props in started.get("streams", []):
+            pos = props.get("position", (0, 0))
+            size = props.get("size", (0, 0))
+            self.streams.append({"node": int(node), "x": int(pos[0]), "y": int(pos[1]), "width": int(size[0]), "height": int(size[1])})
+        if not self.streams:
+            raise RuntimeError("the desktop shared no screen")
+        return str(started.get("restore_token") or "")
+
+    def _cursor_modes(self) -> int:
+        try:
+            got = self.bus.call_sync(PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get",
+                                     self.GLib.Variant("(ss)", (SCREENCAST, "AvailableCursorModes")), None,
+                                     self.Gio.DBusCallFlags.NONE, 3000, None)
+            return int(got.unpack()[0])
+        except Exception:  # noqa: BLE001 - an old portal: its default mode
+            return 0
+
+    def on_closed(self, callback: Any) -> None:
+        def closed(*_args: Any) -> None:
+            callback()
+
+        self.bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Session", "Closed", self.session, None, self.Gio.DBusSignalFlags.NONE, closed, None)
+
+    # ── frames ──────────────────────────────────────────────────────────────
+
+    def open_frames(self) -> Optional[str]:
+        """Start one GStreamer reader per stream. Returns why frames are not available, or None."""
+        try:
+            import gi
+
+            gi.require_version("Gst", "1.0")
+            from gi.repository import Gst
+        except Exception as err:  # noqa: BLE001
+            return f"GStreamer is not available ({err})"
+        Gst.init(None)
+        if Gst.ElementFactory.find("pipewiresrc") is None:
+            return "the PipeWire GStreamer plugin (gstreamer1.0-pipewire) is not installed"
+        try:
+            reply, fds = self.bus.call_with_unix_fd_list_sync(
+                PORTAL, PORTAL_PATH, SCREENCAST, "OpenPipeWireRemote",
+                self.GLib.Variant("(oa{sv})", (self.session, {})), self.GLib.VariantType("(h)"),
+                self.Gio.DBusCallFlags.NONE, 5000, None, None)
+            fd = fds.get(reply.unpack()[0])
+        except Exception as err:  # noqa: BLE001
+            return f"the desktop did not open the screen stream ({err})"
+        self._dir = frame_dir()
+        self._frames = [None] * len(self.streams)
+        self._frame_at = [0.0] * len(self.streams)
+        for index, stream in enumerate(self.streams):
+            desc = (f"pipewiresrc fd={os.dup(fd)} path={stream['node']} always-copy=true keepalive-time=1000 ! "
+                    "videoconvert ! video/x-raw,format=RGBx ! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false")
+            pipeline = Gst.parse_launch(desc)
+            sink = pipeline.get_by_name("sink")
+            sink.connect("new-sample", self._sampler(index, Gst))
+            pipeline.set_state(Gst.State.PLAYING)
+            self._pipelines.append(pipeline)
+        os.close(fd)
+        end = time.monotonic() + FIRST_FRAME_S
+        while time.monotonic() < end and any(f is None for f in self._frames):
+            time.sleep(0.03)
+        return None if all(f is not None for f in self._frames) else "the screen stream sent no picture"
+
+    def _sampler(self, index: int, Gst: Any) -> Any:
+        def on_sample(sink: Any) -> Any:
+            sample = sink.emit("pull-sample")
+            if sample is not None:
+                caps = sample.get_caps().get_structure(0)
+                buf = sample.get_buffer()
+                ok, info = buf.map(Gst.MapFlags.READ)
+                if ok:
+                    try:
+                        data = bytes(info.data)
+                    finally:
+                        buf.unmap(info)
+                    with self._lock:
+                        self._frames[index] = (caps.get_value("width"), caps.get_value("height"), data)
+                        self._frame_at[index] = time.monotonic()
+            return Gst.FlowReturn.OK
+
+        return on_sample
+
+    def frame(self, index: int) -> Dict[str, Any]:
+        if not 0 <= index < len(self._frames):
+            raise ValueError("no such screen")
+        with self._lock:
+            got, at = self._frames[index], self._frame_at[index]
+        if got is None:
+            raise RuntimeError("no picture of that screen yet")
+        width, height, data = got
+        path = os.path.join(self._dir, f"screen-{index}.raw")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        return {"path": path, "width": int(width), "height": int(height), "age_ms": int((time.monotonic() - at) * 1000)}
+
+    # ── input ───────────────────────────────────────────────────────────────
+
+    def _notify(self, method: str, signature: str, args: tuple) -> None:
+        self.bus.call_sync(PORTAL, PORTAL_PATH, REMOTE, method, self.GLib.Variant(signature, (self.session, {}) + args), None, self.Gio.DBusCallFlags.NONE, 3000, None)
+
+    def stream_for(self, x: float, y: float) -> Dict[str, int]:
+        for s in self.streams:
+            if s["x"] <= x < s["x"] + s["width"] and s["y"] <= y < s["y"] + s["height"]:
+                return s
+        return self.streams[0]
+
+    def move(self, x: float, y: float) -> None:
+        s = self.stream_for(x, y)
+        lx = min(max(0.0, x - s["x"]), max(0, s["width"] - 1))
+        ly = min(max(0.0, y - s["y"]), max(0, s["height"] - 1))
+        self._notify("NotifyPointerMotionAbsolute", "(oa{sv}udd)", (s["node"], float(lx), float(ly)))
+
+    def button(self, name: str, down: bool) -> None:
+        if name not in BUTTONS:
+            raise ValueError(f"unknown button {name!r}")
+        self._notify("NotifyPointerButton", "(oa{sv}iu)", (BUTTONS[name], 1 if down else 0))
+
+    def scroll(self, dx: int, dy: int) -> None:
+        if dy:
+            self._notify("NotifyPointerAxisDiscrete", "(oa{sv}ui)", (0, -int(dy)))
+        if dx:
+            self._notify("NotifyPointerAxisDiscrete", "(oa{sv}ui)", (1, int(dx)))
+
+    def key(self, keysym: int, down: bool) -> None:
+        self._notify("NotifyKeyboardKeysym", "(oa{sv}iu)", (int(keysym), 1 if down else 0))
+
+    def close(self) -> None:
+        for pipeline in self._pipelines:
+            try:
+                from gi.repository import Gst
+
+                pipeline.set_state(Gst.State.NULL)
+            except Exception:  # noqa: BLE001
+                pass
+        self._pipelines = []
+        if self._dir:
+            for name in os.listdir(self._dir):
+                try:
+                    os.remove(os.path.join(self._dir, name))
+                except OSError:
+                    pass
+            try:
+                os.rmdir(self._dir)
+            except OSError:
+                pass
+        if self.session:
+            try:
+                self.bus.call_sync(PORTAL, self.session, "org.freedesktop.portal.Session", "Close", None, None, self.Gio.DBusCallFlags.NONE, 2000, None)
+            except Exception:  # noqa: BLE001
+                pass
+            self.session = ""
+
+
+def _reports_enabled(node: Any, A: Any) -> bool:
+    """Does this toolkit report ENABLED at all? GTK 3 / Qt / browsers do; GTK 4 does not."""
+    try:
+        app = node.get_application()
+        toolkit = (app.get_toolkit_name() or "").lower() if app else ""
+        version = (app.get_toolkit_version() or "") if app else ""
+        return not (toolkit == "gtk" and version.startswith("4"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+class Controls:
+    """The window in front through AT-SPI. Ids are valid until the next `read`."""
+
+    def __init__(self) -> None:
+        import gi
+
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+
+        Atspi.init()
+        self.A = Atspi
+        self._nodes: Dict[int, Any] = {}
+
+    def front(self) -> Optional[Any]:
+        A = self.A
+        desktop = A.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None:
+                continue
+            for j in range(app.get_child_count()):
+                win = app.get_child_at_index(j)
+                if win is not None and win.get_state_set().contains(A.StateType.ACTIVE):
+                    return win
+        return None
+
+    def _focused_password(self, win: Any) -> Optional[bool]:
+        A = self.A
+        stack, seen = [win], 0
+        while stack and seen < MAX_NODES:
+            node = stack.pop()
+            seen += 1
+            try:
+                states = node.get_state_set()
+                if states.contains(A.StateType.FOCUSED):
+                    return node.get_role() == A.Role.PASSWORD_TEXT
+                if not states.contains(A.StateType.SHOWING) and node is not win:
+                    continue
+                for k in range(min(node.get_child_count(), 300)):
+                    child = node.get_child_at_index(k)
+                    if child is not None:
+                        stack.append(child)
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    def describe_front(self) -> Dict[str, Any]:
+        win = self.front()
+        if win is None:
+            return {"title": "", "app": "", "pid": 0, "password": None}
+        app = win.get_application()
+        return {"title": (win.get_name() or "")[:200], "app": (app.get_name() if app else "")[:80],
+                "pid": int(win.get_process_id() or 0), "password": self._focused_password(win)}
+
+    def read(self, limit: int) -> Dict[str, Any]:
+        A = self.A
+        self._nodes = {}
+        win = self.front()
+        if win is None:
+            return {"title": "", "app": "", "controls": [], "note": "no window is in front"}
+        app = win.get_application()
+        out: List[Dict[str, Any]] = []
+        end = time.monotonic() + CONTROLS_TIME_S
+        stack, seen, cut = [win], 0, False
+        while stack:
+            if seen >= MAX_NODES or len(out) >= limit or time.monotonic() > end:
+                cut = True
+                break
+            node = stack.pop()
+            seen += 1
+            try:
+                states = node.get_state_set()
+                if node is not win and not states.contains(A.StateType.SHOWING):
+                    continue
+                role = ROLES.get(node.get_role_name() or "")
+                if role:
+                    actions: List[str] = []
+                    act = node.get_action_iface() if hasattr(node, "get_action_iface") else None
+                    if act is not None:
+                        for k in range(act.get_n_actions()):
+                            actions.append((act.get_action_name(k) or "").lower())
+                    ext = node.get_extents(A.CoordType.WINDOW)
+                    ident = len(self._nodes) + 1
+                    self._nodes[ident] = node
+                    out.append({
+                        "id": ident, "role": role, "name": " ".join((node.get_name() or "").split())[:NAME_MAX],
+                        # GTK 4 reports neither state on its controls: unknown counts as enabled.
+                        "enabled": (states.contains(A.StateType.ENABLED) or states.contains(A.StateType.SENSITIVE)
+                                    or not (_reports_enabled(node, A))),
+                        "password": node.get_role() == A.Role.PASSWORD_TEXT,
+                        "focused": states.contains(A.StateType.FOCUSED),
+                        "actions": actions[:6], "rect": [ext.x, ext.y, ext.x + ext.width, ext.y + ext.height],
+                    })
+                children = [node.get_child_at_index(k) for k in range(min(node.get_child_count(), 500))]
+                stack.extend(c for c in reversed(children) if c is not None)
+            except Exception:  # noqa: BLE001 - one broken node does not end the read
+                continue
+        wext = win.get_extents(A.CoordType.SCREEN)
+        return {"title": (win.get_name() or "")[:200], "app": (app.get_name() if app else "")[:80], "controls": out, "cut": cut,
+                "window": [wext.x, wext.y, wext.x + wext.width, wext.y + wext.height]}
+
+    def _focused(self, win: Any) -> Optional[Any]:
+        A = self.A
+        stack, seen = [win], 0
+        while stack and seen < MAX_NODES:
+            node = stack.pop()
+            seen += 1
+            try:
+                states = node.get_state_set()
+                if states.contains(A.StateType.FOCUSED):
+                    return node
+                if node is not win and not states.contains(A.StateType.SHOWING):
+                    continue
+                for k in range(min(node.get_child_count(), 300)):
+                    child = node.get_child_at_index(k)
+                    if child is not None:
+                        stack.append(child)
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    def insert(self, text: str) -> str:
+        """Put text at the caret of the focused box: for characters the keyboard layout has no key for."""
+        A = self.A
+        win = self.front()
+        node = self._focused(win) if win is not None else None
+        if node is None:
+            raise RuntimeError("no text box has the keyboard focus")
+        if node.get_role() == A.Role.PASSWORD_TEXT:
+            raise PermissionError("Jarvis does not type into password fields")
+        editable = node.get_editable_text_iface()
+        if editable is None:
+            raise RuntimeError("the focused control does not take text this way")
+        caret = -1
+        text_iface = node.get_text_iface()
+        if text_iface is not None:
+            caret = text_iface.get_caret_offset()
+            # Replace a selection, as typing would.
+            if text_iface.get_n_selections() > 0:
+                sel = text_iface.get_selection(0)
+                if sel.end_offset > sel.start_offset:
+                    editable.delete_text(sel.start_offset, sel.end_offset)
+                    caret = sel.start_offset
+        if caret < 0:
+            caret = text_iface.get_character_count() if text_iface is not None else 0
+        if not editable.insert_text(caret, text, len(text.encode("utf-8"))):
+            raise RuntimeError("the box did not take the text")
+        if text_iface is not None:
+            try:
+                text_iface.set_caret_offset(caret + len(text))
+            except Exception:  # noqa: BLE001 - the text is in; the caret stays where the toolkit puts it
+                pass
+        return "inserted"
+
+    def act(self, ident: int, do: str, text: str = "") -> str:
+        node = self._nodes.get(int(ident))
+        if node is None:
+            raise ValueError("that control is no longer known; read the controls again")
+        A = self.A
+        if node.get_role() == A.Role.PASSWORD_TEXT and do == "text":
+            raise PermissionError("Jarvis does not type into password fields")
+        if do == "focus":
+            comp = node.get_component_iface()
+            if comp is None or not comp.grab_focus():
+                raise RuntimeError("the control did not take the focus")
+            return "focused"
+        if do == "text":
+            editable = node.get_editable_text_iface()
+            if editable is None:
+                raise RuntimeError("that control does not take text")
+            comp = node.get_component_iface()
+            if comp is not None:
+                comp.grab_focus()
+            if not editable.set_text_contents(str(text)):
+                raise RuntimeError("the control did not take the text")
+            return "text set"
+        act = node.get_action_iface()
+        if act is None:
+            raise RuntimeError("that control has no action of its own")
+        names = [(act.get_action_name(k) or "").lower() for k in range(act.get_n_actions())]
+        for want in PRESS_ACTIONS:
+            if want in names:
+                if not act.do_action(names.index(want)):
+                    raise RuntimeError(f"the control refused '{want}'")
+                return want
+        if names:
+            act.do_action(0)
+            return names[0]
+        raise RuntimeError("that control has no action of its own")
+
+
+def serve(token_file: str) -> int:
+    try:
+        session = Session()
+    except Exception as err:  # noqa: BLE001
+        say({"ready": False, "error": f"PyGObject or the session bus is not available ({err})"})
+        return 1
+    try:
+        token = session.start(read_token(token_file))
+    except PermissionError as err:
+        say({"ready": False, "error": str(err), "denied": True})
+        return 1
+    except Exception as err:  # noqa: BLE001
+        say({"ready": False, "error": f"the desktop's remote-control portal could not be used ({err})"})
+        return 1
+    if token:
+        write_token(token_file, token)
+    frames_why = session.open_frames()
+    controls: Optional[Controls] = None
+    try:
+        controls = Controls()
+    except Exception:  # noqa: BLE001 - no AT-SPI: the hands still work by position
+        controls = None
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    done = threading.Event()
+
+    def ended() -> None:
+        if not done.is_set():
+            done.set()
+            say({"event": "closed"})
+            loop.quit()
+
+    session.on_closed(ended)
+    say({"ready": True, "streams": session.streams, "frames": frames_why is None, "frames_error": frames_why or "",
+         "controls": controls is not None})
+
+    def commands() -> None:
+        try:
+            for line in sys.stdin:
+                if done.is_set():
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    cmd = json.loads(line)
+                    op = cmd.get("op")
+                    answer: Dict[str, Any] = {"ok": True}
+                    if op == "frame":
+                        if frames_why:
+                            raise RuntimeError(frames_why)
+                        answer.update(session.frame(int(cmd.get("stream", 0))))
+                    elif op == "move":
+                        session.move(float(cmd["x"]), float(cmd["y"]))
+                    elif op == "button":
+                        session.button(str(cmd["button"]), bool(cmd["down"]))
+                    elif op == "scroll":
+                        session.scroll(int(cmd.get("dx", 0)), int(cmd.get("dy", 0)))
+                    elif op == "key":
+                        session.key(int(cmd["keysym"]), bool(cmd["down"]))
+                    elif op == "front":
+                        if controls is None:
+                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                        answer.update(controls.describe_front())
+                    elif op == "controls":
+                        if controls is None:
+                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                        answer.update(controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS))))
+                    elif op == "insert":
+                        if controls is None:
+                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                        answer["done"] = controls.insert(str(cmd.get("text") or ""))
+                    elif op == "act":
+                        if controls is None:
+                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
+                        answer["done"] = controls.act(int(cmd["id"]), str(cmd.get("do") or "press"), str(cmd.get("text") or ""))
+                    elif op != "ping":
+                        raise ValueError(f"unknown op {op!r}")
+                    say(answer)
+                except Exception as err:  # noqa: BLE001 - one bad command must not end the session
+                    say({"ok": False, "error": str(err)[:300], "kind": type(err).__name__})
+        finally:
+            done.set()
+            loop.quit()
+
+    threading.Thread(target=commands, name="commands", daemon=True).start()
+    try:
+        loop.run()
+    finally:
+        session.close()
+    return 0
+
+
+def main(argv: List[str]) -> int:
+    if "--serve" not in argv:
+        print("usage: linux_screen_helper.py --serve [--token-file PATH]", file=sys.stderr)
+        return 2
+    token_file = default_token_file()
+    if "--token-file" in argv:
+        try:
+            token_file = argv[argv.index("--token-file") + 1]
+        except IndexError:
+            pass
+    return serve(token_file)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
