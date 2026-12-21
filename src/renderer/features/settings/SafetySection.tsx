@@ -7,6 +7,7 @@ import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useS
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { WebSafetyGroup } from '../websafety/WebSafetyGroup';
 import { ChromeGroup } from '../chrome/ChromeGroup';
+import { SitePermissionsGroup } from '../browser/SitePermissionsGroup';
 import { BlockedCommandsGroup } from './BlockedCommandsGroup';
 import { LocalOnlyGroup } from './LocalOnlyGroup';
 
@@ -104,6 +105,7 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
       <LocalOnlyGroup ipc={ipc} conversationLive={conversationLive} />
       <BlockedCommandsGroup ipc={ipc} />
       <WebSafetyGroup ipc={ipc} />
+      <SitePermissionsGroup ipc={ipc} />
       <ChromeGroup ipc={ipc} />
     </Section>
   );

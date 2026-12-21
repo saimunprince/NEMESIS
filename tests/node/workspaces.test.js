@@ -400,12 +400,12 @@ test('the controller refuses invalid input and changes nothing', () => {
 
 // ── IPC ──────────────────────────────────────────────────────────────────────
 
-function ipcSetup({ locked = false } = {}) {
+function ipcSetup({ locked = false, signedOut = false } = {}) {
   handlers.clear();
   const { c } = make();
   const sent = [];
   const win = { isDestroyed: () => false, webContents: { send: (ch, p) => sent.push({ ch, p }) } };
-  registerWorkspaces({ getController: () => c, isLocked: () => locked, getWindow: () => win, log: quiet });
+  registerWorkspaces({ getController: () => c, isLocked: () => locked || signedOut, isSignedOut: () => signedOut, getWindow: () => win, log: quiet });
   return { c, sent };
 }
 
@@ -465,6 +465,13 @@ test('IPC: wrong types, shapes and sizes are refused before the controller; lock
   assert.equal((await invoke('workspaces:list')).code, 'locked');
   assert.equal((await invoke('workspaces:create', { title: 'x' })).code, 'locked');
   assert.equal(locked.sent.length, 0);
+
+  handlers.clear();
+  const out = ipcSetup({ signedOut: true });
+  assert.equal((await invoke('workspaces:list')).code, 'signed_out', 'signed out says so (the hub shows the right reason)');
+  assert.equal(out.sent.length, 0);
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /registerWorkspaces\(\{[^}]*isSignedOut: \(\) => !isLocked\(\) && signedOut\(\)/);
 });
 
 test('IPC: not_ready until main.js made the controller', async () => {

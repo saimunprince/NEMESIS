@@ -303,6 +303,7 @@ test('tabs: past the live limit, the least recently used page is suspended (and 
   const a = await c.newTab({ url: 'https://example.com/' });
   await c.newTab({ url: 'https://news.example/' });
   await c.newTab({ url: 'https://example.com/3' });
+  await tick();
   assert.equal(c.list({}).tabs.filter((t) => t.live).length, 2);
   assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, false);
   c.switchTab({ tabId: a.tab.id });
@@ -632,6 +633,7 @@ test('Phase H: at most 6 live pages by default; the least recently used ones are
   const { c } = makeBrowser();
   c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
   for (let i = 0; i < 9; i += 1) await c.newTab({ url: `https://example.com/${i}` });
+  await tick();
   assert.equal(c.status().live, 6);
   assert.equal(c.status().maxLive, 6);
   const tabs = c.list({}).tabs;
@@ -648,9 +650,9 @@ test('Phase H: a background tab not shown for 10 minutes gives its page back and
   const b = await c.newTab({ url: 'https://news.example/b' });
   assert.equal(c.status().live, 2);
   clock.t += 5 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, [], 'not yet');
+  assert.deepEqual((await c.sweepIdle()).suspended, [], 'not yet');
   clock.t += 6 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, [a.tab.id], 'the hidden tab goes; the shown one stays');
+  assert.deepEqual((await c.sweepIdle()).suspended, [a.tab.id], 'the hidden tab goes; the shown one stays');
   assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, false);
   assert.equal(c.list({}).tabs.find((t) => t.id === b.tab.id).live, true);
   c.switchTab({ tabId: a.tab.id });
@@ -660,7 +662,7 @@ test('Phase H: a background tab not shown for 10 minutes gives its page back and
   // With the hub shut nothing is shown, so after the wait every page goes.
   c.setView({ rect: null, visible: false });
   clock.t += 11 * 60 * 1000;
-  assert.equal(c.sweepIdle().suspended.length, 2);
+  assert.equal((await c.sweepIdle()).suspended.length, 2);
   assert.equal(c.status().live, 0);
   c.shutdown();
 });
@@ -674,6 +676,233 @@ test('Phase H: a tab that automation drives or that plays sound is not suspended
   c._tabs.get(a.tab.id).automating = 1;
   c._tabs.get(b.tab.id).wc.isCurrentlyAudible = () => true;
   clock.t += 60 * 60 * 1000;
-  assert.deepEqual(c.sweepIdle().suspended, []);
+  assert.deepEqual((await c.sweepIdle()).suspended, []);
   c.shutdown();
+});
+
+test('a browser panel moved to another workspace takes its tabs (memory and workspaces.db); main wires it', async () => {
+  const dir = tmpDir();
+  let n = 0;
+  const ws = createWorkspaceController({ dir, driver: ShimDatabase, log: quiet, idGen: (p) => `${p}_${(n += 1).toString(16).padStart(16, '0')}` });
+  const from = ws.create({ title: 'From' }).workspace;
+  const to = ws.create({ title: 'To' }).workspace;
+  const panel = ws.openPanel({ workspaceId: from.id, type: 'browser' }).panel;
+  const data = (fn, o) => ws.browserData(fn, o);
+  const { c, events } = makeBrowser({ data });
+  ws.on((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) c.moveWorkspace({ from: ev.from, to: ev.to }); });
+  const a = await c.newTab({ workspaceId: from.id, url: 'https://example.com/' });
+  await c.newTab({ workspaceId: from.id, url: 'https://news.example/', activate: false });
+  const moved = ws.movePanel({ panelId: panel.id, workspaceId: to.id });
+  assert.equal(moved.ok, true);
+  assert.equal(c.list({ workspaceId: from.id }).tabs.length, 0);
+  const there = c.list({ workspaceId: to.id });
+  assert.deepEqual(there.tabs.map((t) => t.url), ['https://example.com/', 'https://news.example/']);
+  assert.equal(there.activeId, a.tab.id, 'the active tab stays active');
+  const rows = ws.browserData((d) => d.prepare('select workspace_id as w from browser_tabs').all()).value;
+  assert.deepEqual([...new Set(rows.map((r) => r.w))], [to.id], 'the saved tabs moved too');
+  assert.ok(events.some((e) => e.type === 'restored' && e.workspaceId === to.id), 'an open panel there reads them again');
+  assert.equal(c.moveWorkspace({ from: 'x', to: to.id }).code, 'bad_request');
+  assert.deepEqual(c.moveWorkspace({ from: to.id, to: to.id }), { ok: true, moved: 0 });
+  c.shutdown();
+  ws.shutdown();
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /ev\.type === 'panel-moved' && ev\.panelType === 'browser'.*services\.browser\?\.moveWorkspace/);
+});
+
+// ── per-site permissions ─────────────────────────────────────────────────────
+
+test('permissions: only camera, microphone, location, notifications and clipboard reading are askable', () => {
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: ['video'] }), ['camera']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: ['video', 'audio'] }), ['camera', 'microphone']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaType: 'audio' }), ['microphone']);
+  assert.deepEqual(guards.askablePermissions('media', { mediaTypes: [] }), []);
+  for (const p of ['geolocation', 'notifications', 'clipboard-read']) assert.deepEqual(guards.askablePermissions(p), [p]);
+  for (const p of ['midi', 'midiSysex', 'pointerLock', 'fullscreen', 'openExternal', 'clipboard-sanitized-write', 'hid', 'serial', 'camera', 'unknown']) assert.deepEqual(guards.askablePermissions(p), [], p);
+  assert.equal(guards.permissionOrigin('https://example.com/a?b'), 'https://example.com');
+  assert.equal(guards.permissionOrigin('file:///etc/passwd'), '');
+  assert.equal(guards.permissionOrigin('not a url'), '');
+});
+
+test('permissions: remembered per origin in the browser settings file, listed and revoked; get() leaves them out', () => {
+  const dir = tmpDir();
+  const s = createBrowserSettings({ userDataDir: dir });
+  assert.equal(s.permissionOf('https://example.com', 'camera'), null);
+  assert.equal(s.rememberPermission('https://example.com', 'camera', true, 5).ok, true);
+  assert.equal(s.rememberPermission('https://example.com', 'geolocation', false, 6).ok, true);
+  assert.equal(s.rememberPermission('https://example.com', 'midi', true).code, 'bad_request');
+  assert.equal(s.rememberPermission('javascript:alert(1)', 'camera', true).code, 'bad_request');
+  assert.equal(s.permissionOf('https://example.com', 'camera'), 'allow');
+  assert.equal(s.permissionOf('https://example.com', 'geolocation'), 'deny');
+  assert.equal(s.permissionOf('https://other.example', 'camera'), null, 'per origin');
+  assert.equal('sitePermissions' in s.get(), false);
+  assert.equal(s.set({ recordHistory: false }).ok, true);
+  const again = createBrowserSettings({ userDataDir: dir });
+  assert.deepEqual(again.listPermissions(), [
+    { origin: 'https://example.com', permission: 'geolocation', allow: false, at: 6 },
+    { origin: 'https://example.com', permission: 'camera', allow: true, at: 5 },
+  ], 'kept across a restart, and a settings change does not lose them');
+  assert.equal(again.revokePermission('https://example.com', 'camera').removed, 1);
+  assert.equal(again.permissionOf('https://example.com', 'camera'), null);
+  assert.equal(again.revokePermission('https://example.com').removed, 1);
+  assert.deepEqual(again.listPermissions(), []);
+});
+
+function permissionRig() {
+  const settings = createBrowserSettings({});
+  const rig = makeBrowser({ settings });
+  return { ...rig, settings };
+}
+const askPage = (fake, view, permission, details = {}) => new Promise((resolve) => {
+  view.opts.webPreferences.session.perm(view.webContents, permission, resolve, { requestingUrl: view.webContents.url, ...details });
+});
+
+test('permissions: a site asks once in the panel; the answer is remembered for that origin and used for checks', async () => {
+  const { c, fake, events, settings, security } = permissionRig();
+  await c.newTab({ url: 'https://example.com/' });
+  const view = fake.views[0];
+  const pending = askPage(fake, view, 'media', { mediaTypes: ['video', 'audio'] });
+  await tick();
+  const ask = events.find((e) => e.type === 'permission');
+  assert.ok(ask, 'the panel is asked');
+  assert.deepEqual(ask.ask.permissions, ['camera', 'microphone']);
+  assert.equal(ask.ask.origin, 'https://example.com');
+  assert.deepEqual(c.permissions.pending({}).asks.map((q) => q.id), [ask.ask.id]);
+  assert.equal(c.answerPermission({ id: ask.ask.id, allow: true }).ok, true);
+  assert.equal(await pending, true);
+  assert.ok(events.some((e) => e.type === 'permission-done' && e.id === ask.ask.id && e.allow === true));
+  assert.equal(settings.permissionOf('https://example.com', 'camera'), 'allow');
+  assert.equal(settings.permissionOf('https://example.com', 'microphone'), 'allow');
+  // Asked again: answered from memory, no new question; the check handler agrees.
+  const before = events.filter((e) => e.type === 'permission').length;
+  assert.equal(await askPage(fake, view, 'media', { mediaTypes: ['audio'] }), true);
+  assert.equal(events.filter((e) => e.type === 'permission').length, before);
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'media', 'https://example.com', { mediaType: 'video' }), true);
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'geolocation', 'https://example.com', {}), false, 'not asked yet: no');
+  assert.equal(view.opts.webPreferences.session.check(view.webContents, 'midi', 'https://example.com', {}), false);
+  // A block is remembered too.
+  const geo = askPage(fake, view, 'geolocation');
+  await tick();
+  const geoAsk = events.filter((e) => e.type === 'permission').at(-1);
+  c.answerPermission({ id: geoAsk.ask.id, allow: false });
+  assert.equal(await geo, false);
+  assert.equal(await askPage(fake, view, 'geolocation'), false);
+  assert.equal(c.answerPermission({ id: geoAsk.ask.id, allow: true }).code, 'not_found', 'an answered question cannot be answered again');
+  assert.equal(c.answerPermission({ id: 'nope', allow: true }).code, 'bad_request');
+  // Never-askable permissions are denied without a question.
+  assert.equal(await askPage(fake, view, 'midiSysex'), false);
+  assert.ok(security.some((s) => s.kind === 'browser_permission' && s.answer === 'allowed'));
+  // Revoked in Settings: the site asks again.
+  c.permissions.revoke({ origin: 'https://example.com', permission: 'microphone' });
+  const mic = askPage(fake, view, 'media', { mediaTypes: ['audio'] });
+  await tick();
+  assert.equal(events.filter((e) => e.type === 'permission').at(-1).ask.permissions[0], 'microphone');
+  c.shutdown();
+  assert.equal(await mic, false, 'closing the app answers open questions with no');
+});
+
+test('permissions: never asked while automation drives the tab; automation taking over drops an open question', async () => {
+  const { c, fake, events, settings, security } = permissionRig();
+  const tab = (await c.newTab({ url: 'https://example.com/' })).tab;
+  const view = fake.views[0];
+  c._tabs.get(tab.id).automating = 1;
+  assert.equal(await askPage(fake, view, 'notifications'), false);
+  assert.equal(events.some((e) => e.type === 'permission'), false, 'no question while Jarvis drives the page');
+  assert.ok(security.some((s) => s.kind === 'browser_permission' && s.answer === 'denied_automation'));
+  assert.equal(settings.permissionOf('https://example.com', 'notifications'), null, 'and nothing is remembered');
+  c._tabs.get(tab.id).automating = 0;
+  const open = askPage(fake, view, 'clipboard-read');
+  await tick();
+  assert.equal(c.permissions.pending({}).asks.length, 1);
+  c._emit('automation', { tabId: tab.id, active: true, action: 'click' });
+  assert.equal(await open, false);
+  assert.equal(c.permissions.pending({}).asks.length, 0);
+  assert.equal(settings.permissionOf('https://example.com', 'clipboard-read'), null);
+  // Closing the tab drops its question too.
+  const again = askPage(fake, view, 'clipboard-read');
+  await tick();
+  c.closeTab({ tabId: tab.id });
+  assert.equal(await again, false);
+  c.shutdown();
+});
+
+test('permissions IPC: answer, pending, list, revoke; checked; wired in preload and types', async () => {
+  const settings = createBrowserSettings({});
+  const { c, fake } = makeBrowser({ settings });
+  registerBrowser({ getController: () => c, settings, isLocked: () => false, getWindow: () => fake.win, log: quiet });
+  const main = fake.win.webContents;
+  await c.newTab({ url: 'https://example.com/' });
+  const answer = askPage(fake, fake.views[0], 'geolocation');
+  await tick();
+  const [ask] = (await invoke('browser:permission-pending', {}, main)).asks;
+  assert.equal(ask.origin, 'https://example.com');
+  assert.equal((await invoke('browser:permission-answer', { id: ask.id, allow: 'yes' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-answer', { id: ask.id, allow: true }, main)).ok, true);
+  assert.equal(await answer, true);
+  assert.deepEqual((await invoke('browser:permissions', {}, main)).permissions.map((p) => [p.origin, p.permission, p.allow]), [['https://example.com', 'geolocation', true]]);
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'file:///x' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'https://example.com', permission: 'midi' }, main)).code, 'bad_request');
+  assert.equal((await invoke('browser:permission-revoke', { origin: 'https://example.com' }, main)).removed, 1);
+  assert.deepEqual((await invoke('browser:permissions', {}, main)).permissions, []);
+  for (const ch of ['browser:permission-answer', 'browser:permission-pending', 'browser:permissions', 'browser:permission-revoke']) assert.ok(CHANNELS.includes(ch), ch);
+  c.shutdown();
+});
+
+// ── suspension keeps in-page state ───────────────────────────────────────────
+
+test('suspension: a busy page (focused field or unsent text) stays live; others keep their scroll and get it back', async () => {
+  const pages = new Map(); // url -> what the page answers
+  const scrolled = [];
+  const isolatedFn = (code, wc) => {
+    if (code.includes('function pageSuspendState')) return pages.get(wc.url) || { busy: false, reason: '', x: 0, y: 0 };
+    if (code.includes('function pageScrollRestore')) { scrolled.push({ url: wc.url, opts: JSON.parse(code.slice(code.lastIndexOf('({') + 1, -1)) }); return { x: 0, y: 0 }; }
+    return null;
+  };
+  const fake = fakeElectron({ isolated: isolatedFn });
+  const clock = { t: 1_000_000 };
+  const events = [];
+  const warnings = [];
+  const c = createBrowserController({ electron: fake.electron, getWindow: () => fake.win, lookup, log: { log() {}, warn: (m) => warnings.push(m) }, idGen: counterIds(), now: () => clock.t, sweepMs: 0 });
+  c.on((e) => events.push(e));
+  const typing = await c.newTab({ url: 'https://example.com/form' });
+  const focused = await c.newTab({ url: 'https://example.com/search' });
+  const reading = await c.newTab({ url: 'https://news.example/long' });
+  const shownTab = await c.newTab({ url: 'https://example.com/shown' });
+  c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
+  pages.set('https://example.com/form', { busy: true, reason: 'unsent', x: 0, y: 0 });
+  pages.set('https://example.com/search', { busy: true, reason: 'focused', x: 0, y: 0 });
+  pages.set('https://news.example/long', { busy: false, reason: '', x: 0, y: 1800 });
+  clock.t += 11 * 60 * 1000;
+  const swept = await c.sweepIdle();
+  assert.deepEqual(swept.suspended, [reading.tab.id]);
+  assert.deepEqual(swept.kept.sort(), [typing.tab.id, focused.tab.id].sort());
+  assert.equal(c.list({}).tabs.find((t) => t.id === typing.tab.id).live, true, 'typed text is not thrown away');
+  assert.equal(c.list({}).tabs.find((t) => t.id === shownTab.tab.id).live, true);
+  assert.ok(warnings.some((w) => /typed text not sent yet/.test(w)) && warnings.some((w) => /a field has the focus/.test(w)), 'a warning says why');
+  assert.ok(!warnings.some((w) => /form|search/.test(w.replace(/example\.com/g, ''))), 'the warning names the site only');
+  assert.ok(events.some((e) => e.type === 'tab-updated' && e.what === 'kept' && e.tab.id === typing.tab.id));
+  // Back on screen: the page loads again and is scrolled to where it was.
+  c.switchTab({ tabId: reading.tab.id });
+  await tick();
+  await tick();
+  assert.deepEqual(scrolled, [{ url: 'https://news.example/long', opts: { x: 0, y: 1800 } }]);
+  // Only once: a later navigation of that tab starts at the top.
+  await c.navigate({ tabId: reading.tab.id, input: 'https://news.example/other' });
+  assert.equal(scrolled.length, 1);
+  c.shutdown();
+});
+
+test('suspension: the page check reports busy fields and scroll, never values', () => {
+  const field = (o) => ({ tagName: 'INPUT', type: 'text', value: '', defaultValue: '', disabled: false, ...o });
+  const run = (doc, scroll = { x: 0, y: 0 }) => JSON.parse(JSON.stringify(vm.runInNewContext(guards.pageScript(guards.pageSuspendState), { document: doc, scrollX: scroll.x, scrollY: scroll.y })));
+  const body = { tagName: 'BODY' };
+  const doc = (els, active = body) => ({ body, activeElement: active, querySelectorAll: () => els });
+  assert.deepEqual(run(doc([field({ value: 'a', defaultValue: 'a' })]), { x: 0, y: 250 }), { busy: false, reason: '', x: 0, y: 250 });
+  assert.deepEqual(run(doc([field({ value: 'secret words' })])), { busy: true, reason: 'unsent', x: 0, y: 0 });
+  assert.equal(run(doc([], field({}))).reason, 'focused');
+  assert.equal(run(doc([], { tagName: 'DIV', isContentEditable: true })).reason, 'focused');
+  assert.equal(run(doc([], field({ type: 'checkbox' }))).busy, false, 'a focused checkbox is not a text field');
+  assert.equal(run(doc([field({ type: 'checkbox', checked: true, defaultChecked: false })])).reason, 'unsent');
+  assert.equal(run(doc([{ tagName: 'SELECT', type: 'select-one', options: [{ selected: true, defaultSelected: false }] }])).reason, 'unsent');
+  assert.equal(run(doc([field({ type: 'hidden', value: 'x' })])).busy, false);
+  assert.equal(JSON.stringify(run(doc([field({ value: 'secret words' })]))).includes('secret'), false);
 });

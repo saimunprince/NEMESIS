@@ -1,4 +1,5 @@
 import { t, type MessageKey } from '../../i18n';
+import type { BrowserPermissionName } from '../../types/ipc';
 
 /**
  * The browser panel's words come from the app tables (i18n/en-browser.ts, bn-browser.ts), so the
@@ -18,4 +19,9 @@ export function browserError(code?: string, fallback?: string): string {
     if (text !== key) return text;
   }
   return fallback || t('br.err.failed');
+}
+
+/** "use your camera and use your microphone" for a question's permissions. */
+export function permissionWords(names: readonly BrowserPermissionName[]): string {
+  return names.map((n) => t(`br.perm.${n}` as MessageKey)).join(t('br.perm.and'));
 }

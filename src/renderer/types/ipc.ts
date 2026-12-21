@@ -1178,7 +1178,8 @@ type BrOk<T> = ({ ok: true } & T) | BrowserRefusal;
 export type BrowserTabList = BrOk<{ workspaceId: string | null; activeId: string | null; tabs: BrowserTab[] }>;
 export interface BrowserEvent {
   type: 'tab-created' | 'tab-updated' | 'tab-closed' | 'tab-crashed' | 'active-changed' | 'reordered' | 'restored'
-    | 'blocked' | 'popup-refused' | 'takeover' | 'automation' | 'find' | 'download' | 'data-cleared';
+    | 'blocked' | 'popup-refused' | 'takeover' | 'automation' | 'find' | 'download' | 'data-cleared'
+    | 'permission' | 'permission-done';
   at: number;
   tab?: BrowserTab;
   tabId?: string;
@@ -1199,6 +1200,26 @@ export interface BrowserEvent {
   tabs?: BrowserTab[];
   download?: BrowserDownload;
   history?: boolean;
+  /** 'permission': a site asks for one of the askable permissions. */
+  ask?: BrowserPermissionAsk;
+  /** 'permission-done': which question was answered (or dropped). */
+  id?: string;
+  allow?: boolean;
+}
+
+/** The permissions a site may be asked about (electron/services/browser/guards.js ASKABLE_PERMISSIONS). */
+export type BrowserPermissionName = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard-read';
+export interface BrowserPermissionAsk {
+  id: string;
+  tabId?: string;
+  origin: string;
+  permissions: BrowserPermissionName[];
+}
+export interface BrowserSitePermission {
+  origin: string;
+  permission: BrowserPermissionName;
+  allow: boolean;
+  at: number;
 }
 
 /** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
@@ -1665,6 +1686,10 @@ export interface InvokeMap extends GeoInvokeMap {
   'browser:settings-set': [Partial<BrowserSettings>, BrOk<{ settings: BrowserSettings }>];
   'browser:clear-data': [{ history?: boolean } | undefined, BrOk<{ history: boolean }>];
   'browser:automation-status': [undefined, BrOk<{ running: boolean; tabId: string | null; queued: number }>];
+  'browser:permission-answer': [{ id: string; allow: boolean }, BrOk<{ id: string; allow: boolean }>];
+  'browser:permission-pending': [{ workspaceId?: string } | undefined, BrOk<{ asks: BrowserPermissionAsk[] }>];
+  'browser:permissions': [undefined, BrOk<{ permissions: BrowserSitePermission[] }>];
+  'browser:permission-revoke': [{ origin: string; permission?: BrowserPermissionName }, BrOk<{ removed: number }>];
 
   // Workspaces (electron/main/ipc/workspaces-handlers.js); every change also arrives as 'workspaces:event'
   'workspaces:list': [undefined, WsOk<{ activeId: string | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];

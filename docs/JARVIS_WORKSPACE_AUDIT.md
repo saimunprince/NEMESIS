@@ -405,6 +405,7 @@ keeps the saved state unchanged, so a panel made before its real component arriv
 **Not done in Phase C:** moving a panel to another workspace (the controller has `move-panel`; the
 UI does not offer it yet), one hub run per visual panel (one run at a time, as before), and a
 pointer-free way to move a panel inside a workspace (dividers and maximise work from the keyboard).
+*(Moving a panel and the keyboard move were added later: section 16.)*
 
 ## 13. Phase F as built (and the panel wiring)
 
@@ -440,3 +441,40 @@ Task checkpoints and the interrupted-task offer (Phase G/H, `jarvis_voice/tasks/
 | Map saves: `baseUpdatedAt` → `conflict` with the current map; `updatedAt` only goes up; the panel merges (three-way, by item id) a conflict or a Jarvis change that arrives during an unsaved edit, says so, and saves the merge | `workspaces/controller.js: mapSave`, `geo-handlers.js`, `features/geomap/state.ts: mergeGeoMap`, `GeoMapPanel.tsx` |
 | Security review (H-01…H-20) and the `workspaces/` folder made owner-only | `docs/SECURITY_REVIEW_ELECTRON.md`, `docs/SYSTEM_BOUNDARIES.md` section 5, `workspaces/store.js` |
 | Tests | `tests/node/workspace-phase-h.test.js` (11), `tests/node/jarvis-browser.test.js` (4 new), `features/geomap/geomap.test.tsx` (3 new), `features/workspaces/workspaces.test.tsx` (3 new), `panels/wiring.test.tsx` (2 new) |
+
+## 15. Phase G as built (task coordination, roles, dependencies, the interrupted state)
+
+The engine keeps the truth about tasks (decision 0008); the app links a task to a workspace and
+keeps its checkpoints. Interrupted tasks follow decision 0014.
+
+| Part | Where |
+|---|---|
+| Locks: one holder per `workspace:<id\|active>` (workspace and map writes, `WORKSPACE_WRITERS`) and per `tab:<id\|active>` (page actions, `TAB_ACTORS`). Reads take no lock; a new tab is nobody's. A workflow takes the lock right before it hands out a step that writes or acts, renews it with every step, and lets go when the task stops running for any reason. A lock not renewed for `LOCK_TTL_SECS` (600 s) is free again; an engine crash frees all of them | `jarvis_voice/tasks/coordinator.py` (`Coordinator`, `resources_for`), `workflow.py`, `runner.py: _changed` |
+| Waiting: a blocked workflow waits up to `WAIT_SECS` (20 s), then gets a plain reason (`tab t_… is in use by workflow t-… (browser role)`) and no step; it stays running and shows `waiting` | `coordinator.py: acquire`, `holder_text` |
+| Direct calls: a write by the brain to a held resource is refused as `busy`, unless it is the tool the holder's current step was handed out for | `coordinator.py: gate_call` (used by `workspaces.make_handler`) |
+| Roles `research`, `browser`, `map`, `coding`, `file`, `monitoring`: a name, a line for the user and the tools its steps may use. A role only narrows a workflow (a step outside the set refuses the plan); there is no delegation, shell tools are in no role, background agents keep their read-only guard (decision 0012) | `jarvis_voice/tasks/roles.py` (`ROLES`, `check_steps`, `menu`) |
+| Dependencies: `depends_on` (at most 8, checked to exist, no self-reference); a task starts only when every one is `done`, waits while any is open, and fails when one failed, was cancelled, stopped or is gone | `coordinator.py: clean_dependencies`, `dependency_state`, `tasks/tools.py start_task` |
+| The emergency stop's `tasks` target stops running workflows and frees every lock | `main.js` (`addStopHook('workspace-tasks', …)`), `voice-beta stopWorkspaceTasks` |
+| Interrupted: at engine start a task left `running` whose plan still has an unfinished step that writes, sends or clicks becomes `interrupted` (an irreversible step left `started` becomes `needs_verify`); read-only work is queued again (failed after `MAX_ATTEMPTS`). Interrupted tasks are said once in a conversation and wait for Resume or Cancel; they never go on by themselves | `tasks/store.py: requeue_interrupted`, `acts_on_resume`, `flag_unfinished_irreversible`, `runner.py: announce_interrupted` |
+| Task summary fields for the window: `role`, `workspaceId`, `dependsOn`, `waiting`, `locks`, status history (only shapes the page may receive) | `voice-beta/shared.js: taskSummary`, `plainTask` |
+| App side: one `workspace_tasks` row per engine task linked to a workspace (`engine_task_id` unique) and a `task_checkpoints` row each time its steps move (newest 50 kept); not layout, so no workspace event and no change-counter bump; `workspaces:tasks` reads them; old rows cleaned (section 16) | `workspaces/controller.js: taskSync`, `tasks`, `taskPrune`; `main.js onTask` |
+| Tasks panel: open / all filter; per task its role, "this workspace", status, where an interrupted task stopped (`stoppedAt` from the last checkpoint), why it waits, what it waits for, which workspace / tab it holds, its history; Pause, Resume, Stop. An interrupted task is offered for Resume with a note at the top | `features/workspaces/panels/TasksPanel.tsx`, `features/tasks/logic.ts` |
+| Tests: locks, expiry, waiting with a reason, release on stop and on the emergency stop, two workflows never on one tab, reads not blocked, roles, dependencies, the state machine, interrupted vs re-queued, never resumed silently, told once, summary fields (25); task links, checkpoints, the IPC channel, clean-up | `jarvis-voice/tests/test_task_coordination.py`, `tests/node/workspace-tasks.test.js` |
+
+**Limits:** locks live in the engine's memory and are per engine; "active" and an explicit id of the
+same workspace or tab are two different lock names (the engine keeps no workspace state). Roles and
+the TTL / wait values are first values.
+
+## 16. Follow-ups closed after Phase H
+
+| What | Where |
+|---|---|
+| Move a panel to another workspace from its header menu (other open workspaces; one that already has a browser is shown but cannot be chosen); a moved browser panel takes its tabs, in memory and in `browser_tabs`. Ctrl+Alt+←/→/↑/↓ puts the focused panel on that side of the area | `WorkspaceHub.tsx: MoveMenu`, `PanelLayout.tsx`, `layout.ts` (`edge`), `shortcuts.ts`, `browser/controller.js: moveWorkspace`, `main.js` (`panel-moved` → `moveWorkspace`) |
+| The hub says "signed out" or "Face Lock" (`signed_out` / `locked` refusal) | `workspaces-handlers.js` (`isSignedOut`), `services/workspaces/store.ts`, `WorkspaceHub.tsx` |
+| Per-site permissions in the Jarvis Browser: camera, microphone, geolocation, notifications, clipboard-read are asked in a banner in the panel (the page steps aside, `browser:overlay`), remembered per origin in `browser_settings.json`, listed and removed in Settings > Safety; everything else denied; nothing asked while automation drives the tab (denied, not remembered; automation taking a tab drops its open question; a question unanswered for 60 s is a "no") | `browser/guards.js` (`askablePermissions`), `browser/controller.js` (`askPermission`, `answerPermission`), `browser/settings.js`, `browser-handlers.js` (4 channels), `BrowserPanel.tsx`, `SitePermissionsGroup.tsx` |
+| Suspension keeps in-page state: the page is asked first (isolated world); a focused editable field or typed but unsent input keeps the tab live (logged); otherwise the scroll position is restored after the reload | `browser/guards.js: pageSuspendState`, `pageScrollRestore`; `browser/controller.js: suspendSafely` |
+| `workspace_tasks` clean-up at start (after 2 min) and daily: finished links older than 30 days, and links whose engine task is gone (only when the engine's own list was read) | `workspaces/task-prune.js`, `controller.js: taskPrune` |
+| A `workspaces/` folder made before Phase H is tightened to 0700 at every start (POSIX) | `platform/paths.js: ownerOnlyDir`, `workspaces/store.js` |
+| Status > Logs uses the shared mask (`<user>`, `<email>`, `<openai-key>` …; long key-like runs `<redacted>`) | `services/logs.ts`, `services/mask.ts: maskStrict`, `mask-rules.json` (`opaque`) |
+| The platform app catalog on Windows (Start menu shortcuts) and macOS (.app bundles) | `platform/apps.js: findOtherApp` |
+

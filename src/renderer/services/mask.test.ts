@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mask } from './mask';
+import { mask, maskStrict } from './mask';
 import rules from '../../../electron/services/mask-rules.json';
 
 describe('shared masking (electron/services/mask-rules.json)', () => {
@@ -30,5 +30,12 @@ describe('shared masking (electron/services/mask-rules.json)', () => {
   it('reads one rule file with secrets and personal rules', () => {
     expect(rules.secrets.length).toBeGreaterThan(5);
     expect(rules.personal.map((r) => r.to)).toEqual(['$1<user>', '$1<user>', '<email>']);
+    expect(rules.opaque.map((r) => r.to)).toEqual(['<redacted>']);
+  });
+
+  it('maskStrict also hides long key-like runs (Status > Logs); mask leaves them', () => {
+    const id = '0123456789abcdef0123456789abcdef0123';
+    expect(mask(`id ${id}`)).toBe(`id ${id}`);
+    expect(maskStrict(`id ${id} for /home/prince/x`)).toBe('id <redacted> for /home/<user>/x');
   });
 });

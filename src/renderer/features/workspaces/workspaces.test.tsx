@@ -17,7 +17,7 @@ import { mapSlot } from './panels/PendingPanel';
 const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
 
 /** A small stand-in for the Workspace Controller: the same answers and one event per change. */
-function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
+function fakeController(opts: { fail?: boolean; recovered?: boolean; refuse?: string } = {}) {
   let n = 0;
   const id = (p: string) => `${p}_${String(++n).padStart(16, '0')}`;
   let revision = 0;
@@ -26,6 +26,7 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
   const closed: Workspace[] = [];
   const panels = new Map<string, WorkspacePanel[]>();
   let emit: (type: string, extra?: Record<string, unknown>) => void = () => {};
+  const moves: { panelId: string; from: string; to: string }[] = [];
   const bump = (type: string, extra: Record<string, unknown> = {}) => {
     revision += 1;
     emit(type, { revision, ...extra });
@@ -40,6 +41,7 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
   const answers: Record<string, (a?: unknown) => unknown> = {
     'workspaces:restore': () => {
       if (opts.fail) return { ok: false, code: 'unavailable', message: 'no file' };
+      if (opts.refuse) return { ok: false, code: opts.refuse };
       if (!open.length) {
         const w = make('General');
         open.push(w);
@@ -132,6 +134,23 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
       }
       return { ok: false, code: 'not_found' };
     },
+    'workspaces:move-panel': (a) => {
+      const { panelId, workspaceId } = a as { panelId: string; workspaceId?: string };
+      for (const [wid, list] of panels) {
+        const p = list.find((x) => x.id === panelId);
+        if (!p) continue;
+        const to = workspaceId ?? wid;
+        const target = panels.get(to) ?? [];
+        if (to !== wid && p.type === 'browser' && target.some((x) => x.type === 'browser')) return { ok: false, code: 'limit' };
+        panels.set(wid, list.filter((x) => x.id !== panelId));
+        const moved = { ...p, workspaceId: to };
+        panels.set(to, [...(to === wid ? panels.get(wid)! : target), moved]);
+        moves.push({ panelId, from: wid, to });
+        bump('panel-moved', { panelId, from: wid, to });
+        return ok({ panel: moved });
+      }
+      return { ok: false, code: 'not_found' };
+    },
     'workspaces:save': (a) => {
       const s = a as { workspaceId: string; layout?: Record<string, unknown>; activePanelId?: string | null; panels?: { id: string; state?: Record<string, unknown> }[] };
       const w = find(s.workspaceId);
@@ -153,13 +172,14 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
     },
     open,
     panels,
+    moves,
     get activeId() {
       return activeId;
     },
   };
 }
 
-function setup(opts: { fail?: boolean; recovered?: boolean } = {}) {
+function setup(opts: { fail?: boolean; recovered?: boolean; refuse?: string } = {}) {
   const ctl = fakeController(opts);
   const fake = fakeBridge({
     ...ctl.answers,
@@ -255,6 +275,19 @@ describe('workspace tab strip', () => {
     expect(screen.getByTestId('visual-hub')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
+
+  it('says why when refused: signed out is not Face Lock, and neither offers Try again', async () => {
+    setup({ refuse: 'signed_out' });
+    expect(await screen.findByText(/You are signed out\. Sign in to see your workspaces/)).toBeTruthy();
+    expect(screen.queryByText(/Face Lock/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('Face Lock says Face Lock', async () => {
+    setup({ refuse: 'locked' });
+    expect(await screen.findByText(/Face Lock is on\. Unlock Jarvis to see your workspaces/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
 });
 
 describe('Phase H: recovery shown to the user', () => {
@@ -318,6 +351,74 @@ describe('panels', () => {
     fireEvent.dragOver(zone);
     fireEvent.drop(zone);
     await waitFor(() => expect((ctl.open[0].layout as { root: { dir: string } }).root.dir).toBe('column'));
+  });
+
+  it('moves a panel to another workspace from its header menu; the layout here drops it', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    for (const name of [/Tasks/, /Research/]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Add panel' }));
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+    }
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(1));
+    const home = ctl.open[0].id;
+    // Only one workspace: the menu says there is nowhere to go.
+    await userEvent.click(screen.getByRole('button', { name: 'Move Research to another workspace' }));
+    expect(screen.getByText('There is no other open workspace.')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'Move to another workspace' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Move to another workspace' })).toBeNull());
+    expect(screen.getByTestId('workspace-hub')).toBeTruthy();
+    // A second workspace, then back to the first.
+    ctl.answers['workspaces:create']({ title: 'Second' });
+    ctl.answers['workspaces:switch']({ id: home });
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true'));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Research to another workspace' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Second' }));
+    await waitFor(() => expect(ctl.moves).toHaveLength(1));
+    expect(ctl.moves[0].to).toBe(ctl.open[1].id);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Research' })).toBeNull());
+    expect(await screen.findByText(/Research moved to Second/)).toBeTruthy();
+    await waitFor(() => expect((ctl.open[0].layout as { root: { type: string } }).root.type).toBe('panel'));
+  });
+
+  it('a browser panel cannot be moved into a workspace that already has one', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const home = ctl.open[0].id;
+    ctl.answers['workspaces:open-panel']({ workspaceId: home, type: 'browser' });
+    ctl.answers['workspaces:create']({ title: 'Has browser' });
+    ctl.answers['workspaces:open-panel']({ workspaceId: ctl.open[1].id, type: 'browser' });
+    ctl.answers['workspaces:create']({ title: 'Empty one' });
+    ctl.answers['workspaces:switch']({ id: home });
+    await waitFor(() => expect(tabs()).toHaveLength(3));
+    const button = await screen.findByRole('button', { name: /^Move .* to another workspace$/ });
+    await userEvent.click(button);
+    await waitFor(() => expect((screen.getByRole('menuitem', { name: /Has browser/ }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByRole('menuitem', { name: /Has browser/ }).textContent).toMatch(/already has a browser/);
+    expect((screen.getByRole('menuitem', { name: 'Empty one' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Ctrl+Alt+arrow moves the focused panel to that side of the area', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    for (const name of [/Tasks/, /Research/]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Add panel' }));
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+    }
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(1));
+    const [tasksId, researchId] = (ctl.panels.get(ctl.open[0].id) ?? []).map((x) => x.id);
+    const hubEl = screen.getByTestId('workspace-hub');
+    // Research (the newest) has the focus: put it on the left, then on top.
+    fireEvent.keyDown(hubEl, { key: 'ArrowLeft', ctrlKey: true, altKey: true });
+    await waitFor(() => expect((ctl.open[0].layout as { root: { children: { id: string }[] } }).root.children.map((c) => c.id)).toEqual([researchId, tasksId]));
+    fireEvent.keyDown(hubEl, { key: 'ArrowUp', ctrlKey: true, altKey: true });
+    await waitFor(() => expect((ctl.open[0].layout as { root: { dir: string; children: { id: string }[] } }).root).toMatchObject({ dir: 'column', children: [{ id: researchId }, { id: tasksId }] }));
+    // A divider with the focus ignores Ctrl+Alt+arrow (that is the panel's key).
+    const before = JSON.stringify(ctl.open[0].layout);
+    fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowDown', ctrlKey: true, altKey: true });
+    await waitFor(() => expect((ctl.open[0].layout as { root: { children: { id: string }[] } }).root.children.map((c) => c.id)).toEqual([tasksId, researchId]));
+    expect(JSON.stringify(ctl.open[0].layout)).not.toBe(before);
   });
 
   it('keeps a saved layout that names a panel that no longer exists usable', async () => {

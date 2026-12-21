@@ -84,6 +84,17 @@ describe('layout reducer', () => {
     expect(layoutReducer(l, { type: 'move', id: A, target: D, side: 'left' })).toBe(l);
   });
 
+  it('moves a panel to one side of the whole area (the keyboard), and ignores what cannot move', () => {
+    const l = add(add(add(EMPTY_LAYOUT, A), B), C);
+    expect(panelIds(layoutReducer(l, { type: 'edge', id: C, side: 'left' }).root)).toEqual([C, A, B]);
+    const top = layoutReducer(l, { type: 'edge', id: B, side: 'top' });
+    expect(top.root).toMatchObject({ dir: 'column', children: [{ id: B }, { dir: 'row', children: [{ id: A }, { id: C }] }] });
+    expect(layoutReducer(l, { type: 'edge', id: C, side: 'right' })).toBe(l);
+    expect(layoutReducer(l, { type: 'edge', id: D, side: 'left' })).toBe(l);
+    const one = add(EMPTY_LAYOUT, A);
+    expect(layoutReducer(one, { type: 'edge', id: A, side: 'left' })).toBe(one);
+  });
+
   it('resizes a split, never below the minimum, and ignores a wrong path', () => {
     const l = add(add(add(EMPTY_LAYOUT, A), B), C, B, 'bottom');
     const r = layoutReducer(l, { type: 'resize', path: [1], sizes: [0.99, 0.01] });
@@ -138,6 +149,9 @@ describe('templates, shortcuts and routing', () => {
     const k = (o: Partial<KeyboardEvent>) => matchShortcut({ key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
     expect(k({ key: 't', code: 'KeyT', ctrlKey: true, altKey: true })).toEqual({ id: 'new' });
     expect(k({ key: 'Tab', ctrlKey: true })).toEqual({ id: 'next' });
+    expect(k({ key: 'ArrowLeft', ctrlKey: true, altKey: true })).toEqual({ id: 'panelLeft' });
+    expect(k({ key: 'ArrowDown', ctrlKey: true, altKey: true })).toEqual({ id: 'panelDown' });
+    expect(k({ key: 'ArrowLeft', altKey: true, shiftKey: true })).toEqual({ id: 'moveTabLeft' });
     expect(k({ key: 'Tab', ctrlKey: true, shiftKey: true })).toEqual({ id: 'prev' });
     expect(k({ key: '3', code: 'Digit3', ctrlKey: true, altKey: true })).toEqual({ id: 'goto', n: 3 });
     expect(k({ key: 'm', code: 'KeyM', ctrlKey: true, altKey: true })).toEqual({ id: 'maximize' });

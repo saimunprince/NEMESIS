@@ -209,6 +209,8 @@ export type LayoutAction =
   | { type: 'add'; id: string; target?: string | null; side?: Side }
   | { type: 'remove'; id: string }
   | { type: 'move'; id: string; target: string; side: Side }
+  /** The panel to one side of the whole area (the keyboard's Ctrl+Alt+arrow). */
+  | { type: 'edge'; id: string; side: Exclude<Side, 'center'> }
   | { type: 'resize'; path: number[]; sizes: number[] }
   | { type: 'maximize'; id: string }
   | { type: 'restore' }
@@ -231,6 +233,12 @@ export function layoutReducer(layout: Layout, action: LayoutAction): Layout {
       if (action.side === 'center') return { ...layout, root: swap(layout.root, action.id, action.target) };
       const rest = without(layout.root, (id) => id === action.id);
       return { ...layout, root: insert(rest, action.id, action.target, action.side) };
+    }
+    case 'edge': {
+      const ids = panelIds(layout.root);
+      if (!ids.includes(action.id) || ids.length < 2) return layout;
+      const next = insert(without(layout.root, (id) => id === action.id), action.id, null, action.side);
+      return JSON.stringify(next) === JSON.stringify(layout.root) ? layout : { ...layout, root: next, maximized: null };
     }
     case 'resize': {
       const split = splitAt(layout.root, action.path);

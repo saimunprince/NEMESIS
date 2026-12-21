@@ -58,6 +58,9 @@ const ENGINE_TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
 const TASK_STATUS = /^[a-z_]{1,20}$/;
 const MAX_TASK_CHECKPOINTS = 50;
 const MAX_TASKS_LISTED = 100;
+// A finished task's link is kept this long, then dropped with its checkpoints (taskPrune).
+const TASK_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const FINAL_TASK_STATUSES = Object.freeze(['done', 'failed', 'cancelled', 'stopped']);
 
 class Refusal extends Error {
   constructor(code, message, field) {
@@ -467,7 +470,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
         renumberPanels(d, from.id);
       }
       target.forEach((id, i) => rows.setPanelPosition(d, id, i));
-      return { value: { panel: rows.getPanel(d, p.id) }, event: { panelId: p.id, from: from.id, to: to.id, position } };
+      return { value: { panel: rows.getPanel(d, p.id) }, event: { panelId: p.id, panelType: p.type, from: from.id, to: to.id, position } };
     });
   }
 
@@ -802,6 +805,42 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     });
   }
 
+  /**
+   * Drops task links that are no longer useful, with their checkpoints: a finished task (done,
+   * failed, cancelled, stopped) last changed more than `maxAgeMs` ago (30 days), and, when the
+   * engine's full task list is given, a row whose engine task no longer exists. A row changed at or
+   * after `listedAt` (the moment the list was read) is never dropped for being missing from it.
+   * No event and no change-counter bump (task links are not layout).
+   * @param {{ engineTaskIds?: string[]|null, listedAt?: number, maxAgeMs?: number }} [raw]
+   */
+  function taskPrune(raw) {
+    const a = arg(raw);
+    const d = ensure();
+    if (!d) return unavailable();
+    const at = now();
+    const maxAge = Number.isFinite(a.maxAgeMs) && a.maxAgeMs >= 0 ? a.maxAgeMs : TASK_KEEP_MS;
+    const known = Array.isArray(a.engineTaskIds) ? new Set(a.engineTaskIds.map(String)) : null;
+    const listedAt = Number.isFinite(a.listedAt) ? a.listedAt : at;
+    try {
+      return d.transaction(() => {
+        const marks = FINAL_TASK_STATUSES.map(() => '?').join(', ');
+        const drop = new Set(d.prepare(`select id from workspace_tasks where status in (${marks}) and updated_at < ?`).all(...FINAL_TASK_STATUSES, at - maxAge).map((r) => r.id));
+        if (known) {
+          for (const r of d.prepare('select id, engine_task_id, updated_at from workspace_tasks where updated_at < ?').all(listedAt)) {
+            if (!r.engine_task_id || !known.has(r.engine_task_id)) drop.add(r.id);
+          }
+        }
+        const delCheckpoints = d.prepare('delete from task_checkpoints where task_id = ?');
+        const delTask = d.prepare('delete from workspace_tasks where id = ?');
+        for (const id of drop) { delCheckpoints.run(id); delTask.run(id); }
+        return { ok: true, removed: drop.size };
+      })();
+    } catch (err) {
+      log.warn?.(`[Workspaces] task clean-up failed: ${err && err.message ? err.message : err}`);
+      return { ok: false, code: 'failed', message: 'The task links could not be cleaned.' };
+    }
+  }
+
   /** For diagnostics: facts only, never titles or panel contents. */
   function status() {
     if (!db) return { open: false, failure, file: path.join(dir, 'workspaces.db') };
@@ -827,12 +866,12 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     openPanel, closePanel, movePanel, save, restore, status, shutdown,
     browserData,
     mapGet, mapSave, locationsList, locationSave, locationDelete, routesList, routeSave, routeDelete,
-    taskSync, tasks,
+    taskSync, tasks, taskPrune,
     on: bus.on,
   };
 }
 
 module.exports = {
   createWorkspaceController, SINGLE_PANEL_TYPES, MAX_OPEN, MAX_PANELS, KEEP_CLOSED, MAX_TITLE, TEMPLATES, PANEL_TYPE, ID,
-  MAX_PANEL_STATE_CHARS, MAX_LAYOUT_CHARS, MAX_MAP_LAYERS_CHARS, ROUTE_MODES,
+  MAX_PANEL_STATE_CHARS, MAX_LAYOUT_CHARS, MAX_MAP_LAYERS_CHARS, ROUTE_MODES, TASK_KEEP_MS,
 };

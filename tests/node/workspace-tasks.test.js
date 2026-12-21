@@ -137,3 +137,69 @@ test('stopWorkspaceTasks (the emergency stop hook): stops open workflows and wor
   assert.deepEqual(res, { ok: true, stopped: ['t-00000001', 't-00000002'] });
   assert.deepEqual(sent.filter((b) => b.action === 'stop').map((b) => b.id), ['t-00000001', 't-00000002']);
 });
+
+// ── clean-up (task-prune.js) ────────────────────────────────────────────────
+
+const { pruneWorkspaceTasksOnce, startWorkspaceTaskPrune, DAY_MS } = require('../../electron/services/workspaces/task-prune');
+
+function makeAt(clock) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ws-tasks-'));
+  made.push(dir);
+  let n = 0;
+  const c = createWorkspaceController({ dir, driver: ShimDatabase, idGen: (p) => `${p}_${(++n).toString(16).padStart(16, '0')}`, now: () => clock.t, log: quiet });
+  const home = c.restore().activeId;
+  return { c, home };
+}
+const countRows = (c, table) => c.browserData((d) => d.prepare(`select count(*) as n from ${table}`).get().n).value;
+
+test('clean-up: a finished task older than 30 days goes with its checkpoints; open and recent ones stay', async () => {
+  const clock = { t: 1_000_000 };
+  const { c, home } = makeAt(clock);
+  c.taskSync({ id: 't-old-done', status: 'done', workspaceId: home, steps: steps('done') });
+  c.taskSync({ id: 't-old-open', status: 'interrupted', workspaceId: home, steps: steps('started') });
+  clock.t += 31 * DAY_MS;
+  c.taskSync({ id: 't-new-done', status: 'failed', workspaceId: home, steps: steps('failed') });
+  assert.equal(countRows(c, 'task_checkpoints'), 3);
+  const out = await pruneWorkspaceTasksOnce({ controller: c, log: quiet, now: () => clock.t });
+  assert.equal(out.ok, true);
+  assert.equal(out.removed, 1);
+  assert.deepEqual(c.tasks().tasks.map((t) => t.engineTaskId).sort(), ['t-new-done', 't-old-open']);
+  assert.equal(countRows(c, 'task_checkpoints'), 2, 'the dropped task\'s checkpoints went too');
+});
+
+test('clean-up: a row whose engine task is gone is dropped when the engine lists its tasks; an offline list drops nothing', async () => {
+  const clock = { t: 1_000_000 };
+  const { c, home } = makeAt(clock);
+  c.taskSync({ id: 't-still-here', status: 'running', workspaceId: home, steps: [] });
+  c.taskSync({ id: 't-gone-away', status: 'running', workspaceId: home, steps: [] });
+  clock.t += 1000;
+  const offline = await pruneWorkspaceTasksOnce({ controller: c, log: quiet, now: () => clock.t, listEngineTasks: async () => ({ ok: true, offline: true, tasks: [] }) });
+  assert.equal(offline.removed, 0, 'the app\'s cached copy is not the engine\'s list');
+  const failing = await pruneWorkspaceTasksOnce({ controller: c, log: quiet, now: () => clock.t, listEngineTasks: async () => { throw new Error('down'); } });
+  assert.equal(failing.removed, 0);
+  const out = await pruneWorkspaceTasksOnce({ controller: c, log: quiet, now: () => clock.t, listEngineTasks: async () => ({ ok: true, tasks: [{ id: 't-still-here' }] }) });
+  assert.equal(out.removed, 1);
+  assert.deepEqual(c.tasks().tasks.map((t) => t.engineTaskId), ['t-still-here']);
+});
+
+test('clean-up: a row linked after the engine list was read is kept', () => {
+  const clock = { t: 1_000_000 };
+  const { c, home } = makeAt(clock);
+  const listedAt = clock.t;
+  c.taskSync({ id: 't-brand-new', status: 'queued', workspaceId: home, steps: [] });
+  assert.equal(c.taskPrune({ engineTaskIds: [], listedAt }).removed, 0);
+});
+
+test('clean-up runs shortly after start and then daily; main wires it', () => {
+  const calls = [];
+  const stop = startWorkspaceTaskPrune({
+    controller: { taskPrune: () => { calls.push('prune'); return { ok: true, removed: 0 }; } }, log: quiet,
+    setTimeoutFn: (fn, ms) => { calls.push(`timeout ${ms}`); fn(); return 1; },
+    setIntervalFn: (fn, ms) => { calls.push(`interval ${ms}`); return 2; },
+    clearTimeoutFn: () => calls.push('clear'), clearIntervalFn: () => calls.push('clear'),
+  });
+  stop();
+  assert.deepEqual(calls, ['timeout 120000', 'prune', `interval ${DAY_MS}`, 'clear', 'clear']);
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /startWorkspaceTaskPrune\(\{ controller: services\.workspaces, listEngineTasks: /);
+});

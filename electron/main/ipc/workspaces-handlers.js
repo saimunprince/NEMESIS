@@ -117,10 +117,13 @@ const compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v 
  * @param {object} o
  * @param {() => any} o.getController   the Workspace Controller (null until main.js made it)
  * @param {() => boolean} [o.isLocked]  Face Lock or signed out
+ * @param {() => boolean} [o.isSignedOut]  signed out (the refusal then says `signed_out`, not `locked`)
  * @param {() => any} [o.getWindow]     the main window: each committed change is sent to it
  */
-function registerWorkspaces({ getController, isLocked = () => false, getWindow = () => null, ipcMain = electronIpcMain, log = console } = {}) {
+function registerWorkspaces({ getController, isLocked = () => false, isSignedOut = () => false, getWindow = () => null, ipcMain = electronIpcMain, log = console } = {}) {
   const locked = () => { try { return Boolean(isLocked()); } catch { return true; } };
+  // Which reason the window shows: signed out, or Face Lock (both refuse the same way).
+  const lockCode = () => { try { return isSignedOut() ? 'signed_out' : 'locked'; } catch { return 'locked'; } };
   const failed = (err) => {
     log.warn?.(`[Workspaces] handler failed: ${err && err.message ? err.message : err}`);
     return { ok: false, code: 'failed', message: 'The workspaces could not be changed.' };
@@ -129,7 +132,7 @@ function registerWorkspaces({ getController, isLocked = () => false, getWindow =
 
   const run = (channel) => V.guard((_e, raw) => {
     const args = compact(CHECKS[channel](V.objectArg(raw, { depth: 6 })));
-    if (locked()) return { ok: false, code: 'locked' };
+    if (locked()) return { ok: false, code: lockCode() };
     const c = controller();
     if (!c) return { ok: false, code: 'not_ready' };
     return c[METHODS[channel]](args);

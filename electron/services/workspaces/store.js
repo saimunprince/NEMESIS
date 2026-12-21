@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { migrate, MIGRATIONS, SchemaTooNewError } = require('./schema');
+const { ownerOnlyDir } = require('../../platform/paths');
 
 const DB_NAME = 'workspaces.db';
 
@@ -54,6 +55,8 @@ function openWorkspacesDb(dir, opts = {}) {
   // Owner only: the file holds browsing history and places (Phase H security review). The mode
   // applies when the folder is made; Windows ignores it (the profile folder's ACL protects it).
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // A folder made before Phase H kept the default mode: tighten it on every start.
+  (opts.ownerOnlyDir || ownerOnlyDir)(dir);
   const file = path.join(dir, DB_NAME);
   const existed = fs.existsSync(file);
   const db = new Database(file);

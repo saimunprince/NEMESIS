@@ -4,7 +4,7 @@
  */
 import type { MessageKey } from '../../i18n';
 
-export type ShortcutId = 'new' | 'close' | 'next' | 'prev' | 'goto' | 'maximize' | 'closePanel' | 'addPanel' | 'moveTabLeft' | 'moveTabRight';
+export type ShortcutId = 'new' | 'close' | 'next' | 'prev' | 'goto' | 'maximize' | 'closePanel' | 'addPanel' | 'moveTabLeft' | 'moveTabRight' | 'panelLeft' | 'panelRight' | 'panelUp' | 'panelDown';
 
 export const SHORTCUTS: readonly { id: ShortcutId; keys: string; label: MessageKey }[] = [
   { id: 'new', keys: 'Ctrl+Alt+T', label: 'ws.key.new' },
@@ -15,6 +15,7 @@ export const SHORTCUTS: readonly { id: ShortcutId; keys: string; label: MessageK
   { id: 'addPanel', keys: 'Ctrl+Alt+P', label: 'ws.key.addPanel' },
   { id: 'maximize', keys: 'Ctrl+Alt+M', label: 'ws.key.maximize' },
   { id: 'closePanel', keys: 'Ctrl+Alt+X', label: 'ws.key.closePanel' },
+  { id: 'panelLeft', keys: 'Ctrl+Alt+←/→/↑/↓', label: 'ws.key.movePanel' },
   { id: 'moveTabLeft', keys: 'Alt+Shift+←/→', label: 'ws.key.moveTab' },
 ];
 
@@ -33,10 +34,15 @@ export function matchShortcut(e: KeyLike): { id: ShortcutId; n?: number } | null
     if (k === 'M') return { id: 'maximize' };
     if (k === 'X') return { id: 'closePanel' };
     if (k === 'P') return { id: 'addPanel' };
+    const arrow = ({ ArrowLeft: 'panelLeft', ArrowRight: 'panelRight', ArrowUp: 'panelUp', ArrowDown: 'panelDown' } as const)[e.key as 'ArrowLeft'];
+    if (arrow) return { id: arrow };
   }
   if (!ctrl && e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return { id: e.key === 'ArrowLeft' ? 'moveTabLeft' : 'moveTabRight' };
   return null;
 }
+
+/** The side of the whole area a Ctrl+Alt+arrow puts the focused panel on. */
+export const PANEL_SIDE = { panelLeft: 'left', panelRight: 'right', panelUp: 'top', panelDown: 'bottom' } as const;
 
 /** `ids` with `id` moved one place left (-1) or right (+1). Same array when it cannot move. */
 export function shifted(ids: string[], id: string, by: -1 | 1): string[] {

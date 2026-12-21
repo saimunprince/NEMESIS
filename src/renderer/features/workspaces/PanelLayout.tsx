@@ -21,6 +21,8 @@ export interface PanelLayoutProps {
   onLayout: (next: Layout) => void;
   onClosePanel: (id: string) => void;
   onFocusPanel: (id: string) => void;
+  /** The "move to another workspace" menu of one panel (the hub draws it); no button without it. */
+  renderMoveMenu?: (panel: WorkspacePanel, close: () => void) => ReactNode;
 }
 
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom', 'center'];
@@ -52,6 +54,7 @@ export function PanelLayout(p: PanelLayoutProps) {
       onMaximise={() => apply({ type: 'maximize', id: panel.id })}
       onClose={() => p.onClosePanel(panel.id)}
       onFocus={() => p.onFocusPanel(panel.id)}
+      renderMoveMenu={p.renderMoveMenu ? (close) => p.renderMoveMenu!(panel, close) : undefined}
     >
       {p.renderBody(panel)}
     </PanelFrame>
@@ -143,6 +146,8 @@ function Divider({ dir, value, onDrag, onDone }: { dir: 'row' | 'column'; value:
         const back = dir === 'row' ? 'ArrowLeft' : 'ArrowUp';
         const fwd = dir === 'row' ? 'ArrowRight' : 'ArrowDown';
         if (e.key !== back && e.key !== fwd) return;
+        // Ctrl+Alt+arrow moves the focused panel (the hub's shortcut), not this divider.
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         e.preventDefault();
         e.stopPropagation();
         onDone(e.key === fwd ? KEY_STEP : -KEY_STEP);
@@ -164,11 +169,13 @@ interface FrameProps {
   onMaximise: () => void;
   onClose: () => void;
   onFocus: () => void;
+  renderMoveMenu?: (close: () => void) => ReactNode;
   children: ReactNode;
 }
 
 function PanelFrame(p: FrameProps) {
   const [over, setOver] = useState<Side | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
   const dropping = p.dragId !== null && p.dragId !== p.panel.id;
   return (
     <section className="nx-ws-panel" data-type={p.panel.type} data-focused={p.focused ? 'true' : undefined} aria-label={p.title} data-panel-id={p.panel.id} onFocusCapture={p.onFocus} onPointerDownCapture={p.onFocus}>
@@ -186,6 +193,14 @@ function PanelFrame(p: FrameProps) {
         <Icon name={p.icon} size={13} />
         <h3 className="nx-ws-ptitle">{p.title}</h3>
         <div className="nx-ws-pactions">
+          {p.renderMoveMenu && (
+            <div className="nx-ws-add">
+              <button type="button" className="nx-icon-btn nx-icon-btn-small" aria-label={t('ws.moveToNamed', { title: p.title })} title={t('ws.moveTo')} aria-haspopup="menu" aria-expanded={moveOpen} onClick={() => setMoveOpen(!moveOpen)}>
+                <Icon name="chevRight" size={12} />
+              </button>
+              {moveOpen && p.renderMoveMenu(() => setMoveOpen(false))}
+            </div>
+          )}
           <button type="button" className="nx-icon-btn nx-icon-btn-small" aria-label={p.maximised ? t('ws.restoreNamed', { title: p.title }) : t('ws.maximiseNamed', { title: p.title })} title={`${p.maximised ? t('ws.restorePanel') : t('ws.maximise')} (Ctrl+Alt+M)`} aria-pressed={p.maximised} onClick={p.onMaximise}>
             <Icon name={p.maximised ? 'minus' : 'plus'} size={12} />
           </button>

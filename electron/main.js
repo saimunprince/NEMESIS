@@ -2075,9 +2075,11 @@ function buildServices() {
   // Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
   try {
     services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
-    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, isSignedOut: () => !isLocked() && signedOut(), getWindow: () => mainWindow, log: console });
     // Phase H: a crash restore and a restore failure are also kept in Status → Problems.
     require('./services/workspaces/recovery').watchWorkspaceRecovery({ controller: services.workspaces, problems });
+    // Task links (workspace_tasks) of finished tasks older than 30 days, or of engine tasks that are gone: dropped at start and daily.
+    require('./services/workspaces/task-prune').startWorkspaceTaskPrune({ controller: services.workspaces, listEngineTasks: () => (services.voiceBeta?.tasksCommand ? services.voiceBeta.tasksCommand({ action: 'list' }) : Promise.resolve({ ok: false })), log: console });
   } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
   // Jarvis Browser (Phase D, services/browser/*): visible tabs in the Visual Hub, the web agent's guards, tabs/history/bookmarks in workspaces.db.
   try {
@@ -2091,6 +2093,8 @@ function buildServices() {
       controller: services.browser, onSecurity, getSettings: () => services.webSafety?.get(),
       askUser: (q) => (heldOrLocked() || !services.voiceBeta?.askUser ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
     });
+    // A browser panel moved to another workspace takes its tabs along.
+    services.workspaces?.on?.((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) services.browser?.moveWorkspace({ from: ev.from, to: ev.to }); });
     require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, getAutomation: () => services.browserAutomation, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
   // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.

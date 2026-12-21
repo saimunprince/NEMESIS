@@ -1,5 +1,5 @@
 {
-  "//": "Masking rules shared by the main process (electron/services/log-redact.js, problems.js) and the page (src/renderer/services/mask.ts). Each rule is a RegExp source, its flags and the replacement. secrets: keys, tokens, passwords (order matters: specific shapes before the generic key=value rule). personal: the user folder name and e-mail addresses.",
+  "//": "Masking rules shared by the main process (electron/services/log-redact.js, problems.js) and the page (src/renderer/services/mask.ts). Each rule is a RegExp source, its flags and the replacement. secrets: keys, tokens, passwords (order matters: specific shapes before the generic key=value rule). personal: the user folder name and e-mail addresses. opaque (the page's Status > Logs only, src/renderer/services/mask.ts maskStrict): any long unbroken run of key-like characters, which main does not apply because Problems and the log file quote hashes and ids on purpose.",
   "secrets": [
     {
       "pattern": "\\beyJ[\\w-]{5,}\\.eyJ[\\w-]{5,}\\.[\\w-]*",
@@ -77,7 +77,7 @@
       "to": "<stripe-key>"
     },
     {
-      "pattern": "(\\b[\\w-]*(?:api[_-]?key|apikey|key|token|secret|password|passwd|pwd|signature|sig|auth|code_verifier|refresh_token|access_token|id_token|client_secret)[\"']?\\s*[=:]\\s*[\"']?)([^\\s\"'&,;}<>]{4,})",
+      "pattern": "(\\b[\\w-]*(?:api[_-]?key|apikey|key|token|secret|password|passwd|pwd|signature|sig|auth|code_verifier|refresh_token|access_token|id_token|client_secret|cookie|session[_-]?id)[\"']?\\s*[=:]\\s*[\"']?)([^\\s\"'&,;}<>]{4,})",
       "flags": "gi",
       "to": "$1<redacted>"
     }
@@ -97,6 +97,13 @@
       "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
       "flags": "g",
       "to": "<email>"
+    }
+  ],
+  "opaque": [
+    {
+      "pattern": "[A-Za-z0-9_+/=-]{32,}",
+      "flags": "g",
+      "to": "<redacted>"
     }
   ]
 }

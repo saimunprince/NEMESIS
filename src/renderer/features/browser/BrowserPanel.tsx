@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ipc as sharedIpc } from '../../services/ipc';
 import type { IpcClient } from '../../services/ipc';
-import { browserError, browserText } from './strings';
+import { browserError, browserText, permissionWords } from './strings';
 import { t as tr } from '../../i18n';
-import { browserPanelMounted } from '../../services/browser/overlay';
+import { browserPanelMounted, useBrowserOverlay } from '../../services/browser/overlay';
 import './browser.css';
-import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserTab } from '../../types/ipc';
+import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserPermissionAsk, BrowserTab } from '../../types/ipc';
+
 
 /**
  * Jarvis Browser panel (docs/JARVIS_WORKSPACE_PLAN.md Phase D). The page itself is NOT in this
@@ -44,6 +45,10 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
   const [bookmarks, setBookmarks] = useState<BrowserBookmark[]>([]);
   const [history, setHistory] = useState<BrowserHistoryEntry[]>([]);
   const [downloading, setDownloading] = useState(0);
+  // A site's permission questions (camera, microphone, location, notifications, clipboard): asked here, one at a time.
+  const [asks, setAsks] = useState<BrowserPermissionAsk[]>([]);
+  // The page steps aside while a question is up, so it cannot cover or crowd the banner.
+  useBrowserOverlay(asks.length > 0, 'browser-permission');
   const stage = useRef<HTMLDivElement | null>(null);
   const started = useRef(false);
 
@@ -96,6 +101,12 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
       case 'takeover': case 'automation': case 'restored': case 'reordered':
         void refresh();
         break;
+      case 'permission':
+        if (e.ask) { const ask = e.ask; setAsks((list) => (list.some((q) => q.id === ask.id) ? list : [...list, { ...ask, tabId: e.tabId }])); }
+        break;
+      case 'permission-done':
+        setAsks((list) => list.filter((q) => q.id !== e.id));
+        break;
       case 'find':
         setFindResult({ active: e.activeMatch ?? 0, matches: e.matches ?? 0 });
         break;
@@ -106,6 +117,18 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
         break;
     }
   }), [api, workspaceId, refresh]);
+
+  // Questions asked before this panel was shown.
+  useEffect(() => {
+    let gone = false;
+    void api.invoke('browser:permission-pending', ws ? { workspaceId: ws } : undefined).then((r) => { if (!gone && r && r.ok) setAsks(r.asks); }).catch(() => undefined);
+    return () => { gone = true; };
+  }, [api, ws]);
+  const answerAsk = async (ask: BrowserPermissionAsk, allow: boolean) => {
+    setAsks((list) => list.filter((q) => q.id !== ask.id));
+    const r = await api.invoke('browser:permission-answer', { id: ask.id, allow });
+    if (r && !r.ok && r.code !== 'not_found') setNotice(message(r.code, r.message));
+  };
 
   useEffect(() => { if (!editing) setAddress(active?.url || ''); }, [active?.url, editing]);
 
@@ -225,6 +248,14 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
         </div>
       )}
       {active?.automating && !active.userControl && <div role="status" className="browser-automating">{browserText('automating')}</div>}
+      {asks[0] && (
+        <div role="alertdialog" aria-label={tr('br.perm.title')} className="browser-permission">
+          <span>{tr('br.perm.ask', { site: asks[0].origin, what: permissionWords(asks[0].permissions) })}</span>
+          <button type="button" onClick={() => void answerAsk(asks[0], true)}>{tr('br.perm.allow')}</button>
+          <button type="button" autoFocus onClick={() => void answerAsk(asks[0], false)}>{tr('br.perm.block')}</button>
+          <small>{tr('br.perm.remembered')}</small>
+        </div>
+      )}
       {findOpen && (
         <div className="browser-find" role="search">
           <input aria-label={tr('br.find')} value={findText} autoFocus onChange={(e) => setFindText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') find(Boolean(findResult), !e.shiftKey); if (e.key === 'Escape') closeFind(); }} />
