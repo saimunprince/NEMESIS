@@ -278,4 +278,4 @@ async function safeFetch({ url, method, headers } = {}, options = {}) {
   }
 }
 
-module.exports = { safeFetch, isPublicAddress, filterHeaders, FetchPolicyError, ALLOWED_REQUEST_HEADERS };
+module.exports = { safeFetch, isPublicAddress, isBlockedHostname, filterHeaders, FetchPolicyError, ALLOWED_REQUEST_HEADERS };
