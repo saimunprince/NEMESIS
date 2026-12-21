@@ -333,6 +333,20 @@
   flex-direction: column;
 }
 
+/* Many panels side by side: each keeps a usable size and the layout scrolls, instead of squeezing a
+   panel until its text stands one letter per line (seen with 7 panels: Monitoring's values, "F…" titles). */
+.nx-ws-layout {
+  overflow: auto;
+}
+
+.nx-ws-split:not([data-dir='column']) > .nx-ws-cell {
+  min-width: 220px;
+}
+
+.nx-ws-split[data-dir='column'] > .nx-ws-cell {
+  min-height: 140px;
+}
+
 .nx-ws-cell {
   display: flex;
   min-width: 0;

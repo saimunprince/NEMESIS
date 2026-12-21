@@ -1524,6 +1524,11 @@ def memory_root() -> str:
     home in `<userData>\\voice-beta-agent` (JARVIS_VOICE_AGENT_HOME). So the root comes from the
     engine's start-up environment, never from a request body (security review E-21). '' = unknown.
     """
+    # The app names the root at start-up (JARVIS_VOICE_MEMORY_ROOT, voice-beta-manager.js): on Linux the
+    # memory lives in ~/.config/Jarvis/Memory while the engine's home is in ~/.config/jarvis — two folders.
+    named = os.environ.get("JARVIS_VOICE_MEMORY_ROOT", "").strip()
+    if named and os.path.isabs(named):
+        return os.path.normpath(named)
     home = os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip()
     if not home:
         return ""

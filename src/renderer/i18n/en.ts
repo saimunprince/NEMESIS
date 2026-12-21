@@ -998,6 +998,8 @@ export const en = {
   'launch.newChat': "New conversation",
   'launch.gView': "View",
   'launch.gPage': "Page",
+  'launch.gPanel': "Visual Hub panel",
+  'launch.panel': "Open {name} panel",
   'launch.gDrawer': "Drawer",
   'launch.gVoice': "Voice",
   'launch.gSafety': "Safety",

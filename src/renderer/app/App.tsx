@@ -35,6 +35,8 @@ import { cameraInUse, useGesture } from '../features/visual/gesture';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
+import { panelTypes } from '../features/workspaces/registry';
+import { requestPanel } from '../features/workspaces/panelRequests';
 import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
@@ -380,6 +382,10 @@ function Shell({ account }: { account: GateAccount }) {
         { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
         ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
         { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
+        // Visual Hub panels (Map, Browser, Tasks…): the hub opens, and focuses or adds that panel.
+        ...panelTypes()
+          .filter((def) => !def.placeholder)
+          .map((def) => ({ id: `panel-${def.type}`, label: t('launch.panel', { name: t(def.title) }), group: t('launch.gPanel'), run: () => { openPage('visual'); requestPanel(def.type); } })),
         ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
         ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
         { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },

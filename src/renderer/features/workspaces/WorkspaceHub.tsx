@@ -17,6 +17,7 @@ import { PANEL_SIDE, SHORTCUTS, matchShortcut, shifted } from './shortcuts';
 import { panelDefinition, panelTypes, registryVersion, restoreState, subscribeRegistry, type PanelContext } from './registry';
 import { registerBuiltInPanels } from './panels';
 import { UnknownPanel } from './panels/PendingPanel';
+import { onPanelRequest } from './panelRequests';
 import { restoreVisual, serializeVisual, withPage } from './panels/VisualPanel';
 import { VisualRouter, pickVisualPanel } from './visualRouter';
 import '../../styles/workspaces.css';
@@ -255,6 +256,20 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
     },
     [active, layout, focusedId, store],
   );
+
+  // The launcher's "Open … panel" (panelRequests.ts): the one this workspace has gets the focus, else one is added.
+  const requested = useRef<(type: string) => void>(() => undefined);
+  requested.current = (type: string) => {
+    const have = panels.find((x) => x.type === type);
+    if (have && active) {
+      setFocused(have.id);
+      void store.save(active.id, { activePanelId: have.id });
+      return;
+    }
+    void addPanel(type);
+  };
+  const activeId = active?.id;
+  useEffect(() => (activeId ? onPanelRequest((type) => requested.current(type)) : undefined), [activeId]);
 
   const closePanel = useCallback(
     async (id: string) => {

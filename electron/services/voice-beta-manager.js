@@ -725,6 +725,11 @@ class VoiceBetaManager {
         logPath: this.logPath,
       });
       const { env } = launch;
+      // Where the account memory folders really are. The engine used to derive it from its own home
+      // (<userData>/Memory), but the shipped profile keeps memory in <appData>/Jarvis/Memory: the same
+      // folder on Windows, a different one on Linux ("Jarvis" vs "jarvis"), so the world brief refused it.
+      const memoryRoot = this.fileMemory && typeof this.fileMemory.rootDir === 'string' ? this.fileMemory.rootDir : '';
+      if (memoryRoot && path.isAbsolute(memoryRoot)) env.JARVIS_VOICE_MEMORY_ROOT = memoryRoot;
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';

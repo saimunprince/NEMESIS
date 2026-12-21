@@ -13,6 +13,7 @@ import { MAX_SAVED_CHARS, restoreVisual, serializeVisual } from './panels/Visual
 import { restoreResearch, researchCue } from './panels/ResearchPanel';
 import { metricValue } from './panels/MonitoringPanel';
 import { mapSlot } from './panels/PendingPanel';
+import { requestPanel } from './panelRequests';
 
 const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
 
@@ -335,6 +336,17 @@ describe('panels', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close Tasks' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Tasks' })).toBeNull());
     expect((ctl.open[0].layout as { root: { type: string } }).root.type).toBe('panel');
+  });
+
+  it('the launcher asks for a panel: asked before the hub is there it waits, then is added once; asked again it is focused, not doubled', async () => {
+    requestPanel('tasks');
+    setup();
+    await waitFor(() => expect(screen.getAllByRole('region', { name: 'Tasks' })).toHaveLength(1));
+    act(() => requestPanel('tasks'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getAllByRole('region', { name: 'Tasks' })).toHaveLength(1);
+    act(() => requestPanel('research'));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Research' })).toBeTruthy());
   });
 
   it('moves a panel by dragging its header onto another panel', async () => {

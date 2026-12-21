@@ -969,6 +969,8 @@ export const bn: Record<keyof typeof en, string> = {
   'launch.newChat': "নতুন কথোপকথন",
   'launch.gView': "ভিউ",
   'launch.gPage': "পাতা",
+  'launch.gPanel': "ভিজ্যুয়াল হাবের প্যানেল",
+  'launch.panel': "{name} প্যানেল খুলুন",
   'launch.gDrawer': "ড্রয়ার",
   'launch.gVoice': "ভয়েস",
   'launch.gSafety': "নিরাপত্তা",
