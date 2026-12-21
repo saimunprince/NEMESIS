@@ -3167,6 +3167,7 @@ export const en = {
   'ws.emptyHint': "Set it up from a template, add a panel, or ask Jarvis to draw something.",
   'ws.setUp': "Set up as",
   'ws.recovered': "Jarvis did not close properly last time. Your workspaces were restored from what was saved.",
+  'ws.browserOnce': "This workspace already shows the browser in another panel. One browser panel per workspace; close this one.",
   'ws.ok': "OK",
   'ws.retry': "Try again",
   'ws.refresh': "Refresh",

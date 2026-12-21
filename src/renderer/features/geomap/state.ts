@@ -149,3 +149,55 @@ export function stateFromRow(row: GeoMapRow | null | undefined): GeoMapState {
 export function pushHistory(history: GeoHistoryItem[], item: GeoHistoryItem): GeoHistoryItem[] {
   return [item, ...history.filter((h) => h.query.toLowerCase() !== item.query.toLowerCase())].slice(0, MAX_HISTORY);
 }
+
+/**
+ * Three-way merge of a map (Phase H: Jarvis's edits never silently overwrite an unsaved user edit).
+ *
+ * `base` is the state both sides started from (the last row the panel loaded or saved), `local` the
+ * panel's state with the user's unsaved edits, `remote` the row as it is now (Jarvis's map_* tools
+ * changed it). Per list (markers, areas, routes) and by id: what the user added stays, what the
+ * user removed stays removed, what the user changed wins over Jarvis's version of the same item,
+ * and everything else is Jarvis's. The view (centre, zoom, bearing, pitch, style) is the user's when
+ * they moved it, else Jarvis's. Search history is the union, newest first. Caps still apply.
+ */
+export function mergeGeoMap(base: GeoMapState, local: GeoMapState, remote: GeoMapState): GeoMapState {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  function mergeList<T extends { id: string }>(b: T[], l: T[], r: T[], max: number): T[] {
+    const byId = (xs: T[]) => new Map(xs.map((x) => [x.id, x]));
+    const B = byId(b);
+    const L = byId(l);
+    const out: T[] = [];
+    const seen = new Set<string>();
+    for (const item of r) {
+      const before = B.get(item.id);
+      const mine = L.get(item.id);
+      seen.add(item.id);
+      if (before && !mine) continue;                                     // the user removed it
+      if (mine && before && !same(mine, before)) { out.push(mine); continue; } // the user changed it
+      out.push(mine && !before ? mine : item);
+    }
+    for (const item of l) {
+      if (seen.has(item.id)) continue;
+      if (B.has(item.id)) continue;                                      // Jarvis removed it, the user did not touch it
+      out.push(item);                                                    // the user added it
+    }
+    return out.slice(0, max);
+  }
+  const viewOf = (s: GeoMapState) => ({ center: s.center, zoom: s.zoom, bearing: s.bearing, pitch: s.pitch });
+  const userMoved = !same(viewOf(local), viewOf(base));
+  const view = userMoved ? viewOf(local) : viewOf(remote);
+  const history = [...local.history, ...remote.history]
+    .filter((h, i, all) => all.findIndex((x) => x.query === h.query && x.at === h.at) === i)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, MAX_HISTORY);
+  return restoreGeoMap(serializeGeoMap({
+    version: GEOMAP_STATE_VERSION,
+    provider: local.provider !== base.provider ? local.provider : remote.provider,
+    style: local.style !== base.style ? local.style : remote.style,
+    ...view,
+    markers: mergeList(base.markers, local.markers, remote.markers, MAX_MARKERS),
+    areas: mergeList(base.areas, local.areas, remote.areas, MAX_AREAS),
+    routes: mergeList(base.routes, local.routes, remote.routes, MAX_ROUTES),
+    history,
+  }));
+}

@@ -29,6 +29,10 @@ const { SEARCH_ENGINES } = require('./settings');
 const POPUPS_PER_WINDOW = 3;
 const POPUP_WINDOW_MS = 10 * 1000;
 const SAVE_DELAY_MS = 600;
+// Background tabs (live but not shown) give their page back after this long; the tab keeps its
+// address and loads it again when shown (Phase H limits). First values, not measured.
+const SUSPEND_AFTER_MS = 10 * 60 * 1000;
+const SWEEP_MS = 60 * 1000;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
 const MAX_FIND = 200;
@@ -71,7 +75,7 @@ function cleanRect(rect) {
  * @param {(kind:string, fields:object) => void} [o.onSecurity]
  * @param {Pick<Console,'log'|'warn'>} [o.log]
  */
-function createBrowserController({ electron, getWindow = () => null, data = null, settings = null, lookup = dns.lookup, onSecurity = () => {}, log = console, now = () => Date.now(), idGen, maxTabs, maxLive, saveDelayMs = SAVE_DELAY_MS } = {}) {
+function createBrowserController({ electron, getWindow = () => null, data = null, settings = null, lookup = dns.lookup, onSecurity = () => {}, log = console, now = () => Date.now(), idGen, maxTabs, maxLive, saveDelayMs = SAVE_DELAY_MS, suspendAfterMs = SUSPEND_AFTER_MS, sweepMs = SWEEP_MS } = {}) {
   const listeners = new Set();
   const dnsCache = new Map();
   const prepared = new Map();          // partition -> session
@@ -470,6 +474,39 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     return { ok: true, hidden: overlays.size > 0 };
   }
 
+  /**
+   * The main window's page was reloaded or its renderer is gone (main.js: did-navigate,
+   * render-process-gone). The overlay ids and the panel rectangle came from the old page, which can
+   * no longer close them, so they are dropped and the page is taken off screen until the new page's
+   * browser panel reports its rectangle again. Without this an overlay id left open by the old page
+   * would keep the browser hidden for good (audit section 13).
+   */
+  function resetWindow(reason = 'reload') {
+    const had = overlays.size;
+    overlays.clear();
+    shown.workspaceId = null;
+    shown.rect = null;
+    shown.visible = false;
+    layout();
+    if (had) log.log?.(`[Browser] window ${String(reason).slice(0, 20)}: ${had} overlay(s) cleared`);
+    return { ok: true, cleared: had };
+  }
+
+  /** Suspends live tabs that were not shown for `suspendAfterMs` (never the shown one). */
+  function sweepIdle() {
+    if (closed) return { ok: true, suspended: [] };
+    const target = shown.visible && overlays.size === 0 ? activeTabOf(shown.workspaceId) : null;
+    const keep = new Set(target ? [target.id] : []);
+    const out = [];
+    for (const tab of tabs.idle(suspendAfterMs, keep)) {
+      detach(tab);
+      if (tabs.suspend(tab)) out.push(tab.id);
+    }
+    return { ok: true, suspended: out };
+  }
+  const sweepTimer = sweepMs > 0 ? setInterval(() => { try { sweepIdle(); } catch (err) { log.warn?.(`[Browser] idle sweep: ${err?.message || err}`); } }, sweepMs) : null;
+  sweepTimer?.unref?.();
+
   // ── takeover, data, settings ─────────────────────────────────────────────
 
   function release({ tabId } = {}) {
@@ -498,12 +535,13 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   }
 
   function status() {
-    return { tabs: tabs.size, live: tabs.all().filter((t) => t.view).length, shown: shown.visible, overlays: overlays.size };
+    return { tabs: tabs.size, live: tabs.all().filter((t) => t.view).length, maxLive: tabs.maxLive, shown: shown.visible, overlays: overlays.size };
   }
 
   /** App quit: every page goes, pending saves are written first. */
   function shutdown() {
     if (closed) return;
+    if (sweepTimer) clearInterval(sweepTimer);
     for (const [ws, timer] of saveTimers) { clearTimeout(timer); saveTabs(ws); }
     saveTimers.clear();
     closed = true;
@@ -514,7 +552,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
 
   return {
     on, list, newTab, closeTab, switchTab, reorderTabs, navigate, back, forward, reload, stop,
-    find, stopFind, zoom, screenshot, setView, setOverlay, release, restore, saveTabs, clearData, status, shutdown,
+    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, saveTabs, clearData, status, shutdown,
     history, bookmarks, downloads,
     // For automation.js (same process only): the tab records and the one shown now.
     _tabs: tabs,
@@ -526,4 +564,4 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   };
 }
 
-module.exports = { createBrowserController, toUrl, cleanRect, POPUPS_PER_WINDOW };
+module.exports = { createBrowserController, toUrl, cleanRect, POPUPS_PER_WINDOW, SUSPEND_AFTER_MS };

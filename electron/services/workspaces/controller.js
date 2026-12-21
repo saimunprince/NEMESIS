@@ -37,6 +37,13 @@ const MAX_LAYOUT_CHARS = 100_000;
 const TEMPLATES = Object.freeze(['general', 'research', 'coding', 'map', 'monitoring']);
 /** Panel types are registered in the renderer (decision 6); main only checks the name's shape. */
 const PANEL_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
+/**
+ * Panel types a workspace holds at most one of (Phase H). The Jarvis Browser keeps ONE page position
+ * per window (browser/controller.js setView): two browser panels in one workspace would fight over
+ * it, and the one that unmounts would hide the other's page. Opening a second one answers the one
+ * that exists (`existed: true`); moving one into a workspace that has one is refused.
+ */
+const SINGLE_PANEL_TYPES = Object.freeze(['browser']);
 const ID = { workspace: /^w_[0-9a-f]{16}$/, panel: /^p_[0-9a-f]{16}$/, location: /^l_[0-9a-f]{16}$/, route: /^r_[0-9a-f]{16}$/ };
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const DEFAULT_TITLE = 'General';
@@ -55,6 +62,13 @@ class Refusal extends Error {
   }
 }
 const refuse = (code, message, field) => { throw new Refusal(code, message, field); };
+/** A map save that started from an older row: refused with the current map (mapSave). */
+class MapConflict extends Refusal {
+  constructor(map) {
+    super('conflict', 'the map changed since this edit started', 'baseUpdatedAt');
+    this.map = map;
+  }
+}
 
 const defaultId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
 
@@ -148,7 +162,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
         rows.setMeta(d, 'revision', String(revision));
       })();
     } catch (err) {
-      if (err instanceof Refusal) return { ok: false, code: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) };
+      if (err instanceof Refusal) return { ok: false, code: err.code, message: err.message, ...(err.field ? { field: err.field } : {}), ...(err instanceof MapConflict ? { map: err.map } : {}) };
       log.warn?.(`[Workspaces] ${type} failed: ${err && err.message ? err.message : err}`);
       return { ok: false, code: 'failed', message: 'The change could not be saved.' };
     }
@@ -380,6 +394,10 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
       if (typeof a.type !== 'string' || !PANEL_TYPE.test(a.type)) refuse('bad_request', 'unknown panel type', 'type');
       const title = cleanTitle(a.title, { optional: true }) || '';
       const state = jsonText(a.state, MAX_PANEL_STATE_CHARS, 'state');
+      if (SINGLE_PANEL_TYPES.includes(a.type)) {
+        const existing = rows.panelsOf(d, w.id).find((p) => p.type === a.type);
+        if (existing) return { unchanged: true, value: { panel: existing, existed: true } };
+      }
       const count = rows.countPanels(d, w.id);
       if (count >= MAX_PANELS) refuse('limit', `at most ${MAX_PANELS} panels in one workspace`);
       let position = count;
@@ -427,6 +445,9 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
       const to = a.workspaceId === undefined || a.workspaceId === null ? from : openWorkspace(d, a.workspaceId, 'workspaceId');
       if (a.position !== undefined && (!Number.isInteger(a.position) || a.position < 0)) refuse('bad_request', 'position must be a whole number from 0', 'position');
       const same = to.id === from.id;
+      if (!same && SINGLE_PANEL_TYPES.includes(p.type) && rows.panelsOf(d, to.id).some((x) => x.type === p.type)) {
+        refuse('limit', `that workspace already has a ${p.type} panel`, 'workspaceId');
+      }
       if (!same && rows.countPanels(d, to.id) >= MAX_PANELS) refuse('limit', `at most ${MAX_PANELS} panels in one workspace`);
       const target = rows.panelsOf(d, to.id).map((x) => x.id).filter((id) => id !== p.id);
       const position = Math.min(a.position === undefined ? target.length : a.position, target.length);
@@ -519,7 +540,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
           workspaces: open.map((w) => withPanels(db2, w)),
           closed: rows.closedWorkspaces(db2, KEEP_CLOSED).map((w) => ({ id: w.id, title: w.title, closedAt: w.closedAt })),
         },
-        event: { activeId, recovered: Boolean(opened && opened.recovered), created },
+        event: { activeId, recovered: Boolean(opened && opened.recovered), created, problems: [...problems] },
       };
     });
     if (!res.ok) {
@@ -581,11 +602,27 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
     });
   }
 
-  /** Writes the map view of a workspace whole: center, zoom, style, and markers / areas / routes / history as `layers`. */
+  /**
+   * Writes the map view of a workspace whole: center, zoom, style, and markers / areas / routes /
+   * history as `layers`.
+   *
+   * `baseUpdatedAt` (optional, the map panel sends it): the `updatedAt` of the row the caller's
+   * edit started from. When the row changed since (Jarvis's map_* tools wrote it), the save is
+   * refused with code 'conflict' and the current map, so the panel merges and saves again instead
+   * of overwriting Jarvis's change; Jarvis's own saves never carry it, and the panel merges any
+   * unsaved user edit into them (GeoMapPanel, state.ts mergeGeoMap). Neither side is lost silently.
+   * `updatedAt` only ever goes up, so two saves in the same millisecond still differ.
+   */
   function mapSave(raw) {
     const a = arg(raw);
     return change('map-saved', (d) => {
       const w = openWorkspace(d, a.workspaceId, 'workspaceId');
+      const prev = rows.mapStateOf(d, w.id);
+      if (a.baseUpdatedAt !== undefined && a.baseUpdatedAt !== null) {
+        if (typeof a.baseUpdatedAt !== 'number' || !Number.isFinite(a.baseUpdatedAt) || a.baseUpdatedAt < 0) refuse('bad_request', 'baseUpdatedAt must be a time', 'baseUpdatedAt');
+        const current = prev ? Number(prev.updated_at) : 0;
+        if (current !== a.baseUpdatedAt) throw new MapConflict(mapRow(prev));
+      }
       const provider = a.provider === undefined ? '' : a.provider;
       const style = a.style === undefined ? '' : a.style;
       if (typeof provider !== 'string' || !MAP_NAME.test(provider)) refuse('bad_request', 'provider is not a provider name', 'provider');
@@ -601,7 +638,8 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
       const bearing = a.bearing === undefined ? 0 : num(a.bearing, 'bearing', -360, 360);
       const pitch = a.pitch === undefined ? 0 : num(a.pitch, 'pitch', 0, 85);
       const layers = jsonText(a.layers, MAX_MAP_LAYERS_CHARS, 'layers');
-      rows.upsertMapState(d, { workspace_id: w.id, provider, style, center_lat: lat, center_lng: lng, zoom, bearing, pitch, layers: JSON.stringify(layers), updated_at: now() });
+      const at = Math.max(now(), prev ? Number(prev.updated_at) + 1 : 0);
+      rows.upsertMapState(d, { workspace_id: w.id, provider, style, center_lat: lat, center_lng: lng, zoom, bearing, pitch, layers: JSON.stringify(layers), updated_at: at });
       // origin 'jarvis': the engine's map_* tools changed it (engine-bridge.js), so an open map panel loads it again.
       return { value: { map: mapRow(rows.mapStateOf(d, w.id)) }, event: { workspaceId: w.id, ...(a.origin === 'jarvis' ? { origin: 'jarvis' } : {}) } };
     });
@@ -711,6 +749,6 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
 }
 
 module.exports = {
-  createWorkspaceController, MAX_OPEN, MAX_PANELS, KEEP_CLOSED, MAX_TITLE, TEMPLATES, PANEL_TYPE, ID,
+  createWorkspaceController, SINGLE_PANEL_TYPES, MAX_OPEN, MAX_PANELS, KEEP_CLOSED, MAX_TITLE, TEMPLATES, PANEL_TYPE, ID,
   MAX_PANEL_STATE_CHARS, MAX_LAYOUT_CHARS, MAX_MAP_LAYERS_CHARS, ROUTE_MODES,
 };

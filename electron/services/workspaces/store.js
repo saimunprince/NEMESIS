@@ -51,7 +51,9 @@ function openWorkspacesDb(dir, opts = {}) {
   const Database = opts.driver || loadDriver();
   if (!Database) throw new Error(`Workspaces database driver did not load: ${driverError ? driverError.message : 'unknown'}`);
   const migrations = opts.migrations || MIGRATIONS;
-  fs.mkdirSync(dir, { recursive: true });
+  // Owner only: the file holds browsing history and places (Phase H security review). The mode
+  // applies when the folder is made; Windows ignores it (the profile folder's ACL protects it).
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, DB_NAME);
   const existed = fs.existsSync(file);
   const db = new Database(file);

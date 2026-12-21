@@ -17,7 +17,9 @@ const guards = require('./guards');
 const PARTITION = 'jarvis-browser';
 const PERSIST_PARTITION = 'persist:jarvis-browser';
 const MAX_TABS = 40;
-const MAX_LIVE = 8;
+// Live pages (WebContentsView + renderer process) at once, across every workspace; past it the least
+// recently used page is suspended (docs/JARVIS_WORKSPACE_PLAN.md Phase H limits). First value.
+const MAX_LIVE = 6;
 const TAKEOVER_MOUSE = new Set(['mouseDown', 'mouseWheel']);
 
 const clip = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n);
@@ -233,6 +235,19 @@ class TabSet {
     const out = [];
     for (let i = 0; i < extra && i < live.length; i += 1) out.push(live[i]);
     return out;
+  }
+
+  /**
+   * Live tabs not shown for `idleMs` (lastUsed older than now - idleMs), never the ones in `keep`,
+   * one that automation is driving, or one that plays sound. The caller suspends them.
+   */
+  idle(idleMs, keep = new Set()) {
+    const limit = this._now() - idleMs;
+    return this.all().filter((t) => {
+      if (!t.view || keep.has(t.id) || t.automating > 0 || t.lastUsed > limit) return false;
+      try { if (t.wc && typeof t.wc.isCurrentlyAudible === 'function' && t.wc.isCurrentlyAudible()) return false; } catch { /* treat as quiet */ }
+      return true;
+    });
   }
 
   /** Puts the tabs of a workspace in this order (ids not listed keep their relative order after). */

@@ -194,7 +194,7 @@ export class WorkspaceStore {
     return this.command(() => this.ipc.invoke('workspaces:switch', { id }));
   }
   openPanel(workspaceId: string, type: string, extra: { title?: string; state?: Record<string, unknown> } = {}) {
-    return this.command<{ panel: WorkspacePanel }>(() => this.ipc.invoke('workspaces:open-panel', { workspaceId, type, ...extra }));
+    return this.command<{ panel: WorkspacePanel; existed?: boolean }>(() => this.ipc.invoke('workspaces:open-panel', { workspaceId, type, ...extra }));
   }
   closePanel(panelId: string) {
     return this.command(() => this.ipc.invoke('workspaces:close-panel', { panelId }));

@@ -185,6 +185,12 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
       if (!active) return;
       const res = await store.openPanel(active.id, type);
       if (!res) return;
+      // A type kept once per workspace (browser) answers the panel it already has: focus that one.
+      if (res.existed) {
+        setFocused(res.panel.id);
+        await store.save(active.id, { activePanelId: res.panel.id });
+        return;
+      }
       // Beside the focused panel, or to the right of everything.
       const next = layoutReducer(layout, { type: 'add', id: res.panel.id, target: focusedId, side: 'right' });
       setFocused(res.panel.id);
@@ -322,7 +328,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
     );
   }
 
-  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, madeFiles } : null;
+  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, madeFiles, panels: active.panels ?? [] } : null;
   const titleOf = (panel: WorkspacePanel) => panel.title || (panelDefinition(panel.type) ? t(panelDefinition(panel.type)!.title) : panel.type);
   const iconOf = (panel: WorkspacePanel) => panelDefinition(panel.type)?.icon ?? 'info';
   const renderBody = (panel: WorkspacePanel) => {

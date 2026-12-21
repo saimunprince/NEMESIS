@@ -17,7 +17,7 @@ import { mapSlot } from './panels/PendingPanel';
 const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
 
 /** A small stand-in for the Workspace Controller: the same answers and one event per change. */
-function fakeController(opts: { fail?: boolean } = {}) {
+function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
   let n = 0;
   const id = (p: string) => `${p}_${String(++n).padStart(16, '0')}`;
   let revision = 0;
@@ -46,7 +46,7 @@ function fakeController(opts: { fail?: boolean } = {}) {
       }
       activeId = activeId ?? open[0].id;
       bump('restored');
-      return ok({ activeId, recovered: false, healthy: true, problems: [], migrated: null, workspaces: open.map(withPanels), closed: [] });
+      return ok({ activeId, recovered: Boolean(opts.recovered), healthy: true, problems: [], migrated: null, workspaces: open.map(withPanels), closed: [] });
     },
     'workspaces:list': () => ok({ activeId, workspaces: open.map((w) => ({ ...w, panelCount: (panels.get(w.id) ?? []).length })), closed: closed.map((w) => ({ id: w.id, title: w.title, closedAt: 1 })) }),
     'workspaces:get': (a) => {
@@ -159,7 +159,7 @@ function fakeController(opts: { fail?: boolean } = {}) {
   };
 }
 
-function setup(opts: { fail?: boolean } = {}) {
+function setup(opts: { fail?: boolean; recovered?: boolean } = {}) {
   const ctl = fakeController(opts);
   const fake = fakeBridge({
     ...ctl.answers,
@@ -253,6 +253,30 @@ describe('workspace tab strip', () => {
     setup({ fail: true });
     expect(await screen.findByText(/Workspaces could not be opened/)).toBeTruthy();
     expect(screen.getByTestId('visual-hub')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('Phase H: recovery shown to the user', () => {
+  it('after an unexpected close: a short notice, dismissed with OK', async () => {
+    setup({ recovered: true });
+    const note = await screen.findByText(/did not close properly last time/);
+    expect(note.closest('[role="status"]')).toBeTruthy();
+    await userEvent.click(within(note.closest('p')!).getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.queryByText(/did not close properly last time/)).toBeNull());
+  });
+
+  it('no notice after a clean close', async () => {
+    setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    expect(screen.queryByText(/did not close properly last time/)).toBeNull();
+  });
+
+  it('a restore-failed event later is shown as an alert with Try again, never hidden', async () => {
+    const { fake } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    act(() => fake.emit('workspaces:event', { type: 'restore-failed', revision: 0, at: 1, code: 'unavailable' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

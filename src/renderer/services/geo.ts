@@ -34,7 +34,7 @@ export interface GeoPlace {
   bbox?: [number, number, number, number];
 }
 
-export type GeoFail = { ok: false; code: string; reason?: GeoReason; message?: string; field?: string };
+export type GeoFail = { ok: false; code: string; reason?: GeoReason; message?: string; field?: string; /** code 'conflict' (geo:map-save): the map as it is now */ map?: GeoMapRow | null };
 export type GeoAnswer = { ok: true; provider: string; attribution: string; untrusted: true; cached?: boolean; results: GeoPlace[] } | GeoFail;
 export type GeoEvent = { type: 'changed' };
 
@@ -52,7 +52,7 @@ export interface GeoMapRow {
 export interface SavedLocation { id: string; workspaceId: string | null; name: string; lat: number; lng: number; note: string; createdAt: number }
 export interface SavedRoute { id: string; workspaceId: string | null; name: string; points: [number, number][]; mode: string; distanceM: number | null; createdAt: number }
 export type RouteMode = '' | 'straight' | 'driving' | 'walking' | 'cycling';
-export type GeoMapSave = { workspaceId: string; provider?: string; style?: string; center?: { lat: number; lng: number } | null; zoom?: number; bearing?: number; pitch?: number; layers?: Record<string, unknown> };
+export type GeoMapSave = { workspaceId: string; provider?: string; style?: string; center?: { lat: number; lng: number } | null; zoom?: number; bearing?: number; pitch?: number; layers?: Record<string, unknown>; baseUpdatedAt?: number };
 type Ok<T> = ({ ok: true; revision?: number } & T) | GeoFail;
 
 export const geoStatus = (ipc: IpcClient) => ipc.invoke('geo:status');

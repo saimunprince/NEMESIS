@@ -64,6 +64,7 @@ export const enGeo = {
   'geo.err.locked': 'Unlock Jarvis to use the map.',
   'geo.err.bad_key': 'That does not look like a key for this provider.',
   'geo.err.bad_request': 'That value cannot be used.',
+  'geo.merged': 'Jarvis changed this map while you were editing it. Both changes were kept.',
   'geo.err.failed': 'It did not work. Try again.',
   'geo.set.nav': 'Map provider',
   'geo.set.navNote': 'Map tiles and place search',

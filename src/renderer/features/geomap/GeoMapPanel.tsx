@@ -7,7 +7,7 @@ import {
 import { dateLocale, t, type MessageKey } from '../../i18n';
 import { formatArea, formatDistance, pathLength, ringArea, type LatLng } from './distance';
 import { createMapView, type MapView } from './mapView';
-import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
+import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
 import './geomap.css';
 
 export type GeoTool = 'pan' | 'marker' | 'area' | 'route';
@@ -33,6 +33,11 @@ const errText = (res: GeoFail): string => {
   const key = `geo.err.${res.code}` as MessageKey;
   const s = t(key);
   return s === key ? t('geo.err.failed') : s;
+};
+/** The base an edit starts from: the row's state and its updatedAt (0 = no row), or none when the row has no time. */
+const baseOf = (state: GeoMapState, row: { updatedAt?: unknown } | null | undefined) => {
+  if (!row) return { state, updatedAt: 0 };
+  return typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt) ? { state, updatedAt: row.updatedAt } : null;
 };
 let seq = 0;
 const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(seq += 1).toString(36)}`;
@@ -60,6 +65,13 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   const view = useRef<MapView | null>(null);
   const toolRef = useRef<GeoTool>('pan');
   const changed = useRef(false);
+  // Phase H, map save conflicts: the row this panel's edits start from (state + its updatedAt; 0 =
+  // no row yet), the state now, and whether it has an edit not yet saved. A save carries the base's
+  // updatedAt; a row Jarvis changed meanwhile answers 'conflict', and the panel merges and saves again.
+  const base = useRef<{ state: GeoMapState; updatedAt: number } | null>(null);
+  const current = useRef<GeoMapState | null>(null);
+  const dirty = useRef(false);
+  current.current = state;
   toolRef.current = tool;
   const locale = dateLocale();
 
@@ -77,11 +89,16 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   useEffect(() => {
     let live = true;
     changed.current = false;
+    dirty.current = false;
+    base.current = null;
     (async () => {
       if (workspaceId) {
         const res = await mapGet(ipc, workspaceId);
         if (!live) return;
-        setState(res.ok ? (res.map ? stateFromRow(res.map) : restoreGeoMap(initialState ?? {})) : restoreGeoMap(initialState ?? {}));
+        const loaded = res.ok ? (res.map ? stateFromRow(res.map) : restoreGeoMap(initialState ?? {})) : restoreGeoMap(initialState ?? {});
+        // A failed read has no base: the panel then saves without one (as before Phase H).
+        base.current = res.ok ? baseOf(loaded, res.map) : null;
+        setState(loaded);
       } else setState(initialState === undefined ? emptyGeoMapState() : restoreGeoMap(initialState));
     })();
     return () => { live = false; };
@@ -97,10 +114,21 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
       void (async () => {
         const res = await mapGet(ipc, workspaceId);
         if (!res.ok || !res.map) return;
+        const remote = stateFromRow(res.map);
+        const mine = current.current;
+        if (dirty.current && mine && base.current) {
+          // The user has an edit not saved yet: keep it, add Jarvis's change, save the merge.
+          const merged = mergeGeoMap(base.current.state, mine, remote);
+          base.current = baseOf(remote, res.map);
+          changed.current = true;
+          setState(merged);
+          setNote(t('geo.merged'));
+          return;
+        }
         changed.current = false;
-        const next = stateFromRow(res.map);
-        setState(next);
-        view.current?.flyTo(next.center, next.zoom);
+        base.current = baseOf(remote, res.map);
+        setState(remote);
+        view.current?.flyTo(remote.center, remote.zoom);
       })();
     });
     return () => { try { off?.(); } catch { /* gone */ } };
@@ -115,15 +143,36 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
 
   const update = useCallback((fn: (s: GeoMapState) => GeoMapState) => {
     changed.current = true;
+    dirty.current = true;
     setState((s) => (s ? fn(s) : s));
   }, []);
 
-  // Save after the last change (and tell the hub).
+  // Save after the last change (and tell the hub). Never over a newer row: see `base`.
   useEffect(() => {
     if (!state || !changed.current) return;
     onStateChange?.(state);
     if (!workspaceId) return;
-    const timer = setTimeout(() => { void mapSave(ipc, { workspaceId, ...serializeGeoMap(state) }); }, saveDelayMs);
+    dirty.current = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const from = base.current;
+        const res = await mapSave(ipc, { workspaceId, ...serializeGeoMap(state), ...(from ? { baseUpdatedAt: from.updatedAt } : {}) });
+        if (res.ok) {
+          base.current = res.map ? baseOf(state, res.map) : null;
+          if (current.current === state) dirty.current = false;
+          return;
+        }
+        const theirs = res.map;
+        if (res.code === 'conflict' && from && theirs) {
+          // Jarvis changed the map after this edit started: merge both and save the merge.
+          const remote = stateFromRow(theirs);
+          base.current = baseOf(remote, theirs);
+          changed.current = true;
+          setState(mergeGeoMap(from.state, current.current ?? state, remote));
+          setNote(t('geo.merged'));
+        }
+      })();
+    }, saveDelayMs);
     return () => clearTimeout(timer);
   }, [state, workspaceId, ipc, saveDelayMs, onStateChange]);
 

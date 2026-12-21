@@ -13,7 +13,7 @@
  *   geo:search          { query, near?, bbox?, limit?, language? } → same
  *   geo:route           { points[[lat,lng]...], mode? }           → same, or not_supported
  *   geo:map-get         { workspaceId }                           → { ok, map | null }
- *   geo:map-save        { workspaceId, provider?, style?, center?, zoom?, bearing?, pitch?, layers? } → { ok, map }
+ *   geo:map-save        { workspaceId, provider?, style?, center?, zoom?, bearing?, pitch?, layers?, baseUpdatedAt? } → { ok, map } | { ok: false, code: 'conflict', map }
  *   geo:locations       { workspaceId? }                          → { ok, locations[] }
  *   geo:location-save   { workspaceId?, name, lat, lng, note? }   → { ok, location }
  *   geo:location-delete { id }                                    → { ok, id }
@@ -95,6 +95,8 @@ const CHECKS = Object.freeze({
     bearing: V.numberArg(a.bearing, { field: 'bearing', min: -360, max: 360, optional: true }),
     pitch: V.numberArg(a.pitch, { field: 'pitch', min: 0, max: 85, optional: true }),
     layers: a.layers === undefined ? undefined : jsonValue(a.layers, { field: 'layers', maxChars: 200_000 }),
+    // The row's updatedAt this edit started from; a newer row answers code 'conflict' (controller mapSave).
+    baseUpdatedAt: V.numberArg(a.baseUpdatedAt, { field: 'baseUpdatedAt', min: 0, max: 9e15, optional: true }),
   }),
   'geo:locations': (a) => ({ workspaceId: wsId(a.workspaceId, 'workspaceId', true) }),
   'geo:location-save': (a) => ({

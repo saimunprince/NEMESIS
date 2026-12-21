@@ -1,4 +1,5 @@
 import { BrowserPanel } from '../../browser/BrowserPanel';
+import { t } from '../../../i18n';
 import type { PanelDefinition, PanelProps } from '../registry';
 
 /**
@@ -27,7 +28,21 @@ export function serializeBrowserPanel(state: BrowserPanelState): Record<string, 
   return s.initialUrl ? { initialUrl: s.initialUrl } : {};
 }
 
-function BrowserWorkspacePanel({ state, ctx }: PanelProps<BrowserPanelState>) {
+/**
+ * One browser panel per workspace (Phase H): the main process keeps one page position per window,
+ * so a second browser panel would move or hide the first one's page. The main process refuses to
+ * make a second one; a workspace saved before that rule shows the browser in its first browser
+ * panel only (lowest position), and a note in the others.
+ */
+export function isFirstBrowserPanel(panel: { id: string }, panels: { id: string; type: string; position: number }[] | undefined): boolean {
+  const first = (panels ?? []).filter((p) => p.type === 'browser').sort((a, b) => a.position - b.position)[0];
+  return !first || first.id === panel.id;
+}
+
+function BrowserWorkspacePanel({ panel, state, ctx }: PanelProps<BrowserPanelState>) {
+  if (!isFirstBrowserPanel(panel, ctx.panels)) {
+    return <p className="nx-ws-note" role="status" data-testid="browser-panel-duplicate">{t('ws.browserOnce')}</p>;
+  }
   return <BrowserPanel workspaceId={ctx.workspaceId} visible initialUrl={state.initialUrl} ipc={ctx.ipc} />;
 }
 

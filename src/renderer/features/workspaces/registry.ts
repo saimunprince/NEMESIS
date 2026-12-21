@@ -38,6 +38,8 @@ export interface PanelContext {
   metrics: SystemMetrics | null;
   /** Files Jarvis made in this session (from the conversation). */
   madeFiles: MadeFile[];
+  /** The workspace's panels (a panel type that allows one per workspace, like `browser`, checks it). */
+  panels?: WorkspacePanel[];
 }
 
 export interface PanelProps<S = unknown> {

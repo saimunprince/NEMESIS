@@ -4,7 +4,7 @@ import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import type { GeoStatus } from '../../services/geo';
 import { EARTH_RADIUS_M, formatArea, formatDistance, haversine, pathLength, ringArea } from './distance';
-import { emptyGeoMapState, MAX_HISTORY, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow } from './state';
+import { emptyGeoMapState, MAX_HISTORY, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow } from './state';
 import { GeoMapPanel, GEOMAP_PANEL_TYPE } from './index';
 import { MapProviderSection } from './MapProviderSection';
 import { enGeo } from '../../i18n/en-geo';
@@ -340,6 +340,73 @@ describe('GeoMapPanel', () => {
 });
 
 // ── Settings → Map provider ────────────────────────────────────────────────
+
+describe('Phase H: Jarvis never silently overwrites an unsaved user edit', () => {
+  const mk = (markers: { id: string; label: string; lat?: number }[], center = { lat: 1, lng: 1 }, zoom = 5) =>
+    restoreGeoMap({ center, zoom, layers: { markers: markers.map((m) => ({ lat: m.lat ?? 1, lng: 1, ...m })) } });
+
+  it('mergeGeoMap: user adds, removes and edits stay; Jarvis adds and removes stay; the view is the mover\'s', () => {
+    const base = mk([{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }]);
+    // The user: added u, removed b, renamed a, moved the view.
+    const local = mk([{ id: 'a', label: 'A (mine)' }, { id: 'c', label: 'C' }, { id: 'u', label: 'U' }], { lat: 2, lng: 2 }, 9);
+    // Jarvis: added j, removed c, renamed a too.
+    const remote = mk([{ id: 'a', label: 'A (jarvis)' }, { id: 'b', label: 'B' }, { id: 'j', label: 'J' }]);
+    const m = mergeGeoMap(base, local, remote);
+    expect(m.markers.map((x) => `${x.id}:${x.label}`)).toEqual(['a:A (mine)', 'j:J', 'u:U']);
+    expect(m.center).toEqual({ lat: 2, lng: 2 });
+    expect(m.zoom).toBe(9);
+    // The user did not move the view: Jarvis's view wins.
+    const still = mergeGeoMap(base, mk([{ id: 'a', label: 'A' }]), mk([{ id: 'a', label: 'A' }], { lat: 7, lng: 7 }, 12));
+    expect(still.center).toEqual({ lat: 7, lng: 7 });
+    expect(still.zoom).toBe(12);
+  });
+
+  it('a save refused as a conflict is merged with the current map and saved again from it', async () => {
+    const row = (updatedAt: number, markers: { id: string; label: string }[]) => ({ workspaceId: WS, provider: 'maptiler', style: 'streets-v2', center: { lat: 1, lng: 1 }, zoom: 5, bearing: 0, pitch: 0, layers: { markers: markers.map((m) => ({ lat: 1, lng: 1, ...m })) }, updatedAt });
+    const saves: { baseUpdatedAt?: number; layers: { markers: { id: string }[] } }[] = [];
+    setup({
+      'geo:map-get': { ok: true, map: row(10, []) },
+      'geo:map-save': (a: unknown) => {
+        const args = a as { baseUpdatedAt?: number; layers: { markers: { id: string; label: string }[] } };
+        saves.push(args);
+        // Jarvis wrote the row (time 20) after the panel loaded it (time 10).
+        if (args.baseUpdatedAt === 10) return { ok: false, code: 'conflict', map: row(20, [{ id: 'j1', label: 'From Jarvis' }]) };
+        return { ok: true, map: { ...row(30, []), layers: args.layers } };
+      },
+    });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.marker'] }));
+    act(() => fake.maps[0].emit('click', { lngLat: { lat: 5, lng: 6 } }));
+    expect(await screen.findByText(enGeo['geo.merged'])).toBeTruthy();
+    await waitFor(() => expect(saves.length).toBeGreaterThanOrEqual(2));
+    expect(saves[0].baseUpdatedAt).toBe(10);
+    const last = saves.at(-1)!;
+    expect(last.baseUpdatedAt).toBe(20);
+    expect(last.layers.markers.map((m) => m.id)).toContain('j1');
+    expect(last.layers.markers).toHaveLength(2);
+    expect(await screen.findByRole('button', { name: 'From Jarvis' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marker 1' })).toBeTruthy();
+  });
+
+  it("Jarvis's change arriving while the user's edit waits to be saved keeps both", async () => {
+    let current: unknown = { workspaceId: WS, provider: 'maptiler', style: 'streets-v2', center: { lat: 1, lng: 1 }, zoom: 5, bearing: 0, pitch: 0, layers: { markers: [] }, updatedAt: 10 };
+    const saves: { baseUpdatedAt?: number; layers: { markers: { id: string }[] } }[] = [];
+    const { emit } = setup({
+      'geo:map-get': () => ({ ok: true, map: current }),
+      'geo:map-save': (a: unknown) => { const args = a as { baseUpdatedAt?: number; layers: { markers: { id: string }[] } }; saves.push(args); return { ok: true, map: { ...(current as object), layers: args.layers, updatedAt: 40 } }; },
+    }, { saveDelayMs: 60_000 });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.marker'] }));
+    act(() => fake.maps[0].emit('click', { lngLat: { lat: 5, lng: 6 } }));
+    expect(await screen.findByRole('button', { name: 'Marker 1' })).toBeTruthy();
+    current = { ...(current as object), layers: { markers: [{ id: 'j1', lat: 2, lng: 2, label: 'From Jarvis' }] }, updatedAt: 20 };
+    emit('workspaces:event', { type: 'map-saved', revision: 9, at: 1, workspaceId: WS, origin: 'jarvis' });
+    expect(await screen.findByRole('button', { name: 'From Jarvis' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marker 1' })).toBeTruthy();
+    expect(screen.getByText(enGeo['geo.merged'])).toBeTruthy();
+    expect(saves).toHaveLength(0); // still waiting; the merge is what will be saved, from the new row
+  });
+});
 
 describe('MapProviderSection', () => {
   it('chooses MapTiler, sends the key once, never shows it back', async () => {

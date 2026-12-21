@@ -92,6 +92,8 @@ function createFakeBrowser(base) {
     async run(action, args = {}) {
       this.actions.push({ action, args });
       if (action === 'switch_tab') { const t = tabs.get(args.tabId); if (!t) return { ok: false, code: 'not_found' }; active.set(t.workspaceId, t.id); return { ok: true, activeId: t.id, tab: info(t) }; }
+      // Like automation.js: a new tab (engine-made ones too) runs in the queue, in the named workspace.
+      if (action === 'new_tab') return controller.newTab({ workspaceId: args.workspaceId || null, url: args.url || '', activate: true });
       if (action === 'close_tab') { const t = tabs.get(args.tabId); if (!t) return { ok: false, code: 'not_found' }; tabs.delete(t.id); return { ok: true, tabId: t.id, activeId: null }; }
       const t = tabs.get(args.tabId);
       if (!t) return { ok: false, code: 'not_found', message: 'That tab is closed.' };

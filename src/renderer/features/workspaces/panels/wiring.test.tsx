@@ -14,7 +14,8 @@ import { bnBrowser } from '../../../i18n/bn-browser';
 import { GEOMAP_PANEL_TYPE, LEGACY_GEOMAP_PANEL_TYPE } from '../../geomap/panelType';
 import { panelDefinition, panelTypes, type PanelContext } from '../registry';
 import { registerBuiltInPanels } from './index';
-import { restoreBrowserPanel, serializeBrowserPanel } from './BrowserWorkspacePanel';
+import { browserPanel, isFirstBrowserPanel, restoreBrowserPanel, serializeBrowserPanel } from './BrowserWorkspacePanel';
+import { en } from '../../../i18n/en';
 import { mapPanel, restoreMapPanel, serializeMapPanel } from './MapWorkspacePanel';
 
 // No WebGL in jsdom: a MapLibre stand-in (the not-configured state never builds a map anyway).
@@ -158,5 +159,27 @@ describe('browser panel words', () => {
     expect(browserError('dns_failed')).toBe('That site could not be found.');
     expect(browserError('nonsense_code', 'fallback')).toBe('fallback');
     expect(browserError(undefined)).toBe('That did not work.');
+  });
+});
+
+describe('Phase H: one browser panel per workspace', () => {
+  const panel = (id: string, position: number, type = 'browser') => ({ id, workspaceId: 'w_0000000000000001', type, title: '', position, state: {}, createdAt: 1, updatedAt: 1 });
+
+  it('only the first browser panel (lowest position) is the browser', () => {
+    const list = [panel('p_b', 2), panel('p_v', 0, 'visual'), panel('p_a', 1)];
+    expect(isFirstBrowserPanel({ id: 'p_a' }, list)).toBe(true);
+    expect(isFirstBrowserPanel({ id: 'p_b' }, list)).toBe(false);
+    expect(isFirstBrowserPanel({ id: 'p_x' }, undefined)).toBe(true);
+  });
+
+  it('a second browser panel (saved before the rule) shows a note and never places the page', () => {
+    const b = fakeBridge({ 'browser:restore': { ok: true, workspaceId: 'w_0000000000000001', activeId: null, tabs: [] } });
+    const ipc = createIpcClient(b.bridge);
+    const panels = [panel('p_a', 0), panel('p_b', 1)];
+    const ctx = { ipc, workspaceId: 'w_0000000000000001', panels } as unknown as PanelContext;
+    const Body = browserPanel.component;
+    render(<Body panel={panels[1] as never} state={{ initialUrl: '' }} save={() => {}} active ctx={ctx} />);
+    expect(screen.getByTestId('browser-panel-duplicate').textContent).toBe(en['ws.browserOnce']);
+    expect(b.invoke.mock.calls.some((c) => c[0] === 'browser:set-view' || c[0] === 'browser:restore')).toBe(false);
   });
 });

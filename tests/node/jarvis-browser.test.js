@@ -595,3 +595,85 @@ test('IPC: wiring (preload allowlist, typed table, main.js, emergency stop) and 
   assert.equal(isAppUrl('https://example.com/', 'http://127.0.0.1:5173'), false);
   assert.equal(isAppUrl('http://127.0.0.1:5173@evil.example/', 'http://127.0.0.1:5173'), false);
 });
+
+// ── Phase H: window reload, live-page cap, idle suspension ──────────────────
+
+test('Phase H: a window reload or a dead renderer drops overlay ids, so the page is never left hidden', async () => {
+  const { c, fake } = makeBrowser();
+  c.setView({ rect: { x: 0, y: 0, width: 300, height: 200 } });
+  const a = await c.newTab({ url: 'https://example.com/' });
+  const view = () => fake.views.find((v) => v.webContents.url === 'https://example.com/');
+  assert.equal(view().visible, true);
+  // The old page opened a dialog and then reloaded before it could close it.
+  c.setOverlay({ open: true, id: 'ws-menu:r1' });
+  assert.equal(view().visible, false);
+  assert.equal(c.status().overlays, 1);
+  assert.deepEqual(c.resetWindow('reload'), { ok: true, cleared: 1 });
+  assert.equal(c.status().overlays, 0);
+  assert.equal(c.status().shown, false, 'off screen until the new page reports its panel');
+  assert.equal(view().visible, false);
+  // The new page's browser panel mounts and reports its rectangle: the page shows again.
+  assert.equal(c.setView({ rect: { x: 0, y: 0, width: 300, height: 200 } }).shown, true);
+  assert.equal(view().visible, true);
+  assert.equal(c.list({}).activeId, a.tab.id);
+  // render-process-gone does the same.
+  c.setOverlay({ open: true, id: 'approval' });
+  c.resetWindow('renderer-gone');
+  assert.equal(c.status().overlays, 0);
+  c.shutdown();
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /win\.webContents\.on\('did-navigate', \(\) => \{ try \{ services\.browser\?\.resetWindow\?\.\('reload'\)/);
+  assert.match(main, /'render-process-gone', \(_e, d\) => \{\s*try \{ services\.browser\?\.resetWindow\?\.\('renderer-gone'\)/);
+});
+
+test('Phase H: at most 6 live pages by default; the least recently used ones are suspended', async () => {
+  const { MAX_LIVE } = require('../../electron/services/browser/tabs');
+  assert.equal(MAX_LIVE, 6);
+  const { c } = makeBrowser();
+  c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
+  for (let i = 0; i < 9; i += 1) await c.newTab({ url: `https://example.com/${i}` });
+  assert.equal(c.status().live, 6);
+  assert.equal(c.status().maxLive, 6);
+  const tabs = c.list({}).tabs;
+  assert.deepEqual(tabs.filter((t) => !t.live).map((t) => t.url), ['https://example.com/0', 'https://example.com/1', 'https://example.com/2']);
+  c.shutdown();
+});
+
+test('Phase H: a background tab not shown for 10 minutes gives its page back and loads again on switch', async () => {
+  const fake = fakeElectron();
+  const clock = { t: 1_000_000 };
+  const c = createBrowserController({ electron: fake.electron, getWindow: () => fake.win, lookup, log: quiet, idGen: counterIds(), now: () => clock.t, sweepMs: 0 });
+  c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
+  const a = await c.newTab({ url: 'https://example.com/a' });
+  const b = await c.newTab({ url: 'https://news.example/b' });
+  assert.equal(c.status().live, 2);
+  clock.t += 5 * 60 * 1000;
+  assert.deepEqual(c.sweepIdle().suspended, [], 'not yet');
+  clock.t += 6 * 60 * 1000;
+  assert.deepEqual(c.sweepIdle().suspended, [a.tab.id], 'the hidden tab goes; the shown one stays');
+  assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, false);
+  assert.equal(c.list({}).tabs.find((t) => t.id === b.tab.id).live, true);
+  c.switchTab({ tabId: a.tab.id });
+  await tick();
+  assert.equal(c.list({}).tabs.find((t) => t.id === a.tab.id).live, true);
+  assert.equal(fake.views.at(-1).webContents.url, 'https://example.com/a', 'its address loads again');
+  // With the hub shut nothing is shown, so after the wait every page goes.
+  c.setView({ rect: null, visible: false });
+  clock.t += 11 * 60 * 1000;
+  assert.equal(c.sweepIdle().suspended.length, 2);
+  assert.equal(c.status().live, 0);
+  c.shutdown();
+});
+
+test('Phase H: a tab that automation drives or that plays sound is not suspended', async () => {
+  const fake = fakeElectron();
+  const clock = { t: 1_000_000 };
+  const c = createBrowserController({ electron: fake.electron, getWindow: () => fake.win, lookup, log: quiet, idGen: counterIds(), now: () => clock.t, sweepMs: 0 });
+  const a = await c.newTab({ url: 'https://example.com/a' });
+  const b = await c.newTab({ url: 'https://news.example/b' });
+  c._tabs.get(a.tab.id).automating = 1;
+  c._tabs.get(b.tab.id).wc.isCurrentlyAudible = () => true;
+  clock.t += 60 * 60 * 1000;
+  assert.deepEqual(c.sweepIdle().suspended, []);
+  c.shutdown();
+});

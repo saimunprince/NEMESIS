@@ -550,7 +550,12 @@ function createMainWindow() {
       (level >= 3 ? console.error : level === 2 ? console.warn : console.log)(`[Renderer]${src} ${String(message).slice(0, 600)}`);
     }
   });
+  // The Jarvis Browser's overlay ids and panel rectangle belong to this page: a reload (did-navigate
+  // is main-frame only) or a dead renderer drops them, so the browser page never stays hidden or
+  // stuck over the window (services/browser/controller.js resetWindow).
+  win.webContents.on('did-navigate', () => { try { services.browser?.resetWindow?.('reload'); } catch { /* browser optional */ } });
   win.webContents.on('render-process-gone', (_e, d) => {
+    try { services.browser?.resetWindow?.('renderer-gone'); } catch { /* browser optional */ }
     console.error('[Main] Renderer gone:', d?.reason);
     if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
@@ -1426,6 +1431,9 @@ function buildServices() {
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
       // Jarvis Browser automation: the running action ends, queued ones are dropped (services/browser/automation.js).
       browser: (reason) => services.browserAutomation?.stopAll?.(reason) ?? { ok: true, running: false },
+      // The engine's workspace_* / browser_* / map_* calls still running in the app answer 'stopped' (workspaces/engine-bridge.js).
+      workspaces: (reason) => services.workspaceEngine?.stopAll?.(reason) ?? { ok: true, stopped: 0 },
+      // 'tasks': workspace tasks register their own stop with services.emergencyStop.addStopHook(name, fn) (Phase H hook point).
     },
     notify: (payload) => {
       // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
@@ -2066,6 +2074,8 @@ function buildServices() {
   try {
     services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
     require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+    // Phase H: a crash restore and a restore failure are also kept in Status → Problems.
+    require('./services/workspaces/recovery').watchWorkspaceRecovery({ controller: services.workspaces, problems });
   } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
   // Jarvis Browser (Phase D, services/browser/*): visible tabs in the Visual Hub, the web agent's guards, tabs/history/bookmarks in workspaces.db.
   try {

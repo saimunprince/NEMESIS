@@ -7,7 +7,7 @@
  *
  *   open {url, newTab?}  read  click {index, approved?}  type {index, text, approved?}
  *   press {key, approved?}  scroll {direction}  back  forward  screenshot
- *   tabs  new_tab {url?}  switch_tab {tabId}  close_tab {tabId}
+ *   tabs  new_tab {url?, workspaceId?}  switch_tab {tabId}  close_tab {tabId}
  *
  * Acts on the tab the user sees (the active tab of the shown workspace), or on `tabId` when given.
  * User takeover: when the user types, clicks or scrolls in a tab, automation on that tab stops at
@@ -23,6 +23,7 @@ const ACTIONS = ['open', 'read', 'click', 'type', 'press', 'scroll', 'back', 'fo
 const ACTION_TIMEOUT_MS = 20000;
 const OPEN_TIMEOUT_MS = 30000;
 const TAB_ID = /^t_[0-9a-f]{16}$/;
+const WS_ID = /^w_[0-9a-f]{16}$/;
 // Input the page receives this soon after automation sent its own click or key is not the user's.
 const SYNTHETIC_MS = 600;
 
@@ -36,11 +37,15 @@ function validateBrowserAction(action, args) {
   if (!ACTIONS.includes(name)) return refuse('bad_action', `Unknown browser action. Use one of: ${ACTIONS.join(', ')}.`);
   const tabId = a.tabId === undefined || a.tabId === null ? null : String(a.tabId);
   if (tabId !== null && !TAB_ID.test(tabId)) return refuse('bad_request', 'tabId is not a tab.');
+  // The workspace a new tab belongs to (the engine bridge names it); default: the one shown.
+  const workspaceId = a.workspaceId === undefined || a.workspaceId === null ? null : String(a.workspaceId);
+  if (workspaceId !== null && !WS_ID.test(workspaceId)) return refuse('bad_request', 'workspaceId is not a workspace.');
+  const ws = workspaceId ? { workspaceId } : {};
   switch (name) {
-    case 'forward': case 'tabs': return { ok: true, action: name, args: { tabId } };
+    case 'forward': case 'tabs': return { ok: true, action: name, args: { tabId, ...ws } };
     case 'new_tab': {
       const url = a.url === undefined || a.url === null ? '' : String(a.url).trim().slice(0, guards.MAX_URL_CHARS + 1);
-      return { ok: true, action: name, args: { url } };
+      return { ok: true, action: name, args: { url, ...ws } };
     }
     case 'switch_tab': case 'close_tab':
       if (!tabId) return refuse('bad_request', 'tabId is required.');
@@ -48,7 +53,7 @@ function validateBrowserAction(action, args) {
     default: {
       const v = validateAction(name, a);
       if (!v.ok) return v;
-      return { ok: true, action: name, args: { ...v.args, tabId, ...(name === 'open' ? { newTab: a.newTab === true } : {}) } };
+      return { ok: true, action: name, args: { ...v.args, tabId, ...(name === 'open' ? { newTab: a.newTab === true, ...ws } : {}) } };
     }
   }
 }
@@ -94,12 +99,13 @@ function createBrowserAutomation({ controller, askUser, getSettings, onSecurity 
     if (!v.ok) return v;
     const { action: name, args: a } = v;
     try {
-      if (name === 'tabs') return controller.list({ workspaceId: controller._shownWorkspace() });
-      if (name === 'new_tab') return await controller.newTab({ workspaceId: controller._shownWorkspace(), url: a.url, activate: true });
+      const wsOf = () => a.workspaceId || controller._shownWorkspace();
+      if (name === 'tabs') return controller.list({ workspaceId: wsOf() });
+      if (name === 'new_tab') return await controller.newTab({ workspaceId: wsOf(), url: a.url, activate: true });
       if (name === 'switch_tab') return controller.switchTab({ tabId: a.tabId });
       if (name === 'close_tab') return controller.closeTab({ tabId: a.tabId }, 'automation');
       if (name === 'open' && (a.newTab || (!a.tabId && !controller._shownTab()))) {
-        return await controller.newTab({ workspaceId: controller._shownWorkspace(), url: a.url, activate: true });
+        return await controller.newTab({ workspaceId: wsOf(), url: a.url, activate: true });
       }
       const [tab, err] = target(a.tabId);
       if (err) return err;

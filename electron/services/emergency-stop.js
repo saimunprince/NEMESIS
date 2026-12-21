@@ -20,13 +20,21 @@
 //             (boards/service.js stopAll; docs/ARDUINO_SENSORS_PLAN.md section 4)
 //    browser  the Jarvis Browser's automation: the running action ends, queued ones are dropped
 //             (browser/automation.js stopAll; docs/JARVIS_WORKSPACE_PLAN.md Phase D)
+//    workspaces the engine's workspace_* / browser_* / map_* calls still running in the app: each
+//             answers 'stopped' at once (workspaces/engine-bridge.js stopAll; Phase H)
+//    tasks    workspace tasks: every hook registered with addStopHook(name, fn) is called once
+//             (Phase H hook point; task coordination registers its own stop here). With no hook
+//             it counts as "nothing to stop". A hook that throws or never answers is reported,
+//             the others still run.
 //  then writes one security-log entry and tells the page ('emergency-stop:event').
 //
 //  Nothing here approves, allows or starts anything: it only stops.
 // ═══════════════════════════════════════════════════════════════
 
 const ACCELERATOR = 'Control+Alt+Escape';
-const TARGETS = ['engine', 'sidecar', 'asks', 'boards', 'browser'];
+const TARGETS = ['engine', 'sidecar', 'asks', 'boards', 'browser', 'workspaces', 'tasks'];
+const HOOK_NAME = /^[a-z][a-z0-9:_-]{0,39}$/;
+const MAX_HOOKS = 32;
 const REASONS = new Set(['shortcut', 'overlay', 'floating', 'voice', 'app']);
 // Presses that land this close together (the shortcut and the HUD's Esc at once, a key that
 // repeats) are one stop. First value, not measured.
@@ -47,7 +55,8 @@ function short(err) {
 
 /**
  * @param {object} o
- * @param {{ engine?: (reason: string) => any, sidecar?: (reason: string) => any, asks?: (reason: string) => any, boards?: (reason: string) => any, browser?: (reason: string) => any }} o.targets
+ * @param {{ engine?: Function, sidecar?: Function, asks?: Function, boards?: Function, browser?: Function, workspaces?: Function, tasks?: Function }} o.targets
+ *   each `(reason: string) => any`; 'tasks' defaults to the hooks given to addStopHook
  *   each target is called at most once per stop; a missing one counts as "nothing to stop"
  * @param {(fields: object) => void} [o.record]   one security-log entry per stop (default: recordRisk)
  * @param {(payload: object) => void} [o.notify]  the page's 'emergency-stop:event'
@@ -65,6 +74,31 @@ function createEmergencyStop({ targets = {}, record, notify, globalShortcut, now
   let current = null;   // { at, promise } of the stop in progress (and REPEAT_MS after it began)
   let last = null;      // { at, reason, results } of the last finished stop
   let closed = false;
+  const hooks = new Map(); // name -> fn: the 'tasks' target's stop hooks
+
+  // ── Stop hooks (the 'tasks' target) ─────────────────────────────────────
+
+  /**
+   * Registers a stop for workspace tasks (or any later part that must stop with everything else).
+   * `fn(reason)` is called once per stop, with the same time cap as a target. Registering the same
+   * name again replaces it. Returns the unregister function.
+   */
+  function addStopHook(name, fn) {
+    const key = String(name || '');
+    if (!HOOK_NAME.test(key)) throw new Error(`emergency stop: bad hook name ${JSON.stringify(key).slice(0, 50)}`);
+    if (typeof fn !== 'function') throw new Error('emergency stop: hook must be a function');
+    if (!hooks.has(key) && hooks.size >= MAX_HOOKS) throw new Error('emergency stop: too many hooks');
+    hooks.set(key, fn);
+    return () => { if (hooks.get(key) === fn) hooks.delete(key); };
+  }
+
+  async function runHooks(why) {
+    if (hooks.size === 0) return { ok: true, absent: true };
+    const results = {};
+    await Promise.all([...hooks].map(async ([name, fn]) => { results[name] = await call(name, fn, why); }));
+    const failed = Object.keys(results).filter((n) => results[n]?.ok === false);
+    return { ok: failed.length === 0, hooks: results, ...(failed.length ? { error: `failed: ${failed.join(',')}` } : {}) };
+  }
 
   // ── The shortcut ─────────────────────────────────────────────────────────
 
@@ -114,7 +148,12 @@ function createEmergencyStop({ targets = {}, record, notify, globalShortcut, now
 
   async function reach(name, why) {
     const fn = targets[name];
+    if (name === 'tasks' && typeof fn !== 'function') return runHooks(why);
     if (typeof fn !== 'function') return { ok: true, absent: true };
+    return call(name, fn, why);
+  }
+
+  async function call(name, fn, why) {
     let timer = null;
     try {
       const late = new Promise((resolve) => {
@@ -173,7 +212,7 @@ function createEmergencyStop({ targets = {}, record, notify, globalShortcut, now
     sync();
   }
 
-  return { stopAll, hold, release, setHeld, status, shutdown };
+  return { stopAll, hold, release, setHeld, status, shutdown, addStopHook, stopHooks: () => [...hooks.keys()].sort() };
 }
 
 module.exports = { createEmergencyStop, ACCELERATOR, REPEAT_MS, TARGETS, SHORTCUT_OFF };

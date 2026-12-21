@@ -18,6 +18,8 @@
  *                origin 'jarvis' so an open map panel loads it.
  *
  * Answers are plain objects { ok: true, ... } or { ok: false, code, message }. Never throws.
+ * stopAll() (the emergency stop's 'workspaces' target) answers every call still in flight with
+ * code 'stopped'.
  */
 const crypto = require('crypto');
 
@@ -177,7 +179,9 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
       if (!panel.ok) return panel;
       const extra = panel.opened ? { panelOpened: true } : {};
       const tabId = a.tab_id || (newTab ? null : tabs().activeId);
-      if (!tabId) return page(await b.newTab({ workspaceId: wsId, url, activate: true }), extra);
+      // A new tab goes through the automation queue too (one action at a time, stopped by the
+      // emergency stop), never straight to the controller.
+      if (!tabId) return page(await auto.run('new_tab', { url, workspaceId: wsId }), extra);
       return page(await auto.run('open', { url, tabId }), extra);
     }
     switch (verb) {
@@ -197,8 +201,8 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
         const url = a.url === undefined ? '' : str(a.url, 2000);
         const panel = ensurePanel(c, wsId, ['browser']);
         if (!panel.ok) return panel;
-        const r = await b.newTab({ workspaceId: wsId, url, activate: true });
-        return r.ok ? { ok: true, tab: r.tab, tabId: r.tab?.id || null } : r;
+        const r = await auto.run('new_tab', { url, workspaceId: wsId });
+        return r && r.ok ? { ok: true, tab: r.tab, tabId: r.tab?.id || null } : r;
       }
       case 'close_tab':
         if (!a.tab_id) return bad('tab_id is required');
@@ -377,8 +381,31 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
     }
   }
 
-  /** One engine action. Never throws. */
-  async function run(action, args) {
+  // Emergency stop (emergency-stop.js target 'workspaces'): every call in flight answers 'stopped'
+  // at once; the page action itself is ended by the 'browser' target (automation.js stopAll).
+  const inFlight = new Set();
+  let stops = 0;
+
+  /** Ends every engine call that is still running. Never throws. */
+  function stopAll(reason = 'app') {
+    const n = inFlight.size;
+    stops += 1;
+    for (const end of [...inFlight]) { try { end(); } catch { /* already answered */ } }
+    inFlight.clear();
+    return { ok: true, stopped: n, reason: String(reason).slice(0, 20) };
+  }
+
+  function status() { return { running: inFlight.size, stops }; }
+
+  /** One engine action. Never throws. Ended early by stopAll(). */
+  function run(action, args) {
+    let end = null;
+    const stopped = new Promise((resolve) => { end = () => resolve(refuse('stopped', 'Stopped by the user.')); });
+    inFlight.add(end);
+    return Promise.race([runOne(action, args), stopped]).finally(() => inFlight.delete(end));
+  }
+
+  async function runOne(action, args) {
     const name = String(action || '');
     const a = obj(args);
     if (Object.keys(a).some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) return bad('refused field name');
@@ -398,7 +425,7 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
     }
   }
 
-  return { run };
+  return { run, stopAll, status };
 }
 
 module.exports = { createWorkspaceEngineBridge, PANEL_TYPES, MAP_TYPES };
