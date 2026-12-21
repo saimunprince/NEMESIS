@@ -108,7 +108,7 @@
    "id": "fork-bomb",
    "flags": "i",
    "why": "it would freeze this PC (a fork bomb)",
-   "pattern": ":\\s*\\(\\s*\\)\\s*\\{[^}]*:\\s*\\|\\s*:[^}]*\\}"
+   "pattern": ":\\s*\\(\\s*\\)\\s*\\{[^}]*:\\s*\\|\\s*:[^}]*\\}|\\b([a-z_]\\w*)\\s*\\(\\s*\\)\\s*\\{[^}]*\\b\\1\\s*\\|\\s*\\1\\b[^}]*&[^}]*\\}"
   },
   {
    "id": "posix-autorun",
@@ -145,6 +145,18 @@
    "flags": "im",
    "why": "@core-folder",
    "pattern": "\\bfind\\s+(?:-(?:[HLP]|O\\d|D\\s+\\S+)\\s+)*(?:[^\\s;|&'\\\"-]\\S*\\s+)*['\\\"]?/(?:(?:etc|usr|bin|sbin|lib\\w*|boot|var|root|opt|srv|sys|proc|dev|snap)(?:/[^\\s;|&'\\\"]*)?|home/?|\\*)?['\\\"]?(?=$|[\\s;|&])[^\\n;|&]*?\\s-(?:delete\\b|exec(?:dir)?\\s+(?:\\S*/)?(?:rm|shred|unlink)\\b)"
+  },
+  {
+   "id": "posix-core-packages",
+   "flags": "im",
+   "why": "it would remove a core part of this PC's system (the kernel, the boot loader, the desktop, sudo or the package manager)",
+   "pattern": "(?:\\b(?:apt(?:-get)?|aptitude|nala)\\b[^\\n;|&]*\\s(?:remove|purge|autoremove|autopurge)|\\b(?:dnf|yum|microdnf)\\b[^\\n;|&]*\\s(?:remove|erase|autoremove)|\\bzypper\\b[^\\n;|&]*\\s(?:remove|rm)|\\bpacman\\b[^\\n;|&]*\\s(?:-r[a-z]*|--remove)|\\bdpkg\\b[^\\n;|&]*\\s(?:-r|-p|--remove|--purge)|\\brpm\\b[^\\n;|&]*\\s(?:-e|--erase)|\\bsnap\\b[^\\n;|&]*\\sremove)(?=\\s)[^\\n;|&]*\\s['\\\"]?(?:systemd(?:-sysv)?|init|udev|dbus(?:-broker|-daemon|-x11)?|sudo|doas|coreutils|util-linux|bash|login|passwd|shadow|glibc|libc6|libc-bin|base|base-files|filesystem|apt|dpkg|rpm|dnf|pacman|zypper|snapd|linux|linux-lts|linux-zen|linux-hardened|linux-(?:image|generic|signed|modules)[\\w.+*-]*|kernel(?:-core|-modules)?|grub[\\w.+*-]*|shim[\\w.+*-]*|polkit[\\w.+*-]*|policykit-1|network-manager|networkmanager|gnome-shell|gnome-session|gdm3?|sddm|lightdm|plasma-desktop|plasma-workspace|kwin[\\w.+*-]*|mutter|xorg|xserver-xorg[\\w.+*-]*|xwayland|(?:ubuntu|kubuntu|xubuntu)-(?:desktop|minimal|standard)[\\w.+*-]*)(?=$|[\\s;|&'\\\":=*])"
+  },
+  {
+   "id": "posix-core-services",
+   "flags": "im",
+   "why": "it would switch off a core system service (the login screen, the network, sign-in or the system bus)",
+   "pattern": "\\bsystemctl\\b[^\\n;|&]*\\s(?:stop|kill|disable|mask)\\b[^\\n;|&]*\\s['\\\"]?(?:display-manager|gdm3?|sddm|lightdm|networkmanager|network-manager|systemd-logind|systemd-networkd|systemd-resolved|systemd-udevd|systemd-journald|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)(?:\\.service|\\.socket)?(?=$|[\\s;|&'\\\"])|\\bsystemctl\\b[^\\n;|&]*\\s(?:isolate|set-default|rescue|emergency)\\b(?![^\\n;|&]*graphical)|\\bservice\\s+['\\\"]?(?:display-manager|gdm3?|sddm|lightdm|networkmanager|network-manager|systemd-logind|systemd-networkd|systemd-resolved|systemd-udevd|systemd-journald|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)['\\\"]?\\s+stop\\b"
   }
  ]
 }

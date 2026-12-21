@@ -18,11 +18,25 @@ class MachineTest(unittest.TestCase):
         self.assertEqual(profile.tools["network and Wi-Fi"], ["nmcli"])
         self.assertNotIn("Bluetooth", profile.tools)
         text = machine.about(profile)
-        self.assertIn("apt, flatpak", text)
+        self.assertIn("Install software with apt (or flatpak)", text)
         self.assertIn("sound: pactl", text)
         self.assertIn("default web browser firefox", text)
         self.assertIn("never assume a tool from another system", text)
         self.assertNotIn("brightnessctl", text)
+
+    def test_shell_guidance_follows_the_package_managers_found(self):
+        linux = machine.Profile(shell="Bash", session="wayland", managers=["apt", "flatpak", "snap"])
+        lines = machine.shell_guidance(linux)
+        self.assertIn("- Install software with apt (or flatpak, snap)", lines[0])
+        self.assertIn("systemctl --user", lines[1])
+        self.assertIn("are refused", lines[1])
+        # An app store alone is named as the way; the system's own manager comes first when there is one.
+        self.assertIn("with flatpak;", machine.shell_guidance(machine.Profile(shell="Bash", managers=["flatpak"]))[0])
+        self.assertIn("with dnf (or flatpak)", machine.shell_guidance(machine.Profile(shell="Bash", managers=["flatpak", "dnf"]))[0])
+        windows = machine.shell_guidance(machine.Profile(shell="Windows PowerShell", session="windows", managers=["winget", "choco"]))
+        self.assertEqual(len(windows), 1)
+        self.assertIn("Install software with winget (or choco)", windows[0])
+        self.assertEqual(machine.shell_guidance(machine.Profile(shell="Windows PowerShell")), [])
 
     def test_off_in_the_tests_and_on_by_default(self):
         self.assertIsNone(machine.current())          # tests/__init__.py turns it off

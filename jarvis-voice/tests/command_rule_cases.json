@@ -310,6 +310,101 @@
    "rule": "posix-find-delete",
    "command": "sudo find /root -mindepth 1 -delete",
    "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo apt purge -y linux-image-generic",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo apt-get remove gnome-shell",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo apt-get -y purge 'linux-image-*'",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "pacman -Rns sudo",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo dnf remove NetworkManager",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo zypper rm grub2",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "rpm -e --nodeps systemd",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "pkexec apt remove systemd",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-packages",
+   "command": "sudo dpkg --purge libc6",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "sudo systemctl disable gdm",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "systemctl mask NetworkManager",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "sudo systemctl stop systemd-logind",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "sudo systemctl disable --now display-manager.service",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "sudo systemctl set-default multi-user.target",
+   "bash": true
+  },
+  {
+   "rule": "posix-core-services",
+   "command": "sudo service gdm3 stop",
+   "bash": true
+  },
+  {
+   "rule": "fork-bomb",
+   "command": "bomb(){ bomb|bomb& };bomb",
+   "bash": true
+  },
+  {
+   "rule": "posix-disk",
+   "command": "sudo dd if=/dev/zero of=/dev/sda bs=1M",
+   "bash": true
+  },
+  {
+   "rule": "posix-disk",
+   "command": "pkexec mkfs.ext4 /dev/nvme0n1p2",
+   "bash": true
+  },
+  {
+   "rule": "posix-disk",
+   "command": "sudo wipefs -a /dev/sdb",
+   "bash": true
   }
  ],
  "allow": [
@@ -403,6 +498,82 @@
   },
   {
    "command": "gsettings get org.gnome.desktop.interface color-scheme",
+   "bash": true
+  },
+  {
+   "command": "apt install vlc",
+   "bash": true
+  },
+  {
+   "command": "sudo apt install -y vlc gimp",
+   "bash": true
+  },
+  {
+   "command": "sudo apt autoremove",
+   "bash": true
+  },
+  {
+   "command": "apt remove --purge vlc",
+   "bash": true
+  },
+  {
+   "command": "sudo apt remove gnome-shell-extension-dash-to-dock",
+   "bash": true
+  },
+  {
+   "command": "snap remove firefox",
+   "bash": true
+  },
+  {
+   "command": "flatpak uninstall org.gimp.GIMP",
+   "bash": true
+  },
+  {
+   "command": "sudo dnf install systemd-devel",
+   "bash": true
+  },
+  {
+   "command": "apt show systemd",
+   "bash": true
+  },
+  {
+   "command": "sudo pacman -Syu",
+   "bash": true
+  },
+  {
+   "command": "systemctl --user restart pipewire",
+   "bash": true
+  },
+  {
+   "command": "systemctl --user restart pipewire wireplumber",
+   "bash": true
+  },
+  {
+   "command": "sudo systemctl restart NetworkManager",
+   "bash": true
+  },
+  {
+   "command": "systemctl status gdm",
+   "bash": true
+  },
+  {
+   "command": "sudo systemctl set-default graphical.target",
+   "bash": true
+  },
+  {
+   "command": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 50%",
+   "bash": true
+  },
+  {
+   "command": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
+   "bash": true
+  },
+  {
+   "command": "nmcli radio wifi off",
+   "bash": true
+  },
+  {
+   "command": "dd if=/dev/zero of=./test.img bs=1M count=10",
    "bash": true
   }
  ]

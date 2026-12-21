@@ -33,6 +33,8 @@ KEEP_SECS = 600.0
 COMMAND_TIMEOUT_S = 2.0
 
 PACKAGE_MANAGERS = ("apt", "dnf", "pacman", "zypper", "flatpak", "snap", "brew", "winget", "choco", "scoop")
+# App stores that sit beside the system's own package manager: named after it, as the other way.
+APP_STORES = ("flatpak", "snap")
 
 # What a tool is for -> the tools that do it. Checked by name on PATH, the same on every system.
 TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -158,6 +160,27 @@ def current() -> Profile | None:
         return _cache
 
 
+def shell_guidance(p: Profile) -> list[str]:
+    """How commands should be done on this machine, from what it has: which package manager installs
+    software, and (on a Bash machine) the user-level forms first. Lines start with "- "; [] = nothing known."""
+    lines: list[str] = []
+    systems = [m for m in p.managers if m not in APP_STORES]
+    stores = [m for m in p.managers if m in APP_STORES]
+    ordered = systems + stores
+    if ordered:
+        rest = ordered[1:]
+        also = f" (or {', '.join(rest)})" if rest else ""
+        lines.append(f"- Install software with {ordered[0]}{also}; install or remove only what the user asked for.")
+    if p.shell == "Bash":
+        lines.append(
+            "- Commands: prefer the user-level form (systemctl --user, flatpak --user, files in the home folder); use sudo only "
+            "for a system-wide change the user asked for. Removing core system packages (the kernel, the boot loader, the "
+            "desktop, sudo, the package manager), switching off core services (the login screen, the network, sign-in) and "
+            "wiping disks are refused, so do not try them."
+        )
+    return lines
+
+
 def about(profile: Profile | None = None) -> str:
     """The prompt lines (each starts with "- "), or "" when there is nothing to say."""
     p = profile if profile is not None else current()
@@ -169,8 +192,7 @@ def about(profile: Profile | None = None) -> str:
     head = "; ".join(x for x in (f"Desktop: {where}" if where else "", hardware, f"default web browser {p.browser}" if p.browser else "") if x)
     if head:
         lines.append(f"- {head}.")
-    if p.managers:
-        lines.append(f"- Software is installed here with {', '.join(p.managers)} (ask before installing or removing anything).")
+    lines.extend(shell_guidance(p))
     if p.tools:
         found = "; ".join(f"{purpose}: {', '.join(names)}" for purpose, names in p.tools.items())
         lines.append(f"- Command-line tools on this machine — {found}.")
