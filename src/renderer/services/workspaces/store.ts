@@ -118,7 +118,7 @@ export class WorkspaceStore {
     if (this.disposed) return;
     if (!list || !list.ok) {
       // A failed read keeps what is on screen and says so; a locked app shows nothing.
-      if (list && list.code === 'locked') this.set({ status: 'error', error: 'locked' });
+      if (list && (list.code === 'locked' || list.code === 'signed_out')) this.set({ status: 'error', error: list.code });
       else this.set({ lastError: codeOf(list) });
       return;
     }

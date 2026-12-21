@@ -17,7 +17,7 @@ import { mapSlot } from './panels/PendingPanel';
 const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
 
 /** A small stand-in for the Workspace Controller: the same answers and one event per change. */
-function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
+function fakeController(opts: { fail?: boolean; recovered?: boolean; refuse?: string } = {}) {
   let n = 0;
   const id = (p: string) => `${p}_${String(++n).padStart(16, '0')}`;
   let revision = 0;
@@ -40,6 +40,7 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
   const answers: Record<string, (a?: unknown) => unknown> = {
     'workspaces:restore': () => {
       if (opts.fail) return { ok: false, code: 'unavailable', message: 'no file' };
+      if (opts.refuse) return { ok: false, code: opts.refuse };
       if (!open.length) {
         const w = make('General');
         open.push(w);
@@ -159,7 +160,7 @@ function fakeController(opts: { fail?: boolean; recovered?: boolean } = {}) {
   };
 }
 
-function setup(opts: { fail?: boolean; recovered?: boolean } = {}) {
+function setup(opts: { fail?: boolean; recovered?: boolean; refuse?: string } = {}) {
   const ctl = fakeController(opts);
   const fake = fakeBridge({
     ...ctl.answers,
@@ -254,6 +255,19 @@ describe('workspace tab strip', () => {
     expect(await screen.findByText(/Workspaces could not be opened/)).toBeTruthy();
     expect(screen.getByTestId('visual-hub')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('says why when refused: signed out is not Face Lock, and neither offers Try again', async () => {
+    setup({ refuse: 'signed_out' });
+    expect(await screen.findByText(/You are signed out\. Sign in to see your workspaces/)).toBeTruthy();
+    expect(screen.queryByText(/Face Lock/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('Face Lock says Face Lock', async () => {
+    setup({ refuse: 'locked' });
+    expect(await screen.findByText(/Face Lock is on\. Unlock Jarvis to see your workspaces/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 

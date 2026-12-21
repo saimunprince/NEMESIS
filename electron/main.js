@@ -2075,7 +2075,7 @@ function buildServices() {
   // Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
   try {
     services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
-    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, isSignedOut: () => !isLocked() && signedOut(), getWindow: () => mainWindow, log: console });
     // Phase H: a crash restore and a restore failure are also kept in Status → Problems.
     require('./services/workspaces/recovery').watchWorkspaceRecovery({ controller: services.workspaces, problems });
     // Task links (workspace_tasks) of finished tasks older than 30 days, or of engine tasks that are gone: dropped at start and daily.

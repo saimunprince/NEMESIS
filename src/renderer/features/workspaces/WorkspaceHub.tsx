@@ -30,6 +30,7 @@ export const PANEL_SAVE_MS = 400;
 const ERROR_TEXT: Record<string, MessageKey> = {
   limit: 'ws.err.limit',
   locked: 'ws.err.locked',
+  signed_out: 'ws.err.signedOut',
   not_ready: 'ws.err.notReady',
   unavailable: 'ws.err.unavailable',
   too_new: 'ws.err.tooNew',
@@ -317,7 +318,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
       <section className="nx-ws" data-state="error" data-testid="workspace-hub" ref={root}>
         <p className="nx-ws-note" data-kind="error" role="alert">
           <Icon name="alert" size={13} /> {errorText(ws.error)}
-          {ws.error !== 'locked' && (
+          {ws.error !== 'locked' && ws.error !== 'signed_out' && (
             <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void store.retry()}>
               {t('ws.retry')}
             </button>
