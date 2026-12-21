@@ -228,6 +228,45 @@ const rows = {
     db.prepare(`insert into map_state(workspace_id, provider, style, center_lat, center_lng, zoom, bearing, pitch, layers, updated_at)
       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(m.workspace_id, m.provider, m.style, m.center_lat, m.center_lng, m.zoom, m.bearing, m.pitch, m.layers, m.updated_at);
   },
+  /** Phase E: the map view of one workspace, written whole (insert or replace). */
+  upsertMapState(db, m) {
+    db.prepare('delete from map_state where workspace_id = ?').run(m.workspace_id);
+    rows.insertMapState(db, m);
+  },
+  savedLocationsOf(db, workspaceId) {
+    if (workspaceId === undefined) return db.prepare('select * from saved_locations order by created_at desc').all();
+    return db.prepare('select * from saved_locations where workspace_id = ? or workspace_id is null order by created_at desc').all(workspaceId);
+  },
+  getSavedLocation(db, id) {
+    return db.prepare('select * from saved_locations where id = ?').get(id) || null;
+  },
+  insertSavedLocation(db, l) {
+    db.prepare('insert into saved_locations(id, workspace_id, name, lat, lng, note, created_at) values (?, ?, ?, ?, ?, ?, ?)')
+      .run(l.id, l.workspace_id, l.name, l.lat, l.lng, l.note, l.created_at);
+  },
+  deleteSavedLocation(db, id) {
+    db.prepare('delete from saved_locations where id = ?').run(id);
+  },
+  countSavedLocations(db) {
+    return db.prepare('select count(*) as n from saved_locations').get().n;
+  },
+  savedRoutesOf(db, workspaceId) {
+    if (workspaceId === undefined) return db.prepare('select * from saved_routes order by created_at desc').all();
+    return db.prepare('select * from saved_routes where workspace_id = ? or workspace_id is null order by created_at desc').all(workspaceId);
+  },
+  getSavedRoute(db, id) {
+    return db.prepare('select * from saved_routes where id = ?').get(id) || null;
+  },
+  insertSavedRoute(db, r) {
+    db.prepare('insert into saved_routes(id, workspace_id, name, points, mode, distance_m, created_at) values (?, ?, ?, ?, ?, ?, ?)')
+      .run(r.id, r.workspace_id, r.name, r.points, r.mode, r.distance_m, r.created_at);
+  },
+  deleteSavedRoute(db, id) {
+    db.prepare('delete from saved_routes where id = ?').run(id);
+  },
+  countSavedRoutes(db) {
+    return db.prepare('select count(*) as n from saved_routes').get().n;
+  },
 };
 
 module.exports = { DB_NAME, openWorkspacesDb, closeWorkspacesDb, loadDriver, rows, workspaceRow, panelRow };

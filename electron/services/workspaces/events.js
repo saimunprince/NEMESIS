@@ -16,6 +16,8 @@
 const TYPES = Object.freeze([
   'created', 'renamed', 'closed', 'reopened', 'duplicated', 'reordered', 'pinned', 'switched',
   'panel-opened', 'panel-closed', 'panel-moved', 'saved', 'restored', 'restore-failed',
+  // Phase E: the map view of a workspace, saved places and routes.
+  'map-saved', 'location-saved', 'location-deleted', 'route-saved', 'route-deleted',
 ]);
 const KNOWN = new Set(TYPES);
 

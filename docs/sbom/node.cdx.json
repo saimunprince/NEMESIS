@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:d06c4b5d-585a-5f89-8858-607dcfc16b98",
+  "serialNumber": "urn:uuid:2158f10c-3aad-5b45-af92-404dd87f33bd",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,19 +27,19 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "2751fe5005b21beec025a1b502b001321cab63c10ec56270877a36868265d6bd"
+        "value": "b3403a417d0776a805e282653ebce97de921408dc60937c36722f66e9d8019d5"
       },
       {
         "name": "jarvis:components-required",
-        "value": "247"
+        "value": "274"
       },
       {
         "name": "jarvis:components-excluded",
-        "value": "348"
+        "value": "344"
       },
       {
         "name": "jarvis:renderer-bundled-roots",
-        "value": "@fontsource/orbitron @mediapipe/tasks-vision @pipecat-ai/client-js @pipecat-ai/small-webrtc-transport react react-dom three"
+        "value": "@fontsource/orbitron @mediapipe/tasks-vision @pipecat-ai/client-js @pipecat-ai/small-webrtc-transport maplibre-gl react react-dom three"
       },
       {
         "name": "jarvis:runtime",
@@ -47,7 +47,7 @@
       },
       {
         "name": "jarvis:components-without-licence",
-        "value": "54"
+        "value": "55"
       }
     ]
   },
@@ -834,6 +834,240 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/%40mapbox/jsonlint-lines-primitives@2.0.3",
+      "group": "@mapbox",
+      "name": "jsonlint-lines-primitives",
+      "version": "2.0.3",
+      "scope": "required",
+      "purl": "pkg:npm/%40mapbox/jsonlint-lines-primitives@2.0.3",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d12125695d2e331127c73061857f564ee3f251e32c00dfd24b48b5ead8ee6dae3f9a2a3adcc1bd9218c2d5ad090223c65c0c2fc26e147c725444237b9f2b9d42"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mapbox/point-geometry@1.1.0",
+      "group": "@mapbox",
+      "name": "point-geometry",
+      "version": "1.1.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40mapbox/point-geometry@1.1.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "606701cf5720e004d70c233fef52fdc6f7a1e1dca77c699c2c3aae7d1fa7410cb77cac2c019b1677fc78eb6d7feae25a781f66c0e1c4ea13de0e05f3f6e56251"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mapbox/tiny-sdf@2.3.0",
+      "group": "@mapbox",
+      "name": "tiny-sdf",
+      "version": "2.3.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40mapbox/tiny-sdf@2.3.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "801bdc34304107ae9b81062f9da27a264f9509a32656ae7e2194769163e2b13f3c67cb3490142dea17d58bc420456f15a60d14599cc1038652cb31c70be55e44"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mapbox/unitbezier@1.0.0",
+      "group": "@mapbox",
+      "name": "unitbezier",
+      "version": "1.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40mapbox/unitbezier@1.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7ea779d797e306600d2861ac436f3a1365af8ff5ef0c5a46cf0271ab8088ea3310b9ee8ecb4e2e08aa7e256285d34c514e693a704bb58cf27da77c6a1fc616a9"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40mapbox/vector-tile@3.0.0",
+      "group": "@mapbox",
+      "name": "vector-tile",
+      "version": "3.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40mapbox/vector-tile@3.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "41fd744b5b881cc936d2b8bf215067a52f9eb1412455a4791dfb66cfcf234c89eba665a03c625f3dedcb5638e513beedacbc7cb47eaa8d31bbb961fd848abfd1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40maplibre/geojson-vt@7.1.1",
+      "group": "@maplibre",
+      "name": "geojson-vt",
+      "version": "7.1.1",
+      "scope": "required",
+      "purl": "pkg:npm/%40maplibre/geojson-vt@7.1.1",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a3ab81e126bfe85718eb11f4ed8e7363b9877c396747e103c41d63b40a32bbe33fa4f85dc537c11bced3b0c6a417ec8ef7d70ecbb49925c48aaa4fcaf9086be2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40maplibre/maplibre-gl-style-spec@27.6.0",
+      "group": "@maplibre",
+      "name": "maplibre-gl-style-spec",
+      "version": "27.6.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40maplibre/maplibre-gl-style-spec@27.6.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ee198cd7958d1bc1b2cf5e9719043694697a4ceed149772aa32ec58697b1cc53468296b9dff37d860321db542d3de88965477c670a2d1e828f125883d7bdaf2b"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40maplibre/mlt@1.6.1",
+      "group": "@maplibre",
+      "name": "mlt",
+      "version": "1.6.1",
+      "scope": "required",
+      "purl": "pkg:npm/%40maplibre/mlt@1.6.1",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "(MIT OR Apache-2.0)"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ebde167830b2da9aa5adb818eb08cd2f3f885339203948bfdb17c38685d65d331c8a248f052f90ee0fca359a4dc20d6926525ed7674c43d21630788fba045bf2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40maplibre/vt-pbf@4.3.5",
+      "group": "@maplibre",
+      "name": "vt-pbf",
+      "version": "4.3.5",
+      "scope": "required",
+      "purl": "pkg:npm/%40maplibre/vt-pbf@4.3.5",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "da5a221f2f431d1c4d8a1bf1e7d2754bcc65db17fbe43ced0508e4ad678188eeecbfbc8fd22f02acf1fdccdff1e7de003d69d033159eedd9e625a1bc31e797bc"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/%40mediapipe/tasks-vision@0.10.35",
       "group": "@mediapipe",
       "name": "tasks-vision",
@@ -1019,6 +1253,11 @@
           "value": "app.asar node_modules"
         }
       ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-512",
@@ -1059,11 +1298,6 @@
         {
           "name": "jarvis:shipped",
           "value": "app.asar node_modules"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "MIT"
         }
       ],
       "hashes": [
@@ -2025,6 +2259,11 @@
           "value": "no (build and test tools)"
         }
       ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-512",
@@ -2128,11 +2367,6 @@
         {
           "name": "jarvis:shipped",
           "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "MIT"
         }
       ],
       "hashes": [
@@ -3106,6 +3340,32 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/%40types/geojson@7946.0.16",
+      "group": "@types",
+      "name": "geojson",
+      "version": "7946.0.16",
+      "scope": "required",
+      "purl": "pkg:npm/%40types/geojson@7946.0.16",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e82f27a96babde3f7c53afa55c37d351621f82f654f84ba6be91ca7188ee8ca1fbc286322e3dac5267dfd2d461aea33b068854c3b3f3dd90758e3da05bd16f9a"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/%40types/http-cache-semantics@4.2.0",
       "group": "@types",
       "name": "http-cache-semantics",
@@ -3240,12 +3500,12 @@
       "group": "@types",
       "name": "prop-types",
       "version": "15.7.15",
-      "scope": "excluded",
+      "scope": "required",
       "purl": "pkg:npm/%40types/prop-types@15.7.15",
       "properties": [
         {
           "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
+          "value": "renderer bundle dist/next (Vite)"
         }
       ],
       "licenses": [
@@ -3292,12 +3552,12 @@
       "group": "@types",
       "name": "react",
       "version": "18.3.32",
-      "scope": "excluded",
+      "scope": "required",
       "purl": "pkg:npm/%40types/react@18.3.32",
       "properties": [
         {
           "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
+          "value": "renderer bundle dist/next (Vite)"
         }
       ],
       "licenses": [
@@ -3708,6 +3968,11 @@
           "value": "no (build and test tools)"
         }
       ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-512",
@@ -3853,11 +4118,6 @@
         {
           "name": "jarvis:shipped",
           "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "Apache-2.0"
         }
       ],
       "hashes": [
@@ -4773,6 +5033,31 @@
         {
           "alg": "SHA-512",
           "content": "67c43ff71fee3722b1035bf814da1dc88b51551c354de281ae68f7d89871851d1c78d70163ec0ca1bb7f06fecced3cf03c05e39d946d35a12c0139d465229665"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/bidi-js@1.1.0",
+      "name": "bidi-js",
+      "version": "1.1.0",
+      "scope": "required",
+      "purl": "pkg:npm/bidi-js@1.1.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7d7d4e9e4d2d7553c2ee86cf581e446c9d73ecd5612eae26db164bab6617064c7331720646934c53cf27d043e05ac78a975d89ef35eceeaac3c4f2b8b11b367e"
         }
       ]
     },
@@ -5756,12 +6041,12 @@
       "bom-ref": "pkg:npm/csstype@3.2.4",
       "name": "csstype",
       "version": "3.2.4",
-      "scope": "excluded",
+      "scope": "required",
       "purl": "pkg:npm/csstype@3.2.4",
       "properties": [
         {
           "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
+          "value": "renderer bundle dist/next (Vite)"
         }
       ],
       "licenses": [
@@ -6475,6 +6760,31 @@
         {
           "alg": "SHA-512",
           "content": "6ac2c555f596b49f746723941ccaa4eff4b6c3682e40ac542368ad8f777dd800c78715126c23068b57f5701709ef13354e8fa913f2a16f0a35cae35b3043ca78"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/earcut@3.2.5",
+      "name": "earcut",
+      "version": "3.2.5",
+      "scope": "required",
+      "purl": "pkg:npm/earcut@3.2.5",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "24274132b12fdaec01e8a177717f121ec24db8c118e4a1ab0f1c188539cb8a32b44c52e0e8c7e28094121c0cab38c61a424f93ec54d2be5a96bd6dce4195c270"
         }
       ]
     },
@@ -7783,6 +8093,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/gl-matrix@3.4.4",
+      "name": "gl-matrix",
+      "version": "3.4.4",
+      "scope": "required",
+      "purl": "pkg:npm/gl-matrix@3.4.4",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "95ab529f20cdb7ff3361407a54827a3c28768c18c95fa8270eca0267b2f25bb1a4aab0f9d445b06bda82a068b18fc62a06d11340aff163b3a6a5317cc73d4375"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/glob@7.2.3",
       "name": "glob",
       "version": "7.2.3",
@@ -9033,6 +9368,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/json-stringify-pretty-compact@4.0.0",
+      "name": "json-stringify-pretty-compact",
+      "version": "4.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/json-stringify-pretty-compact@4.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dc2359d839eba41c86f4daa3e97a3cbea6e34f817a37eb5be066f6f04480663619e72aaf99ce7a27efe4b88c2468030ec9b953421516ecfc4c9146fc437e8ddd"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/json-stringify-safe@5.0.1",
       "name": "json-stringify-safe",
       "version": "5.0.1",
@@ -9203,6 +9563,31 @@
         {
           "alg": "SHA-512",
           "content": "10a23f33fcaa3e7706514878e31cf43f14a275716bffeaf4a40ef4fa0218863bfe7adef2c4cfacdbd63e5460e4a2f4687d07a6d1fb3b52f7f8f9898077245db8"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/kdbush@4.1.0",
+      "name": "kdbush",
+      "version": "4.1.0",
+      "scope": "required",
+      "purl": "pkg:npm/kdbush@4.1.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7bdbeeaf3ad7250ac55fa724a473f76ef8f997ef429d8ce4c43367350d61d904ea756b1400981788a74635c39ad4463ce5d53c29b43ecff15d41d07b3fef727d"
         }
       ]
     },
@@ -9459,6 +9844,11 @@
           "value": "no (build and test tools)"
         }
       ],
+      "licenses": [
+        {
+          "expression": "MPL-2.0"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-512",
@@ -9517,11 +9907,6 @@
         {
           "name": "jarvis:shipped",
           "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "MPL-2.0"
         }
       ],
       "hashes": [
@@ -9903,6 +10288,31 @@
         {
           "alg": "SHA-512",
           "content": "d9c6b071815c3fb2127d76c170bf65995813356a3cf2fff9d8d0f5827cb01ed553fe95f4fffa6e3e77f488c3d5f59826baf34e13ece42210e067d3367367430e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/maplibre-gl@6.23.0",
+      "name": "maplibre-gl",
+      "version": "6.23.0",
+      "scope": "required",
+      "purl": "pkg:npm/maplibre-gl@6.23.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fe439e3302635b601cc4c8cde8ddb282f1365edb1eb2596e71217e49d58ac17eace1ea95298582be29f86ae4937246f3714b89e04a898efff5f7876ea3116d2f"
         }
       ]
     },
@@ -10291,7 +10701,7 @@
       "properties": [
         {
           "name": "jarvis:shipped",
-          "value": "app.asar node_modules"
+          "value": "app.asar node_modules; renderer bundle dist/next (Vite)"
         }
       ],
       "licenses": [
@@ -10408,6 +10818,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/murmurhash-js@1.0.0",
+      "name": "murmurhash-js",
+      "version": "1.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/murmurhash-js@1.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4ef9a436192ff3272dd125414b2fa8f306335e3138673dcf09eb1b7ecf078825d775c4eea1c02916fd7551694d156298b0fda892aae16fb24d9529bd22706123"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/nanoid@3.3.20",
       "name": "nanoid",
       "version": "3.3.20",
@@ -10442,11 +10877,6 @@
         {
           "name": "jarvis:shipped",
           "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "MIT"
         }
       ],
       "hashes": [
@@ -11158,6 +11588,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/pbf@5.2.1",
+      "name": "pbf",
+      "version": "5.2.1",
+      "scope": "required",
+      "purl": "pkg:npm/pbf@5.2.1",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e6ceb2ea0dda906305f7c79e99bfb74190164c2507ca8c78d1324ec1c638335c38d11be85eb7db454566634d919518843f213a29568cd31c5f178fb8be34894d"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/pdf-parse@2.4.5",
       "name": "pdf-parse",
       "version": "2.4.5",
@@ -11433,6 +11888,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/potpack@2.1.0",
+      "name": "potpack",
+      "version": "2.1.0",
+      "scope": "required",
+      "purl": "pkg:npm/potpack@2.1.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a5c6928507354a1ab4cbe13b1aa26abd98fc0d3b61595d4a78719d8b467a2008a7d8e8b72672c239fc270a8f38a9cf87029e76c13f672bd1fb140269e5ae3819"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/powershell-utils@0.2.1",
       "name": "powershell-utils",
       "version": "0.2.1",
@@ -11633,6 +12113,31 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/protocol-buffers-schema@3.6.1",
+      "name": "protocol-buffers-schema",
+      "version": "3.6.1",
+      "scope": "required",
+      "purl": "pkg:npm/protocol-buffers-schema@3.6.1",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "546d8aeb7220922bfda7bead93596295ccc42b5713fa40a32ad91d870d5d41957793721725b777a3a1e8f1bf732596874a74f684a7b823e39b997f70ea6e5299"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/proxy-from-env@2.1.0",
       "name": "proxy-from-env",
       "version": "2.1.0",
@@ -11803,6 +12308,31 @@
         {
           "alg": "SHA-512",
           "content": "5aec802d18d63c31adb7fc3326269d3b901763ef2167cd215697ba3328af82b691116ef9d57dd26e146f1b778b28e60dfbc544bea2dc7f7c1d9ede386784b848"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/quickselect@3.0.0",
+      "name": "quickselect",
+      "version": "3.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/quickselect@3.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5dd8d402b6cae019b97cb2ef966e4aa5314e88e4e181f5962386b10190d683813fd2629d67223db4d11f76cdbba828b5cdefefc13475ea4be6986851adaddcda"
         }
       ]
     },
@@ -11986,12 +12516,12 @@
       "bom-ref": "pkg:npm/require-from-string@2.0.2",
       "name": "require-from-string",
       "version": "2.0.2",
-      "scope": "excluded",
+      "scope": "required",
       "purl": "pkg:npm/require-from-string@2.0.2",
       "properties": [
         {
           "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
+          "value": "renderer bundle dist/next (Vite)"
         }
       ],
       "licenses": [
@@ -13378,6 +13908,31 @@
         {
           "alg": "SHA-512",
           "content": "c1747f758a5ca8a99f5a911d66388a24ec023459dd0f40cc9eb5bf7188d51adb449017d581c2c51e836b963e3b9a339589cf72c8dbbae5a96c805e0d4324dada"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyqueue@3.0.0",
+      "name": "tinyqueue",
+      "version": "3.0.0",
+      "scope": "required",
+      "purl": "pkg:npm/tinyqueue@3.0.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8116bd830614dc40a6418bf796c96db39871b886bdd2f79a11cc4362ebb740638800433698e664547a78f00349baed42511b51747294058e4b9b5b4757eb03e2"
         }
       ]
     },
@@ -14830,6 +15385,31 @@
           "content": "ad592cbec9cd09d27fa2119ceb180fc3237c7a1782c6c88b33c9b1b84fedfe6395a897b03ee3b59a22e94c74224604ca08b7b12f831e00555a82db3b1e6359d9"
         }
       ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/zustand@5.1.0",
+      "name": "zustand",
+      "version": "5.1.0",
+      "scope": "required",
+      "purl": "pkg:npm/zustand@5.1.0",
+      "properties": [
+        {
+          "name": "jarvis:shipped",
+          "value": "renderer bundle dist/next (Vite)"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "72225994fe3c3353d341b550abcd421951711d32e964dac58caab08ed094df8016b974d94ff8eb177a7df9f23ce027f579208c2daa71a81cbf48d4dfc0e06ea8"
+        }
+      ]
     }
   ],
   "dependencies": [
@@ -15068,6 +15648,62 @@
         "pkg:npm/fs-extra@9.1.0",
         "pkg:npm/lodash@4.18.1",
         "pkg:npm/tmp-promise@3.0.3"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40mapbox/jsonlint-lines-primitives@2.0.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40mapbox/point-geometry@1.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40mapbox/tiny-sdf@2.3.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40mapbox/unitbezier@1.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40mapbox/vector-tile@3.0.0",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/point-geometry@1.1.0",
+        "pkg:npm/%40types/geojson@7946.0.16",
+        "pkg:npm/pbf@5.2.1"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40maplibre/geojson-vt@7.1.1",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/point-geometry@1.1.0",
+        "pkg:npm/kdbush@4.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40maplibre/maplibre-gl-style-spec@27.6.0",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/jsonlint-lines-primitives@2.0.3",
+        "pkg:npm/%40mapbox/unitbezier@1.0.0",
+        "pkg:npm/json-stringify-pretty-compact@4.0.0",
+        "pkg:npm/minimist@1.2.8",
+        "pkg:npm/quickselect@3.0.0",
+        "pkg:npm/tinyqueue@3.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40maplibre/mlt@1.6.1",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/point-geometry@1.1.0"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40maplibre/vt-pbf@4.3.5",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/point-geometry@1.1.0",
+        "pkg:npm/%40types/geojson@7946.0.16",
+        "pkg:npm/pbf@5.2.1"
       ]
     },
     {
@@ -15608,6 +16244,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/%40types/geojson@7946.0.16",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/%40types/http-cache-semantics@4.2.0",
       "dependsOn": []
     },
@@ -16006,6 +16646,12 @@
       ]
     },
     {
+      "ref": "pkg:npm/bidi-js@1.1.0",
+      "dependsOn": [
+        "pkg:npm/require-from-string@2.0.2"
+      ]
+    },
+    {
       "ref": "pkg:npm/bignumber.js@9.3.1",
       "dependsOn": []
     },
@@ -16382,6 +17028,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/earcut@3.2.5",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/ecdsa-sig-formatter@1.0.11",
       "dependsOn": [
         "pkg:npm/safe-buffer@5.2.1"
@@ -16717,6 +17367,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/gl-matrix@3.4.4",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/glob@7.2.3",
       "dependsOn": [
         "pkg:npm/fs.realpath@1.0.0",
@@ -17014,6 +17668,10 @@
       "dependsOn": []
     },
     {
+      "ref": "pkg:npm/json-stringify-pretty-compact@4.0.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/json-stringify-safe@5.0.1",
       "dependsOn": []
     },
@@ -17057,6 +17715,10 @@
         "pkg:npm/jwa@2.0.1",
         "pkg:npm/safe-buffer@5.2.1"
       ]
+    },
+    {
+      "ref": "pkg:npm/kdbush@4.1.0",
+      "dependsOn": []
     },
     {
       "ref": "pkg:npm/keyv@4.5.4",
@@ -17221,6 +17883,29 @@
       ]
     },
     {
+      "ref": "pkg:npm/maplibre-gl@6.23.0",
+      "dependsOn": [
+        "pkg:npm/%40mapbox/point-geometry@1.1.0",
+        "pkg:npm/%40mapbox/tiny-sdf@2.3.0",
+        "pkg:npm/%40mapbox/unitbezier@1.0.0",
+        "pkg:npm/%40mapbox/vector-tile@3.0.0",
+        "pkg:npm/%40maplibre/geojson-vt@7.1.1",
+        "pkg:npm/%40maplibre/maplibre-gl-style-spec@27.6.0",
+        "pkg:npm/%40maplibre/mlt@1.6.1",
+        "pkg:npm/%40maplibre/vt-pbf@4.3.5",
+        "pkg:npm/%40types/geojson@7946.0.16",
+        "pkg:npm/bidi-js@1.1.0",
+        "pkg:npm/earcut@3.2.5",
+        "pkg:npm/gl-matrix@3.4.4",
+        "pkg:npm/kdbush@4.1.0",
+        "pkg:npm/murmurhash-js@1.0.0",
+        "pkg:npm/pbf@5.2.1",
+        "pkg:npm/potpack@2.1.0",
+        "pkg:npm/tinyqueue@3.0.0",
+        "pkg:npm/zustand@5.1.0"
+      ]
+    },
+    {
       "ref": "pkg:npm/matcher@3.0.0",
       "dependsOn": [
         "pkg:npm/escape-string-regexp@4.0.0"
@@ -17316,6 +18001,10 @@
     },
     {
       "ref": "pkg:npm/ms@2.1.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/murmurhash-js@1.0.0",
       "dependsOn": []
     },
     {
@@ -17482,6 +18171,12 @@
       "dependsOn": []
     },
     {
+      "ref": "pkg:npm/pbf@5.2.1",
+      "dependsOn": [
+        "pkg:npm/protocol-buffers-schema@3.6.1"
+      ]
+    },
+    {
       "ref": "pkg:npm/pdf-parse@2.4.5",
       "dependsOn": [
         "pkg:npm/%40napi-rs/canvas@0.1.80",
@@ -17552,6 +18247,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/potpack@2.1.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/powershell-utils@0.2.1",
       "dependsOn": []
     },
@@ -17607,6 +18306,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/protocol-buffers-schema@3.6.1",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/proxy-from-env@2.1.0",
       "dependsOn": []
     },
@@ -17641,6 +18344,10 @@
     },
     {
       "ref": "pkg:npm/quick-lru@5.1.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/quickselect@3.0.0",
       "dependsOn": []
     },
     {
@@ -18010,6 +18717,10 @@
       ]
     },
     {
+      "ref": "pkg:npm/tinyqueue@3.0.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/tinyrainbow@3.2.1",
       "dependsOn": []
     },
@@ -18367,6 +19078,13 @@
     {
       "ref": "pkg:npm/yocto-queue@0.1.0",
       "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/zustand@5.1.0",
+      "dependsOn": [
+        "pkg:npm/%40types/react@18.3.32",
+        "pkg:npm/react@18.3.1"
+      ]
     }
   ]
 }

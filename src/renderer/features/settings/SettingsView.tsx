@@ -25,6 +25,7 @@ import { mx } from '../mail/strings';
 import { ConnectorsSection } from '../connectors/ConnectorsSection';
 import { cx } from '../connectors/strings';
 import { HomeSection } from '../smarthome/HomeSection';
+import { MapProviderSection } from '../geomap/MapProviderSection';
 import { NotesFolderSection } from '../notesfolder/NotesFolderSection';
 import { BoardsSection } from '../boards/BoardsSection';
 import { TeachSection } from '../teach/TeachSection';
@@ -32,7 +33,7 @@ import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
 import '../../styles/polish-design-settings.css';
 
-export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'teach' | 'devices' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'teach' | 'devices' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'map' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
 
@@ -56,6 +57,7 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
   { id: 'billing', group: 'you', icon: 'card', label: () => bt('bill.setTitle'), note: () => bt('bill.navNote') },
   { id: 'mail', group: 'links', icon: 'mail', label: () => mx('mail.nav'), note: () => mx('mail.navNote') },
   { id: 'home', group: 'links', icon: 'home', label: () => hx('shome.nav'), note: () => hx('shome.navNote') },
+  { id: 'map', group: 'links', icon: 'globe', label: () => t('geo.set.nav'), note: () => t('geo.set.navNote') },
   { id: 'connectors', group: 'links', icon: 'plug', label: () => cx('conn.nav'), note: () => cx('conn.navNote') },
   { id: 'phone', group: 'links', icon: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
   { id: 'about', group: 'app', icon: 'info', label: () => t('settings.nav.about'), note: () => t('settings.nav.aboutNote') },
@@ -208,6 +210,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           {current === 'mail' && <MailSection ipc={ipc} />}
           {current === 'connectors' && <ConnectorsSection ipc={ipc} />}
           {current === 'home' && <HomeSection ipc={ipc} />}
+          {current === 'map' && <MapProviderSection ipc={ipc} />}
           {current === 'billing' && <BillingSection ipc={ipc} onAccount={() => setCurrent('account')} />}
           {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => setCurrent('account')} />}
           {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} onTour={onTour} />}
