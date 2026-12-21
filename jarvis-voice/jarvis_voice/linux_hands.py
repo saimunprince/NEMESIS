@@ -35,7 +35,20 @@ SYSTEM_PYTHON = "/usr/bin/python3"
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linux_screen_helper.py")
 # The first start may wait for the user to answer the desktop's question.
 START_TIMEOUT_S = 130.0
+# The read-only helper (`--reads`: AT-SPI, no screen sharing, no question) starts at once or not at all.
+READS_START_TIMEOUT_S = 10.0
 CALL_TIMEOUT_S = 10.0
+# A window's id on this desktop: pid * ID_STRIDE + its place among the app's windows + 1 (never 0).
+ID_STRIDE = 100
+
+
+def window_id(pid: Any, index: Any) -> int:
+    """The id the engine gives a window AT-SPI lists (linux_windows uses the same ids)."""
+    try:
+        pid, index = int(pid or 0), int(index)
+    except (TypeError, ValueError):
+        return 0
+    return pid * ID_STRIDE + index + 1 if pid > 0 and index >= 0 else 0
 
 # Windows virtual-key codes (hands._VK) -> X keysyms. Letters and digits are their lower-case ASCII.
 _VK_KEYSYM: dict[int, int] = {
@@ -82,8 +95,9 @@ class DeskError(Exception):
     """The desktop could not do it. The text goes to the brain (English)."""
 
 
-def supported() -> bool:
-    """Can this desktop give the hands a session? A Wayland session with the system Python and the helper."""
+def reads_supported() -> bool:
+    """Can this desktop be read (window in front, focus, open windows) through AT-SPI? Linux with the
+    system Python and the helper; no screen sharing is needed for these reads."""
     if os.environ.get("JARVIS_SCREEN_HANDS", "").lower() == "off":
         return False   # the tests (tests/__init__.py): what the brain gets must not depend on the desktop they run on
     try:
@@ -93,16 +107,23 @@ def supported() -> bool:
             return False
     except Exception:  # noqa: BLE001
         pass
-    return (os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))) \
-        and os.path.exists(SYSTEM_PYTHON) and os.path.exists(HELPER)
+    return os.path.exists(SYSTEM_PYTHON) and os.path.exists(HELPER)
+
+
+def supported() -> bool:
+    """Can this desktop give the hands a session? A Wayland session with the system Python and the helper."""
+    return reads_supported() and (os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
 
 
 class HelperLink:
     """The helper process and its line protocol. Thread-safe; starts it again after it ended."""
 
-    def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None) -> None:
+    def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None, reads: bool = False) -> None:
         self._python, self._helper = python, helper
         self._spawn = spawn or self._spawn_helper
+        # reads: the helper without a screen-sharing session (AT-SPI reads only, no question to the user).
+        self._reads = bool(reads)
+        self._start_timeout = READS_START_TIMEOUT_S if reads else START_TIMEOUT_S
         self._proc: Any = None
         self._answers: "queue.Queue[dict[str, Any]]" = queue.Queue()
         self._lock = threading.Lock()
@@ -112,7 +133,7 @@ class HelperLink:
     def _spawn_helper(self) -> Any:
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
         return subprocess.Popen(  # noqa: S603 - the fixed system interpreter and our own helper file
-            [self._python, "-I", self._helper, "--serve"],
+            [self._python, "-I", self._helper, "--serve", *(["--reads"] if self._reads else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env,
         )
 
@@ -141,7 +162,7 @@ class HelperLink:
             raise DeskError(f"The screen helper did not start ({err}).") from err
         self._answers = queue.Queue()
         threading.Thread(target=self._reader, args=(self._proc, self._answers), name="jarvis-screen-link", daemon=True).start()
-        hello = self._get(START_TIMEOUT_S)
+        hello = self._get(self._start_timeout)
         if not hello.get("ready"):
             self._stop_locked()
             why = str(hello.get("error") or "screen control is not available")
@@ -206,10 +227,18 @@ class HelperLink:
 
 
 class LinuxDesk:
-    """What `hands.Hands` needs from a Linux desktop."""
+    """What `hands.Hands` needs from a Linux desktop, and the desk (desk.py) of a Linux machine.
 
-    def __init__(self, link: HelperLink | None = None) -> None:
+    Two helper links: `link` is the screen-sharing session (pictures, input, controls by name),
+    started when the hands first act; `reader` answers the reads (window in front, focus, open
+    windows) through AT-SPI without a screen-sharing session, so reading never asks the user anything.
+    A test gives one fake link for both."""
+
+    positions = False   # Wayland does not say where a window or a control is
+
+    def __init__(self, link: HelperLink | None = None, reader: HelperLink | None = None) -> None:
         self.link = link or HelperLink()
+        self.reader = reader or (link if link is not None else HelperLink(reads=True))
         self._pos: tuple[int, int] | None = None
 
     # ── screens and pictures ───────────────────────────────────────────────
@@ -225,7 +254,10 @@ class LinuxDesk:
 
     def grab(self, area: tuple[int, int, int, int]) -> tuple[Any, int]:
         """The desktop region (left, top, width, height in desktop coordinates) as a picture at the screens'
-        real resolution, and how many private windows were blacked out (the window in front, when private)."""
+        real resolution, and how many private windows were blacked out (desktop.Hidden).
+
+        Wayland does not say where a window is: when a private window is open (in front or not, not
+        minimised) the whole picture is black (fail closed), and the count says so (`whole`)."""
         from PIL import Image
 
         if not self.link.hello.get("frames", True) and self.link.alive():
@@ -250,12 +282,7 @@ class LinuxDesk:
             if image.width != round(s["width"] * scale):
                 image = image.resize((max(1, round(s["width"] * scale)), max(1, round(s["height"] * scale))), Image.LANCZOS)
             out.paste(image, (round((s["x"] - left) * scale), round((s["y"] - top) * scale)))
-        hidden = 0
-        front = self.front()
-        if front and desktop.is_private(front.get("title", ""), front.get("app", "")):
-            out.paste((0, 0, 0), (0, 0, out.width, out.height))
-            hidden = 1
-        return out, hidden
+        return out, desktop.cover(out, self.private_windows(), (0, 0))
 
     # ── input ──────────────────────────────────────────────────────────────
 
@@ -295,16 +322,79 @@ class LinuxDesk:
             raise DeskError(f"These characters have no key on this keyboard layout and the box in front did not take "
                             f"them directly ({error}). Write them another way (a file, or the app's own paste).") from error
 
-    # ── the window in front and its controls (AT-SPI) ──────────────────────
+    # ── the desk (desk.py): the window in front, focus, open windows (AT-SPI) ──
 
     def front(self) -> dict[str, Any] | None:
+        """The helper's raw answer for the window in front, or None when it cannot be read."""
         try:
-            return self.link.call("front")
+            return self.reader.call("front")
         except DeskError:
             return None
 
     def windows(self) -> list[dict[str, Any]]:
-        return list(self.link.call("windows").get("windows") or [])
+        """The helper's raw window list (linux_windows works on it). Raises DeskError."""
+        return list(self.reader.call("windows").get("windows") or [])
+
+    def front_window(self) -> Any:
+        """desk.FrontWindow of the window in front, or None (nothing in front, or AT-SPI unreadable)."""
+        from jarvis_voice import action_checks
+
+        front = self.front()
+        if not front or not (front.get("title") or front.get("app")):
+            return None
+        pid = int(front.get("pid") or 0)
+        return action_checks.WindowInfo(hwnd=window_id(pid, front.get("index", -1)) or pid, title=str(front.get("title") or ""),
+                                        exe=str(front.get("app") or ""), pid=pid)
+
+    def focused(self, timeout_s: float = 0.5) -> Any:  # noqa: ARG002 - the helper call has its own time limit
+        """desk.Focused: the focused control's kind and name, password flag; no box (Wayland). None = unknown."""
+        from jarvis_voice import desk
+
+        try:
+            got = self.reader.call("focus")
+        except DeskError:
+            return None
+        if not (got.get("role") or got.get("name")):
+            return None
+        password = got.get("password")
+        return desk.Focused(str(got.get("role") or ""), " ".join(str(got.get("name") or "").split())[:80], None,
+                            None if password is None else bool(password))
+
+    def focused_password(self, timeout_s: float = 0.5) -> bool | None:  # noqa: ARG002
+        """Is the focused control a password box? None = could not tell."""
+        front = self.front()
+        if not front:
+            return None
+        password = front.get("password")
+        return None if password is None else bool(password)
+
+    def open_windows(self) -> list[Any]:
+        """desk.OpenWindow for every app window AT-SPI lists; no rectangles (Wayland). [] when unreadable."""
+        from jarvis_voice import desk, linux_windows
+
+        try:
+            raw = self.windows()
+        except DeskError:
+            return []
+        return [desk.OpenWindow(handle=window_id(w.get("pid"), w.get("index")), title=str(w.get("title") or ""),
+                                app=str(w.get("app") or ""), pid=int(w.get("pid") or 0), rect=None, front=bool(w.get("active")),
+                                minimised=bool(w.get("iconified")), shown=w.get("showing"))
+                for w in raw if not linux_windows.shell_surface(w)]
+
+    def private_windows(self) -> Any:
+        """desk.PrivateWindows: every open private window is unplaced (Wayland gives no positions).
+
+        When the window list cannot be read, the window in front is still checked; when nothing can be
+        read, nothing is known (as on Windows: unknown = none known)."""
+        from jarvis_voice import desk
+
+        windows = self.open_windows()
+        if not windows:
+            front = self.front_window()
+            if front is None:
+                return desk.PrivateWindows()
+            windows = [desk.OpenWindow(handle=front.hwnd, title=front.title, app=front.exe, pid=front.pid, front=True)]
+        return desk.private_of(windows)
 
     def controls(self, limit: int) -> dict[str, Any]:
         return self.link.call("controls", max=int(limit))
@@ -314,6 +404,8 @@ class LinuxDesk:
 
     def close(self) -> None:
         self.link.close()
+        if self.reader is not self.link:
+            self.reader.close()
 
 
 class LinuxFinder:

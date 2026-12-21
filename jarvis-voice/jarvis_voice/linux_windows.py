@@ -34,9 +34,9 @@ from jarvis_voice.apps import (  # noqa: F401
     read_entry, shell_by_name,
 )
 from jarvis_voice.windows_tools import Monitor, RawWindow
+from jarvis_voice.linux_hands import ID_STRIDE, window_id  # noqa: F401 - one window id for the desk and these tools
 
 EMPTY = (0, 0, 0, 0)
-ID_STRIDE = 100     # window id = pid * ID_STRIDE + its place in the app (+1)
 OVERVIEW_WAIT_S = 0.6
 FRONT_WAIT_S = 1.5
 
@@ -71,7 +71,7 @@ class LinuxBackend:
 
     def _read(self) -> list[dict[str, Any]]:
         items = [w for w in self._desk.windows() if not shell_surface(w)]
-        self._last = {int(w["pid"]) * ID_STRIDE + int(w["index"]) + 1: w for w in items}
+        self._last = {window_id(w["pid"], w["index"]): w for w in items}
         return items
 
     def windows(self) -> list[RawWindow]:

@@ -30,14 +30,22 @@ Protocol: one JSON object per line on stdin, one answer per line on stdout.
   {"op": "button", "button", "down"}
   {"op": "scroll", "dx", "dy"}           wheel notches; dy > 0 scrolls up, dx > 0 right
   {"op": "key", "keysym", "down"}
-  {"op": "front"}                        -> {"ok", "title", "app", "pid", "password": bool|null}
+  {"op": "front"}                        -> {"ok", "title", "app", "pid", "index", "password": bool|null}
+  {"op": "focus"}                        -> {"ok", "title", "app", "pid", "role", "name", "password": bool|null}
+                                            the control with the keyboard focus (never its value)
   {"op": "controls", "max": n}           -> {"ok", "title", "app", "controls": [{"id", "role", "name",
                                             "enabled", "password", "actions", "rect"}]}
   {"op": "act", "id", "do": "press|focus|text", "text"?}
-  {"op": "windows"}                      -> {"ok", "windows": [{"pid", "index", "title", "app", "active", "iconified"}]}
+  {"op": "windows"}                      -> {"ok", "windows": [{"pid", "index", "title", "app", "active", "iconified",
+                                            "showing": bool|null}]}
   {"op": "insert", "text"}               text at the caret of the focused box (no key on the layout)
   {"op": "ping"}
 An unsolicited {"event": "closed"} line means the desktop ended the session.
+
+`--serve --reads` starts the same helper WITHOUT a screen-sharing session (no portal, no question to
+the user): only "front", "focus", "windows" and "ping" are answered, through AT-SPI. The engine reads
+what is in front and which windows are open this way even while the screen hands are not in use.
+First line out: {"ready": true, "streams": [], "frames": false, "controls": true, "reads": true}.
 """
 
 from __future__ import annotations
@@ -432,7 +440,11 @@ class Controls:
                         continue
                     states = win.get_state_set()
                     out.append({"pid": pid, "index": j, "title": (win.get_name() or "")[:200], "app": app_name[:80],
-                                "active": states.contains(A.StateType.ACTIVE), "iconified": states.contains(A.StateType.ICONIFIED)})
+                                "active": states.contains(A.StateType.ACTIVE), "iconified": states.contains(A.StateType.ICONIFIED),
+                                # Not every toolkit reports SHOWING on a window: "no" only when it says VISIBLE
+                                # without SHOWING (mapped, not shown); null when it does not say.
+                                "showing": (True if states.contains(A.StateType.SHOWING)
+                                            else False if states.contains(A.StateType.VISIBLE) else None)})
                 except Exception:  # noqa: BLE001
                     continue
         return out
@@ -440,10 +452,35 @@ class Controls:
     def describe_front(self) -> Dict[str, Any]:
         win = self.front()
         if win is None:
-            return {"title": "", "app": "", "pid": 0, "password": None}
+            return {"title": "", "app": "", "pid": 0, "index": -1, "password": None}
         app = win.get_application()
+        try:
+            index = int(win.get_index_in_parent())
+        except Exception:  # noqa: BLE001
+            index = -1
         return {"title": (win.get_name() or "")[:200], "app": (app.get_name() if app else "")[:80],
-                "pid": int(win.get_process_id() or 0), "password": self._focused_password(win)}
+                "pid": int(win.get_process_id() or 0), "index": index, "password": self._focused_password(win)}
+
+    def describe_focus(self) -> Dict[str, Any]:
+        """The control with the keyboard focus in the window in front: its kind and name, never its value."""
+        A = self.A
+        win = self.front()
+        if win is None:
+            return {"title": "", "app": "", "pid": 0, "role": "", "name": "", "password": None}
+        app = win.get_application()
+        out: Dict[str, Any] = {"title": (win.get_name() or "")[:200], "app": (app.get_name() if app else "")[:80],
+                               "pid": int(win.get_process_id() or 0), "role": "", "name": "", "password": None}
+        node = self._focused(win)
+        if node is None:
+            return out
+        try:
+            role_name = node.get_role_name() or ""
+            out["role"] = ROLES.get(role_name, role_name.title().replace(" ", ""))
+            out["name"] = " ".join((node.get_name() or "").split())[:NAME_MAX]
+            out["password"] = node.get_role() == A.Role.PASSWORD_TEXT
+        except Exception:  # noqa: BLE001 - the node went away: what was read stands
+            pass
+        return out
 
     def read(self, limit: int) -> Dict[str, Any]:
         A = self.A
@@ -582,6 +619,55 @@ class Controls:
         raise RuntimeError("that control has no action of its own")
 
 
+READS_OPS = frozenset({"front", "focus", "windows", "ping"})
+
+
+def serve_reads() -> int:
+    """AT-SPI reads only: no screen-sharing session, so no question to the user."""
+    try:
+        controls = Controls()
+        from gi.repository import GLib
+    except Exception as err:  # noqa: BLE001
+        say({"ready": False, "error": f"the accessibility service (AT-SPI) is not available ({err})"})
+        return 1
+    loop = GLib.MainLoop()   # AT-SPI keeps its window states current through events: the loop delivers them
+    say({"ready": True, "streams": [], "frames": False, "frames_error": "this helper only reads", "controls": True, "reads": True})
+
+    def commands() -> None:
+        try:
+            for line in sys.stdin:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    cmd = json.loads(line)
+                    op = cmd.get("op")
+                    if op not in READS_OPS:
+                        raise ValueError(f"this helper only reads (no {op!r})")
+                    say({"ok": True, **_read_op(controls, op)})
+                except Exception as err:  # noqa: BLE001 - one bad command must not end the helper
+                    say({"ok": False, "error": str(err)[:300], "kind": type(err).__name__})
+        finally:
+            loop.quit()
+
+    threading.Thread(target=commands, name="commands", daemon=True).start()
+    loop.run()
+    return 0
+
+
+def _read_op(controls: Optional["Controls"], op: str) -> Dict[str, Any]:
+    """front / focus / windows / ping: the reads both helpers answer."""
+    if op == "ping":
+        return {}
+    if controls is None:
+        raise RuntimeError("the accessibility service (AT-SPI) is not available")
+    if op == "front":
+        return controls.describe_front()
+    if op == "focus":
+        return controls.describe_focus()
+    return {"windows": controls.windows()}
+
+
 def serve(token_file: str) -> int:
     try:
         session = Session()
@@ -650,18 +736,12 @@ def serve(token_file: str) -> int:
                         session.scroll(int(cmd.get("dx", 0)), int(cmd.get("dy", 0)))
                     elif op == "key":
                         session.key(int(cmd["keysym"]), bool(cmd["down"]))
-                    elif op == "front":
-                        if controls is None:
-                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
-                        answer.update(controls.describe_front())
+                    elif op in ("front", "focus", "windows"):
+                        answer.update(_read_op(controls, op))
                     elif op == "controls":
                         if controls is None:
                             raise RuntimeError("the accessibility service (AT-SPI) is not available")
                         answer.update(controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS))))
-                    elif op == "windows":
-                        if controls is None:
-                            raise RuntimeError("the accessibility service (AT-SPI) is not available")
-                        answer["windows"] = controls.windows()
                     elif op == "insert":
                         if controls is None:
                             raise RuntimeError("the accessibility service (AT-SPI) is not available")
@@ -689,8 +769,10 @@ def serve(token_file: str) -> int:
 
 def main(argv: List[str]) -> int:
     if "--serve" not in argv:
-        print("usage: linux_screen_helper.py --serve [--token-file PATH]", file=sys.stderr)
+        print("usage: linux_screen_helper.py --serve [--reads] [--token-file PATH]", file=sys.stderr)
         return 2
+    if "--reads" in argv:
+        return serve_reads()
     token_file = default_token_file()
     if "--token-file" in argv:
         try:
