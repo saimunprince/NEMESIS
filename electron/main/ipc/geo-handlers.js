@@ -8,10 +8,13 @@
  *   geo:set-provider    { provider: ''|'maptiler', key? }        → status | { ok:false, code, message }
  *   geo:forget          → status
  *   geo:test            → { ok, provider } | { ok:false, code }   (one request that needs a valid key)
+ *   geo:set-routing     { provider: ''|'none'|'openrouteservice', key? } → status | { ok:false, code, message }
+ *   geo:test-routing    → { ok, provider } | { ok:false, code }   (one short route that needs a valid key)
  *   geo:geocode         { query, limit?, language?, proximity? } → { ok, results[], attribution, untrusted }
  *   geo:reverse         { lat, lng, language? }                   → same
  *   geo:search          { query, near?, bbox?, limit?, language? } → same
- *   geo:route           { points[[lat,lng]...], mode? }           → same, or not_supported
+ *   geo:route           { points[[lat,lng]...], mode? }           → { ok, results[{ distanceM, durationS, points, bbox, legs, mode }], attribution, untrusted },
+ *                                                                   or not_supported when no routing provider is set
  *   geo:map-get         { workspaceId }                           → { ok, map | null }
  *   geo:map-save        { workspaceId, provider?, style?, center?, zoom?, bearing?, pitch?, layers?, baseUpdatedAt? } → { ok, map } | { ok: false, code: 'conflict', map }
  *   geo:locations       { workspaceId? }                          → { ok, locations[] }
@@ -39,6 +42,7 @@ const LOCATION_ID = /^l_[0-9a-f]{16}$/;
 const ROUTE_ID = /^r_[0-9a-f]{16}$/;
 const NAME = /^[a-z0-9-]{0,40}$/;
 const PROVIDERS = ['', 'none', 'maptiler'];
+const ROUTING_PROVIDERS = ['', 'none', 'openrouteservice'];
 const MODES = ['', 'straight', 'driving', 'walking', 'cycling'];
 const LANG = /^[a-z]{2}$/;
 
@@ -70,6 +74,11 @@ const CHECKS = Object.freeze({
   'geo:test': () => ({}),
   'geo:set-provider': (a) => ({
     provider: V.enumArg(a.provider, PROVIDERS, { field: 'provider' }),
+    key: V.stringArg(a.key, { field: 'key', max: 200, optional: true }),
+  }),
+  'geo:test-routing': () => ({}),
+  'geo:set-routing': (a) => ({
+    provider: V.enumArg(a.provider, ROUTING_PROVIDERS, { field: 'provider' }),
     key: V.stringArg(a.key, { field: 'key', max: 200, optional: true }),
   }),
   'geo:geocode': (a) => ({ query: query(a.query), limit: limit(a.limit), language: language(a.language), proximity: optPoint(a.proximity, 'proximity') }),
@@ -124,6 +133,8 @@ const TARGETS = Object.freeze({
   'geo:set-provider': ['service', 'setProvider'],
   'geo:forget': ['service', 'forget'],
   'geo:test': ['service', 'test'],
+  'geo:set-routing': ['service', 'setRouting'],
+  'geo:test-routing': ['service', 'testRouting'],
   'geo:geocode': ['service', 'geocode'],
   'geo:reverse': ['service', 'reverse'],
   'geo:search': ['service', 'search'],
@@ -176,6 +187,8 @@ function registerGeo({ userDataDir, keyStore, getController = () => null, isLock
   ipcMain.handle('geo:set-provider', run('geo:set-provider'));
   ipcMain.handle('geo:forget', run('geo:forget'));
   ipcMain.handle('geo:test', run('geo:test'));
+  ipcMain.handle('geo:set-routing', run('geo:set-routing'));
+  ipcMain.handle('geo:test-routing', run('geo:test-routing'));
   ipcMain.handle('geo:geocode', run('geo:geocode'));
   ipcMain.handle('geo:reverse', run('geo:reverse'));
   ipcMain.handle('geo:search', run('geo:search'));

@@ -22,7 +22,23 @@ export interface GeoStatus {
   features: GeoFeatures;
   styles: { id: string; label: string; url: string }[];
   attribution: string;
+  /** Road routing: a second provider with its own key (MapTiler has none). */
+  routing: GeoRouting;
 }
+
+export interface GeoRouting {
+  provider: string;
+  hasKey: boolean;
+  configured: boolean;
+  reason: GeoReason;
+  attribution: string;
+  modes: RouteMode[];
+  providers: { id: string; name: string; needsKey: boolean; termsUrl: string; modes: RouteMode[] }[];
+}
+
+/** One road route from the routing provider: points are [lat, lng], at most 500. */
+export interface GeoRoute { distanceM: number; durationS: number; points: [number, number][]; bbox?: [number, number, number, number]; legs: number; mode: RouteMode }
+export type GeoRouteAnswer = { ok: true; provider: string; attribution: string; untrusted: true; cached?: boolean; results: GeoRoute[] } | GeoFail;
 
 export interface GeoPlace {
   id: string;
@@ -59,6 +75,8 @@ export const geoStatus = (ipc: IpcClient) => ipc.invoke('geo:status');
 export const setGeoProvider = (ipc: IpcClient, provider: string, key?: string) => ipc.invoke('geo:set-provider', key ? { provider, key } : { provider });
 export const forgetGeo = (ipc: IpcClient) => ipc.invoke('geo:forget');
 export const testGeo = (ipc: IpcClient) => ipc.invoke('geo:test');
+export const setGeoRouting = (ipc: IpcClient, provider: string, key?: string) => ipc.invoke('geo:set-routing', key ? { provider, key } : { provider });
+export const testGeoRouting = (ipc: IpcClient) => ipc.invoke('geo:test-routing');
 export const geoSearch = (ipc: IpcClient, args: { query: string; near?: { lat: number; lng: number }; limit?: number; language?: string }) => ipc.invoke('geo:search', args);
 export const geoGeocode = (ipc: IpcClient, args: { query: string; limit?: number; language?: string }) => ipc.invoke('geo:geocode', args);
 export const geoReverse = (ipc: IpcClient, args: { lat: number; lng: number; language?: string }) => ipc.invoke('geo:reverse', args);
@@ -79,10 +97,12 @@ export interface GeoInvokeMap {
   'geo:set-provider': [{ provider: string; key?: string }, GeoStatus | GeoFail];
   'geo:forget': [undefined, GeoStatus | GeoFail];
   'geo:test': [undefined, { ok: true; provider: string } | GeoFail];
+  'geo:set-routing': [{ provider: string; key?: string }, GeoStatus | GeoFail];
+  'geo:test-routing': [undefined, { ok: true; provider: string } | GeoFail];
   'geo:geocode': [{ query: string; limit?: number; language?: string; proximity?: { lat: number; lng: number } }, GeoAnswer];
   'geo:reverse': [{ lat: number; lng: number; language?: string }, GeoAnswer];
   'geo:search': [{ query: string; near?: { lat: number; lng: number }; bbox?: [number, number, number, number]; limit?: number; language?: string }, GeoAnswer];
-  'geo:route': [{ points: [number, number][]; mode?: RouteMode }, GeoAnswer];
+  'geo:route': [{ points: [number, number][]; mode?: RouteMode }, GeoRouteAnswer];
   'geo:map-get': [{ workspaceId: string }, Ok<{ map: GeoMapRow | null }>];
   'geo:map-save': [GeoMapSave, Ok<{ map: GeoMapRow }>];
   'geo:locations': [{ workspaceId?: string }, Ok<{ locations: SavedLocation[] }>];

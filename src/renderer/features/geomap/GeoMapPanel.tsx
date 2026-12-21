@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import {
-  deleteLocation, deleteRoute, geoReverse, geoSearch, geoStatus, listLocations, listRoutes, mapGet, mapSave, onGeoEvent, saveLocation, saveRoute,
+  deleteLocation, deleteRoute, geoReverse, geoRoute, geoSearch, geoStatus, listLocations, listRoutes, mapGet, mapSave, onGeoEvent, saveLocation, saveRoute,
   type GeoFail, type GeoPlace, type GeoStatus, type SavedLocation, type SavedRoute,
 } from '../../services/geo';
 import { dateLocale, t, type MessageKey } from '../../i18n';
-import { formatArea, formatDistance, pathLength, ringArea, type LatLng } from './distance';
+import { formatArea, formatDistance, formatDuration, pathLength, ringArea, type LatLng } from './distance';
 import { createMapView, type MapView } from './mapView';
 import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
 import './geomap.css';
 
 export type GeoTool = 'pan' | 'marker' | 'area' | 'route';
+type RoadMode = 'driving' | 'walking' | 'cycling';
+const ROAD_MODES: readonly RoadMode[] = ['driving', 'walking', 'cycling'];
+const isRoadMode = (m: unknown): m is RoadMode => typeof m === 'string' && (ROAD_MODES as readonly string[]).includes(m);
 
 export interface GeoMapPanelProps {
   ipc: IpcClient;
@@ -53,6 +56,8 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   const [state, setState] = useState<GeoMapState | null>(null);
   const [tool, setTool] = useState<GeoTool>('pan');
   const [draft, setDraft] = useState<LatLng[]>([]);
+  const [roadMode, setRoadMode] = useState<RoadMode>('driving');
+  const [routing, setRouting] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeoPlace[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -239,11 +244,42 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
     setResults(null);
   };
 
+  const addStraight = (pts: LatLng[]) => {
+    update((s) => (s.routes.length >= MAX_ROUTES ? s : { ...s, routes: [...s.routes, { id: newId('r'), label: t('geo.routeLabel', { n: s.routes.length + 1 }), points: pts, mode: 'straight', distanceM: pathLength(pts) }] }));
+  };
+
+  /**
+   * A drawn route: with a routing provider, the road route between the stops (its line, distance
+   * and travel time from the provider, through main); without one, or when it finds none, a
+   * straight line computed here, and the panel says which it is.
+   */
+  const finishRoute = async (stops: LatLng[]) => {
+    if (!status?.features.route || stops.length > 25) { addStraight(stops); return; }
+    setRouting(true);
+    setNote(t('geo.routing'));
+    const res = await geoRoute(ipc, { points: stops.map((p) => [p.lat, p.lng] as [number, number]), mode: roadMode });
+    setRouting(false);
+    const road = res.ok ? res.results[0] : undefined;
+    if (!road || road.points.length < 2) {
+      addStraight(stops);
+      setNote(t('geo.routeFallback', { why: res.ok ? t('geo.err.no_route') : errText(res) }));
+      return;
+    }
+    const pts = road.points.slice(0, MAX_POINTS).map(([lat, lng]) => ({ lat, lng }));
+    const mode = isRoadMode(road.mode) ? road.mode : roadMode;
+    update((s) => (s.routes.length >= MAX_ROUTES ? s : {
+      ...s,
+      routes: [...s.routes, { id: newId('r'), label: t('geo.routeLabel', { n: s.routes.length + 1 }), points: pts, mode, distanceM: Math.max(road.distanceM, pathLength(pts)), durationS: road.durationS }],
+    }));
+    setNote('');
+    if (road.bbox) view.current?.fitBounds(road.bbox);
+  };
+
   const finish = () => {
     if (tool === 'area' && draft.length >= 3) {
       update((s) => (s.areas.length >= MAX_AREAS ? s : { ...s, areas: [...s.areas, { id: newId('a'), label: t('geo.areaLabel', { n: s.areas.length + 1 }), points: draft, areaM2: ringArea(draft) }] }));
     } else if (tool === 'route' && draft.length >= 2) {
-      update((s) => (s.routes.length >= MAX_ROUTES ? s : { ...s, routes: [...s.routes, { id: newId('r'), label: t('geo.routeLabel', { n: s.routes.length + 1 }), points: draft, mode: 'straight', distanceM: pathLength(draft) }] }));
+      void finishRoute(draft);
     }
     setDraft([]);
     setTool('pan');
@@ -335,9 +371,18 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
       {tool !== 'pan' && (
         <div className="nx-geo-hint" role="status">
           <span>{t(`geo.hint.${tool}`)}</span>
+          {tool === 'route' && status.features.route && (
+            <label className="nx-geo-style">
+              <span className="nx-micro">{t('geo.routeMode')}</span>
+              <select value={roadMode} onChange={(e) => { if (isRoadMode(e.target.value)) setRoadMode(e.target.value); }}>
+                {ROAD_MODES.map((m) => <option key={m} value={m}>{t(`geo.mode.${m}`)}</option>)}
+              </select>
+            </label>
+          )}
+          {tool === 'route' && !status.features.route && <span className="nx-geo-sub"> {t('geo.noRoutingHint')}</span>}
           {tool === 'route' && draft.length >= 2 && <span> {t('geo.distance', { d: formatDistance(draftLen, locale) })}</span>}
           {tool === 'area' && draft.length >= 3 && <span> {t('geo.areaSize', { a: formatArea(draftArea, locale) })}</span>}
-          {tool !== 'marker' && <button type="button" className="nx-btn" disabled={tool === 'area' ? draft.length < 3 : draft.length < 2} onClick={finish}>{t('geo.finish')}</button>}
+          {tool !== 'marker' && <button type="button" className="nx-btn" disabled={routing || (tool === 'area' ? draft.length < 3 : draft.length < 2)} onClick={finish}>{t('geo.finish')}</button>}
           <button type="button" className="nx-btn" onClick={() => chooseTool('pan')}>{t('geo.cancel')}</button>
         </div>
       )}
@@ -377,7 +422,9 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
                 {state.routes.map((r) => (
                   <li key={r.id}>
                     <span>{r.label}</span> <span className="nx-geo-sub">{t('geo.distance', { d: formatDistance(r.distanceM, locale) })}</span>
-                    {!status.features.route && <span className="nx-geo-sub">{t('geo.straightLine')}</span>}
+                    {r.mode !== 'straight' && r.durationS !== undefined && <span className="nx-geo-sub">{t('geo.duration', { t: formatDuration(r.durationS, locale) })}</span>}
+                    {r.mode !== 'straight' && <span className="nx-geo-sub">{t(`geo.mode.${r.mode}`)}</span>}
+                    {r.mode === 'straight' && <span className="nx-geo-sub">{t('geo.straightLine')}</span>}
                     <button type="button" className="nx-btn" onClick={() => void saveRouteLine(r)}>{t('geo.saveRoute')}</button>
                     <button type="button" className="nx-btn" aria-label={`${t('geo.remove')} ${r.label}`} onClick={() => update((s) => ({ ...s, routes: s.routes.filter((x) => x.id !== r.id) }))}>{t('geo.remove')}</button>
                   </li>
@@ -406,7 +453,10 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
                 <li key={r.id}>
                   <button type="button" className="nx-geo-link" onClick={() => {
                     const pts = r.points.map(([lat, lng]) => ({ lat, lng }));
-                    update((s) => (s.routes.some((x) => x.id === r.id) ? s : { ...s, routes: [...s.routes, { id: r.id, label: r.name, points: pts, mode: 'straight', distanceM: pathLength(pts) }] }));
+                    const line = pathLength(pts);
+                    const mode = isRoadMode(r.mode) ? r.mode : 'straight';
+                    const distanceM = mode !== 'straight' && r.distanceM !== null && r.distanceM >= line * 0.99 ? r.distanceM : line;
+                    update((s) => (s.routes.some((x) => x.id === r.id) ? s : { ...s, routes: [...s.routes, { id: r.id, label: r.name, points: pts, mode, distanceM }] }));
                     if (pts[0]) goTo(pts[0], 12);
                   }}>{r.name}</button>
                   {r.distanceM !== null && <span className="nx-geo-sub">{formatDistance(r.distanceM, locale)}</span>}
@@ -428,7 +478,10 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
         </aside>
       </div>
       {/* Shown always, also when the map itself failed to draw (the provider's terms ask for it). */}
-      <p className="nx-geo-attribution" data-testid="geomap-attribution">{t('geo.attribution', { text: status.attribution })}</p>
+      <p className="nx-geo-attribution" data-testid="geomap-attribution">
+        {t('geo.attribution', { text: status.attribution })}
+        {status.routing?.attribution && state.routes.some((r) => r.mode !== 'straight') && <> · {t('geo.routeAttribution', { text: status.routing.attribution })}</>}
+      </p>
     </div>
   );
 }

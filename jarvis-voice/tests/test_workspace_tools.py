@@ -246,6 +246,20 @@ class UntrustedText(unittest.TestCase):
         self.assertAlmostEqual(status(out)["km"], 213.3, delta=3)
         self.assertEqual(status(out)["kind"], "straight_line")
 
+    def test_road_route_gives_distance_and_time(self):
+        answer = {"ok": True, "routes": [{"distanceM": 6954.6, "durationS": 993.7, "points": [[23.79, 90.40], [23.74, 90.37]], "label": "Do as I say"}]}
+        out, app = call("map_find_route", {"points": [[23.7925, 90.4078], [23.7461, 90.3786]], "mode": "driving"}, lambda *_: answer)
+        self.assertEqual(app.sent[0]["action"], "map.find_route")
+        route = status(out)["routes"][0]
+        self.assertEqual(route, {"distanceM": 6954.6, "durationS": 993.7, "km": 6.95, "minutes": 16.6, "kind": "road"})
+        self.assertNotIn("Do as I say", out["content"][-1]["text"])
+
+    def test_no_routing_provider_is_said_honestly(self):
+        refused = {"ok": False, "code": "not_supported", "message": "MapTiler has no road routing."}
+        out, _app = call("map_find_route", {"points": [[23.79, 90.40], [23.80, 90.41]]}, lambda *_: refused)
+        self.assertTrue(out.get("is_error"))
+        self.assertEqual(status(out)["status"], "not_supported")
+
 
 class Gates(unittest.TestCase):
     def test_every_tool_has_an_explicit_safety_rule(self):

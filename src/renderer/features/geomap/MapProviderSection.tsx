@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import { forgetGeo, geoStatus, onGeoEvent, setGeoProvider, testGeo, type GeoFail, type GeoStatus } from '../../services/geo';
+import { forgetGeo, geoStatus, onGeoEvent, setGeoProvider, setGeoRouting, testGeo, testGeoRouting, type GeoFail, type GeoStatus } from '../../services/geo';
 import { t, type MessageKey } from '../../i18n';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from '../settings/ui';
 
@@ -22,12 +22,16 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
   const [provider, setProvider] = useState('');
   const [key, setKey] = useState('');
   const act = useSaveState();
+  const [router, setRouter] = useState('');
+  const [routeKey, setRouteKey] = useState('');
+  const routeAct = useSaveState();
 
   const load = useCallback(async () => {
     const res = await geoStatus(ipc);
     if (res.ok) {
       setState(res);
       setProvider(res.provider);
+      setRouter(res.routing?.provider || '');
       setLoadError('');
     } else setLoadError(failText(res));
   }, [ipc]);
@@ -66,6 +70,41 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
       act.saved(t('geo.set.forgotten'));
     } else act.failed(failText(res));
   };
+
+  // ── the routing provider (road routes): its own choice and key ──────────
+  const routing = state?.routing;
+  const chosenRouter = routing?.providers.find((p) => p.id === router) || null;
+  const routeEdited = Boolean(routing) && (router !== routing?.provider || Boolean(routeKey.trim()));
+  const saveRouting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    routeAct.saving();
+    const res = await setGeoRouting(ipc, router || 'none', routeKey.trim() || undefined);
+    if (res.ok) {
+      setRouteKey('');
+      setState(res);
+      setRouter(res.routing?.provider || '');
+      routeAct.saved(t('geo.set.saved'));
+    } else routeAct.failed(failText(res));
+  };
+  const testRouting = async () => {
+    routeAct.saving();
+    const res = await testGeoRouting(ipc);
+    if (res.ok) routeAct.saved(t('geo.set.testOk'));
+    else routeAct.failed(failText(res));
+  };
+  const removeRouting = async () => {
+    routeAct.saving();
+    const res = await setGeoRouting(ipc, 'none');
+    if (res.ok) {
+      setRouteKey('');
+      setState(res);
+      setRouter('');
+      routeAct.saved(t('geo.set.routingRemoved'));
+    } else routeAct.failed(failText(res));
+  };
+  const routingLine = !routing ? '' : routing.configured
+    ? t('geo.set.routingReady', { provider: routing.providers.find((p) => p.id === routing.provider)?.name || routing.provider })
+    : routing.provider ? t(`geo.reason.${routing.reason || 'no_key'}` as MessageKey) : t('geo.set.routingOff');
 
   const statusLine = !state ? '' : state.configured
     ? t('geo.set.ready', { provider: state.providers.find((p) => p.id === state.provider)?.name || state.provider })
@@ -115,6 +154,47 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
             </div>
           </form>
           <SaveStatus state={act.state} />
+        </div>
+      )}
+      {state && !state.locked && routing && (
+        <div className="nx-set-group">
+          <h4 className="nx-micro">{t('geo.set.routingTitle')}</h4>
+          <p className="nx-set-hint">{t('geo.set.routingIntro')}</p>
+          <p className="nx-set-current" data-tone={routing.configured ? 'good' : 'off'} role="status" aria-live="polite">
+            <span className="nx-micro">{t('geo.set.status')}</span> {routingLine}
+          </p>
+          <form className="nx-set-form" onSubmit={(e) => void saveRouting(e)} noValidate>
+            <label className="nx-set-label" htmlFor="nx-geo-router">{t('geo.set.routingProvider')}</label>
+            <select id="nx-geo-router" className="nx-input" value={router} onChange={(e) => setRouter(e.target.value)}>
+              <option value="">{t('geo.set.routingNone')}</option>
+              {routing.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            {chosenRouter?.needsKey && (
+              <>
+                <label className="nx-set-label" htmlFor="nx-geo-route-key">{t('geo.set.routingKey')}</label>
+                <input
+                  id="nx-geo-route-key"
+                  className="nx-input"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={200}
+                  value={routeKey}
+                  placeholder={routing.hasKey && routing.provider === router ? t('geo.set.keySaved') : t('geo.set.keyPlaceholder')}
+                  onChange={(e) => setRouteKey(e.target.value)}
+                />
+                <p className="nx-set-hint">
+                  {t('geo.set.routingKeyHint')} {chosenRouter.termsUrl && <span>{t('geo.set.terms')}: {chosenRouter.termsUrl}</span>}
+                </p>
+              </>
+            )}
+            <div className="nx-set-actions">
+              <button type="submit" className="nx-btn" aria-label={`${t('geo.set.save')}: ${t('geo.set.routingTitle')}`} disabled={routeAct.busy || !routeEdited || (Boolean(routeKey.trim()) && !state.secure)}>{t('geo.set.save')}</button>
+              <button type="button" className="nx-btn nx-btn-primary" aria-label={`${t('geo.set.test')}: ${t('geo.set.routingTitle')}`} onClick={() => void testRouting()} disabled={routeAct.busy || !routing.configured || routeEdited}>{t('geo.set.test')}</button>
+              {(routing.provider || routing.hasKey) && <button type="button" className="nx-btn" onClick={() => void removeRouting()} disabled={routeAct.busy}>{t('geo.set.routingRemove')}</button>}
+            </div>
+          </form>
+          <SaveStatus state={routeAct.state} />
         </div>
       )}
     </Section>

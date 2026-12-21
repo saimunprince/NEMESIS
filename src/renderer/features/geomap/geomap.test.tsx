@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
-import type { GeoStatus } from '../../services/geo';
-import { EARTH_RADIUS_M, formatArea, formatDistance, haversine, pathLength, ringArea } from './distance';
+import type { GeoRouting, GeoStatus, RouteMode } from '../../services/geo';
+import { EARTH_RADIUS_M, formatArea, formatDistance, formatDuration, haversine, pathLength, ringArea } from './distance';
 import { emptyGeoMapState, MAX_HISTORY, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow } from './state';
 import { GeoMapPanel, GEOMAP_PANEL_TYPE } from './index';
 import { MapProviderSection } from './MapProviderSection';
@@ -65,6 +65,9 @@ afterEach(() => {
 });
 
 const STYLE_URL = 'jarvis-tiles://maptiler/maps/streets-v2/style.json';
+const ORS = { id: 'openrouteservice', name: 'OpenRouteService', needsKey: true, termsUrl: 'https://openrouteservice.org/terms-of-service/', modes: ['driving', 'walking', 'cycling'] as RouteMode[] };
+const NO_ROUTING: GeoRouting = { provider: '', hasKey: false, configured: false, reason: 'no_provider', attribution: '', modes: [], providers: [ORS] };
+const ROUTING: GeoRouting = { provider: 'openrouteservice', hasKey: true, configured: true, reason: '', attribution: '© openrouteservice.org by HeiGIT © OpenStreetMap contributors', modes: ORS.modes, providers: [ORS] };
 function status(extra: Partial<GeoStatus> = {}): GeoStatus {
   return {
     ok: true, locked: false, secure: true, configured: true, reason: '', localOnly: false, provider: 'maptiler', hasKey: true,
@@ -72,6 +75,7 @@ function status(extra: Partial<GeoStatus> = {}): GeoStatus {
     features: { tiles: true, geocode: true, reverse: true, search: true, route: false },
     styles: [{ id: 'streets-v2', label: 'Streets', url: STYLE_URL }, { id: 'hybrid', label: 'Satellite', url: 'jarvis-tiles://maptiler/maps/hybrid/style.json' }],
     attribution: '© MapTiler © OpenStreetMap contributors',
+    routing: NO_ROUTING,
     ...extra,
   };
 }
@@ -284,6 +288,64 @@ describe('GeoMapPanel', () => {
     expect(last.routes[0].distanceM).toBeCloseTo(111_195, -1);
   });
 
+  it('draw a route with a routing provider: the road line, distance and travel time come from geo:route', async () => {
+    const onStateChange = vi.fn();
+    // A road route a little longer than the straight line, through a bend (shape of OpenRouteService's answer, joined in main).
+    const road = { distanceM: 130_000, durationS: 5_400, points: [[0, 0], [0.3, 0.5], [0, 1]] as [number, number][], bbox: [0, 0, 1, 0.3] as [number, number, number, number], legs: 1, mode: 'driving' as RouteMode };
+    const { invoke } = setup({
+      'geo:status': status({ features: { tiles: true, geocode: true, reverse: true, search: true, route: true }, routing: ROUTING }),
+      'geo:route': { ok: true, provider: 'openrouteservice', attribution: ROUTING.attribution, untrusted: true, results: [road] },
+    }, { onStateChange });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.route'] }));
+    fireEvent.change(screen.getByLabelText(enGeo['geo.routeMode']), { target: { value: 'walking' } });
+    act(() => {
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 0 } });
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 1 } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.finish'] }));
+    expect(await screen.findByText(/Time: 1 h 30 min/)).toBeTruthy();
+    expect(screen.getByText(/Distance: 130 km/)).toBeTruthy();
+    expect(screen.queryByText(enGeo['geo.straightLine'])).toBeNull();
+    expect(calls(invoke, 'geo:route')[0]).toEqual({ points: [[0, 0], [0, 1]], mode: 'walking' });
+    expect(screen.getByTestId('geomap-attribution').textContent).toContain('openrouteservice.org');
+    const last = onStateChange.mock.calls.at(-1)?.[0];
+    expect(last.routes[0]).toMatchObject({ mode: 'driving', distanceM: 130_000, durationS: 5_400 });
+    expect(last.routes[0].points).toHaveLength(3);
+    // Saved and read back: the road distance and time survive, checked against the line.
+    const back = restoreGeoMap(serializeGeoMap(last));
+    expect(back.routes[0]).toMatchObject({ mode: 'driving', distanceM: 130_000, durationS: 5_400 });
+    const forged = restoreGeoMap({ layers: { routes: [{ id: 'r1', mode: 'driving', points: [[0, 0], [0, 1]], distanceM: 5, durationS: -1 }] } });
+    expect(forged.routes[0].distanceM).toBeCloseTo(111_195, -1);
+    expect(forged.routes[0].durationS).toBeUndefined();
+  });
+
+  it('routing provider set but no road route found: a straight line, and the panel says why', async () => {
+    const onStateChange = vi.fn();
+    setup({
+      'geo:status': status({ features: { tiles: true, geocode: true, reverse: true, search: true, route: true }, routing: ROUTING }),
+      'geo:route': { ok: false, code: 'no_route', message: 'No road route was found between these points.' },
+    }, { onStateChange });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.route'] }));
+    act(() => {
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 0 } });
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 1 } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.finish'] }));
+    expect(await screen.findByText(enGeo['geo.routeFallback'].replace('{why}', enGeo['geo.err.no_route']))).toBeTruthy();
+    expect(screen.getByText(enGeo['geo.straightLine'])).toBeTruthy();
+    expect(onStateChange.mock.calls.at(-1)?.[0].routes[0].mode).toBe('straight');
+  });
+
+  it('formats travel times', () => {
+    expect(formatDuration(42, 'en')).toBe('42 s');
+    expect(formatDuration(12 * 60, 'en')).toBe('12 min');
+    expect(formatDuration(2 * 3600 + 5 * 60, 'en')).toBe('2 h 5 min');
+    expect(formatDuration(3600, 'en')).toBe('1 h');
+    expect(formatDuration(-1)).toBe('');
+  });
+
   it('draw an area and add a marker by clicking', async () => {
     setup();
     await waitFor(() => expect(fake.maps).toHaveLength(1));
@@ -428,6 +490,34 @@ describe('MapProviderSection', () => {
     expect(document.body.textContent).not.toContain('ABCDEFGH12345678');
     fireEvent.click(screen.getByRole('button', { name: enGeo['geo.set.test'] }));
     expect(await screen.findByText(enGeo['geo.set.testOk'])).toBeTruthy();
+  });
+
+  it('routing provider: chosen with its own key, sent once, tested, removed', async () => {
+    let st = status();
+    const b = fakeBridge({
+      'geo:status': () => st,
+      'geo:set-routing': (a: { provider: string; key?: string }) => {
+        st = a.provider === 'none' ? status() : status({ features: { tiles: true, geocode: true, reverse: true, search: true, route: true }, routing: ROUTING });
+        return st;
+      },
+      'geo:test-routing': { ok: true, provider: 'openrouteservice' },
+    });
+    render(<MapProviderSection ipc={createIpcClient(b.bridge)} />);
+    expect(await screen.findByText(enGeo['geo.set.routingOff'])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(enGeo['geo.set.routingProvider']), { target: { value: 'openrouteservice' } });
+    const keyBox = screen.getByLabelText(enGeo['geo.set.routingKey']) as HTMLInputElement;
+    expect(keyBox.type).toBe('password');
+    fireEvent.change(keyBox, { target: { value: 'PLACEHOLDER-ROUTING-KEY-0001' } });
+    fireEvent.click(screen.getByRole('button', { name: `${enGeo['geo.set.save']}: ${enGeo['geo.set.routingTitle']}` }));
+    expect(await screen.findByText(enGeo['geo.set.routingReady'].replace('{provider}', 'OpenRouteService'))).toBeTruthy();
+    expect(calls(b.invoke, 'geo:set-routing')[0]).toEqual({ provider: 'openrouteservice', key: 'PLACEHOLDER-ROUTING-KEY-0001' });
+    expect(calls(b.invoke, 'geo:set-provider')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('PLACEHOLDER-ROUTING-KEY-0001');
+    fireEvent.click(screen.getByRole('button', { name: `${enGeo['geo.set.test']}: ${enGeo['geo.set.routingTitle']}` }));
+    expect(await screen.findByText(enGeo['geo.set.testOk'])).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.set.routingRemove'] }));
+    expect(await screen.findByText(enGeo['geo.set.routingRemoved'])).toBeTruthy();
+    expect(calls(b.invoke, 'geo:set-routing')[1]).toEqual({ provider: 'none' });
   });
 
   it('Local-only mode and missing key are said plainly', async () => {
