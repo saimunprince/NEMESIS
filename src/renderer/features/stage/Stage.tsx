@@ -14,7 +14,7 @@ import { useTokenUse } from '../home/useTokenUse';
 import type { Orb } from '../home/orbScene';
 import { Composer } from '../chat/Composer';
 import type { SystemMetrics } from '../../types/ipc';
-import { VisualHubView } from '../visual/VisualHub';
+import { WorkspaceHub } from '../workspaces/WorkspaceHub';
 import type { VisualHub } from '../../services/visual/hub';
 import { useLane } from '../../services/lane';
 import { LaneSwitch } from '../lane/LaneSwitch';
@@ -162,6 +162,8 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
   const { desk, jobs, ready } = useDesk(ipc);
   // The pictures Jarvis made in this chat circle the orb (orbitShelf.ts).
   const pictures = useMadePictures(ipc, state.messages);
+  // Files Jarvis made this session, for a workspace's files panel.
+  const madeFiles = useMemo(() => state.messages.flatMap((m) => (m.file ? [m.file] : [])), [state.messages]);
   const shown = stageCore(core, jobs.length);
   const toolsLive = Math.max(sub.tools.length, jobs.length);
   // Roamies plan R16: token use (only when the setting is on and the brain is not local); read again after each turn.
@@ -217,7 +219,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
       {hubOpen && (
         <div className="nx-home-hub">
-          <VisualHubView hub={hub} onClose={onHubClose} ipc={ipc} onExplain={jarvis.cue} />
+          <WorkspaceHub hub={hub} onClose={onHubClose} ipc={ipc} onExplain={jarvis.cue} metrics={metrics} madeFiles={madeFiles} />
         </div>
       )}
 

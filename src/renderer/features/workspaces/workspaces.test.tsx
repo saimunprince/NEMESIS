@@ -1,0 +1,384 @@
+import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createIpcClient } from '../../services/ipc';
+import { fakeBridge } from '../../test/fakes';
+import { VisualHub } from '../../services/visual/hub';
+import { WorkspaceStore } from '../../services/workspaces/store';
+import type { Workspace, WorkspacePanel } from '../../types/ipc';
+import { WorkspaceHub } from './WorkspaceHub';
+import { VisualRouter } from './visualRouter';
+import { panelDefinition, registerPanel } from './registry';
+import { MAX_SAVED_CHARS, restoreVisual, serializeVisual } from './panels/VisualPanel';
+import { restoreResearch, researchCue } from './panels/ResearchPanel';
+import { metricValue } from './panels/MonitoringPanel';
+
+const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
+
+/** A small stand-in for the Workspace Controller: the same answers and one event per change. */
+function fakeController(opts: { fail?: boolean } = {}) {
+  let n = 0;
+  const id = (p: string) => `${p}_${String(++n).padStart(16, '0')}`;
+  let revision = 0;
+  let activeId: string | null = null;
+  const open: Workspace[] = [];
+  const closed: Workspace[] = [];
+  const panels = new Map<string, WorkspacePanel[]>();
+  let emit: (type: string, extra?: Record<string, unknown>) => void = () => {};
+  const bump = (type: string, extra: Record<string, unknown> = {}) => {
+    revision += 1;
+    emit(type, { revision, ...extra });
+    return revision;
+  };
+  const make = (title: string, template = 'general'): Workspace => ({ id: id('w'), title, position: open.length, pinned: false, state: 'open', template: template as Workspace['template'], layout: {}, activePanelId: null, createdAt: 1, updatedAt: 1, closedAt: null });
+  const withPanels = (w: Workspace) => ({ ...w, panels: panels.get(w.id) ?? [] });
+  const find = (wid: string) => open.find((w) => w.id === wid);
+  const ok = <T,>(v: T) => ({ ok: true, revision, ...v });
+  const sortPinned = () => open.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+  const answers: Record<string, (a?: unknown) => unknown> = {
+    'workspaces:restore': () => {
+      if (opts.fail) return { ok: false, code: 'unavailable', message: 'no file' };
+      if (!open.length) {
+        const w = make('General');
+        open.push(w);
+      }
+      activeId = activeId ?? open[0].id;
+      bump('restored');
+      return ok({ activeId, recovered: false, healthy: true, problems: [], migrated: null, workspaces: open.map(withPanels), closed: [] });
+    },
+    'workspaces:list': () => ok({ activeId, workspaces: open.map((w) => ({ ...w, panelCount: (panels.get(w.id) ?? []).length })), closed: closed.map((w) => ({ id: w.id, title: w.title, closedAt: 1 })) }),
+    'workspaces:get': (a) => {
+      const w = find((a as { id: string }).id) ?? closed.find((x) => x.id === (a as { id: string }).id);
+      return w ? ok({ workspace: withPanels(w) }) : { ok: false, code: 'not_found' };
+    },
+    'workspaces:create': (a) => {
+      const { title, template } = (a ?? {}) as { title?: string; template?: string };
+      const w = make(title || 'New workspace', template);
+      open.push(w);
+      activeId = w.id;
+      bump('created', { workspaceId: w.id });
+      return ok({ workspace: w, activeId });
+    },
+    'workspaces:rename': (a) => {
+      const { id: wid, title } = a as { id: string; title: string };
+      find(wid)!.title = title;
+      bump('renamed', { workspaceId: wid });
+      return ok({ workspace: find(wid) });
+    },
+    'workspaces:close': (a) => {
+      const wid = (a as { id: string }).id;
+      const at = open.findIndex((w) => w.id === wid);
+      const [w] = open.splice(at, 1);
+      closed.unshift(w);
+      if (activeId === wid) activeId = open[Math.min(at, open.length - 1)]?.id ?? null;
+      bump('closed', { workspaceId: wid });
+      return ok({ activeId, pruned: [] });
+    },
+    'workspaces:reopen': () => {
+      const w = closed.shift();
+      if (!w) return { ok: false, code: 'not_found' };
+      open.push(w);
+      activeId = w.id;
+      bump('reopened');
+      return ok({ workspace: withPanels(w), activeId });
+    },
+    'workspaces:duplicate': (a) => {
+      const src = find((a as { id: string }).id)!;
+      const w = { ...make(`${src.title} (copy)`), layout: src.layout };
+      open.splice(open.indexOf(src) + 1, 0, w);
+      activeId = w.id;
+      bump('duplicated');
+      return ok({ workspace: w, activeId });
+    },
+    'workspaces:reorder': (a) => {
+      const ids = (a as { ids: string[] }).ids;
+      const copy = ids.map((x) => find(x)!);
+      open.splice(0, open.length, ...copy);
+      sortPinned();
+      bump('reordered');
+      return ok({ order: open.map((w) => w.id) });
+    },
+    'workspaces:pin': (a) => {
+      const { id: wid, pinned } = a as { id: string; pinned: boolean };
+      find(wid)!.pinned = pinned;
+      sortPinned();
+      bump('pinned');
+      return ok({ order: open.map((w) => w.id) });
+    },
+    'workspaces:switch': (a) => {
+      activeId = (a as { id: string }).id;
+      bump('switched', { activeId });
+      return ok({ activeId });
+    },
+    'workspaces:open-panel': (a) => {
+      const { workspaceId, type, state } = a as { workspaceId: string; type: string; state?: Record<string, unknown> };
+      const list = panels.get(workspaceId) ?? [];
+      const p: WorkspacePanel = { id: id('p'), workspaceId, type, title: '', position: list.length, state: state ?? {}, createdAt: 1, updatedAt: 1 };
+      panels.set(workspaceId, [...list, p]);
+      find(workspaceId)!.activePanelId = p.id;
+      bump('panel-opened', { workspaceId, panelId: p.id });
+      return ok({ panel: p });
+    },
+    'workspaces:close-panel': (a) => {
+      const pid = (a as { panelId: string }).panelId;
+      for (const [wid, list] of panels) {
+        if (list.some((p) => p.id === pid)) {
+          panels.set(wid, list.filter((p) => p.id !== pid));
+          bump('panel-closed', { workspaceId: wid, panelId: pid });
+          return ok({ workspaceId: wid });
+        }
+      }
+      return { ok: false, code: 'not_found' };
+    },
+    'workspaces:save': (a) => {
+      const s = a as { workspaceId: string; layout?: Record<string, unknown>; activePanelId?: string | null; panels?: { id: string; state?: Record<string, unknown> }[] };
+      const w = find(s.workspaceId);
+      if (!w) return { ok: false, code: 'not_open' };
+      if (s.layout) w.layout = JSON.parse(JSON.stringify(s.layout));
+      if (s.activePanelId !== undefined) w.activePanelId = s.activePanelId;
+      for (const item of s.panels ?? []) {
+        const p = (panels.get(w.id) ?? []).find((x) => x.id === item.id);
+        if (p && item.state) p.state = JSON.parse(JSON.stringify(item.state));
+      }
+      bump('saved', { workspaceId: w.id });
+      return ok({ workspace: withPanels(w) });
+    },
+  };
+  return {
+    answers,
+    attach: (e: (channel: string, payload: unknown) => void) => {
+      emit = (type, extra) => e('workspaces:event', { type, at: 1, ...extra });
+    },
+    open,
+    panels,
+    get activeId() {
+      return activeId;
+    },
+  };
+}
+
+function setup(opts: { fail?: boolean } = {}) {
+  const ctl = fakeController(opts);
+  const fake = fakeBridge({
+    ...ctl.answers,
+    'voice-beta:visual-run': { ok: true, run: 'x' },
+    'voice-beta:visual-stop': { ok: true },
+    'voice-beta:tasks': { ok: true, tasks: [{ id: 't1', agent: 'research', goal: 'Find flights', status: 'running', progress: 'Step 2 of 4', question: '', result: '' }] },
+  });
+  ctl.attach(fake.emit);
+  const ipc = createIpcClient(fake.bridge);
+  let r = 0;
+  const hub = new VisualHub({ ipc, newId: () => `run-${++r}` });
+  const store = new WorkspaceStore(ipc);
+  const router = new VisualRouter();
+  const view = render(<WorkspaceHub hub={hub} ipc={ipc} store={store} router={router} onClose={() => {}} />);
+  return { ctl, fake, ipc, hub, store, router, view };
+}
+
+const tabs = () => screen.getAllByRole('tab');
+
+describe('workspace tab strip', () => {
+  it('restores, then creates a workspace from a template with its panels laid out', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['General']));
+    expect(screen.getByText('This workspace has no panels yet.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Research' }));
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['General', 'Research']));
+    await waitFor(() => expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Research', 'Visual'])));
+    const w = ctl.open[1];
+    expect(w.layout).toMatchObject({ root: { type: 'split', dir: 'row', sizes: [0.4, 0.6] } });
+    expect(screen.getByRole('tab', { name: 'Research' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('switches, renames, pins, duplicates and closes through the controller', async () => {
+    const { ctl, fake } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    // Rename with a double-click.
+    await userEvent.dblClick(screen.getByRole('tab', { name: 'General' }));
+    const box = screen.getByLabelText('Workspace name');
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Trip{Enter}');
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['Trip']));
+    // Duplicate and pin from the tab's menu.
+    await userEvent.click(screen.getByRole('button', { name: 'More for Trip' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['Trip', 'Trip (copy)']));
+    await userEvent.click(screen.getByRole('button', { name: 'More for Trip (copy)' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Pin' }));
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['Trip (copy)', 'Trip']));
+    expect(fake.invoke).toHaveBeenCalledWith('workspaces:pin', { id: ctl.open[0].id, pinned: true });
+    // Switch, then close the unpinned one.
+    await userEvent.click(screen.getByRole('tab', { name: 'Trip' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Trip' }).getAttribute('aria-selected')).toBe('true'));
+    await userEvent.click(screen.getByRole('button', { name: 'Close Trip' }));
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['Trip (copy)']));
+    // And bring it back.
+    await userEvent.click(screen.getByRole('button', { name: 'Reopen closed' }));
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+  });
+
+  it('reorders by drag and drop and from the keyboard', async () => {
+    const { fake } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Coding' }));
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['General', 'Coding']));
+    const [first, second] = tabs().map((x) => x.closest('.nx-ws-tab')!);
+    fireEvent.dragStart(second);
+    fireEvent.dragOver(first);
+    fireEvent.drop(first);
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['Coding', 'General']));
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Coding' }), { key: 'ArrowRight', altKey: true, shiftKey: true });
+    await waitFor(() => expect(tabs().map((x) => x.textContent)).toEqual(['General', 'Coding']));
+    expect(fake.invoke.mock.calls.filter(([c]) => c === 'workspaces:reorder')).toHaveLength(2);
+  });
+
+  it('answers the keyboard shortcuts', async () => {
+    setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const hubEl = screen.getByTestId('workspace-hub');
+    fireEvent.keyDown(hubEl, { key: 't', code: 'KeyT', ctrlKey: true, altKey: true });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Monitoring' }));
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    fireEvent.keyDown(hubEl, { key: '1', code: 'Digit1', ctrlKey: true, altKey: true });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true'));
+    fireEvent.keyDown(hubEl, { key: 'Tab', ctrlKey: true });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Monitoring' }).getAttribute('aria-selected')).toBe('true'));
+  });
+
+  it('shows the plain hub with a note when the workspaces cannot be read', async () => {
+    setup({ fail: true });
+    expect(await screen.findByText(/Workspaces could not be opened/)).toBeTruthy();
+    expect(screen.getByTestId('visual-hub')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('panels', () => {
+  it('adds, maximises, restores and closes panels; the layout is saved', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Add panel' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Tasks/ }));
+    await waitFor(() => expect(screen.getByText('Find flights')).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'Add panel' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Research/ }));
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Maximise Tasks' }));
+    await waitFor(() => expect(screen.queryByRole('separator')).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Research' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Restore Tasks' }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Research' })).toBeTruthy());
+    // A divider moved from the keyboard is saved as new sizes.
+    fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowRight' });
+    await waitFor(() => expect((ctl.open[0].layout as { root: { sizes: number[] } }).root.sizes).toEqual([0.55, 0.45]));
+    await userEvent.click(screen.getByRole('button', { name: 'Close Tasks' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Tasks' })).toBeNull());
+    expect((ctl.open[0].layout as { root: { type: string } }).root.type).toBe('panel');
+  });
+
+  it('moves a panel by dragging its header onto another panel', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    for (const name of [/Tasks/, /Research/]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Add panel' }));
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+    }
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(1));
+    const tasksHead = screen.getByRole('region', { name: 'Tasks' }).querySelector('header')!;
+    fireEvent.dragStart(tasksHead);
+    const zone = screen.getByRole('region', { name: 'Research' }).querySelector('[data-side="bottom"]')!;
+    fireEvent.dragOver(zone);
+    fireEvent.drop(zone);
+    await waitFor(() => expect((ctl.open[0].layout as { root: { dir: string } }).root.dir).toBe('column'));
+  });
+
+  it('keeps a saved layout that names a panel that no longer exists usable', async () => {
+    const { ctl, store } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const w = ctl.open[0];
+    await act(async () => {
+      await store.openPanel(w.id, 'research');
+    });
+    w.layout = { v: 1, root: { type: 'split', dir: 'row', sizes: [0.5, 0.5], children: [{ type: 'panel', id: 'p_ffffffffffffffff' }, { type: 'panel', id: ctl.panels.get(w.id)![0].id }] }, maximized: 'p_ffffffffffffffff' };
+    await act(async () => {
+      await store.refresh();
+    });
+    expect(screen.getByRole('region', { name: 'Research' })).toBeTruthy();
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+
+  it('shows an unknown type as such, and the browser / map slots as being built until their panel registers', async () => {
+    const { ctl, store } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const w = ctl.open[0];
+    await act(async () => {
+      await store.openPanel(w.id, 'weather');
+      await store.openPanel(w.id, 'map', { state: { center: [1, 2] } });
+    });
+    expect(await screen.findByText(/This panel \(weather\) is not part of this version/)).toBeTruthy();
+    expect(screen.getByText('This panel is being built.')).toBeTruthy();
+    expect(panelDefinition('browser')?.placeholder).toBe(true);
+    const old = panelDefinition('map')!;
+    act(() => registerPanel({ ...old, placeholder: false, component: ({ state }) => <p>real map at {JSON.stringify((state as { center: unknown }).center)}</p> }));
+    expect(await screen.findByText('real map at [1,2]')).toBeTruthy();
+    act(() => registerPanel(old));
+  });
+
+  it('a drawing asked by the brain opens a visual panel in the active workspace and is saved there', async () => {
+    const { ctl, fake, hub } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    await act(async () => {
+      await hub.request({ brief: 'the moon', title: 'Moon', origin: 'brain' });
+    });
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Visual' })).toBeTruthy());
+    act(() => fake.emit('voice-beta:visual', { run: 'run-1', kind: 'delta', text: PAGE }));
+    act(() => fake.emit('voice-beta:visual', { run: 'run-1', kind: 'done', status: 'done' }));
+    await waitFor(() => expect(document.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts'));
+    const panel = ctl.panels.get(ctl.open[0].id)![0];
+    await waitFor(() => expect((panel.state as { pages: { title: string }[] }).pages?.[0]?.title).toBe('Moon'));
+    expect((panel.state as { pages: { html: string }[] }).pages[0].html).toContain('moon page');
+  });
+
+  it('after a restart a visual panel shows its saved page in the same sandboxed frame', async () => {
+    const { ctl, store } = setup();
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    await act(async () => {
+      await store.openPanel(ctl.open[0].id, 'visual', { state: { pages: [{ id: 'old', title: 'Saved moon', brief: 'moon', html: PAGE, savedAt: 1 }], shownId: 'old' } });
+    });
+    await waitFor(() => expect(document.querySelector('iframe')?.getAttribute('srcdoc')).toContain('moon page'));
+    expect(document.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(screen.getByText('Saved moon')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Visual' })).getByRole('button', { name: /Zoom in/i })).toBeTruthy();
+  });
+});
+
+describe('panel states', () => {
+  it('visual: keeps the newest pages within the size the controller accepts', () => {
+    const big = 'x'.repeat(100_000);
+    const s = { pages: [1, 2, 3].map((i) => ({ id: `v${i}`, title: `T${i}`, brief: '', html: big, savedAt: i })), shownId: 'v1' };
+    const out = serializeVisual(s) as { pages: { html: string }[] };
+    expect(out.pages.map((p) => p.html.length)).toEqual([100_000, 0, 0]);
+    expect(JSON.stringify(out).length).toBeLessThan(200_000);
+    expect(MAX_SAVED_CHARS).toBeLessThan(200_000);
+    expect(restoreVisual({ pages: [{ id: 'a', html: 1 }, 'junk'], shownId: 'zzz' })).toEqual({ pages: [{ id: 'a', title: '', brief: '', html: '', savedAt: 0 }], shownId: 'a' });
+    expect(restoreVisual(null)).toEqual({ pages: [], shownId: null });
+  });
+
+  it('research: restores defensively and builds a cue from the question', () => {
+    const s = restoreResearch({ question: 'EV batteries', notes: 'cost?', sources: [{ url: 'https://a.example' }, { url: '' }, 7] });
+    expect(s.sources).toEqual([{ url: 'https://a.example', note: '' }]);
+    const cue = researchCue(s);
+    expect(cue).toContain('"EV batteries"');
+    expect(cue).toContain('https://a.example');
+  });
+
+  it('monitoring: says "not measured" rather than zero', () => {
+    const m = { ok: true as const, at: 1, cpu: { percent: null, cores: 8 }, memory: { totalBytes: 8 * 1024 ** 3, usedBytes: 2 * 1024 ** 3 }, disk: null, battery: null, gpu: null, network: { online: true }, app: null, activeApp: null };
+    expect(metricValue(m, 'cpu')).toBeNull();
+    expect(metricValue(m, 'memory')).toEqual(['2.0 GB / 8.0 GB', 25]);
+    expect(metricValue(m, 'network')).toEqual(['Online', null]);
+  });
+});
