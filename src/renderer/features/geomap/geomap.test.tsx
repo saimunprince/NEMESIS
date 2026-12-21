@@ -223,6 +223,22 @@ describe('GeoMapPanel', () => {
     await waitFor(() => expect(fake.markers.some((m) => m.text === 'Office' && !m.removed)).toBe(true));
   });
 
+  it("Jarvis's map tools: a save marked origin 'jarvis' for this workspace is loaded again; others are not", async () => {
+    let row: unknown = null;
+    const { emit, invoke } = setup({ 'geo:map-get': () => ({ ok: true, map: row }) });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    const before = calls(invoke, 'geo:map-get').length;
+    row = { workspaceId: WS, provider: 'maptiler', style: 'streets-v2', center: { lat: 23.79, lng: 90.41 }, zoom: 13, bearing: 0, pitch: 0, layers: { markers: [{ id: 'm1', lat: 23.79, lng: 90.41, label: 'Gulshan EV Hub' }] }, updatedAt: 2 };
+    emit('workspaces:event', { type: 'map-saved', revision: 5, at: 1, workspaceId: 'w_00000000000000ff', origin: 'jarvis' });
+    emit('workspaces:event', { type: 'map-saved', revision: 6, at: 1, workspaceId: WS });
+    expect(calls(invoke, 'geo:map-get').length).toBe(before);
+    emit('workspaces:event', { type: 'map-saved', revision: 7, at: 1, workspaceId: WS, origin: 'jarvis' });
+    expect(await screen.findByRole('button', { name: 'Gulshan EV Hub' })).toBeTruthy();
+    await waitFor(() => expect(fake.maps[0].flights.length).toBeGreaterThan(0));
+    // Loading it is not a change of the user's: nothing is saved back.
+    expect(calls(invoke, 'geo:map-save')).toHaveLength(0);
+  });
+
   it('search: results as text, a pick adds a marker, history, and the workspace is saved', async () => {
     const { invoke } = setup({
       'geo:search': { ok: true, provider: 'maptiler', attribution: '', untrusted: true, results: [{ id: 'p1', name: 'Dhaka', label: 'Dhaka, <b>Bangladesh</b>', lat: 23.71, lng: 90.41, kind: 'municipality' }] },

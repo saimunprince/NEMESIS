@@ -2085,6 +2085,17 @@ function buildServices() {
   try {
     services.geo = require('./main/ipc/geo-handlers').registerGeo({ userDataDir, keyStore, getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Geo] could not start:', err?.message || err); }
+  // Phase F: the engine's workspace_* / browser_* / map_* tools act through these same services (engine-bridge.js).
+  try {
+    const { SEARCH_ENGINES } = require('./services/browser/settings');
+    const browserSettings = require('./services/browser/settings').createBrowserSettings({ userDataDir });
+    services.workspaceEngine = require('./services/workspaces/engine-bridge').createWorkspaceEngineBridge({
+      getWorkspaces: () => services.workspaces, getBrowser: () => services.browser, getAutomation: () => services.browserAutomation,
+      getGeo: () => services.geo, isLocked: heldOrLocked, log: console,
+      searchUrl: () => SEARCH_ENGINES[browserSettings.get().searchEngine] || SEARCH_ENGINES.duckduckgo,
+    });
+    services.voiceBeta?.setWorkspaceBridge?.(services.workspaceEngine, () => ({ workspaces: Boolean(services.workspaces), browser: Boolean(services.browser && services.browserAutomation), geo: Boolean(services.geo) }));
+  } catch (err) { console.warn('[Workspaces] engine tools could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */

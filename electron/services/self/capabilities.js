@@ -96,6 +96,9 @@ const ENGINE_REASONS = Object.freeze([
   [/is off in Settings/i, REASONS.SWITCHED_OFF],
   [/is off in this session/i, REASONS.SWITCHED_OFF],
   [/no skills are turned on/i, REASONS.SWITCHED_OFF],
+  // Phase F (capabilities.py _workspace_caps): the workspace / Jarvis Browser / map side of the app.
+  [/Local-only mode is on/i, REASONS.LOCAL_ONLY],
+  [/the app's .* is not running/i, REASONS.NOT_PROVIDED],
 ]);
 
 // The platform layer's statuses (electron/platform/platform-contract.json capabilityStatuses; the

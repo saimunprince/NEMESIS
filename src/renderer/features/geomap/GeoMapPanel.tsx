@@ -89,6 +89,23 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ipc, workspaceId]);
 
+  // Jarvis's map_* tools (Phase F) write this workspace's map in main; an open panel loads it again.
+  useEffect(() => {
+    if (!workspaceId || typeof ipc.on !== 'function') return undefined;
+    const off = ipc.on('workspaces:event', (e) => {
+      if (!e || e.type !== 'map-saved' || e.origin !== 'jarvis' || e.workspaceId !== workspaceId) return;
+      void (async () => {
+        const res = await mapGet(ipc, workspaceId);
+        if (!res.ok || !res.map) return;
+        changed.current = false;
+        const next = stateFromRow(res.map);
+        setState(next);
+        view.current?.flyTo(next.center, next.zoom);
+      })();
+    });
+    return () => { try { off?.(); } catch { /* gone */ } };
+  }, [ipc, workspaceId]);
+
   const loadSaved = useCallback(async () => {
     const [l, r] = await Promise.all([listLocations(ipc, workspaceId || undefined), listRoutes(ipc, workspaceId || undefined)]);
     if (l.ok) setPlaces(l.locations);

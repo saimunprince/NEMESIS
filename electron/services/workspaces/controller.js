@@ -602,7 +602,8 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
       const pitch = a.pitch === undefined ? 0 : num(a.pitch, 'pitch', 0, 85);
       const layers = jsonText(a.layers, MAX_MAP_LAYERS_CHARS, 'layers');
       rows.upsertMapState(d, { workspace_id: w.id, provider, style, center_lat: lat, center_lng: lng, zoom, bearing, pitch, layers: JSON.stringify(layers), updated_at: now() });
-      return { value: { map: mapRow(rows.mapStateOf(d, w.id)) }, event: { workspaceId: w.id } };
+      // origin 'jarvis': the engine's map_* tools changed it (engine-bridge.js), so an open map panel loads it again.
+      return { value: { map: mapRow(rows.mapStateOf(d, w.id)) }, event: { workspaceId: w.id, ...(a.origin === 'jarvis' ? { origin: 'jarvis' } : {}) } };
     });
   }
 

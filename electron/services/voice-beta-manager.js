@@ -325,6 +325,15 @@ class VoiceBetaManager {
   lastCharacter() { return this._lastCharacter || null; }
   /** Boards on USB (electron/services/boards/service.js, Arduino plan A2/A3): main.js hands the service in. */
   setBoards(service) { this._boards = service && typeof service.run === 'function' ? service : null; }
+  /**
+   * Phase F (docs/JARVIS_WORKSPACE_PLAN.md): the engine's workspace_* / browser_* / map_* tools
+   * (services/workspaces/engine-bridge.js). `sides()` says which of workspaces / browser / geo are running;
+   * the engine offers only those tools (read at its next start).
+   */
+  setWorkspaceBridge(bridge, sides) {
+    this._workspaceBridge = bridge && typeof bridge.run === 'function' ? bridge : null;
+    this._workspaceSides = typeof sides === 'function' ? sides : null;
+  }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -722,6 +731,13 @@ class VoiceBetaManager {
       // Boards on USB (Arduino plan A3): the board_* tools only while the user has Boards switched on
       // (Settings > Devices, off by default). A change reaches the engine at its next start.
       try { if (this._boards?.isEnabled?.()) env.JARVIS_VOICE_BOARDS = '1'; } catch { /* off */ }
+      // Phase F: workspace_* / browser_* (the visible Jarvis Browser) / map_* only for the sides that are running.
+      try {
+        const sides = this._workspaceBridge && this._workspaceSides ? this._workspaceSides() || {} : {};
+        if (sides.workspaces) env.JARVIS_VOICE_WORKSPACES = '1';
+        if (sides.workspaces && sides.browser) env.JARVIS_VOICE_JBROWSER = '1';
+        if (sides.workspaces && sides.geo) env.JARVIS_VOICE_GEOMAP = '1';
+      } catch { /* off */ }
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
@@ -838,6 +854,8 @@ class VoiceBetaManager {
           if (this.child === child) this._onTask(message);
         } else if (message.event === 'browser') {
           if (this.child === child) void this._onBrowser(message);
+        } else if (message.event === 'workspace') {
+          if (this.child === child) void this._onWorkspace(message);
         } else if (message.event === 'chrome') {
           if (this.child === child) void this._onChrome(message);
         } else if (message.event === 'connector') {
@@ -869,7 +887,7 @@ class VoiceBetaManager {
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
           // Only the kinds the engine may report; it cannot write sign_in and the like.
-          if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval'].includes(message.kind)) {
+          if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval', 'workspace_tool'].includes(message.kind)) {
             const { event: _event, kind, ...fields } = message;
             const cid = cidOf(message);
             if (fields.cid !== undefined) delete fields.cid;
