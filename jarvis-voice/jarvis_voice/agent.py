@@ -77,6 +77,7 @@ from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, d
 from jarvis_voice import hostos, logcid
 from jarvis_voice import clock_note, promises, script_guard, unheard
 from jarvis_voice import lessons
+from jarvis_voice import procedures
 from jarvis_voice import images
 from jarvis_voice import connectors
 from jarvis_voice import hold_line
@@ -290,6 +291,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     _scripts = script_guard.ScriptGuard(enabled=False)
     _promise_nudge = False
     _tool_tried = False
+    _proc_log: procedures.TurnLog | None = None
 
     def __init__(self, config: AgentConfig, *, listener: Listener, call_app: AppCall | None = None, screen: ScreenTools | None = None) -> None:
         self._config = config
@@ -906,6 +908,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
             if learned:
                 query = f"{query}\n\n{learned}"
+            # Ways that worked on this machine before (procedures.py; JARVIS_LEARN / the same switch).
+            log = procedures.TurnLog(line=text)
+            ways = await asyncio.to_thread(procedures.note_for, text, log)
+            self._proc_log = log if log.on else None
+            if ways:
+                query = f"{query}\n\n{ways}"
         self._identity_line_begins(mid_job)  # People: this line's origin and stretches (agent_gate.py)
         await self._send_turn(client, query, line=text, mid_job=mid_job)
 
@@ -922,6 +930,42 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return
         text = tool_output(content)
         threading.Thread(target=lessons.record, args=(name, text), name="jarvis-lesson", daemon=True).start()
+
+    def _proc_ran(self, key: str, name: str, args: dict[str, Any]) -> None:
+        """An allowed call ran: note it as a possible procedure step (procedures.py, nothing stored yet)."""
+        log = self._proc_log
+        if log is None:
+            return
+        config = self._config
+        log.ran(key, name, args, review=lambda n, a: safety.review_tool(n, a, memory_dir=config.memory_dir or "", cwd=config.cwd or ""))
+
+    def _proc_result(self, key: str, ok: bool, content: Any) -> None:
+        log = self._proc_log
+        if log is not None:
+            log.result(key, ok, tool_output(content) if not ok else "")
+
+    def _proc_turn_over(self, *, ended_well: bool) -> None:
+        """Turn end: distil what worked (never from a tainted turn) and store it off the loop."""
+        log, self._proc_log = self._proc_log, None
+        if log is None or not log.steps:
+            return
+        run = self._run
+        ended_well = ended_well and run is not None and run.trigger == "user" and not run.error_kind
+        try:
+            found = procedures.distil(log, machine=procedures.machine_id(), tainted=bool(self._taint), ended_well=ended_well)
+        except Exception as error:  # noqa: BLE001 — learning must never break a turn
+            logger.debug(f"Agent: no procedure distilled — {type(error).__name__}: {error}")
+            return
+        if found is not None:
+            logger.info(f"Agent: a way that worked is kept for this machine ({len(found.steps)} step(s))")
+
+        def work() -> None:
+            procedures.reused(log)
+            if found is not None:
+                procedures.remember(found)
+
+        if found is not None or log.shown:
+            threading.Thread(target=work, name="jarvis-procedure", daemon=True).start()
 
     async def retry(self, line: str) -> bool:
         """User ki aakhri baat (`line`) ka jawab us tak nahi pohncha — shor ne kaata, koi lafz nahi.
@@ -1472,6 +1516,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 logger.warning(f"Agent: forget from their line skipped — {type(error).__name__}: {error}")
         if not message.is_error and not aborted and await self._retry_handed_back():
             return  # same turn carries on: the brain now makes the call it was handed back
+        try:
+            self._proc_turn_over(ended_well=not message.is_error and not aborted)
+        except Exception as error:  # noqa: BLE001 — never breaks the turn end
+            logger.debug(f"Agent: procedure learning skipped — {error}")
         await self._settle_claims(silent=aborted or message.is_error)
         self._drop_until = 0.0
         self._working = False

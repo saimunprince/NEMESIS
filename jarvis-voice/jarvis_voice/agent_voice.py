@@ -128,6 +128,8 @@ class VoiceMixin:
                 await self._claims_made_true(found.also_true)
             return
         if found.status == verify_done.MISSING:
+            if getattr(self, "_proc_log", None) is not None:
+                self._proc_log.missing = True  # nothing is learned from a turn whose effect was not found
             logger.warning(f"Agent: the tool said it worked but the check did not find it — {found.seen}")
             self._claims.tool_missing(found.kinds or kinds)
 

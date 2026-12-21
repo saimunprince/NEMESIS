@@ -37,6 +37,8 @@ class ToolGateMixin:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._run_tool(key, name)
+        if hasattr(self, "_proc_ran"):
+            self._proc_ran(key, name, args)  # ways that worked (procedures.py): a possible step, judged at turn end
         kinds = honesty.kinds_for_tool(name)
         if self._memory_save(name, args):
             self._memory_saved = True

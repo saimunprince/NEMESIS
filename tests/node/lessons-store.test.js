@@ -50,6 +50,7 @@ test('switch off / on is saved for the engine; clear deletes and stamps cleared_
   let now = NOW;
   const store = createLessonsStore({ userDataDir, now: () => now });
   write([lesson('Glob', 'not_found', NOW - DAY)]);
+  fs.writeFileSync(path.join(dir, 'procedures.json'), JSON.stringify({ version: 1, procedures: [] }));
   assert.equal(store.setEnabled(false).enabled, false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).enabled, false);
   assert.equal(store.setEnabled(true).enabled, true);
@@ -57,6 +58,8 @@ test('switch off / on is saved for the engine; clear deletes and stamps cleared_
   const cleared = store.clear();
   assert.deepEqual(cleared.lessons, []);
   assert.equal(fs.existsSync(path.join(dir, 'lessons.json')), false);
+  // The ways that worked (engine procedures.py) live beside the lessons and are cleared with them.
+  assert.equal(fs.existsSync(path.join(dir, 'procedures.json')), false);
   const saved = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
   assert.equal(saved.cleared_at, NOW + 1000);
   assert.equal(saved.enabled, true, 'clearing keeps the switch');

@@ -2477,7 +2477,7 @@ export const en = {
   'mydocs.locked': "Unlock Jarvis to see or change these settings.",
   'lessons.title': "Lessons from failures",
   'lessons.enable': "Learn from failed steps",
-  'lessons.enableHint': "When a step fails (a file not found, a time-out, a place it may not use), Jarvis keeps a one-line lesson and reminds itself next time, so it does not repeat the mistake. A lesson holds only the tool’s name and the kind of failure, never your words. Kept on this PC; old ones fade out after 45 days.",
+  'lessons.enableHint': "When a step fails (a file not found, a time-out, a place it may not use), Jarvis keeps a one-line lesson and reminds itself next time, so it does not repeat the mistake. A lesson holds only the tool’s name and the kind of failure, never your words. It also keeps the commands that worked for a task on this PC, with a few keywords of the request, so next time it goes straight to them; never after reading a web page or a message, never passwords or keys. Kept on this PC; old ones fade out after 45 days.",
   'lessons.none': "No lessons yet.",
   'lessons.count': "{count} times, last {when}",
   'lessons.once': "once, {when}",
