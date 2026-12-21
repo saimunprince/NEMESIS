@@ -887,22 +887,35 @@ def _start_menu_dirs() -> list[str]:
     return [path for path in apps.start_menu_dirs() if os.path.isdir(path)]
 
 
+def find_start_app(name: str, dirs: list[str] | None = None) -> Any:
+    """The Start menu shortcut (an apps.App) for `name`: exact name first, then the best partial one. None = none."""
+    return apps.best_app(apps.start_menu_shortcuts(_start_menu_dirs() if dirs is None else dirs), name)
+
+
 def find_app(name: str, dirs: list[str] | None = None) -> str:
     """A Start menu shortcut for `name` (apps.best_app: exact name first, then the best partial one). '' = none."""
-    found = apps.best_app(apps.start_menu_shortcuts(_start_menu_dirs() if dirs is None else dirs), name)
+    found = find_start_app(name, dirs)
     return found.target if found else ""
 
 
 # ── Linux: apps are .desktop entries ─────────────────────────────────────────
 
-def find_desktop_app(name: str, dirs: list[str] | None = None) -> tuple[str, str]:
-    """(path of the .desktop file, its shown name) for `name`: its name said exactly, then another of
-    its names (the file id "firefox", its kind "web browser", keywords), then the best partial one. ('', '') = none."""
+def _linux_catalog(dirs: list[str] | None) -> Any:
     catalog = apps.catalog() if dirs is None else None
     if not isinstance(catalog, apps.LinuxApps):
         catalog = apps.LinuxApps(dirs)
-    found = apps.best_app(catalog.apps(), name)
+    return catalog
+
+
+def find_desktop_app(name: str, dirs: list[str] | None = None) -> tuple[str, str]:
+    """(path of the .desktop file, its shown name) for `name`: its name said exactly, then another of
+    its names (the file id "firefox", its kind "web browser", keywords), then the best partial one. ('', '') = none."""
+    found = apps.best_app(_linux_catalog(dirs).apps(), name)
     return (found.target, found.name) if found else ("", "")
+
+
+def _refused(why: str) -> tuple[bool, str]:
+    return False, f"Not opened: {why}. Nothing ran."
 
 
 desktop_command = apps.desktop_command
@@ -940,19 +953,34 @@ def _open_posix(text: str, dirs: list[str] | None, runner: Any) -> tuple[bool, s
     if on_mac:
         catalog = apps.MacApps(dirs) if dirs is not None else apps.catalog()
         found = apps.best_app(catalog.apps(), text) if catalog is not None else None
+        # The same refusal launch_app uses (apps.app_refusal); a name not in the list is checked by its words.
+        why = apps.app_refusal(found, catalog) if found else apps.app_refusal(apps.App(name=text, kind="mac", target=""), apps.MacApps([]))
+        if why:
+            return _refused(why)
         run(["open", "-a", found.target if found else text])
         return True, f"Opened {found.name if found else text}."
-    path, shown = find_desktop_app(text, dirs)
-    argv = desktop_command(path) if path else []
+    catalog = _linux_catalog(dirs)
+    found = apps.best_app(catalog.apps(), text)
+    if found is None:
+        return False, f"No app called \"{text}\" was found on this PC; nothing ran."
+    # Terminals, shells, script hosts and uninstallers are refused here exactly as launch_app refuses them.
+    why = apps.app_refusal(found, catalog)
+    if why:
+        return _refused(why)
+    argv = desktop_command(found.target)
     if not argv:
         return False, f"No app called \"{text}\" was found on this PC; nothing ran."
     run(argv)
-    return True, f"Opened {shown}."
+    return True, f"Opened {found.name}."
 
 
-def open_target(target: Any, *, starter: Any = None, dirs: list[str] | None = None, runner: Any = None) -> tuple[bool, str]:
+def open_target(
+    target: Any, *, starter: Any = None, dirs: list[str] | None = None, runner: Any = None, catalog: Any = None,
+) -> tuple[bool, str]:
     """Open a web page (http/https only) or an app by its Start menu name (Linux: its name in the
-    app launcher). Nothing else runs: no paths, no commands, no arguments. (ok, text for the model)."""
+    app launcher). Nothing else runs: no paths, no commands, no arguments. (ok, text for the model).
+    An app is checked with the one refusal launch_app uses (apps.app_refusal): no shells, terminals,
+    script hosts or uninstallers. `catalog` reads the shortcuts (default: the Windows app list)."""
     start = starter or getattr(os, "startfile", None)
     text = " ".join(str(target or "").split())
     if not text:
@@ -969,11 +997,14 @@ def open_target(target: Any, *, starter: Any = None, dirs: list[str] | None = No
     if builtin:
         start(builtin.target)
         return True, f"Opened {text}."
-    shortcut = find_app(text, dirs)
-    if not shortcut:
+    found = find_start_app(text, dirs)
+    if found is None:
         return False, f"No app called \"{text}\" was found in the Start menu; nothing ran."
-    start(shortcut)
-    return True, f"Opened {os.path.basename(shortcut)[:-4]}."
+    why = apps.app_refusal(found, catalog if catalog is not None else apps.WindowsApps())
+    if why:
+        return _refused(why)
+    start(found.target)
+    return True, f"Opened {os.path.basename(found.target)[:-4]}."
 
 
 # ── The `remember` tool (lean chat with a memory folder) ─────────────────────

@@ -68,7 +68,7 @@ from jarvis_voice.audit import audit
 from jarvis_voice import hostos  # noqa: E402 - the OS is read in the platform layer only
 # The app list, the matcher and the refusals: one catalog for the whole engine (apps.py).
 from jarvis_voice.apps import (  # noqa: E402,F401 - re-exported for callers of this module
-    SHELL_PACKAGES, SHELL_PROGRAMS, App, Shortcut, WindowsApps, inside, is_shell_program, is_uninstaller,
+    SHELL_PACKAGES, SHELL_PROGRAMS, App, Shortcut, app_refusal, WindowsApps, inside, is_shell_program, is_uninstaller,
     pick_app, program_dirs, shell_by_name, shortcut_refusal, start_menu_dirs, store_refusal, system_apps,
     windows_apps_dirs,
 )
@@ -1202,14 +1202,8 @@ class WindowTools:
                 near = [a.name for a in apps if words & set(normalise(a.name).split())][:8]
                 hint = f" Close names: {', '.join(repr(n) for n in near)}." if near else ""
                 return self._fail(f"NOT DONE: no installed app called {_clip(name, 60)!r} in the app list.{hint}")
-            if app.kind == "shortcut":
-                why = shortcut_refusal(app, await self._run(self._catalog.shortcut, app.target))
-            elif app.kind == "store":
-                why = store_refusal(app)
-            elif app.kind in ("desktop", "mac"):   # a Linux launcher entry / a macOS app bundle (apps.py)
-                why = self._catalog.refusal(app)
-            else:  # "system": the fixed list in system_apps()
-                why = ""
+            # The one refusal (apps.app_refusal), shared with lean mode's `open`.
+            why = await self._run(app_refusal, app, self._catalog)
             if why:
                 return self._refuse(app.name, why)
         sources = [s for s in (self._taint() if self._taint is not None else []) if s]

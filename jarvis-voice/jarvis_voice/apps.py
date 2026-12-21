@@ -224,6 +224,22 @@ def store_refusal(app: App) -> str:
     return ""
 
 
+def app_refusal(app: App, catalog: "Catalog | None") -> str:
+    """Why an app found in the list is not started — "" when it may be. The one refusal that
+    launch_app (windows_tools.py) and lean mode's `open` (lean.py) both use, on every OS."""
+    if is_uninstaller(app.name):
+        return "launch_app does not start uninstallers"
+    if app.kind == "shortcut":
+        return shortcut_refusal(app, catalog.shortcut(app.target) if catalog is not None else None)
+    if app.kind == "store":
+        return store_refusal(app)
+    if app.kind in ("desktop", "mac"):   # a Linux launcher entry / a macOS app bundle
+        if catalog is None:
+            return f'Jarvis cannot check what "{app.name}" starts'
+        return catalog.refusal(app)
+    return ""   # "builtin" / "system": the fixed lists in this file
+
+
 class Catalog(Protocol):
     def apps(self) -> list[App]: ...
     def shortcut(self, path: str) -> Shortcut | None: ...
