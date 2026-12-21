@@ -303,6 +303,26 @@ def make_steps(raw: Any, *, origin: str = "") -> list[dict[str, Any]]:
     return [make_step(index, item, origin=origin) for index, item in enumerate(raw, 1)]
 
 
+# Kinds that only look, read or move around: a step of one of these changes nothing anyone keeps.
+READ_ONLY_KINDS = frozenset({"look", "list_windows", "focus_window", "arrange_window", "wait", "navigate",
+                             "read_file", "search", "web_read"})
+
+
+def acting_step(step: dict[str, Any]) -> bool:
+    """The step writes, sends, clicks or otherwise changes something (Phase H: such a workflow is
+    `interrupted` after a crash, never re-queued). The tool's own kind wins over the brain's label."""
+    tool = str(step.get("tool") or "")
+    if tool in SHELL_TOOLS or tool in WRITE_TOOLS or tool in EDIT_TOOLS:
+        return True
+    short = tool.rpartition("__")[2] if tool.startswith("mcp__") else tool
+    if short and _HIGH_PART.search(short):
+        return True
+    mapped = TOOL_STEP_KINDS.get(tool)
+    if mapped is not None:
+        return mapped not in READ_ONLY_KINDS
+    return str(step.get("kind") or UNKNOWN_KIND) not in READ_ONLY_KINDS
+
+
 def needs_dry_run(steps: list[dict[str, Any]]) -> bool:
     """Owner decision (19 Dec 2026): dry-run on by default for medium and high risk workflows
     (the step's own risk, or the rule table's dry_run for it)."""
