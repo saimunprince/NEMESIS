@@ -677,3 +677,32 @@ test('Phase H: a tab that automation drives or that plays sound is not suspended
   assert.deepEqual(c.sweepIdle().suspended, []);
   c.shutdown();
 });
+
+test('a browser panel moved to another workspace takes its tabs (memory and workspaces.db); main wires it', async () => {
+  const dir = tmpDir();
+  let n = 0;
+  const ws = createWorkspaceController({ dir, driver: ShimDatabase, log: quiet, idGen: (p) => `${p}_${(n += 1).toString(16).padStart(16, '0')}` });
+  const from = ws.create({ title: 'From' }).workspace;
+  const to = ws.create({ title: 'To' }).workspace;
+  const panel = ws.openPanel({ workspaceId: from.id, type: 'browser' }).panel;
+  const data = (fn, o) => ws.browserData(fn, o);
+  const { c, events } = makeBrowser({ data });
+  ws.on((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) c.moveWorkspace({ from: ev.from, to: ev.to }); });
+  const a = await c.newTab({ workspaceId: from.id, url: 'https://example.com/' });
+  await c.newTab({ workspaceId: from.id, url: 'https://news.example/', activate: false });
+  const moved = ws.movePanel({ panelId: panel.id, workspaceId: to.id });
+  assert.equal(moved.ok, true);
+  assert.equal(c.list({ workspaceId: from.id }).tabs.length, 0);
+  const there = c.list({ workspaceId: to.id });
+  assert.deepEqual(there.tabs.map((t) => t.url), ['https://example.com/', 'https://news.example/']);
+  assert.equal(there.activeId, a.tab.id, 'the active tab stays active');
+  const rows = ws.browserData((d) => d.prepare('select workspace_id as w from browser_tabs').all()).value;
+  assert.deepEqual([...new Set(rows.map((r) => r.w))], [to.id], 'the saved tabs moved too');
+  assert.ok(events.some((e) => e.type === 'restored' && e.workspaceId === to.id), 'an open panel there reads them again');
+  assert.equal(c.moveWorkspace({ from: 'x', to: to.id }).code, 'bad_request');
+  assert.deepEqual(c.moveWorkspace({ from: to.id, to: to.id }), { ok: true, moved: 0 });
+  c.shutdown();
+  ws.shutdown();
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /ev\.type === 'panel-moved' && ev\.panelType === 'browser'.*services\.browser\?\.moveWorkspace/);
+});

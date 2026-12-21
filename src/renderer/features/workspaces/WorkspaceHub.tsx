@@ -5,7 +5,7 @@ import type { IpcClient } from '../../services/ipc';
 import { ipc as sharedIpc } from '../../services/ipc';
 import type { VisualHub } from '../../services/visual/hub';
 import { extractHtml } from '../../services/visual/html';
-import type { SystemMetrics, WorkspacePanel, WorkspaceTemplate } from '../../types/ipc';
+import type { SystemMetrics, Workspace, WorkspacePanel, WorkspaceTemplate } from '../../types/ipc';
 import type { MadeFile } from '../../services/docFiles';
 import { workspaceStoreFor, type WorkspaceStore } from '../../services/workspaces/store';
 import { VisualHubView, useVisualHub } from '../visual/VisualHub';
@@ -13,7 +13,7 @@ import { layoutJson, layoutReducer, panelIds, parseLayout, reconcile, type Layou
 import { PanelLayout } from './PanelLayout';
 import { TabStrip } from './TabStrip';
 import { TEMPLATES, templateDef, templateLayout } from './templates';
-import { SHORTCUTS, matchShortcut, shifted } from './shortcuts';
+import { PANEL_SIDE, SHORTCUTS, matchShortcut, shifted } from './shortcuts';
 import { panelDefinition, panelTypes, registryVersion, restoreState, subscribeRegistry, type PanelContext } from './registry';
 import { registerBuiltInPanels } from './panels';
 import { UnknownPanel } from './panels/PendingPanel';
@@ -39,6 +39,61 @@ const ERROR_TEXT: Record<string, MessageKey> = {
   bad_request: 'ws.err.bad',
 };
 const errorText = (code: string) => t(ERROR_TEXT[code] ?? 'ws.err.failed');
+
+/** Panel types a workspace holds at most one of (the controller's SINGLE_PANEL_TYPES). */
+const SINGLE_PANEL_TYPES = new Set(['browser']);
+
+/**
+ * Where a panel can go: the other open workspaces. For a type kept once per workspace (browser),
+ * a workspace that already has one is shown but cannot be chosen (the controller refuses it too).
+ * The browser page steps aside while the menu is open (browser:overlay).
+ */
+function MoveMenu({ panel, workspaces, activeId, store, onMove, onClose }: { panel: WorkspacePanel; workspaces: Workspace[]; activeId: string | null; store: WorkspaceStore; onMove: (workspaceId: string) => void; onClose: () => void }) {
+  useBrowserOverlay(true, 'ws-move');
+  const others = workspaces.filter((w) => w.id !== activeId);
+  const single = SINGLE_PANEL_TYPES.has(panel.type);
+  const [taken, setTaken] = useState<Set<string> | null>(single ? null : new Set());
+  useEffect(() => {
+    if (!single) return;
+    let gone = false;
+    void (async () => {
+      const found = new Set<string>();
+      for (const w of others) {
+        const full = await store.get(w.id);
+        if (full?.panels?.some((x) => x.type === panel.type)) found.add(w.id);
+      }
+      if (!gone) setTaken(found);
+    })();
+    return () => {
+      gone = true;
+    };
+    // The list of others is read once per opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [single, panel.type, store]);
+  return (
+    <div
+      className="nx-ws-menu"
+      role="menu"
+      aria-label={t('ws.moveTo')}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      {others.length === 0 && <p className="nx-set-hint">{t('ws.moveNone')}</p>}
+      {others.map((w, i) => {
+        const blocked = taken === null || taken.has(w.id);
+        return (
+          <button key={w.id} type="button" role="menuitem" autoFocus={i === 0} disabled={blocked} onClick={() => onMove(w.id)}>
+            {w.title}
+            {taken?.has(w.id) && <span className="nx-ws-soon">{t('ws.moveHasBrowser')}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface WorkspaceHubProps {
   hub: VisualHub;
@@ -87,6 +142,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
   const [renameRequest, setRenameRequest] = useState<{ id: string; n: number } | null>(null);
   const [newRequest, setNewRequest] = useState(0);
   const [recoveredSeen, setRecoveredSeen] = useState(false);
+  const [movedNote, setMovedNote] = useState('');
   const root = useRef<HTMLElement>(null);
   const ids = useId();
 
@@ -212,6 +268,19 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
     [active, layout, store, flush],
   );
 
+  /** A panel to another workspace: the controller moves it (and a browser's tabs); this layout drops it. */
+  const movePanelTo = useCallback(
+    async (panel: WorkspacePanel, workspaceId: string, title: string) => {
+      if (!active) return;
+      flush(panel.id);
+      const res = await store.movePanel(panel.id, workspaceId);
+      if (!res) return;
+      setMovedNote(t('ws.moved', { title, workspace: ws.workspaces.find((w) => w.id === workspaceId)?.title ?? '' }));
+      await store.save(active.id, { layout: layoutJson(layoutReducer(layout, { type: 'remove', id: panel.id })) });
+    },
+    [active, layout, store, flush, ws.workspaces],
+  );
+
   // ── the old entry points: a new drawing goes to a visual panel ──────────
 
   const binding = useRef(new Set<string>());
@@ -297,6 +366,12 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
         break;
       case 'addPanel':
         setAddOpen(true);
+        break;
+      case 'panelLeft':
+      case 'panelRight':
+      case 'panelUp':
+      case 'panelDown':
+        if (focusedId) saveLayout(layoutReducer(layout, { type: 'edge', id: focusedId, side: PANEL_SIDE[hit.id] }));
         break;
       case 'moveTabLeft':
       case 'moveTabRight':
@@ -421,6 +496,14 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
           </button>
         </p>
       )}
+      {movedNote && (
+        <p className="nx-ws-note" role="status">
+          <Icon name="info" size={13} /> {movedNote}
+          <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setMovedNote('')}>
+            {t('ws.ok')}
+          </button>
+        </p>
+      )}
       {ws.lastError && (
         <p className="nx-ws-note" data-kind="error" role="alert">
           <Icon name="alert" size={13} /> {errorText(ws.lastError)}
@@ -452,7 +535,22 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
           </div>
         )}
         {ws.status === 'ready' && active && panels.length > 0 && (
-          <PanelLayout layout={layout} panels={panelMap} focusedId={focusedId} titleOf={titleOf} iconOf={iconOf} renderBody={renderBody} onLayout={saveLayout} onClosePanel={(id) => void closePanel(id)} onFocusPanel={focusPanel} />
+          <PanelLayout layout={layout} panels={panelMap} focusedId={focusedId} titleOf={titleOf} iconOf={iconOf} renderBody={renderBody} onLayout={saveLayout} onClosePanel={(id) => void closePanel(id)}
+            onFocusPanel={focusPanel}
+            renderMoveMenu={(panel, close) => (
+              <MoveMenu
+                panel={panel}
+                workspaces={ws.workspaces}
+                activeId={ws.activeId}
+                store={store}
+                onClose={close}
+                onMove={(id) => {
+                  close();
+                  void movePanelTo(panel, id, titleOf(panel));
+                }}
+              />
+            )}
+          />
         )}
       </div>
     </section>

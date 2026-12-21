@@ -470,7 +470,7 @@ function createWorkspaceController({ dir, driver, migrations, now = () => Date.n
         renumberPanels(d, from.id);
       }
       target.forEach((id, i) => rows.setPanelPosition(d, id, i));
-      return { value: { panel: rows.getPanel(d, p.id) }, event: { panelId: p.id, from: from.id, to: to.id, position } };
+      return { value: { panel: rows.getPanel(d, p.id) }, event: { panelId: p.id, panelType: p.type, from: from.id, to: to.id, position } };
     });
   }
 

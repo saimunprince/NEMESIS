@@ -2093,6 +2093,8 @@ function buildServices() {
       controller: services.browser, onSecurity, getSettings: () => services.webSafety?.get(),
       askUser: (q) => (heldOrLocked() || !services.voiceBeta?.askUser ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
     });
+    // A browser panel moved to another workspace takes its tabs along.
+    services.workspaces?.on?.((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) services.browser?.moveWorkspace({ from: ev.from, to: ev.to }); });
     require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, getAutomation: () => services.browserAutomation, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
   // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.

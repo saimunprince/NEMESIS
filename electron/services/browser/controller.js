@@ -300,6 +300,30 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     return r;
   }
 
+  /**
+   * A browser panel moved to another workspace (workspaces 'panel-moved'): its tabs go with it, in
+   * memory and in browser_tabs. The page of a tab is kept (no reload); the old workspace is left
+   * with none. Answers { ok, moved }.
+   */
+  function moveWorkspace({ from, to } = {}) {
+    if (!WS_ID.test(String(from || '')) || !WS_ID.test(String(to || ''))) return refuse('bad_request', 'Unknown workspace.');
+    if (from === to) return { ok: true, moved: 0 };
+    clearTimeout(saveTimers.get(from));
+    saveTimers.delete(from);
+    const moving = tabs.of(from);
+    let next = tabs.of(to).reduce((n, t) => Math.max(n, t.position + 1), 0);
+    for (const tab of moving) { tab.workspaceId = to; tab.position = next; next += 1; }
+    const was = active.get(wsKey(from));
+    active.delete(wsKey(from));
+    if (was && !active.get(wsKey(to))) active.set(wsKey(to), was);
+    layout();
+    saveTabs(from);
+    saveTabs(to);
+    emit('restored', { workspaceId: to, tabs: tabs.of(to).map(tabInfo), activeId: active.get(wsKey(to)) || null });
+    emit('restored', { workspaceId: from, tabs: [], activeId: null });
+    return { ok: true, moved: moving.length };
+  }
+
   /** Brings a workspace's saved tabs back (pages load when shown). */
   function restore({ workspaceId } = {}) {
     if (!WS_ID.test(String(workspaceId || ''))) return refuse('bad_request', 'Unknown workspace.');
@@ -552,7 +576,7 @@ function createBrowserController({ electron, getWindow = () => null, data = null
 
   return {
     on, list, newTab, closeTab, switchTab, reorderTabs, navigate, back, forward, reload, stop,
-    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, saveTabs, clearData, status, shutdown,
+    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, moveWorkspace, saveTabs, clearData, status, shutdown,
     history, bookmarks, downloads,
     // For automation.js (same process only): the tab records and the one shown now.
     _tabs: tabs,
