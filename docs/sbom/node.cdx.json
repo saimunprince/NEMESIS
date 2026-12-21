@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:2158f10c-3aad-5b45-af92-404dd87f33bd",
+  "serialNumber": "urn:uuid:31760162-2032-5632-9886-75e44e16597b",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,7 +27,7 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "b3403a417d0776a805e282653ebce97de921408dc60937c36722f66e9d8019d5"
+        "value": "9d009f02d89d2d07300c02caaf043170b65935ce852a883c432d838077a000b5"
       },
       {
         "name": "jarvis:components-required",
@@ -35,7 +35,7 @@
       },
       {
         "name": "jarvis:components-excluded",
-        "value": "344"
+        "value": "339"
       },
       {
         "name": "jarvis:renderer-bundled-roots",
@@ -652,12 +652,12 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/%40isaacs/fs-minipass@4.0.1",
+      "bom-ref": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.9",
       "group": "@isaacs",
-      "name": "fs-minipass",
-      "version": "4.0.1",
+      "name": "nonrecursive-glob-match",
+      "version": "1.1.9",
       "scope": "excluded",
-      "purl": "pkg:npm/%40isaacs/fs-minipass@4.0.1",
+      "purl": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.9",
       "properties": [
         {
           "name": "jarvis:shipped",
@@ -666,13 +666,13 @@
       ],
       "licenses": [
         {
-          "expression": "ISC"
+          "expression": "BlueOak-1.0.0"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "c209bd1219768e97aa3f7cf0ffb9a8de4447169e4c10386a01dc32d5f4c69070309e418e56c829bd084bf01e67d6a95bd358d5de7fdb23465f669e65580d64e3"
+          "content": "b97b95e93c54e9cce7eca5059f320cc050afe16263390585562b811c86a07b06f92151b8c2fce2104e8f21e719ebca27105aef7c8445a08d42aac42b2a70b7b4"
         }
       ]
     },
@@ -5558,31 +5558,6 @@
         {
           "alg": "SHA-512",
           "content": "a0a9db845c91217a54b9ecfc881326c846b89db8f820e432ba173fc32f6463bfd654f73020ef5503aebc3eef1190eefed06efa48b44e7b2c3d0a9434eb58b898"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/chownr@3.0.0",
-      "name": "chownr",
-      "version": "3.0.0",
-      "scope": "excluded",
-      "purl": "pkg:npm/chownr@3.0.0",
-      "properties": [
-        {
-          "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "BlueOak-1.0.0"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "f88c7363d05939077f5ee60f466aef1158c5fe7aa3e64813e2412aed5a1fac3a0cd4cc6846311692b082dc4b4b8b9f5355ac314c09fea2b27015072ba84375fa"
         }
       ]
     },
@@ -10593,11 +10568,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/minimatch@10.2.6",
+      "bom-ref": "pkg:npm/minimatch@11.0.20",
       "name": "minimatch",
-      "version": "10.2.6",
+      "version": "11.0.20",
       "scope": "excluded",
-      "purl": "pkg:npm/minimatch@10.2.6",
+      "purl": "pkg:npm/minimatch@11.0.20",
       "properties": [
         {
           "name": "jarvis:shipped",
@@ -10612,7 +10587,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "be92d012cf952c2af59d4d015d2d3b99a628170943007d209e042ebadb71230bad0c510c1ead9b957fbcbe98310dd2b72753f08c22627a9efb3a2b536782e5d4"
+          "content": "5fb7f2e0cbdf5dc01f733528a3e3c99b71c6809416e807835d38eb7d34a3dc241eee45ab48fdf815ab5a5a2c748c8e7e9f28561682ed9cff67bb22968e93aa87"
         }
       ]
     },
@@ -10668,31 +10643,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/minimatch@9.0.9",
-      "name": "minimatch",
-      "version": "9.0.9",
-      "scope": "excluded",
-      "purl": "pkg:npm/minimatch@9.0.9",
-      "properties": [
-        {
-          "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "ISC"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "381c0137d00be1daa61139694b6cdab31faf4de59c956ce46e57d993b2930398f78de38e373fed4429d9a26532bcd83cdf02f966ff52b3a1cc2570202fc47662"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:npm/minimist@1.2.8",
       "name": "minimist",
       "version": "1.2.8",
@@ -10713,56 +10663,6 @@
         {
           "alg": "SHA-512",
           "content": "db2c8047ca8190ddd8ba17896a7529582e54ddb6f9a2c0f2c0d07c4730d5943c031dba1c009bdeaaa8f5bbcf92543ee39164f8cafb070a95aaa96a80c5bd3308"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/minipass@7.1.3",
-      "name": "minipass",
-      "version": "7.1.3",
-      "scope": "excluded",
-      "purl": "pkg:npm/minipass@7.1.3",
-      "properties": [
-        {
-          "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "BlueOak-1.0.0"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "b44047a839c8a0cff5ad7304d738246bd83a43695ca029311cbb9cece0c9e41c5b3f977873667970682d5c092ee7ddb4d02c7b762b874ce61f4810fc9fa9a6f0"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/minizlib@3.1.0",
-      "name": "minizlib",
-      "version": "3.1.0",
-      "scope": "excluded",
-      "purl": "pkg:npm/minizlib@3.1.0",
-      "properties": [
-        {
-          "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "299c58a350549160f64d514baf4310a0cf2f5148a0583dcb943f376bfef906a0bee2a1341dbd55a39bf516071f68d5ef7d7cebfb912143a8a783f09a0628d397"
         }
       ]
     },
@@ -13688,11 +13588,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/tar@7.5.24",
+      "bom-ref": "pkg:npm/tar@8.1.12",
       "name": "tar",
-      "version": "7.5.24",
+      "version": "8.1.12",
       "scope": "excluded",
-      "purl": "pkg:npm/tar@7.5.24",
+      "purl": "pkg:npm/tar@8.1.12",
       "properties": [
         {
           "name": "jarvis:shipped",
@@ -13707,7 +13607,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db"
+          "content": "e178d83d880b01b8e63f1717bffdc23543b768d275ef25616066c62e523b6549d3f4153c272db856cd7ee8884bcf1dc318f753a26d52364bafbd76e55f8087db"
         }
       ]
     },
@@ -15238,31 +15138,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/yallist@5.0.0",
-      "name": "yallist",
-      "version": "5.0.0",
-      "scope": "excluded",
-      "purl": "pkg:npm/yallist@5.0.0",
-      "properties": [
-        {
-          "name": "jarvis:shipped",
-          "value": "no (build and test tools)"
-        }
-      ],
-      "licenses": [
-        {
-          "expression": "BlueOak-1.0.0"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "620bd44dfc2ac9ced45d532b07e4889ac5584a64d2f17fed4abb5d35930898cfa7efe413ae2457c978a6d2606b4d735eab3545d0a5868073de8b2562145acd0f"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:npm/yargs-parser@18.1.3",
       "name": "yargs-parser",
       "version": "18.1.3",
@@ -15570,7 +15445,7 @@
         "pkg:npm/debug@4.4.3",
         "pkg:npm/dir-compare@4.2.0",
         "pkg:npm/fs-extra@11.4.1",
-        "pkg:npm/minimatch@9.0.9",
+        "pkg:npm/minimatch@11.0.20",
         "pkg:npm/plist@3.1.1"
       ]
     },
@@ -15608,10 +15483,8 @@
       ]
     },
     {
-      "ref": "pkg:npm/%40isaacs/fs-minipass@4.0.1",
-      "dependsOn": [
-        "pkg:npm/minipass@7.1.3"
-      ]
+      "ref": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.9",
+      "dependsOn": []
     },
     {
       "ref": "pkg:npm/%40jitsi/robotjs@0.6.24",
@@ -16528,13 +16401,13 @@
         "pkg:npm/js-yaml@4.3.2",
         "pkg:npm/json5@2.2.3",
         "pkg:npm/lazy-val@1.0.5",
-        "pkg:npm/minimatch@10.2.6",
+        "pkg:npm/minimatch@11.0.20",
         "pkg:npm/pkijs@3.4.3",
         "pkg:npm/plist@3.1.0",
         "pkg:npm/proper-lockfile@4.1.2",
         "pkg:npm/resedit@1.7.2",
         "pkg:npm/semver@7.8.6",
-        "pkg:npm/tar@7.5.24",
+        "pkg:npm/tar@8.1.12",
         "pkg:npm/temp-file@3.4.0",
         "pkg:npm/tiny-async-pool@1.3.0",
         "pkg:npm/unzipper@0.12.5",
@@ -16771,10 +16644,6 @@
         "pkg:npm/ansi-styles@4.3.0",
         "pkg:npm/supports-color@7.2.0"
       ]
-    },
-    {
-      "ref": "pkg:npm/chownr@3.0.0",
-      "dependsOn": []
     },
     {
       "ref": "pkg:npm/chromium-pickle-js@0.2.0",
@@ -17956,8 +17825,9 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/minimatch@10.2.6",
+      "ref": "pkg:npm/minimatch@11.0.20",
       "dependsOn": [
+        "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.9",
         "pkg:npm/brace-expansion@5.1.2"
       ]
     },
@@ -17974,24 +17844,8 @@
       ]
     },
     {
-      "ref": "pkg:npm/minimatch@9.0.9",
-      "dependsOn": [
-        "pkg:npm/brace-expansion@2.1.8"
-      ]
-    },
-    {
       "ref": "pkg:npm/minimist@1.2.8",
       "dependsOn": []
-    },
-    {
-      "ref": "pkg:npm/minipass@7.1.3",
-      "dependsOn": []
-    },
-    {
-      "ref": "pkg:npm/minizlib@3.1.0",
-      "dependsOn": [
-        "pkg:npm/minipass@7.1.3"
-      ]
     },
     {
       "ref": "pkg:npm/mkdirp@0.5.6",
@@ -18060,7 +17914,7 @@
         "pkg:npm/nopt@9.0.0",
         "pkg:npm/proc-log@6.1.0",
         "pkg:npm/semver@7.8.6",
-        "pkg:npm/tar@7.5.24",
+        "pkg:npm/tar@8.1.12",
         "pkg:npm/tinyglobby@0.2.17",
         "pkg:npm/undici@6.29.1",
         "pkg:npm/which@6.0.1"
@@ -18664,14 +18518,8 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:npm/tar@7.5.24",
-      "dependsOn": [
-        "pkg:npm/%40isaacs/fs-minipass@4.0.1",
-        "pkg:npm/chownr@3.0.0",
-        "pkg:npm/minipass@7.1.3",
-        "pkg:npm/minizlib@3.1.0",
-        "pkg:npm/yallist@5.0.0"
-      ]
+      "ref": "pkg:npm/tar@8.1.12",
+      "dependsOn": []
     },
     {
       "ref": "pkg:npm/temp-file@3.4.0",
@@ -19030,10 +18878,6 @@
     },
     {
       "ref": "pkg:npm/yallist@4.0.0",
-      "dependsOn": []
-    },
-    {
-      "ref": "pkg:npm/yallist@5.0.0",
       "dependsOn": []
     },
     {
