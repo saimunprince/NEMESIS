@@ -66,7 +66,17 @@ export interface PresenceState {
     captureExclusion?: boolean;
   };
   overlay: boolean;
-  wallpaper: { status: string; error: string | null };
+  /**
+   * status: 'off' | 'starting' | 'on' | 'waiting' (GNOME: waits for a login or the extension) |
+   * 'error' | 'unsupported'. host (GNOME only): the shell extension's state. reason: why there is
+   * no wallpaper on this system ('not-gnome', 'no-tool', 'no-session', 'not-linux'; '' otherwise).
+   */
+  wallpaper: {
+    status: string;
+    error: string | null;
+    host?: 'active' | 'needs-logout' | 'disabled' | 'error' | 'not-installed' | null;
+    reason?: string;
+  };
   /** R7: where the card sits inside the floating window. */
   place?: { mode: PresencePlacement; anchor: 'top' | 'bottom'; align: 'center' | 'start' | 'end' };
 }
