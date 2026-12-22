@@ -196,6 +196,7 @@ _APP_KINDS: dict[str, str] = {
     "end_session": EVERYDAY,
     "load_skill": EVERYDAY,
     "change_look": EVERYDAY,
+    "switch_character": EVERYDAY,  # another of the owner's saved characters; nothing is made or edited
     "interpreter_mode": EVERYDAY,
     "quiet_mode": EVERYDAY,
     "quick_command": EVERYDAY,  # volume, media keys, one of a few fixed sites or apps
@@ -242,6 +243,8 @@ _ENGINE_KINDS: dict[str, str] = {
         "left_click_drag", "scroll", "type", "key", "find_elements", "click_element", "point_at",
         # Roamies plan R4 (walkthrough.py): it only looks and draws, but it reads the screen like point_at.
         "guide_walkthrough",
+        # Free drawing (draw.py): it only draws, but a shape placed by a control's name reads the screen.
+        "draw_on_screen",
     )},
     "mcp__computer__wait": EVERYDAY,
     # The engine's own browser (browser.py).
@@ -276,6 +279,10 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__research__past_research": EVERYDAY,
     "mcp__life__choose_my_name": EVERYDAY,
     "mcp__self__what_can_you_do": EVERYDAY,
+    # Self-awareness (self_state.py): read-only records about Jarvis and its own work for this user. The app
+    # answers only the Owner and Admins while People is on, whatever this kind allows.
+    "mcp__self__self_state": OWN_MEMORY,
+    "mcp__self__my_work": OWN_MEMORY,
     "mcp__phone__message_phone": PERSONAL_ACCOUNTS,  # a notification on the owner's phone
     "mcp__undo__undo_last_change": CHANGE_FILES,  # puts the brain's own last file change back
     "mcp__undo__list_recent_changes": EVERYDAY,
@@ -295,6 +302,21 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__boards__board_list": EVERYDAY,
     "mcp__boards__board_read": EVERYDAY,
     "mcp__boards__board_set": DEVICE_CONTROL,
+    # Phase F (workspaces.py, browser_ui.py, geomap.py): the Hub's own layout and the map are everyday; the visible
+    # Jarvis Browser is screen control like the hidden one (browser.py).
+    **{f"mcp__workspace__{name}": EVERYDAY for name in (
+        "workspace_list", "workspace_create", "workspace_close", "workspace_switch", "workspace_rename", "workspace_duplicate",
+        "workspace_reorder", "workspace_restore", "workspace_get_state", "workspace_open_panel", "workspace_close_panel",
+    )},
+    **{f"mcp__jarvis_browser__{name}": CONTROL_SCREEN for name in (
+        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab", "browser_get_tabs",
+        "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_screenshot",
+        "browser_back", "browser_forward", "browser_reload", "browser_bookmark", "browser_get_history",
+    )},
+    **{f"mcp__geomap__{name}": EVERYDAY for name in (
+        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker", "map_remove_marker",
+        "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route", "map_save_location", "map_get_state",
+    )},
 }
 
 # Tools that touch more than one kind every time they run (all of them are asked).

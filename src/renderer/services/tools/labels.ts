@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
   show_visual: 'Visual Hub',
   open_info_panel: 'Info panel',
   show_screen: 'Opening a screen',
+  switch_character: 'Switching character',
 };
 
 export function toolLabel(name: string): string {

@@ -15,9 +15,12 @@
 //      ko jata hai. Bari window wapas khuli → overlay ghayab (ek waqt mein ek
 //      hi Jarvis nazar aaye).
 //
-//   2. Living wallpaper (sirf Windows): desktop icons ke PEECHE Jarvis ki
+//   2. Living wallpaper (Windows, and GNOME on Linux): desktop icons ke PEECHE Jarvis ki
 //      apni duniya — ek window jo wallpaper ki satah par lagti hai
-//      (desktop-presence-native.js). Character jahan khara ho roshni wahin;
+//      (Windows: desktop-presence-native.js. GNOME: a small GNOME Shell extension shipped with
+//      Jarvis shows a live copy of the window as the desktop background,
+//      electron/platform/gnome-wallpaper.js + extensions/gnome-wallpaper; the first time it
+//      needs one log out and back in, and the toggle's status line says so). Character jahan khara ho roshni wahin;
 //      bole to roshni zara tez (lehrein nahi). Bari window / koi app desktop dhaanp le to rendering
 //      ruk jati hai.
 //
@@ -45,6 +48,7 @@ const path = require('path');
 const { PresenceNative } = require('./desktop-presence-native');
 const placement = require('./presence-placement');
 const floating = require('../platform/floating-windows');
+const gnomeWallpaper = require('../platform/gnome-wallpaper');
 
 const PRELOAD = path.join(__dirname, '..', 'preload.js');
 
@@ -73,6 +77,9 @@ const WALLPAPER_START_DELAY_MS = 3_000;
 const WALLPAPER_MAX_RETRIES = 3;
 const WALLPAPER_FADE_IN_MS = 900;
 const WALLPAPER_FADE_OUT_MS = 600;
+// GNOME: how often, while the wallpaper is on, the extension's state file is read to notice that
+// the extension let the window go (turned off in the Extensions app).
+const GNOME_DETACH_POLL_MS = 3_000;
 
 // size / show / hideInCalls 14 Nov se pakke (UI se hataye): 'm', 'always' (chup ho to bhi
 // upar patli lakeer), call par khud chhupna. Neeche 'active' wala raasta ab nahi chalta.
@@ -211,8 +218,11 @@ class DesktopPresence {
    *     maximize ho kar khule) — na ho to yahan ka aam restore/show.
    *   canFollow / captureMode / excludeFromCapture: the platform answers, injected by tests only
    *     (electron/platform/floating-windows.js by default).
+   *   gnome: the GNOME wallpaper path (electron/platform/gnome-wallpaper.js API), or null for
+   *     none; injected by tests only. By default it is used where the Windows helper is not
+   *     and gnomeWallpaper.supportInfo() says this session can.
    */
-  constructor({ userDataDir, loadPage, isLocked, openMain, canFollow, captureMode, excludeFromCapture }) {
+  constructor({ userDataDir, loadPage, isLocked, openMain, canFollow, captureMode, excludeFromCapture, gnome }) {
     this.file = path.join(userDataDir, 'desktop-presence.json');
     this.canFollow = typeof canFollow === 'boolean' ? canFollow : floating.canFollowPointer();
     this.captureMode = typeof captureMode === 'string' ? captureMode : floating.captureExclusionMode();
@@ -235,6 +245,18 @@ class DesktopPresence {
     // Bari window chhupi chal rahi hai (quiet start) — floating hi Jarvis ka chehra.
     this.background = false;
     this.native = PresenceNative.supported() ? new PresenceNative({ dir: path.join(userDataDir, 'presence') }) : null;
+    // GNOME (Linux): the wallpaper only, through the shipped shell extension. The overlay's
+    // screen watch (covered / full screen / mic) stays a Windows-helper thing: on Linux the
+    // wallpaper simply keeps drawing, and pauses on battery as the page already does.
+    const gnomeSupport = gnome === undefined && !this.native ? gnomeWallpaper.supportInfo() : null;
+    this.gnome = gnome !== undefined ? gnome : (gnomeSupport && gnomeSupport.supported ? gnomeWallpaper : null);
+    /** Why there is no wallpaper here ('' when there is one): 'not-gnome', 'no-tool', 'no-session', 'not-linux'. */
+    this.wallpaperReason = this.native || this.gnome ? '' : (gnomeSupport ? gnomeSupport.reason : 'not-linux');
+    /** GNOME: the extension's state ('active', 'needs-logout', 'disabled', 'error', 'not-installed'), null before asked. */
+    this.gnomeHost = null;
+    this.gnomeBusy = false;
+    this.gnomeDetachTimer = null;
+    this.wallpaperShownAt = 0;
 
     this.main = null;
     this.hostReady = false;
@@ -324,7 +346,12 @@ class DesktopPresence {
     if (this.ipcRegistered) return;
     this.ipcRegistered = true;
 
-    ipcMain.handle('presence:get-state', () => this._state());
+    ipcMain.handle('presence:get-state', () => {
+      // GNOME, waiting for a login or for the extension to be turned on: look again now that the
+      // menu is open (the answer comes as a 'presence:state' broadcast).
+      if (this.gnome && this.prefs.wallpaper && this.wallpaperStatus === 'waiting') void this._startWallpaper();
+      return this._state();
+    });
     ipcMain.handle('presence:set-prefs', (_event, patch) => this._setPrefs(patch));
     ipcMain.handle('presence:go-desktop', () => {
       this._setPrefs({ enabled: true });
@@ -458,15 +485,26 @@ class DesktopPresence {
       },
       supported: {
         overlay: true,
-        wallpaper: Boolean(this.native),
+        wallpaper: this._wallpaperOffered(),
         placements: placement.PLACEMENTS.filter((p) => p !== 'mouse' || this.canFollow),
         captureExclusion: this._captureOffered(),
       },
       overlay: this.wantOverlay,
-      wallpaper: { status: this.native ? this.wallpaperStatus : 'unsupported', error: this.wallpaperError },
+      // host: GNOME only, the extension's state; reason: why there is none (unsupported).
+      wallpaper: {
+        status: this._wallpaperOffered() ? this.wallpaperStatus : 'unsupported',
+        error: this.wallpaperError,
+        host: this.gnome ? this.gnomeHost : null,
+        reason: this.wallpaperReason,
+      },
       // Where the card sits inside the floating window (R7); the page lays out by it.
       place: { mode: this.prefs.placement, anchor: this.place.anchor, align: this.place.align },
     };
+  }
+
+  /** This system has a living wallpaper path (the Windows helper or the GNOME extension). */
+  _wallpaperOffered() {
+    return Boolean(this.native || this.gnome);
   }
 
   /** R1 can be offered: this system leaves a protected window out of pictures (not black, not ignored). */
@@ -485,7 +523,7 @@ class DesktopPresence {
     if (!patch || typeof patch !== 'object') return this._state();
     const before = { ...this.prefs };
     if (typeof patch.enabled === 'boolean') this.prefs.enabled = patch.enabled;
-    if (typeof patch.wallpaper === 'boolean') this.prefs.wallpaper = patch.wallpaper && Boolean(this.native);
+    if (typeof patch.wallpaper === 'boolean') this.prefs.wallpaper = patch.wallpaper && this._wallpaperOffered();
     if (typeof patch.stayOpen === 'boolean') this.prefs.stayOpen = patch.stayOpen;
     // Roamies R7 / R1 / R12: only a known place and real booleans change them.
     if (typeof patch.placement === 'string' && placement.normalPlacement(patch.placement, { canFollow: this.canFollow }) === patch.placement) {
@@ -538,7 +576,8 @@ class DesktopPresence {
     if (!before.wallpaper && this.prefs.wallpaper) {
       this.wallpaperError = null;
       this.wallpaperRetries = 0;
-      void this._startWallpaper();
+      // The user asked for it now: on GNOME, turn the extension on again even if it was turned off.
+      void this._startWallpaper({ force: true });
     }
     if (before.wallpaper && !this.prefs.wallpaper) this._stopWallpaper({ fade: true });
     this._broadcastState();
@@ -1093,6 +1132,11 @@ class DesktopPresence {
     if (this.wallpaper && this.wallpaperStatus === 'on' && this.native) {
       void this.native.place(this.wallpaper.getNativeWindowHandle());
       this._sendWallpaperLayout();
+    } else if (this.wallpaper && this.wallpaperStatus === 'on' && this.gnome) {
+      // GNOME: the window keeps the size of all screens (the shell decides where it is; the
+      // extension shows each screen its own part).
+      try { this.wallpaper.setBounds(virtualBounds()); } catch { /* */ }
+      this._sendWallpaperLayout();
     }
   }
 
@@ -1116,7 +1160,9 @@ class DesktopPresence {
     }, WALLPAPER_START_DELAY_MS);
   }
 
-  async _startWallpaper() {
+  /** @param {{ force?: boolean }} [opts] force: the user turned it on just now (GNOME: enable the extension again). */
+  async _startWallpaper({ force = false } = {}) {
+    if (this.gnome) return this._startGnomeWallpaper({ force });
     if (!this.native || !this.prefs.wallpaper || this.wallpaper) return;
     this.wallpaperStatus = 'starting';
     this.wallpaperError = null;
@@ -1124,17 +1170,69 @@ class DesktopPresence {
     const ok = await this.native.acquire('wallpaper');
     if (!this.prefs.wallpaper) { this.native.release('wallpaper'); return; }
     if (!ok) { this._wallpaperFailed('helper'); return; }
-
+    // Chhoti aur shaffaf shuru: icons ke peeche lagte hi helper ise saari
+    // screens jitna bara karta hai. Pehle bari hoti to ek lamhe sab dhak leti.
     const v = virtualBounds();
+    this._openWallpaperWindow({ x: v.x, y: v.y, width: 64, height: 64 }, 'Jarvis Wallpaper');
+  }
+
+  /**
+   * GNOME: install / turn on the shell extension when needed, then open the window it shows.
+   * Waiting for a login (or for the extension to be turned on) is not an error: the toggle stays
+   * on, the status says what to do, and the next start of Jarvis picks it up by itself.
+   */
+  async _startGnomeWallpaper({ force = false } = {}) {
+    if (!this.prefs.wallpaper || this.wallpaper || this.gnomeBusy) return;
+    this.gnomeBusy = true;
+    this.wallpaperStatus = 'starting';
+    this.wallpaperError = null;
+    this._broadcastState();
+    let st;
+    try {
+      st = await this.gnome.prepare({ source: this._gnomeSource(), force });
+    } catch (err) {
+      st = { state: 'error', detail: 'install', error: String(err && err.message || err) };
+    }
+    this.gnomeBusy = false;
+    this.gnomeHost = st && st.state ? st.state : 'error';
+    if (!this.prefs.wallpaper || this.wallpaper) {
+      if (!this.wallpaper) this.wallpaperStatus = 'off';
+      this._broadcastState();
+      return;
+    }
+    if (this.gnomeHost === 'needs-logout' || this.gnomeHost === 'disabled') {
+      this.wallpaperStatus = 'waiting';
+      if (this.gnomeHost === 'needs-logout') console.log('[Presence] Living wallpaper: the GNOME extension is installed; it starts after the user logs out and back in once.');
+      else console.log(`[Presence] Living wallpaper: the GNOME extension is turned off (${st.detail || 'disabled'}).`);
+      this._broadcastState();
+      return;
+    }
+    if (this.gnomeHost !== 'active') {
+      console.warn('[Presence] Living wallpaper: the GNOME extension is not usable:', st.detail || '', st.error || '');
+      this._wallpaperFailed('extension');
+      return;
+    }
+    // As large as all screens together from the start: the extension hides it at once and shows
+    // each screen its part. Not resizable, so GNOME does not maximise it on its own.
+    this._openWallpaperWindow(virtualBounds(), this.gnome.WINDOW_TITLE || gnomeWallpaper.WINDOW_TITLE);
+  }
+
+  /** Where the extension's files are in this build (repo or resources/). */
+  _gnomeSource() {
+    let appPath = '';
+    try { appPath = app.getAppPath(); } catch { /* */ }
+    return (this.gnome.sourceDir || gnomeWallpaper.sourceDir)({ appPath });
+  }
+
+  /** The wallpaper window itself, for both paths. It never throttles: it draws while "behind". */
+  _openWallpaperWindow(bounds, title) {
     let win;
     try {
       win = new BrowserWindow({
-        // Chhoti aur shaffaf shuru: icons ke peeche lagte hi helper ise saari
-        // screens jitna bara karta hai. Pehle bari hoti to ek lamhe sab dhak leti.
-        x: v.x,
-        y: v.y,
-        width: 64,
-        height: 64,
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
         show: false,
         frame: false,
         skipTaskbar: true,
@@ -1146,7 +1244,7 @@ class DesktopPresence {
         fullscreenable: false,
         hasShadow: false,
         backgroundColor: '#04060a',
-        title: 'Jarvis Wallpaper',
+        title,
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
@@ -1163,8 +1261,12 @@ class DesktopPresence {
     }
     this.wallpaper = win;
     this.wallpaperClosing = false;
+    this.wallpaperShownAt = Date.now();
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event) => event.preventDefault());
+    // The page's own <title> must not replace the window title: the GNOME extension finds the
+    // window by it.
+    win.on('page-title-updated', (event) => event.preventDefault());
     // Page aate hi dikhao (bilkul shaffaf) — chhupi window ko frame nahi milta,
     // aur wallpaper apna pehla frame bana kar hi "tayyar" kehti hai.
     win.webContents.once('did-finish-load', () => {
@@ -1181,6 +1283,7 @@ class DesktopPresence {
       const expected = this.wallpaperClosing;
       this.wallpaperClosing = false;
       this.wallpaperActive = false;
+      this._stopGnomeDetachWatch();
       if (expected || !this.prefs.wallpaper) return;
       // Explorer restart / wallpaper badalne par Windows hamari window bhi mita deta hai.
       this.wallpaperStatus = 'starting';
@@ -1193,6 +1296,7 @@ class DesktopPresence {
   }
 
   async _attachWallpaper() {
+    if (this.gnome) return this._attachGnomeWallpaper();
     const win = this.wallpaper;
     if (!win || win.isDestroyed() || !this.native) return;
     try {
@@ -1211,6 +1315,36 @@ class DesktopPresence {
     // Windows ki wallpaper se hamari tak narm cross-fade.
     this._fadeWallpaper(win, 0, 1, WALLPAPER_FADE_IN_MS);
     console.log(`[Presence] Living wallpaper attached (${result.mode})${result.inset ? ` — edges fixed by ${result.inset} px (left,top,right,bottom)` : ''}.`);
+    this._wallpaperAttached(win);
+    this.native.probe();
+  }
+
+  /** GNOME: the page drew its first frame; wait for the extension to say it took the window. */
+  async _attachGnomeWallpaper() {
+    const win = this.wallpaper;
+    if (!win || win.isDestroyed()) return;
+    try { if (!win.isVisible()) win.showInactive(); } catch { /* */ }
+    let ok = false;
+    try {
+      ok = await this.gnome.waitAttached({ pid: process.pid, since: this.wallpaperShownAt - 2000 });
+    } catch { ok = false; }
+    if (this.wallpaper !== win || win.isDestroyed()) return;
+    if (!ok) {
+      console.warn('[Presence] Living wallpaper: the GNOME extension did not take the window.');
+      this._stopWallpaper();
+      this._wallpaperFailed('attach');
+      return;
+    }
+    // GNOME fades the copy in itself (setOpacity does nothing on Linux).
+    try { win.setOpacity(1); } catch { /* */ }
+    console.log('[Presence] Living wallpaper attached (GNOME extension).');
+    this.gnomeHost = 'active';
+    this._wallpaperAttached(win);
+    this._startGnomeDetachWatch(win);
+  }
+
+  /** The window is on the desktop: tell it everything and start or pause its drawing. */
+  _wallpaperAttached(win) {
     this.wallpaperStatus = 'on';
     this.wallpaperRetries = 0;
     this._sendTo(win, 'presence:state', this._state());
@@ -1222,9 +1356,35 @@ class DesktopPresence {
     // The page draws until told otherwise: say "not yet", so a desktop that is covered right now
     // (the main window is open) does not keep it drawing. _refreshActive turns it on when it shows.
     this._sendTo(win, 'presence:wallpaper-active', { active: false });
-    this.native.probe();
     this._refreshActive();
     this._broadcastState();
+  }
+
+  /**
+   * GNOME: the extension writes attached=false when it lets the window go (it was turned off).
+   * Then the window closes (the extension minimised it) and the status says the extension is off.
+   */
+  _startGnomeDetachWatch(win) {
+    this._stopGnomeDetachWatch();
+    const since = Date.now();
+    this.gnomeDetachTimer = setInterval(() => {
+      if (this.wallpaper !== win || win.isDestroyed()) { this._stopGnomeDetachWatch(); return; }
+      const st = (this.gnome.readAttached || gnomeWallpaper.readAttached)();
+      if (st && st.attached === false && Number(st.at) >= since) {
+        console.log('[Presence] Living wallpaper: the GNOME extension was turned off; the wallpaper window closes.');
+        const want = this.prefs.wallpaper;
+        this._stopWallpaper();
+        this.prefs.wallpaper = want;
+        this.gnomeHost = 'disabled';
+        this.wallpaperStatus = want ? 'waiting' : 'off';
+        this._broadcastState();
+      }
+    }, GNOME_DETACH_POLL_MS);
+    this.gnomeDetachTimer.unref?.();
+  }
+
+  _stopGnomeDetachWatch() {
+    if (this.gnomeDetachTimer) { clearInterval(this.gnomeDetachTimer); this.gnomeDetachTimer = null; }
   }
 
   /**
@@ -1233,6 +1393,7 @@ class DesktopPresence {
    */
   _stopWallpaper({ fade = false } = {}) {
     if (this.wallpaperStartTimer) { clearTimeout(this.wallpaperStartTimer); this.wallpaperStartTimer = null; }
+    this._stopGnomeDetachWatch();
     const win = this.wallpaper;
     this.wallpaper = null;
     this.wallpaperActive = false;

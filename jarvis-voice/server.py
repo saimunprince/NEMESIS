@@ -910,6 +910,22 @@ async def browser_result(request: Request):
         return refuse(400, "bad_request", str(error))
 
 
+@app.post("/workspace/result")
+async def workspace_result(request: Request):
+    """The app's answer to a `workspace` event (Phase F: services/workspaces/engine-bridge.js): wakes the
+    waiting workspace_* / browser_* (Jarvis Browser) / map_* call."""
+    from jarvis_voice import workspaces
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": workspaces.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
 @app.post("/memory/result")
 async def memory_result(request: Request):
     """The app's answer to a `memory` event (memory service, work desk): wakes the waiting memory_* call."""
@@ -938,6 +954,39 @@ async def notes_result(request: Request):
         return {"ok": True, "delivered": notes.deliver(body)}
     except ValueError as error:
         return refuse(400, "bad_request", str(error))
+
+
+@app.post("/self/result")
+async def self_result(request: Request):
+    """The app's answer to a `self` event (electron/services/self, docs/SELF_AWARENESS_PLAN.md): wakes the
+    waiting self_state / my_work call. Read-only on both sides."""
+    from jarvis_voice import self_state
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    try:
+        return {"ok": True, "delivered": self_state.deliver(body)}
+    except ValueError as error:
+        return refuse(400, "bad_request", str(error))
+
+
+@app.post("/self/config")
+async def self_config(request: Request):
+    """The app's self-awareness switch, pushed while a conversation runs: off reaches an open conversation
+    at once (its self tools then answer "off" and ask the app nothing). Body: {"on": bool}; anything but
+    true is off. The tools and the prompt block of a new conversation follow the config it starts with."""
+    from jarvis_voice import self_state
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "JSON could not be read")
+    if not isinstance(body, dict):
+        return refuse(400, "bad_request", "JSON object expected")
+    self_state.set_active(body.get("on") is True)
+    return {"ok": True, "on": self_state.active()}
 
 
 @app.post("/notes/config")

@@ -537,6 +537,8 @@ class EveryShippedTool(unittest.TestCase):
         "lean.LEAN_SERVER", "MCP_SERVER", "SCREEN_SERVER", "LIFE_SERVER", "PHONE_SERVER", "SELF_SERVER", "UNDO_SERVER",
         "DOCS_SERVER", "IMAGES_SERVER", "RESEARCH_SERVER", "BROWSER_SERVER", "CHROME_SERVER", "APP_MEMORY_SERVER",
         "TASKS_SERVER", "NOTES_SERVER", "BOARDS_SERVER",
+        # Phase F: workspaces.py, browser_ui.py, geomap.py.
+        "workspaces.SERVER", "browser_ui.SERVER", "geomap.SERVER",
     }
 
     def test_the_engine_builds_no_server_this_test_does_not_read(self) -> None:
@@ -554,6 +556,9 @@ class EveryShippedTool(unittest.TestCase):
         names |= {browser.PREFIX + spec[0] for spec in browser.TOOL_SPECS}
         names |= {chrome.PREFIX + spec[0] for spec in chrome.TOOL_SPECS}
         names |= {boards.PREFIX + spec[0] for spec in boards.TOOL_SPECS}
+        from jarvis_voice import browser_ui, geomap, workspaces
+
+        names |= set(workspaces.FULL_NAMES) | set(browser_ui.FULL_NAMES) | set(geomap.FULL_NAMES)
         for aim in screen.AIMS:
             names |= {screen.PREFIX + spec[0] for spec in screen.tool_specs(aim)}
         names |= {documents.PREFIX + name for name in documents.TOOL_NAMES}
@@ -583,6 +588,9 @@ class EveryShippedTool(unittest.TestCase):
                 pass
 
         names |= {"mcp__tasks__" + item.name for item in task_tools.brain_tools(None, runner=Runner())}
+        from jarvis_voice import self_state
+
+        names |= {self_state.PREFIX + item.name for item in self_state.sdk_tools()}
         # Built-in tools the engine turns on (settings, capabilities, schedules, skills).
         names |= set(config.AgentLimits().tools)
         names |= set(agent_config.AgentConfig.__dataclass_fields__["builtin_tools"].default_factory())

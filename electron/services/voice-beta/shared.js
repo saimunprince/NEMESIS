@@ -50,6 +50,9 @@ const MODES = ['cloud', 'custom'];
 const VOICES = ['live', 'tts'];
 // Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
 const SPEECH = ['cloud', 'offline', 'auto'];
+// Approvals (Settings > Safety, engine approval.py): 'full-trust' (default) = Jarvis's own on-screen questions
+// are off, the hard-deny list and the after-untrusted-content questions stay; 'ask' = the earlier questions.
+const APPROVALS = ['full-trust', 'ask'];
 const EARS = ['base', 'small']; // offline Whisper: base (fast) / small (more accurate, slower)
 // Pictures (engine images.py): the user's chosen picture model id; '' = the engine catalogue's default
 // (jarvis_voice/model_catalog.py IMAGE_MODELS). Only the id's shape is checked here: the list lives in the engine.
@@ -139,12 +142,35 @@ const TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
 // Correlation id of an engine turn / work task / background task (B5, engine logcid.py).
 const CID = /^[A-Za-z0-9_.-]{1,40}$/;
 const cidOf = (message) => (CID.test(String(message?.cid || '')) ? String(message.cid) : '');
-const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
+// 'interrupted' (Phase H): left mid-work by a restart, waits for the user's resume (jarvis_voice/tasks/store.py).
+const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input', 'interrupted']);
+// Phase G coordination fields (jarvis_voice/tasks/coordinator.py): shapes the page may receive.
+const TASK_ROLES = new Set(['research', 'browser', 'map', 'coding', 'file', 'monitoring']);
+const WORKSPACE_ID = /^w_[0-9a-f]{16}$/;
+const LOCK_NAME = /^(workspace|tab):(active|[A-Za-z0-9_]{1,40})$/;
 // Not finished and not parked by the user: what stops being true when the engine goes away.
 const TASK_OPEN = new Set(['queued', 'running', 'needs_input']);
-/** Only known fields, plain types and capped text reach the page. */
-function taskSummary(raw) {
+/**
+ * A summary kept from while self-awareness was on, as it goes out once it is off: without the two
+ * extra fields. The same object when it has neither.
+ */
+function plainTask(task) {
+  if (!task || typeof task !== 'object') return task;
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  if (!('workflow' in task) && !steps.some((st) => st && 'check' in st)) return task;
+  const { workflow: _workflow, ...rest } = task;
+  return { ...rest, steps: steps.map((st) => { const { check: _check, ...plain } = st || {}; return plain; }) };
+}
+
+/**
+ * Only known fields, plain types and capped text reach the page.
+ * `self: true` (self-awareness is switched on, services/self): a step's `check` and a workflow's
+ * `approved` are kept too. Without it the summary is exactly what it was before that feature, so
+ * the page and the phone receive nothing new while the switch is off.
+ */
+function taskSummary(raw, { self = false } = {}) {
   if (!raw || typeof raw !== 'object' || !TASK_ID.test(String(raw.id || ''))) return null;
+  const withSelf = self === true;
   const text = (v, n) => String(v ?? '').slice(0, n);
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
   return {
@@ -157,13 +183,38 @@ function taskSummary(raw) {
     deadline: text(raw.deadline, 40),
     rounds: num(raw.rounds), maxRounds: num(raw.max_rounds),
     minutes: num(raw.minutes), maxMinutes: num(raw.max_minutes),
-    steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20) })) : [],
+    // `check` (workflow.py: 'seen' when the step's effect was looked at afterwards) only where the engine sent one, and only with `self`.
+    steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20), ...(withSelf && typeof st?.check === 'string' && st.check ? { check: text(st.check, 20) } : null) })) : [],
+    // A workflow's plan: approved by the user or not yet (only where the engine sent it, and only with `self`).
+    ...(withSelf && raw.workflow && typeof raw.workflow === 'object' && typeof raw.workflow.approved === 'boolean' ? { workflow: { approved: raw.workflow.approved } } : null),
     evidence: num(raw.evidence) || 0,
     question: text(raw.question, 400),
     progress: text(raw.progress, 300),
     result: text(raw.result, 600),
     updated: num(raw.updated) ?? text(raw.updated, 40),
+    ...coordinationOf(raw, text, num),
   };
+}
+
+/**
+ * Phase G: role, workspace link, dependencies, why it waits, the locks it holds and its status
+ * history — each only when the engine sent a non-empty value, so a task without them looks
+ * exactly as before.
+ */
+function coordinationOf(raw, text, num) {
+  const out = {};
+  if (TASK_ROLES.has(raw.role)) out.role = raw.role;
+  if (WORKSPACE_ID.test(String(raw.workspace_id || ''))) out.workspaceId = String(raw.workspace_id);
+  const deps = Array.isArray(raw.depends_on) ? raw.depends_on.filter((d) => TASK_ID.test(String(d || ''))).slice(0, 8).map(String) : [];
+  if (deps.length) out.dependsOn = deps;
+  if (raw.waiting) out.waiting = text(raw.waiting, 200);
+  const locks = Array.isArray(raw.locks) ? raw.locks.filter((l) => LOCK_NAME.test(String(l || ''))).slice(0, 8).map(String) : [];
+  if (locks.length) out.locks = locks;
+  const history = Array.isArray(raw.history) ? raw.history.slice(-12).filter((h) => h && typeof h === 'object' && TASK_STATES.has(h.to)).map((h) => ({
+    at: num(h.at), from: TASK_STATES.has(h.from) ? h.from : '', to: h.to, reason: text(h.reason, 120),
+  })) : [];
+  if (history.length) out.history = history;
+  return out;
 }
 const WORK_INTENTS = new Set(['task', 'update', 'resume']);
 // Visual Hub ka drawer (engine visual.py): wohi dimagh, bina tools ke, sirf likhai.
@@ -380,6 +431,7 @@ module.exports = {
   MODES,
   VOICES,
   SPEECH,
+  APPROVALS,
   EARS,
   IMAGE_MODEL_ID,
   GATEWAY_TIMEOUT_MS,
@@ -416,6 +468,7 @@ module.exports = {
   TASK_STATES,
   TASK_OPEN,
   taskSummary,
+  plainTask,
   WORK_INTENTS,
   VISUAL_KINDS,
   MAX_MEETING_AUDIO_B64,

@@ -28,15 +28,27 @@ Signals sab isi PC se, muft: saamne wali window (`GetForegroundWindow`), mic
 istemal karne wali apps (Windows ka CapabilityAccessManager), aur "koi app screen
 ko jagaye hue hai" = video chal rahi hai (`CallNtPowerInformation`) — teeno wohi
 jo awareness-focus-watch.js parhta hai. Koi camera nahi, koi network nahi.
+
+On Linux the same signals come from the desktop's own read-only tools (`linux_signals`): the window
+in front through the desk (AT-SPI); the apps recording from a microphone from PipeWire / PulseAudio
+(`pactl -f json list source-outputs`, else `pw-dump`), leaving out Jarvis's own processes and
+streams that record the speakers; the screen kept awake (GNOME's idle inhibitor) and the screen
+locked (org.gnome.ScreenSaver GetActive, else logind's LockedHint). Each tool is asked with a short
+time limit, the answers are kept LINUX_KEEP_SECS, and a missing tool is simply an empty signal.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
+import subprocess
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 # ── Dimagh ka faisla, har jawab ke shuru mein ────────────────────────────────
 #
@@ -176,6 +188,7 @@ class Signals:
     # ka sab se pakka ishara: lafzon se khabar aur user ki baat mein farq mushkil
     # hai (naapa: 6 mein se 1 daur mein Haiku ne khabar ko user ki baat samjha).
     video: bool = False
+    locked: bool = False  # the screen is locked (Linux: the screen saver / logind) — they may be away
 
 
 TITLE_LIMIT = 70
@@ -206,6 +219,22 @@ def asks(line: str) -> bool:
         return False
     tail = " ".join(re.split(r"(?<=[.!?।؟])\s+", text)[-2:])
     return "?" in tail or "؟" in tail
+
+
+def _desk_foreground(parent_pid: int, reads: object = None) -> tuple[str, str, bool]:
+    """(app, title, Jarvis's own window) of the window in front, read through the desk (desk.py:
+    AT-SPI on Linux). Nothing in front or nothing readable: ("", "", False)."""
+    from jarvis_voice import desk, hostos
+
+    front = (reads if reads is not None else desk.current()).front_window()
+    if front is None:
+        return "", "", False
+    if parent_pid and front.pid == parent_pid:
+        return "", "", True
+    app = hostos.leaf(front.exe)
+    if app.lower().endswith(".exe"):
+        app = app[:-4]
+    return app, front.title, False
 
 
 if os.name == "nt":
@@ -326,9 +355,205 @@ if os.name == "nt":
         return Signals(app=app, title=_clip(title, TITLE_LIMIT), own_window=own, mic_apps=mic, video=video)
 
 else:
+    _foreground = _desk_foreground
 
-    def read_signals(parent_pid: int) -> Signals:  # noqa: ARG001 — macOS / Linux: abhi koi signal nahi
-        return Signals()
+    def read_signals(parent_pid: int) -> Signals:
+        """The window in front through the desk (Linux: AT-SPI); on Linux also the apps recording from
+        a microphone, the screen kept awake and the screen locked (`linux_signals`). Never raises."""
+        from jarvis_voice import hostos
+
+        try:
+            app, title, own = _foreground(parent_pid)
+        except Exception:  # noqa: BLE001
+            app, title, own = "", "", False
+        mic: list[str] = []
+        video = locked = False
+        if hostos.on_linux():
+            try:
+                mic, video, locked = linux_signals(parent_pid)
+            except Exception:  # noqa: BLE001 — a missing signal never stops the conversation
+                mic, video, locked = [], False, False
+        return Signals(app=app, title=_clip(title, TITLE_LIMIT), own_window=own, mic_apps=mic, video=video, locked=locked)
+
+
+# ── Linux: the desktop's own read-only tools ─────────────────────────────────
+
+LINUX_KEEP_SECS = 5.0      # an answer is kept this long (read_signals runs once per heard line)
+LINUX_TOOL_SECS = 1.5      # each tool gets this long to answer
+MAX_MIC_APPS = 4
+_IDLE_INHIBIT = "8"        # GNOME SessionManager inhibit flag: idle (the screen kept awake)
+
+Runner = Callable[[list[str]], "str | None"]
+
+
+def run_tool(argv: list[str]) -> str | None:
+    """A read-only desktop tool's output; None when it is not installed, fails or is slow. Never raises."""
+    if not argv or shutil.which(argv[0]) is None:
+        return None
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed argv of read-only desktop tools
+            argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=LINUX_TOOL_SECS, check=False,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def parent_of(pid: int) -> int:
+    """The parent of a process (/proc/<pid>/stat); 0 when it cannot be read."""
+    try:
+        with open(f"/proc/{int(pid)}/stat", "r", encoding="utf-8", errors="replace") as handle:
+            stat = handle.read()
+        return int(stat[stat.rindex(")") + 2:].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def is_ours(pid: int, own: set[int], parent: Callable[[int], int] = parent_of) -> bool:
+    """`pid` is one of Jarvis's processes: the app, the engine, or any process they started (sidecars)."""
+    seen = 0
+    while pid > 1 and seen < 64:
+        if pid in own:
+            return True
+        pid, seen = parent(pid), seen + 1
+    return False
+
+
+def _to_pid(value: Any) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _true(value: Any) -> bool:
+    return value is True or str(value).strip().lower() in ("true", "1", "yes")
+
+
+def _stream_app(props: dict[str, Any], own: set[int], parent: Callable[[int], int]) -> str:
+    """The app name of a recording stream that takes a microphone; "" for ours, the speakers' sound, or unnamed."""
+    if _true(props.get("stream.capture.sink")) or str(props.get("target.object") or "").endswith(".monitor"):
+        return ""  # records what the speakers play (screen recorders, remote desktop), not a microphone
+    pid = _to_pid(props.get("application.process.id"))
+    if pid and is_ours(pid, own, parent):
+        return ""
+    name = str(props.get("application.name") or props.get("application.process.binary") or props.get("node.name") or "")
+    return _clip(name, 40)
+
+
+def _names(found: list[str]) -> list[str]:
+    seen: list[str] = []
+    for name in found:
+        if name and name.lower() not in (item.lower() for item in seen):
+            seen.append(name)
+    return seen[:MAX_MIC_APPS]
+
+
+def mic_apps_from_pactl(text: str, own: set[int], parent: Callable[[int], int] = parent_of) -> list[str] | None:
+    """`pactl -f json list source-outputs` → the apps recording now (corked = paused, left out). None = not readable."""
+    try:
+        items = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(items, list):
+        return None
+    found = []
+    for item in items:
+        if not isinstance(item, dict) or _true(item.get("corked")):
+            continue
+        props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
+        found.append(_stream_app(props, own, parent))
+    return _names(found)
+
+
+def mic_apps_from_pw_dump(text: str, own: set[int], parent: Callable[[int], int] = parent_of) -> list[str] | None:
+    """`pw-dump` → the audio input streams that are running now. None = not readable."""
+    try:
+        items = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(items, list):
+        return None
+    found = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("type") != "PipeWire:Interface:Node":
+            continue
+        info = item.get("info") if isinstance(item.get("info"), dict) else {}
+        props = info.get("props") if isinstance(info.get("props"), dict) else {}
+        if props.get("media.class") != "Stream/Input/Audio" or info.get("state") != "running" or _true(props.get("pulse.corked")):
+            continue
+        found.append(_stream_app(props, own, parent))
+    return _names(found)
+
+
+def _dbus_bool(text: str | None) -> bool | None:
+    """gdbus's "(true,)" / "(false,)" → True / False; anything else None."""
+    match = re.match(r"^\s*\(\s*(true|false)\s*,?\s*\)\s*$", str(text or ""))
+    return None if match is None else match.group(1) == "true"
+
+
+def screen_kept_awake(run: Runner = run_tool) -> bool:
+    """An app keeps the screen awake (a video, a call, a presentation): GNOME's idle inhibitor."""
+    answer = run(["gdbus", "call", "--session", "--dest", "org.gnome.SessionManager", "--object-path",
+                  "/org/gnome/SessionManager", "--method", "org.gnome.SessionManager.IsInhibited", _IDLE_INHIBIT])
+    return bool(_dbus_bool(answer))
+
+
+def screen_locked(run: Runner = run_tool) -> bool:
+    """The screen is locked: the screen saver says so, else logind's LockedHint for this session."""
+    active = _dbus_bool(run(["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver", "--object-path",
+                             "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.GetActive"]))
+    if active is not None:
+        return active
+    session = os.environ.get("XDG_SESSION_ID", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", session):
+        return False
+    hint = run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"])
+    return str(hint or "").strip().lower() == "yes"
+
+
+def mic_apps_linux(parent_pid: int, run: Runner = run_tool, parent: Callable[[int], int] = parent_of) -> list[str]:
+    """The other apps recording from a microphone now (PulseAudio's view, else PipeWire's)."""
+    own = {os.getpid(), *([int(parent_pid)] if parent_pid else [])}
+    found = None
+    text = run(["pactl", "-f", "json", "list", "source-outputs"])
+    if text is not None:
+        found = mic_apps_from_pactl(text, own, parent)
+    if found is None:
+        text = run(["pw-dump"])
+        if text is not None:
+            found = mic_apps_from_pw_dump(text, own, parent)
+    return found or []
+
+
+_linux_kept: dict[str, Any] = {"at": None, "value": ([], False, False)}
+_linux_lock = threading.Lock()
+
+
+def linux_signals(parent_pid: int, *, run: Runner = run_tool, parent: Callable[[int], int] = parent_of,
+                  clock: Callable[[], float] = time.monotonic) -> tuple[list[str], bool, bool]:
+    """(apps using a microphone, screen kept awake, screen locked), kept LINUX_KEEP_SECS. Never raises."""
+    now = clock()
+    with _linux_lock:
+        at = _linux_kept["at"]
+        if at is not None and 0 <= now - at < LINUX_KEEP_SECS:
+            mic, video, locked = _linux_kept["value"]
+            return list(mic), video, locked
+    try:
+        mic = mic_apps_linux(parent_pid, run, parent)
+    except Exception:  # noqa: BLE001
+        mic = []
+    try:
+        video = screen_kept_awake(run)
+    except Exception:  # noqa: BLE001
+        video = False
+    try:
+        locked = screen_locked(run)
+    except Exception:  # noqa: BLE001
+        locked = False
+    with _linux_lock:
+        _linux_kept["at"], _linux_kept["value"] = now, (list(mic), video, locked)
+    return mic, video, locked
 
 
 # ── Moqe ki hidayat (dimagh ko user ki jagah jati hain, qaus mein) ───────────
@@ -372,6 +597,8 @@ def signal_parts(signals: Signals | None) -> list[str]:
         parts.append("also using the microphone: " + ", ".join(signals.mic_apps))
     if signals.video:
         parts.append("a video or call is keeping the screen awake, so its sound may be what you heard")
+    if signals.locked:
+        parts.append("the screen is locked, so they may be away from the desk")
     return parts
 
 

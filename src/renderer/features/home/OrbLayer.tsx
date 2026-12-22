@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { onRecastDone } from '../../services/recast';
 import { Core, REST_AFTER_BUILD_MS, frameInterval, orbShouldRest } from '../../components/Core';
 import type { CoreState } from '../../state/coreState';
 import { MOTION_EVENT, reducedMotion } from '../../services/motion';
@@ -175,6 +176,14 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
     if (state === 'completed') orb.current?.emitPulse();
   }, [state]);
   useEffect(() => orb.current?.setAssemble(assemble), [assemble]);
+  // A character switch (services/recast.ts): one ring as the new character's orb opens out.
+  useEffect(
+    () =>
+      onRecastDone(() => {
+        setTimeout(() => orb.current?.emitPulse(), 350);
+      }),
+    [],
+  );
   useEffect(() => orb.current?.setAgents(agents), [agents]);
   useEffect(() => orb.current?.setMemories(memories), [memories]);
 

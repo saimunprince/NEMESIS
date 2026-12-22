@@ -4,14 +4,15 @@ import { createLogStore, logsAsText, redact } from './logs';
 describe('log redaction', () => {
   it('hides keys, tokens, mail addresses and the user folder name', () => {
     expect(redact('key sk-abcdefgh12345678 failed')).not.toContain('abcdefgh');
-    expect(redact('AIzaSyA1234567890abcdefg')).toBe('[hidden]');
+    expect(redact('AIzaSyA1234567890abcdefghij')).toBe('<google-key>');
     expect(redact('Authorization: Bearer abc.def.ghi-123456')).not.toContain('abc.def');
-    expect(redact('GET /v1?api_key=topsecretvalue&x=1')).toBe('GET /v1?api_key=[hidden]&x=1');
+    expect(redact('GET /v1?api_key=topsecretvalue&x=1')).toBe('GET /v1?api_key=<redacted>&x=1');
     expect(redact('password="hunter2secret"')).not.toContain('hunter2');
-    expect(redact('token 0123456789abcdef0123456789abcdef0123 end')).toBe('token [hidden] end');
-    expect(redact('mail me@example.com now')).toBe('mail [hidden] now');
-    expect(redact('C:\\Users\\alex\\AppData\\x.json')).toBe('C:\\Users\\[hidden]\\AppData\\x.json');
-    expect(redact('/home/alex/.config/x')).toBe('/home/[hidden]/.config/x');
+    expect(redact('token 0123456789abcdef0123456789abcdef0123 end')).toBe('token <redacted> end');
+    expect(redact('cookie=abcdef123456; session_id: zzzz9999')).toBe('cookie=<redacted>; session_id: <redacted>');
+    expect(redact('mail me@example.com now')).toBe('mail <email> now');
+    expect(redact('C:\\Users\\alex\\AppData\\x.json')).toBe('C:\\Users\\<user>\\AppData\\x.json');
+    expect(redact('/home/alex/.config/x')).toBe('/home/<user>/.config/x');
     expect(redact('The engine did not start.')).toBe('The engine did not start.');
   });
 
@@ -70,7 +71,7 @@ describe('log store', () => {
     store.recordAction({ type: 'engine', state: 'ready' });
     store.recordAction({ type: 'error', id: 'e', text: 'The brain refused the key', detail: 'HTTP 401 for key=sk-live-abcdefgh1234', at: 9 });
     expect(store.entries()).toHaveLength(2);
-    expect(store.entries()[1]).toMatchObject({ level: 'error', meta: { detail: 'HTTP 401 for key=[hidden]' } });
+    expect(store.entries()[1]).toMatchObject({ level: 'error', meta: { detail: 'HTTP 401 for key=<openai-key>' } });
   });
 
   it('writes lines as time, level, text and indented details', () => {

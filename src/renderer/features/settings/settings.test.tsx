@@ -176,8 +176,27 @@ describe('voice and safety', () => {
     await waitFor(() => expect(document.querySelector('.nx-kbd')?.textContent).toBe('Ctrl + Space'));
   });
 
+  it('approvals start in full trust: no irreversible switch until "Ask me first" is picked', async () => {
+    const { invoke, user } = setup('safety', { 'clipboard-actions:get': { enabled: false } });
+    const trust = (await screen.findByRole('radio', { name: 'Full trust' })) as HTMLInputElement;
+    expect(trust.checked).toBe(true);
+    expect(screen.getByText(/Two safeties always stay/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Ask before irreversible actions' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Ask me first' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { approvals: 'ask' }));
+    expect(await screen.findByRole('checkbox', { name: 'Ask before irreversible actions' })).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Full trust' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { approvals: 'full-trust' }));
+  });
+
+  it('an older config with the irreversible switch on shows "Ask me first"', async () => {
+    setup('safety', { 'voice-beta:get-config': () => config({ askBeforeIrreversible: true }), 'clipboard-actions:get': { enabled: false } });
+    expect(((await screen.findByRole('radio', { name: 'Ask me first' })) as HTMLInputElement).checked).toBe(true);
+  });
+
   it('the approval switch saves askBeforeIrreversible; clipboard actions their own switch', async () => {
     const { invoke, user } = setup('safety', { 'clipboard-actions:get': { enabled: false }, 'clipboard-actions:set': { success: true, enabled: true } });
+    await user.click(await screen.findByRole('radio', { name: 'Ask me first' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Ask before irreversible actions' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { askBeforeIrreversible: true }));
     await user.click(await screen.findByRole('checkbox', { name: 'Clipboard quick actions' }));
@@ -186,7 +205,7 @@ describe('voice and safety', () => {
 
   it('a failed save shows the reason', async () => {
     const { user } = setup('safety', { 'voice-beta:save-config': { ok: false, code: 'save_failed' }, 'clipboard-actions:get': { enabled: false } });
-    await user.click(await screen.findByRole('checkbox', { name: 'Ask before irreversible actions' }));
+    await user.click(await screen.findByRole('radio', { name: 'Ask me first' }));
     expect(await screen.findByText('Could not save the settings file.')).toBeTruthy();
   });
 

@@ -13,20 +13,12 @@
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/awareness-manager.js": {
-      "lines": 5,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/command-policy.js": {
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/computer-runtime.js": {
       "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/desktop-manager.js": {
-      "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/desktop-presence-native.js": {
@@ -84,10 +76,6 @@
     "electron/services/os-reminders.js": {
       "lines": 1,
       "reason": "Becomes reminders.schedule (7.1)."
-    },
-    "electron/services/platform-utils.js": {
-      "lines": 3,
-      "reason": "Today's isWindows/isMac/isLinux flags; they become private to electron/platform/index.js (7.1)."
     },
     "electron/services/push-to-talk.js": {
       "lines": 2,
@@ -178,10 +166,6 @@
     "jarvis-voice/jarvis_voice/hostos.py": {
       "lines": 3,
       "reason": "Today's IS_WINDOWS/IS_MAC/IS_LINUX flags; the seed of jarvis_platform (7.1)."
-    },
-    "jarvis-voice/jarvis_voice/lean.py": {
-      "lines": 3,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/research_sources.py": {
       "lines": 1,

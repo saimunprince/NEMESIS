@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "municipality.1543215",
+      "text": "Dhaka",
+      "place_name": "Dhaka, Dhaka Division, Bangladesh",
+      "place_type": ["municipality"],
+      "relevance": 1,
+      "center": [90.40744, 23.71040],
+      "bbox": [90.32933, 23.66164, 90.50982, 23.89919],
+      "geometry": { "type": "Point", "coordinates": [90.40744, 23.71040] },
+      "properties": { "ref": "osm:r1543215", "country_code": "bd" }
+    },
+    {
+      "type": "Feature",
+      "id": "region.389813",
+      "text": "Dhaka Division",
+      "place_name": "Dhaka Division, Bangladesh",
+      "place_type": ["region"],
+      "relevance": 0.9,
+      "center": [90.2, 23.9],
+      "geometry": { "type": "Point", "coordinates": [90.2, 23.9] },
+      "properties": { "country_code": "bd" }
+    },
+    {
+      "type": "Feature",
+      "id": "broken.1",
+      "text": "No point here\u0007",
+      "place_name": "Broken",
+      "place_type": ["poi"],
+      "properties": {}
+    },
+    {
+      "type": "Feature",
+      "id": "bad.2",
+      "text": "Out of range",
+      "place_type": ["poi"],
+      "center": [500, 99]
+    }
+  ],
+  "query": ["dhaka"],
+  "attribution": "<a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">&copy; MapTiler</a> <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">&copy; OpenStreetMap contributors</a>"
+}

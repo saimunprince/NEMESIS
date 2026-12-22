@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
+import type { ApprovalsMode } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
-import { Group, LoadError, Loading, SaveStatus, Section, Toggle, useSaveState } from './ui';
+import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { WebSafetyGroup } from '../websafety/WebSafetyGroup';
 import { ChromeGroup } from '../chrome/ChromeGroup';
+import { SitePermissionsGroup } from '../browser/SitePermissionsGroup';
 import { BlockedCommandsGroup } from './BlockedCommandsGroup';
 import { LocalOnlyGroup } from './LocalOnlyGroup';
 
@@ -15,7 +17,8 @@ interface Props {
   conversationLive: boolean;
 }
 
-/** "Ask before irreversible actions" (engine approval) and clipboard quick actions. */
+/** Approvals (engine approval.py: full trust by default, or ask first), "Ask before irreversible actions" (only
+ *  while asking first) and clipboard quick actions. */
 export function SafetySection({ ipc, voice, conversationLive }: Props) {
   const approval = useSaveState();
   const clip = useSaveState();
@@ -32,6 +35,13 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
   useEffect(() => {
     void loadClip();
   }, [loadClip]);
+
+  const setMode = async (mode: ApprovalsMode) => {
+    approval.saving();
+    const result = await voice.save({ approvals: mode });
+    if (result.ok) approval.saved(savedNote(conversationLive));
+    else approval.failed(errorText(result));
+  };
 
   const setApproval = async (on: boolean) => {
     approval.saving();
@@ -50,19 +60,28 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
   };
 
   const config = voice.config;
+  // An older main process sends no mode: the irreversible switch on means it was asking.
+  const mode: ApprovalsMode = config?.approvals ?? (config?.askBeforeIrreversible === true ? 'ask' : 'full-trust');
+  const modes: readonly Choice<ApprovalsMode>[] = [
+    { value: 'full-trust', label: t('safety.trust'), hint: t('safety.trustHint') },
+    { value: 'ask', label: t('safety.ask'), hint: t('safety.askHint') },
+  ];
   return (
     <Section id="nx-set-safety" title={t('safety.title')} intro={t('safety.intro')}>
       <Group>
         {!config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading />)}
         {config && (
           <>
-            <Toggle
-              label={t('safety.approval')}
-              checked={config.askBeforeIrreversible === true}
-              onChange={(on) => void setApproval(on)}
-              disabled={approval.busy}
-              hint={t('safety.approvalHint')}
-            />
+            <Segmented label={t('safety.approvals')} value={mode} choices={modes} onChange={(v) => void setMode(v)} disabled={approval.busy} />
+            {mode === 'ask' && (
+              <Toggle
+                label={t('safety.approval')}
+                checked={config.askBeforeIrreversible === true}
+                onChange={(on) => void setApproval(on)}
+                disabled={approval.busy}
+                hint={t('safety.approvalHint')}
+              />
+            )}
             <SaveStatus state={approval.state} />
           </>
         )}
@@ -86,6 +105,7 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
       <LocalOnlyGroup ipc={ipc} conversationLive={conversationLive} />
       <BlockedCommandsGroup ipc={ipc} />
       <WebSafetyGroup ipc={ipc} />
+      <SitePermissionsGroup ipc={ipc} />
       <ChromeGroup ipc={ipc} />
     </Section>
   );

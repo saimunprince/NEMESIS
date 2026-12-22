@@ -55,6 +55,8 @@ function createAppConfig({ cacheFile, getProject, log = console }) {
     if (fixed) return true;
     const project = getProject();
     if (!project) return false;
+    // Local-only mode: the server is not contacted; the cached values stay.
+    try { if (require('./local-only').refuses(project.url)) return false; } catch { /* no switch: go on */ }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {

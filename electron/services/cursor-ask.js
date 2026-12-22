@@ -33,7 +33,7 @@ const HEIGHT_ANSWER = 220;
 const HEIGHT_MIN = 64;
 const HEIGHT_MAX = 440;
 const GAP = 16;                              // between the pointer (or the box) and the answer box
-const ACK_MS = 5000;                         // first value: the main window's page says it took the question
+const ACK_MS = 20000;                        // second value (was 5000): on a busy PC the page took longer than 5 s to say it took the question
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 20000;
 

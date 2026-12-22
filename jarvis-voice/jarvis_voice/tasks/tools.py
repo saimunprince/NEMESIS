@@ -1,6 +1,6 @@
 """The main brain's tools for background tasks (in-process MCP server "tasks").
 
-    start_task(agent, goal, minutes?, priority?, deadline?, workspace?)   queue a job
+    start_task(agent, goal, minutes?, priority?, deadline?, workspace?, workspace_id?, depends_on?)   queue a job
     task_status(id?)                    one task in detail, or a short list
     stop_task(id, wrap_up?)             stop now, or ask it to finish early with a result
     steer_task(id, note)                a note the task follows from its next round (answers ask_user)
@@ -55,10 +55,13 @@ def handlers(runner: TaskRunner) -> dict[str, Any]:
             task = runner.start(
                 str(args.get("agent") or "general"), str(args.get("goal") or ""), args.get("minutes"),
                 priority=args.get("priority") or "normal", deadline=args.get("deadline") or "", workspace=args.get("workspace") or "",
+                workspace_id=args.get("workspace_id") or "", depends_on=args.get("depends_on"),
             )
         except TaskError as error:
             return _text(f"Not started: {error}", error=True)
         waiting = "" if runner.route is not None else " It starts as soon as the brain is connected."
+        if task.get("depends_on"):
+            waiting += f" It waits for {', '.join(task['depends_on'])} to finish first."
         return _text(
             f"Started task {task['id']} with the {task['agent']} agent (up to {task['budget']['minutes']} minutes)."
             f"{waiting} It runs in the background; check it with task_status."
@@ -143,6 +146,9 @@ def brain_tools(route: Route | None, runner: TaskRunner | None = None, brain: An
                 "priority": {"type": "string", "enum": ["low", "normal", "high"], "description": "Queue order (optional)."},
                 "deadline": {"type": "string", "description": "ISO date-time it must finish by, e.g. 2026-12-03T18:00 (optional)."},
                 "workspace": {"type": "string", "description": "Full path of the folder to read, for agents that need one (optional)."},
+                "workspace_id": {"type": "string", "description": "The workspace (w_..., from workspace_list) it belongs to, so it shows in that workspace's tasks panel (optional)."},
+                "depends_on": {"type": "array", "items": {"type": "string"},
+                               "description": "Task ids that must be done before it starts (optional)."},
             }, "required": ["goal"]},
         )(calls["start_task"]),
         tool(
@@ -291,7 +297,7 @@ def app_command(runner: TaskRunner, body: Any) -> dict[str, Any]:
     if task is None:
         return {"ok": False, "error": "no such task"}
     if action == "get":
-        return {"ok": True, "task": store_mod.summary(task), "evidence": task.get("evidence") or [], "plan": task.get("plan") or []}
+        return {"ok": True, "task": runner.summary(task), "evidence": task.get("evidence") or [], "plan": task.get("plan") or []}
     if action == "pause":
         message = runner.pause(task_id)
     elif action == "resume":
@@ -307,4 +313,4 @@ def app_command(runner: TaskRunner, body: Any) -> dict[str, Any]:
     else:
         message = runner.set_priority(task_id, body.get("priority"))
     after = runner.store.load(task_id)
-    return {"ok": True, "message": message, "task": store_mod.summary(after) if after else None}
+    return {"ok": True, "message": message, "task": runner.summary(after) if after else None}

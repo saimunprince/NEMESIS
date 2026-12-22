@@ -29,8 +29,12 @@ export interface Message {
   live?: boolean;
   /** tool: finished without success. */
   failed?: boolean;
+  /** Why a tool failed, as the tool told the brain (for Status → Problems; not shown in the chat). */
+  reason?: string;
   /** assistant: the user stopped it. */
   stopped?: boolean;
+  /** assistant: the character who said it (its name then). Every character sees who said what. */
+  by?: string;
   /** notice / error: a longer technical line under the message · tool: the result in one line. */
   detail?: string;
   /** tool: the app tool's name (memory, notes…), so its result can find its line. */
@@ -124,15 +128,17 @@ export type ChatAction =
   | { type: 'disconnected'; reason?: string }
   | { type: 'user-typed'; id: string; text: string; at: number }
   | { type: 'queue-flushed' }
-  | { type: 'reply-start'; id: string; at: number }
+  | { type: 'reply-start'; id: string; at: number; by?: string }
   | { type: 'reply-text'; id: string; text: string; at: number }
   | { type: 'reply-end' }
   | { type: 'bot-output'; id: string; text: string; at: number }
-  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean }
-  | { type: 'tool-done'; id: string; ok: boolean; ms?: number }
+  /** `args`: the command or arguments sent, shortened and masked (services/consoleLog.ts `argsLine`), for the Console only. */
+  | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean; args?: string }
+  /** `result`: the engine's short output or failure reason, for the Console only. */
+  | { type: 'tool-done'; id: string; ok: boolean; ms?: number; result?: string }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
-  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[] }
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string; args?: string }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }
@@ -274,7 +280,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'reply-start': {
       if (state.muted) return state;
       // Agent brains open several replies per turn; each gets its own bubble.
-      const message: Message = { id: action.id, role: 'assistant', text: '', live: true, at: action.at };
+      const message: Message = { id: action.id, role: 'assistant', text: '', live: true, at: action.at, ...(action.by ? { by: action.by } : null) };
       return { ...state, turn: 'replying', streamingId: action.id, messages: [...settle(state.messages.filter((m) => !(m.role === 'assistant' && m.live && !m.text))), message] };
     }
 
@@ -359,10 +365,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       if (index >= 0) {
         const messages = state.messages.slice();
-        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null) };
+        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null) };
         return { ...state, messages };
       }
-      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true }), ...(memories ? { memories } : null), at: action.at };
+      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null), at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
 
@@ -496,10 +502,17 @@ export function presenceOf(state: ChatState): Presence {
 }
 
 /** The turns worth handing to a new session as history (the engine keeps at most the last 40). */
-export function historyOf(messages: Message[]): { role: 'user' | 'assistant'; text: string }[] {
+export function historyOf(messages: Message[], speaker = ''): { role: 'user' | 'assistant'; text: string }[] {
+  const now = speaker.trim().toLowerCase();
   return messages
     // Interpreter lines were never the brain's conversation: they are not handed back to it.
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.interp && m.text.trim())
-    .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
+    // The characters share one conversation: a line another character said is marked with its name,
+    // so the one in use knows who said it (and does not take it for its own words). It brings them up
+    // only now and then (memory/context.js RULES, recast.ts greetCue).
+    .map((m) => ({
+      role: m.role as 'user' | 'assistant',
+      text: m.role === 'assistant' && m.by && now && m.by.trim().toLowerCase() !== now ? `[${m.by} said:] ${m.text}` : m.text,
+    }))
     .slice(-40);
 }

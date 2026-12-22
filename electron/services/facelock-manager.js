@@ -163,9 +163,12 @@ class FaceLockManager {
     return { ok: true, status: this.status() };
   }
 
-  disable({ ticket } = {}) {
+  async disable({ ticket } = {}) {
     if (!this.state) return { ok: true, status: this.status() };
     if (!this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
+    // A background write of this file (a cleared attempt count after the PIN check that came just
+    // before) would otherwise put it back after the delete, and Face Lock would be on at the next start.
+    try { await require('./key-store').flush(this.filePath); } catch { /* nothing pending */ }
     try {
       if (fs.existsSync(this.filePath)) fs.unlinkSync(this.filePath);
     } catch {

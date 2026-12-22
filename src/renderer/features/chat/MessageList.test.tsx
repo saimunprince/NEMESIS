@@ -18,6 +18,21 @@ describe('message list', () => {
     expect(screen.getByText('Saved: Their favourite colour is teal.')).toBeTruthy();
   });
 
+  it('a finished reply with no words draws nothing; one still being written keeps its line', () => {
+    render(
+      <MessageList
+        messages={[
+          { id: 'e', role: 'assistant', text: '', at: 1 },
+          { id: 'v', role: 'assistant', text: '[calm]', at: 2 },
+          { id: 'l', role: 'assistant', text: '', at: 3, live: true },
+          { id: 'a', role: 'assistant', text: 'Canberra, Sir.', at: 4 },
+        ]}
+      />,
+    );
+    expect(document.querySelectorAll('.nx-msg-bot').length).toBe(2);
+    expect(screen.getByText('Canberra, Sir.')).toBeTruthy();
+  });
+
   it('a long chat shows its newest rows, and "Show earlier" adds more; a new chat starts again', () => {
     const chat = (prefix: string, count: number): Message[] =>
       Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, role: i % 2 ? 'assistant' : 'user', text: `${prefix} line ${i}`, at: i }) as Message);

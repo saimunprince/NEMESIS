@@ -130,6 +130,16 @@ hold_after_ms = 1000
 aim_url = "https://openrouter.ai/api/v1"
 aim_model = "bytedance/ui-tars-1.5-7b"
 aim_timeout_secs = 20.0
+# Speed of one screen step (docs/PERFORMANCE_BASELINE.md, "The screen step"). Both off: each
+# is to be tried by hand first (docs/DESKTOP_HAND_TESTS.md). No check changes with them.
+# quick_settle: after an action the picture is taken once the screen changed and then stood
+# still for quick_quiet_ms, in place of always waiting settle_ms. No change seen = settle_ms.
+quick_settle = false
+quick_quiet_ms = 150
+# changed_part: after an action the brain gets only the part of the picture that changed,
+# plus a small overview, when it already has a picture from this turn. Fewer bytes; not for
+# the grid aim; not tried with a real model yet.
+changed_part = false
 
 [floor]
 # Baat-cheet ka ehsaas (jarvis_voice/floor.py) — sirf jab dimagh Claude (agent) ho.

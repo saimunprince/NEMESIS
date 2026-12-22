@@ -31,7 +31,7 @@ function useFeature(ipc: IpcClient, which: Which) {
     setError('');
     const r = await ipc.invoke(which === 'area' ? 'ask-area:set' : 'ask-cursor:set', { on });
     if (r && r.ok && 'shortcut' in r) setStatus(r);
-    else setError(ax('set.failed'));
+    else setError(r && !r.ok && r.code === 'locked' ? ax('set.locked') : ax('set.failed'));
   };
   return { status, error, set };
 }

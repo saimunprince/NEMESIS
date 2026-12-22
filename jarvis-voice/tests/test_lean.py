@@ -313,8 +313,20 @@ class TestOpen(unittest.TestCase):
         for name in ("Spotify Folder/Spotify.lnk", "Spotify Folder/Uninstall Spotify.lnk", "Visual Studio Code.lnk", "readme.txt"):
             Path(self.menu, name).write_text("x")
 
+    class _Shortcuts:
+        """What each test shortcut starts (the real list reads the .lnk file)."""
+
+        STARTS = {"Spotify.lnk": "C:\\Program Files\\Spotify\\Spotify.exe", "Visual Studio Code.lnk": "C:\\Program Files\\Code\\Code.exe",
+                  "Git Bash.lnk": "C:\\Program Files\\Git\\git-bash.exe", "Tools.lnk": "C:\\Windows\\System32\\cmd.exe"}
+
+        def shortcut(self, path):
+            from jarvis_voice.apps import Shortcut
+
+            target = self.STARTS.get(os.path.basename(path))
+            return Shortcut(target=target, arguments="", advertised=False) if target else None
+
     def _open(self, target):
-        return lean.open_target(target, starter=self.opened.append, dirs=[self.menu])
+        return lean.open_target(target, starter=self.opened.append, dirs=[self.menu], catalog=self._Shortcuts())
 
     def test_web_page(self) -> None:
         ok, _ = self._open("https://example.com/a?b=1")
@@ -334,6 +346,15 @@ class TestOpen(unittest.TestCase):
                        "..\\x", "", "no such app here", "readme"):
             ok, _ = self._open(target)
             self.assertFalse(ok, target)
+        self.assertEqual(self.opened, [])
+
+    def test_shells_are_refused_as_launch_app_refuses_them(self) -> None:
+        for name in ("Git Bash.lnk", "Tools.lnk", "Unreadable.lnk"):
+            Path(self.menu, name).write_text("x")
+        for target in ("git bash", "tools", "unreadable"):
+            ok, text = self._open(target)
+            self.assertFalse(ok, target)
+            self.assertIn("Nothing ran", text)
         self.assertEqual(self.opened, [])
 
 

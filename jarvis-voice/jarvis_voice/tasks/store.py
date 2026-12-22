@@ -23,15 +23,18 @@ from typing import Any
 
 # Lifecycle: queued -> running -> (paused) -> done | failed | cancelled | needs_input.
 # "stopped" is kept from the first version: ended by a budget or by stop_task.
-STATUSES = ("queued", "running", "paused", "needs_input", "done", "failed", "cancelled", "stopped")
-OPEN_STATUSES = ("queued", "running", "paused", "needs_input")
+# "interrupted" (Phase H): left running by a crash or app close while its plan still had a step that
+# writes, sends or clicks. It never goes on by itself: it waits for the user's resume (or cancel).
+STATUSES = ("queued", "running", "paused", "needs_input", "interrupted", "done", "failed", "cancelled", "stopped")
+OPEN_STATUSES = ("queued", "running", "paused", "needs_input", "interrupted")
 FINAL_STATUSES = ("done", "failed", "cancelled", "stopped")
 # Allowed moves (a status may always be saved again unchanged). Final states never move.
 TRANSITIONS: dict[str, tuple[str, ...]] = {
     "queued": ("running", "paused", "failed", "cancelled", "stopped"),
-    "running": ("queued", "paused", "needs_input", "done", "failed", "cancelled", "stopped"),
+    "running": ("queued", "paused", "needs_input", "interrupted", "done", "failed", "cancelled", "stopped"),
     "paused": ("queued", "needs_input", "failed", "cancelled", "stopped"),
     "needs_input": ("queued", "paused", "failed", "cancelled", "stopped"),
+    "interrupted": ("queued", "paused", "needs_input", "failed", "cancelled", "stopped"),
     "done": (), "failed": (), "cancelled": (), "stopped": (),
 }
 PRIORITIES = {"low": 0, "normal": 1, "high": 2}
@@ -47,6 +50,9 @@ MAX_ROUNDS = 200
 MAX_GOAL_CHARS = 4000
 MAX_NOTE_CHARS = 1000
 MAX_NOTES = 50
+MAX_HISTORY = 40            # status changes kept per task (oldest dropped)
+HISTORY_SHOWN = 12          # of those, in the app's summary
+WORKSPACE_ID = re.compile(r"^w_[0-9a-f]{16}$")  # electron/services/workspaces ids (not the `workspace` folder)
 
 _ID = re.compile(r"^t-[0-9a-f]{8}$")
 
@@ -93,6 +99,18 @@ def recovery_note(step: dict[str, Any]) -> str:
         "Before anything else, check whether it already happened (look at your saved files and evidence); "
         "do not run it again blindly. Then mark it done or failed with update_step."
     )
+
+
+def clean_workspace_id(value: Any) -> str:
+    """A Workspace Controller id (w_ + 16 hex) or "" for none. Raises ValueError for anything else.
+
+    Not `task["workspace"]`, which is an extra folder a task agent may read (audit T6)."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if not WORKSPACE_ID.match(text):
+        raise ValueError("workspace_id must be a workspace id like w_0123456789abcdef (from workspace_list)")
+    return text
 
 
 def valid_id(task_id: Any) -> bool:
@@ -148,6 +166,7 @@ class TaskStore:
     def create(
         self, agent: str, goal: str, minutes: int, rounds: int, *,
         priority: str = "normal", deadline: str = "", workspace: str = "", tool_calls: int = 0,
+        workspace_id: str = "", depends_on: list[str] | None = None, role: str = "",
     ) -> dict[str, Any]:
         now = time.time()
         with self._lock:
@@ -184,6 +203,12 @@ class TaskStore:
                 "pause_requested": False,
                 "question": "",                     # set by ask_user (needs_input)
                 "resume_reason": "",                # restart | paused | answer: shown in the first prompt
+                # Phase G: coordination.
+                "workspace_id": str(workspace_id or ""),   # the Workspace Controller's w_ id (workspace_tasks.engine_task_id)
+                "depends_on": list(depends_on or []),      # task ids that must be done before this one starts
+                "role": str(role or ""),                   # roles.py (workflows), "" = none
+                "waiting": "",                             # why it is not going on now (a dependency, a lock), "" = not waiting
+                "history": [],                             # [{at, from, to, reason}] status changes, newest last
             }
             self.files_dir(task_id).mkdir(parents=True, exist_ok=True)
             self.save(task, touch=False)
@@ -202,6 +227,11 @@ class TaskStore:
                 except (OSError, ValueError):
                     old = None
                 check_transition(old.get("status") if old else None, task["status"])
+            if old is not None and old.get("status") != task["status"]:
+                history = list(task.get("history") or [])
+                history.append({"at": time.time(), "from": old.get("status"), "to": task["status"],
+                                "reason": str(task.get("stop_reason") or task.get("resume_reason") or "")[:120]})
+                task["history"] = history[-MAX_HISTORY:]
             if touch:
                 task["updated"] = time.time()
             atomic_write(path, json.dumps(task, ensure_ascii=False, indent=2))
@@ -274,13 +304,24 @@ class TaskStore:
     # ── Engine start ────────────────────────────────────────────────────────
 
     def requeue_interrupted(self) -> list[str]:
-        """Tasks left "running" by a crash / app close go back to the queue (or fail after MAX_ATTEMPTS)."""
+        """Tasks left "running" by a crash / app close (owner decision, Phase H):
+
+        - a plan with a step still to do (or in progress) that writes, sends or clicks -> "interrupted":
+          offered for resume in the tasks panel and said once in a conversation, never resumed silently;
+        - read-only work goes back to the queue as before (or fails after MAX_ATTEMPTS).
+        """
         moved: list[str] = []
         with self._lock:
             for task in self.all():
                 if task.get("status") != "running":
                     continue
-                if int(task.get("attempts") or 0) >= MAX_ATTEMPTS:
+                if acts_on_resume(task):
+                    task["status"] = "interrupted"
+                    task["resume_reason"] = "restart"
+                    task["stop_reason"] = "restart"
+                    task["waiting"] = ""
+                    flag_unfinished_irreversible(task)
+                elif int(task.get("attempts") or 0) >= MAX_ATTEMPTS:
                     task["status"] = "failed"
                     task["stop_reason"] = "too_many_attempts"
                     task["result"] = task.get("result") or (
@@ -296,6 +337,18 @@ class TaskStore:
 
 
 # ── Plan and evidence (pure helpers on a task dict; callers save) ───────────────
+
+
+def acts_on_resume(task: dict[str, Any]) -> bool:
+    """True when a step not yet finished writes, sends or clicks (a workflow step whose kind or
+    tool is not read-only, plan.acting_step). Background task agents are read-only by their guard,
+    so their own plans never count."""
+    if not task.get("workflow"):
+        return False
+    from jarvis_voice.tasks import plan as plan_mod
+
+    return any(plan_mod.acting_step(step) for step in task.get("plan") or []
+               if isinstance(step, dict) and step.get("status") not in ("done", "skipped", "failed"))
 
 
 def flag_unfinished_irreversible(task: dict[str, Any]) -> list[dict[str, Any]]:
@@ -379,6 +432,24 @@ def summary(task: dict[str, Any]) -> dict[str, Any]:
     """The compact form the app shows (event payload and the list command)."""
     plan = task.get("plan") or []
     budget = task.get("budget") or {}
+    workflow = task.get("workflow")
+    out = _summary_fields(task, plan, budget)
+    if isinstance(workflow, dict):
+        # A workflow's plan: approved by the user, or still waiting (workflow.py). The app's view of
+        # the work in hand (electron/services/self/goals.js) tells a waiting plan from a question by it.
+        out["workflow"] = {"approved": workflow.get("approved") is True}
+    return out
+
+
+def _step_summary(step: dict[str, Any]) -> dict[str, Any]:
+    out = {"id": step.get("id"), "text": step.get("text"), "status": step.get("status")}
+    # workflow.py: "seen" when the step's effect was looked at after it ran. Left out when there is none.
+    if isinstance(step.get("check"), str) and step.get("check"):
+        out["check"] = step["check"]
+    return out
+
+
+def _summary_fields(task: dict[str, Any], plan: list[Any], budget: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": task.get("id"), "agent": task.get("agent"), "goal": str(task.get("goal") or "")[:200],
         "status": task.get("status"), "reason": task.get("stop_reason") or "",
@@ -386,8 +457,31 @@ def summary(task: dict[str, Any]) -> dict[str, Any]:
         "priority": task.get("priority") or "normal", "deadline": task.get("deadline") or "",
         "rounds": task.get("rounds_done", 0), "max_rounds": budget.get("rounds"),
         "minutes": round(float(task.get("elapsed") or 0) / 60, 1), "max_minutes": budget.get("minutes"),
-        "steps": [{"id": s.get("id"), "text": s.get("text"), "status": s.get("status")} for s in plan],
+        "steps": [_step_summary(s) for s in plan],
         "evidence": len(task.get("evidence") or []), "question": task.get("question") or "",
         "progress": str(task.get("last_text") or "")[:300], "result": str(task.get("result") or "")[:600],
         "created": task.get("created"), "updated": task.get("updated"),
+        # Phase G: coordination (empty when unused).
+        "role": task.get("role") or "", "workspace_id": task.get("workspace_id") or "",
+        "depends_on": list(task.get("depends_on") or [])[:8], "waiting": str(task.get("waiting") or "")[:200],
+        "locks": _locks_of(task), "history": [_history_item(h) for h in (task.get("history") or [])[-HISTORY_SHOWN:]
+                                              if isinstance(h, dict)],
     }
+
+
+def _history_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {"at": item.get("at"), "from": item.get("from") or "", "to": item.get("to") or "",
+            "reason": str(item.get("reason") or "")[:120]}
+
+
+def _locks_of(task: dict[str, Any]) -> list[str]:
+    """The resources the task holds now (coordinator.py), [] when it holds none or none can be read."""
+    if task.get("status") != "running":
+        return []
+    try:
+        from jarvis_voice.tasks import coordinator
+
+        found = coordinator.current()
+        return found.held_by(str(task.get("id") or "")) if found is not None else []
+    except Exception:  # noqa: BLE001 — a summary never fails over the locks
+        return []

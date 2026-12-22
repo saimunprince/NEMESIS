@@ -191,7 +191,7 @@ class AttachmentTests(unittest.TestCase):
 
 class NonStreamErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_error_after_the_first_piece_keeps_its_status(self) -> None:
-        async def broken(_route, _payload, _names):
+        async def broken(_route, _payload, _names, _picker=None):
             yield relay.Event("text", text="hel")
             raise relay.RelayError(429, "rate_limit_error", "slow down", retry_after=7.0)
 

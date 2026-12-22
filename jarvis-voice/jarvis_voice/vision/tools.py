@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from jarvis_voice import uia
+from jarvis_voice import desktop, uia
 from jarvis_voice.hands import HandsError, HandsStopped, stop_latched, to_desktop, to_fraction
 from jarvis_voice.vision import frames
 from jarvis_voice.vision import resolve as rs
@@ -527,7 +527,8 @@ class VisionTools:
     def describe_text(self, result: OcrResult, area: Area, hidden: int) -> str:
         left, top, width, height = area.region
         positions = _Positions(self._link.view(), self._link.aim, area.region)
-        hidden_note = f" {hidden} private window{'s are' if hidden > 1 else ' is'} blacked out and not read." if hidden else ""
+        hidden_note = (desktop.whole_note(hidden) or f" {hidden} private window{'s are' if hidden > 1 else ' is'} blacked out and not read."
+                       if hidden else "")
         if not result.lines:
             return f"No text was found in {area.label}.{hidden_note}"
         out: list[str] = []
@@ -691,7 +692,7 @@ class VisionTools:
                 return None, None, f"Reading text off the screen failed: {error}"
             finally:
                 del image
-            notes = [f"{hidden} private window{'s are' if hidden > 1 else ' is'} blacked out and not read."] if hidden else []
+            notes = [(desktop.whole_note(hidden).strip() or f"{hidden} private window{'s are' if hidden > 1 else ' is'} blacked out and not read.")] if hidden else []
             # Jarvis's own windows (the transcript, the Action Trail) may show the very words asked for:
             # they are never a target, so their text is left out.
             result, dropped = _without_own(result, area, await self._link.own_rects())

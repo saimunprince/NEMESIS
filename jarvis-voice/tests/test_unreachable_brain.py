@@ -297,6 +297,19 @@ class AgentTurnTest(_Reset, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await brain._fall_back("server", "503"))
         await brain.stop()
 
+    async def test_fallback_skips_a_spare_whose_provider_circuit_is_open(self) -> None:
+        brain = self._brain(spare=True)
+        for _ in range(3):  # three failures in a row: anthropic's circuit opens (its rung is not resting)
+            brain_ladder.provider_health.record("anthropic", False, None, "server")
+        self.assertFalse(brain_ladder.provider_health.healthy("anthropic"))
+        self.assertFalse(brain_ladder.cooling("anthropic:claude-haiku-5-5"))
+        await brain.start()
+        brain._last_query = "hello"
+        self.assertFalse(await brain._fall_back("server", "503"), "no spare left to try")
+        self.assertEqual(brain._config.rung, 0)
+        self.assertEqual(len(_Client.instances), 1, "no CLI was started on the failing provider")
+        await brain.stop()
+
     async def test_no_output_is_given_up(self) -> None:
         _Client.mode = "stops"
         brain = self._brain()

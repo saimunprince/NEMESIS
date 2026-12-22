@@ -23,7 +23,8 @@ Teen baatein jo is file ko seedha rakhti hain:
 Likhna Unicode ke raaste se hai (har harf seedha), clipboard ke zariye nahi:
 Urdu, Hindi aur emoji waise hi likhe jate hain aur user ka clipboard nahi badalta.
 
-Sirf Windows, har screen par. Sab kaam ek hi thread par, ek ke baad ek: mouse
+Windows par apne raaste se; Linux (Wayland) par linux_hands.LinuxDesk ke zariye (portal ki live
+tasveer aur input), har screen par. Sab kaam ek hi thread par, ek ke baad ek: mouse
 ek hai.
 
 Rokna haath ke andar bhi: user pointer ko kisi screen ke aise kone mein phenk de
@@ -48,6 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from jarvis_voice import action_checks, desktop
+from jarvis_voice import desk as desk_mod
 from jarvis_voice.desktop import Screen
 
 IS_WINDOWS = os.name == "nt"
@@ -124,9 +126,32 @@ class Shot:
     # A tiny grey copy of the full-size picture (action_checks.Fingerprint), for
     # the checks before and after an action. Stays in memory; never sent.
     fp: Any = field(default=None, compare=False, repr=False)
+    # Only with `[screen] changed_part` (shot_of below). `part`: `data` is not the whole picture but
+    # this box of it (left, top, right, bottom in the whole picture's pixels; `width` and `height`
+    # stay the whole picture's), and `overview` is the whole picture, small. `picture`: the whole
+    # downscaled picture, kept in memory for the next comparison; never sent, never written.
+    part: tuple[int, int, int, int] | None = None
+    overview: bytes = field(default=b"", compare=False, repr=False)
+    picture: Any = field(default=None, compare=False, repr=False)
 
     def b64(self) -> str:
         return base64.b64encode(self.data).decode("ascii")
+
+    def overview_b64(self) -> str:
+        return base64.b64encode(self.overview).decode("ascii")
+
+
+@dataclass(frozen=True)
+class Grab:
+    """One grab of a desktop region, still at full size, with the checks' fingerprint of it.
+
+    Lives in memory for a moment only (the speed settings of `[screen]`): either it becomes the
+    brain's picture (Hands.shot_of) or it is dropped. Private windows are already black in it."""
+
+    image: Any = field(repr=False)
+    hidden: int
+    area: tuple[int, int, int, int]
+    fp: Any = field(default=None, compare=False, repr=False)
 
 
 # ── Keyboard ke naam ─────────────────────────────────────────────────────────
@@ -286,8 +311,12 @@ MAX_KEY_REPEAT = 100
 class Hands:
     """Mouse, keyboard aur tasveer. `run()` ke zariye bulao: har kaam apne thread par, ek ke baad ek."""
 
-    def __init__(self) -> None:
-        self.available = IS_WINDOWS
+    def __init__(self, desk: Any = None) -> None:
+        # `desk`: a desktop other than Windows' own (linux_hands.LinuxDesk on a Wayland session).
+        self._desk = desk
+        # What is in front, the focus, the private windows (desk.py): that desktop's, else Windows' own readers.
+        self.reads = desk if desk is not None else desk_mod.windows_desk()
+        self.available = IS_WINDOWS or desk is not None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-hands", initializer=_thread_init if IS_WINDOWS else None)
         self._cancel = threading.Event()
         # Jahan haathon ne cursor chhora (desktop ka pixel). User ne is ke baad
@@ -334,15 +363,25 @@ class Hands:
 
     # ── Screens ─────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def screens() -> list[Screen]:
+    def screens(self) -> list[Screen]:
         """Har screen abhi (asli pixels). Haathon ke thread par bulao."""
+        if self._desk is not None:
+            return self._call(self._desk.screens)
         return desktop.read_screens()
+
+    def _call(self, fn: Callable[..., Any], *args: Any) -> Any:
+        """A desk call; its failure is the hands' failure (the text goes to the brain)."""
+        try:
+            return fn(*args)
+        except HandsError:
+            raise
+        except Exception as error:  # noqa: BLE001 — linux_hands.DeskError and the like
+            raise HandsError(str(error) or "The desktop refused it.") from error
 
     def thrown_to_corner(self) -> bool:
         """User ne pointer kisi atakne wale kone mein phenka? (Haathon ka apna rakha hua cursor nahi ginta.)"""
-        if not self.available:
-            return False
+        if not self.available or self._desk is not None:
+            return False   # Wayland does not tell where the pointer is
         now = time.monotonic()
         if now - self._corners_at > 1.0:
             self._corners = desktop.stuck_corners(self.screens())
@@ -354,15 +393,15 @@ class Hands:
 
     # ── Dekhna ──────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _grab(region: tuple[int, int, int, int]) -> Any:
+    def _grab(self, region: tuple[int, int, int, int]) -> Any:
         """Desktop ka ye hissa (asli pixels), private windows kaali. Lautata hai (tasveer, kitni kaali hui)."""
+        if self._desk is not None:
+            return self._call(self._desk.grab, tuple(int(v) for v in region))
         from PIL import ImageGrab
 
         left, top, width, height = region
         image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
-        hidden = desktop.blank(image, desktop.private_windows(), (left, top))
-        return image, hidden
+        return image, desktop.cover(image, self.reads.private_windows(), (left, top))
 
     def _region(self, region: tuple[int, int, int, int] | None) -> tuple[int, int, int, int]:
         if region is not None and region[2] > 0 and region[3] > 0:
@@ -398,6 +437,50 @@ class Hands:
             image = image.resize(size, Image.LANCZOS)
         return self._encode(image, quality, area, hidden, fp)
 
+    # ── The speed settings of `[screen]` (quick_settle, changed_part): read-only ─
+
+    def grab(self, region: tuple[int, int, int, int] | None = None) -> Grab:
+        """The first half of `capture`: the grab and its fingerprint, kept so that the same grab can
+        become the brain's picture (`shot_of`) without grabbing the screen a second time."""
+        area = self._region(region)
+        image, hidden = self._grab(area)
+        return Grab(image, hidden, area, self._fingerprint_of(image, area))
+
+    def shot_of(self, grab: Grab, max_dim: int, quality: int = 85, multiple: int = 1, *, since: Any = None, keep: bool = False) -> Shot:
+        """The second half of `capture`: a grab -> the brain's picture, scaled and encoded exactly as `capture` does.
+
+        `since`: the downscaled picture the brain already has of the same area. When only a part of
+        the new one differs from it (vision/frames.changed_part), the Shot holds that part and a small
+        overview in place of the whole picture. `keep`: the Shot also carries the downscaled picture
+        itself (in memory only), for the next call's `since`."""
+        from PIL import Image
+
+        from jarvis_voice.vision import frames
+
+        image = grab.image
+        size = fit_size(image.width, image.height, max_dim, multiple)
+        if size != image.size:
+            image = image.resize(size, Image.LANCZOS)
+        picture = image if keep else None
+        box = frames.changed_part(since, image) if since is not None else None
+        if box is None:
+            whole = self._encode(image, quality, grab.area, grab.hidden, grab.fp)
+            return whole if picture is None else Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
+                                                      hidden=whole.hidden, fp=whole.fp, picture=picture)
+        part = self._encode(image.crop(box), quality, grab.area, grab.hidden)
+        small = self._encode(image.resize(frames.overview_size(image.width, image.height), Image.BILINEAR), quality, grab.area, grab.hidden)
+        return Shot(data=part.data, width=image.width, height=image.height, region=grab.area, hidden=grab.hidden, fp=grab.fp,
+                    part=box, overview=small.data, picture=picture)
+
+    def whole_of(self, shot: Shot, quality: int = 85) -> Shot:
+        """A Shot that holds a changed part -> the whole picture of the same grab (the one kept in
+        `shot.picture`), encoded as `capture` does. No new grab: the fingerprint stays that grab's."""
+        if shot.part is None or shot.picture is None:
+            return shot
+        whole = self._encode(shot.picture, quality, shot.region, shot.hidden, shot.fp)
+        return Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
+                    hidden=whole.hidden, fp=whole.fp, picture=shot.picture)
+
     # ── Checks around an action (action_checks.py): read-only ───────────────
 
     def fingerprint(self, region: tuple[int, int, int, int] | None = None) -> Any:
@@ -406,20 +489,19 @@ class Hands:
         image, _hidden = self._grab(area)
         return action_checks.fingerprint(image, area)
 
-    @staticmethod
-    def foreground() -> Any:
+    def foreground(self) -> Any:
         """The window in front (action_checks.WindowInfo), or None."""
-        return action_checks.foreground_window()
+        return self.reads.front_window()
 
-    @staticmethod
-    def own_rects() -> list[tuple[int, int, int, int]]:
+    def own_rects(self) -> list[tuple[int, int, int, int]]:
         """The parts of Jarvis's own windows that can be seen (not under another app's window): their changes are not the screen changing."""
+        if self._desk is not None:
+            return []   # Wayland does not say where windows are
         return action_checks.own_window_rects()
 
-    @staticmethod
-    def focused_password() -> bool | None:
+    def focused_password(self) -> bool | None:
         """Is the focused control a password box? None = unknown. Runs its own time-boxed thread: call it off the hands' thread."""
-        return action_checks.focused_is_password()
+        return self.reads.focused_password()
 
     def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
         """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""
@@ -447,6 +529,10 @@ class Hands:
     def _move(self, x: int, y: int) -> None:
         """Pointer desktop ke is pixel par: input ke raaste (apps ko asli chaal dikhe), phir theek us pixel par."""
         x, y = int(x), int(y)
+        if self._desk is not None:
+            self._call(self._desk.move, x, y)
+            self._left_at = (x, y)
+            return
         dx, dy = absolute_input(x, y, self._virtual())
         _send(_mouse(_MOVE | _ABSOLUTE | _VIRTUALDESK, dx, dy))
         if self.cursor() != (x, y):
@@ -455,13 +541,15 @@ class Hands:
 
     def cursor(self) -> tuple[int, int]:
         """Cursor abhi kahan hai (desktop ka pixel)."""
+        if self._desk is not None:
+            return self._desk.cursor()
         point = wintypes.POINT()
         _user32.GetCursorPos(ctypes.byref(point))
         return point.x, point.y
 
     def user_moved(self) -> bool:
         """Haathon ke aakhri kaam ke baad user ne khud mouse hilaya?"""
-        if self._left_at is None:
+        if self._left_at is None or self._desk is not None:
             return False
         x, y = self.cursor()
         moved = math.hypot(x - self._left_at[0], y - self._left_at[1])
@@ -471,11 +559,31 @@ class Hands:
         # 1080p par 60 pixel (asal computer agent wali hadd), bari screen par usi nisbat se.
         return moved > max(40.0, width * 0.031)
 
+    def _key_event(self, code: int, up: bool = False) -> None:
+        if self._desk is not None:
+            self._call(self._desk.key, code, not up)
+        else:
+            _send(_key(code, up=up))
+
+    def _button(self, button: str, up: bool = False) -> None:
+        if self._desk is not None:
+            self._call(self._desk.button, button, not up)
+        else:
+            down_flag, up_flag = _BUTTONS[button]
+            _send(_mouse(up_flag if up else down_flag))
+
+    def _wheel_notch(self, direction: str) -> None:
+        if self._desk is not None:
+            self._call(self._desk.wheel, direction)
+        else:
+            flag, sign = {"up": (_WHEEL, 1), "down": (_WHEEL, -1), "right": (_HWHEEL, 1), "left": (_HWHEEL, -1)}[direction]
+            _send(_mouse(flag, data=sign * _WHEEL_NOTCH))
+
     def _with_modifiers(self, modifiers: list[int], action: Callable[[], None]) -> None:
         held: list[int] = []
         try:
             for code in modifiers:
-                _send(_key(code))
+                self._key_event(code)
                 held.append(code)
             if held:
                 self._pause(0.03)
@@ -483,7 +591,7 @@ class Hands:
         finally:
             for code in reversed(held):
                 try:
-                    _send(_key(code, up=True))
+                    self._key_event(code, up=True)
                 except HandsError:
                     pass  # keep releasing the other held keys; the error from the action itself (if any) still propagates
 
@@ -493,7 +601,8 @@ class Hands:
 
     def click(self, x: int, y: int, button: str = "left", count: int = 1, modifiers: list[int] | None = None) -> None:
         self._check()
-        down, up = _BUTTONS[button]
+        if button not in _BUTTONS:
+            raise HandsError(f"Unknown mouse button {button!r}.")
 
         def press() -> None:
             self._move(x, y)
@@ -501,20 +610,19 @@ class Hands:
             for index in range(max(1, min(int(count), 3))):
                 if index:
                     self._pause(0.07)
-                _send(_mouse(down))
+                self._button(button)
                 self._pause(0.03)
-                _send(_mouse(up))
+                self._button(button, up=True)
 
         self._with_modifiers(modifiers or [], press)
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], modifiers: list[int] | None = None) -> None:
         self._check()
-        down, up = _BUTTONS["left"]
 
         def pull() -> None:
             self._move(*start)
             self._pause(0.08)
-            _send(_mouse(down))
+            self._button("left")
             try:
                 self._pause(0.1)
                 # Beech ke qadam: bohat si apps drag tab hi manti hain jab mouse chalta hua aaye.
@@ -525,21 +633,22 @@ class Hands:
                     self._pause(0.02)
                 self._pause(0.1)
             finally:
-                _send(_mouse(up))
+                self._button("left", up=True)
 
         self._with_modifiers(modifiers or [], pull)
 
     def scroll(self, direction: str, amount: int, at: tuple[int, int] | None = None, modifiers: list[int] | None = None) -> None:
         self._check()
         notches = max(1, min(int(amount), MAX_SCROLL))
-        flag, sign = {"up": (_WHEEL, 1), "down": (_WHEEL, -1), "right": (_HWHEEL, 1), "left": (_HWHEEL, -1)}[direction]
+        if direction not in ("up", "down", "left", "right"):
+            raise HandsError(f"Unknown scroll direction {direction!r}.")
 
         def roll() -> None:
             if at is not None:
                 self._move(*at)
                 self._pause(0.05)
             for _ in range(notches):
-                _send(_mouse(flag, data=sign * _WHEEL_NOTCH))
+                self._wheel_notch(direction)
                 self._pause(0.015)
             if at is None:
                 self._left_at = self.cursor()
@@ -554,6 +663,27 @@ class Hands:
         text = str(text or "")
         if len(text) > MAX_TYPE_CHARS:
             raise HandsError(f"That is {len(text)} characters; type at most {MAX_TYPE_CHARS} at a time, or write a file instead.")
+        if self._desk is not None:
+            from jarvis_voice.linux_hands import keyable
+
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            index = 0
+            while index < len(text):
+                self._check()
+                if keyable(text[index]):
+                    self._call(self._desk.char, text[index])
+                    index += 1
+                    if index % _TYPE_BURST == 0:
+                        self._pause(_TYPE_GAP_SECS)
+                    continue
+                end = index
+                while end < len(text) and not keyable(text[end]):
+                    end += 1
+                self._call(self._desk.insert, text[index:end])   # a run with no keys on the layout, in one go
+                index = end
+                self._pause(_TYPE_GAP_SECS)
+            self._left_at = self.cursor()
+            return
         burst: list[Any] = []
 
         def flush() -> None:
@@ -586,13 +716,13 @@ class Hands:
                 held: list[int] = []
                 try:
                     for code in chord:
-                        _send(_key(code))
+                        self._key_event(code)
                         held.append(code)
                         self._pause(0.012)
                 finally:
                     for code in reversed(held):
                         try:
-                            _send(_key(code, up=True))
+                            self._key_event(code, up=True)
                         except HandsError:
                             pass  # keep releasing the other held keys; the error from the chord itself (if any) still propagates
                 self._pause(0.03)
@@ -648,5 +778,10 @@ def shared_hands() -> Hands:
     """Mouse ek hai, is liye haath bhi ek: har baat-cheet yehi istemal karti hai."""
     global _shared
     if _shared is None:
-        _shared = Hands()
+        desk = None
+        if not IS_WINDOWS:
+            from jarvis_voice import linux_hands
+
+            desk = linux_hands.shared_desk() if linux_hands.supported() else None
+        _shared = Hands(desk)
     return _shared

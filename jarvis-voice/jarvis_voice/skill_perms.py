@@ -96,6 +96,9 @@ _MCP: dict[str, str] = {
     "mcp__images__edit_image": "web",
     # Plan R19: the user's own notes folder (notes.py): searched through the document index, written in its write folder.
     "mcp__notes__notes_search": "read_files",
+    # Self-awareness (jarvis_voice/self_state.py): read-only; the answer holds memory counts and the user's tasks.
+    "mcp__self__self_state": "memory",
+    "mcp__self__my_work": "memory",
     "mcp__notes__notes_write": "write_files",
     # Boards on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3): reading a sensor and switching a pin (asked every time).
     "mcp__boards__board_list": "devices",
@@ -110,6 +113,10 @@ _MCP_SERVERS: dict[str, str] = {
     "whatsapp": "messages",
     # Background agents (tasks/tools.py) run with their own shell and file tools.
     "tasks": "shell",
+    # Phase F: the Hub's workspaces are on screen (like show_visual); the Jarvis Browser and the map reach the web.
+    "workspace": "screen",
+    "jarvis_browser": "web",
+    "geomap": "web",
 }
 
 # The app's own tools (bridged under `mcp__jarvis__`), by bare name.

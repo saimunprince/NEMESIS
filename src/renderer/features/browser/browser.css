@@ -1,0 +1,29 @@
+/* Jarvis Browser panel (features/browser). The page itself is a native view placed over .browser-stage. */
+.browser-panel { gap: 4px; color: var(--nx-text); font-family: var(--nx-font); }
+.browser-panel button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: var(--nx-radius, 6px); padding: 2px 8px; font: inherit; cursor: pointer; }
+.browser-panel button:hover:not(:disabled) { border-color: var(--nx-line); }
+.browser-panel button:focus-visible, .browser-panel input:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 1px; }
+.browser-panel button:disabled { opacity: 0.4; cursor: default; }
+.browser-tabs { padding: 2px 0; border-bottom: 1px solid var(--nx-line); scrollbar-width: thin; }
+.browser-tab { flex: 0 1 180px; min-width: 80px; border: 1px solid var(--nx-line); border-bottom: 0; border-radius: var(--nx-radius, 6px) var(--nx-radius, 6px) 0 0; color: var(--nx-dim); }
+.browser-tab > button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.browser-tab.active { color: var(--nx-text); border-color: var(--nx-accent); }
+.browser-toolbar { padding: 2px 0; flex-wrap: wrap; }
+.browser-toolbar form { min-width: 160px; }
+.browser-toolbar input, .browser-find input { padding: 4px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); background: transparent; color: inherit; font: inherit; min-width: 0; }
+.browser-takeover, .browser-automating, .browser-permission, .browser-find, .browser-notice, .browser-error { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); font-size: 0.85rem; }
+.browser-takeover, .browser-permission { border-color: var(--nx-warn); }
+.browser-permission { flex-wrap: wrap; }
+.browser-permission small { flex-basis: 100%; color: var(--nx-dim); }
+.browser-automating { border-color: var(--nx-accent); color: var(--nx-accent); }
+.browser-notice, .browser-error { border-color: var(--nx-warn); color: var(--nx-warn); }
+.browser-menu { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); }
+.browser-menu ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.browser-menu li { display: flex; gap: 4px; align-items: center; }
+.browser-menu li > button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: var(--nx-accent); }
+.browser-menu-close { position: absolute; top: 4px; right: 4px; }
+.browser-stage { position: relative; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); background: rgba(0, 0, 0, 0.25); }
+.browser-empty { margin: 0; padding: 24px; color: var(--nx-dim); text-align: center; }
+.nx-site-perms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nx-site-perms li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nx-site-perm-site { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

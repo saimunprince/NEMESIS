@@ -83,6 +83,9 @@ function createDeviceTrust({ file, keyStore, store, isSignedIn, isLocked, accoun
     async setPermissions(args) {
       const deviceId = args?.deviceId;
       if (!goodId(deviceId) || !Array.isArray(args?.permissions)) return { ok: false, code: 'bad_request' };
+      // Giving a phone rights (answer approvals, change settings, control the PC) needs an unlocked, signed-in Jarvis.
+      const held = (() => { try { return Boolean(isLocked?.()) || !isSignedIn?.(); } catch { return true; } })();
+      if (held) return { ok: false, code: 'locked' };
       const result = await registry.setPermissions(deviceId, args.permissions);
       if (result.ok) tell('devices:permissions', { deviceId, permissions: result.device.permissions });
       tell('devices:changed', {});

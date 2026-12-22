@@ -472,6 +472,23 @@ class SoulMemoryDirTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertEqual(soul._memory_dir(bad), "")
 
+    def test_the_root_the_app_names_wins_over_the_engine_home(self) -> None:
+        """Linux: memory in ~/.config/Jarvis/Memory, the engine's home in ~/.config/jarvis (two folders).
+        The app names the real root at start-up; the same one-account-folder rule holds inside it."""
+        from jarvis_voice import config, world
+
+        other_root = os.path.join(self._tmp.name, "Jarvis", "Memory")
+        other_account = os.path.join(other_root, "u-2")
+        os.makedirs(other_account)
+        with mock.patch.dict(os.environ, {"JARVIS_VOICE_MEMORY_ROOT": other_root}):
+            self.assertEqual(os.path.normcase(config.memory_root()), os.path.normcase(os.path.normpath(other_root)))
+            self.assertEqual(os.path.normcase(world._memory_dir(other_account)), os.path.normcase(other_account))
+            # The engine-home root is not also allowed, and a relative name is ignored.
+            with self.assertRaises(config.ConfigError):
+                world._memory_dir(self.account)
+        with mock.patch.dict(os.environ, {"JARVIS_VOICE_MEMORY_ROOT": "relative/Memory"}):
+            self.assertEqual(os.path.normcase(config.memory_root()), os.path.normcase(os.path.dirname(self.account)))
+
     def test_no_engine_home_means_no_memory(self) -> None:
         from jarvis_voice import soul
 

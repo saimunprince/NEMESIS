@@ -37,6 +37,8 @@ class ToolGateMixin:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._run_tool(key, name)
+        if hasattr(self, "_proc_ran"):
+            self._proc_ran(key, name, args)  # ways that worked (procedures.py): a possible step, judged at turn end
         kinds = honesty.kinds_for_tool(name)
         if self._memory_save(name, args):
             self._memory_saved = True
@@ -307,7 +309,12 @@ class ToolGateMixin:
         refusal = await self._identity_refusal(name, args)
         if refusal:
             return False, refusal
-        allowed, message = await self._review(name, args)
+        # While the gate waits (an approval question on screen), the turn watch does not count the silence.
+        self._deciding = getattr(self, "_deciding", 0) + 1
+        try:
+            allowed, message = await self._review(name, args)
+        finally:
+            self._deciding -= 1
         if allowed and name == SKILL_TOOL:
             self._skill_opened(args)
         if allowed:
@@ -575,6 +582,11 @@ class ToolGateMixin:
             text = str(result.get("text") or ("Done." if result.get("ok") else "It did not work."))
             # Lean mode: a big result (web_search, a long note list) would not fit the small window.
             text = self._fit_result(text)
+            if spec.name == "recall" and result.get("ok"):
+                # Self-awareness on (self_state.py): "nothing found" also says to tell them it is not remembered.
+                from jarvis_voice import self_state
+
+                text = self_state.nothing_found(text)
             if untrusted and result.get("ok") and result.get("text"):
                 text = wrap_untrusted(spec.name, text)
             if result.get("ok") and result.get("checked") is False:

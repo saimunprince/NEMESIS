@@ -21,6 +21,17 @@
 //             step, or the card alone when the control was not found (rect null). From the engine's
 //             `guide` event only (cleanRing); it never sends input. A screen run's `clear` leaves it;
 //             `ring_clear` takes it down. marksForHud carries `ring` only while there is one.
+//
+//  Free drawing (engine draw.py, brain tool draw_on_screen) adds one more kind, additive only:
+//    draw     up to DRAW_MAX_SHAPES shapes the brain asked for: arrow, circle, box, underline and a short
+//             text label, each at a point or round a rect (real desktop pixels). From the engine's `draw`
+//             event only (cleanDrawing); it never sends input and is no action mark: it changes no
+//             target, ripple, refusal or timeline result. It goes on `draw_clear` (the engine sends
+//             one before each of its own screen inputs and window tools: draw.py screen_changes), when
+//             a new drawing replaces it, and, as a second line here, when a screen input is about to
+//             run or ran (a `screen_mark` target, or acted for anything but `wait`; type and key send
+//             no target, so for them this line alone would act only after the keys). A screen run's `clear` leaves it. marksForHud carries
+//             `draw` only while there is one. Limits are first values, the same as draw.py and overlay_marks.py.
 // ═══════════════════════════════════════════════════════════════
 
 // The engine's input tools that press a mouse button at a place (screen.py CLICKS, click_element,
@@ -37,6 +48,15 @@ const MAX_PART = 10000;          // a type / key call sent in parts (screen.py _
 const RING_LABEL_CHARS = 60;
 const RING_SAY_CHARS = 240;
 const RING_MAX_STEPS = 99;
+// Free drawing: the same limits as the engine (draw.py) and the HUD (overlay_marks.py). First values.
+const DRAW_KINDS = new Set(['arrow', 'circle', 'box', 'underline', 'text']);
+const DRAW_COLORS = new Set(['blue', 'red', 'green', 'yellow', 'white']);
+const DRAW_DEFAULT_COLOR = 'blue';
+const DRAW_MAX_SHAPES = 6;
+const DRAW_TEXT_CHARS = 40;
+const DRAW_DEFAULT_S = 6;
+const DRAW_MIN_S = 2;
+const DRAW_MAX_S = 15;
 
 function cleanText(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -93,6 +113,67 @@ function cleanRing(message = {}) {
     if (r.every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD) && r[2] > r[0] && r[3] > r[1]) rect = r;
   }
   return { index, total, rect, label, say: cleanText(message.say, RING_SAY_CHARS) };
+}
+
+/**
+ * A label for the screen: one line, no control, direction-override, private-use or broken characters
+ * (the zero-width joiners Bangla needs inside a word stay), cut to `max`. The rule of draw.py `clean_text`.
+ */
+function cleanDrawText(value, max = DRAW_TEXT_CHARS) {
+  if (typeof value !== 'string') return '';
+  const text = value
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Zs}]/gu, ' ')
+    .replace(/(?![\u200c\u200d])[\p{Cf}\p{Cs}\p{Co}]/gu, '')
+    .replace(/\s+/g, ' ').trim();
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
+
+function cleanPoint(raw) {
+  if (!Array.isArray(raw) || raw.length !== 2) return null;
+  const p = raw.map((v) => (typeof v === 'number' ? Math.round(v) : NaN));
+  return p.every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD) ? p : null;
+}
+
+function cleanRect(raw) {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const r = raw.map((v) => (typeof v === 'number' ? Math.round(v) : NaN));
+  return r.every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD) && r[2] > r[0] && r[3] > r[1] ? r : null;
+}
+
+/**
+ * Free drawing: one engine `draw` event (phase show) cut to what the HUD draws: how long it stays and
+ * at most DRAW_MAX_SHAPES shapes, each { kind, at | rect, from?, text, color } in real desktop pixels.
+ * A shape with an unknown kind, no place, two places, or (kind text) no text is dropped; a colour that
+ * is not in the fixed set becomes the default. Returns null when nothing is left to draw.
+ */
+function cleanDrawing(message = {}) {
+  if (!message || message.phase !== 'show' || !Array.isArray(message.shapes)) return null;
+  const shapes = [];
+  for (const raw of message.shapes.slice(0, DRAW_MAX_SHAPES)) {
+    if (!raw || typeof raw !== 'object' || !DRAW_KINDS.has(raw.kind)) continue;
+    const at = raw.at == null ? null : cleanPoint(raw.at);
+    const rect = raw.rect == null ? null : cleanRect(raw.rect);
+    if ((raw.at != null && raw.rect != null) || (!at && !rect)) continue;
+    const text = cleanDrawText(raw.text);
+    if (raw.kind === 'text' && !text) continue;
+    const shape = { kind: raw.kind, at, rect, text, color: DRAW_COLORS.has(raw.color) ? raw.color : DRAW_DEFAULT_COLOR };
+    if (raw.kind === 'arrow' && raw.from != null) {
+      const from = cleanPoint(raw.from);
+      if (from) shape.from = from;
+    }
+    shapes.push(shape);
+  }
+  if (!shapes.length) return null;
+  const asked = typeof message.seconds === 'number' && Number.isFinite(message.seconds) ? message.seconds : DRAW_DEFAULT_S;
+  return { seconds: Math.round(Math.min(Math.max(asked, DRAW_MIN_S), DRAW_MAX_S) * 10) / 10, shapes };
+}
+
+/** Does this engine mark say a screen input is about to run or ran? (A drawing goes then: the screen is about to change.) */
+function isInputMark(ev) {
+  if (!ev || ev.event !== 'screen_mark') return false;
+  if (ev.phase === 'target') return Array.isArray(ev.points) && ev.points.length > 0;
+  return ev.phase === 'acted' && ev.tool !== 'wait';
 }
 
 /** A refusal that came after part of the call was already sent (screen.py _PartDone). */
@@ -188,6 +269,15 @@ function reduceMarks(marks, ev, now = 0) {
     return { ...m, seq, ring: { ...ring, rect: ring.rect ? [...ring.rect] : null, id: seq, at: now } };
   }
   if (ev.event === 'ring_clear') return m.ring ? { ...m, seq, ring: null } : m;
+  if (ev.event === 'draw') {
+    // Free drawing: the brain's shapes (cleanDrawing output). A new one replaces the last; `id` tells the HUD so.
+    const d = ev.drawing && typeof ev.drawing === 'object' && Array.isArray(ev.drawing.shapes) && ev.drawing.shapes.length ? ev.drawing : null;
+    if (!d) return m;
+    return { ...m, seq, draw: { seconds: d.seconds, shapes: d.shapes.map((s) => ({ ...s })), id: seq, at: now } };
+  }
+  if (ev.event === 'draw_clear') return m.draw ? { ...m, seq, draw: null } : m;
+  // Free drawing: a screen input is about to run (or ran), so the drawing goes first. Nothing else changes.
+  if (m.draw && isInputMark(ev)) return reduceMarks({ ...m, seq, draw: null }, ev, now);
   if (ev.event === 'clear') {
     if (!m.target && !m.ripple && !m.refused) return m;
     return { ...m, seq, target: null, ripple: null, refused: null };
@@ -243,6 +333,8 @@ function marksForHud(marks) {
     refused: m.refused ? { id: m.refused.id, check: m.refused.check, reason: m.refused.reason, x: m.refused.x, y: m.refused.y } : null,
     // R4: only while a walkthrough shows a step (the other fields stay exactly as they were).
     ...(m.ring ? { ring: { id: m.ring.id, index: m.ring.index, total: m.ring.total, rect: m.ring.rect, label: m.ring.label, say: m.ring.say } } : null),
+    // Free drawing: only while a drawing is up.
+    ...(m.draw ? { draw: { id: m.draw.id, seconds: m.draw.seconds, shapes: m.draw.shapes } } : null),
   };
 }
 
@@ -272,4 +364,5 @@ module.exports = {
   cleanScreenMark, emptyMarks, reduceMarks, marksForHud, resultOf, resultFor, withResult, settleRunning, isPartRefusal, CLICK_TOOLS,
   cleanRecording, recordingForHud,
   cleanRing,
+  cleanDrawing, cleanDrawText, isInputMark, DRAW_MAX_SHAPES, DRAW_TEXT_CHARS, DRAW_MIN_S, DRAW_MAX_S, DRAW_DEFAULT_S,
 };

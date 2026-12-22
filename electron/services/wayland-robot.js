@@ -4,8 +4,10 @@
  *
  * robotjs injects through XTEST, which reaches XWayland windows only (EL-06). On Linux with a
  * Wayland display, `loadRobot()` gives this object in robotjs's place: the same method names,
- * each turned into a command for `jarvis-computer/portal_input.py` (the helper the computer
- * sidecar also uses; one consent, kept as a restore token).
+ * each turned into a command for the engine's screen helper
+ * (`jarvis-voice/jarvis_voice/linux_screen_helper.py --serve`). That helper is the ONE screen
+ * session of the whole app: when the engine's hands or the computer sidecar already opened it,
+ * it joins that session instead of opening another (one consent, one restore token, one pointer).
  *
  * robotjs's calls are synchronous and the helper is not, so a call queues its command and returns.
  * `whenReady()` resolves once the session is open and rejects with the reason when the desktop
@@ -52,8 +54,9 @@ function keysymForKey(key) {
 const BUTTONS = { left: 'left', right: 'right', middle: 'middle' };
 
 function helperPath() {
-  const dev = path.join(__dirname, '..', '..', 'jarvis-computer', 'portal_input.py');
-  const packed = path.join(process.resourcesPath || '', 'jarvis-computer', 'portal_input.py');
+  const rel = ['jarvis-voice', 'jarvis_voice', 'linux_screen_helper.py'];
+  const dev = path.join(__dirname, '..', '..', ...rel);
+  const packed = path.join(process.resourcesPath || '', ...rel);
   return fs.existsSync(dev) ? dev : packed;
 }
 
@@ -80,8 +83,17 @@ function createWaylandRobot({ start = spawn, screenSize = () => ({ width: 0, hei
         reject(new Error(failed));
         return;
       }
-      child.on('error', (err) => { fail(`the input helper did not start (${err.message})`); reject(new Error(failed)); });
-      child.on('exit', () => { fail('the input helper stopped'); if (!sawHello) reject(new Error(failed)); child = null; });
+      const mine = child;
+      mine.on('error', (err) => { fail(`the input helper did not start (${err.message})`); reject(new Error(failed)); });
+      mine.on('exit', () => {
+        if (child !== mine) return;
+        child = null;
+        if (!sawHello) { fail('the input helper stopped'); reject(new Error(failed)); return; }
+        // The session ended after it was open (the desktop closed the sharing, or the part of Jarvis
+        // that owned the shared session left): the next call starts the helper again, which joins or
+        // reopens the one session with the kept restore token.
+        if (!failed) { ready = null; sawHello = false; rest = ''; }
+      });
       child.stdin.on('error', () => { /* the exit handler reports it */ });
       child.stdout.setEncoding?.('utf8');
       child.stdout.on('data', (chunk) => {
@@ -187,4 +199,4 @@ function loadRobot({ platform = process.platform, env = process.env } = {}) {
   return require('@jitsi/robotjs');
 }
 
-module.exports = { loadRobot, createWaylandRobot, keysymForKey, keysymForChar };
+module.exports = { loadRobot, createWaylandRobot, keysymForKey, keysymForChar, helperPath };

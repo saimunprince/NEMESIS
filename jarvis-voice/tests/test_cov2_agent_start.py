@@ -818,7 +818,29 @@ class Options(BrainCase):
         memory = os.path.join(self.tmp, "Memory")
         options = self.options(memory_dir=memory)
         self.assertEqual(options.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "0")
-        self.assertEqual(json.loads(options.settings), {"autoMemoryDirectory": memory})
+        settings = json.loads(options.settings)
+        settings.pop("sandbox", None)  # Linux: the desktop reach (hostos.desktop_reach), tested on its own
+        self.assertEqual(settings, {"autoMemoryDirectory": memory})
+
+    def test_lean_mode_reads_web_pages_when_its_plan_offers_it(self) -> None:
+        from jarvis_voice import lean
+
+        plan = lean.LeanPlan(context=8192, source="default", budget=7000, base_prompt="p", prompt="p", browse=True)
+        with mock.patch.dict(os.environ, {"JARVIS_VOICE_BROWSER": "1"}):
+            offered = self.options(lean=plan).mcp_servers
+            plain = self.options(lean=lean.LeanPlan(context=8192, source="default", budget=7000, base_prompt="p", prompt="p")).mcp_servers
+        self.assertIn("browser", offered)
+        self.assertNotIn("browser", plain)
+
+    def test_linux_commands_reach_the_desktop_session_only_with_a_shell(self) -> None:
+        reach = ({"PIPEWIRE_RUNTIME_DIR": "/run/user/7"}, {"sandbox": {"filesystem": {"allowRead": ["/run/user/7"]}}})
+        with mock.patch.object(agent.hostos, "desktop_reach", return_value=reach):
+            shell = self.options(builtin_tools=["Bash", "Read"])
+            plain = self.options(builtin_tools=["Read"])
+        self.assertEqual(json.loads(shell.settings)["sandbox"], reach[1]["sandbox"])
+        self.assertEqual(shell.env["PIPEWIRE_RUNTIME_DIR"], "/run/user/7")
+        self.assertIsNone(plain.settings)
+        self.assertNotIn("PIPEWIRE_RUNTIME_DIR", plain.env)
 
     def test_thinking_is_passed_only_when_set(self) -> None:
         self.assertIsNone(self.options().thinking)

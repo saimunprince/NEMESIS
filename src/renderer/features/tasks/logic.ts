@@ -7,7 +7,7 @@ import { deskFor, isDeskJob } from '../../services/workDesk';
 
 export type TaskAction = 'pause' | 'resume' | 'cancel';
 
-export const OPEN_STATES = new Set(['queued', 'running', 'waiting', 'blocked', 'paused', 'needs_input']);
+export const OPEN_STATES = new Set(['queued', 'running', 'waiting', 'blocked', 'paused', 'needs_input', 'interrupted']);
 
 /** The buttons a task offers in its state. */
 export function actionsFor(task: Pick<TaskSummary, 'status'> & { desk?: boolean; stopping?: boolean }): TaskAction[] {
@@ -15,7 +15,8 @@ export function actionsFor(task: Pick<TaskSummary, 'status'> & { desk?: boolean;
   if (isDeskJob(task)) return task.stopping ? [] : ['cancel'];
   const out: TaskAction[] = [];
   if (task.status === 'running' || task.status === 'queued') out.push('pause');
-  if (task.status === 'paused') out.push('resume');
+  // 'interrupted' (a restart stopped it mid-work): it goes on only when the user resumes it.
+  if (task.status === 'paused' || task.status === 'interrupted') out.push('resume');
   if (OPEN_STATES.has(task.status)) out.push('cancel');
   return out;
 }
@@ -29,6 +30,7 @@ export const STATUS_LABEL: Record<string, MessageKey> = {
   blocked: 'task.paused',
   paused: 'task.paused',
   needs_input: 'task.needsInput',
+  interrupted: 'task.interrupted',
   done: 'task.done',
   failed: 'task.failed',
   cancelled: 'task.cancelled',

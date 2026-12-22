@@ -190,6 +190,12 @@ class RedoAndQuietTurns(GateCase):
 
 
 class AskingOnTheBanner(GateCase):
+    """Approvals mode "ask" (Settings > Safety): the earlier questions."""
+
+    def brain(self, **overrides):
+        overrides.setdefault("approvals_mode", "ask")
+        return super().brain(**overrides)
+
     def test_no_app_to_ask_means_no(self):
         self.channel.reachable = False
         brain = self.brain()
@@ -243,6 +249,66 @@ class AskingOnTheBanner(GateCase):
         self.assertEqual(self.decide(brain, "WebSearch", {"query": "x"}), (True, ""))
         self.assertEqual(self.channel.sent, [])
         self.assertEqual(brain._taint, [taint.WEB_PAGE, taint.WEB_SEARCH])
+
+
+class FullTrustKeepsTwoSafeties(GateCase):
+    """Approvals mode "full-trust" (the default, approval.py): no questions of Jarvis's own, but the hard-deny
+    list is still refused (nobody asked) and the taint gate still asks after untrusted content."""
+
+    def test_the_default_is_full_trust(self):
+        config = self.agent.AgentConfig(model="m", system_prompt="s", env={}, cwd=".")
+        self.assertEqual(config.approvals_mode, self.approval.FULL_TRUST)
+
+    def test_ordinary_commands_writes_and_sends_run_without_a_banner(self):
+        brain = self.brain(approve_irreversible=True)  # left on from "ask": ignored in full trust
+        outside = os.path.join(self.work, "a.txt")
+        for name, args in [
+            ("PowerShell", {"command": "Remove-Item build -Recurse -Force"}),
+            ("Bash", {"command": "git push origin main"}),
+            ("PowerShell", {"command": "scp a.txt user@host:/tmp"}),
+            ("Write", {"file_path": outside, "content": "x"}),
+            ("mcp__tasks__start_task", {"goal": "tidy the downloads folder"}),
+        ]:
+            with self.subTest(tool=name, args=args):
+                self.assertEqual(self.decide(brain, name, args), (True, ""))
+        self.assertEqual(self.channel.sent, [])
+
+    def test_the_hard_deny_list_still_refuses_and_a_yes_cannot_change_it(self):
+        self.channel.answer = True
+        for name, args, reason in (*NeverMeansNever.DENIED,
+                                   ("Bash", {"command": "sudo apt purge -y linux-image-generic"}, "core part of this PC"),
+                                   ("Bash", {"command": "sudo systemctl mask NetworkManager"}, "core system service"),
+                                   ("Bash", {"command": "sudo dd if=/dev/zero of=/dev/sda"}, "wipe or repartition a disk"),
+                                   ("Bash", {"command": ":(){ :|:& };:"}, "fork bomb")):
+            with self.subTest(name=name, args=args):
+                allowed, message = self.decide(self.brain(), name, args)
+                self.assertFalse(allowed)
+                self.assertTrue(message.startswith("REFUSED: "), message)
+                self.assertIn(reason, message)
+        self.assertEqual(self.channel.sent, [])
+
+    def test_the_taint_gate_still_asks_and_a_no_refuses(self):
+        outside = os.path.join(self.work, "run.sh")
+        for name, args in [
+            ("Bash", {"command": "ls"}),
+            ("Write", {"file_path": outside, "content": "x"}),
+            ("Bash", {"command": "git push origin main"}),
+            ("mcp__tasks__start_task", {"goal": "x"}),
+        ]:
+            with self.subTest(tool=name, args=args):
+                self.channel.sent.clear()
+                brain = self.brain()
+                self.decide(brain, "WebFetch", {"url": "https://example.com"})
+                self.assertEqual(self.decide(brain, name, args), (False, taint.REFUSED))
+                self.assertEqual(len(self.channel.sent), 1)
+                self.assertIn("Jarvis read a web page", self.channel.sent[0]["summary"])
+
+    def test_a_yes_after_untrusted_content_runs_it(self):
+        self.channel.answer = True
+        brain = self.brain()
+        self.decide(brain, "mcp__jarvis__read_mail", {"id": "1"})
+        self.assertEqual(self.decide(brain, "Bash", {"command": "ls"}), (True, ""))
+        self.assertIn("messages from other people", self.channel.sent[0]["summary"])
 
 
 class TypedLines(GateCase):

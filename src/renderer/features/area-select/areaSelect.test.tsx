@@ -302,6 +302,18 @@ describe('the privacy flag and Settings', () => {
     await waitFor(() => expect(screen.getByText(ax('set.keys', 'Ctrl + Shift + A'))).toBeTruthy());
   });
 
+  it('a locked or signed-out Jarvis says so, not "could not be saved"', async () => {
+    const f = fakeIpc({
+      'ask-area:get': status(false),
+      'ask-cursor:get': status(false, null, 'Control+Shift+Space'),
+      'ask-cursor:set': { ok: false, code: 'locked', message: 'Jarvis is locked.' },
+    });
+    render(<AskSettingsGroup ipc={f.ipc} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: ax('set.cursorLabel') }));
+    await waitFor(() => expect(screen.getByText(ax('set.locked'))).toBeTruthy());
+    expect(screen.queryByText(ax('set.failed'))).toBeNull();
+  });
+
   it('Bangla words', () => {
     setLanguage('bn');
     expect(ax('set.areaLabel')).toBe('স্ক্রিনের একটা অংশ নিয়ে জিজ্ঞেস');

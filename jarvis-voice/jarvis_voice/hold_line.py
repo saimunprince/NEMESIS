@@ -9,8 +9,14 @@ How it fits here (agent.py `_arm_hold`): Jarvis already says a line of her own b
 (SPEAK_FIRST). What was left was the silence before the first word, while a thinking model
 thinks. When nothing at all has been said HOLD_LINE_SECS after the user's line, one of these is
 said, in the language of the conversation (English, Bangla in Bengali or Roman letters, as the
-voice settings write it). The line does not go into the brain's notebook, and it does not count
-as the brain having spoken: SPEAK_FIRST still asks the brain for its own line before a slow tool.
+voice settings write it). The line does not go into the brain's notebook. It counts as having
+spoken first (21 Dec 2026, live: a hold line was said, and the brain's first tool 87 s later was
+still sent back for not speaking first; a weak brain never recovered and the user got no answer).
+
+Three more short kinds of line, picked the same way (`Picker.pick(..., kind=...)`):
+  progress  the turn has been silent a long while (agent.PROGRESS_SECS): "Still working on it."
+  stalled   the brain stopped answering (agent.STALL_SECS): the turn ends with this, not silence
+  fallback  the main brain hit its limit or is down: a spare brain takes the line
 """
 
 from __future__ import annotations
@@ -47,6 +53,29 @@ LINES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Said when a turn has been silent a long time (agent.py `_watch_turn`).
+PROGRESS: dict[str, tuple[str, ...]] = {
+    "en": ("Still working on it.", "Still on it.", "This is taking a while."),
+    "bengali": ("এখনও দেখছি।", "একটু সময় লাগছে।", "কাজ চলছে।"),
+    "roman": ("Ekhono dekhchi.", "Ektu shomoy lagche.", "Kaj cholche."),
+}
+
+# Said when the brain stopped answering and the turn is given up (agent.py `_watch_turn`).
+STALLED: dict[str, tuple[str, ...]] = {
+    "en": ("This is taking too long, the brain did not answer. Please ask again.",),
+    "bengali": ("অনেক সময় লাগছে, উত্তর আসেনি। আবার বলুন।",),
+    "roman": ("Onek shomoy lagche, uttor ashe ni. Abar bolun.",),
+}
+
+# Said when the main brain failed (quota / down) and a spare brain takes the line (agent.py `_fall_back`).
+FALLBACK: dict[str, tuple[str, ...]] = {
+    "en": ("The main brain is busy, switching to the backup.",),
+    "bengali": ("মূল ব্রেইন ব্যস্ত, ব্যাকআপে যাচ্ছি।",),
+    "roman": ("Mul brain byasto, backup e jacchi.",),
+}
+
+KINDS: dict[str, dict[str, tuple[str, ...]]] = {"hold": LINES, "progress": PROGRESS, "stalled": STALLED, "fallback": FALLBACK}
+
 _WORDS = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
@@ -67,11 +96,12 @@ class Picker:
         self._rng = rng or random.Random()
         self._last = ""
 
-    def pick(self, line: str, recent: str, script: str) -> str:
+    def pick(self, line: str, recent: str, script: str, kind: str = "hold") -> str:
+        lines = KINDS.get(kind, LINES)
         if language(line, recent) == "bangla":
-            pool = LINES["roman" if script == "roman" else "bengali"]
+            pool = lines["roman" if script == "roman" else "bengali"]
         else:
-            pool = LINES["en"]
+            pool = lines["en"]
         choices = [text for text in pool if text != self._last] or list(pool)
         chosen = self._rng.choice(choices)
         self._last = chosen

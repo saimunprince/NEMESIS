@@ -77,6 +77,7 @@ from jarvis_voice import app_memory, approval, bg_gate, brain_ladder, browser, d
 from jarvis_voice import hostos, logcid
 from jarvis_voice import clock_note, promises, script_guard, unheard
 from jarvis_voice import lessons
+from jarvis_voice import procedures
 from jarvis_voice import images
 from jarvis_voice import connectors
 from jarvis_voice import hold_line
@@ -84,6 +85,7 @@ from jarvis_voice import boards
 from jarvis_voice import chrome
 from jarvis_voice import verify_done
 from jarvis_voice import notes
+from jarvis_voice import self_state
 from jarvis_voice.audit import audit
 from jarvis_voice.config import is_opening_cue
 from jarvis_voice.floor import SpeakTagScrubber, open_reply, settle_reply
@@ -152,6 +154,7 @@ from jarvis_voice.agent_words import (  # noqa: E402,F401  (moved; still reachab
     SELF_SERVER,
     SPEAK_FIRST,
     SPEAK_FIRST_RETRY,
+    STALLED_MESSAGE,
     START_FAILED_MESSAGE,
     STOPPED_MID,
     TASKS_PREFIX,
@@ -279,6 +282,16 @@ CUE_READY_WAIT_SECS = 15.0
 # not open every answer the same way.
 HOLD_LINE_SECS = 4.0
 HOLD_LINE_GAP_SECS = 25.0
+# A turn that sits silent (21 Dec 2026, live: hold line at 12:58:04, the brain's first tool call at
+# 12:59:31, then nothing at all). Voice: after PROGRESS_SECS with nothing said and no tool running,
+# one short progress line ("Still working on it."), at most PROGRESS_MAX per turn, PROGRESS_SECS
+# apart. Any mode: after STALL_SECS with no sign of life from the brain (no message, no tool running,
+# no question on screen), the turn is given up with a plain "it took too long" — never silence.
+# The no-output watchdog (NO_OUTPUT_SECS) still covers a brain that never showed any output.
+PROGRESS_SECS = 20.0
+PROGRESS_MAX = 2
+STALL_SECS = 120.0
+TURN_TICK_SECS = 1.0
 
 
 class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, VoiceMixin, RunsMixin):
@@ -289,6 +302,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     _scripts = script_guard.ScriptGuard(enabled=False)
     _promise_nudge = False
     _tool_tried = False
+    _proc_log: procedures.TurnLog | None = None
+    _engine_spoke = False
+    _last_said = 0.0
+    _last_sign = 0.0
+    _deciding = 0
+    _turn_watch = None
 
     def __init__(self, config: AgentConfig, *, listener: Listener, call_app: AppCall | None = None, screen: ScreenTools | None = None) -> None:
         self._config = config
@@ -453,6 +472,15 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._hold: asyncio.Task[None] | None = None
         self._hold_lines = hold_line.Picker()
         self._hold_said_at = 0.0
+        # The engine itself said a line this turn (hold, hand-back, progress): counts as having
+        # spoken first (SPEAK_FIRST), but not as the brain's words (fallback stays possible).
+        self._engine_spoke = False
+        # Turn watch (PROGRESS_SECS / STALL_SECS): last sign of life from the brain, last line said.
+        self._turn_watch: asyncio.Task[None] | None = None
+        self._last_sign = 0.0
+        self._last_said = 0.0
+        self._progress_said = 0
+        self._deciding = 0         # tool calls waiting in the gate (an approval question on screen)
         # This turn was given up (code, e.g. "ollama_unreachable"): its late result is a failure, not a stop.
         self._gave_up = ""
         self._giving_up = False
@@ -566,6 +594,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if config.thinking is not None:
             kwargs["thinking"] = config.thinking
         flag_settings: dict[str, Any] = json.loads(memory_settings) if memory_settings else {}
+        if "Bash" in kwargs["tools"]:
+            # Linux: the sandboxed commands reach the desktop session (sound, network, settings, D-Bus).
+            reach_env, reach_settings = hostos.desktop_reach()
+            kwargs["env"] = {**reach_env, **kwargs["env"]}
+            flag_settings.update(reach_settings)
         if config.lean is not None:
             # Lean mode: a command's inline output stays short (the rest goes to a file).
             flag_settings.update(lean.CLI_SETTINGS)
@@ -598,21 +631,31 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
             # The target resolver (vision/resolve.py): find_on_screen and click_text, same flag.
             # Roamies plan R4, "Show me how" (walkthrough.py): guide_walkthrough, only with [screen] walkthrough (the app's switch).
-            from jarvis_voice import vision, walkthrough, windows_tools
+            # Free drawing on the screen (draw.py): draw_on_screen, only with [screen] draw (the app's switch). Draw-only.
+            from jarvis_voice import draw, vision, walkthrough, windows_tools
             from jarvis_voice.vision import tools as vision_tools
 
             servers[SCREEN_SERVER] = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=[
                 *self._screen.sdk_tools(), *vision.sdk_tools(self._screen), *vision_tools.resolver_sdk_tools(self._screen),
-                *windows_tools.sdk_tools_for(self._screen, lambda: list(self._taint)),
+                *windows_tools.sdk_tools_for(
+                    self._screen, lambda: list(self._taint),
+                    full_trust=lambda: approval.full_trust(getattr(self._config, "approvals_mode", approval.FULL_TRUST)),
+                ),
                 *walkthrough.sdk_tools(self._screen),
+                *draw.sdk_tools(self._screen),
             ])
         if config.life is not None and config.life.needs_name:
             # Naam abhi nahi: pehli baat mein wo khud chunegi aur yahan se mehfooz karegi.
             servers[LIFE_SERVER] = create_sdk_mcp_server(name=LIFE_SERVER, version="1.0.0", tools=[self._name_tool()])
         if config.phone:
             servers[PHONE_SERVER] = create_sdk_mcp_server(name=PHONE_SERVER, version="1.0.0", tools=[self._phone_tool()])
-        if config.capabilities:
-            servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=[self._capabilities_tool()])
+        # W7: `what_can_you_do`. Self-awareness (self_state.py, off by default): `self_state` and `my_work`, read-only,
+        # only for the voice brain outside lean mode and only while the app's switch is on.
+        self_tools = [self._capabilities_tool()] if config.capabilities else []
+        if self_state.active() and config.voice and config.lean is None:
+            self_tools += self_state.sdk_tools(self._speaker_channel, lambda: list(self._config.capabilities))
+        if self_tools:
+            servers[SELF_SERVER] = create_sdk_mcp_server(name=SELF_SERVER, version="1.0.0", tools=self_tools)
         if self._undo is not None:
             servers[UNDO_SERVER] = create_sdk_mcp_server(name=UNDO_SERVER, version="1.0.0", tools=self._undo_tools())
         if self._undo is not None and documents.available():
@@ -628,6 +671,22 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[RESEARCH_SERVER] = create_sdk_mcp_server(name=RESEARCH_SERVER, version="1.0.0", tools=[self._research_tool(), self._past_research_tool()])
         if browser.available() and config.lean is None:
             servers[BROWSER_SERVER] = create_sdk_mcp_server(name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools())
+        elif browser.available() and config.lean is not None and getattr(config.lean, "browse", False):
+            # Lean mode: only reading a page (open + read), with short descriptions and the answer cut to the window.
+            servers[BROWSER_SERVER] = create_sdk_mcp_server(
+                name=BROWSER_SERVER, version="1.0.0", tools=browser.sdk_tools(only=lean.LEAN_BROWSE_TOOLS, descriptions=lean.LEAN_BROWSE_DESCRIPTIONS, fit=self._fit_result),
+            )
+        if config.lean is None:
+            # Phase F (docs/JARVIS_WORKSPACE_PLAN.md): workspaces, the visible Jarvis Browser and the map, each only
+            # when the app said its side is running. Rules: safety.workspace_tool_verdict, taint, local_only, plan.py.
+            from jarvis_voice import browser_ui, geomap, workspaces
+
+            if workspaces.available():
+                servers[workspaces.SERVER] = create_sdk_mcp_server(name=workspaces.SERVER, version="1.0.0", tools=workspaces.sdk_tools())
+            if browser_ui.available():
+                servers[browser_ui.SERVER] = create_sdk_mcp_server(name=browser_ui.SERVER, version="1.0.0", tools=browser_ui.sdk_tools())
+            if geomap.available():
+                servers[geomap.SERVER] = create_sdk_mcp_server(name=geomap.SERVER, version="1.0.0", tools=geomap.sdk_tools())
         if chrome.available() and config.lean is None:
             # The app asks the user itself before anything that commits them (chrome-control.js); page text is untrusted (taint "chrome").
             servers[CHROME_SERVER] = create_sdk_mcp_server(name=CHROME_SERVER, version="1.0.0", tools=chrome.sdk_tools())
@@ -817,6 +876,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._ready.set()
         self._disarm_watchdog()
         self._disarm_hold()
+        self._disarm_turn_watch()
         if self._working:
             # Kaam ke beech band (call kati / desk band): turn ka natija kabhi nahi aayega — roka gaya.
             await self._run_end("stopped")
@@ -870,6 +930,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # User waqai bola (raasta khulne ka ishara nahi): ye asli baat-cheet hai.
             self._user_lines += 1
             self._first_line_at = self._first_line_at or time.time()
+            if hostos.on_linux():
+                # They asked for the screen again themselves: the screen-sharing re-ask hold is lifted
+                # once so the desktop's question can appear (linux_hands.user_asked_again). Never scripted.
+                from jarvis_voice import linux_hands
+
+                linux_hands.user_asked_again(text)
         query = text
         if self._unheard:
             # Model ki yaad mein wo line "kahi ja chuki" hai; user ne suni nahi.
@@ -893,6 +959,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
             if learned:
                 query = f"{query}\n\n{learned}"
+            # Ways that worked on this machine before (procedures.py; JARVIS_LEARN / the same switch).
+            log = procedures.TurnLog(line=text)
+            ways = await asyncio.to_thread(procedures.note_for, text, log)
+            self._proc_log = log if log.on else None
+            if ways:
+                query = f"{query}\n\n{ways}"
         self._identity_line_begins(mid_job)  # People: this line's origin and stretches (agent_gate.py)
         await self._send_turn(client, query, line=text, mid_job=mid_job)
 
@@ -909,6 +981,42 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return
         text = tool_output(content)
         threading.Thread(target=lessons.record, args=(name, text), name="jarvis-lesson", daemon=True).start()
+
+    def _proc_ran(self, key: str, name: str, args: dict[str, Any]) -> None:
+        """An allowed call ran: note it as a possible procedure step (procedures.py, nothing stored yet)."""
+        log = self._proc_log
+        if log is None:
+            return
+        config = self._config
+        log.ran(key, name, args, review=lambda n, a: safety.review_tool(n, a, memory_dir=config.memory_dir or "", cwd=config.cwd or ""))
+
+    def _proc_result(self, key: str, ok: bool, content: Any) -> None:
+        log = self._proc_log
+        if log is not None:
+            log.result(key, ok, tool_output(content) if not ok else "")
+
+    def _proc_turn_over(self, *, ended_well: bool) -> None:
+        """Turn end: distil what worked (never from a tainted turn) and store it off the loop."""
+        log, self._proc_log = self._proc_log, None
+        if log is None or not log.steps:
+            return
+        run = self._run
+        ended_well = ended_well and run is not None and run.trigger == "user" and not run.error_kind
+        try:
+            found = procedures.distil(log, machine=procedures.machine_id(), tainted=bool(self._taint), ended_well=ended_well)
+        except Exception as error:  # noqa: BLE001 — learning must never break a turn
+            logger.debug(f"Agent: no procedure distilled — {type(error).__name__}: {error}")
+            return
+        if found is not None:
+            logger.info(f"Agent: a way that worked is kept for this machine ({len(found.steps)} step(s))")
+
+        def work() -> None:
+            procedures.reused(log)
+            if found is not None:
+                procedures.remember(found)
+
+        if found is not None or log.shown:
+            threading.Thread(target=work, name="jarvis-procedure", daemon=True).start()
 
     async def retry(self, line: str) -> bool:
         """User ki aakhri baat (`line`) ka jawab us tak nahi pohncha — shor ne kaata, koi lafz nahi.
@@ -963,6 +1071,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._nudged_seq = -1
         self._handed_back = []
         self._speak_retried = False
+        self._engine_spoke = False
         self._turn_line = line
         # "mone rekho na" (do not remember) is a forget, not a save.
         forget = lean.asks_to_forget(line)
@@ -983,6 +1092,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._working = True
         self._user_pending = True
         self._arm_hold(line, mid_job=mid_job)
+        self._arm_turn_watch()
         if self._lean_track and not is_opening_cue(line):
             self._lean_turns.append(lean.Turn("user", line))
             if self._config.lean is not None:
@@ -1222,13 +1332,20 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # Naam ka tool kaam nahi, chupke ki likhai hai: us ke liye "pehle bolo" nahi.
             # Classic (`voice=False`): text awaaz nahi banta — ye pehra wahan nahi.
             # Quick tools (memory, notes, to-dos, reminders…) run at once: no long silence to cover.
+            # Anything already said this turn counts — the brain's words, the engine's hold line
+            # (21 Dec 2026, live: a hold line was said and the first tool 87 s later was still sent back).
             if (
-                self._config.voice and not self._spoke and not self._quick_tool(name, args)
-                and self._nudged_seq in (-1, self._message_seq)
+                self._config.voice and not self._spoke and not self._turn_spoken and not self._quick_tool(name, args)
+                and ((self._nudged_seq == -1 and not self._engine_spoke) or self._nudged_seq == self._message_seq)
             ):
+                first = self._nudged_seq == -1
                 self._nudged_seq = self._message_seq
                 self._handed_back.append((name, dict(args)))
                 logger.info(f"Agent: {name} sent back — it must speak first")
+                if first:
+                    # The engine says a short line itself, so the user hears something even when a weak
+                    # brain answers the hand-back slowly or not at all; the brain's next call then runs.
+                    await self._engine_say("hold", why=f"{name} handed back")
                 return False, SPEAK_FIRST
             if connectors.is_tool(name):
                 # User-added connector (connectors.py): its own permission (ask / reads / all), on the approval banner.
@@ -1238,7 +1355,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 return await self._board_gate(name, args)
             if name.startswith(BROWSER_PREFIX):
                 # Product rule (browser.py): buying, paying, signing up, deleting an account or sending on
-                # a website always asks on screen, whatever the "Ask before irreversible actions" setting.
+                # a website always asks on screen, whatever the "Ask before irreversible actions" setting,
+                # in both approvals modes (approval.py): it spends money or speaks for the user off the PC.
                 question = browser.confirm_needed(name, args)
                 if question:
                     tainted = taint.audit_label(self._taint)
@@ -1246,15 +1364,23 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                         logger.info(f"Agent: {name} refused — the user did not confirm the purchase / sign-up / send")
                         return False, browser.CONFIRM_DECLINED
                     return True, ""
-            # "Ask before irreversible actions" (optional, off by default): the irreversible kinds ask.
+            # Approvals mode (approval.py, owner decision "Full trust + 2 safety"): in full trust (the default)
+            # Jarvis's own questions are off; the hard-deny list above and the taint gate below still hold.
+            full_trust = approval.full_trust(getattr(self._config, "approvals_mode", approval.FULL_TRUST))
+            # "Ask before irreversible actions" (optional, off by default; only while approvals ask).
             summary = (
-                safety.approval_summary(name, args, self._config.memory_dir) if self._config.approve_irreversible else ""
+                safety.approval_summary(name, args, self._config.memory_dir)
+                if self._config.approve_irreversible and not full_trust else ""
             )
-            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC always asks, in every turn.
+            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC asks — in every turn while approvals
+            # ask; in full trust only after untrusted content this turn (the taint gate's "sending").
             sends = safety.sends_off_pc(name, checked)
-            if sends and not summary:
+            if sends and not summary and (not full_trust or self._taint):
                 summary = safety.send_summary(name, checked)
             tainted = ""
+            if sends and full_trust and self._taint:
+                tainted = taint.audit_label(self._taint)
+                summary = taint.summary(self._taint, "send files or data off this PC", sends)
             if self._taint:
                 # Taint gate (E-06; SA-02, owner 9 Dec 2026: whatever the setting says): after untrusted
                 # content this turn, every shell command, file change outside Jarvis's own folders,
@@ -1350,6 +1476,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._lost = ""
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
         self._working = True
+        # Said out loud, short, so a slower or different-sounding answer is not a mystery (voice only).
+        await self._engine_say("fallback", why=f"{failed.label} {kind} -> {rung.label}")
         self._arm_watchdog()
         try:
             await client.query(self._last_query)
@@ -1459,6 +1587,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 logger.warning(f"Agent: forget from their line skipped — {type(error).__name__}: {error}")
         if not message.is_error and not aborted and await self._retry_handed_back():
             return  # same turn carries on: the brain now makes the call it was handed back
+        try:
+            self._proc_turn_over(ended_well=not message.is_error and not aborted)
+        except Exception as error:  # noqa: BLE001 — never breaks the turn end
+            logger.debug(f"Agent: procedure learning skipped — {error}")
         await self._settle_claims(silent=aborted or message.is_error)
         self._drop_until = 0.0
         self._working = False
@@ -1535,6 +1667,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     def _saw_output(self) -> None:
         self._output_seen = True
+        self._last_sign = time.monotonic()
         if self._watchdog is not None:
             self._disarm_watchdog()
 
@@ -1582,12 +1715,92 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         text = self._hold_lines.pick(line, self._spoken_tail, self._config.voice_script)
         self._hold_said_at = time.monotonic()
         logger.info(f"Agent: nothing said {HOLD_LINE_SECS:g} s after their line — hold line: {text}")
-        # Like the compact notice: its own short reply, not in the brain's notebook, and not the
-        # brain having spoken (SPEAK_FIRST still asks for its own line before a slow tool).
+        # Like the compact notice: its own short reply, not in the brain's notebook. It counts as
+        # having spoken first (SPEAK_FIRST is not asked again), not as the brain's own words.
+        await self._say_own_line(text)
+
+    async def _say_own_line(self, text: str) -> None:
+        """A short line of the engine's own (hold, progress, fallback): its own reply, never in the notebook."""
+        self._engine_spoke = True
+        self._last_said = time.monotonic()
+        if self._reply_open:
+            await self._emit("text", {"text": " " + text})
+            return
         self._reply_open = True
         await self._emit("reply_start")
         await self._emit("text", {"text": text})
         await self._close_reply()
+
+    async def _engine_say(self, kind: str, *, why: str = "") -> bool:
+        """Voice only, never over the user: one line of `kind` (hold_line.KINDS). True = said."""
+        if not self._config.voice or self._closed or self._user_speaking or self._cut:
+            return False
+        try:
+            text = self._hold_lines.pick(getattr(self, "_turn_line", "") or "", self._spoken_tail, self._config.voice_script, kind)
+            self._disarm_hold()  # said now: no hold line on top of it
+            logger.info(f"Agent: the engine says a {kind} line ({why}): {text}")
+            await self._say_own_line(text)
+            return True
+        except Exception as error:  # noqa: BLE001 — a line of our own never breaks the turn
+            logger.debug(f"Agent: own {kind} line skipped — {type(error).__name__}: {error}")
+            return False
+
+    # ── A turn that sits silent: a progress line, then an honest give-up ────
+
+    def _arm_turn_watch(self) -> None:
+        now = time.monotonic()
+        self._last_sign = self._last_said = now
+        self._progress_said = 0
+        if self._turn_watch is not None and not self._turn_watch.done():
+            return  # one watch per turn (a line in the middle of a job keeps the running one)
+        try:
+            self._turn_watch = asyncio.get_running_loop().create_task(self._watch_turn(), name="jarvis-agent-turn-watch")
+        except RuntimeError:
+            self._turn_watch = None
+
+    def _disarm_turn_watch(self) -> None:
+        task, self._turn_watch = self._turn_watch, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _waiting_on_others(self) -> bool:
+        """The silence is not the brain's: a tool or job runs, a question is on screen, a compact runs."""
+        return bool(self._tools or self._jobs or self._deciding or self._compacting or self._giving_up)
+
+    async def _watch_turn(self) -> None:
+        try:
+            while not self._closed and self._working:
+                await asyncio.sleep(TURN_TICK_SECS)
+                if self._closed or not self._working:
+                    return
+                now = time.monotonic()
+                if self._waiting_on_others():
+                    self._last_sign = self._last_said = now  # the wait is someone else's; the brain's clock starts after it
+                    continue
+                if self._output_seen and now - self._last_sign >= STALL_SECS:
+                    secs = round(now - self._last_sign)
+                    detail = f"the brain gave no sign of life for {secs} s in the middle of the turn"
+                    logger.warning(f"Agent: {detail}")
+                    if await self._fall_back("unreachable", detail):
+                        self._last_sign = time.monotonic()
+                        continue
+                    await self._engine_say("stalled", why="turn given up")
+                    self._turn_watch = None
+                    await self._fail_turn("brain_no_answer", STALLED_MESSAGE.format(secs=secs), detail, stuck=True)
+                    return
+                if (
+                    self._progress_said < PROGRESS_MAX and now - self._last_said >= PROGRESS_SECS
+                    and not self._reply_open and not self._cue_turn and not self._awaiting and not self._quiet_turn
+                ):
+                    if await self._engine_say("progress", why=f"{round(now - self._last_said)} s silent"):
+                        self._progress_said += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 — the watch never breaks the turn
+            logger.warning(f"Agent: turn watch stopped — {type(error).__name__}: {error}")
+        finally:
+            if self._turn_watch is asyncio.current_task():
+                self._turn_watch = None
 
     def _rung_down(self, rung: Any) -> bool:
         """An Ollama rung whose server did not answer moment ago (cached answer only, no network)."""

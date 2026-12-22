@@ -10,6 +10,7 @@ import { ThoughtsPage } from './ThoughtsPage';
 import { CameraControl } from './CameraControl';
 import { at } from './strings';
 import '../../styles/awareness.css';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 /** 'cloud' or a provider id → the name the user knows it by. */
 const placeName = (route: string) => (route === 'cloud' ? at('aware.placeCloud') : providerName(route));
@@ -71,6 +72,7 @@ interface Props {
 export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
   const view = useAwarenessView();
   const [open, setOpen] = useState(false);
+  useBrowserOverlay(open, 'awareness-menu');
   const [asking, setAsking] = useState(false);
   const [thoughts, setThoughts] = useState(false);
   const [name, setName] = useState('');

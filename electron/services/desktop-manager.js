@@ -14,7 +14,8 @@
  */
 
 const { ipcMain, nativeImage, desktopCapturer, screen } = require('electron');
-const { isLinux } = require('./platform-utils');
+// Which OS this is comes from the platform layer (electron/platform), the one place that reads it.
+const isLinux = require('../platform').current().os === 'linux';
 const linuxDesktop = require('./linux-desktop');
 const screenShots = require('./screen-shots');
 const { getLookSign } = require('./look-sign');

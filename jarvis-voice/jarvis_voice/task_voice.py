@@ -19,7 +19,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-SPEAK_STATUSES = ("done", "failed", "needs_input", "stopped")
+SPEAK_STATUSES = ("done", "failed", "needs_input", "stopped", "interrupted")
 RETRY_SECS = 4.0
 GIVE_UP_SECS = 10 * 60.0
 MAX_PENDING = 5
@@ -30,6 +30,8 @@ _WHAT = {
     "failed": "could not be finished",
     "stopped": "was stopped before it finished",
     "needs_input": "is waiting for an answer from the user",
+    # Phase H: left in the middle of work that changes things when the app closed; never resumed unasked.
+    "interrupted": "was stopped by a restart in the middle of its work and waits for the user to say resume (or cancel it)",
 }
 
 

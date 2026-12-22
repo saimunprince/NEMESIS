@@ -72,6 +72,9 @@ const MCP = {
   mcp__images__edit_image: 'web',
   // The user's own notes folder (jarvis_voice/notes.py, plan R19).
   mcp__notes__notes_search: 'read_files',
+  // Self-awareness (jarvis_voice/self_state.py): read-only.
+  mcp__self__self_state: 'memory',
+  mcp__self__my_work: 'memory',
   mcp__notes__notes_write: 'write_files',
   // Boards on USB (jarvis_voice/boards.py, docs/ARDUINO_SENSORS_PLAN.md A3).
   mcp__boards__board_list: 'devices',
@@ -85,6 +88,10 @@ const MCP_SERVERS = {
   memory: 'memory',
   whatsapp: 'messages',
   tasks: 'shell',
+  // Phase F: the Hub's workspaces are on screen; the Jarvis Browser and the map reach the web.
+  workspace: 'screen',
+  jarvis_browser: 'web',
+  geomap: 'web',
 };
 
 // The app's own tools (bridged under mcp__jarvis__), by bare name.

@@ -18,6 +18,7 @@ const {
   cidOf,
   clean,
   taskSummary,
+  plainTask,
 } = require('./shared');
 
 class WorkPart {
@@ -266,7 +267,7 @@ class WorkPart {
 
   /** Background task changed in the engine (tasks/): keep the latest copy and tell the Task panel. */
   _onTask(message) {
-    const task = taskSummary(message.task);
+    const task = taskSummary(message.task, { self: this._selfOn?.() === true });
     if (!task) return;
     const before = this._tasks.get(task.id);
     if (!before || before.status !== task.status) {
@@ -293,6 +294,30 @@ class WorkPart {
     }
   }
 
+  /**
+   * Phase G/H stop target (meant for emergency-stop.js `addStopHook('workspace-tasks', ...)`): every
+   * open workflow and every open task linked to a workspace is stopped in the engine, which lets go of
+   * their workspace / browser tab locks as they stop (jarvis_voice/tasks/coordinator.py). Background
+   * research tasks without a workspace are left alone. Never throws; answers { ok, stopped: [ids] }.
+   */
+  async stopWorkspaceTasks() {
+    const stopped = [];
+    const open = new Set(['queued', 'running', 'paused', 'needs_input', 'interrupted']);
+    let tasks = [...this._tasks.values()];
+    try {
+      const listed = await this.tasksCommand({ action: 'list' });
+      if (listed && Array.isArray(listed.tasks)) tasks = listed.tasks;
+    } catch { /* the copy kept here is used */ }
+    for (const task of tasks) {
+      if (!task || !open.has(task.status) || !(task.agent === 'workflow' || task.workspaceId)) continue;
+      try {
+        const res = await this.tasksCommand({ action: 'stop', id: task.id });
+        if (res && res.ok) stopped.push(task.id);
+      } catch { /* the next one is still stopped */ }
+    }
+    return { ok: true, stopped };
+  }
+
   /** The Task panel's commands: list / get / pause / resume / cancel / stop / wrap_up / steer / priority. */
   async tasksCommand(args = {}) {
     const action = String(args?.action || '').toLowerCase();
@@ -300,7 +325,8 @@ class WorkPart {
     const id = String(args?.id || '');
     if (action !== 'list' && !TASK_ID.test(id)) return { ok: false, code: 'bad_request' };
     if (!this.child || this.state !== 'ready') {
-      return action === 'list' ? { ok: true, offline: true, tasks: [...this._tasks.values()] } : { ok: false, code: 'engine_off' };
+      // A copy kept from while self-awareness was on loses its extra fields once it is off (taskSummary).
+      return action === 'list' ? { ok: true, offline: true, tasks: [...this._tasks.values()].map((t) => (this._selfOn?.() === true ? t : plainTask(t))) } : { ok: false, code: 'engine_off' };
     }
     const body = { action, ...(id ? { id } : null) };
     if (action === 'steer') body.note = clean(args?.note, 2000);
@@ -309,11 +335,11 @@ class WorkPart {
       const res = await this._request('POST', '/tasks/command', body);
       const data = res.data || {};
       if (Array.isArray(data.tasks)) {
-        const tasks = data.tasks.map(taskSummary).filter(Boolean);
+        const tasks = data.tasks.map((t) => taskSummary(t, { self: this._selfOn?.() === true })).filter(Boolean);
         for (const task of tasks) this._tasks.set(task.id, task);
         return { ok: Boolean(data.ok), tasks };
       }
-      const task = taskSummary(data.task);
+      const task = taskSummary(data.task, { self: this._selfOn?.() === true });
       if (task) this._tasks.set(task.id, task);
       return { ok: Boolean(data.ok), message: clean(data.message || data.error, 300), task };
     } catch (err) {

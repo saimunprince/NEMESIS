@@ -467,3 +467,46 @@ Handled in `main/ipc/boards-handlers.js`; the service is `services/boards/servic
 | `boards:read-now` | invoke | `{ id }` | as above | sends `{"read":1}` to that board |
 | `boards:event` | main → main window | `{ type: 'changed' }` or `{ type: 'reading', id, readings, at }` | at most one reading per board per second; none while locked | sensor values |
 | engine event `board` | engine stdout → main | `{ id, action: 'list' \| 'read' \| 'set', args }` | id `[A-Za-z0-9_-]{1,64}`; answered with POST `/board/result` `{ id, result }` (`voice-beta/bridges.js` `_onBoard`) | values; a pin write (pin declared by the board and allowed here, 0 or 1, at most 6 a minute per board) |
+
+### Self-awareness (20 Dec 2026, branch `self-awareness`)
+
+Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 341, handled 341, owed 0, unreachable 0.
+
+| Channel | Kind | Args | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `self:get-state` | invoke | none | none needed; `locked` under Face Lock or signed out; while People is on only the Owner or an Admin at the screen gets an answer (`not_allowed`) | settings (the master switch, each part's switch, when the daily roll-up last ran in this app run; `null` when it has not) |
+| `self:set-enabled` | invoke | `{ enabled: boolean }` | boolean only (`bad_request`); `locked`; People's rules are asked for `system_settings` (the switch in Settings is the person's own yes), then only the Owner or an Admin may change it (`not_allowed`) | settings (`<userData>/self-awareness.json`); writes nothing else. Turning it on or off is written to `self_events` |
+| `self:read` | invoke | `{ part }`, one of `identity`, `environment`, `capabilities`, `memory`, `behaviour`, `goals` | fixed list (`bad_request`); `locked`; while the feature is on People's rules are asked for `own_memory`, and the service answers only the Owner and Admins | read-only. Answers `{ ok, part, data }`; a part that was not read is `{ at, ok: false, reason }` in `data` (`off`, `not_allowed`, `not_measured`, `error`, `timeout`, `local_only`), never an empty value or a zero. Texts pass the log redaction. `memory` can carry the words of stale and conflicting memories (not of sensitive ones, none while memory is paused); `goals` carries task and to-do titles |
+| `self:clear` | invoke | `{ table? }`, one of the six `self_*` tables or `all` (default) | fixed list (`bad_request`); `locked`; People's rules are asked for `system_settings` (pressing Clear is the person's own yes), then only the Owner or an Admin (`not_allowed`); `not_ready` when the memory database is not open | deletes the rows of the `self_*` tables only, never a memory. Works while the feature is off (it then creates no table and writes no audit row). Answers `{ ok, table, deleted, total, recorded }` |
+
+The six `self_*` tables are in the memory database but are not a memory migration: `services/self/store.js` creates them by name the first time it is used while the switch is on (`services/self/tables.js`). With the switch off the memory database is not touched and its version does not change.
+
+No channel here can write a record, run a command, or change a permission, a key, a rule or code.
+
+Engine side (not renderer channels): the engine event `self` (`{ id, action: 'state' | 'work', args }`, `jarvis_voice/self_state.py`) is answered by `voice-beta/bridges.js` `_onSelf` with `POST /self/result`; the switch is pushed to a running engine with `POST /self/config`.
+
+### Workspaces (21 Dec 2026, docs/JARVIS_WORKSPACE_PLAN.md Phase B)
+
+The handlers are in `main/ipc/workspaces-handlers.js`. Every channel goes to the Workspace
+Controller (`services/workspaces/controller.js`), which is the only writer of
+`<userData>/workspaces/workspaces.db`.
+
+Checks that apply to every channel:
+- The argument is a plain object with no prototype keys (at most 6 levels deep).
+- Ids must match `^w_[0-9a-f]{16}$` (workspaces) or `^p_[0-9a-f]{16}$` (panels).
+- The controller checks everything again, then checks the domain: the item exists, it is open,
+  and the limits are respected.
+- Every channel is refused with `locked` under Face Lock or while signed out.
+- Each committed change sends one `workspaces:event` (main → window) carrying a `revision`.
+  Nothing else does.
+
+| Channel | Kind | Argument | Validation | Data |
+|---|---|---|---|---|
+| `workspaces:list`, `workspaces:restore` | invoke | none | none needed. `restore` also repairs a dangling active id, makes "General" when no workspace is open, and reports `recovered` after an unclean end | workspace titles, panel state |
+| `workspaces:get` | invoke | `{ id }` | id pattern | as above |
+| `workspaces:create` | invoke | `{ title?, template?, pinned?, activate? }` | title up to 120 characters with no control characters; template is one of general, research, coding, map or monitoring; booleans; at most 50 open | settings-like |
+| `workspaces:rename`, `workspaces:close`, `workspaces:reopen`, `workspaces:duplicate`, `workspaces:switch`, `workspaces:pin` | invoke | `{ id, title? / pinned? }` | id pattern; title as above; `pinned` must be a boolean | settings-like |
+| `workspaces:reorder` | invoke | `{ ids: string[] }` | at most 50 ids; must name every open workspace exactly once | settings-like |
+| `workspaces:open-panel` | invoke | `{ workspaceId, type, title?, state?, position? }` | type matches `^[a-z][a-z0-9-]{0,31}$`; state is JSON of at most 200,000 characters; position is an integer from 0; at most 24 panels | panel state (may hold model-written HTML, which is shown only in the sandboxed frame) |
+| `workspaces:close-panel`, `workspaces:move-panel` | invoke | `{ panelId, workspaceId?, position? }` | id patterns; integer position | as above |
+| `workspaces:save` | invoke | `{ workspaceId, layout?, activePanelId?, panels?: [{ id, title?, state? }] }` | layout is JSON of at most 100,000 characters; at most 24 panels; each panel must belong to that workspace | as above |

@@ -20,7 +20,7 @@
  *   web-safety.js riskOf, plus any click on a checkout / payment / sign-in address) asks on the approval
  *   banner, whatever the web-safety settings say and whatever the engine already asked. Several look-alike
  *   targets are named in the question (web-safety.js resolve). No banner = not done.
- * - Never types into password / payment / one-time-code fields (web-agent.js classifyField on what the
+ * - Never types into password / payment / one-time-code fields (browser/guards.js classifyField, shared with the web agent, on what the
  *   page reports, re-checked by the extension), and never types text that looks like a card number,
  *   key, token or code (web-safety.js redactPageText finds one).
  * - Page text always goes through web-safety.js redaction (not switchable here). The engine wraps it as
@@ -43,7 +43,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const webSafety = require('./web-safety');
-const { classifyField } = require('./web-agent');
+const { classifyField } = require('./browser/guards');
 const { recordRisk: defaultRecordRisk } = require('./security-log');
 
 const SETTINGS_FILE = 'chrome-control.json';

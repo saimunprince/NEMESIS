@@ -76,9 +76,6 @@ interface CaptureAnswer {
   code?: string;
   message?: string;
 }
-/** The two capture channels are not in types/ipc.ts yet (request to its keeper is in the report). */
-type CaptureIpc = { invoke(channel: 'visual-hub-capture' | 'visual-hub-capture-page', payload: unknown): Promise<CaptureAnswer | null | undefined> };
-const capture = (ipc: IpcClient) => ipc as unknown as CaptureIpc;
 
 function saveResult(answer: CaptureAnswer | null | undefined): SaveResult {
   if (answer && answer.success === true && typeof answer.path === 'string' && answer.path) return { ok: true, path: answer.path };
@@ -89,7 +86,7 @@ function saveResult(answer: CaptureAnswer | null | undefined): SaveResult {
 /** The part of the page on screen (`rect` in CSS px of the window) → a PNG in Downloads. */
 export async function saveVisible(ipc: IpcClient, rect: { left: number; top: number; width: number; height: number }): Promise<SaveResult> {
   if (!(rect.width > 0 && rect.height > 0)) return { ok: false, why: 'invalid_area' };
-  return saveResult(await capture(ipc).invoke('visual-hub-capture', { x: rect.left, y: rect.top, width: rect.width, height: rect.height }));
+  return saveResult(await ipc.invoke('visual-hub-capture', { x: rect.left, y: rect.top, width: rect.width, height: rect.height }));
 }
 
 /**
@@ -100,7 +97,7 @@ export async function saveVisible(ipc: IpcClient, rect: { left: number; top: num
 export async function saveFullPage(ipc: IpcClient, raw: string, title: string, view: Size): Promise<SaveResult> {
   const html = guardHtml(extractHtml(raw));
   if (!html) return { ok: false, why: 'empty_page' };
-  return saveResult(await capture(ipc).invoke('visual-hub-capture-page', { html, width: Math.round(view.width) || undefined, height: Math.round(view.height) || undefined, title: title.slice(0, 200) }));
+  return saveResult(await ipc.invoke('visual-hub-capture-page', { html, width: Math.round(view.width) || undefined, height: Math.round(view.height) || undefined, title: title.slice(0, 200) }));
 }
 
 // ── sections ───────────────────────────────────────────────────────────────

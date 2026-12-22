@@ -48,6 +48,20 @@ a background job's news or the app's own moment is refused with a clear message.
 
 The emergency stop (stop_all.py -> runner.stop_screen_work) stops every open workflow; the
 checkpoint is kept, and the result says where it stopped.
+
+Phase G (docs/JARVIS_WORKSPACE_PLAN.md, docs/DECISIONS.md 0012): roles are workflows.
+    role          research, browser, map, coding, file, monitoring (roles.py): the tools its steps may
+                  use. A step outside the set refuses the whole plan. Still the main brain's own calls,
+                  through every gate; no delegation.
+    workspace_id  the Workspace Controller workspace it works in (w_...); the app links the task to
+                  workspace_tasks.engine_task_id and keeps its checkpoints for the tasks panel.
+    depends_on    task ids that must be done first: no step is handed out before; one that ended any
+                  other way fails this workflow ("dependency_failed").
+    locks         before a step that writes to a workspace or acts in a browser tab is handed out, the
+                  runner's coordinator (coordinator.py) gives the workflow that resource; held by another
+                  workflow, this one waits a little, then is told why and gets no step (`waiting`).
+After a restart a workflow with a step left that writes, sends or clicks is "interrupted": no step
+is handed out until the user resumes it (runner.resume).
 """
 
 from __future__ import annotations
@@ -60,8 +74,9 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis_voice.tasks import guard, plan as plan_mod
-from jarvis_voice.tasks.store import FINAL_STATUSES, OPEN_STATUSES
+from jarvis_voice.tasks import coordinator as coordinator_mod
+from jarvis_voice.tasks import guard, plan as plan_mod, roles as roles_mod
+from jarvis_voice.tasks.store import FINAL_STATUSES, OPEN_STATUSES, clean_workspace_id
 
 AGENT = "workflow"
 VERSION = 1
@@ -326,7 +341,7 @@ class Workflows:
     # ── start ──────────────────────────────────────────────────────────────
 
     def start(self, goal: Any, steps: Any, *, origin: str, dry_run: bool = False,
-              taint: Any = ()) -> tuple[dict[str, Any], bool]:
+              taint: Any = (), role: Any = "", workspace_id: Any = "", depends_on: Any = None) -> tuple[dict[str, Any], bool]:
         """A new workflow. Returns (task, waits for approval). Raises WorkflowError with the reason.
 
         `taint` = what untrusted content the planning turn had read (taint.py words; SA-02). A tainted
@@ -344,6 +359,13 @@ class Workflows:
         try:
             planned = plan_mod.make_steps(steps, origin=origin)
         except plan_mod.PlanError as error:
+            raise WorkflowError(str(error)) from None
+        try:
+            chosen = roles_mod.get(role)
+            roles_mod.check_steps(chosen, planned)
+            linked = clean_workspace_id(workspace_id)
+            needs = self.runner.check_dependencies(depends_on)
+        except ValueError as error:
             raise WorkflowError(str(error)) from None
         for step in planned:  # the rule table is log-only in the engine for now: its effect is recorded, not enforced
             effect = (step.get("table") or {}).get("effect")
@@ -366,7 +388,8 @@ class Workflows:
         if sources:
             logger.info(f"Workflows: planned in a turn that read untrusted content ({', '.join(sources)}); the plan is asked")
         with self.store._lock:  # noqa: SLF001 — one creation: the record is born with its plan and status
-            saved = self.store.create(AGENT, goal, BUDGET_MINUTES, len(planned))
+            saved = self.store.create(AGENT, goal, BUDGET_MINUTES, len(planned), workspace_id=linked, depends_on=needs,
+                                      role=chosen.name if chosen else "")
             saved.update(plan=planned, workflow=workflow, screen=screen)
             if ask:
                 # Waiting for the user's yes. store.TRANSITIONS has no queued -> needs_input, so the new
@@ -454,6 +477,17 @@ class Workflows:
             return closed
         if task.get("status") == "paused":
             return self._paused_text(task)
+        if task.get("status") == "interrupted":
+            return (f"Workflow {task_id} was stopped by a restart in the middle of its work. {checkpoint_text(task)} "
+                    f"It goes on only when they say so: ask them, then resume_task with id {task_id} and workflow_next.")
+        state, why = coordinator_mod.dependency_state(self.store, task)
+        if state == "failed":
+            self._end(task_id, "failed", "dependency_failed", f"Not started: {why}.")
+            return self._closed_text(self._load(task_id))
+        if state == "waiting":
+            if task.get("waiting") != why:
+                self.store.update(task_id, waiting=why)
+            return f"Workflow {task_id} waits: {why}. No step was handed out; continue it (workflow_next) once that is done."
         if task.get("screen") is True:
             allowed, reason = guard.workflow_screen_ok(origin)
             if not allowed:
@@ -478,11 +512,23 @@ class Workflows:
         steps = _steps(task)
         for step in steps:
             if step.get("status") in ("started", "needs_verify"):
-                return lead + self._instruction(task, step, again=True)
+                blocked = await self._claim(task, step)
+                return lead + (blocked or self._instruction(task, step, again=True))
         step = next((s for s in steps if s.get("status") == "pending"), None)
         if step is None:
             self._end(task_id, "done", "", completion_text(task))
             return completion_text(self._load(task_id))
+        blocked = await self._claim(task, step)
+        if blocked:
+            return lead + blocked
+        task = self._load(task_id)
+        closed = self._closed_text(task)
+        if closed:
+            return closed
+        if task.get("status") == "paused":
+            return self._paused_text(task)
+        steps = _steps(task)
+        step = next(s for s in steps if s.get("id") == step["id"])
         if step.get("risk") == "high":
             try:
                 approved = await self._approval().ask(step_summary(task, step), taint=taint_label(task)) is True
@@ -507,6 +553,34 @@ class Workflows:
         task["workflow"]["checkpoint"] = {"step": step["id"], "outcome": "handed_out", "at": self._wall()}
         self._save_steps(task)
         return lead + self._instruction(task, step)
+
+    async def _claim(self, task: dict[str, Any], step: dict[str, Any]) -> str:
+        """Take what the step writes to or acts in (coordinator.py) for this workflow. "" when held (the
+        `waiting` note is cleared); else the plain reason, saved as `waiting`, and no step goes out."""
+        coordinator = getattr(self.runner, "coordinator", None)
+        needed = coordinator_mod.resources_for(step.get("tool"), step.get("args"))
+        if coordinator is not None and needed:
+            # "active" → the real workspace / tab id the app names now (else every workspace: conservative).
+            from jarvis_voice import workspaces
+
+            needed = await coordinator_mod.resolve(needed, workspaces.resolve_active)
+        if coordinator is None or not needed:
+            if task.get("waiting"):
+                self.store.update(task["id"], waiting="")
+            return ""
+        ok, why = await coordinator.acquire(needed, task["id"], str(task.get("role") or ""), [step.get("tool")])
+        now = self.store.load(task["id"]) or task
+        if ok:
+            if now.get("status") != "running":
+                coordinator.release_owner(task["id"])  # stopped or paused while it waited
+            if now.get("waiting"):
+                self.store.update(task["id"], waiting="")
+            return ""
+        logger.info(f"Workflows: {task['id']} step {step.get('id')} waits — {why}")
+        if now.get("status") in OPEN_STATUSES and now.get("waiting") != why:
+            self.store.update(task["id"], waiting=why)
+        return (f"Workflow {task['id']} waits: {why}. Step {step.get('id')} was not handed out. Tell them, and continue it "
+                f"(workflow_next with id {task['id']}) once the other one is done, or stop one of them.")
 
     def _instruction(self, task: dict[str, Any], step: dict[str, Any], again: bool = False) -> str:
         total = len(_steps(task))
@@ -691,7 +765,8 @@ def handlers(manager: Workflows, origin: Callable[[], str] | None = None, *,
         here = where()
         try:
             task, waits = manager.start(args.get("goal"), args.get("steps"), origin=here, dry_run=args.get("dry_run") is True,
-                                        taint=read_taint())
+                                        taint=read_taint(), role=args.get("role") or "",
+                                        workspace_id=args.get("workspace_id") or "", depends_on=args.get("depends_on"))
         except WorkflowError as error:
             return _text(f"Not started: {error}", error=True)
         plan = plan_text(task)
@@ -774,6 +849,11 @@ def sdk_tools(manager: Workflows, origin: Callable[[], str] | None = None, *,
                 "goal": {"type": "string", "description": "What the workflow is for, in one sentence."},
                 "steps": {"type": "array", "items": STEP_SCHEMA, "description": f"The steps in order (at most {plan_mod.MAX_STEPS})."},
                 "dry_run": {"type": "boolean", "description": "Ask for approval of the plan even if every step is low risk (optional)."},
+                "role": {"type": "string", "enum": list(roles_mod.NAMES),
+                         "description": f"Optional: the kind of job, which limits the tools its steps may use. {roles_mod.menu()}"},
+                "workspace_id": {"type": "string", "description": "Optional: the workspace (w_..., from workspace_list) it works in; shown in that workspace's tasks panel."},
+                "depends_on": {"type": "array", "items": {"type": "string"},
+                               "description": "Optional: task ids that must be done before its first step."},
             }, "required": ["goal", "steps"]},
         )(calls["start_workflow"]),
         tool(

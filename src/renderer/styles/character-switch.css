@@ -1,0 +1,72 @@
+/* The character switch (features/character/CharacterSwitchFx.tsx): the orb folds into a point of
+   light, the new character's orb is built while it is folded, and it opens out again. */
+:root[data-recast='fold'] .nx-orb {
+  animation: nx-recast-fold 900ms cubic-bezier(0.55, 0, 0.7, 0.25) forwards;
+}
+:root[data-recast='open'] .nx-orb {
+  animation: nx-recast-open 1300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* An iris round the orb (it stands at 50% 36% of its box): it closes to a point of light, and the
+   new character's orb opens out of that point. Nothing turns or scales, so no box edge shows. */
+@keyframes nx-recast-fold {
+  0% { clip-path: circle(75% at 50% 36%); filter: none; }
+  50% { clip-path: circle(22% at 50% 36%); filter: brightness(1.6) saturate(1.2); }
+  100% { clip-path: circle(0.6% at 50% 36%); filter: brightness(4) blur(2px); }
+}
+@keyframes nx-recast-open {
+  0% { clip-path: circle(0.6% at 50% 36%); filter: brightness(4) blur(2px); }
+  40% { clip-path: circle(30% at 50% 36%); filter: brightness(1.5); }
+  100% { clip-path: circle(75% at 50% 36%); filter: none; }
+}
+
+/* One quiet line at the top: who is coming. */
+.nx-recast {
+  --nx-recast-to: 0, 229, 255;
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 9000;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--nx-recast-to), 0.45);
+  background: rgba(6, 10, 18, 0.72);
+  color: rgb(var(--nx-recast-to));
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: nx-recast-line 2350ms ease both;
+}
+.nx-recast[data-to='female'] { --nx-recast-to: 255, 110, 170; }
+.nx-recast-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 10px 2px currentColor;
+}
+@keyframes nx-recast-line {
+  0% { opacity: 0; transform: translate(-50%, -6px); }
+  15%, 80% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+
+/* Reduced motion: no folding; the orb only fades out and back in. */
+:root[data-motion='reduced'][data-recast='fold'] .nx-orb { animation: nx-recast-fade-out 900ms linear forwards; }
+:root[data-motion='reduced'][data-recast='open'] .nx-orb { animation: nx-recast-fade-in 600ms linear both; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-recast='fold'] .nx-orb { animation: nx-recast-fade-out 900ms linear forwards; }
+  :root[data-recast='open'] .nx-orb { animation: nx-recast-fade-in 600ms linear both; }
+  .nx-recast { animation-name: nx-recast-fade-line; }
+}
+@keyframes nx-recast-fade-out { to { opacity: 0.15; } }
+@keyframes nx-recast-fade-in { from { opacity: 0.15; } to { opacity: 1; } }
+@keyframes nx-recast-fade-line {
+  0%, 100% { opacity: 0; }
+  15%, 80% { opacity: 1; }
+}
