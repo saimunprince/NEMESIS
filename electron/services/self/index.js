@@ -16,15 +16,21 @@
  *   self.rollUp(cause)                  the daily roll-up and the retention job, now
  *   self.emergencyStop()                the emergency stop was pressed: the roll-up job stops and rests
  *   self.clearRecords(table, { channel })  the user's own "Clear" of one self_* table, or of all
- *   self.stop()                         app is closing: the timer goes
+ *   self.records(kind, { channel })     the kept records, read-only: decisions | reflections | proposals | snapshot
+ *   self.decideProposal(id, decision)   a person at the screen accepts or dismisses a proposal (a state, nothing more)
+ *   self.snapshotNow({ channel })       a person asks for a snapshot now
+ *   self.onTask / onRun / onSecurity / onFallback   engine events for the decision records and reflections
+ *   self.stop()                         app is closing: the timers go
  *
  * Everything is behind `self.enabled` and the part's own switch (config.js). While the master is
  * off: no source is asked, no table is read or written, no timer runs.
  *
  * Nothing pretends: a part that was not read is `{ at, ok: false, reason }`, never an empty list or
  * a zero. This file reads; it runs no command and changes no setting, permission, key, rule or code.
- * The one thing it writes is the daily roll-up (self_metrics) and what the retention job removes,
- * both through store.js, which redacts every text.
+ * What it writes goes through store.js, which redacts every text, and only into the self_* tables:
+ * the daily roll-up (self_metrics), what the retention job removes, and the records of the four
+ * record parts (decisions.js, reflection.js, proposals.js, snapshot.js), each behind its own switch.
+ * The brain can read those records (forEngine) and can never write, accept or dismiss one.
  *
  * People: while People is on, self data is for the Owner and Admins. Who is asking is read here
  * for the channel ('typed' = the person at the screen, 'voice' = the person speaking) and handed
@@ -41,8 +47,16 @@ const { createCapabilities } = require('./capabilities');
 const { createMemoryReport } = require('./memory-report');
 const { createBehaviour } = require('./behaviour');
 const { createGoals } = require('./goals');
+const { createDecisions } = require('./decisions');
+const { createReflection } = require('./reflection');
+const { createProposals } = require('./proposals');
+const { createSnapshot } = require('./snapshot');
 
 const PARTS = Object.freeze(['identity', 'environment', 'capabilities', 'memory', 'behaviour', 'goals']);
+// The kept records (SW-06, SW-07, SW-10, SW-11). Read-only here and for the engine.
+const RECORDS = Object.freeze(['decisions', 'reflections', 'proposals', 'snapshot']);
+// How many proposals one read of the page or the brain gets.
+const PROPOSALS_SHOWN = 50;
 
 // First values, not measured (plan SW-11): the roll-up runs at most once in this time, and the
 // timer that catches up on missed events ticks this often. Nothing runs when nothing happened.
@@ -75,6 +89,9 @@ const notRead = (at, reason) => ({ at, ok: false, reason });
  * The memory source's `getMemory(channel)` and each goals reader (`reader({ channel })`) are told
  * the asking channel.
  * @param {(state: object) => void} [o.onChanged]  the master switch changed (the engine is told)
+ * @param {(what: string) => void} [o.onRecords]   a record was written or a proposal decided (the page
+ *        reads again). `what`: one of RECORDS. It is told nothing else and must not feed events back.
+ *        `sources.reflection.lessons`, `sources.decisions.riskOf` and `profileFor` are optional (see those files).
  * @param {(text: string) => string} [o.redact]
  * @param {() => number} [o.now]
  * @param {{ warn?: Function }} [o.log]
@@ -82,7 +99,7 @@ const notRead = (at, reason) => ({ at, ok: false, reason });
  */
 function createSelf({
   config, identity = () => null, look = null, sources = {}, getDb = null, isLocked = () => false,
-  onChanged = null, redact, now = () => Date.now(), log = console, timers = { setInterval, clearInterval },
+  onChanged = null, onRecords = null, redact, now = () => Date.now(), log = console, timers = { setInterval, clearInterval },
 } = {}) {
   if (!config || typeof config.get !== 'function') throw new Error('createSelf: config is required');
   const src = (name) => (sources && typeof sources[name] === 'object' && sources[name] ? sources[name] : {});
@@ -193,6 +210,157 @@ function createSelf({
     return found && typeof found.available === 'boolean' ? { available: found.available, reason: found.reason } : null;
   }
 
+  // ── the kept records (decisions, reflections, proposals, the snapshot) ─────
+
+  const fn = (v) => (typeof v === 'function' ? v : null);
+  /** The page is told that records changed. Never a way back in: a listener's error changes nothing. */
+  function recordsChanged(what) {
+    if (typeof onRecords !== 'function') return;
+    try { onRecords(what); } catch (err) { warn('the page was not told', err); }
+  }
+  /**
+   * May a task's words (its goal, its plan steps) be kept in a record now? Who started a task does
+   * not reach the app, so: People off, yes. People on: only when the person at the screen AND the
+   * person last heard are both the Owner or an Admin; anybody else there, nobody recognised, or
+   * People that cannot be read, no. Asked only when a record is about to be written.
+   */
+  function keepWords() {
+    let on;
+    try { on = peopleStatus().enabled; } catch { return false; }
+    if (!on) return true;
+    return ['typed', 'voice'].every((channel) => { const who = viewer(channel); return Boolean(who) && who.peopleOn === true && allowed(who); });
+  }
+  const recordDeps = { getConfig, people: peopleStatus, store, isLocked, keepWords, redact, now, log };
+  const decisions = createDecisions({
+    ...recordDeps, profileFor: fn(src('decisions').profileFor), riskOf: fn(src('decisions').riskOf), onWritten: () => recordsChanged('decisions'),
+  });
+  const reflection = createReflection({
+    ...recordDeps, lessons: fn(src('reflection').lessons), profileFor: fn(src('reflection').profileFor), onWritten: () => recordsChanged('reflections'),
+  });
+  const proposals = createProposals({ getConfig, store, viewer, allowed, isLocked, redact, now, log });
+  const snapshot = createSnapshot({
+    getConfig, readParts: (opts) => snapshotParts(opts), viewer, allowed, store, proposals, isLocked, now, timers, log,
+    // Every path that keeps a snapshot or touches the proposals tells the page: a person's own
+    // "now", an event, and the timer.
+    onChanged: (what) => recordsChanged(what),
+  });
+
+  /** What the page and the brain get of a kept snapshot: when, why, and what could not be read. Not the parts themselves. */
+  function snapshotBrief(latest) {
+    if (!latest || latest.ok !== true) return latest;
+    if (latest.recorded !== true) return { at: latest.at, ok: true, recorded: false };
+    const data = latest.snapshot && typeof latest.snapshot === 'object' ? latest.snapshot : {};
+    const kept = data.parts && typeof data.parts === 'object' ? data.parts : {};
+    const partsRead = {};
+    for (const name of PARTS) {
+      const p = kept[name];
+      partsRead[name] = p && typeof p === 'object' && p.ok === true
+        ? { ok: true, at: typeof p.at === 'number' ? p.at : null }
+        : { ok: false, reason: p && typeof p.reason === 'string' ? p.reason : 'not_measured' };
+    }
+    const improving = data.improving && typeof data.improving === 'object' ? data.improving : null;
+    const build = data.build && typeof data.build === 'object' ? data.build : null;
+    return {
+      at: latest.at,
+      ok: true,
+      recorded: true,
+      id: latest.id,
+      ts: latest.ts,
+      cause: latest.cause,
+      schemaVersion: latest.schemaVersion,
+      parts: partsRead,
+      unread: Array.isArray(data.unread) ? data.unread : [],
+      // How many proposals were open when it was taken; null with a reason when that was not read.
+      openProposals: improving && improving.ok === true && typeof improving.open === 'number' ? improving.open : null,
+      ...(improving && improving.ok === true ? null : { openProposalsReason: improving && typeof improving.reason === 'string' ? improving.reason : 'not_measured' }),
+      readMs: build && typeof build.readMs === 'number' ? build.readMs : null,
+      ...(build && typeof build.readMs === 'number' ? null : { readMsReason: 'not_measured' }),
+    };
+  }
+
+  /**
+   * The kept records of one kind, read-only. `channel`: who asks ('typed' or 'voice'); while People
+   * is on only the Owner or an Admin gets an answer. `openOnly`: of the proposals, only the open ones.
+   * Not read while the app is locked. Never throws; a kind that was not read is `{ at, ok: false, reason }`.
+   */
+  function records(kind, { channel = 'typed', openOnly = false } = {}) {
+    const at = now();
+    if (!RECORDS.includes(kind)) return notRead(at, 'error');
+    if (!enabled()) return notRead(at, 'off'); // nothing is asked, not even who is here
+    let locked = true;
+    try { locked = Boolean(isLocked()); } catch { locked = true; }
+    if (locked) return notRead(at, 'locked');
+    const ch = channel === 'voice' ? 'voice' : 'typed';
+    const who = viewer(ch);
+    if (!who || !allowed(who)) return notRead(at, 'not_allowed');
+    const role = who.role || undefined;
+    try {
+      switch (kind) {
+        case 'decisions': return decisions.read({ role });
+        case 'reflections': return reflection.read({ role });
+        case 'proposals': return proposals.list({ channel: ch, limit: PROPOSALS_SHOWN, ...(openOnly ? { state: 'open' } : null) });
+        default: return snapshotBrief(snapshot.latest({ channel: ch }));
+      }
+    } catch (err) {
+      warn(`${kind} could not be read`, err);
+      return notRead(now(), 'error');
+    }
+  }
+
+  /**
+   * A person at the screen accepts or dismisses a proposal. The proposal's state changes and one
+   * audit row is written; nothing else happens (proposals.js `decide`: `applied` is always false).
+   * There is no way to this from the engine: forEngine knows no such action.
+   */
+  function decideProposal(id, decision) {
+    try {
+      const done = proposals.decide(id, decision, { channel: 'typed' });
+      if (done && done.ok === true) recordsChanged('proposals');
+      return done;
+    } catch (err) {
+      warn('the proposal was not decided', err);
+      return notRead(now(), 'error');
+    }
+  }
+
+  /** A snapshot now, for the person on `channel`. Kept when its switch and the storage switch are on. */
+  async function snapshotNow({ channel = 'typed' } = {}) {
+    try {
+      const done = await snapshot.take({ channel: channel === 'voice' ? 'voice' : 'typed', cause: 'manual' });
+      if (!done || done.ok !== true) return done || notRead(now(), 'error');
+      // The page is told by snapshot.js itself, and only when a record was really kept.
+      // The page gets what was kept and when, not the six parts again (it reads those itself).
+      return { at: done.at, ok: true, stored: done.stored, unread: Array.isArray(done.snapshot && done.snapshot.unread) ? done.snapshot.unread : [] };
+    } catch (err) {
+      warn('the snapshot was not taken', err);
+      return notRead(now(), 'error');
+    }
+  }
+
+  // Engine and app events for the records. Each is a no-op while its switch is off, and none throws.
+  const quiet = (what, run) => { try { return run(); } catch (err) { warn(what, err); return notRead(now(), 'error'); } };
+  /** The engine's "task" event. The decision record first: the reflection takes its objective from it. */
+  function onTask(task) {
+    if (!enabled()) return;
+    quiet('the task was not recorded', () => decisions.onTask(task));
+    quiet('the task was not reflected on', () => reflection.onTask(task));
+  }
+  /** The engine's "run" event (a finished turn). */
+  function onRun(run) {
+    if (!enabled()) return;
+    quiet('the run was not reflected on', () => reflection.onRun(run));
+  }
+  /** The engine's "security" event: a refused tool, a blocked command, an approval answered. */
+  function onSecurity(kind, fields) {
+    if (!enabled()) return;
+    quiet('the security event was not recorded', () => decisions.onSecurity(kind, fields));
+  }
+  /** The engine's "self_fact" event, kind "fallback". */
+  function onFallback(fact) {
+    if (!enabled()) return;
+    quiet('the fallback was not recorded', () => decisions.onFallback(fact));
+  }
+
   /**
    * One part. `channel`: 'typed' (the person at the screen) or 'voice' (the person speaking).
    * `texts: false` leaves the words of memories out; `limit`: items per memory list.
@@ -263,9 +431,11 @@ function createSelf({
 
   /**
    * The engine's `self` event (jarvis_voice/self_state.py):
-   *   state  { part: one of PARTS | 'all', channel, engine?: capability list }
+   *   state  { part: one of PARTS | 'all' | one of RECORDS, channel, engine?: capability list }
    *   work   { channel }
-   * Read-only. While the app is locked nothing is read.
+   * Read-only. While the app is locked nothing is read. There is no action that writes: the brain
+   * can read its decision records, reflections, open proposals and the last snapshot's summary, and
+   * can never write one, accept or dismiss a proposal, or take a snapshot.
    */
   async function forEngine(action, rawArgs) {
     const at = now();
@@ -281,6 +451,7 @@ function createSelf({
     const part = typeof args.part === 'string' ? args.part : '';
     const opts = { channel, texts: true, limit: ENGINE_MEMORY_ITEMS };
     if (part === 'all') return snapshotParts(opts);
+    if (RECORDS.includes(part)) return records(part, { channel, openOnly: true });
     if (!PARTS.includes(part)) return notRead(at, 'error');
     return read(part, opts);
   }
@@ -360,6 +531,8 @@ function createSelf({
     // Counted from the last attempt, so a roll-up that fails is not tried again on every event.
     // After an emergency stop the event is only noted: the timer picks it up when the rest is over.
     if (!resting() && (job.lastAttemptAt == null || now() - job.lastAttemptAt >= ROLLUP_MIN_GAP_MS)) void rollUp(String(event));
+    // The snapshot loop (snapshot.js) hears the same event; it does nothing while its own switch is off.
+    try { snapshot.notify(String(event)); } catch (err) { warn('the snapshot loop was not told', err); }
     return true;
   }
 
@@ -372,6 +545,8 @@ function createSelf({
     if (!enabled()) return false;
     job.stoppedAt = now();
     job.dirty = false;
+    // The record writers and the snapshot loop rest with it.
+    for (const part of [decisions, reflection, snapshot]) { try { part.emergencyStop(); } catch (err) { warn('a part did not stop', err); } }
     return true;
   }
 
@@ -412,8 +587,12 @@ function createSelf({
   function setEnabled(on) {
     if (typeof on !== 'boolean') return { ok: false, code: 'bad_request' };
     const before = enabled();
-    // Switching off is written down while the tables may still be written.
-    if (before && !on) { try { store.recordEvent({ kind: 'switched_off', actor: 'user' }); } catch { /* the record is optional */ } }
+    // Switching off is written down while the tables may still be written. Rows past their keeping
+    // time go now: while it is off no job runs, so nothing would remove them later (only "Clear").
+    if (before && !on) {
+      try { store.recordEvent({ kind: 'switched_off', actor: 'user' }); } catch { /* the record is optional */ }
+      try { const pruned = store.prune(); if (pruned && pruned.ok) job.lastPruneAt = now(); } catch { /* the retention job is optional */ }
+    }
     const saved = config.set(MASTER, on);
     if (!saved.ok) return saved;
     if (on) {
@@ -421,6 +600,7 @@ function createSelf({
       if (!before) { try { store.recordEvent({ kind: 'switched_on', actor: 'user' }); } catch { /* the record is optional */ } }
     } else {
       stopTimer();
+      try { snapshot.stop(); } catch { /* no timer */ }
       job.dirty = false;
       engineCaps = null;
       capsCache = null;
@@ -431,8 +611,15 @@ function createSelf({
 
   startTimer(); // a no-op while the master is off
 
+  /** The app is closing: both timers go. */
+  function stop() {
+    stopTimer();
+    try { snapshot.stop(); } catch { /* no timer */ }
+  }
+
   return {
     PARTS,
+    RECORDS,
     enabled,
     state,
     setEnabled,
@@ -445,12 +632,20 @@ function createSelf({
     rollUp,
     emergencyStop,
     clearRecords,
+    records,
+    decideProposal,
+    snapshotNow,
+    onTask,
+    onRun,
+    onSecurity,
+    onFallback,
     viewer,
     allowed,
-    stop: stopTimer,
+    stop,
     store,
     parts,
+    recordParts: { decisions, reflection, proposals, snapshot },
   };
 }
 
-module.exports = { createSelf, createSelfConfig, PARTS, MASTER, SUB_SWITCHES, ROLLUP_MIN_GAP_MS, PRUNE_GAP_MS, STOP_REST_MS };
+module.exports = { createSelf, createSelfConfig, PARTS, RECORDS, MASTER, SUB_SWITCHES, ROLLUP_MIN_GAP_MS, PRUNE_GAP_MS, STOP_REST_MS };

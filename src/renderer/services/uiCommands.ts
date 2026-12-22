@@ -10,7 +10,9 @@
 import type { PageId } from '../components/TopBar';
 import { withoutCorrection } from './correction';
 
-export type ScreenId = PageId | 'settings' | 'home';
+// The Self page is not a screen the brain can open: its button is shown only while self-awareness is on and to the
+// Owner or an Admin, and `show_screen` stays exactly as it was.
+export type ScreenId = Exclude<PageId, 'self'> | 'settings' | 'home';
 export type SettingsPart = 'keys' | 'brain' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export const SCREENS: readonly ScreenId[] = ['home', 'visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status', 'settings'];

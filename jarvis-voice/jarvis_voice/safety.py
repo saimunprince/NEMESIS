@@ -1043,7 +1043,7 @@ _SECRET_ANYWHERE = (
     r"\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)(?=$|[\\\s'\"`),;|>:*?\]]))[^\\\s'\"`,;|)*?:]+(?<!\.pub)",
     r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?", r"\.git-credentials", r"[._]netrc",
     r"\.docker\\config\.json", r"gh\\hosts\.yml", r"\.credentials\.json", r"\.aws\\credentials", r"voice_beta\.json",
-    r"(?:secret|groq|openai|openrouter|gemini)_key\.json", r"jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json",
+    r"(?:secret|groq|openai|openrouter|gemini|undo)_key\.json", r"jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json",
     r"system32\\config\\(?:sam|system|security)", r"[^\\\s'\"`,;|()]*\.kdbx",
 )
 # Generic names: secret as files, but in a shell only when something reads / copies them.
@@ -1084,6 +1084,7 @@ _SECRET_NAMES = (
     "wallet.dat", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".env", ".env.local", ".env.production",
     ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", "voice_beta.json", "secret_key.json", "openai_key.json",
     "groq_key.json", "openrouter_key.json", "gemini_key.json", ".credentials.json", "credentials", "credentials.json",
+    "undo_key.json",
 )
 
 
@@ -2138,6 +2139,245 @@ def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_di
 def approval_summary(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", limit: int = 240) -> str:
     """The banner text: the kind of action plus the command itself (shortened). "" = no approval needed."""
     kind = irreversible(tool_name, tool_input, memory_dir)
+    if not kind:
+        return ""
+    command = " ".join(str((tool_input or {}).get("command") or "").split())
+    if len(command) > limit:
+        command = command[: limit - 1] + "…"
+    return f"{kind}: {command}"
+
+
+# ── Git commands that destroy work (intelligence plan I8) ────────────────────
+#
+# These always ask on screen (agent.py `_review`), whatever "Ask before irreversible actions" says:
+# each one throws away work that Git itself cannot bring back (uncommitted changes, untracked files,
+# a stash, an unmerged branch) or rewrites history other people already have. Matching is loose on
+# purpose: a command that only mentions one of these in a message asks once too often, never too
+# seldom. `git reset --hard` and `git clean -f` keep the words irreversible() already had.
+_GIT_HEAD = r"\bgit(?:\.exe)?\b[^\n;|&]*\s"
+_GIT_REST = r"[^\n;|&]*"
+_GIT_CLEAN_LONG = re.compile(_GIT_HEAD + r"clean\b" + _GIT_REST + r"\s--force\b", re.I)
+_GIT_CHECKOUT = re.compile(_GIT_HEAD + r"checkout\b" + _GIT_REST + r"\s(?:--(?=\s+\S)|\.(?=\s|$)|-f\b|--force\b)", re.I)
+# `git checkout <path>` without "--" (review of I8): the words after "checkout", looked at by _checkout_paths.
+_GIT_CHECKOUT_ARGS = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:checkout)\b(" + _GIT_REST + r")")
+# These make or move a branch: what follows is a branch name and a start point, never a file.
+_GIT_CHECKOUT_BRANCH = re.compile(r"\s(?:-b|-B|--orphan|--detach|-d|-t|--track|-p|--patch)(?=\s|=|$)")
+_GIT_MOVED_TO = re.compile(r"(?:\s-C|\b(?:cd|chdir|pushd|set-location|sl))\s+(\"[^\"]+\"|'[^']+'|[^\s;|&]+)", re.I)
+_GIT_SWITCH = re.compile(_GIT_HEAD + r"switch\b" + _GIT_REST + r"\s(?:--discard-changes|--force|-f)\b", re.I)
+_GIT_PUSH = re.compile(
+    _GIT_HEAD + r"push\b" + _GIT_REST
+    + r"\s(?:-[a-z]*f[a-z]*\b|--force(?:-with-lease|-if-includes)?\b|--mirror\b|--delete\b|-d\b|\+[\w./-]+|:[\w./-]+)", re.I)
+_GIT_STASH = re.compile(_GIT_HEAD + r"stash\s+(?:drop|clear)\b", re.I)
+_GIT_REBASE = re.compile(_GIT_HEAD + r"rebase\b(" + _GIT_REST + r")", re.I)
+_GIT_REBASE_CONTROL = re.compile(r"\s--(?:abort|continue|skip|quit|edit-todo|show-current-patch)\b", re.I)
+# Case matters for these two: `branch -d` only deletes a merged branch, `-D` any; `restore -S` only unstages.
+# A forced delete is -D, or a delete flag (-d, --delete) with a force flag (-f, --force) in any order or in
+# one cluster (-df, -fd): _branch_forced_delete.
+_GIT_BRANCH = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:branch)\b(" + _GIT_REST + r")")
+_GIT_BRANCH_BIG_D = re.compile(r"\s-[a-zA-Z]*D[a-zA-Z]*(?=\s|$)")
+_GIT_BRANCH_DELETE = re.compile(r"\s(?:(?i:--delete)\b|-[a-zA-Z]*d[a-zA-Z]*(?=\s|$))")
+_GIT_BRANCH_FORCE = re.compile(r"\s(?:(?i:--force)\b|-[a-zA-Z]*f[a-zA-Z]*(?=\s|$))")
+_GIT_RESTORE = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:restore)\b(" + _GIT_REST + r")")
+_GIT_STAGED = re.compile(r"\s-(?:-staged\b|[A-Za-z]*S)")
+_GIT_WORKTREE = re.compile(r"\s-(?:-worktree\b|[A-Za-z]*W)")
+# The command says where Git runs, so the brain's working folder does not tell which repository it is.
+# GIT_DIR / GIT_WORK_TREE / GIT_COMMON_DIR set in the command do the same (`GIT_DIR=… git …`, `$env:GIT_DIR=…`).
+_GIT_ELSEWHERE = re.compile(
+    r"\s-C\s|--git-dir\b|--work-tree\b|\bgit_(?:dir|work_tree|common_dir)\b|\b(?:cd|chdir|pushd|set-location|sl)\s", re.I)
+# A shell line carried on to the next one: backslash (Bash), backtick (PowerShell) or caret (cmd) before the line end.
+_LINE_CONTINUED = re.compile(r"[\\`^][ \t]*\r?\n[ \t]*")
+GIT_CONFIG_MAX_BYTES = 1024 * 1024  # first value: a repository's config and packed-refs are far smaller
+
+
+def _read_small(path: str) -> str | None:
+    try:
+        if os.path.getsize(path) > GIT_CONFIG_MAX_BYTES:
+            return None
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def git_branch_published(cwd: str) -> bool | None:
+    """Is the branch checked out in `cwd`'s repository on a server already? None = cannot tell.
+
+    Read from the repository's own files (HEAD, config, the remote-tracking refs); Git is never run.
+    True when the branch has an upstream in the config or a remote-tracking ref of the same name."""
+    folder = os.path.abspath(cwd) if cwd else ""
+    git_dir = ""
+    for _ in range(40):
+        if not folder:
+            break
+        marker = os.path.join(folder, ".git")
+        if os.path.isdir(marker):
+            git_dir = marker
+            break
+        if os.path.isfile(marker):  # a worktree or a submodule: ".git" is a file that names the real folder
+            text = _read_small(marker) or ""
+            if text.startswith("gitdir:"):
+                git_dir = os.path.normpath(os.path.join(folder, text[len("gitdir:"):].strip()))
+            break
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    if not git_dir or not os.path.isdir(git_dir):
+        return None
+    head = (_read_small(os.path.join(git_dir, "HEAD")) or "").strip()
+    if not head.startswith("ref: refs/heads/"):
+        return None  # a detached HEAD (or no HEAD): which commits a rebase rewrites is not known
+    branch = head[len("ref: refs/heads/"):]
+    common = git_dir
+    shared = _read_small(os.path.join(git_dir, "commondir"))
+    if shared and shared.strip():
+        common = os.path.normpath(os.path.join(git_dir, shared.strip()))
+    config = _read_small(os.path.join(common, "config"))
+    if config is None:
+        return None
+    section = re.search(r'^\s*\[branch\s+"' + re.escape(branch) + r'"\s*\]([^\[]*)', config, re.M)
+    if section and re.search(r"^\s*(?:remote|merge)\s*=\s*\S", section.group(1), re.M):
+        return True
+    remotes = os.path.join(common, "refs", "remotes")
+    try:
+        for remote in os.listdir(remotes):
+            if os.path.isfile(os.path.join(remotes, remote, *branch.split("/"))):
+                return True
+    except OSError:
+        pass
+    packed_file = os.path.join(common, "packed-refs")
+    if os.path.exists(packed_file):
+        packed = _read_small(packed_file)
+        if packed is None:
+            return None
+        if re.search(r"\srefs/remotes/[^/\s]+/" + re.escape(branch) + r"\s*$", packed, re.M):
+            return True
+    return False
+
+
+def shell_moves(tool_name: str, tool_input: Mapping[str, Any] | None) -> bool:
+    """Does this shell command change folder (cd, pushd, Set-Location)? The shell may keep that folder for
+    its next command, so afterwards the brain's working folder no longer says where Git runs (agent.py)."""
+    if tool_name not in SHELL_TOOLS:
+        return False
+    text = str((tool_input or {}).get("command") or "")
+    return bool(re.search(r"\b(?:cd|chdir|pushd|popd|set-location|sl)\b", text, re.I))
+
+
+def _branch_forced_delete(rest: str) -> bool:
+    """`git branch` arguments that delete a branch whether or not it is merged."""
+    if _GIT_BRANCH_BIG_D.search(rest):
+        return True
+    return bool(_GIT_BRANCH_DELETE.search(rest) and _GIT_BRANCH_FORCE.search(rest))
+
+
+def _is_unc(path: str) -> bool:
+    return path.startswith(("\\\\", "//"))
+
+
+def _checkout_paths(rest: str, command: str, cwd: str, moved: bool) -> bool:
+    """`git checkout <path>` written without "--": it overwrites those files with no question from Git.
+
+    Two or more plain words after "checkout" (`HEAD src/`) are always a tree and paths. One plain word is a
+    branch (`main`) unless a file or folder of that name is there: looked for in the brain's working folder
+    (the engine's own when none is set) and in any folder the command itself moves to (-C, cd). Only whether
+    the name exists is asked of the disk; nothing is read, and a network path is never touched. When an
+    earlier command changed folder (`moved`), the place is not known: a word that is written like a file
+    (`./x`, `x/`, `a.py`) asks too."""
+    if _GIT_CHECKOUT_BRANCH.search(rest):
+        return False
+    words = [word.strip("'\"") for word in rest.split()]
+    words = [word for word in words if word and not word.startswith("-") and not re.match(r"^\d*[<>]", word)]
+    if len(words) >= 2:
+        return True
+    if not words:
+        return False
+    word = words[0]
+    if _is_unc(word):
+        return True   # a network path is a path, and is not looked up
+    start = cwd or os.getcwd()
+    bases = [] if _is_unc(start) else [start]
+    for found in _GIT_MOVED_TO.finditer(command):
+        folder = found.group(1).strip("'\"")
+        if folder and not _is_unc(folder):
+            bases.append(folder if os.path.isabs(folder) else os.path.join(start, folder))
+    if moved and re.search(r"^\.{1,2}[\\/]|[\\/]$|\.[A-Za-z]\w{0,5}$", word):
+        return True
+    for base in bases:
+        target = word if os.path.isabs(word) else os.path.join(base, word)
+        try:
+            if any(mark in word for mark in "*?["):
+                import glob
+
+                if glob.glob(os.path.join(glob.escape(base), word) if not os.path.isabs(word) else word):
+                    return True
+            elif os.path.lexists(target):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def destructive_git(tool_name: str, tool_input: Mapping[str, Any] | None, cwd: str = "", moved: bool = False) -> str:
+    """What this shell command would destroy through Git, in a few plain words; "" when nothing.
+
+    reset --hard, clean -f, checkout -- / checkout . / checkout -f / checkout of a file or folder,
+    restore (not only --staged), switch --discard-changes, push --force / --delete / --mirror,
+    branch -D (or -d with -f), stash drop / clear, and a rebase of a branch that is already on a server
+    (git_branch_published; cannot tell = ask).
+
+    `moved`: an earlier shell command of this session changed folder, so `cwd` may not be where Git runs:
+    a rebase then asks, as it does when the command itself names another place.
+
+    A command carried over several lines (backslash, backtick or caret before the line end) is read as
+    the one line the shell runs."""
+    if tool_name not in SHELL_TOOLS:
+        return ""
+    text = str((tool_input or {}).get("command") or "")
+    if "git" not in text.lower():
+        return ""
+    text = _LINE_CONTINUED.sub(" ", text)
+    forms = _views(text, tool_name == "Bash").all
+    # Case kept (the views are lower case): the original, and the original without quotes and escapes.
+    cased = tuple(dict.fromkeys((text, re.sub(r"[`'\"^]", "", text))))
+
+    def hit(pattern: re.Pattern[str]) -> bool:
+        return any(pattern.search(form) for form in forms)
+
+    if hit(_GIT_RESET):
+        return "Throw away uncommitted code changes"
+    if hit(_GIT_CLEAN) or hit(_GIT_CLEAN_LONG):
+        return "Delete files Git does not track"
+    if hit(_GIT_CHECKOUT) or hit(_GIT_SWITCH):
+        return "Throw away uncommitted changes to files (Git)"
+    for form in cased:
+        for found in _GIT_CHECKOUT_ARGS.finditer(form):
+            if _checkout_paths(found.group(1), form, cwd, moved):
+                return "Throw away uncommitted changes to files (Git)"
+    for form in cased:
+        for found in _GIT_RESTORE.finditer(form):
+            rest = found.group(1)
+            if not _GIT_STAGED.search(rest) or _GIT_WORKTREE.search(rest):
+                return "Throw away uncommitted changes to files (Git)"
+    if hit(_GIT_PUSH):
+        return "Overwrite or delete history on the Git server (force push)"
+    if any(_branch_forced_delete(found.group(1)) for form in cased for found in _GIT_BRANCH.finditer(form)):
+        return "Delete a Git branch that may hold work not merged anywhere"
+    if hit(_GIT_STASH):
+        return "Delete changes saved in the Git stash"
+    for form in forms:
+        for found in _GIT_REBASE.finditer(form):
+            if _GIT_REBASE_CONTROL.search(found.group(1)):
+                continue  # --abort / --continue / --skip: steps of a rebase already agreed to
+            if moved or any(_GIT_ELSEWHERE.search(view) for view in forms) or git_branch_published(cwd) is not False:
+                return "Rewrite Git history that may already be on the server (rebase)"
+    return ""
+
+
+def git_summary(tool_name: str, tool_input: Mapping[str, Any] | None, cwd: str = "", limit: int = 240,
+                moved: bool = False) -> str:
+    """The banner for a destructive Git command: the kind, then the command (shortened). "" = no question."""
+    kind = destructive_git(tool_name, tool_input, cwd, moved)
     if not kind:
         return ""
     command = " ".join(str((tool_input or {}).get("command") or "").split())

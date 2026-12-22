@@ -2,6 +2,29 @@
 
 All notable changes to Jarvis. Newest first. Sections follow Keep a Changelog (Added, Changed, Fixed, Security).
 
+## Unreleased (20 December 2026, self-awareness, branch `self-awareness`)
+
+Off by default, behind one switch in Settings > AI brain. Built and covered by automatic tests; **not tried by hand** (the app was not started with it, and no real conversation was held). Plan and status: `docs/SELF_AWARENESS_PLAN.md`, section 8.
+
+### Added
+- Jarvis can answer questions about itself from records the app can show: who it is and what it is for, which model it is using, what it can and cannot do right now and why, how this PC and its services are doing, what is stored in memory, what it is working on, its last recorded mistake, and what it would improve. Where there is no record it says so; it does not guess.
+- Short records of its own work, written by fixed rules with no model asked: a decision record when a task or workflow starts, a step is refused or approved, or another brain is taken after a failure; and one reflection per finished task and per turn in which something went wrong.
+- Improvement proposals found by fixed rules over recorded numbers (a tool that keeps failing, a failure that repeats, unconfirmed memories nobody used, memories that disagree, work waiting for something a person can switch on). A proposal is only a note: accepting it changes nothing by itself.
+- A "Self" page beside Status, shown only while the switch is on and, with People on, to the Owner or an Admin. It shows identity, system, abilities, memory, work, decisions, reflections, proposals with Accept and Dismiss, the last snapshot, and a button that clears the kept records. Values that were not read say "Not measured". English and Bangla.
+
+### Security
+- Nothing in this feature can change code, a permission, a key, a safety rule, a setting or a skill. The brain's two tools only read; it cannot write a record, accept or dismiss a proposal, or take a snapshot. Every text passes the redaction before it is kept or shown. Nothing runs while the app is locked, and the writers rest for 15 minutes after the emergency stop.
+- It says plainly that it is a program, is not conscious and has no feelings.
+- Review fixes (22 December): the text of an approval question (the command, the typed text, a task's goal, a scheduled prompt) is no longer kept in a decision record, only the kind of step; a failure's reason is kept as a class name, not as words; reading decision records or reflections back now counts as outside content for the taint gate; more secret shapes are redacted (Banglish and Bangla password and PIN sentences, card numbers, passwords in common commands); with People on, a task's words are kept only when the Owner or an Admin is the person here; the kept snapshot leaves out the character's description.
+
+### Fixed
+- A task whose engine process only went away is no longer recorded as stopped; its real ending is recorded when it comes.
+- A turn whose effect could not be checked yet (an app that was started) is no longer recorded as a mistake.
+- A refused tool's record no longer names the safety rules as the cause when the event does not say which gate refused it.
+- An open proposal says whether the last check still found it, and the Self page is told when the loop keeps a snapshot or touches a proposal by itself.
+- The Self page shows a mistake's number and detail, "Not measured" for a database state that was not read, and "Nothing recorded" for an empty list of engines or services.
+- Records past their keeping time are removed when the feature is switched off.
+
 ## Unreleased (19 December 2026, wave 2, branch `wave2`)
 
 ### Added

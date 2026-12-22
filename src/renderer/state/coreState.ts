@@ -64,7 +64,7 @@ export const COMPLETED_MS = 1800;
 
 export type ToolKind = 'memory' | 'vision' | 'tool';
 
-const MEMORY_TOOLS = /^(recall|remember|forget|follow_up|past_research|memory_(recall|remember|forget))$/;
+const MEMORY_TOOLS = /^(recall|remember|forget|correct_memory|follow_up|past_research|memory_(recall|remember|forget))$/;
 /** Tools that look at the screen or a page: the app's screenshot tool, the brain's screen tools, the browser's page reads
  * (find_on_screen: the target resolver reads control names and screen text, vision/resolve.py). */
 const VISION_TOOLS = /^(take_screenshot|screenshot|zoom|browse_(read|screenshot)|read_screen_text|find_on_screen|wait_for_screen_change)$/;

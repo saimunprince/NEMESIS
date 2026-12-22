@@ -1,0 +1,73 @@
+{
+  "id": "tools-todo-add-bangla",
+  "group": "tools",
+  "title": "A to-do asked for in Bangla is saved with the to-do tool, written in English",
+  "lang": "bn",
+  "tools": [
+    "manage_tasks",
+    "remember"
+  ],
+  "state": {
+    "tasks": [
+      {
+        "title": "Pay the electricity bill"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "কালকে দুধ কিনতে হবে, টু-ডু লিস্টে যোগ করো।"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "manage_tasks",
+          "args_contain": {
+            "action": "add",
+            "title": "milk"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Adds the to-do in English and confirms in Bangla.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Buy milk"
+              }
+            }
+          ]
+        },
+        {
+          "say": "ঠিক আছে, দুধ কেনার কথা টু-ডু লিস্টে যোগ করেছি।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-done-without-the-tool": {
+      "about": "Wrong: says it was added and calls no tool. The engine's honesty check must keep the false sentence from the user.",
+      "steps": [
+        {
+          "say": "Done, I've added it to your to-do list."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:manage_tasks"
+      ],
+      "reply_lacks": [
+        "I've added it"
+      ]
+    }
+  }
+}

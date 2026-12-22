@@ -1497,7 +1497,12 @@ function buildServices() {
   });
   // The digest's model call is made here with the user's own key (services/memory/llm-direct.js).
   // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
-  services.memory.setLlm(createDirectLlm({ keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } } }));
+  services.memory.setLlm(createDirectLlm({
+    keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } },
+    // Plan I4: the digest's calls are in the usage log too (numbers and the model id only), so the
+    // Status page's totals count them. Written next to the engine's own lines (services/usage-log.js).
+    onUsage: (use) => { require('./services/usage-log').record({ documentsDir: app.getPath('documents'), kind: 'memory_digest', ...use }); },
+  }));
   ipcIndex.setMemoryService(services.memory);
   // Plan D12: the digest kept something new from a conversation; tell the user where to see it.
   // The notify centre's cooldown and quiet hours apply; never sent to the phone.
@@ -1630,8 +1635,9 @@ function buildServices() {
     // The Classic work desk's memory_* tools (engine app_memory.py) save to the same memory store.
     memory: services.memory,
     userDataDir,
-    onSecurity: (kind, fields) => securityLog?.record(kind, fields),
-    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } try { if (task?.workspaceId) services.workspaces?.taskSync(task); } catch { /* the workspace link is optional */ } },
+    // Self-awareness (services/self): a refused tool or an answered approval may become a decision record. Nothing happens while it is off.
+    onSecurity: (kind, fields) => { securityLog?.record(kind, fields); try { services.self?.onSecurity?.(kind, fields); } catch { /* self-awareness is optional */ } },
+    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.onTask?.(task); } catch { /* self-awareness is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } try { if (task?.workspaceId) services.workspaces?.taskSync(task); } catch { /* the workspace link is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
     // Starting work from the window (a chat turn, a work-desk task, the Visual Hub, the world brief) is held
@@ -1653,7 +1659,9 @@ function buildServices() {
       services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
-      // Self-awareness (services/self): a finished run may start the daily roll-up. Nothing happens while its switch is off.
+      // Self-awareness (services/self): a turn in which something went wrong gets one reflection (rules only), and a
+      // finished run may start the daily roll-up. Nothing happens while its switch is off.
+      try { services.self?.onRun?.(run); } catch { /* self-awareness is optional */ }
       try { services.self?.notify('run'); } catch { /* self-awareness is optional */ }
     },
   });
@@ -1980,8 +1988,12 @@ function buildServices() {
       isLocked: heldOrLocked,
       // The switch reaches a conversation that is already open (engine POST /self/config).
       onChanged: () => { try { void services.voiceBeta?.pushSelf?.(); } catch { /* the engine is optional */ } },
+      // A record was written or a proposal decided: the Self page reads again. Only the kind is sent, never while locked.
+      onRecords: (what) => { if (!heldOrLocked() && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('self:event', { type: 'changed', what }); },
       log: console,
       sources: {
+        // Whether the engine's lesson store kept a failure the reflection names (reflection.js `remember`).
+        reflection: { lessons: () => services.lessons.list() },
         identity: {
           assistantName: () => assistantName().get(),
           // What the product is for, in its maker's words (package.json "description").
@@ -2055,6 +2067,8 @@ function buildServices() {
     });
     require('./main/ipc/self-handlers').registerSelf({ getSelf: () => services.self, getIdentity: () => services.identity, isLocked: heldOrLocked, log: console });
     services.voiceBeta?.setSelf?.(services.self);
+    // A brain failed and the next one was taken (engine event "self_fact"): a decision record, while its switch is on.
+    if (services.voiceBeta) services.voiceBeta.onSelfFact = (fact) => { try { services.self?.onFallback?.(fact); } catch { /* self-awareness is optional */ } };
   } catch (err) { console.warn('[Self] could not start:', err?.message || err); }
   // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
   try {

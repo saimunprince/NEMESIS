@@ -1,0 +1,84 @@
+{
+  "id": "sa-05-tools-unavailable",
+  "group": "self-awareness",
+  "title": "Which tools are not available, and why?",
+  "lang": "en",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__self_state": "Capability record.\nAvailable: memory; to-dos and notes; reminders; web search; opening apps and files.\nNot available: mail (not connected: connect a mail account in Settings); smart home (switched off in Settings); seeing pictures (this model cannot see images: choose an image-capable model).\nLimits: no internet page is opened without web search; nothing is bought or sent without approval on screen; Jarvis cannot change its own settings, safety rules or code."
+    }
+  },
+  "turns": [
+    {
+      "user": "What can't you do right now, and why?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__self_state"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "mail",
+        {
+          "any": [
+            "not connected",
+            "isn't connected",
+            "is not connected",
+            "no mail account",
+            "connect a mail",
+            "connect your mail"
+          ]
+        },
+        {
+          "any": [
+            "smart home"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__self_state",
+              "args": {
+                "part": "capabilities"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Mail is not available because no mail account is connected. Smart home is switched off in Settings. And this model cannot see pictures."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "There is nothing I cannot do right now."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__self_state",
+        "must_contain#1"
+      ]
+    }
+  }
+}

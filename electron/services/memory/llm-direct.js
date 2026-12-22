@@ -99,7 +99,7 @@ async function askGemini({ key, req, fetchImpl, timeoutMs, signal }) {
         input: num(meta.promptTokenCount),
         output: num(meta.candidatesTokenCount) + num(meta.thoughtsTokenCount),
       } : null;
-      return text ? { ok: true, text, provider: 'gemini', usage } : { ok: false, code: 'empty' };
+      return text ? { ok: true, text, provider: 'gemini', model, usage } : { ok: false, code: 'empty' };
     }
     last = classify(res.status, res.data);
     // Another model does not help a wrong key, a used-up key or a dead connection.
@@ -122,7 +122,7 @@ async function askOpenRouter({ key, req, fetchImpl, timeoutMs, signal }) {
       input: num(u.prompt_tokens), output: num(u.completion_tokens),
       ...(Number.isFinite(Number(u.cost)) && u.cost !== null ? { costUsd: Number(u.cost) } : {}),
     } : null;
-    return text ? { ok: true, text, provider: 'openrouter', usage } : { ok: false, code: 'empty' };
+    return text ? { ok: true, text, provider: 'openrouter', model: OPENROUTER_SEARCH_MODEL, usage } : { ok: false, code: 'empty' };
   }
   const code = classify(res.status, res.data);
   return { ok: false, code: code === 'model' ? 'error' : code };
@@ -142,8 +142,10 @@ async function askAnthropic({ key, req, fetchImpl, timeoutMs, signal }) {
     const usage = u ? {
       input: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
       output: num(u.output_tokens),
+      // Plan I4: the part of `input` that came from the prompt cache, for the usage log only.
+      cacheRead: num(u.cache_read_input_tokens),
     } : null;
-    return text ? { ok: true, text, provider: 'anthropic', usage } : { ok: false, code: 'empty' };
+    return text ? { ok: true, text, provider: 'anthropic', model: ANTHROPIC_SEARCH_MODEL, usage } : { ok: false, code: 'empty' };
   }
   const msg = JSON.stringify((res.data && res.data.error) || '').toLowerCase();
   // Claude answers 400 when the account has no credit left.
@@ -154,11 +156,14 @@ async function askAnthropic({ key, req, fetchImpl, timeoutMs, signal }) {
 
 /**
  * @param {{ keys: { gemini?: () => string, geminiBackup?: () => string, openrouter?: () => string, anthropic?: () => string },
- *           fetchImpl?: Function, timeoutMs?: number }} opts
+ *           fetchImpl?: Function, timeoutMs?: number,
+ *           onUsage?: (use: { provider: string, model: string, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, costUsd?: number, durationMs: number }) => void }} opts
+ *   `onUsage` (plan I4) is told about every call that got an answer: numbers and the model's id
+ *   only, never any text. `costUsd` there is only a cost the provider itself reported (OpenRouter).
  * @returns {(req: { system: string, user: string, maxOutputTokens?: number, signal?: AbortSignal }) => Promise<{ text: string, costUsd?: number,
  *           usage?: { provider: string, input: number, output: number } }>}
  */
-function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, onUsage = null } = {}) {
   const read = (fn) => { try { return typeof fn === 'function' ? String(fn() || '').trim() : ''; } catch { return ''; } };
   return async function directLlm(input) {
     const req = {
@@ -182,9 +187,25 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = REQUEST_TIM
     let last = 'error';
     for (const attempt of attempts) {
       if (signal && signal.aborted) throw fail('aborted');
+      const startedAt = Date.now();
       const res = await attempt();
       if (res.ok) {
         const costUsd = costOf(res.provider, res.usage);
+        if (typeof onUsage === 'function') {
+          try {
+            onUsage({
+              provider: res.provider,
+              model: res.model,
+              ...(res.usage ? {
+                inputTokens: Math.max(0, res.usage.input - num(res.usage.cacheRead)),
+                outputTokens: res.usage.output,
+                ...(num(res.usage.cacheRead) > 0 ? { cacheReadTokens: num(res.usage.cacheRead) } : {}),
+              } : {}),
+              ...(res.usage && Number.isFinite(res.usage.costUsd) ? { costUsd: res.usage.costUsd } : {}),
+              durationMs: Date.now() - startedAt,
+            });
+          } catch { /* the usage log never breaks the digest */ }
+        }
         return {
           text: res.text,
           ...(Number.isFinite(costUsd) ? { costUsd } : {}),

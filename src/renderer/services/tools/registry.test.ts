@@ -96,6 +96,21 @@ describe('tool registry', () => {
     expect(ipc.invoke).toHaveBeenCalledWith('memory:forget-query', { query: 'favourite colour', mind: 'voice' });
   });
 
+  it('correct_memory: goes to memory:remember with the old memory named, and reports a refusal plainly (plan I2)', async () => {
+    const done = make({ 'memory:remember': { ok: true, id: 9, message: 'Corrected. The older memory "Their favourite colour is teal" is replaced by "Their favourite colour is blue" and kept as history.' } });
+    expect(await done.registry.run('correct_memory', { old: 'favourite colour teal', text: 'Their favourite colour is blue' })).toMatchObject({
+      ok: true,
+      text: expect.stringContaining('kept as history'),
+      summary: 'Corrected: Their favourite colour is blue',
+    });
+    expect(done.ipc.invoke).toHaveBeenCalledWith('memory:remember', { text: 'Their favourite colour is blue', source: 'voice', corrects: 'favourite colour teal' });
+    const none = make({ 'memory:remember': { ok: false, reason: 'not_found', message: 'No clear match for the memory to correct, so nothing was changed.' } });
+    expect(await none.registry.run('correct_memory', { old: 'boat', text: 'They own a boat' })).toMatchObject({ ok: false, text: expect.stringContaining('nothing was changed'), summary: 'Nothing was corrected' });
+    const bad = make();
+    expect(await bad.registry.run('correct_memory', { text: 'They own a boat' })).toMatchObject({ ok: false, summary: 'Bad arguments' });
+    expect(bad.ipc.invoke).not.toHaveBeenCalled();
+  });
+
   it('bad arguments never reach the main process', async () => {
     const { ipc, registry } = make();
     const result = await registry.run('remember', { text: 42 });

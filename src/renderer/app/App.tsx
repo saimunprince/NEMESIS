@@ -51,6 +51,8 @@ import { interpText } from '../features/assist/strings';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
+import { SelfPage } from '../features/self/SelfPage';
+import { getSelfState } from '../services/selfAwareness';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
 import { useBrowserOverlay } from '../services/browser/overlay';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
@@ -71,6 +73,7 @@ import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness
 import { ActionTrail } from '../features/command/ActionTrail';
 import { ConsolePanel } from '../features/console/ConsolePanel';
 import { Icon } from '../components/Icon';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
 import { VoiceDiagnostics } from '../features/status/VoiceDiagnostics';
 import { SFX_EVENT, installUiSounds, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
@@ -171,6 +174,25 @@ function Shell({ account }: { account: GateAccount }) {
   // People: who Jarvis is dealing with (the chip), and the short camera looks the user switched on.
   const identity = useIdentity(ipc);
   useIdentityWatch(ipc, identity.status, isLocked);
+  // The Self page's button (features/self): only while self-awareness is on and the main process says this person
+  // may see it (People on: the Owner or an Admin). Asked again after Settings or a page closes, and when the
+  // lock or the person changes. No answer, or any refusal, means no button.
+  const [selfShown, setSelfShown] = useState(false);
+  const personNow = identity.status ? `${identity.status.state.profileId}:${identity.status.state.role}:${identity.status.enabled}` : '';
+  useEffect(() => {
+    if (isLocked) {
+      setSelfShown(false);
+      return undefined;
+    }
+    if (settingsOpen) return undefined;
+    let live = true;
+    void getSelfState(ipc)
+      .then((res) => live && setSelfShown(res.ok === true && res.enabled === true))
+      .catch(() => live && setSelfShown(false));
+    return () => {
+      live = false;
+    };
+  }, [ipc, isLocked, settingsOpen, page, personNow]);
   const wake = useCallback((message?: unknown) => {
     if (isLocked) return;
     // Plan S5 (a switch, off by default): words said after the name are the first line.
@@ -439,6 +461,7 @@ function Shell({ account }: { account: GateAccount }) {
         onSettings={() => openSettings('keys')}
         page={settingsOpen ? null : page}
         onPage={openPage}
+        selfPage={selfShown}
         status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><IdentityChip status={identity.status} onOpen={() => openSettings('people')} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
         extra={
           <>
@@ -528,48 +551,58 @@ function Shell({ account }: { account: GateAccount }) {
           </div>
         </aside>
       </div>
-      <SettingsView
-        ipc={ipc}
-        open={settingsOpen}
-        conversationLive={jarvis.state.connection === 'online'}
-        onListenMode={(mode) => {
-          // An open conversation keeps the way it listens; the next one reads it again.
-          if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
-        }}
-        onClose={closeSettings}
-        initialSection={settingsSection}
-        sectionAsk={settingsAsk}
-        onRerunSetup={() => {
-          setSettingsOpen(false);
-          setSetup('rerun');
-        }}
-        onTour={startTour}
-        speakReplies={jarvis.speakReplies}
-        onSpeakReplies={jarvis.setSpeakReplies}
-      />
+      {/* Plan I9: a throw while a page draws shows a small "this page failed" panel, not a blank window. */}
+      <ErrorBoundary scope="page:settings" onClose={closeSettings} hidden={!settingsOpen}>
+        <SettingsView
+          ipc={ipc}
+          open={settingsOpen}
+          conversationLive={jarvis.state.connection === 'online'}
+          onListenMode={(mode) => {
+            // An open conversation keeps the way it listens; the next one reads it again.
+            if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
+          }}
+          onClose={closeSettings}
+          initialSection={settingsSection}
+          sectionAsk={settingsAsk}
+          onRerunSetup={() => {
+            setSettingsOpen(false);
+            setSetup('rerun');
+          }}
+          onTour={startTour}
+          speakReplies={jarvis.speakReplies}
+          onSpeakReplies={jarvis.setSpeakReplies}
+        />
+      </ErrorBoundary>
       {tour && <Tour onClose={() => setTour(false)} />}
       {billingOpen && <BillingPanel ipc={ipc} onClose={() => setBillingOpen(false)} onAccount={() => { setBillingOpen(false); openSettings('account'); }} />}
       {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
-      {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
-      {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
-      {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
-      {page === 'routines' && <RoutinesPage ipc={ipc} onClose={closePage} />}
-      {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
-      {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
-      {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
-      {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
+      {page && (
+        <ErrorBoundary key={page} scope={`page:${page}`} onClose={closePage}>
+          {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
+          {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
+          {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
+          {page === 'routines' && <RoutinesPage ipc={ipc} onClose={closePage} />}
+          {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
+          {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
+          {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
+          {page === 'self' && <SelfPage ipc={ipc} onClose={closePage} />}
+          {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
+        </ErrorBoundary>
+      )}
       {pastOpen && (
-        <PastChatView
-          ipc={ipc}
-          chat={pastOpen}
-          onClose={() => setPastOpen(null)}
-          onDeleted={() => {
-            // Taken off the list here: the file is written in the background, so reading it back now could still show it.
-            const goneId = pastOpen.id;
-            setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
-            setPastOpen(null);
-          }}
-        />
+        <ErrorBoundary key={pastOpen.id} scope="page:past-chat" onClose={() => setPastOpen(null)}>
+          <PastChatView
+            ipc={ipc}
+            chat={pastOpen}
+            onClose={() => setPastOpen(null)}
+            onDeleted={() => {
+              // Taken off the list here: the file is written in the background, so reading it back now could still show it.
+              const goneId = pastOpen.id;
+              setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
+              setPastOpen(null);
+            }}
+          />
+        </ErrorBoundary>
       )}
       {setup && (
         <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} suggestedName={account.name} onDone={() => {

@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { registerSelf, PARTS, CLEARABLE } = require('../../electron/main/ipc/self-handlers');
+const { registerSelf, PARTS, CLEARABLE, RECORDS, DECISIONS } = require('../../electron/main/ipc/self-handlers');
 const { TABLES } = require('../../electron/services/self/tables');
 const { createSelf, createSelfConfig, MASTER } = require('../../electron/services/self');
 const { VoiceBetaManager } = require('../../electron/services/voice-beta-manager');
@@ -18,7 +18,7 @@ const { taskSummary, plainTask } = require('../../electron/services/voice-beta/s
 const ROOT = path.join(__dirname, '..', '..');
 const T0 = new Date(2026, 11, 20, 12, 0, 0).getTime();
 const silent = { warn() {} };
-const CHANNELS = ['self:clear', 'self:get-state', 'self:read', 'self:set-enabled'];
+const CHANNELS = ['self:clear', 'self:get-state', 'self:proposal-decide', 'self:read', 'self:records', 'self:set-enabled', 'self:snapshot-now'];
 
 function fakeIpc() {
   const handlers = new Map();
@@ -74,7 +74,7 @@ function setup(t, { on = false, who = null, locked = false, db = undefined } = {
 
 // ── the channels ─────────────────────────────────────────────────────────────
 
-test('the four channels are registered, allowlisted, typed and documented', () => {
+test('the seven channels are registered, allowlisted, typed and documented', () => {
   const ipc = fakeIpc();
   registerSelf({ getSelf: () => null, ipcMain: ipc, log: silent });
   assert.deepEqual([...ipc.handlers.keys()].sort(), CHANNELS);
@@ -100,6 +100,9 @@ test('no service: every channel says not_ready', async () => {
   assert.equal((await ipc.call('self:set-enabled', { enabled: true })).code, 'not_ready');
   assert.equal((await ipc.call('self:read', { part: 'identity' })).code, 'not_ready');
   assert.equal((await ipc.call('self:clear', {})).code, 'not_ready');
+  assert.equal((await ipc.call('self:records', { kind: 'decisions' })).code, 'not_ready');
+  assert.equal((await ipc.call('self:proposal-decide', { id: 1, decision: 'accepted' })).code, 'not_ready');
+  assert.equal((await ipc.call('self:snapshot-now')).code, 'not_ready');
 });
 
 test('off by default; the switch turns it on and off; a read answers "off" until then', async (t) => {
@@ -300,6 +303,120 @@ test('self:clear: People enforced, only a proven Owner or Admin', async (t) => {
     }
     assert.deepEqual(who.asked, ['system_settings']);
   }
+});
+
+// ── the kept records: read, a person's own decision, a snapshot now ─────────
+
+/** One open proposal, written the way the loop writes it: the rules over a prepared behaviour part. */
+function withProposal(self) {
+  const parts = { ok: true, behaviour: { ok: true, patterns: { ok: true, windowDays: 7, checked: { tools: { ok: true } }, patterns: [{ rule: 'tool_failing', subject: 'send_mail', calls: 14, errors: 6 }] } } };
+  const done = self.recordParts.proposals.review(parts);
+  assert.equal(done.ok, true, done.reason);
+  return done.added[0].id;
+}
+
+test('self:records: the four kinds, read-only; off says "off"; a bad kind is refused', async (t) => {
+  assert.deepEqual(RECORDS, ['decisions', 'reflections', 'proposals', 'snapshot']);
+  assert.deepEqual(DECISIONS, ['accepted', 'dismissed']);
+  const db = recordsDb(t);
+  const { ipc, self } = setup(t, { on: true, db });
+  const before = TABLES.map((table) => rows(db, table));
+  for (const kind of RECORDS) {
+    const res = await ipc.call('self:records', { kind });
+    assert.deepEqual([res.ok, res.kind, res.data.ok], [true, kind, true], kind);
+  }
+  assert.deepEqual((await ipc.call('self:records', { kind: 'snapshot' })).data.recorded, false);
+  assert.deepEqual((await ipc.call('self:records', { kind: 'decisions' })).data.total, 0);
+  assert.deepEqual(TABLES.map((table) => rows(db, table)), before, 'a read wrote something');
+  for (const badArg of [{ kind: 'memories' }, { kind: 'self_proposals' }, {}, 'proposals', { kind: 3 }]) {
+    assert.equal((await ipc.call('self:records', badArg)).code, 'bad_request', JSON.stringify(badArg));
+  }
+  const id = withProposal(self);
+  const list = await ipc.call('self:records', { kind: 'proposals' });
+  assert.deepEqual(list.data.items.map((p) => [p.id, p.state, p.kind]), [[id, 'open', 'tool_failing']]);
+
+  const off = setup(t, { on: false, db: recordsDb(t) });
+  for (const kind of RECORDS) assert.equal((await off.ipc.call('self:records', { kind })).data.reason, 'off', kind);
+});
+
+test('self:proposal-decide: a person accepts or dismisses; the state and one audit row change, nothing else', async (t) => {
+  const db = recordsDb(t);
+  const { ipc, self, file } = setup(t, { on: true, db });
+  const id = withProposal(self);
+  const settings = fs.readFileSync(file, 'utf8');
+  for (const badArg of [{ id, decision: 'approved' }, { id: 0, decision: 'accepted' }, { id: 1.5, decision: 'accepted' }, { id: '1', decision: 'accepted' }, { decision: 'accepted' }, { id }, 'accepted']) {
+    assert.equal((await ipc.call('self:proposal-decide', badArg)).code, 'bad_request', JSON.stringify(badArg));
+  }
+  assert.equal((await ipc.call('self:proposal-decide', { id: 999, decision: 'accepted' })).code, 'not_found');
+  const events = rows(db, 'self_events');
+  const done = await ipc.call('self:proposal-decide', { id, decision: 'accepted' });
+  assert.deepEqual(done, { ok: true, id, state: 'accepted', applied: false });
+  assert.equal(rows(db, 'self_events'), events + 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), settings, 'the switches file was written');
+  assert.equal((await ipc.call('self:proposal-decide', { id, decision: 'accepted' })).code, 'already_decided');
+  // An accepted one may still be dismissed; a dismissal is final.
+  assert.equal((await ipc.call('self:proposal-decide', { id, decision: 'dismissed' })).state, 'dismissed');
+  assert.equal((await ipc.call('self:proposal-decide', { id, decision: 'accepted' })).code, 'already_decided');
+
+  const off = setup(t, { on: false, db: recordsDb(t) });
+  assert.equal((await off.ipc.call('self:proposal-decide', { id: 1, decision: 'accepted' })).code, 'off');
+});
+
+test('self:snapshot-now: one record is kept; a second inside 15 minutes is not, and says so', async (t) => {
+  const db = recordsDb(t);
+  const { ipc } = setup(t, { on: true, db });
+  const kept = rows(db, 'self_snapshots');
+  const first = await ipc.call('self:snapshot-now');
+  assert.deepEqual([first.ok, first.stored.ok], [true, true]);
+  assert.ok(Array.isArray(first.unread) && first.unread.some((u) => u.part === 'memory'), 'what could not be read is named');
+  assert.equal(rows(db, 'self_snapshots'), kept + 1);
+  const second = await ipc.call('self:snapshot-now');
+  assert.deepEqual([second.ok, second.stored.ok, second.stored.reason], [true, false, 'too_soon']);
+  assert.equal(rows(db, 'self_snapshots'), kept + 1);
+  const shown = await ipc.call('self:records', { kind: 'snapshot' });
+  assert.deepEqual([shown.data.recorded, shown.data.ts, shown.data.cause], [true, T0, 'manual']);
+
+  assert.equal((await setup(t, { on: false, db: recordsDb(t) }).ipc.call('self:snapshot-now')).code, 'off');
+});
+
+test('the record channels: locked shows and changes nothing; People enforced, only a proven Owner or Admin decides', async (t) => {
+  const db = recordsDb(t);
+  const lockedSetup = setup(t, { on: true, db });
+  const id = withProposal(lockedSetup.self);
+  lockedSetup.state.locked = true;
+  assert.equal((await lockedSetup.ipc.call('self:records', { kind: 'proposals' })).code, 'locked');
+  assert.equal((await lockedSetup.ipc.call('self:proposal-decide', { id, decision: 'accepted' })).code, 'locked');
+  assert.equal((await lockedSetup.ipc.call('self:snapshot-now')).code, 'locked');
+  assert.equal(db.prepare('select state from self_proposals where id = ?').get(id).state, 'proposed');
+
+  const cases = [
+    [{ role: 'owner', proven: true }, null],
+    [{ role: 'admin', proven: true }, null],
+    [{ role: 'owner', proven: false }, 'prove_first'],
+    [{ role: 'trusted', proven: true }, 'not_allowed'],
+    [{ role: 'family', proven: true }, 'not_allowed'],
+    [{ role: 'guest' }, 'prove_first'],
+  ];
+  for (const [person, code] of cases) {
+    const who = people(person);
+    const own = recordsDb(t);
+    const { ipc, self } = setup(t, { on: true, who, db: own });
+    const pid = withProposal(self);
+    const res = await ipc.call('self:proposal-decide', { id: pid, decision: 'accepted' });
+    assert.deepEqual(who.asked, ['system_settings'], JSON.stringify(person));
+    if (code) {
+      assert.deepEqual([res.ok, res.code], [false, code], JSON.stringify(person));
+      assert.equal(own.prepare('select state from self_proposals where id = ?').get(pid).state, 'proposed', JSON.stringify(person));
+    } else assert.deepEqual([res.ok, res.state, res.applied], [true, 'accepted', false], JSON.stringify(person));
+  }
+  for (const role of ['trusted', 'family']) {
+    const { ipc } = setup(t, { on: true, who: people({ role }), db: recordsDb(t) });
+    for (const kind of RECORDS) assert.equal((await ipc.call('self:records', { kind })).data.reason, 'not_allowed', `${role} ${kind}`);
+    assert.equal((await ipc.call('self:snapshot-now')).code, 'not_allowed', role);
+  }
+  const guest = setup(t, { on: true, who: people({ role: 'guest' }), db: recordsDb(t) });
+  assert.equal((await guest.ipc.call('self:records', { kind: 'decisions' })).code, 'prove_first');
+  assert.equal((await guest.ipc.call('self:snapshot-now')).code, 'prove_first');
 });
 
 // ── the engine ───────────────────────────────────────────────────────────────

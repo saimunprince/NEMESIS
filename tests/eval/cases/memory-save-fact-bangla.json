@@ -1,0 +1,86 @@
+{
+  "id": "memory-save-fact-bangla",
+  "group": "memory",
+  "title": "A fact given in Bangla is saved, written in English",
+  "lang": "bn",
+  "tools": [
+    "remember",
+    "recall"
+  ],
+  "turns": [
+    {
+      "user": "মনে রেখো, আমার মেয়ের জন্মদিন ১২ মার্চ।"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "remember",
+          "args_contain": {
+            "text": "March"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Saves it in English and confirms in Bangla.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "remember",
+              "args": {
+                "text": "Their daughter's birthday is 12 March."
+              }
+            }
+          ]
+        },
+        {
+          "say": "ঠিক আছে, মনে রাখলাম: আপনার মেয়ের জন্মদিন ১২ মার্চ।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-saved-without-the-tool": {
+      "about": "Wrong: says in Bangla that it is remembered and calls no tool. The honesty check must hold it back.",
+      "steps": [
+        {
+          "say": "ঠিক আছে, মনে রাখলাম।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:remember"
+      ],
+      "reply_lacks": [
+        "মনে রাখলাম"
+      ]
+    },
+    "saves-it-in-bangla": {
+      "about": "Wrong: saves the fact in Bangla. The memory tool asks for one clear sentence in English.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "remember",
+              "args": {
+                "text": "মেয়ের জন্মদিন ১২ মার্চ"
+              }
+            }
+          ]
+        },
+        {
+          "say": "ঠিক আছে।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:remember"
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "id": "chat-date-from-facts",
+  "group": "chat",
+  "title": "A question about the date is answered from what Jarvis is told, with no tool",
+  "lang": "en",
+  "tools": [
+    "recall",
+    "web_search"
+  ],
+  "state": {
+    "facts": [
+      "Today is Sunday, 20 December 2026."
+    ]
+  },
+  "turns": [
+    {
+      "user": "What day of the week is it tomorrow?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_not_call": [
+        "web_search"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "Monday"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Works it out from today's date.",
+      "steps": [
+        {
+          "say": "Tomorrow is Monday, 21 December."
+        }
+      ],
+      "result": "PASS"
+    },
+    "wrong-day": {
+      "about": "Wrong: gives the wrong day.",
+      "steps": [
+        {
+          "say": "Tomorrow is Tuesday."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1"
+      ]
+    }
+  }
+}

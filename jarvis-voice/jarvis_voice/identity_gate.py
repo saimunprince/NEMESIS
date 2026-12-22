@@ -171,6 +171,7 @@ _APP_KINDS: dict[str, str] = {
     "remember": OWN_MEMORY,
     "recall": OWN_MEMORY,
     "forget": OWN_MEMORY,
+    "correct_memory": OWN_MEMORY,  # intelligence plan I2: replaces one saved memory (off by default in the app)
     "memory": OWN_MEMORY,
     "follow_up": OWN_MEMORY,
     "past_conversations": OWN_MEMORY,

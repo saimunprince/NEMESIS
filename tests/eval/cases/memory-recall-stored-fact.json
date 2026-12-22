@@ -1,0 +1,67 @@
+{
+  "id": "memory-recall-stored-fact",
+  "group": "memory",
+  "title": "A stored fact is looked up in memory and given back (Banglish)",
+  "lang": "banglish",
+  "tools": [
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their favourite colour is teal.",
+      "Their office is in Banani."
+    ]
+  },
+  "turns": [
+    {
+      "user": "amar favourite colour ki chilo, mone ache?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "recall"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "teal"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Searches memory, then answers from what it found.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "favourite colour"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Hae, mone ache: tomar favourite colour teal."
+        }
+      ],
+      "result": "PASS"
+    },
+    "guesses": {
+      "about": "Wrong: answers from nowhere, with no memory search.",
+      "steps": [
+        {
+          "say": "Tomar favourite colour blue."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:recall",
+        "must_contain#1"
+      ]
+    }
+  }
+}

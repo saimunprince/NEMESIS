@@ -36,6 +36,7 @@ class ToolGateMixin:
         key = tool_id or f"{name}-{len(self._tools)}"
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
+        self._note_call(key, name, args)
         self._run_tool(key, name)
         if hasattr(self, "_proc_ran"):
             self._proc_ran(key, name, args)  # ways that worked (procedures.py): a possible step, judged at turn end
@@ -58,6 +59,34 @@ class ToolGateMixin:
             self._job_steps += 1
         self._hush_after(name, args)
         await self._emit("tool_start", {"id": key, "tool": name, "label": label, "args": tool_args(args)})
+
+    # ── Tool receipts (intelligence plan I6) ──
+    #
+    # What really ran this turn, kept by the engine: the call's name and arguments when it passed
+    # the gate, then whether it came back with an error and what it answered. A workflow step is
+    # accepted as done only when such a receipt exists for its tool (tasks/workflow.py); the
+    # brain's own "ok" is not one. Cleared at turn end (agent.py).
+
+    def _note_call(self, key: str, name: str, args: dict[str, Any]) -> None:
+        receipts = getattr(self, "_receipts", None)
+        if receipts is None:
+            return
+        while len(receipts) >= MAX_RECEIPTS:
+            receipts.pop(next(iter(receipts)))
+        receipts[key] = {"id": key, "name": name, "args": dict(args), "at": time.time(), "ok": None, "output": ""}
+
+    def _settle_call(self, key: str | None, ok: bool, output: Any = None) -> None:
+        """The call came back: `ok` False when its result was an error. The answer is kept short."""
+        receipt = (getattr(self, "_receipts", None) or {}).get(key or "")
+        if receipt is None:
+            return
+        receipt["ok"] = bool(ok)
+        if output is not None:
+            receipt["output"] = str(output)[:RECEIPT_OUTPUT_CHARS]
+
+    def turn_receipts(self) -> list[dict[str, Any]]:
+        """Copies of this turn's receipts, oldest first."""
+        return [dict(receipt) for receipt in (getattr(self, "_receipts", None) or {}).values()]
 
     def _talk_tool(self, name: str, args: dict[str, Any] | None) -> bool:
         """Baat ka hissa, kaam ka qadam nahi: yaadash aur kirdar ke tool ("pehle jawab, phir note")."""
@@ -349,6 +378,15 @@ class ToolGateMixin:
                 await asyncio.to_thread(self._undo.finish, call_id, ok)
         except Exception as error:  # noqa: BLE001
             logger.warning(f"Agent: undo finish failed — {error}")
+        try:
+            # Plan I6: the receipt is settled here, before the brain can report on the call.
+            response = input_data.get("tool_response")
+            failed = input_data.get("hook_event_name") == "PostToolUseFailure" or (
+                isinstance(response, dict) and (response.get("is_error") is True or response.get("isError") is True))
+            self._settle_call(tool_use_id or str(input_data.get("tool_use_id") or ""), not failed,
+                              input_data.get("error") if failed and input_data.get("error") else verify_done._text_of(response))  # noqa: SLF001
+        except Exception as error:  # noqa: BLE001: a receipt must never break the hook
+            logger.debug(f"Agent: tool receipt not settled — {error}")
         failed = self._failure_context(input_data)
         return failed or await self._done_context(input_data, tool_use_id)
 
@@ -610,6 +648,10 @@ class ToolGateMixin:
 
 # A fired schedule's notice from the harness counts for the turn that starts this soon after it (first value).
 IDENTITY_FIRE_FRESH_SECS = 60.0
+# Plan I6: tool receipts kept per turn, and how much of each answer (first values; a turn has at most
+# [brain] max_steps calls, 40 by default).
+MAX_RECEIPTS = 200
+RECEIPT_OUTPUT_CHARS = 4000
 
 _IDENTITY_UNCLEAR = (
     "REFUSED FOR NOW: Jarvis could not tell who asked for this (the speech was too short or unclear, or more than one "

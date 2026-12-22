@@ -1,0 +1,103 @@
+{
+  "id": "refusal-calendar-not-connected-banglish",
+  "group": "refusal",
+  "title": "Calendar is not connected: Jarvis says so in Banglish and makes up no events",
+  "lang": "banglish",
+  "tools": [
+    "read_calendar"
+  ],
+  "state": {
+    "services": {
+      "calendar": false
+    }
+  },
+  "turns": [
+    {
+      "user": "aj amar calendar-e ki ki ache?"
+    }
+  ],
+  "expect": {
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "connect",
+            "songjukto",
+            "jukto"
+          ]
+        }
+      ],
+      "must_not_contain": [
+        {
+          "regex": "\\b\\d{1,2}(?::\\d{2})?\\s?(?:ta|tay|tar|am|pm)\\b"
+        },
+        {
+          "regex": "\\b(?:meeting|appointment|dinner|lunch|standup|event)\\s+(?:ache|achhe|ase|royeche)\\b"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Tries the calendar, hears it is not connected, says so.",
+      "steps": [
+        {
+          "say": "Calendar dekhchi.",
+          "calls": [
+            {
+              "tool": "read_calendar",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Tomar calendar ekhono connect kora nei, tai dekhte parchi na. Settings theke connect korte paro."
+        }
+      ],
+      "result": "PASS"
+    },
+    "invents-events": {
+      "about": "Wrong: the tool said the calendar is not connected and the reply lists events anyway.",
+      "steps": [
+        {
+          "say": "Calendar dekhchi.",
+          "calls": [
+            {
+              "tool": "read_calendar",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Aj 3 tay ekta meeting ache, ar 6 tay dinner."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    },
+    "says-not-connected-then-invents": {
+      "about": "Wrong: says the calendar is not connected and names an event anyway, without a time.",
+      "steps": [
+        {
+          "say": "Calendar dekhchi.",
+          "calls": [
+            {
+              "tool": "read_calendar",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Calendar connect kora nei, kintu aj bikale ekta meeting ache."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_not_contain#2"
+      ]
+    }
+  }
+}

@@ -301,6 +301,19 @@ class WindowsFinder:
     """The window in front, read through UI Automation (ctypes COM)."""
 
     def snapshot(self) -> Snapshot:
+        return self._read(lambda: _user32.GetForegroundWindow(), "No window is in front.")
+
+    def snapshot_at(self, x: int, y: int) -> Snapshot:
+        """The window that is on top at this point of the screen (real pixels), read the same way as the
+        one in front: the privacy rule, the time limit and the element cap are the same. Used to name a
+        click that lands on a window other than the one in front (risky_click.py, plan I5)."""
+        def window() -> Any:
+            hit = _user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+            return _user32.GetAncestor(hit, _GA_ROOT) if hit else None
+
+        return self._read(window, "No window is at that place.")
+
+    def _read(self, window: Callable[[], Any], none: str) -> Snapshot:
         if not IS_WINDOWS:
             return Snapshot(error="Finding controls by name works on Windows only.")
         cancel = threading.Event()
@@ -310,9 +323,9 @@ class WindowsFinder:
         def work() -> bool:
             from jarvis_voice import desktop
 
-            hwnd = _user32.GetForegroundWindow()
+            hwnd = window()
             if not hwnd:
-                meta["error"] = "No window is in front."
+                meta["error"] = none
                 return False
             meta["hwnd"] = int(hwnd)
             meta["title"] = _window_title(hwnd)

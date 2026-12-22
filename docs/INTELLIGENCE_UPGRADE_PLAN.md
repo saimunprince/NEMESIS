@@ -14,7 +14,7 @@ that already works.
 
 ## 1. What already exists
 
-Of about 125 requirements checked, 72 exist as working, wired, tested code, 52 are partial and
+Of 131 requirements checked, 72 exist as working, wired, tested code, 52 are partial and
 7 are missing. By area:
 
 | Area | Exists | Partial | Missing |

@@ -299,7 +299,7 @@ test('validation: bad input is refused with the reasons, and nothing is written'
     ['snapshot: too large', () => store.insertSnapshot({ data: { blob: Array(600).fill('y'.repeat(1000)) } }), /data: larger than/],
     ['event: bad kind', () => store.recordEvent({ kind: 'Clear All!' }), /kind: must be a short lower-case name/],
     ['event: bad actor', () => store.recordEvent({ kind: 'x', actor: 'jarvis' }), /actor: must be one of system, user/],
-    ['decision result: unknown verdict', () => store.setDecisionResult(1, { result: 'done' }), /result: must be one of seen, receipt, asked, failed/],
+    ['decision result: unknown verdict', () => store.setDecisionResult(1, { result: 'done' }), /result: must be one of seen, receipt, asked, failed, not_run, stopped/],
     ['decision result: bad id', () => store.setDecisionResult('1', { result: 'seen' }), /id: must be a row id/],
     ['proposal update: nothing given', () => store.updateProposal(1, {}), /nothing to change/],
     ['proposal update: unknown state', () => store.updateProposal(1, { state: 'applied', by: 'user' }), /state: must be one of/],

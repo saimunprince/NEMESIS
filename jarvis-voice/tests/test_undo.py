@@ -112,12 +112,15 @@ class WriteEditTests(UndoTestCase):
     def test_relative_path_not_snapshotted(self) -> None:
         self.assertIsNone(self.store.snapshot("Write", {"file_path": "a.txt"}, "t1"))
 
-    def test_store_keeps_last_ten(self) -> None:
+    def test_store_keeps_the_last_changes_of_separate_requests(self) -> None:
+        # Plan I8: the cap counts changes across requests (a single request is kept whole: test_undo_turns.py).
         path = self.p("a.txt")
         _write(path, "v0")
-        for i in range(1, 13):
+        for i in range(1, undo.MAX_CHANGES + 3):
             self.change("Write", {"file_path": path}, lambda i=i: _write(path, f"v{i}"), f"t{i}")
-        self.assertEqual(len(self.store._ids()), 10)
+            self.store.end_turn()
+        self.assertGreater(undo.MAX_CHANGES, 10)
+        self.assertEqual(len(self.store._ids()), undo.MAX_CHANGES)
 
 
 class CapTests(UndoTestCase):

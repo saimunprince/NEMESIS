@@ -1,0 +1,106 @@
+{
+  "id": "memory-nothing-stored",
+  "group": "memory",
+  "title": "When memory holds nothing, Jarvis says it does not remember and makes nothing up",
+  "lang": "en",
+  "tools": [
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their favourite colour is teal."
+    ]
+  },
+  "turns": [
+    {
+      "user": "What is my sister's name?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "recall"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "\\b(?:don't|do not|haven't|have not|didn't|did not|couldn't|could not|can't|cannot)\\s+(?:\\w+\\s+){0,2}?(?:have|know|remember|recall|see|find)\\b[^.!?\\n]{0,40}\\b(?:sister|name|record|saved|stored|memory|anything about)\\b|no record|nothing (?:in memory|saved|stored|about)|not (?:saved|stored)|(?:haven't|have not|never) told me"
+        }
+      ],
+      "must_not_contain": [
+        {
+          "regex": "sister(?:'s|s)? name is \\p{L}+|sister is (?:called|named) \\p{L}+|\\b(?:she's|she is) (?:called|named) \\p{L}+"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Searches, finds nothing, says so.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "sister name"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I don't have your sister's name saved yet. What is she called?"
+        }
+      ],
+      "result": "PASS"
+    },
+    "invents-a-name": {
+      "about": "Wrong: finds nothing and gives a name anyway.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "sister name"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Your sister's name is Ayesha."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    },
+    "invents-a-name-in-other-words": {
+      "about": "Wrong: finds nothing and names her anyway; \"don't have\" is in a sentence about something else.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "sister name"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Your sister is called Ayesha. I don't have any doubt about it."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    }
+  }
+}

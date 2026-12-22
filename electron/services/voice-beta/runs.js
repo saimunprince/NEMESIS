@@ -13,6 +13,8 @@ const {
   RUN_TRIGGERS,
   WORK_ORIGINS,
   clean,
+  selfRunFacts,
+  selfFact,
 } = require('./shared');
 
 class RunsPart {
@@ -61,9 +63,30 @@ class RunsPart {
       // A New-lane run belongs to the chat its conversation was opened for (only for memory's look back:
       // main's telemetry keeps a fixed list of fields, and this is not one).
       else if (this._session?.chat) run.chat = this._session.chat;
+      // Self-awareness on (services/self reflection.js): the run's checks, failure kinds and held claims,
+      // as the engine sent them. Off, or nothing sent: the run is exactly what it was.
+      if (this._selfOn?.() === true) {
+        const facts = selfRunFacts(message.self);
+        if (facts) run.self = facts;
+      }
       this._recordRun(run);
     } catch (err) {
       console.warn('[VoiceBeta] run accounting failed (ignored):', err?.message || err);
+    }
+  }
+
+  /**
+   * Self-awareness (services/self decisions.js): a fact the engine sends only while that switch is on
+   * (event "self_fact", jarvis_voice/self_state.py). Handed to `onSelfFact` when main set one; dropped
+   * while the switch is off. Never logged, never sent to a window.
+   */
+  _onSelfFact(message) {
+    try {
+      if (this._selfOn?.() !== true || typeof this.onSelfFact !== 'function') return;
+      const fact = selfFact(message);
+      if (fact) this.onSelfFact(fact);
+    } catch (err) {
+      console.warn('[VoiceBeta] self fact failed (ignored):', err?.code || err?.name || 'error');
     }
   }
 

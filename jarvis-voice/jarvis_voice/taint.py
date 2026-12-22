@@ -37,6 +37,15 @@ SCREEN_TYPE_TOOL = "mcp__computer__type"
 SCREEN_KEY_TOOL = "mcp__computer__key"
 # Plan R19: a note written into the user's notes folder (notes.py): a file change outside Jarvis's own folders.
 NOTES_WRITE_TOOL = "mcp__notes__notes_write"
+# Intelligence plan I1 (the memory card, off by default in the app): while a conversation starts from
+# the app's memory card, what these tools save is read by every later brain at its start, like MEMORY.md.
+# After outside content a save is asked about first (gated_action, `memory_card`). Tool -> the argument shown.
+MEMORY_SAVE_TOOLS = {
+    "mcp__jarvis__remember": "text",
+    "mcp__jarvis__correct_memory": "text",
+    "mcp__jarvis__follow_up": "what",  # an open promise is a line on the card too
+    "mcp__memory__memory_remember": "text",  # the Classic work desk's save into the same store (app_memory.py)
+}
 # Tools that put file contents into the conversation.
 FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
 
@@ -90,6 +99,13 @@ BOARD = "text from a board on USB"
 # A pin write on such a board (boards.py board_set): the app asks for every one; after other untrusted content
 # the engine asks first, saying why (agent_gate.py `_board_gate`).
 BOARD_SET_TOOL = "mcp__boards__board_set"
+# Self-awareness (self_state.py, docs/SELF_AWARENESS_PLAN.md): the decision records and reflections the app keeps
+# hold a task's goal, its plan steps and a refusal's reason. Those may have been written after a web page or a
+# message was read, so reading them back is reading someone else's text. The other parts of `self_state` (state,
+# counts, tool names, proposals) and `my_work` are not: they are not marked.
+SELF_RECORDS = "records of its own earlier work"
+SELF_STATE_TOOL = "mcp__self__self_state"
+SELF_RECORD_PARTS = frozenset({"decisions", "reflections"})
 # Phase F map (geomap.py): place names from the map provider and labels in a saved map are someone else's text.
 MAP_TEXT = "text from the map provider"
 # Phase F Jarvis Browser (browser_ui.py): acting on a page. After untrusted content each needs the user's yes,
@@ -211,6 +227,8 @@ def source(name: str, args: Mapping[str, Any] | None = None) -> str:
         return DOWNLOADED_FILE if from_outside(target) else ""
     if name in _MCP_TOOLS:
         return _MCP_TOOLS[name]
+    if name == SELF_STATE_TOOL:
+        return SELF_RECORDS if " ".join(str(args.get("part") or "").split()).lower() in SELF_RECORD_PARTS else ""
     if not name.startswith("mcp__"):
         return ""
     server, _, short = name[len("mcp__"):].partition("__")
@@ -262,7 +280,7 @@ def _clip(text: Any, limit: int) -> str:
 
 def gated_action(
     name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = (), sources: Iterable[str] = (),
-    gated_dirs: Iterable[str] = (),
+    gated_dirs: Iterable[str] = (), memory_card: bool = False,
 ) -> str:
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
@@ -270,7 +288,10 @@ def gated_action(
     pin write on a board (boards.py), and screen typing / key press is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
     and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
-    A file change with no path fails closed.
+    A file change with no path fails closed. `memory_card` (plan I1): the conversation started from
+    the app's memory card, so a save into that memory (MEMORY_SAVE_TOOLS) is gated too: a line saved
+    after a web page or a mail would be read by every later conversation, a lasting prompt injection.
+    Closing a promise (follow_up with done) saves nothing and is not gated.
 
     `sources` = what tainted the turn. When the screen is the only source (owner, 9 Dec 2026),
     screen typing and key presses are not gated (shell, file changes, background tasks and
@@ -308,6 +329,11 @@ def gated_action(
         value = args.get("value")
         shown = _clip("(no value given)" if value is None else str(value), 16)
         return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
+    if memory_card and name in MEMORY_SAVE_TOOLS:
+        if name.endswith("follow_up") and args.get("done") is True:
+            return ""
+        shown = _clip(args.get(MEMORY_SAVE_TOOLS[name]) or "(nothing given)", SUMMARY_LIMIT)
+        return f"save this to memory, where every later conversation reads it: {shown}"
     if name == BROWSER_UI_CLICK_TOOL:
         return f"click item {_clip(str(args.get('index', '?')), 12)} on the web page in the Jarvis Browser"
     if name == BROWSER_UI_TYPE_TOOL:

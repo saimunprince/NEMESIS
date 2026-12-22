@@ -38,7 +38,9 @@ class UsageTests(unittest.TestCase):
                              duration_ms=900, now=self.now, root=self.root)
         self.assertIsNotNone(entry)
         [stored] = self.lines()
-        self.assertEqual(set(stored), {"ts", "provider", "model", "kind", "ok", "input_tokens", "output_tokens", "cost_usd", "duration_ms"})
+        # The whole whitelist (plan I4 added cache_read_tokens and rung: numbers, like the rest).
+        self.assertEqual(set(stored), {"ts", "provider", "model", "kind", "ok", "input_tokens", "output_tokens", "cache_read_tokens",
+                                       "cost_usd", "duration_ms", "rung"})
         self.assertEqual(stored["provider"], "ollama")
         self.assertEqual(stored["model"], "qwen3:8b")
         self.assertIsNone(stored["cost_usd"])

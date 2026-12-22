@@ -11,9 +11,13 @@ const {
   MEMORY_QUERY_MAX,
   MEMORY_RESULT_MAX,
   MEMORY_TEXT_MAX,
+  RUN_CHAT,
   clean,
   pickMemory,
 } = require('./shared');
+
+/** Intelligence plan I1: how long after a memory change the brain is told (several changes become one note). A first value. */
+const MEMORY_CARD_WAIT_MS = 1500;
 
 class BridgesPart {
   // ── Browser (Wave E2): the engine asks, web-agent.js acts, the result goes back ──
@@ -129,6 +133,87 @@ class BridgesPart {
       return { ok: true, status: clean(out.status, 20), text: String(out.text || '').slice(0, MEMORY_RESULT_MAX) };
     }
     return { ok: false, code: 'bad_action', message: 'Unknown memory action.' };
+  }
+
+  // ── Intelligence plan I1: the memory state card for the conversation brain (off by default) ──
+
+  /**
+   * The card a conversation starts with ('' = none): the memory store's own state card
+   * (memory/service.js `brainCard`: pinned items, what is known, open promises, the last talk),
+   * only while its switch on the Memory page is on. Never while People is on (`_cardWithheld`).
+   */
+  _memoryCard(agent) {
+    this._card = null;
+    if (!this._memory || typeof this._memory.brainCard !== 'function') return '';
+    if (this._cardWithheld()) return '';
+    const chat = typeof agent?.chat === 'string' && RUN_CHAT.test(agent.chat.trim()) ? agent.chat.trim() : '';
+    let card = null;
+    try {
+      card = this._memory.brainCard(chat ? { channel: 'voice', sessionId: chat } : {});
+    } catch (err) {
+      console.warn('[VoiceBeta] memory card not ready:', err?.message || err);
+      return '';
+    }
+    // On, with nothing to show yet: what is saved during this conversation is still told to the brain.
+    if (card && card.ok !== true && card.reason === 'empty') this._card = { text: '', chat };
+    if (!card || card.ok !== true || typeof card.text !== 'string') return '';
+    this._card = { text: card.text, keys: card.keys || {}, chat };
+    return card.text;
+  }
+
+  /**
+   * People is on: no card and no note of a change, for anybody. The card sits in the conversation's
+   * prompt for whoever speaks next, and the speaker can change inside a conversation.
+   *   - each person has their own memory: it would be one person's card in front of another;
+   *   - one memory: it is the Owner's, and `own_memory` is refused to everyone else (identity
+   *     policy.js, decision D7), so a guest or family member must not be answered from it either.
+   * Memory then comes only through the tools, which People checks at every call. A stage that
+   * cannot be read counts as on.
+   */
+  _cardWithheld() {
+    if (this._memoryScope?.active?.()) return true;
+    if (typeof this.identityStartStage !== 'function') return false;
+    try { return this.identityStartStage() !== 'off'; } catch { return true; }
+  }
+
+  /** The memory store changed (its 'changed' event): with a card in use, the brain is told after a short wait. */
+  _memoryCardChanged(info) {
+    if (!this._card || !this.child || this.state !== 'ready') return;
+    if (!info || !['memories', 'intentions', 'settings'].includes(info.kind)) return;
+    if (this._cardTimer) return;
+    this._cardTimer = setTimeout(() => {
+      this._cardTimer = null;
+      void this._pushMemoryCard();
+    }, MEMORY_CARD_WAIT_MS);
+    if (typeof this._cardTimer.unref === 'function') this._cardTimer.unref();
+  }
+
+  /**
+   * What changed on the card since the brain last got it goes to the engine (POST /beta/memory-note),
+   * which adds it to their next line as reference data. Only the changed lines, never the whole card
+   * again. Not delivered (no conversation, a brain without this): the same change is tried with the next one.
+   */
+  async _pushMemoryCard() {
+    const had = this._card;
+    if (!had || !this.child || this.state !== 'ready') return { ok: false, sent: false };
+    if (this._cardWithheld()) { this._card = null; return { ok: false, sent: false }; }
+    let card = null;
+    try { card = this._memory.brainCard(had.chat ? { channel: 'voice', sessionId: had.chat } : {}); } catch { return { ok: false, sent: false }; }
+    // Switched off (or memory went away) during the conversation: nothing more is sent.
+    if (!card || (card.ok !== true && card.reason !== 'empty')) { this._card = null; return { ok: false, sent: false }; }
+    const text = card.ok === true ? String(card.text || '') : '';
+    const keys = card.ok === true && card.keys ? card.keys : {};
+    const note = require('../memory/context').cardChanges(had, { text, keys });
+    if (!note) return { ok: true, sent: false };
+    try { require('../injection-scan').scanAndLog('memory_load', note); } catch { /* log only */ }
+    try {
+      const res = await this._request('POST', '/beta/memory-note', { text: note });
+      const sent = res.status === 200 && res.data?.delivered === true;
+      if (sent && this._card === had) this._card = { ...had, text, keys };
+      return { ok: res.status === 200, sent };
+    } catch {
+      return { ok: false, sent: false }; // engine gone: the next conversation starts with a fresh card
+    }
   }
 
   /**

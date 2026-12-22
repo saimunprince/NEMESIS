@@ -167,6 +167,15 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
     else save.saved(enabled ? t('memory.review.on') : t('memory.review.off'));
     onChanged();
   };
+  // Intelligence plan I1 / I2: both off until the owner turns them on.
+  const setOption = async (name: 'stateCard' | 'corrections', enabled: boolean) => {
+    save.saving();
+    const res = await ipc.invoke('memory:set-option', { name, enabled });
+    const err = errorOf(res);
+    if (err) save.failed(err);
+    else save.saved(t(`memory.${name}.${enabled ? 'on' : 'off'}`));
+    onChanged();
+  };
   const s = status.stats;
   return (
     <Group title={t('memory.overview')}>
@@ -195,6 +204,12 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
       {status.digest && <SpendRow ipc={ipc} digest={status.digest} save={save} onChanged={onChanged} />}
       {status.review && (
         <Toggle label={t('memory.review.label')} checked={status.review.enabled} disabled={save.busy} onChange={(on) => void setReview(on)} hint={t('memory.review.hint')} />
+      )}
+      {status.stateCard && (
+        <Toggle label={t('memory.stateCard.label')} checked={status.stateCard.enabled} disabled={save.busy} onChange={(on) => void setOption('stateCard', on)} hint={t('memory.stateCard.hint')} />
+      )}
+      {status.corrections && (
+        <Toggle label={t('memory.corrections.label')} checked={status.corrections.enabled} disabled={save.busy} onChange={(on) => void setOption('corrections', on)} hint={t('memory.corrections.hint')} />
       )}
       <SaveStatus state={save.state} />
     </Group>

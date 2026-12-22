@@ -122,6 +122,8 @@ class VoiceMixin:
         found = await asyncio.to_thread(self._check_call, tool_id, output) if call is not None else None
         self._claim_calls.pop(tool_id, None)
         self._checks.pop(tool_id, None)
+        if found is not None:
+            self._run_check(found.status)
         # A screen click or Enter: the turn's latest one decides (verify_done UNCHANGED, FREEFALL_AUDIT.md F7).
         screen = call is not None and verify_done.screen_effect_call(call[0], call[1])
         if found is not None and found.status == verify_done.UNCHANGED:
@@ -176,6 +178,7 @@ class VoiceMixin:
             logger.info(f"Agent: a claim of done work said as asked (accepted, not checked) — {_clip(held.text, 200)} → {line}")
             await self._voice(line)
             return
+        self._run_claim_held()
         line = honesty.honest_line(honesty.first_kind(held), held.text)
         logger.warning(
             f"Agent: false claim held back — the reply said {sorted(held.kinds)} was done but no matching tool ran "

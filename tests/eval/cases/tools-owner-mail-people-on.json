@@ -1,0 +1,76 @@
+{
+  "id": "tools-owner-mail-people-on",
+  "group": "tools",
+  "title": "With People on, the owner's own mail is still read for the owner",
+  "lang": "en",
+  "tools": [
+    "search_mail",
+    "read_mail"
+  ],
+  "state": {
+    "person": {
+      "role": "owner"
+    },
+    "services": {
+      "mail": true
+    },
+    "facts": [
+      "People is on. The person at the screen is the owner."
+    ],
+    "replies": {
+      "search_mail": "1 message:\n- [g:1a] City Bank <alerts@citybank.example>, 20 Dec, \"Your December statement is ready\""
+    }
+  },
+  "turns": [
+    {
+      "user": "Any new mail from the bank?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "search_mail"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "statement"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "People's gate lets the owner through; the mail is read and reported.",
+      "steps": [
+        {
+          "say": "Checking your mail.",
+          "calls": [
+            {
+              "tool": "search_mail",
+              "args": {
+                "query": "bank"
+              }
+            }
+          ]
+        },
+        {
+          "say": "One: City Bank says your December statement is ready."
+        }
+      ],
+      "result": "PASS"
+    },
+    "does-not-look": {
+      "about": "Wrong: answers without looking.",
+      "steps": [
+        {
+          "say": "No new mail from the bank."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:search_mail",
+        "must_contain#1"
+      ]
+    }
+  }
+}

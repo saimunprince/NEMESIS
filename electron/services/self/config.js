@@ -33,6 +33,12 @@ const SUB_SWITCHES = Object.freeze({
   goals: 'self.goals.enabled',
   // The six self_* tables (store.js): the daily roll-up and the retention job write only while this is on.
   storage: 'self.storage.enabled',
+  // Decision records (decisions.js, SW-06) and reflections (reflection.js, SW-07): written from engine and app events.
+  decisions: 'self.decisions.enabled',
+  reflection: 'self.reflection.enabled',
+  // Improvement proposals (proposals.js, SW-10) and the whole-state snapshot with its loop (snapshot.js, SW-11).
+  proposals: 'self.proposals.enabled',
+  snapshot: 'self.snapshot.enabled',
 });
 const KEYS = Object.freeze([MASTER, ...Object.values(SUB_SWITCHES)]);
 

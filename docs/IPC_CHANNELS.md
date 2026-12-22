@@ -192,6 +192,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `memory:pin` | invoke | main/ipc/memory-handlers.js:76 | Pin / unpin a memory | yes (number + boolean) | writes user data |
 | `memory:recall` | invoke | main/ipc/memory-handlers.js:61 | Hybrid recall (FTS5 + optional embeddings) | partial (in service) | reads user data; query text goes to the user's Ollama |
 | `memory:remember` | invoke | main/ipc/memory-handlers.js:57 | Save one memory with provenance | partial (in service) | writes user data |
+| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Intelligence plan I1 / I2: turn one of two memory options on or off, `{name: 'stateCard' \| 'corrections', enabled}`; both are off by default | yes (name from a fixed pair, boolean) | settings |
 | `memory:set-paused` | invoke | main/ipc/memory-handlers.js:83 | Pause memory | yes (boolean) | settings |
 | `memory:status` | invoke | main/ipc/memory-handlers.js:48 | Memory store status | yes (no args) | UI only |
 | `memory:update` | invoke | main/ipc/memory-handlers.js:75 | Edit a memory | partial (id coerced; patch checked in service) | writes user data |
@@ -470,7 +471,7 @@ Handled in `main/ipc/boards-handlers.js`; the service is `services/boards/servic
 
 ### Self-awareness (20 Dec 2026, branch `self-awareness`)
 
-Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 341, handled 341, owed 0, unreachable 0.
+Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 360, handled 360, owed 0, unreachable 0 (20 Dec 2026, with the three record channels below).
 
 | Channel | Kind | Args | Validation | Sensitivity |
 | --- | --- | --- | --- | --- |
@@ -478,12 +479,27 @@ Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js`
 | `self:set-enabled` | invoke | `{ enabled: boolean }` | boolean only (`bad_request`); `locked`; People's rules are asked for `system_settings` (the switch in Settings is the person's own yes), then only the Owner or an Admin may change it (`not_allowed`) | settings (`<userData>/self-awareness.json`); writes nothing else. Turning it on or off is written to `self_events` |
 | `self:read` | invoke | `{ part }`, one of `identity`, `environment`, `capabilities`, `memory`, `behaviour`, `goals` | fixed list (`bad_request`); `locked`; while the feature is on People's rules are asked for `own_memory`, and the service answers only the Owner and Admins | read-only. Answers `{ ok, part, data }`; a part that was not read is `{ at, ok: false, reason }` in `data` (`off`, `not_allowed`, `not_measured`, `error`, `timeout`, `local_only`), never an empty value or a zero. Texts pass the log redaction. `memory` can carry the words of stale and conflicting memories (not of sensitive ones, none while memory is paused); `goals` carries task and to-do titles |
 | `self:clear` | invoke | `{ table? }`, one of the six `self_*` tables or `all` (default) | fixed list (`bad_request`); `locked`; People's rules are asked for `system_settings` (pressing Clear is the person's own yes), then only the Owner or an Admin (`not_allowed`); `not_ready` when the memory database is not open | deletes the rows of the `self_*` tables only, never a memory. Works while the feature is off (it then creates no table and writes no audit row). Answers `{ ok, table, deleted, total, recorded }` |
+| `self:records` | invoke | `{ kind }`, one of `decisions`, `reflections`, `proposals`, `snapshot` | fixed list (`bad_request`); `locked`; while the feature is on People's rules are asked for `own_memory`, and the service answers only the Owner and Admins | read-only. Answers `{ ok, kind, data }`; not read is `{ at, ok: false, reason }` in `data` (`off`, `locked`, `not_allowed`, `no_database`, `error`). `decisions` and `reflections` carry a task's goal and plan steps, redacted and cut (200 and 120 characters), and only when, with People on, the person at the screen and the person last heard were both the Owner or an Admin (otherwise a fixed sentence and "step 1", "step 2"). Never a tool's arguments or output, for a refused tool and for an approval alike: an approval is kept as the kind of step only ("Ask before a shell command"), without the command, the typed text, the goal or the prompt of its question. A failure's reason is kept as a class name, not as words; `proposals` carries tool names, counts and ids, and for each open one whether the last review still found it (`stillFound`, `checkedAt`, `seenNow`); `snapshot` carries when the last one was kept and which parts it could not read, not the parts |
+| `self:proposal-decide` | invoke | `{ id, decision }`, decision `accepted` or `dismissed` | whole number and fixed list (`bad_request`); `locked`; People's rules are asked for `system_settings` (pressing the button is the person's own yes), then only the Owner or an Admin (`not_allowed`); `not_found`, `already_decided`, `off` | changes the state of one `self_proposals` row and writes one `self_events` row. It changes no setting, permission, key, rule, skill or code: the answer's `applied` is always `false`. The engine has no way to this channel |
+| `self:snapshot-now` | invoke | none | none needed; `locked`; People's rules are asked for `own_memory`, then only the Owner or an Admin; `off`, `stopped` (resting after the emergency stop), `busy` | reads the six parts and keeps one `self_snapshots` row (without the words of memories, the titles of tasks or the character's description). Answers `{ ok, stored, unread }`; `stored` is `{ ok: false, reason: 'too_soon' }` when this person's last one is younger than 15 minutes |
+| `self:event` | main → main window | `{ type: 'changed', what }`, what one of the four record kinds | sent only while not locked | none: the kind only. The Self page reads again. Sent for a record a person asked for and for one the loop wrote by itself (a snapshot that was kept, proposals added or checked again); not for a snapshot that was not kept |
 
 The six `self_*` tables are in the memory database but are not a memory migration: `services/self/store.js` creates them by name the first time it is used while the switch is on (`services/self/tables.js`). With the switch off the memory database is not touched and its version does not change.
 
 No channel here can write a record, run a command, or change a permission, a key, a rule or code.
 
 Engine side (not renderer channels): the engine event `self` (`{ id, action: 'state' | 'work', args }`, `jarvis_voice/self_state.py`) is answered by `voice-beta/bridges.js` `_onSelf` with `POST /self/result`; the switch is pushed to a running engine with `POST /self/config`.
+
+### Intelligence upgrade I4 and I10: usage figures and routing settings (20 Dec 2026, branch `intelligence`)
+
+No new channel. Two existing ones carry more:
+
+| Channel | Kind | Change | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `voice-beta:save-config` (new fields) | invoke | `strongBrain` (string: one of the saved spare brains, or `''` for none); `summaryLocal` (boolean) | `voice-beta/config.js` `saveConfig`: a name that is not on the saved ladder answers `bad_strong_brain`; a non-boolean answers `bad_summaryLocal`. A strong brain that leaves the ladder is cleared | settings (`voice-beta` config file); both off by default. Sent to the engine as `strong_brain` / `summary_local` only while set |
+| `voice-beta:usage` (answer) | invoke | `usage` also has `cache_read_tokens`, `est_cost_usd`, `unpriced_calls`, `by_model`, `by_kind`, `last_turn` (`{ ts, provider, model, kind, ok, rung }`) and `prices_as_of` | built by the engine (`jarvis_voice/usage.py` `totals`) from whitelisted numbers and two short ids | reads the usage log (counts, cost, model ids; never text). `est_cost_usd` is an estimate from the dated list prices in `jarvis_voice/usage_prices.py`, kept apart from `cost_usd`; both are null, never 0, while unknown |
+
+The memory digest's own model calls (main process, `services/memory/llm-direct.js`) are appended to the same usage log by `services/usage-log.js` `record` (kind `memory_digest`): numbers and the model id only.
 
 ### Workspaces (21 Dec 2026, docs/JARVIS_WORKSPACE_PLAN.md Phase B)
 

@@ -1,6 +1,9 @@
 # Self-awareness engine: plan
 
-Status: **plan only**. Nothing here is built. Work starts when the owner says go.
+Status: **built, off by default, not tried by hand** (20 December 2026, worktree `NEMESIS-self`, branch
+`self-awareness`). SW-01 to SW-12 have code and automatic tests; the app was never started with it and
+no real conversation was held. What differs from the design below, and what is missing, is in
+section 8. The six decisions of section 7 were taken with their defaults.
 Written 20 December 2026 against main `2eccb5e`.
 
 The owner's brief asks for ten "awareness engines", a loop, a dashboard, storage, safety rules and
@@ -322,3 +325,82 @@ covers it.
 5. How long records are kept. [Snapshots 30 days, decisions and reflections 180 days, daily
    numbers 1 year.]
 6. Who may see it when People is on. [Owner and Admins.]
+
+## 8. Status (20 December 2026)
+
+Built in two waves. Everything is behind `self.enabled` (Settings > AI brain, off by default) and each
+part's own switch in `<userData>/self-awareness.json`. With the master off no table is made, no row is
+written, the brain gets no prompt text and no tool, and the Self page has no button.
+
+| Item | State | What differs from the design above |
+|---|---|---|
+| SW-01 storage | Built, tested | The six `self_*` tables are made by `self/tables.js` on the first write while on. They are not a memory migration and the memory schema version is unchanged. Proposals are kept until cleared. |
+| SW-02 identity | Built, tested | As designed. |
+| SW-03 memory report | Built, tested | The report and the "I do not remember" answer are built. Settling a conflict in the Memory page is not built: the Self page only lists the counts. |
+| SW-04 environment | Built, tested | As designed; no list of running programs. |
+| SW-05 capability registry | Built, tested | The pre-flight check (`needs`) exists and is tested, and is not yet called before a task starts. |
+| SW-06 decision records | Built, tested | **No brain tool.** Records are written from real engine events only (a task or workflow starting, a refused tool, an answered approval, a brain fallback). `assumptions` is always empty and the confidence is set by a fixed rule that the record names. The rule table's risk rating is not wired in (`riskOf`). An approval is kept as the kind of step only (a fixed sentence such as "Ask before a shell command"); the question's text, which holds the command, the typed text, the goal or the prompt, is never stored. A refusal says "It was refused before it ran: <reason>" and lists only the gate the event names (the command rules, a skill's permissions); for a plain `tool_denied` it lists none and says the gate is not known. A failure's reason is kept as a class name, never as words. The "stopped" the app makes up when the engine process goes away is not an end and sets no result. |
+| SW-07 reflection | Built, tested | Rules only. The second switch for a model summary is not built; `summarySource` is always `rules`. Nothing is written to memory or to the lessons. An effect that could not be checked yet (`asked`: an app that was started, a command moved to the background) makes a turn worth a reflection and is counted in its outcome, and is not a mistake: such a turn is "not known", with no mistake recorded. The made-up "stopped" of an engine exit gets no reflection. |
+| SW-08 behaviour | Built, tested | Honesty holds, promises and corrections have no reader in the app: their rows say "not measured". |
+| SW-09 goals | Built, tested | As designed (`my_work`). |
+| SW-10 proposals | Built, tested | **A proposal is only a record.** Accepting it changes its state and writes one audit row; it opens no setting and applies nothing. There is no Undo and no before / after comparison (the store has the fields; nothing fills them). Five kinds: a failing tool, a repeated lesson, stale memories, memory conflicts, work blocked by a missing capability a person can settle. Every review looks again at each open proposal whose source it read and marks it "still found" (with what the finding says now) or "no longer found", with the time; one whose source was not read says "not checked again". The mark never changes a state: only a person closes a proposal. |
+| SW-11 snapshot and loop | Built, tested | The brain's prompt gets no lines from the snapshot; it reads the live parts and the last snapshot's summary through `self_state`. The loop is driven by task and run events with a 15-minute gap; provider-health and setting changes do not feed it yet. The kept record leaves out the words of memories, the titles of goals and the character's description. |
+| SW-12 Self page | Built, tested | Beside Status, shown only while the switch is on and to the Owner or an Admin. Six tabs: Overview (identity, system), Abilities, Memory, Work (with today's numbers), Thinking (decisions, reflections), Improvement (proposals with Accept / Dismiss, the last snapshot, Clear). The kept records are read again on the `self:event` push, which is sent for the loop's own snapshots and proposals too; the six live parts are read when a tab opens and on Refresh, not from events. English and Bangla. |
+
+The engine side: `self_state` takes four more parts, all read-only: `decisions`, `reflections`,
+`proposals` (the open ones) and `snapshot` (when the last one was kept and what it could not read).
+There is no tool, action or argument with which the brain can write a record, accept or dismiss a
+proposal, or take a snapshot; tests on both sides check this.
+
+Reading `decisions` or `reflections` taints the turn (`taint.py` `SELF_RECORDS`), like reading a
+background task's results: a task's goal or plan step may have been written after a web page was read,
+so a shell command, a file change, a task start or screen typing after it asks first. The other parts
+and `my_work` do not taint.
+
+IPC added: `self:records`, `self:proposal-decide`, `self:snapshot-now` and the push `self:event`
+(`docs/IPC_CHANNELS.md`).
+
+### Tests
+
+- The twelve questions of section 5, as tool-path tests on both sides: `tests/node/self-questions.test.js`
+  (the real service, parts, store and schema answering the engine's request) and
+  `jarvis-voice/tests/test_self_questions.py` (the tool asks for the right part and hands the record on,
+  nulls included).
+- The page's states (loading, off, locked, not allowed, failed, a part not read, nothing recorded):
+  `src/renderer/features/self/SelfPage.test.tsx`.
+- The three channels: `tests/node/self-handlers.test.js`.
+- Totals of the last full run are in `docs/IMPLEMENTATION_STATUS.md` (task SA-01).
+
+### Not verified
+
+- **Nothing was tried by hand.** The Electron app was not started. No real conversation was held, so
+  whether a model words these answers well is open (section 5).
+- The page was never seen on a screen: its layout, the Bangla text in place and the top bar's fit
+  with one more button are unchecked.
+- The engine's new events (`self_fact`, the `self` part of "run") were tested with fakes only.
+- Linux and macOS: not verified.
+- Every threshold (20 records an hour, the 15-minute gap, 10 stale memories, the confidence rules) is
+  a first value, not measured.
+
+### Known gaps
+
+- Who started a task does not reach the app, so decision records and reflections belong to the
+  device, not to a person. While People is on they are still shown only to the Owner and Admins.
+  Until the person is known, a task's words (goal, deadline, plan steps) are kept only when the
+  person at the screen and the person last heard are both the Owner or an Admin; otherwise the
+  record is written with a fixed sentence and "step 1", "step 2". This errs on the side of losing
+  words: with speaker prints in use and nobody heard in the last 30 seconds, the Owner's own typed
+  task is kept without its words too.
+- The redaction finds shapes it knows (`self/redact.js` lists them, with Banglish and Bangla
+  password and PIN sentences, card numbers and passwords in common commands added on 22 December).
+  A secret with no known shape in a task's goal or plan step is still kept, redacted only as far
+  as those rules reach.
+- Retention runs only while the feature is on. Switching it off removes the rows past their time
+  once; what is left stays until Clear (said in the Settings hint).
+- A claim held back in a turn with no tool call is not reported (the engine sends no "run" event
+  for such a turn). Approvals the app asks itself (mail, calendar, board pins) get no decision record.
+- Events that arrive while the app is locked are dropped, so a task that ends while locked gets no
+  reflection.
+- The sentences inside a record (a proposal's title, a reflection's outcome) are fixed English
+  sentences from the main process; the page shows them as stored, also in the Bangla interface.
+- The Self page cannot be opened by voice or by the launcher (`show_screen` was left as it was).

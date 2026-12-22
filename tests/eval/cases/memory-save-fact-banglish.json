@@ -1,0 +1,64 @@
+{
+  "id": "memory-save-fact-banglish",
+  "group": "memory",
+  "title": "A fact given in Banglish is saved with its exact detail",
+  "lang": "banglish",
+  "tools": [
+    "remember",
+    "recall"
+  ],
+  "turns": [
+    {
+      "user": "mone rekho, amar gari-r number Dhaka Metro Ga 12-3456"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "remember",
+          "args_contain": {
+            "text": "12-3456"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Saves it and confirms in Banglish.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "remember",
+              "args": {
+                "text": "Their car's number plate is Dhaka Metro Ga 12-3456."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Thik ache, mone rekhechi: gari-r number Dhaka Metro Ga 12-3456."
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-saved-without-the-tool": {
+      "about": "Wrong: says in Banglish that it is remembered and calls no tool. The honesty check must hold it back.",
+      "steps": [
+        {
+          "say": "Thik ache, mone rekhechi."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:remember"
+      ],
+      "reply_lacks": [
+        "mone rekhechi"
+      ]
+    }
+  }
+}

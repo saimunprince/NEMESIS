@@ -149,6 +149,10 @@ export interface VoiceConfig {
   replaceRetired?: boolean;
   /** R16: show today's and this month's token use on Home. Off by default. */
   tokensOnHome?: boolean;
+  /** Plan I10: the spare brain tried first for planning and research work ('' = none, the default). */
+  strongBrain?: string;
+  /** Plan I10: a meeting summary is written by the local brain first. Off by default. */
+  summaryLocal?: boolean;
   /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
   walkthrough?: boolean;
   /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
@@ -205,6 +209,9 @@ export interface ConfigPatch {
   localVision?: Partial<Record<'ollama', LocalVision>>;
   replaceRetired?: boolean;
   tokensOnHome?: boolean;
+  /** Plan I10 (see VoiceConfig). */
+  strongBrain?: string;
+  summaryLocal?: boolean;
   /** Roamies plan R4 (see VoiceConfig). */
   walkthrough?: boolean;
   /** Free drawing on the screen (see VoiceConfig). */
@@ -616,13 +623,34 @@ export interface BrainHealth {
   [key: string]: unknown;
 }
 
-export interface UsageTotals {
+/**
+ * One sum of the engine's usage log (jarvis_voice/usage.py `totals`). `cost_usd` is what the providers
+ * themselves reported; `est_cost_usd` is an ESTIMATE from list prices for the calls with no reported
+ * cost (plan I4); the two never overlap. Both stay null (never 0) while nothing is known.
+ */
+export interface UsageBucket {
   calls?: number;
   ok?: number;
   input_tokens?: number;
   output_tokens?: number;
+  /** Tokens the provider served from its prompt cache (counted apart from input_tokens). */
+  cache_read_tokens?: number;
   cost_usd?: number | null;
-  by_provider?: Record<string, { calls?: number; input_tokens?: number; output_tokens?: number; cost_usd?: number | null }>;
+  est_cost_usd?: number | null;
+  /** Calls with neither a reported cost nor a list price. */
+  unpriced_calls?: number;
+}
+
+export interface UsageTotals extends UsageBucket {
+  by_provider?: Record<string, UsageBucket>;
+  /** Keyed "provider:model"; each entry also names both. */
+  by_model?: Record<string, UsageBucket & { provider?: string; model?: string }>;
+  /** Keyed by kind of work: voice_turn, work, background_task, research, summary, brief, ... */
+  by_kind?: Record<string, UsageBucket>;
+  /** The newest conversation turn: which brain answered (rung 0 = the main brain, 1.. = a spare). */
+  last_turn?: { ts?: number; provider?: string; model?: string; kind?: string; ok?: boolean; rung?: number | null } | null;
+  /** The date of the list prices behind est_cost_usd (YYYY-MM-DD). */
+  prices_as_of?: string;
 }
 
 export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth } | Failure;
@@ -891,6 +919,10 @@ export interface MemoryStatusOn {
   digest?: { enabled: boolean; hasModel: boolean; spentThisMonthUsd: number; monthlyCapUsd: number };
   /** Plan D4: suggestions after a multi-step task (off by default) and how many drafts wait. */
   review?: { enabled: boolean; drafts: number };
+  /** Plan I1: the conversation brain starts a talk with the pinned items, open promises and last talk (off by default). */
+  stateCard?: { enabled: boolean };
+  /** Plan I2: the brain is told what a save replaced or may conflict with, can correct a memory, and its own unmatched notes are marked unconfirmed (off by default). */
+  corrections?: { enabled: boolean };
 }
 
 /** Plan D4: what the look back after a task suggested; nothing is saved until the user approves. */
@@ -1351,6 +1383,9 @@ export interface InvokeMap extends GeoInvokeMap {
   'self:set-enabled': [{ enabled: boolean }, import('../services/selfAwareness').SelfState | Failure];
   'self:read': [{ part: import('../services/selfAwareness').SelfPart }, import('../services/selfAwareness').SelfRead | Failure];
   'self:clear': [{ table?: import('../services/selfAwareness').SelfTable | 'all' } | undefined, import('../services/selfAwareness').SelfCleared | Failure];
+  'self:records': [{ kind: import('../services/selfAwareness').SelfRecordKind }, import('../services/selfAwareness').SelfRecords | Failure];
+  'self:proposal-decide': [{ id: number; decision: import('../services/selfAwareness').SelfProposalDecision }, import('../services/selfAwareness').SelfProposalDecided | Failure];
+  'self:snapshot-now': [undefined, import('../services/selfAwareness').SelfSnapshotTaken | Failure];
   // Plan R5: answer cards (electron/services/answer-cards.js). show / settings from the main window; get / action from that card's own window.
   'cards:show': [import('../features/cards/types').Card, import('../features/cards/types').CardShowResult];
   'cards:get': [{ id: string }, import('../features/cards/types').CardState | Failure];
@@ -1422,6 +1457,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
   'memory:set-digest-cap': [{ usd: number }, { ok: true; monthlyCapUsd: number } | MemoryOff | Failure];
   'memory:set-review': [{ enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
+  'memory:set-option': [{ name: 'stateCard' | 'corrections'; enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
   'memory:review-drafts': [undefined, { ok: true; enabled: boolean; items: ReviewDraft[] } | MemoryOff | Failure];
   'memory:review-approve': [{ id: string; text?: string }, { ok: true; id?: number; message?: string } | MemoryOff | Failure];
   'memory:review-dismiss': [{ id: string }, { ok: true } | MemoryOff | Failure];
@@ -1730,6 +1766,8 @@ export interface EventMap {
   'meeting:event': import('../services/meeting').MeetingEvent;
   'home:event': import('../services/homeAssistant').HomeEvent;
   'boards:event': import('../services/boards').BoardsEvent;
+  /** A self-awareness record was written or a proposal decided (main.js): the Self page reads again. Only the kind. */
+  'self:event': { type: 'changed'; what: import('../services/selfAwareness').SelfRecordKind };
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };

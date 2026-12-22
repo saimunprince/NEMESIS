@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from typing import Any, TYPE_CHECKING
 
-from jarvis_voice import bg_gate, logcid
+from jarvis_voice import bg_gate, logcid, self_state
 from jarvis_voice.agent_labels import _Run, guard_kind, run_kind, RUN_MAX_TOOLS, run_tool_name
 
 if TYPE_CHECKING:
@@ -58,12 +58,25 @@ class RunsMixin:
                 if counts is not None:
                     counts[1] += 1
                 self._learn(run.keys.get(block.tool_use_id, ""), block.content)
+                # Self-awareness (off by default): the kind of failure, for the app's reflection. Never its text.
+                self_state.note_failure(run, run.keys.get(block.tool_use_id, ""), block.content)
             return
         kind = guard_kind(block.content)
         if kind == "refused":
             run.refused += 1
         elif kind == "held":
             run.held += 1
+
+    def _run_check(self, status: str) -> None:
+        """Verified completion (verify_done.py): what the check of one finished call found, counted for the run."""
+        run = self._run
+        if run is not None and status:
+            run.checks[status] = run.checks.get(status, 0) + 1
+
+    def _run_claim_held(self) -> None:
+        """A claim of done work that no tool made true was held back (honesty.py), counted for the run."""
+        if self._run is not None:
+            self._run.claims_held += 1
 
     async def _run_end(self, status: str, error_kind: str = "", *, steps: Any = 0) -> None:
         """Turn khatam: kaam hua ho (ya ghalti) to EK "run" paigham. Sirf baat / chup = kuch nahi."""
@@ -76,7 +89,11 @@ class RunsMixin:
             return
         kind = (run.error_kind or run_kind(error_kind) or "unknown") if status == "failed" else ""
         tools = sorted(run.tools.items(), key=lambda item: -item[1][0])[:RUN_MAX_TOOLS]
+        # Self-awareness (self_state.py): the run's checks, failure kinds and held claims. None while its
+        # switch is off, and the event is then exactly what it was.
+        facts = self_state.run_facts(run)
         await self._emit("run", {
+            **({"self": facts} if facts is not None else {}),
             "mode": "new" if self._config.voice else "classic",
             "trigger": run.trigger,
             "status": status,

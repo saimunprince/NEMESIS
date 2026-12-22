@@ -151,14 +151,14 @@ const LOCK_NAME = /^(workspace|tab):(active|[A-Za-z0-9_]{1,40})$/;
 // Not finished and not parked by the user: what stops being true when the engine goes away.
 const TASK_OPEN = new Set(['queued', 'running', 'needs_input']);
 /**
- * A summary kept from while self-awareness was on, as it goes out once it is off: without the two
- * extra fields. The same object when it has neither.
+ * A summary kept from while self-awareness was on, as it goes out once it is off: without the
+ * extra fields (a step's `check`, `workflow`, `brain`). The same object when it has none of them.
  */
 function plainTask(task) {
   if (!task || typeof task !== 'object') return task;
   const steps = Array.isArray(task.steps) ? task.steps : [];
-  if (!('workflow' in task) && !steps.some((st) => st && 'check' in st)) return task;
-  const { workflow: _workflow, ...rest } = task;
+  if (!('workflow' in task) && !('brain' in task) && !steps.some((st) => st && 'check' in st)) return task;
+  const { workflow: _workflow, brain: _brain, ...rest } = task;
   return { ...rest, steps: steps.map((st) => { const { check: _check, ...plain } = st || {}; return plain; }) };
 }
 
@@ -187,6 +187,8 @@ function taskSummary(raw, { self = false } = {}) {
     steps: Array.isArray(raw.steps) ? raw.steps.slice(0, 30).map((st) => ({ text: text(st?.text, 160), status: text(st?.status, 20), ...(withSelf && typeof st?.check === 'string' && st.check ? { check: text(st.check, 20) } : null) })) : [],
     // A workflow's plan: approved by the user or not yet (only where the engine sent it, and only with `self`).
     ...(withSelf && raw.workflow && typeof raw.workflow === 'object' && typeof raw.workflow.approved === 'boolean' ? { workflow: { approved: raw.workflow.approved } } : null),
+    // The brain the task runs on, by its label (only where the engine named one, and only with `self`): for its decision record.
+    ...(withSelf && typeof raw.brain === 'string' && raw.brain.trim() ? { brain: text(raw.brain.trim(), 80) } : null),
     evidence: num(raw.evidence) || 0,
     question: text(raw.question, 400),
     progress: text(raw.progress, 300),
@@ -194,6 +196,49 @@ function taskSummary(raw, { self = false } = {}) {
     updated: num(raw.updated) ?? text(raw.updated, 40),
     ...coordinationOf(raw, text, num),
   };
+}
+/**
+ * Self-awareness (services/self reflection.js): what the engine adds to a "run" event while its
+ * switch is on (jarvis_voice/self_state.py `run_facts`). Counts, tool names and error classes
+ * only; anything else is dropped. null when the engine sent nothing usable.
+ */
+const SELF_CHECKS = ['seen', 'receipt', 'asked', 'missing'];
+const SELF_CLASS = /^[a-z][a-z0-9_]{0,39}$/;
+const SELF_MAX_FAILS = 10;
+function selfRunFacts(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const whole = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), 10000) : null);
+  const src = raw.checks && typeof raw.checks === 'object' && !Array.isArray(raw.checks) ? raw.checks : null;
+  const checks = src ? Object.fromEntries(SELF_CHECKS.map((name) => [name, whole(src[name])])) : null;
+  const failKinds = [];
+  for (const item of Array.isArray(raw.fail_kinds) ? raw.fail_kinds : []) {
+    if (failKinds.length >= SELF_MAX_FAILS) break;
+    const tool = typeof item?.tool === 'string' && RUN_TOOL.test(item.tool) ? item.tool : '';
+    if (!tool) continue;
+    failKinds.push({ tool, kind: typeof item.kind === 'string' && SELF_CLASS.test(item.kind) ? item.kind : '' });
+  }
+  return {
+    // null = the engine did not send every count: "not measured", never a zero.
+    checks: checks && SELF_CHECKS.every((name) => checks[name] != null) ? checks : null,
+    failKinds,
+    claimsHeld: whole(raw.claims_held),
+  };
+}
+
+/**
+ * Self-awareness (services/self decisions.js): the engine's "self_fact" event
+ * (jarvis_voice/self_state.py `fact`). Only the kinds listed here, and only their own fields.
+ *   fallback  { where: 'turn' | 'task', failed, using, reason, task? }: a brain failed and the next one was taken
+ */
+function selfFact(raw) {
+  if (!raw || typeof raw !== 'object' || raw.kind !== 'fallback') return null;
+  const where = raw.where === 'task' ? 'task' : raw.where === 'turn' ? 'turn' : '';
+  const failed = clean(raw.failed, 80);
+  const using = clean(raw.using, 80);
+  if (!where || !failed || !using) return null;
+  const fact = { kind: 'fallback', where, failed, using, reason: typeof raw.reason === 'string' && SELF_CLASS.test(raw.reason) ? raw.reason : '' };
+  if (where === 'task' && TASK_ID.test(String(raw.task || ''))) fact.task = String(raw.task);
+  return fact;
 }
 
 /**
@@ -469,6 +514,8 @@ module.exports = {
   TASK_OPEN,
   taskSummary,
   plainTask,
+  selfRunFacts,
+  selfFact,
   WORK_INTENTS,
   VISUAL_KINDS,
   MAX_MEETING_AUDIO_B64,
