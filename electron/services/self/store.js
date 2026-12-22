@@ -76,8 +76,12 @@ const LIMITS = Object.freeze({
 
 const DECISION_KINDS = Object.freeze(['workflow_start', 'task_start', 'risky_step', 'fallback_choice']);
 const CONFIDENCE = Object.freeze(['low', 'medium', 'high']);
-/** verify_done.py verdicts. */
-const DECISION_RESULTS = Object.freeze(['seen', 'receipt', 'asked', 'failed']);
+/**
+ * verify_done.py verdicts, and two more for a decision whose action did not run to an end
+ * (decisions.js): 'not_run' = refused, declined or never asked, so nothing ran; 'stopped' = it ran
+ * and was stopped or cancelled before it finished. Neither is a polite word for 'failed'.
+ */
+const DECISION_RESULTS = Object.freeze(['seen', 'receipt', 'asked', 'failed', 'not_run', 'stopped']);
 /** 'unknown' = the steps could not be compared; it is not a polite word for 'none'. */
 const ACHIEVED = Object.freeze(['all', 'some', 'none', 'unknown']);
 const SUMMARY_SOURCES = Object.freeze(['rules', 'model']);
@@ -446,7 +450,7 @@ function createSelfStore({ getDb, isEnabled, getViewer, redact, now = () => Date
   /**
    * Adds what verify_done found to a decision. A result is written once: a second call answers 'already_set'.
    * @param {number} id
-   * @param {{ result: 'seen'|'receipt'|'asked'|'failed', detail?: string }} input
+   * @param {{ result: 'seen'|'receipt'|'asked'|'failed'|'not_run'|'stopped', detail?: string }} input
    */
   function setDecisionResult(id, input) {
     return guarded('setDecisionResult', (db, at) => {
@@ -604,6 +608,32 @@ function createSelfStore({ getDb, isEnabled, getViewer, redact, now = () => Date
       const columns = Object.keys(sets);
       db.prepare(`update self_proposals set ${columns.map((c) => `${c} = ?`).join(', ')} where id = ?`).run(...columns.map((c) => sets[c]), id);
       return { at, ok: true, table: 'self_proposals', id, state: state || found.state };
+    });
+  }
+
+  /**
+   * The loop looked again for the finding behind a proposal (proposals.js `review`). Only that is
+   * noted: the state, the title and `updated_at` stay as they are, because only a person moves a
+   * proposal. The note is one entry in the history, `{ at, check, by: 'system', seen? }`; an earlier
+   * note is replaced, so the history does not grow with every look.
+   * @param {number} id
+   * @param {{ found: boolean, seen?: string }} input  `seen`: what the finding says now, when it differs
+   */
+  function noteProposalCheck(id, input) {
+    return guarded('noteProposalCheck', (db, at) => {
+      const v = validator(input, ['found', 'seen']);
+      if (typeof v.raw('found') !== 'boolean') v.errors.push('found: must be true or false');
+      const seen = v.text('seen');
+      if (!Number.isSafeInteger(id) || id < 1) v.errors.push('id: must be a row id');
+      if (v.errors.length) return invalid(at, v.errors);
+      const found = db.prepare('select history from self_proposals where id = ?').get(id);
+      if (!found) return fail(at, 'not_found');
+      let history = [];
+      try { const parsed = JSON.parse(found.history); if (Array.isArray(parsed)) history = parsed; } catch { /* a damaged history starts again */ }
+      history = history.filter((h) => !(h && typeof h === 'object' && typeof h.check === 'string'));
+      history.push({ at, check: v.raw('found') ? 'found' : 'not_found', by: 'system', ...(seen ? { seen } : null) });
+      db.prepare('update self_proposals set history = ? where id = ?').run(JSON.stringify(history), id);
+      return { at, ok: true, table: 'self_proposals', id, found: v.raw('found') };
     });
   }
 
@@ -838,6 +868,7 @@ function createSelfStore({ getDb, isEnabled, getViewer, redact, now = () => Date
     upsertMetric,
     insertProposal,
     updateProposal,
+    noteProposalCheck,
     deleteProposal,
     recordEvent,
     list,

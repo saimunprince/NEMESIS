@@ -113,6 +113,8 @@ class VoiceMixin:
         found = await asyncio.to_thread(self._check_call, tool_id, output) if tool_id in self._claim_calls else None
         self._claim_calls.pop(tool_id, None)
         self._checks.pop(tool_id, None)
+        if found is not None:
+            self._run_check(found.status)
         if found is None or found.makes_true:
             await self._claims_made_true(kinds)
             return
@@ -150,6 +152,7 @@ class VoiceMixin:
             logger.info(f"Agent: a claim of done work said as asked (accepted, not checked) — {_clip(held.text, 200)} → {line}")
             await self._voice(line)
             return
+        self._run_claim_held()
         line = honesty.honest_line(honesty.first_kind(held), held.text)
         logger.warning(
             f"Agent: false claim held back — the reply said {sorted(held.kinds)} was done but no matching tool ran "

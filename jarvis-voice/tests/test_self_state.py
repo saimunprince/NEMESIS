@@ -314,7 +314,7 @@ class ToolTests(_Base):
     async def test_sdk_tools_are_the_two_read_only_tools(self) -> None:
         tools = self_state.sdk_tools()
         self.assertEqual([item.name for item in tools], ["self_state", "my_work"])
-        self.assertEqual(self_state.STATE_SCHEMA["properties"]["part"]["enum"], [*self_state.PARTS, "all"])
+        self.assertEqual(self_state.STATE_SCHEMA["properties"]["part"]["enum"], [*self_state.PARTS, "all", *self_state.RECORDS])
 
     async def test_kinds_permissions_and_labels(self) -> None:
         for short in self_state.TOOL_NAMES:

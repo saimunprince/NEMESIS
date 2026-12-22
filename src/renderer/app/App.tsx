@@ -48,6 +48,8 @@ import { interpText } from '../features/assist/strings';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
+import { SelfPage } from '../features/self/SelfPage';
+import { getSelfState } from '../services/selfAwareness';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
@@ -166,6 +168,25 @@ function Shell({ account }: { account: GateAccount }) {
   // People: who Jarvis is dealing with (the chip), and the short camera looks the user switched on.
   const identity = useIdentity(ipc);
   useIdentityWatch(ipc, identity.status, isLocked);
+  // The Self page's button (features/self): only while self-awareness is on and the main process says this person
+  // may see it (People on: the Owner or an Admin). Asked again after Settings or a page closes, and when the
+  // lock or the person changes. No answer, or any refusal, means no button.
+  const [selfShown, setSelfShown] = useState(false);
+  const personNow = identity.status ? `${identity.status.state.profileId}:${identity.status.state.role}:${identity.status.enabled}` : '';
+  useEffect(() => {
+    if (isLocked) {
+      setSelfShown(false);
+      return undefined;
+    }
+    if (settingsOpen) return undefined;
+    let live = true;
+    void getSelfState(ipc)
+      .then((res) => live && setSelfShown(res.ok === true && res.enabled === true))
+      .catch(() => live && setSelfShown(false));
+    return () => {
+      live = false;
+    };
+  }, [ipc, isLocked, settingsOpen, page, personNow]);
   const wake = useCallback((message?: unknown) => {
     if (isLocked) return;
     // Plan S5 (a switch, off by default): words said after the name are the first line.
@@ -426,6 +447,7 @@ function Shell({ account }: { account: GateAccount }) {
         onSettings={() => openSettings('keys')}
         page={settingsOpen ? null : page}
         onPage={openPage}
+        selfPage={selfShown}
         status={<><PrivacyStrip sub={aware.phase === 'looking' ? { ...sub, vision: true } : sub} place={place} onMute={jarvis.stopVoice} clap={clap} wake={wakeWord === true} camera={cameraInUse(gesture.state)} /><IdentityChip status={identity.status} onOpen={() => openSettings('people')} /><AwarenessFlag /><QuietIndicator ipc={ipc} /></>}
         extra={
           <>
@@ -541,6 +563,7 @@ function Shell({ account }: { account: GateAccount }) {
       {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
       {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
+      {page === 'self' && <SelfPage ipc={ipc} onClose={closePage} />}
       {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
       {pastOpen && (
         <PastChatView

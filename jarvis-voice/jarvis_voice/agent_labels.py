@@ -297,3 +297,7 @@ class _Run:
     error_kind: str = ""
     tools: dict[str, list[int]] = field(default_factory=dict)   # naam -> [calls, errors, ms]
     keys: dict[str, str] = field(default_factory=dict)          # tool id -> naam
+    # Self-awareness only (self_state.run_facts; sent with the "run" event while its switch is on):
+    checks: dict[str, int] = field(default_factory=dict)        # verify_done status -> how many calls
+    fail_kinds: list[tuple[str, str]] = field(default_factory=list)  # (tool, lessons.py class or "")
+    claims_held: int = 0                                         # claims of done work held back (honesty.py)

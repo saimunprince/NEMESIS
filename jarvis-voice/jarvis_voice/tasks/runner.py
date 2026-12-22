@@ -1021,6 +1021,10 @@ class TaskRunner:
                         logger.warning(f"Tasks: {task_id} brain {old.label or 'main'} failed ({kind}) — trying {route.label}")
                         self.store.update(task_id, brain=route.label)
                         self.store.append_transcript(task_id, {"kind": "failover", "from": old.label, "to": route.label, "reason": kind})
+                        # Self-awareness (off by default): the choice, for the app's decision record.
+                        from jarvis_voice import self_state
+
+                        self_state.fact("fallback", where="task", task=task_id, failed=old.label, using=route.label, reason=kind)
                         self._sessions.pop(task_id, None)
                         await session.close()
                         session = None

@@ -1168,6 +1168,9 @@ export interface InvokeMap {
   'self:set-enabled': [{ enabled: boolean }, import('../services/selfAwareness').SelfState | Failure];
   'self:read': [{ part: import('../services/selfAwareness').SelfPart }, import('../services/selfAwareness').SelfRead | Failure];
   'self:clear': [{ table?: import('../services/selfAwareness').SelfTable | 'all' } | undefined, import('../services/selfAwareness').SelfCleared | Failure];
+  'self:records': [{ kind: import('../services/selfAwareness').SelfRecordKind }, import('../services/selfAwareness').SelfRecords | Failure];
+  'self:proposal-decide': [{ id: number; decision: import('../services/selfAwareness').SelfProposalDecision }, import('../services/selfAwareness').SelfProposalDecided | Failure];
+  'self:snapshot-now': [undefined, import('../services/selfAwareness').SelfSnapshotTaken | Failure];
   // Plan R5: answer cards (electron/services/answer-cards.js). show / settings from the main window; get / action from that card's own window.
   'cards:show': [import('../features/cards/types').Card, import('../features/cards/types').CardShowResult];
   'cards:get': [{ id: string }, import('../features/cards/types').CardState | Failure];
@@ -1484,6 +1487,8 @@ export interface EventMap {
   'meeting:event': import('../services/meeting').MeetingEvent;
   'home:event': import('../services/homeAssistant').HomeEvent;
   'boards:event': import('../services/boards').BoardsEvent;
+  /** A self-awareness record was written or a proposal decided (main.js): the Self page reads again. Only the kind. */
+  'self:event': { type: 'changed'; what: import('../services/selfAwareness').SelfRecordKind };
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
   'presence:host-config': { frames?: boolean };

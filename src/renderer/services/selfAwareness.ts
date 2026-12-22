@@ -16,7 +16,7 @@ export interface SelfState {
   /** The master switch. */
   enabled: boolean;
   /** Each part's own switch. A part runs only while the master is on too. */
-  parts: Record<SelfPart | 'storage', boolean>;
+  parts: Record<SelfPart | 'storage', boolean> & Partial<Record<'decisions' | 'reflection' | 'proposals' | 'snapshot', boolean>>;
   /** The daily roll-up of this app run: null until one has run. */
   job: { lastRollUpAt: number | null; lastPruneAt: number | null };
 }
@@ -82,4 +82,51 @@ export async function readSelfPart(ipc: IpcClient, part: SelfPart): Promise<Self
   const res = await ipc.invoke('self:read', { part });
   const r = res as { ok?: unknown; data?: unknown } | null;
   return r && r.ok === true && typeof r.data === 'object' && r.data !== null ? (res as SelfRead) : failure(res);
+}
+
+/** The kept records (electron/services/self: decisions.js, reflection.js, proposals.js, snapshot.js). Read-only. */
+export const SELF_RECORD_KINDS = ['decisions', 'reflections', 'proposals', 'snapshot'] as const;
+export type SelfRecordKind = (typeof SELF_RECORD_KINDS)[number];
+
+export interface SelfRecords {
+  ok: true;
+  kind: SelfRecordKind;
+  /** The part's own answer; `ok: false` carries the reason it was not read. */
+  data: SelfPartData;
+}
+
+export type SelfProposalDecision = 'accepted' | 'dismissed';
+
+/** A proposal's new state. `applied` is always false: accepting one changes nothing but the record. */
+export interface SelfProposalDecided {
+  ok: true;
+  id: number;
+  state: SelfProposalDecision;
+  applied: false;
+}
+
+export interface SelfSnapshotTaken {
+  ok: true;
+  /** Whether the record was kept; `too_soon` when this person's last one is younger than 15 minutes. */
+  stored: { ok: boolean; reason?: string; id?: number; nextAt?: number };
+  unread: { part: string; reason: string }[];
+}
+
+export async function readSelfRecords(ipc: IpcClient, kind: SelfRecordKind): Promise<SelfRecords | SelfFail> {
+  const res = await ipc.invoke('self:records', { kind });
+  const r = res as { ok?: unknown; data?: unknown } | null;
+  return r && r.ok === true && typeof r.data === 'object' && r.data !== null ? (res as SelfRecords) : failure(res);
+}
+
+/** A person's own Accept or Dismiss. Only the proposal's state changes. */
+export async function decideSelfProposal(ipc: IpcClient, id: number, decision: SelfProposalDecision): Promise<SelfProposalDecided | SelfFail> {
+  const res = await ipc.invoke('self:proposal-decide', { id, decision });
+  const r = res as { ok?: unknown; state?: unknown } | null;
+  return r && r.ok === true && (r.state === 'accepted' || r.state === 'dismissed') ? (res as SelfProposalDecided) : failure(res);
+}
+
+export async function takeSelfSnapshot(ipc: IpcClient): Promise<SelfSnapshotTaken | SelfFail> {
+  const res = await ipc.invoke('self:snapshot-now');
+  const r = res as { ok?: unknown; stored?: unknown } | null;
+  return r && r.ok === true && typeof r.stored === 'object' && r.stored !== null ? (res as SelfSnapshotTaken) : failure(res);
 }

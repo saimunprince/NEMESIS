@@ -784,6 +784,9 @@ class VoiceBetaManager {
         } else if (message.event === 'self') {
           // Self-awareness (engine self_state.py): a read-only question, answered by services/self.
           if (this.child === child) void this._onSelf(message);
+        } else if (message.event === 'self_fact') {
+          // Self-awareness (engine self_state.py `fact`): a fallback that was taken, for the decision records (voice-beta/runs.js).
+          if (this.child === child) this._onSelfFact(message);
         } else if (message.event === 'board') {
           if (this.child === child) void this._onBoard(message);
         } else if (message.event === 'model_resolved') {

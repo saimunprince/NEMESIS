@@ -1362,6 +1362,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         except Exception as error:  # noqa: BLE001
             logger.error(f"Agent: fallback brain '{rung.label}' did not take the line: {error}")
             return False
+        # Self-awareness (off by default): the choice, for the app's decision record. Nothing is sent while off.
+        self_state.fact("fallback", where="turn", failed=failed.label, using=rung.label, reason=kind)
         return True
 
     def _next_rung(self) -> int | None:

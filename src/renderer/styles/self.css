@@ -1,0 +1,18 @@
+/* The Self page (features/self/SelfPage.tsx): the Status page's rows, plus two small things. Theme colours only. */
+
+.nx-self-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+}
+
+.nx-self-chip:first-child {
+  margin-left: 0;
+}
+
+/* A proposal's words sit under its title, and its buttons under the words. */
+.nx-self-proposal .nx-status-meta {
+  flex-basis: 100%;
+  margin-left: 0;
+}

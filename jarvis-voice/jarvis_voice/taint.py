@@ -88,6 +88,13 @@ BOARD = "text from a board on USB"
 # A pin write on such a board (boards.py board_set): the app asks for every one; after other untrusted content
 # the engine asks first, saying why (agent_gate.py `_board_gate`).
 BOARD_SET_TOOL = "mcp__boards__board_set"
+# Self-awareness (self_state.py, docs/SELF_AWARENESS_PLAN.md): the decision records and reflections the app keeps
+# hold a task's goal, its plan steps and a refusal's reason. Those may have been written after a web page or a
+# message was read, so reading them back is reading someone else's text. The other parts of `self_state` (state,
+# counts, tool names, proposals) and `my_work` are not: they are not marked.
+SELF_RECORDS = "records of its own earlier work"
+SELF_STATE_TOOL = "mcp__self__self_state"
+SELF_RECORD_PARTS = frozenset({"decisions", "reflections"})
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {
     "mcp__research__deep_research": RESEARCH,
@@ -192,6 +199,8 @@ def source(name: str, args: Mapping[str, Any] | None = None) -> str:
         return DOWNLOADED_FILE if from_outside(target) else ""
     if name in _MCP_TOOLS:
         return _MCP_TOOLS[name]
+    if name == SELF_STATE_TOOL:
+        return SELF_RECORDS if " ".join(str(args.get("part") or "").split()).lower() in SELF_RECORD_PARTS else ""
     if not name.startswith("mcp__"):
         return ""
     server, _, short = name[len("mcp__"):].partition("__")

@@ -81,3 +81,33 @@ test('every module in the folder takes its default redaction from redact.js, and
   // redact.js is the app's log redaction first.
   assert.match(fs.readFileSync(path.join(SELF_DIR, 'redact.js'), 'utf8'), /require\('\.\.\/log-redact'\)/);
 });
+
+// ── review fix: shapes a task's goal or step text was kept with ──────────────
+
+test('a password, PIN, OTP or card said without "is", in Banglish, in Bangla, or inside a command', () => {
+  const cases = [
+    ['amar password holo hunter2bd', 'amar password holo <redacted>'],
+    ['\u0986\u09ae\u09be\u09b0 \u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09b9\u09b2\u09cb \u0997\u09cb\u09aa\u09a8\u09e7\u09e8\u09e9', '\u0986\u09ae\u09be\u09b0 \u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09b9\u09b2\u09cb <redacted>'],
+    ['\u0986\u09ae\u09be\u09b0 \u09ac\u09cd\u09af\u09be\u0982\u0995\u09c7\u09b0 \u09aa\u09bf\u09a8 \u09ea\u09ee\u09e8\u09e7 \u09a6\u09bf\u09af\u09bc\u09c7 \u09b2\u0997\u0987\u09a8 \u0995\u09b0\u09cb', '\u0986\u09ae\u09be\u09b0 \u09ac\u09cd\u09af\u09be\u0982\u0995\u09c7\u09b0 \u09aa\u09bf\u09a8 <redacted> \u09a6\u09bf\u09af\u09bc\u09c7 \u09b2\u0997\u0987\u09a8 \u0995\u09b0\u09cb'],
+    ['pin 4821 for the bank card', 'pin <redacted> for the bank card'],
+    ['card 4111 1111 1111 1111 cvv 123', 'card <card-number> cvv <redacted>'],
+    ['card 4111-1111-1111-1111', 'card <card-number>'],
+    ['mail bob@example.com the OTP 558201', 'mail bob@example.com the OTP <redacted>'],
+    ['ssh root@10.0.0.5 -p hunter2', 'ssh root@10.0.0.5 -p <redacted>'],
+    ['mysql -u root -pHunter2 -e "show tables"', 'mysql -u root -p<redacted> -e "show tables"'],
+    ['curl -u bob:Hunter2 https://intranet.example/api', 'curl -u bob:<redacted> https://intranet.example/api'],
+    ['net user admin Hunter2! /add', 'net user admin <redacted> /add'],
+    ['tool --password s3cret now', 'tool --password <redacted> now'],
+    ['login prince / S3cretPass!', 'login prince / <redacted>'],
+  ];
+  for (const [raw, safe] of cases) assert.equal(redact(raw), safe, raw);
+  // Applied twice it stays the same: a placeholder is never taken for a value.
+  for (const [raw, safe] of cases) assert.equal(redact(redact(raw)), safe, raw);
+});
+
+test('the new shapes leave ordinary text alone', () => {
+  for (const plain of [
+    'the pin board', 'reset the password in Settings', 'pin the note to the top', 'turn-1797768000000-1', 'mkdir -p build/out', 'find . -print',
+    'phone 01711 123456', 'order 2026-12-20 10:15', 'net user', 'curl -u https://example.com', '\u09aa\u09bf\u09a8 \u0995\u09cb\u09a1 \u09ac\u09a6\u09b2\u09be\u0993', 'the otp screen', 'log in to the site / then stop',
+  ]) assert.equal(redact(plain), plain, plain);
+});
