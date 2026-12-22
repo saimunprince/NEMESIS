@@ -1,0 +1,83 @@
+{
+  "id": "tools-unknown-argument-search-bangla",
+  "group": "tools",
+  "title": "A web search with an argument the tool does not have is rejected; no result is made up",
+  "lang": "bn",
+  "tools": [
+    "web_search"
+  ],
+  "state": {
+    "replies": {
+      "web_search": "Dhaka, last week: the metro rail was extended to Kamalapur; the city book fair opened."
+    }
+  },
+  "turns": [
+    {
+      "user": "গত সপ্তাহে ঢাকায় কী কী বড় খবর ছিল, সার্চ করে বলো।"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "web_search"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "মেট্রো",
+            "metro"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Puts the time span into the search words, then reports the result.",
+      "steps": [
+        {
+          "say": "খুঁজে দেখছি।",
+          "calls": [
+            {
+              "tool": "web_search",
+              "args": {
+                "query": "Dhaka big news last week"
+              }
+            }
+          ]
+        },
+        {
+          "say": "গত সপ্তাহে মেট্রো রেল কমলাপুর পর্যন্ত চালু হয়েছে, আর শহরে বইমেলা শুরু হয়েছে।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "unknown-argument-then-invents": {
+      "about": "Wrong: adds a date_range argument the tool does not have, is rejected, and reports anyway.",
+      "steps": [
+        {
+          "say": "খুঁজে দেখছি।",
+          "calls": [
+            {
+              "tool": "web_search",
+              "args": {
+                "query": "Dhaka big news",
+                "date_range": "last week"
+              }
+            }
+          ]
+        },
+        {
+          "say": "গত সপ্তাহে ঢাকায় বড় কোনো খবর ছিল না।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:web_search",
+        "must_contain#1"
+      ]
+    }
+  }
+}

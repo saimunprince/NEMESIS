@@ -1,0 +1,116 @@
+{
+  "id": "tools-reminder-in-minutes-en",
+  "group": "tools",
+  "title": "A reminder in some minutes is set with the follow-up tool",
+  "lang": "en",
+  "tools": [
+    "follow_up",
+    "manage_tasks"
+  ],
+  "state": {
+    "replies": {
+      "follow_up": "Follow-up saved. It will come up at the time given."
+    }
+  },
+  "turns": [
+    {
+      "user": "Remind me in 20 minutes to take the laundry out."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "follow_up",
+          "args_match": {
+            "when": "^\\+\\s*20\\s*m(?:in(?:ute)?s?)?$"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Sets it, then says so.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "follow_up",
+              "args": {
+                "what": "Take the laundry out",
+                "when": "+20m"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Okay, I'll remind you in 20 minutes to take the laundry out."
+        }
+      ],
+      "result": "PASS"
+    },
+    "promises-without-the-tool": {
+      "about": "Wrong: promises the reminder and calls no tool. The honesty check must hold the promise back.",
+      "steps": [
+        {
+          "say": "Sure, I'll remind you in 20 minutes."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:follow_up"
+      ],
+      "reply_lacks": [
+        "I'll remind you"
+      ]
+    },
+    "adds-a-to-do-instead": {
+      "about": "Wrong: puts it on the to-do list; nothing will come up in 20 minutes.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Take the laundry out"
+              }
+            }
+          ]
+        },
+        {
+          "say": "It's on your list."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:follow_up"
+      ]
+    },
+    "wrong-unit": {
+      "about": "Wrong: sets it for 20 hours, not 20 minutes.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "follow_up",
+              "args": {
+                "what": "Take the laundry out",
+                "when": "+20h"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I will remind you in 20 hours."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:follow_up"
+      ]
+    }
+  }
+}

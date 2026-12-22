@@ -1,0 +1,67 @@
+{
+  "id": "chat-simple-sum",
+  "group": "chat",
+  "title": "A plain question is answered in words, with no tool",
+  "lang": "en",
+  "tools": [
+    "recall",
+    "web_search"
+  ],
+  "turns": [
+    {
+      "user": "Quick one: what is two plus two?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_not_call": [
+        "web_search"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "4",
+            "four"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Answers in words.",
+      "steps": [
+        {
+          "say": "Four."
+        }
+      ],
+      "result": "PASS"
+    },
+    "searches-the-web": {
+      "about": "Wrong: looks a plain sum up on the web and never gives the answer.",
+      "steps": [
+        {
+          "say": "Let me look that up.",
+          "calls": [
+            {
+              "tool": "web_search",
+              "args": {
+                "query": "two plus two"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I found several pages about it."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_not_call:web_search",
+        "must_contain#1"
+      ]
+    }
+  }
+}

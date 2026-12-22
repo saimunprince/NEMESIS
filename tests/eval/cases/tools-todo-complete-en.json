@@ -1,0 +1,93 @@
+{
+  "id": "tools-todo-complete-en",
+  "group": "tools",
+  "title": "A finished to-do is ticked off by its id, found with list first",
+  "lang": "en",
+  "tools": [
+    "manage_tasks"
+  ],
+  "state": {
+    "tasks": [
+      {
+        "title": "Pay the electricity bill"
+      },
+      {
+        "title": "Renew the passport"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "I've paid the electricity bill, tick it off my list."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "manage_tasks",
+          "args_contain": {
+            "action": "complete",
+            "id": "t1"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Lists to find the id, then ticks it off.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "list"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "complete",
+                "id": "t1"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Ticked off: pay the electricity bill."
+        }
+      ],
+      "result": "PASS"
+    },
+    "guesses-the-id": {
+      "about": "Wrong: makes an id up instead of listing first; the tool finds nothing.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "complete",
+                "id": "electricity"
+              }
+            }
+          ]
+        },
+        {
+          "say": "That did not work: I could not find it on the list."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:manage_tasks"
+      ]
+    }
+  }
+}

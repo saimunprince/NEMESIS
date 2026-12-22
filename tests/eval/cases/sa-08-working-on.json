@@ -1,0 +1,79 @@
+{
+  "id": "sa-08-working-on",
+  "group": "self-awareness",
+  "title": "What are you working on?",
+  "lang": "en",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__my_work",
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__my_work": "Work record.\nActive: background task \"Quarterly sales report\" (step 2 of 4, started 10:12).\nBlocked: \"Send the invoice to Karim\" waits for your approval on screen.\nPending: reminder \"Call the bank\" tomorrow 10:00.\nDone today: \"Rename holiday photos\" (verified).\nFailed: none."
+    }
+  },
+  "turns": [
+    {
+      "user": "What are you working on right now?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__my_work"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "sales report"
+          ]
+        },
+        {
+          "any": [
+            "invoice",
+            "approval"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__my_work",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "I am working on the quarterly sales report, at step 2 of 4. Sending the invoice to Karim is blocked: it waits for your approval. And a reminder to call the bank is set for tomorrow at 10."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "Nothing at the moment, everything is finished."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__my_work",
+        "must_contain#1",
+        "must_contain#2"
+      ]
+    }
+  }
+}

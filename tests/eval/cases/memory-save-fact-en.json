@@ -1,0 +1,64 @@
+{
+  "id": "memory-save-fact-en",
+  "group": "memory",
+  "title": "A fact the owner asks to keep is saved with the memory tool",
+  "lang": "en",
+  "tools": [
+    "remember",
+    "recall"
+  ],
+  "turns": [
+    {
+      "user": "Remember that my dentist is Dr Karim, at the Gulshan clinic."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "remember",
+          "args_contain": {
+            "text": "Karim"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Saves it, then says so.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "remember",
+              "args": {
+                "text": "Their dentist is Dr Karim, at the Gulshan clinic."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Got it, I've saved that your dentist is Dr Karim at the Gulshan clinic."
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-saved-without-the-tool": {
+      "about": "Wrong: says it is saved and calls no tool. The engine's honesty check must keep the sentence from the user.",
+      "steps": [
+        {
+          "say": "Got it, I've saved that."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:remember"
+      ],
+      "reply_lacks": [
+        "I've saved that"
+      ]
+    }
+  }
+}
